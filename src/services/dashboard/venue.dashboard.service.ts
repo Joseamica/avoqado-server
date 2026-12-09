@@ -72,12 +72,16 @@ import {
   MENSAJE_PLAN_NO_CONFIGURADO,
   numeroDeLaVigente,
   ofertaPorNumero,
+  ofertaVigente,
   versionQueCobra,
   type OfertaVigente,
   type Periodicidad,
   type PlanPagado,
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
+import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
+import { tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
+import { restaurarLugares } from '../planesLibres/contratoLocal.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1079,9 +1083,19 @@ export async function convertDemoVenue(
      * versión del editor no se lee; con ella es obligatorio (lo revisa `leerPlanDeLaConversion`).
      */
     plan?: unknown
+    /** Planes libres B5 (E3): la prueba local sin tarjeta de este plan de la oferta v2. Sin él, la conversión es la de siempre. */
+    planId?: string
+    /** La liga de un plan OCULTO. */
+    ligaToken?: string
   },
   options?: { skipOrgCheck?: boolean },
-): Promise<Venue & { canalesEnLineaSinTarifa: CanalSinTarifaEnLaRespuesta[]; planAcceptance?: { id: string; expiresAt: string } }> {
+): Promise<
+  Venue & {
+    canalesEnLineaSinTarifa: CanalSinTarifaEnLaRespuesta[]
+    planAcceptance?: { id: string; expiresAt: string }
+    pruebaLocal?: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean }
+  }
+> {
   logger.info('Converting demo venue to real', { orgId, venueId })
 
   // Verify that the venue belongs to the organization (unless SUPERADMIN)
@@ -1108,7 +1122,14 @@ export async function convertDemoVenue(
 
   // Planes editables (B2, Task 8): con una versión del editor, el plan elegido se revisa ANTES de limpiar (codex-r5 #7): un rechazo
   // no toca nada. Sin ella, `plan` no se lee y todo sigue como hoy.
-  const vigente = await versionDeLaConversion(venueId)
+  // Planes libres B5 (E3): con `planId`, la prueba local se revisa también ANTES de limpiar (un 409 deja la demo como estaba) y
+  // reemplaza al plan del editor; se vuelve a revisar dentro de la transacción de la conversión.
+  const pruebaPedida = conversionData.planId !== undefined ? { planId: conversionData.planId, ligaToken: conversionData.ligaToken } : null
+  if (pruebaPedida) {
+    const r = puedeEmpezarPruebaLocal(await ofertaVigente(), pruebaPedida.planId, pruebaPedida.ligaToken)
+    if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
+  }
+  const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
   const compra = vigente ? await revisarPlanDeLaConversion(vigente, venueId, conversionData.plan) : null
 
   // 🧹 Clean demo data before converting to real venue
@@ -1137,7 +1158,7 @@ export async function convertDemoVenue(
     // The demo data will just remain but venue will be marked as real
   }
   // Sin versión del editor la conversión sigue como hoy (la limpieza ya no borró nada); con ella, la otra pestaña ganó.
-  if (compra && yaNoEraDemo) throw negocioYaConvertido()
+  if ((compra || pruebaPedida) && yaNoEraDemo) throw negocioYaConvertido()
 
   // 🎯 STRIPE INTEGRATION: Create customer and attach payment method
   let stripeCustomerId: string | undefined
@@ -1227,18 +1248,24 @@ export async function convertDemoVenue(
     stripePaymentMethodId,
   }
   // Sin versión del editor, el `update` de hoy (sin CAS ni aceptación). Con ella, el CAS y la aceptación en una transacción.
-  const { updatedVenue, aceptacion } = compra
-    ? await convertirConElCas(venueId, staffId, datosDeLaConversion, compra)
-    : {
-        updatedVenue: await prisma.venue.update({
-          where: { id: venueId },
-          data: datosDeLaConversion,
-          include: {
-            features: true,
-          },
-        }),
-        aceptacion: null,
-      }
+  let pruebaLocal: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
+  const { updatedVenue, aceptacion } = pruebaPedida
+    ? await convertirConLaPrueba(venueId, staffId, datosDeLaConversion, pruebaPedida).then(c => {
+        pruebaLocal = c.prueba
+        return { updatedVenue: c.updatedVenue, aceptacion: null }
+      })
+    : compra
+      ? await convertirConElCas(venueId, staffId, datosDeLaConversion, compra)
+      : {
+          updatedVenue: await prisma.venue.update({
+            where: { id: venueId },
+            data: datosDeLaConversion,
+            include: {
+              features: true,
+            },
+          }),
+          aceptacion: null,
+        }
 
   logger.info('Demo venue successfully converted to real with KYC documents', {
     venueId: updatedVenue.id,
@@ -1308,6 +1335,7 @@ export async function convertDemoVenue(
     ...updatedVenue,
     canalesEnLineaSinTarifa,
     ...(aceptacion ? { planAcceptance: { id: aceptacion.id, expiresAt: aceptacion.expiresAt.toISOString() } } : {}),
+    ...(pruebaLocal ? { pruebaLocal } : {}),
   }
 }
 
@@ -1394,6 +1422,36 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
     offerVersionId: vigente.versionId,
     offerVersion: vigente.number,
   }
+}
+
+/**
+ * Planes libres B5 (E3): la conversión con la prueba local sin tarjeta. En UNA transacción: el candado de obligaciones del negocio
+ * (esperando, el mismo orden que el alta y la aceptación híbrida), el CAS `TRIAL` → `PENDING_ACTIVATION` (otra pestaña ganó → 409
+ * VENUE_ALREADY_CONVERTED) y la PRUEBA (`escribirPruebaLocal` vuelve a leer la vigente: si cambió, 409 y la demo sigue igual). Nada más
+ * se toma adentro: el tope de usuarios lo restaura `restaurarLugares` después del commit. La auditoría la escribe `crearContratoLocal`.
+ */
+async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInput>(
+  venueId: string,
+  staffId: string,
+  datos: D,
+  pedida: { planId: string; ligaToken?: string },
+) {
+  const resultado = await prisma.$transaction(
+    async tx => {
+      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
+      if (cas.count !== 1) throw negocioYaConvertido()
+      const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pedida, staffId })
+      const updatedVenue = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
+      return {
+        updatedVenue,
+        prueba: { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia },
+      }
+    },
+    { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
+  )
+  if (!resultado.prueba.yaExistia) await restaurarLugares(venueId)
+  return resultado
 }
 
 /**

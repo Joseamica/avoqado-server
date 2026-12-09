@@ -169,6 +169,13 @@ export const convertDemoVenueSchema = z.object({
       // propósito (b2-r3 #8): sin versión del editor no se lee (con `null` o un texto, el cuerpo pasa como hoy); con ella, lo revisa el
       // servicio (`leerPlanDeLaConversion`).
       plan: z.unknown().optional(),
+      // Planes libres B5 (E3): la prueba local sin tarjeta de un plan de la oferta v2 (la regla la decide el servicio). Se declaran aquí
+      // porque `validateRequest` quita lo que el esquema no conoce.
+      planId: z
+        .string()
+        .regex(/^[A-Z][A-Z0-9_]{1,23}$/, { message: 'El plan no es válido.' })
+        .optional(),
+      ligaToken: z.string().min(1, { message: 'La liga no es válida.' }).max(64, { message: 'La liga no es válida.' }).optional(),
     })
     // Acta Constitutiva is required for PERSONA_MORAL
     .refine(

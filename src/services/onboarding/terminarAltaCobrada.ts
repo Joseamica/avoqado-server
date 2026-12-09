@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
@@ -19,12 +20,13 @@ import { ALTA_DEL_ASISTENTE, altaSinTerminar } from '../mobile/altaSinTerminar'
  *
  * Nunca cobra, nunca toca Stripe ni manda correos: el cobro (`activatePlan`) ya mandó los suyos.
  */
-export type ViaDelCierre = 'cobro' | 'navegador' | 'aviso-stripe' | 'barrido' | 'plan-regalado'
+export type ViaDelCierre = 'cobro' | 'navegador' | 'aviso-stripe' | 'barrido' | 'plan-regalado' | 'prueba-local'
 
 /**
  * Con un plan REGALADO por el SUPERADMIN (D1, 5-nov-2026) el plan ya está confirmado sin Stripe: cuenta el alta que no
  * llegó a cobrar (NONE), la que rechazó la tarjeta (DECLINED) o la ya cobrada. Nunca con un cobro del alta EN CURSO.
  */
+// Planes libres B5: la prueba local sin tarjeta (`prueba-local`) confirma el plan igual que un regalo: el alta no cobró nada.
 const ESTADOS_DEL_REGALO = [PLAN_ACTIVATION_STATUS.NONE, PLAN_ACTIVATION_STATUS.DECLINED, PLAN_ACTIVATION_STATUS.ACTIVE]
 /** Documentos en revisión: ese negocio lo activa el SUPERADMIN al revisarlos, no un regalo. */
 const KYC_EN_REVISION = ['PENDING_REVIEW', 'IN_REVIEW'] as const
@@ -48,6 +50,16 @@ export interface OpcionesDelCierre {
   repararParcial?: boolean
   /** Sólo `plan-regalado`: el negocio al que se le regaló el plan. Si el alta de la organización es de otro, no se cierra. */
   venueId?: string
+  /**
+   * Planes libres B5: la PRIMERA sentencia de la transacción, antes del `FOR UPDATE` de la organización. La prueba local toma ahí el
+   * candado de obligaciones del negocio (esperando), en el mismo orden que la aceptación híbrida (R6/R12): obligaciones → organización.
+   */
+  antesDelCierre?: (tx: Prisma.TransactionClient, venueId: string) => Promise<void>
+  /**
+   * Planes libres B5: corre bajo el candado de la organización y SÓLO si este cierre marcó el progreso (el alta seguía abierta), antes
+   * de activar el negocio y la organización. La prueba local escribe ahí su PRUEBA; si lanza, no se cierra nada. Sin otros candados.
+   */
+  dentroDelCierre?: (tx: Prisma.TransactionClient, venueId: string) => Promise<void>
 }
 
 async function leerAlta(organizationId: string) {
@@ -75,7 +87,8 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
   const { datos, p, venue, terminada } = await leerAlta(organizationId)
 
   const regalo = opciones.via === 'plan-regalado'
-  const confirmado = regalo
+  const sinCobro = regalo || opciones.via === 'prueba-local'
+  const confirmado = sinCobro
     ? (ESTADOS_DEL_REGALO as readonly string[]).includes(String(p.planActivationStatus))
     : p.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
   if (!confirmado) return { estado: 'NADA', motivo: 'PLAN_NO_CONFIRMADO' }
@@ -107,20 +120,22 @@ export async function terminarAltaCobrada(organizationId: string, opciones: Opci
   const plan = onboardingProgressService.parseV2Plan(p.v2SetupData)
   const ahora = new Date()
   const cerrada = await prisma.$transaction(async tx => {
+    if (opciones.antesDelCierre) await opciones.antesDelCierre(tx, venue.id)
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`
-    // Con un regalo, la compra del alta que eligió y no pagó no cuenta (el plan es el regalado); una compra PENDIENTE sí frena.
-    await assertHybridOnboardingPurchase(organizationId, regalo ? undefined : plan?.hybridPurchaseId, tx)
+    // Con un regalo o la prueba local, la compra del alta que eligió y no pagó no cuenta; una compra PENDIENTE sí frena.
+    await assertHybridOnboardingPurchase(organizationId, sinCobro ? undefined : plan?.hybridPurchaseId, tx)
     const marca = await tx.onboardingProgress.updateMany({
       where: parcial
         ? { organizationId, completedAt: { not: null }, planActivationStatus: PLAN_ACTIVATION_STATUS.ACTIVE }
         : {
             organizationId,
             completedAt: null,
-            planActivationStatus: regalo ? { in: [...ESTADOS_DEL_REGALO] } : PLAN_ACTIVATION_STATUS.ACTIVE,
+            planActivationStatus: sinCobro ? { in: [...ESTADOS_DEL_REGALO] } : PLAN_ACTIVATION_STATUS.ACTIVE,
           },
       data: parcial ? { currentStep: 7 } : { completedAt: ahora, currentStep: 7 },
     })
     if (marca.count === 0) return false
+    if (opciones.dentroDelCierre) await opciones.dentroDelCierre(tx, venue.id)
     // Sólo ONBOARDING → ACTIVE: un negocio suspendido o en revisión no se reactiva por terminar el alta.
     // 🔴 Con un regalo, también sin documentos en revisión EN ESTA MISMA ESCRITURA (Codex D1 r2): unos documentos enviados
     // entre la lectura y aquí lo dejarían activo. Si ya no se cumple, se deshace TODO el cierre (ninguna marca queda).

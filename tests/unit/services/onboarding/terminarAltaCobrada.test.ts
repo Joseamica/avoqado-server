@@ -317,6 +317,68 @@ describe('terminarAltaCobrada — plan regalado por el SUPERADMIN', () => {
   })
 })
 
+// Planes libres B5 (E1): la prueba local sin tarjeta cierra el alta con su PRUEBA en la misma transacción.
+describe('terminarAltaCobrada — prueba local (planes libres B5)', () => {
+  it.each(['NONE', 'DECLINED'])(
+    'con el plan del alta en %s cierra, con los ganchos en orden: obligaciones → organización → prueba → cierre',
+    async estado => {
+      conAlta({ planActivationStatus: estado })
+      const orden: string[] = []
+      tx.$queryRaw.mockImplementation(async () => (orden.push('organizacion'), []))
+      tx.onboardingProgress.updateMany.mockImplementation(async () => (orden.push('progreso'), { count: 1 }))
+      tx.organization.updateMany.mockImplementation(async () => (orden.push('org-terminada'), { count: 1 }))
+      const antesDelCierre = jest.fn(async (t: unknown, v: string) => void orden.push(`antes:${v}:${t === tx}`))
+      const dentroDelCierre = jest.fn(async (t: unknown, v: string) => void orden.push(`dentro:${v}:${t === tx}`))
+
+      const r = await terminarAltaCobrada(ORG, { via: 'prueba-local', staffId: 'staff-1', antesDelCierre, dentroDelCierre })
+
+      expect(r).toEqual(expect.objectContaining({ estado: 'TERMINADA' }))
+      expect(orden).toEqual([`antes:${VENUE.id}:true`, 'organizacion', 'progreso', `dentro:${VENUE.id}:true`, 'org-terminada'])
+      expect(tx.onboardingProgress.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ planActivationStatus: { in: ['NONE', 'DECLINED', 'ACTIVE'] } }) }),
+      )
+      // Como el cobro: sin la condición de KYC del regalo, y con los datos del asistente aplicados.
+      expect(tx.venue.updateMany).toHaveBeenCalledWith({ where: { id: VENUE.id, status: 'ONBOARDING' }, data: { status: 'ACTIVE' } })
+      expect(venueCreationService.applyBusinessInfoToVenue).toHaveBeenCalled()
+      expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ via: 'prueba-local' }) }))
+    },
+  )
+
+  it('la compra del alta que no pagó no estorba (la guarda sólo frena una pendiente)', async () => {
+    conAlta({ planActivationStatus: 'NONE' })
+    ;(onboardingProgressService.parseV2Plan as jest.Mock).mockReturnValue({ tier: 'PRO', hybridPurchaseId: 'hp-sin-pagar' })
+    await terminarAltaCobrada(ORG, { via: 'prueba-local' })
+    expect(assertHybridOnboardingPurchase).toHaveBeenCalledWith(ORG, undefined, tx)
+  })
+
+  it('🔴 si la prueba truena dentro del cierre, el error sale y no se activa ni se termina nada', async () => {
+    conAlta({ planActivationStatus: 'NONE' })
+    const dentroDelCierre = jest.fn().mockRejectedValue(new Error('no se pudo escribir la prueba'))
+    await expect(terminarAltaCobrada(ORG, { via: 'prueba-local', dentroDelCierre })).rejects.toThrow('no se pudo escribir la prueba')
+    expect(tx.venue.updateMany).not.toHaveBeenCalled()
+    expect(tx.organization.updateMany).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('otro cierre ganó (el progreso ya no se marca): la prueba NO se escribe', async () => {
+    conAlta({ planActivationStatus: 'NONE' })
+    tx.onboardingProgress.updateMany.mockResolvedValue({ count: 0 })
+    const dentroDelCierre = jest.fn()
+    await terminarAltaCobrada(ORG, { via: 'prueba-local', dentroDelCierre })
+    expect(dentroDelCierre).not.toHaveBeenCalled()
+  })
+
+  it('🔴 con un cobro del alta EN CURSO no cierra ni abre la transacción', async () => {
+    conAlta({ planActivationStatus: 'IN_PROGRESS' })
+    expect(await terminarAltaCobrada(ORG, { via: 'prueba-local' })).toEqual({ estado: 'NADA', motivo: 'PLAN_NO_CONFIRMADO' })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: sin ganchos, el cobro cierra igual que siempre', async () => {
+    await expect(terminarAltaCobrada(ORG, { via: 'cobro' })).resolves.toEqual(expect.objectContaining({ estado: 'TERMINADA' }))
+  })
+})
+
 describe('terminarAltaPorPlanRegalado — sólo el alta vigente sin terminar', () => {
   const venueConAlta = (
     status: string,

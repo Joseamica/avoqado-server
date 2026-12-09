@@ -1,0 +1,153 @@
+/**
+ * Planes libres, B5 (E1 y E3): la prueba gratis SIN tarjeta de un plan de la oferta v2, al terminar el alta o al convertir una demo.
+ *
+ * Una sola regla para las dos entradas (`puedeEmpezarPruebaLocal`) y un solo escritor dentro de la transacción de quien llama
+ * (`escribirPruebaLocal`). La prueba se usa UNA vez por negocio (R2; índice único `ContratoLocal_una_prueba_por_negocio`): una segunda
+ * llamada, con otra llave u otro navegador, contesta la que ya existe, aunque ya haya terminado, sin mover su plazo.
+ *
+ * Candados (R6/R12): obligaciones del negocio (esperando) → `Organization FOR UPDATE` (sólo el alta) → escritura. Nada más se toma
+ * dentro de la transacción del cierre: el tope de usuarios lo restaura `restaurarLugares` DESPUÉS del commit, en la suya.
+ */
+import type { ContratoLocal, Prisma } from '@prisma/client'
+import { Prisma as P } from '@prisma/client'
+import { ConflictError } from '@/errors/AppError'
+import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { aV2, planDe, planDisponibleParaVender, type PlanDeLaVersion } from '@/services/billing/planOfferV2'
+import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
+import prisma from '@/utils/prismaClient'
+import { crearContratoLocal, restaurarLugares } from './contratoLocal.service'
+import { tomarCandadoDeObligaciones } from './planQueManda'
+
+export const MENSAJE_PLANES_LIBRES_APAGADO = 'Esta forma de empezar todavía no está disponible.'
+export const MENSAJE_PLAN_SIN_PRUEBA_LOCAL = 'Este plan no tiene prueba gratis sin tarjeta. Elige otro plan o agrega tu tarjeta.'
+
+export type PuedeEmpezar =
+  | { ok: true; plan: PlanDeLaVersion & { trialDays: number } }
+  | { ok: false; codigo: 'PLANES_LIBRES_APAGADO' | 'PLAN_FUERA_DE_VENTA' | 'PLAN_SIN_PRUEBA_LOCAL'; mensaje: string }
+
+/**
+ * ¿Se puede empezar la prueba local de `planId` con la vigente? Pura, y la MISMA para el alta y la demo. En orden: el interruptor; una
+ * v2 publicada (nunca sobre el respaldo ni una v1); el plan a la venta (OCULTO sólo con su liga: el mismo 409 para una liga equivocada
+ * que para un plan escondido, así no se sabe si una liga existe); y que el plan tenga prueba sin tarjeta (ni Gratis, ni `requiresCard`,
+ * ni menos de un día).
+ */
+export function puedeEmpezarPruebaLocal(vigente: OfertaVigente, planId: string, ligaToken?: string): PuedeEmpezar {
+  if (!PLANES_LIBRES_LISTOS || vigente.respaldo || vigente.definition.schemaVersion !== 2)
+    return { ok: false, codigo: 'PLANES_LIBRES_APAGADO', mensaje: MENSAJE_PLANES_LIBRES_APAGADO }
+  const venta = planDisponibleParaVender(vigente, planId, ligaToken)
+  if (!venta.ok) return venta
+  const plan = planDe(aV2(vigente.definition), planId)
+  if (!plan || plan.id === 'FREE' || plan.requiresCard === true || !(typeof plan.trialDays === 'number' && plan.trialDays >= 1))
+    return { ok: false, codigo: 'PLAN_SIN_PRUEBA_LOCAL', mensaje: MENSAJE_PLAN_SIN_PRUEBA_LOCAL }
+  return { ok: true, plan: plan as PlanDeLaVersion & { trialDays: number } }
+}
+
+function exigir(r: PuedeEmpezar): PlanDeLaVersion & { trialDays: number } {
+  if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
+  return r.plan
+}
+
+const pruebaDe = (db: Prisma.TransactionClient | typeof prisma, venueId: string) =>
+  db.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
+
+export interface EntradaDeLaPrueba {
+  planId: string
+  clientKey?: string
+  ligaToken?: string
+  staffId?: string
+}
+
+/**
+ * DENTRO de la transacción de quien llama, que ya tomó el candado de obligaciones del negocio (y, en el alta, la organización):
+ * vuelve a leer la vigente y la regla (la oferta pudo cambiar desde la revisión de afuera) y escribe la PRUEBA, que dura los
+ * `trialDays` del plan desde ahora y congela sus funciones, sus usuarios y el número de la vigente. Si el negocio ya tiene su PRUEBA
+ * (aunque haya terminado), la devuelve tal cual: la prueba se usa una vez (R2).
+ */
+export async function escribirPruebaLocal(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  i: EntradaDeLaPrueba,
+): Promise<{ contrato: ContratoLocal; yaExistia: boolean }> {
+  const previa = await pruebaDe(tx, venueId)
+  if (previa) return { contrato: previa, yaExistia: true }
+  const vigente = await ofertaVigente(tx)
+  const plan = exigir(puedeEmpezarPruebaLocal(vigente, i.planId, i.ligaToken))
+  const startsAt = new Date()
+  const contrato = await crearContratoLocal(tx, {
+    venueId,
+    tipo: 'PRUEBA',
+    planId: plan.id,
+    ofertaNumero: vigente.number,
+    featureCodes: plan.features,
+    seatCap: plan.usuarios,
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + plan.trialDays * 86_400_000),
+    clientKey: i.clientKey,
+    creadoPorId: i.staffId ?? null,
+  })
+  return { contrato, yaExistia: false }
+}
+
+const esChoqueUnico = (e: unknown) => e instanceof P.PrismaClientKnownRequestError && e.code === 'P2002'
+
+/**
+ * E1: la dueña termina el alta con la prueba local de `planId`. El alta se cierra con la PRUEBA dentro de la MISMA transacción
+ * (`terminarAltaCobrada` por `prueba-local`): si la escritura truena, el alta no se cierra.
+ *
+ * `yaExistia: true` devuelve la PRUEBA que el negocio ya tenía SIN tocarla, aunque ya haya terminado (R2: la prueba se usa una vez):
+ * una repetición con otra llave, otro navegador o con el alta ya terminada por esta misma vía contesta lo mismo. El índice único
+ * resuelve dos llamadas a la vez: la segunda contesta la que quedó, nunca un 500.
+ */
+export async function empezarPruebaLocal(
+  organizationId: string,
+  staffId: string,
+  i: { planId: string; clientKey: string; ligaToken?: string },
+): Promise<{ contrato: ContratoLocal; yaExistia: boolean }> {
+  const venue = await prisma.venue.findFirst({ where: { organizationId }, select: { id: true }, orderBy: { createdAt: 'asc' } })
+  if (!venue) throw new ConflictError('Primero registra tu negocio.', 'ONBOARDING_VENUE_MISSING')
+  const previa = await pruebaDe(prisma, venue.id)
+  if (previa) return { contrato: previa, yaExistia: true }
+  exigir(puedeEmpezarPruebaLocal(await ofertaVigente(), i.planId, i.ligaToken))
+
+  const escrita: { valor?: { contrato: ContratoLocal; yaExistia: boolean } } = {}
+  let r: Awaited<ReturnType<typeof terminarAltaCobrada>>
+  try {
+    r = await terminarAltaCobrada(organizationId, {
+      via: 'prueba-local',
+      staffId,
+      antesDelCierre: async (tx, venueId) => {
+        await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      },
+      dentroDelCierre: async (tx, venueId) => {
+        escrita.valor = await escribirPruebaLocal(tx, venueId, { ...i, staffId })
+      },
+    })
+  } catch (e) {
+    if (!esChoqueUnico(e)) throw e
+    const ganadora = await pruebaDe(prisma, venue.id)
+    if (!ganadora) throw e
+    return { contrato: ganadora, yaExistia: true }
+  }
+
+  const hecha = escrita.valor
+  if (r.estado === 'TERMINADA' && hecha) {
+    if (!hecha.yaExistia) await restaurarLugares(hecha.contrato.venueId)
+    return hecha
+  }
+  if (r.estado !== 'NADA') {
+    const ganadora = await pruebaDe(prisma, venue.id)
+    if (ganadora) return { contrato: ganadora, yaExistia: true }
+    throw new ConflictError('Este registro ya terminó', 'ONBOARDING_ALREADY_COMPLETED')
+  }
+  switch (r.motivo) {
+    case 'SIN_TERMINOS':
+      throw new ConflictError('Acepta los términos y el aviso de privacidad para continuar', 'TERMS_NOT_ACCEPTED')
+    case 'SIN_NEGOCIO':
+      throw new ConflictError('Primero registra tu negocio.', 'ONBOARDING_VENUE_MISSING')
+    case 'PLAN_NO_CONFIRMADO':
+      throw new ConflictError('Tu pago se está confirmando. Espera unos segundos.', 'PLAN_ACTIVATION_IN_PROGRESS')
+    default:
+      throw new ConflictError('Tu registro se está terminando. Vuelve a intentar en unos segundos.', 'PLAN_ACTIVATION_IN_PROGRESS')
+  }
+}
