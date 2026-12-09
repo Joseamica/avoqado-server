@@ -19,6 +19,7 @@ import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
+import { interruptorDeLotes, tomarDelLote } from '@/services/inventory/importeDelLote'
 import {
   allocateDispatchFIFO,
   allocateReceiptFIFO,
@@ -93,6 +94,8 @@ type LockedBatch = {
   costPerUnit: Prisma.Decimal
   receivedDate: Date
   expirationDate: Date | null
+  /** Sólo con los lotes con importe prendidos (la salida lo pide en su candado). */
+  remainingValue?: Prisma.Decimal | null
 }
 
 type LockedRawMaterial = {
@@ -444,6 +447,10 @@ export async function dispatchInterVenueTransfer(
 
       const dispatchItems = new Map(input.items.map(item => [item.itemId, item]))
       if (dispatchItems.size !== transfer.items.length) throw new AppError('No se puede repetir un insumo en la salida', 400)
+      // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la salida; cada reintento de la tx la vuelve a hacer.
+      const { prendido } = interruptorDeLotes()
+      // Apagado (`Prisma.empty`) el candado sale letra por letra como hoy.
+      const importeDelLote = prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty
 
       for (const item of transfer.items) {
         const dispatchItem = dispatchItems.get(item.id)
@@ -460,7 +467,7 @@ export async function dispatchInterVenueTransfer(
         // 🔴 Lotes primero y el insumo después (hz:a66e7173:D1), el orden de la venta y de la recepción: al revés, una venta del
         // mismo insumo con un lote tomado esperaba el insumo que tenía esta salida, y la salida su lote (40P01).
         const batches = await tx.$queryRaw<LockedBatch[]>`
-        SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "expirationDate"
+        SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "expirationDate"${importeDelLote}
         FROM "StockBatch"
         WHERE "rawMaterialId" = ${item.sourceRawMaterialId}
           AND "venueId" = ${sourceVenueId}
@@ -482,12 +489,24 @@ export async function dispatchInterVenueTransfer(
         for (const [index, allocation] of allocations.entries()) {
           const previousStock = stock
           stock = stock.sub(allocation.quantity)
+          // Prendido, R1 sobre el lote de origen (bloqueado arriba). Va aquí y no en el dominio: sólo el servicio escribe el importe.
+          // Apagado no se calcula nada y todo queda como hoy. Lo que recibe el destino y `valueDispatched` son de T7.
+          const lote = prendido ? batches.find(b => b.id === allocation.batchId) : undefined
+          const salida = lote
+            ? tomarDelLote(
+                { remainingQuantity: lote.remainingQuantity, costPerUnit: lote.costPerUnit, remainingValue: lote.remainingValue ?? null },
+                allocation.quantity,
+                true,
+              )
+            : null
           await tx.stockBatch.update({
             where: { id: allocation.batchId },
             data: {
               remainingQuantity: allocation.remainingAfter,
               status: allocation.remainingAfter.equals(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
               depletedAt: allocation.remainingAfter.equals(0) ? new Date() : null,
+              // R1: el importe que le queda al lote de origen. Apagado no se escribe.
+              ...(salida ? { remainingValue: salida.remainingValue } : {}),
             },
           })
           await tx.interVenueTransferAllocation.create({
@@ -511,7 +530,7 @@ export async function dispatchInterVenueTransfer(
               unit: rawMaterial.unit,
               previousStock,
               newStock: stock,
-              costImpact: allocation.quantity.mul(allocation.costPerUnit).neg(),
+              costImpact: salida ? salida.costo.neg() : allocation.quantity.mul(allocation.costPerUnit).neg(),
               reason: `Salida de traslado ${transfer.number}`,
               reference: transfer.id,
               createdBy: staffId,

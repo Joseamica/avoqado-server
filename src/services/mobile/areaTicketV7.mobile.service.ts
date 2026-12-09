@@ -45,6 +45,7 @@ import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { createStockBatch, escribirFaltanteSinLote } from '../dashboard/fifoBatch.service'
+import { interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
 import { esInventarioDelExtra, type InventarioDelExtra } from '../inventory/inventarioDelExtra'
 import { convertUnit } from '../../utils/unitConversion'
 import { paraElAlmacen, porPorcion } from '../dashboard/recipe-cost-calculator'
@@ -3311,6 +3312,12 @@ async function consumeQuantityReservation(
   return { movementId: movement.id, orderId }
 }
 
+/**
+ * Lotes con importe (hz:77bc0e80:D41): el importe del lote en el candado, sólo prendido. Va pegado a `"costPerUnit"` en el texto:
+ * apagado (`Prisma.empty`) el SQL que sale es, letra por letra, el de hoy.
+ */
+const importeEnElCandadoDeLotes = (prendido: boolean) => (prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty)
+
 async function consumeRawMaterialReservation(
   tx: Prisma.TransactionClient,
   venueId: string,
@@ -3326,14 +3333,17 @@ async function consumeRawMaterialReservation(
   if (materials.length !== 1) {
     throw domainError(409, 'AREA_TICKET_INVENTORY_FINALIZATION_FAILED', 'No encontramos el insumo reservado.')
   }
+  // Una sola lectura del interruptor para el candado, cada lote y el faltante de este apartado.
+  const { prendido } = interruptorDeLotes()
   const batches = await tx.$queryRaw<
     Array<{
       id: string
       remainingQuantity: Prisma.Decimal
       costPerUnit: Prisma.Decimal
+      remainingValue?: Prisma.Decimal | null
     }>
   >`
-    SELECT id, "remainingQuantity", "costPerUnit"
+    SELECT id, "remainingQuantity", "costPerUnit"${importeEnElCandadoDeLotes(prendido)}
     FROM "StockBatch"
     WHERE "venueId" = ${venueId}
       AND "rawMaterialId" = ${reservation.inventoryId}
@@ -3352,13 +3362,20 @@ async function consumeRawMaterialReservation(
     if (used.lessThanOrEqualTo(0)) continue
     const previousStock = currentStock
     currentStock = currentStock.sub(used)
-    const batchRemaining = available.sub(used)
+    // R1: apagado da `usado × costo` sin redondear (lo de hoy) y no escribe el importe.
+    const tomado = tomarDelLote(
+      { remainingQuantity: available, costPerUnit: batch.costPerUnit, remainingValue: batch.remainingValue ?? null },
+      used,
+      prendido,
+    )
+    const batchRemaining = tomado.remainingQuantity
     await tx.stockBatch.update({
       where: { id: batch.id },
       data: {
         remainingQuantity: batchRemaining,
         status: batchRemaining.isZero() ? 'DEPLETED' : 'ACTIVE',
         depletedAt: batchRemaining.isZero() ? new Date() : null,
+        ...(prendido ? { remainingValue: tomado.remainingValue } : {}),
       },
     })
     const movement = await tx.rawMaterialMovement.create({
@@ -3371,7 +3388,7 @@ async function consumeRawMaterialReservation(
         unit: materials[0].unit,
         previousStock,
         newStock: currentStock,
-        costImpact: used.mul(batch.costPerUnit).neg(),
+        costImpact: tomado.costo.neg(),
         reason: 'Venta de vale por área',
         reference: reservation.id,
         createdBy: staffId,
@@ -3386,6 +3403,7 @@ async function consumeRawMaterialReservation(
       rawMaterialId: reservation.inventoryId,
       unit: materials[0].unit,
       costPerUnit: materials[0].costPerUnit,
+      prendido,
       faltante: remaining,
       previousStock: currentStock,
       type: 'USAGE',
@@ -3900,6 +3918,8 @@ interface LockedAreaOrderInventoryTarget extends AggregatedAreaOrderInventoryDem
     id: string
     remainingQuantity: Prisma.Decimal
     costPerUnit: Prisma.Decimal
+    /** Sólo con los lotes con importe prendidos. */
+    remainingValue?: Prisma.Decimal | null
   }>
 }
 
@@ -4277,6 +4297,8 @@ async function consumeUnreservedAreaOrderInventory(
 ): Promise<void> {
   const demands = await buildUnreservedAreaOrderInventoryDemands(tx, venueId, orderId)
   const lockedTargets: LockedAreaOrderInventoryTarget[] = []
+  // Una sola lectura del interruptor para los candados, cada lote y los faltantes de esta orden (hz:77bc0e80:D41).
+  const { prendido } = interruptorDeLotes()
 
   for (const demand of demands) {
     const rows =
@@ -4305,8 +4327,10 @@ async function consumeUnreservedAreaOrderInventory(
       continue
     }
 
-    const batches = await tx.$queryRaw<Array<{ id: string; remainingQuantity: Prisma.Decimal; costPerUnit: Prisma.Decimal }>>`
-      SELECT id, "remainingQuantity", "costPerUnit"
+    const batches = await tx.$queryRaw<
+      Array<{ id: string; remainingQuantity: Prisma.Decimal; costPerUnit: Prisma.Decimal; remainingValue?: Prisma.Decimal | null }>
+    >`
+      SELECT id, "remainingQuantity", "costPerUnit"${importeEnElCandadoDeLotes(prendido)}
       FROM "StockBatch"
       WHERE "venueId" = ${venueId}
         AND "rawMaterialId" = ${demand.inventoryId}
@@ -4381,13 +4405,20 @@ async function consumeUnreservedAreaOrderInventory(
       if (used.lessThanOrEqualTo(0)) continue
       const previousStock = currentStock
       currentStock = currentStock.sub(used)
-      const batchRemaining = batchAvailable.sub(used)
+      // R1: apagado da `usado × costo` sin redondear (lo de hoy) y no escribe el importe.
+      const tomado = tomarDelLote(
+        { remainingQuantity: batchAvailable, costPerUnit: batch.costPerUnit, remainingValue: batch.remainingValue ?? null },
+        used,
+        prendido,
+      )
+      const batchRemaining = tomado.remainingQuantity
       await tx.stockBatch.update({
         where: { id: batch.id },
         data: {
           remainingQuantity: batchRemaining,
           status: batchRemaining.isZero() ? 'DEPLETED' : 'ACTIVE',
           depletedAt: batchRemaining.isZero() ? new Date() : null,
+          ...(prendido ? { remainingValue: tomado.remainingValue } : {}),
         },
       })
       await tx.rawMaterialMovement.create({
@@ -4400,7 +4431,7 @@ async function consumeUnreservedAreaOrderInventory(
           unit: target.unit,
           previousStock,
           newStock: currentStock,
-          costImpact: used.mul(batch.costPerUnit).neg(),
+          costImpact: tomado.costo.neg(),
           reason: 'Venta de orden con vales por área',
           reference: orderId,
           createdBy: staffId,
@@ -4415,6 +4446,7 @@ async function consumeUnreservedAreaOrderInventory(
         rawMaterialId: target.inventoryId,
         unit: target.unit,
         costPerUnit: target.costPerUnit,
+        prendido,
         faltante: remaining,
         previousStock: currentStock,
         type: 'USAGE',

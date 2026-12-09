@@ -54,6 +54,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
+import { interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
 import {
   calcularTotalesDeOrden,
   importeDelRenglon,
@@ -2649,6 +2650,9 @@ export async function applyItemReceiveStatusInTx(
     // «liberar» se esperaban entre sí (40P01), y además le volvía a restar al saldo lo que la retención ya había sacado.
     previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
     newStock = previousStock.add(deltaInRmUnit)
+    // Lotes con importe (hz:77bc0e80:D41): una lectura para esta baja. Prendido, el importe se lee en la misma relectura bajo candado
+    // (sin candado nuevo) y cada lote suelta su parte con R1; apagado, ni se lee ni se escribe.
+    const { prendido } = interruptorDeLotes()
     await bloquearLotesSinEsperar(
       tx,
       venueId,
@@ -2656,7 +2660,7 @@ export async function applyItemReceiveStatusInTx(
     )
     const bajoCandado = await tx.stockBatch.findMany({
       where: { id: { in: liveBatches.map(b => b.id) }, venueId },
-      select: { id: true, status: true, remainingQuantity: true, initialQuantity: true },
+      select: { id: true, status: true, remainingQuantity: true, initialQuantity: true, ...(prendido ? { remainingValue: true } : {}) },
       take: liveBatches.length,
     })
     const cambio = liveBatches.some(b => {
@@ -2680,6 +2684,7 @@ export async function applyItemReceiveStatusInTx(
     let remaining = absDelta
     // Sort newest first — last receives are reversed before older ones
     const sortedBatches = [...liveBatches].sort((a, b) => b.receivedDate.getTime() - a.receivedDate.getTime())
+    let tomadoDeLosLotes = new Decimal(0)
 
     for (const batch of sortedBatches) {
       if (remaining.lessThanOrEqualTo(0)) break
@@ -2690,6 +2695,19 @@ export async function applyItemReceiveStatusInTx(
       const newRemainingInBatch = batch.remainingQuantity.minus(reduceBy)
       const newInitialInBatch = batch.initialQuantity.minus(reduceBy)
       const fullyReversed = newInitialInBatch.lessThanOrEqualTo(0)
+      const salida = prendido
+        ? tomarDelLote(
+            {
+              remainingQuantity: batch.remainingQuantity,
+              costPerUnit: batch.costPerUnit,
+              remainingValue:
+                (bajoCandado.find(f => f.id === batch.id) as { remainingValue?: Decimal | null } | undefined)?.remainingValue ?? null,
+            },
+            reduceBy,
+            true,
+          )
+        : null
+      if (salida) tomadoDeLosLotes = tomadoDeLosLotes.add(salida.costo)
       await tx.stockBatch.update({
         where: { id: batch.id },
         data: {
@@ -2697,6 +2715,7 @@ export async function applyItemReceiveStatusInTx(
           remainingQuantity: newRemainingInBatch,
           status: fullyReversed ? BatchStatus.QUARANTINED : batch.status,
           depletedAt: fullyReversed ? receivedDate : batch.depletedAt,
+          ...(salida ? { remainingValue: salida.remainingValue } : {}),
         },
       })
       remaining = remaining.minus(reduceBy)
@@ -2734,6 +2753,8 @@ export async function applyItemReceiveStatusInTx(
         // El precio de la orden por unidad del insumo, como la entrada: con presentación el precio es POR CAJA y sin dividir entre el
         // factor el Historial mostraba $360 el kilo (Codex r3 #8). Sin factor positivo, la aproximación de antes.
         costImpact: (() => {
+          // Prendido (R1): lo que de verdad salió de los lotes, para que el kardex y el importe de los lotes cuadren al centavo.
+          if (prendido) return tomadoDeLosLotes.neg()
           // Lo pagado por lo que baja EN LA ORDEN, como la entrada (lo pagado), si lo recibido en la orden cuadra con los lotes:
           // 1 oz de $600 son 28.3495 g y el lote guardó 28.350; precio por gramo × 28.350 restaba $600.0106 (Codex D1 código r2 #2).
           if (toRmUnit(item.quantityReceived).toDecimalPlaces(3).equals(receivedTotal))

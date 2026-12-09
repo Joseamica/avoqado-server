@@ -8,6 +8,7 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { centavos, interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
 import logger from '../../config/logger'
 
 /** Un insumo que ya no está en el negocio (borrado, archivado o de otra sucursal). Se lee en el panel y en el POS. */
@@ -210,15 +211,23 @@ export async function bloquearLotesSinEsperar(tx: Prisma.TransactionClient, venu
 const COSTO_MAXIMO_DE_UN_MOVIMIENTO = new Decimal('999999.9999')
 
 /**
+ * El costo de un movimiento sin lote: con los lotes con importe prendidos va en centavos, como todo lo que sale de un lote (R1), para
+ * que el costo de ventas sume centavos exactos; apagado, a 4 decimales como la columna, igual que hoy (hz:77bc0e80:D41).
+ */
+function redondearCosto(x: Decimal, prendido: boolean): Decimal {
+  return prendido ? centavos(x) : x.toDecimalPlaces(4)
+}
+
+/**
  * Costo del faltante de una venta (lo que se restó sin lote): al costo vigente del insumo, redondeado a 4 decimales como la
  * columna. `null` (costo desconocido) cuando el insumo no tiene costo válido: un 0 diría «se consumió gratis» y bajaría el
  * costo de la venta en el reporte de margen; `null` es lo mismo que ya escribe la merma «sin lotes». También `null` si no
  * cabe en la columna: el costo nunca puede impedir que la venta reste.
  */
-function costoDelFaltante(faltante: Decimal, costPerUnit: Prisma.Decimal | null | undefined): Decimal | null {
+function costoDelFaltante(faltante: Decimal, costPerUnit: Prisma.Decimal | null | undefined, prendido: boolean): Decimal | null {
   const costo = new Decimal(costPerUnit ?? 0)
   if (!costo.isFinite() || costo.lessThanOrEqualTo(0)) return null
-  const impacto = faltante.mul(costo).toDecimalPlaces(4)
+  const impacto = redondearCosto(faltante.mul(costo), prendido)
   if (impacto.greaterThan(COSTO_MAXIMO_DE_UN_MOVIMIENTO)) {
     // No cabe en la columna y no puede tumbar la venta (con lote, el mismo monto ya truena hoy). Queda a la vista aquí: ese
     // costo no llega al costo de ventas (`cogs.service`) hasta que alguien lo concilie.
@@ -246,6 +255,8 @@ export async function escribirFaltanteSinLote(
     costPerUnit: Prisma.Decimal | null | undefined
     /** Si viene, es el costo del movimiento tal cual (lo calcula quien llama); si no, el faltante al costo de hoy. */
     costoExacto?: Decimal
+    /** El interruptor de los lotes con importe, leído UNA vez por quien abrió la operación: prendido, el costo va en centavos. */
+    prendido: boolean
     faltante: Decimal
     previousStock: Prisma.Decimal
     type: RawMaterialMovementType
@@ -267,7 +278,7 @@ export async function escribirFaltanteSinLote(
       unit: args.unit,
       previousStock: args.previousStock,
       newStock: new Decimal(args.previousStock).sub(args.faltante),
-      costImpact: args.costoExacto ?? costoDelFaltante(args.faltante, args.costPerUnit),
+      costImpact: args.costoExacto ?? costoDelFaltante(args.faltante, args.costPerUnit, args.prendido),
       reason: args.reason,
       reference: args.reference,
       createdBy: args.createdBy,
@@ -444,8 +455,11 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
 /**
  * Get active batches for a raw material ordered by FIFO (oldest first)
  */
-export async function getActiveBatchesFIFO(venueId: string, rawMaterialId: string): Promise<any[]> {
+export async function getActiveBatchesFIFO(venueId: string, rawMaterialId: string, prendido = false): Promise<any[]> {
   const batches = await prisma.stockBatch.findMany({
+    // Con los lotes con importe prendidos, el lector de prueba (`allocateStockFIFO`) reparte con R1 y necesita el importe de cada
+    // lote; apagado la consulta es la de hoy (la columna está en el `omit` global).
+    ...(prendido ? { omit: { remainingValue: false } } : {}),
     where: {
       venueId,
       rawMaterialId,
@@ -483,7 +497,15 @@ export type LockedStockBatch = {
   receivedDate: Date
   batchNumber: string
   unit: string
+  /** Sólo con los lotes con importe prendidos (el candado la pide); apagado no se lee. */
+  remainingValue?: Prisma.Decimal | null
 }
+
+/**
+ * El importe del lote en el candado, sólo con el interruptor prendido. Va pegado a `unit` en el texto: apagado (`Prisma.empty`) el
+ * SQL que sale es, letra por letra, el de hoy (hz:77bc0e80:D41, «Apagado = hoy»).
+ */
+const importeEnElCandado = (prendido: boolean) => (prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty)
 
 /**
  * Lock stock batches for FIFO allocation using PostgreSQL row-level locking
@@ -499,7 +521,12 @@ export type LockedStockBatch = {
  *
  * @throws Error if batches are already locked (code 55P03 - lock_not_available)
  */
-async function lockBatchesForAllocation(tx: Prisma.TransactionClient, rawMaterialId: string, venueId: string): Promise<LockedStockBatch[]> {
+async function lockBatchesForAllocation(
+  tx: Prisma.TransactionClient,
+  rawMaterialId: string,
+  venueId: string,
+  prendido = false,
+): Promise<LockedStockBatch[]> {
   // venueId en el WHERE: aislamiento multi-tenant a nivel de la función, no
   // solo del caller HTTP — un rawMaterialId ajeno no debe bloquear ni deducir
   // lotes de otro venue.
@@ -510,7 +537,7 @@ async function lockBatchesForAllocation(tx: Prisma.TransactionClient, rawMateria
       "costPerUnit",
       "receivedDate",
       "batchNumber",
-      unit
+      unit${importeEnElCandado(prendido)}
     FROM "StockBatch"
     WHERE "rawMaterialId" = ${rawMaterialId}
       AND "venueId" = ${venueId}
@@ -537,9 +564,10 @@ export async function lockBatchesForFEFOAllocation(
   tx: Prisma.TransactionClient,
   rawMaterialId: string,
   venueId: string,
+  prendido = false,
 ): Promise<LockedStockBatch[]> {
   return tx.$queryRaw<LockedStockBatch[]>`
-    SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "batchNumber", unit
+    SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "batchNumber", unit${importeEnElCandado(prendido)}
     FROM "StockBatch"
     WHERE "rawMaterialId" = ${rawMaterialId}
       AND "venueId" = ${venueId}
@@ -555,8 +583,22 @@ export function lockWasteBatchesInTx(
   venueId: string,
   rawMaterialId: string,
   order: BatchAllocationOrder,
+  // Sólo agrega el importe a las columnas del MISMO candado: no cambia qué filas bloquea ni en qué orden.
+  prendido = false,
 ): Promise<LockedStockBatch[]> {
-  return order === 'FEFO' ? lockBatchesForFEFOAllocation(tx, rawMaterialId, venueId) : lockBatchesForAllocation(tx, rawMaterialId, venueId)
+  return order === 'FEFO'
+    ? lockBatchesForFEFOAllocation(tx, rawMaterialId, venueId, prendido)
+    : lockBatchesForAllocation(tx, rawMaterialId, venueId, prendido)
+}
+
+/** Lo que sale de un lote: cantidad, su costo (positivo) y lo que le queda (cantidad e importe; el importe, nulo si está apagado). */
+export type AsignacionDeLote = {
+  batchId: string
+  batchNumber: string
+  quantityToDeduct: Decimal
+  costImpact: Decimal
+  remainingAfter: Decimal
+  remainingValue: Decimal | null
 }
 
 /**
@@ -565,6 +607,10 @@ export function lockWasteBatchesInTx(
  * This is a pure calculation function - receives batches, returns allocations.
  * Used internally by both locked and non-locked allocation functions.
  * Reparte en el orden en que recibe los lotes, así que sirve igual para FIFO y FEFO.
+ *
+ * Cada lote sale con R1 (`tomarDelLote`, hz:77bc0e80:D41): `costImpact` es lo que se lleva (positivo) y `remainingValue` el importe
+ * que le queda al lote, que quien escribe guarda. Apagado: `costImpact = q × costo` sin redondear y `remainingValue` nulo (no se
+ * escribe la columna), lo de hoy. `prendido` lo lee quien abrió la operación, una sola vez, y lo pasa: nunca se lee aquí.
  */
 export function calculateFIFOAllocations(
   batches: Array<{
@@ -572,26 +618,16 @@ export function calculateFIFOAllocations(
     batchNumber: string
     remainingQuantity: Prisma.Decimal
     costPerUnit: Prisma.Decimal
+    remainingValue?: Prisma.Decimal | null
   }>,
   quantityNeeded: number | Prisma.Decimal,
+  prendido: boolean,
 ): {
-  allocations: Array<{
-    batchId: string
-    batchNumber: string
-    quantityToDeduct: Decimal
-    costImpact: Decimal
-    remainingAfter: Decimal
-  }>
+  allocations: AsignacionDeLote[]
   remainingToAllocate: Decimal
   totalAvailable: Decimal
 } {
-  const allocations: Array<{
-    batchId: string
-    batchNumber: string
-    quantityToDeduct: Decimal
-    costImpact: Decimal
-    remainingAfter: Decimal
-  }> = []
+  const allocations: AsignacionDeLote[] = []
 
   let remainingToAllocate = new Decimal(quantityNeeded)
   const totalAvailable = batches.reduce((sum, b) => sum.add(b.remainingQuantity), new Decimal(0))
@@ -602,15 +638,19 @@ export function calculateFIFOAllocations(
     }
 
     const quantityFromThisBatch = Decimal.min(batch.remainingQuantity, remainingToAllocate)
-    const costImpact = quantityFromThisBatch.mul(batch.costPerUnit)
-    const remainingAfter = batch.remainingQuantity.sub(quantityFromThisBatch)
+    const tomado = tomarDelLote(
+      { remainingQuantity: batch.remainingQuantity, costPerUnit: batch.costPerUnit, remainingValue: batch.remainingValue ?? null },
+      quantityFromThisBatch,
+      prendido,
+    )
 
     allocations.push({
       batchId: batch.id,
       batchNumber: batch.batchNumber,
       quantityToDeduct: quantityFromThisBatch,
-      costImpact,
-      remainingAfter,
+      costImpact: tomado.costo,
+      remainingAfter: tomado.remainingQuantity,
+      remainingValue: tomado.remainingValue,
     })
 
     remainingToAllocate = remainingToAllocate.sub(quantityFromThisBatch)
@@ -632,26 +672,16 @@ export function calculateFIFOAllocations(
  *
  * @deprecated Use deductStockFIFO for write operations
  */
-export async function allocateStockFIFO(
-  venueId: string,
-  rawMaterialId: string,
-  quantityNeeded: number,
-): Promise<
-  Array<{
-    batchId: string
-    batchNumber: string
-    quantityToDeduct: Decimal
-    costImpact: Decimal
-    remainingAfter: Decimal
-  }>
-> {
-  const batches = await getActiveBatchesFIFO(venueId, rawMaterialId)
+export async function allocateStockFIFO(venueId: string, rawMaterialId: string, quantityNeeded: number): Promise<AsignacionDeLote[]> {
+  // L4: prendido, el lector de prueba reparte con la misma R1 que la salida real, para que el costo que anticipa sea el que saldrá.
+  const { prendido } = interruptorDeLotes()
+  const batches = await getActiveBatchesFIFO(venueId, rawMaterialId, prendido)
 
   if (batches.length === 0) {
     throw new AppError(`No active batches available for raw material ${rawMaterialId}`, 400)
   }
 
-  const result = calculateFIFOAllocations(batches, quantityNeeded)
+  const result = calculateFIFOAllocations(batches, quantityNeeded, prendido)
 
   // Check if we could fulfill the entire quantity
   if (result.remainingToAllocate.greaterThan(0)) {
@@ -790,6 +820,11 @@ export async function deductStockFIFOInTx(
      * también en $0 (un cero histórico no se vuelve «costo desconocido» que otro lector leería al precio de hoy; Codex r5 #6).
      */
     costoDelFaltantePorUnidad?: Prisma.Decimal
+    /**
+     * El interruptor de los lotes con importe, si quien llama ya lo leyó para la misma operación (la merma valúa su reporte con el
+     * mismo reparto antes de llamar aquí): así el reporte y sus movimientos nunca salen con reglas distintas. Si no viene, se lee aquí.
+     */
+    prendido?: boolean
   },
   // Con el default, todo llamador que no lo pase conserva el orden FIFO de siempre.
   allocationOrder: BatchAllocationOrder = 'FIFO',
@@ -810,7 +845,10 @@ export async function deductStockFIFOInTx(
 
   // 1. Lock batches FIRST (inside transaction) - prevents race conditions. Se bloquean en el orden de siempre (el mismo de la venta)
   // y sólo el reparto pone primero `primeroElLote`.
-  const bloqueados = await lockWasteBatchesInTx(tx, venueId, rawMaterialId, allocationOrder)
+  // El interruptor de los lotes con importe se lee UNA vez por operación (hz:77bc0e80:D41): candado, reparto, lotes y faltante usan
+  // el mismo valor. Un reintento de la tx vuelve a entrar aquí y lo relee, junto con los lotes.
+  const prendido = metadata.prendido ?? interruptorDeLotes().prendido
+  const bloqueados = await lockWasteBatchesInTx(tx, venueId, rawMaterialId, allocationOrder, prendido)
   const primero = metadata.primeroElLote
   const lockedBatches = primero ? [...bloqueados.filter(b => b.id === primero), ...bloqueados.filter(b => b.id !== primero)] : bloqueados
   const faltanteEnNegativo = metadata.faltanteEnNegativo === true
@@ -820,7 +858,7 @@ export async function deductStockFIFOInTx(
   }
 
   // 2. Calculate FIFO allocations from locked batches
-  const result = calculateFIFOAllocations(lockedBatches, quantityToDeduct)
+  const result = calculateFIFOAllocations(lockedBatches, quantityToDeduct, prendido)
 
   if (result.remainingToAllocate.greaterThan(0) && !faltanteEnNegativo) {
     throw new AppError(`Insufficient stock. Needed: ${quantityToDeduct}, Available: ${result.totalAvailable.toNumber()}`, 400)
@@ -842,6 +880,8 @@ export async function deductStockFIFOInTx(
         remainingQuantity: allocation.remainingAfter,
         status: allocation.remainingAfter.equals(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
         depletedAt: allocation.remainingAfter.equals(0) ? new Date() : undefined,
+        // R1: el importe que le queda al lote. Apagado no se escribe (el `data` es el de hoy).
+        ...(prendido ? { remainingValue: allocation.remainingValue } : {}),
       },
     })
 
@@ -887,8 +927,9 @@ export async function deductStockFIFOInTx(
       costPerUnit: rawMaterial.costPerUnit,
       costoExacto:
         metadata.costoDelFaltantePorUnidad !== undefined
-          ? faltante.mul(metadata.costoDelFaltantePorUnidad).toDecimalPlaces(4).neg()
+          ? redondearCosto(faltante.mul(metadata.costoDelFaltantePorUnidad), prendido).neg()
           : undefined,
+      prendido,
       faltante,
       previousStock: cumulativeStock,
       type: movementType,
