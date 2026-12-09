@@ -16,7 +16,7 @@ import { ordenDescuentaInventarioSql } from '../services/inventory/inventoryPost
 import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-integrity-watchdog-legacy'
 
 /**
- * Vigilante de integridad del dinero — PRUEBA TEMPORAL DE 4 DÍAS.
+ * Vigilante de integridad del dinero — PERMANENTE.
  *
  * Origen (2026-08-03): auditando clases de error de Odoo/ERPNext/Square encontramos un bug REAL
  * (descuentos apilados dejaban `Order.total` NEGATIVO y `remainingBalance = Math.max(0,…)` lo
@@ -27,11 +27,10 @@ import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-int
  * Este job convierte esas revisiones manuales en una alarma automática: corre cada 6 h, calla si
  * todo está bien, y grita con detalle si algo se rompe.
  *
- * 🔴 La prueba original era de 4 días (hasta 2026-08-07). El 2026-08-06 el founder decidió
- * EXTENDERLA: la primera corrida encontró 7 problemas reales de backlog y validó las 4
- * invariantes sin falsos positivos, así que sigue vigilando hasta WATCHDOG_UNTIL (abajo).
- * Para volverlo permanente de verdad: quitar el bloque de expiración. Para matarlo antes:
- * quitar el .start() en server.ts.
+ * Nació como prueba de 4 días (hasta 2026-08-07); el 2026-08-06 se extendió al 31-dic-2026 y
+ * el 2026-12-09 se volvió permanente (hz:38974bf4:D1): es la única detección automática de
+ * estos errores de dinero y la regla de dinero del método («siempre hay un control») se apoya
+ * en él. Para apagarlo: quitar el .start() en server.ts.
  *
  * ── Calibración (verificada contra producción 2026-08-03, NO cambiar a ciegas) ────────────────
  * Estas convenciones son la diferencia entre una alarma útil y 1,465 falsos positivos:
@@ -49,9 +48,6 @@ import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-int
  *  • El resumen reporta el total REAL por tipo (consulta de conteo sin tope); el detalle sí lleva
  *    `LIMIT`. Antes el «201 constante» en Better Stack era el tope, no el estado.
  */
-
-/** Última fecha (inclusive) en que el vigilante trabaja. Después: no-op. */
-const WATCHDOG_UNTIL = new Date('2026-12-31T00:00:00-06:00')
 
 /**
  * Corte de la invariante «orden pagada sin cobro»: sólo órdenes creadas desde este día. Es la
@@ -175,7 +171,6 @@ interface Violation {
 }
 
 export interface WatchdogRun {
-  expired: boolean
   /** Total REAL de violaciones (sin tope), ya sin los casos triados. */
   total: number
   /** Cuántas se escribieron al log (acotado por DETAIL_LIMIT_POR_CHECK, por invariante). */
@@ -411,7 +406,6 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
 
 export class MoneyIntegrityWatchdogJob {
   private job: CronJob | null = null
-  private expiredAnnounced = false
 
   /** Cada 6 h, en el minuto 17 para no chocar con la estampida del :00 (ver cron-jobs.md). */
   private readonly CRON_PATTERN = '17 */6 * * *'
@@ -423,7 +417,7 @@ export class MoneyIntegrityWatchdogJob {
   start(): void {
     if (!this.job) return
     this.job.start()
-    logger.info(`💰 Money integrity watchdog started — ${this.CRON_PATTERN}, se auto-apaga el ${WATCHDOG_UNTIL.toISOString().slice(0, 10)}`)
+    logger.info(`💰 Money integrity watchdog started — ${this.CRON_PATTERN}`)
   }
 
   stop(): void {
@@ -439,15 +433,7 @@ export class MoneyIntegrityWatchdogJob {
 
   /** Una pasada completa. Nunca lanza: un fallo se reporta y el cron sigue vivo. */
   async runNow(now: Date = new Date()): Promise<WatchdogRun> {
-    const quiet: WatchdogRun = { expired: false, total: 0, mostrados: 0, porTipo: {} }
-    if (now >= WATCHDOG_UNTIL) {
-      if (!this.expiredAnnounced) {
-        this.expiredAnnounced = true
-        logger.info('💰 [Money watchdog] Periodo de prueba de 4 días terminado — el vigilante ya no revisa nada.')
-      }
-      return { ...quiet, expired: true }
-    }
-
+    const quiet: WatchdogRun = { total: 0, mostrados: 0, porTipo: {} }
     try {
       const { counts: todos, rows } = await this.check(now)
 
@@ -521,7 +507,7 @@ export class MoneyIntegrityWatchdogJob {
         mostrados: violations.length,
         topePorCheck: DETAIL_LIMIT_POR_CHECK,
       })
-      return { expired: false, total, mostrados: violations.length, porTipo, ...historicalResult, ...backlogResult }
+      return { total, mostrados: violations.length, porTipo, ...historicalResult, ...backlogResult }
     } catch (err) {
       logger.error('❌ [Money watchdog] La revisión falló', { error: err instanceof Error ? err.message : err })
       return quiet
