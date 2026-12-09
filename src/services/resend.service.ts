@@ -1607,7 +1607,8 @@ interface PurchaseOrderEmailData {
     total: string
   }>
   subtotal: string
-  taxRate: number
+  /** La tasa única de la orden (fracción: 0.16). `null` = orden por renglón (D8): no hay una sola tasa y el correo dice «IVA estimado». */
+  taxRate: number | null
   taxAmount: string
   /** La comisión de la orden, si tiene (> 0): sin esta fila, Subtotal + Impuesto no daba el Total (hz:7b93121d:D3). */
   commission?: { rate: number; amount: string } | null
@@ -1678,7 +1679,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
       .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${item.unitPrice} = $${item.total}`)
       .join('\n')
 
-    const impuesto = (nombre: string) => conTasa(nombre, data.taxRate, Number(data.taxAmount))
+    const impuesto = (nombre: string) => (data.taxRate === null ? 'IVA estimado' : conTasa(nombre, data.taxRate, Number(data.taxAmount)))
     const comision = (nombre: string, c: { rate: number; amount: string }) => conTasa(nombre, c.rate, Number(c.amount))
     const th = (texto: string, align: 'left' | 'right') =>
       `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`

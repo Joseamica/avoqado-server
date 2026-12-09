@@ -54,9 +54,12 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
+import { ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
 import {
   calcularTotalesDeOrden,
   calcularTotalesPorRenglon,
+  desgloseDeLaOrden,
+  ordenPorRenglon,
   IVAS_DE_COMPRA,
   esIvaCompra,
   type IvaCompra,
@@ -646,7 +649,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       staffEmail,
       items: formattedItems,
       subtotal: po.subtotal.toFixed(2),
-      taxRate: po.taxRate.toNumber(),
+      // null = orden por renglón: no hay una tasa única que imprimir y el correo dice «IVA estimado» (D8, spec §5.1).
+      taxRate: ordenPorRenglon(po) ? null : po.taxRate.toNumber(),
       taxAmount: po.taxAmount.toFixed(2),
       commission:
         po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
@@ -850,6 +854,20 @@ export async function getPurchaseOrder(
 
   return {
     ...purchaseOrder,
+    // D8 (spec §5.1 «Al leer»): el desglose por tasa se calcula al leer, con el mismo juez que el PDF y el correo. Tasa a 4
+    // decimales (como su columna) y dinero a 2, en texto: nada de float.
+    ivaPorRenglon: ordenPorRenglon(purchaseOrder),
+    ivaPorTasa: desgloseDeLaOrden(purchaseOrder).map(fila => ({
+      tasa: fila.tasa.toFixed(4),
+      base: fila.base.toFixed(2),
+      importe: fila.importe.toFixed(2),
+    })),
+    // El IVA VIGENTE del artículo (aunque esté inactivo) para editar y «Duplicar»: el del insumo ya viene en `rawMaterial.ivaCompra`;
+    // el del producto se traduce de su IVA de ventas.
+    items: purchaseOrder.items.map(item => ({
+      ...item,
+      product: item.product && { ...item.product, ivaCompraTraducido: ivaDeCompraDelProducto(item.product.ivaTratamiento) },
+    })),
     createdById: purchaseOrder.createdById || purchaseOrder.createdBy || null,
     createdBy,
   } as any
@@ -3217,6 +3235,13 @@ export async function generateLabels(
   return renderLabelsPdf(labelItems, config)
 }
 
+/** Lo que dice la celda «IVA» del PDF de una orden por renglón, según el `ivaCompra` de ESE renglón. */
+function etiquetaDelIvaDelRenglon(ivaCompra: string | null): string {
+  if (ivaCompra === 'IVA_16') return '16 %'
+  if (ivaCompra === 'IVA_0') return 'Tasa 0 %'
+  return 'Exento'
+}
+
 /**
  * Generate PDF document for purchase order
  */
@@ -3296,9 +3321,15 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Items table
   const tableTop = doc.y + 20
-  const tableHeaders = ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
-  const colWidths = [250, 80, 90, 90]
-  const colX = [50, 300, 380, 470]
+  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Artículo»: la tabla sigue de x = 50 a 560 y
+  // cantidad, precio y total no se mueven. Una orden en cabecera (D51) queda con sus cuatro columnas de siempre.
+  const porRenglon = ordenPorRenglon(purchaseOrder)
+  const tableHeaders = porRenglon
+    ? ['Artículo', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
+    : ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
+  const colWidths = porRenglon ? [185, 60, 80, 90, 90] : [250, 80, 90, 90]
+  const colX = porRenglon ? [50, 235, 300, 380, 470] : [50, 300, 380, 470]
+  const [colNombre, colIva, colCantidad, colPrecio, colTotal] = porRenglon ? [0, 1, 2, 3, 4] : [0, -1, 1, 2, 3]
 
   // Table header
   doc.fontSize(10).font(fuente.negrita)
@@ -3328,19 +3359,25 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     // si la fila no cabe en lo que queda de la página, empieza en la siguiente, con sus cuatro columnas juntas (si se
     // pintaba primero, la cantidad cruzaba el pie y el precio caía solo en la página nueva, Codex D1 r1). 712 = el
     // «> 700» de antes para una fila de una línea (12 pt).
-    const alto = Math.max(doc.heightOfString(nombre, { width: colWidths[0] }), doc.heightOfString(cantidad, { width: colWidths[1] }))
+    const alto = Math.max(
+      doc.heightOfString(nombre, { width: colWidths[colNombre] }),
+      doc.heightOfString(cantidad, { width: colWidths[colCantidad] }),
+    )
     if (yPosition + alto > 712) {
       doc.addPage()
       yPosition = 50
     }
 
-    doc.text(nombre, colX[0], yPosition, { width: colWidths[0] })
-    doc.text(cantidad, colX[1], yPosition, {
-      width: colWidths[1],
+    doc.text(nombre, colX[colNombre], yPosition, { width: colWidths[colNombre] })
+    if (porRenglon) {
+      doc.text(etiquetaDelIvaDelRenglon(item.ivaCompra), colX[colIva], yPosition, { width: colWidths[colIva], align: 'right' })
+    }
+    doc.text(cantidad, colX[colCantidad], yPosition, {
+      width: colWidths[colCantidad],
       align: 'right',
     })
-    doc.text(`$${item.unitPrice.toFixed(2)}`, colX[2], yPosition, { width: colWidths[2], align: 'right' })
-    doc.text(`$${itemTotal.toFixed(2)}`, colX[3], yPosition, { width: colWidths[3], align: 'right' })
+    doc.text(`$${item.unitPrice.toFixed(2)}`, colX[colPrecio], yPosition, { width: colWidths[colPrecio], align: 'right' })
+    doc.text(`$${itemTotal.toFixed(2)}`, colX[colTotal], yPosition, { width: colWidths[colTotal], align: 'right' })
 
     // El siguiente artículo empieza debajo de lo más alto de esta fila, no encima.
     yPosition += Math.max(20, alto + 8)
@@ -3373,7 +3410,9 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Tax
   if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
-    doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
+    // Por renglón no hay una tasa única: «IVA estimado», sin porcentaje (el de cada renglón va en su columna).
+    const etiquetaIva = porRenglon ? 'IVA estimado' : conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())
+    doc.text(`${etiquetaIva}:`, 380, yPosition)
     doc.text(`$${purchaseOrder.taxAmount.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
     yPosition += 20
   }
