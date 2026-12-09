@@ -225,16 +225,14 @@ describe('D54 · lo que ya está pedido en órdenes abiertas, por artículo', ()
     await orden(ajena, 'SENT', [{ rawMaterialId: (await comoInsumo(ajena.venueId, 'Harina')).id, pedido: 40, unit: 'PIECE' }])
     expect(await pedidoEnOrdenesAbiertas(ajena.venueId, { productIds: [refresco.id] })).toEqual([])
 
-    // Quien pregunta por el insumo mismo lo sigue viendo como insumo, y no se cuenta dos veces si pregunta por los dos.
+    // Quien pregunta por el insumo mismo lo sigue viendo como insumo. Y lo que sale de cada artículo no depende de por qué
+    // otros se pregunte en la misma consulta: con los dos, el producto conserva la orden de la tablet (Codex r4 #6).
     const [porInsumo] = await pedidoEnOrdenesAbiertas(s.venueId, { rawMaterialIds: [sombra.id] })
     expect(porInsumo).toMatchObject({ rawMaterialId: sombra.id, productId: null, totalDeOrdenes: 1 })
     const losDos = await pedidoEnOrdenesAbiertas(s.venueId, { rawMaterialIds: [sombra.id], productIds: [galleta.id] })
-    expect(losDos.map(a => [a.rawMaterialId ?? a.productId, a.totalDeOrdenes]).sort()).toEqual(
-      [
-        [sombra.id, 1],
-        [galleta.id, 1],
-      ].sort(),
-    )
+    expect(losDos.find(a => a.rawMaterialId === sombra.id)).toEqual(porInsumo)
+    expect(losDos.find(a => a.productId === galleta.id)).toEqual(porProducto)
+    expect(losDos).toHaveLength(2)
   })
 
   it('🔴 con más órdenes que el tope enseña las más nuevas y dice cuántas son en total', async () => {

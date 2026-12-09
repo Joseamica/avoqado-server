@@ -76,7 +76,8 @@ export async function pedidoEnOrdenesAbiertas(
 
   // Una orden hecha en la tablet guarda el producto como un insumo con su mismo SKU y su mismo nombre
   // (`purchase-order.mobile.service.ts`): esos renglones cuentan para el producto. Se pide también el nombre para no atribuirle
-  // un insumo DISTINTO que sólo comparte el SKU. Si quien pregunta también pide ese insumo, se quedan con el insumo (Codex r3 #4).
+  // un insumo DISTINTO que sólo comparte el SKU. Si quien pregunta también pide ese insumo, el renglón sale en los DOS: lo que
+  // se contesta de un artículo no depende de por qué otros se pregunte en la misma consulta (Codex r3 #4 y r4 #6).
   const sombras = productIds.length
     ? await db.$queryRaw<{ insumo: string; producto: string }[]>`
         SELECT rm.id AS insumo, p.id AS producto
@@ -84,7 +85,7 @@ export async function pedidoEnOrdenesAbiertas(
         JOIN "RawMaterial" rm ON rm."venueId" = p."venueId" AND rm."deletedAt" IS NULL
           AND rm.sku = COALESCE(NULLIF(p.sku, ''), 'PROD-' || right(p.id, 6))
           AND lower(btrim(rm.name)) = lower(btrim(p.name))
-        WHERE p."venueId" = ${venueId} AND p.id = ANY(${productIds}::text[]) AND rm.id <> ALL(${rawMaterialIds}::text[])`
+        WHERE p."venueId" = ${venueId} AND p.id = ANY(${productIds}::text[])`
     : []
   const insumosDeProducto = sombras.map(x => x.insumo)
   const productosDeInsumo = sombras.map(x => x.producto)
@@ -95,14 +96,19 @@ export async function pedidoEnOrdenesAbiertas(
   // mejor lugar): el tope por artículo hace que el LIMIT del final nunca corte (artículos × renglones).
   const filas = await db.$queryRaw<Fila[]>`
     WITH pendientes AS (
-      SELECT CASE WHEN s.producto IS NULL THEN i."rawMaterialId" END AS "rawMaterialId",
-             COALESCE(i."productId", s.producto) AS "productId",
+      SELECT a."rawMaterialId", a."productId",
              po.id, po."orderNumber", po.status, po."createdAt", i.unit, i."presentationName",
              SUM(i."quantityOrdered" - i."quantityReceived") AS pendiente
       FROM "PurchaseOrderItem" i
       JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
-      LEFT JOIN unnest(${insumosDeProducto}::text[], ${productosDeInsumo}::text[]) AS s(insumo, producto)
-        ON s.insumo = i."rawMaterialId" AND i."productId" IS NULL
+      CROSS JOIN LATERAL (
+        SELECT i."rawMaterialId", i."productId"
+        WHERE i."productId" = ANY(${productIds}::text[]) OR i."rawMaterialId" = ANY(${rawMaterialIds}::text[])
+        UNION ALL
+        SELECT NULL::text, s.producto
+        FROM unnest(${insumosDeProducto}::text[], ${productosDeInsumo}::text[]) AS s(insumo, producto)
+        WHERE s.insumo = i."rawMaterialId" AND i."productId" IS NULL
+      ) AS a("rawMaterialId", "productId")
       WHERE po."venueId" = ${venueId}
         AND po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
         AND i."receiveStatus" NOT IN ('DAMAGED', 'NOT_PROCESSED')
