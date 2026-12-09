@@ -8,55 +8,7 @@ import { terminalRegistry } from '../../communication/sockets/terminal-registry'
 import { heartbeatSchema } from '../../schemas/tpv.schema'
 import { buildAudienceConditions } from '../../services/appUpdate/audienceTargeting'
 import { AppEnvironment, UpdateMode } from '@prisma/client'
-import { huellaDelTicket } from '../../services/dashboard/receiptLayout/devicePayload.service'
-
-/** hz:41d22374:D2 · B: la huella del ticket para el latido, con tope de 1 s; nunca lanza. */
-export const TOPE_DE_LA_HUELLA_MS = 1000
-
-/**
- * B (Codex r6 #3 y r7 #3): una sola lectura del ticket por negocio a la vez, y su huella les sirve 10 s a todas sus terminales.
- * Así el latido no suma una consulta por terminal, y si la base va lenta hay a lo más una lectura nueva por negocio cada 10 s: una
- * que se cuelga se reemplaza a los 10 s, no retiene el texto nuevo. El texto nuevo puede tardar esos 10 s más (dentro de «unos
- * 30 s, hasta ~1 min»). La memoria es del proceso (una instancia).
- */
-export const VIGENCIA_DE_LA_HUELLA_MS = 10_000
-const huellasPorNegocio = new Map<string, { huella: Promise<string | null>; vence: number }>()
-export const olvidarHuellasDelTicket = () => huellasPorNegocio.clear() // pruebas
-
-function huellaDelNegocio(venueId: string): Promise<string | null> {
-  const ahora = Date.now()
-  const guardada = huellasPorNegocio.get(venueId)
-  if (guardada && ahora < guardada.vence) return guardada.huella
-  // ponytail: un renglón por negocio con terminales vivas (cientos); se barre lo vencido si crece de más.
-  if (huellasPorNegocio.size > 5000) for (const [id, e] of huellasPorNegocio) if (e.vence <= ahora) huellasPorNegocio.delete(id)
-  const entrada = { huella: huellaDelTicket(venueId), vence: ahora + VIGENCIA_DE_LA_HUELLA_MS }
-  huellasPorNegocio.set(venueId, entrada)
-  entrada.huella.then(
-    () => (entrada.vence = Date.now() + VIGENCIA_DE_LA_HUELLA_MS),
-    () => huellasPorNegocio.get(venueId) === entrada && huellasPorNegocio.delete(venueId), // si falló, el siguiente reintenta
-  )
-  return entrada.huella
-}
-
-async function huellaConTope(venueId: string): Promise<string | null> {
-  let tope: NodeJS.Timeout | undefined
-  try {
-    return await Promise.race([
-      huellaDelNegocio(venueId),
-      new Promise<null>(resolve => {
-        tope = setTimeout(() => {
-          logger.warn('La huella del ticket tardó más de 1 s: el latido sale sin ella', { venueId })
-          resolve(null)
-        }, TOPE_DE_LA_HUELLA_MS)
-      }),
-    ])
-  } catch (error) {
-    logger.warn('No se pudo armar la huella del ticket para el latido', { venueId, error })
-    return null
-  } finally {
-    clearTimeout(tope)
-  }
-}
+import { huellaDelTicket } from '../../services/customer-display/venueSignatures'
 
 /**
  * Calculate config version for a terminal's merchant configuration
@@ -333,9 +285,14 @@ export async function processHeartbeat(req: Request<{}, {}, HeartbeatData>, res:
     const configVersion = await getMerchantConfigVersion(heartbeatData.terminalId)
 
     // hz:41d22374:D2 · B: la huella del ticket del negocio de la terminal. Si cambió, la terminal lo vuelve a bajar (~30 s).
-    // Nunca tumba ni demora el latido (la sonda de la terminal espera 8 s, Codex r5 #5): si no se puede armar o tarda más de
-    // 1 s, sale sin huella y la terminal conserva lo que tiene hasta el siguiente latido.
-    const receiptVersion = updateTerminal ? await huellaConTope(updateTerminal.venueId) : null
+    // UNA consulta indexada, como la de `configVersion` de arriba (Codex r8 #1 y #3: sin memoria compartida ni tope). Si falla,
+    // el latido sale sin huella y la terminal conserva lo que tiene; nunca tumba el latido.
+    const receiptVersion = updateTerminal
+      ? await huellaDelTicket(updateTerminal.venueId).catch(error => {
+          logger.warn('No se pudo leer la huella del ticket para el latido', { venueId: updateTerminal?.venueId, error })
+          return null
+        })
+      : null
 
     // 🚨 Backend Enforcement: Check for forced updates that cannot be bypassed
     // This is included in EVERY heartbeat response. Terminal must show ForceUpdateDialog

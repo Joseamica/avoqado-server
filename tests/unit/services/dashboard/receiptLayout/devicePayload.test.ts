@@ -2,7 +2,6 @@ import {
   buildReceiptInfo,
   getDeviceReceiptPayload,
   getDeviceReceiptPayloadWithStatus,
-  huellaDelTicket,
   RECEIPT_ASSOCIATION_COLUMNS,
   RECEIPT_EMISOR_COLUMNS,
   RECEIPT_VENUE_SELECT,
@@ -10,6 +9,11 @@ import {
 import { CANONICAL_LAYOUT } from '@/services/shared/receiptLayout'
 import { getVenueById } from '@/services/tpv/venue.tpv.service'
 import prisma from '@/utils/prismaClient'
+import { huellaDelTicket } from '@/services/customer-display/venueSignatures'
+
+// La huella del ticket es una consulta cruda (su contenido se prueba contra Postgres en venueSignatures.integration).
+jest.mock('@/services/customer-display/venueSignatures', () => ({ huellaDelTicket: jest.fn() }))
+const huella = huellaDelTicket as jest.Mock
 
 const mock = prisma as unknown as { venue: { findUnique: jest.Mock }; receiptLayout: { findUnique: jest.Mock } }
 
@@ -162,64 +166,39 @@ describe('getDeviceReceiptPayloadWithStatus — el estado explícito (spec §5.7
   })
 })
 
-// hz:41d22374:D2 · B (founder, 9-dic): la terminal recibe en su latido de 30 s una huella de lo que imprime; si cambió, baja el
-// ticket. La huella es del MISMO payload que baja la terminal: cualquier cambio del panel la mueve, y sin el ticket completo no
-// hay huella (la terminal conserva lo suyo y no pide nada).
-describe('huellaDelTicket — la señal del latido', () => {
-  beforeEach(() => jest.clearAllMocks())
-  const conTexto = (texto: string) => ({
-    // El texto del pie de la canónica, con lo que escribió el DUEÑO (la firma sigue siendo el último bloque).
-    blocks: CANONICAL_LAYOUT.map(b => (b.type === 'text' ? { ...b, lines: [texto] } : b)),
-    schemaVersion: 1,
-    revision: 3,
-    updatedAt: new Date('2026-12-09T06:00:00Z'),
-  })
-
-  it('el mismo ticket da la misma huella, corta y sin datos del negocio', async () => {
-    mock.venue.findUnique.mockResolvedValue(venue())
-    mock.receiptLayout.findUnique.mockResolvedValue(conTexto('Cambios dentro de 15 días'))
-    const a = await huellaDelTicket('v1')
-    const b = await huellaDelTicket('v1')
-    expect(a).toMatch(/^[0-9a-f]{16}$/)
-    expect(b).toBe(a)
-  })
-
-  it('el DUEÑO cambia el texto del pie: cambia la huella', async () => {
-    mock.venue.findUnique.mockResolvedValue(venue())
-    mock.receiptLayout.findUnique.mockResolvedValue(conTexto('Cambios dentro de 15 días'))
-    const antes = await huellaDelTicket('v1')
-    mock.receiptLayout.findUnique.mockResolvedValue(conTexto('Cambios dentro de 30 días'))
-    expect(await huellaDelTicket('v1')).not.toBe(antes)
-  })
-
-  it('D3 cambia el régimen del emisor: cambia la huella', async () => {
+// hz:41d22374:D2 · B (founder, 9-dic): la terminal recibe en su latido de 30 s la huella de lo que imprime; si cambió, baja el
+// ticket. La descarga trae la MISMA huella, leída ANTES que el ticket, y sólo con el ticket completo.
+describe('getVenueById — la huella que guarda la terminal', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mock.venue.findUnique.mockResolvedValue({ ...venue(), id: 'v1', settings: null })
     mock.receiptLayout.findUnique.mockResolvedValue(null)
-    mock.venue.findUnique.mockResolvedValue(venue())
-    const antes = await huellaDelTicket('v1')
-    mock.venue.findUnique.mockResolvedValue(venue({ fiscalEmisors: [{ ...EMISOR_A, regimenFiscal: '612' }, EMISOR_B] }))
-    expect(await huellaDelTicket('v1')).not.toBe(antes)
+    huella.mockResolvedValue('abcdef0123456789')
   })
 
   it('Codex r5 #2: el ticket que baja la terminal trae la MISMA huella que anuncia el latido', async () => {
-    mock.venue.findUnique.mockResolvedValue({ ...venue(), id: 'v1', settings: null })
-    mock.receiptLayout.findUnique.mockResolvedValue(conTexto('Cambios dentro de 15 días'))
-    const delTicket = (await getVenueById('v1')).receiptVersion
-    expect(delTicket).toMatch(/^[0-9a-f]{16}$/)
-    expect(delTicket).toBe(await huellaDelTicket('v1'))
+    expect((await getVenueById('v1')).receiptVersion).toBe('abcdef0123456789')
+    expect(huella).toHaveBeenCalledWith('v1')
+  })
+
+  it('P1 Codex r8 #2: la huella se lee ANTES que el ticket (un cambio en medio se vuelve a bajar, nunca se da por bajado)', async () => {
+    await getVenueById('v1')
+    const primeraLecturaDelTicket = Math.min(
+      ...mock.venue.findUnique.mock.invocationCallOrder,
+      ...mock.receiptLayout.findUnique.mock.invocationCallOrder,
+    )
+    expect(huella.mock.invocationCallOrder[0]).toBeLessThan(primeraLecturaDelTicket)
   })
 
   it('P1 un ticket sin diseño baja sin huella (la terminal no lo da por bajado)', async () => {
-    mock.venue.findUnique.mockResolvedValue({ ...venue(), id: 'v1', settings: null })
     mock.receiptLayout.findUnique.mockRejectedValue(new Error('base caída'))
     expect((await getVenueById('v1')).receiptVersion).toBeUndefined()
   })
 
-  it('P1 sin el ticket completo no hay huella: la terminal no pide nada y conserva lo guardado', async () => {
-    mock.venue.findUnique.mockResolvedValue(venue())
-    mock.receiptLayout.findUnique.mockRejectedValue(new Error('base caída'))
-    expect(await huellaDelTicket('v1')).toBeNull()
-    mock.venue.findUnique.mockRejectedValue(new Error('base caída'))
-    mock.receiptLayout.findUnique.mockResolvedValue(null)
-    expect(await huellaDelTicket('v1')).toBeNull()
+  it('P1 si la huella no se puede leer, el ticket baja igual y sin huella', async () => {
+    huella.mockRejectedValue(new Error('base caída'))
+    const v = await getVenueById('v1')
+    expect(v.receiptInfo).toBeDefined()
+    expect(v.receiptVersion).toBeUndefined()
   })
 })
