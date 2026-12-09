@@ -59,6 +59,23 @@ describe('POST /mobile/venues/:venueId/coupons/validate', () => {
     expect(res.body).toEqual({ success: true, data: { valid: false, error, errorCode } })
   })
 
+  it('hz:3f9045b4:D2: un cupón por producto se rechaza al validar, con el mismo texto que al crear la venta', async () => {
+    prismaMock.couponCode.findFirst.mockResolvedValue(
+      cupon({
+        discount: { id: 'd-1', name: 'Diez', type: 'PERCENTAGE', value: 10, scope: 'ITEM', maxDiscountAmount: null, active: true },
+      }) as any,
+    )
+    const res = await validar({ code: 'DESC10' })
+    expect(res.body).toEqual({
+      success: true,
+      data: {
+        valid: false,
+        error: 'Este cupón sólo aplica a ciertos productos y todavía no se puede usar en caja.',
+        errorCode: 'SCOPE_NOT_ORDER',
+      },
+    })
+  })
+
   it('CUSTOMER_LIMIT: sólo se mira con cliente', async () => {
     prismaMock.couponCode.findFirst.mockResolvedValue(cupon({ maxUsesPerCustomer: 1 }) as any)
     prismaMock.couponRedemption.count.mockResolvedValue(1)

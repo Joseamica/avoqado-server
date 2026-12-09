@@ -13,7 +13,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
 import { validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
-import { textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
+import { CUPON_DIRIGIDO_EN_CAJA, textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
 
 // ==========================================
 // LIST COUPONS
@@ -347,6 +347,11 @@ export async function validateCoupon(req: Request, res: Response) {
         success: true,
         data: { valid: false, error: textoDeRechazoDeCupon(validation), errorCode: validation.errorCode },
       })
+    }
+
+    // hz:3f9045b4:D2: crear la venta lo rechaza (`cuponDeLaVenta`); se dice aquí, antes de cobrar el efectivo.
+    if (validation.coupon.discount.scope !== 'ORDER') {
+      return res.json({ success: true, data: { valid: false, error: CUPON_DIRIGIDO_EN_CAJA, errorCode: 'SCOPE_NOT_ORDER' } })
     }
 
     return res.json({ success: true, data: { valid: true, coupon: validation.coupon } })

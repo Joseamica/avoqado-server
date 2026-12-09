@@ -13,6 +13,8 @@ sourceRepo: avoqado-android
 sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
 deviceTested: 2026-11-25
 keywords:
+  - no sale el descuento
+  - descuento de cupón
   - aplicar cupón
   - código de cupón
   - el cupón no funciona
@@ -37,6 +39,7 @@ Es en *Cobrar*, con productos en el carrito. Los cupones y los descuentos se cre
 
 ## Problemas frecuentes
 
+- Si el descuento del cupón ya no sale en la lista de descuentos, es a propósito: un descuento que tiene un código de cupón sólo se da con su código, aquí en *Cupones*. En una cuenta de *Mesas* todavía no hay dónde teclearlo.
 - Si el código no es válido, debajo sale por qué; revisa que esté bien escrito y vigente. Si dice que no tienes permiso, tu usuario no puede canjear cupones.
 - Si dice «Aún no hay promociones. Créalas desde el dashboard.», el negocio no tiene combos ni paquetes activos.
 - Si dice «Pídele a tu administrador el permiso para aplicar promociones.», tu usuario no tiene ese permiso.
