@@ -1,7 +1,8 @@
 /**
- * «Lotes con importe», F1, T5 (hz:77bc0e80:D41), E8 (provisional, T6): recibir una orden de compra crea el lote con importe
- * prendido, `centavos(lo que hoy dice el movimiento)` = precio de la orden por unidad del insumo × lo recibido, y el movimiento
- * PURCHASE lleva ese importe. Apagado, nada nuevo.
+ * «Lotes con importe», F1, T5 (hz:77bc0e80:D41), E8: en un renglón que sigue la regla de hoy (ya traía algo recibido antes de
+ * prender, sin marca), recibir crea el lote con importe prendido, `centavos(lo que hoy dice el movimiento)` = precio de la orden por
+ * unidad del insumo × lo recibido, y el movimiento PURCHASE lleva ese importe. Apagado, nada nuevo. El renglón nuevo, que vale a la
+ * tarifa de su total, está en `purchaseOrder.tarifa.importeDelLote.test.ts` (T6).
  */
 import { Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -78,8 +79,16 @@ it('apagado: el lote no recibe nada nuevo y el movimiento lleva el costImpact de
   expect(new Decimal(movimiento().costImpact).toString()).toBe('1.665')
 })
 
-it('prendido: importe = centavos(0.0333 × 50) = $1.67, y el movimiento PURCHASE lleva ese importe', async () => {
+it('prendido, renglón con la regla de hoy: importe = centavos(0.0333 × 50) = $1.67, y el movimiento PURCHASE lleva ese importe', async () => {
   fijarInterruptorDeLotes(new Date())
+  // Ya había entrado 1 g antes de prender (un lote, sin marca): sigue la regla de hoy hasta cerrarse (T6).
+  prismaMock.purchaseOrderItem.findFirst.mockResolvedValue({
+    quantityReceived: new Decimal(1),
+    quantityOrdered: new Decimal(500),
+    total: new Decimal('16.65'),
+    valuedAtLineRate: null,
+  } as any)
+  prismaMock.stockBatch.aggregate.mockResolvedValue({ _sum: { initialQuantity: new Decimal(1) }, _count: { _all: 1 } } as any)
 
   await recibir()
 

@@ -26,6 +26,7 @@ import {
 } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { interruptorDeLotes } from '../inventory/importeDelLote'
 import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../shared/renglonDeCompra'
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
@@ -500,6 +501,8 @@ export async function receiveStock(
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por recepción, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { asientos, insumos, yaRegistrada, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -601,6 +604,7 @@ export async function receiveStock(
           staffId,
           asientos,
           insumos,
+          lotesConImporte,
         )
         metio = entro || metio
       }

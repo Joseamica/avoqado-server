@@ -350,7 +350,7 @@ type DatosDeEntrada = Omit<DatosDeLote, 'prendido'> & { prendido?: boolean }
  * D1; si no cabe en la columna, el costo vigente del insumo: el importe manda y un regreso o una reversa nunca dan 400 por lo que
  * sólo se muestra (Codex plan r1 #11). Ninguna salida de un lote con importe usa ese costo.
  */
-function importeAlNacer(importe: Decimal | undefined, cantidad: Decimal, pagado: Decimal, costoVigente: Prisma.Decimal) {
+export function importeAlNacer(importe: Decimal | undefined, cantidad: Decimal, pagado: Decimal, costoVigente: Prisma.Decimal) {
   // Error de quien llama, no del usuario: prendido, todo escritor que crea un lote sabe cuánto vale lo que entra.
   if (importe === undefined) throw new Error('Lotes con importe: crear un lote prendido exige su importe')
   if (!importe.isFinite() || importe.isNegative()) throw new Error(`Lotes con importe: importe inválido (${importe.toString()})`)

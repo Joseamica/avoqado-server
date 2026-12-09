@@ -29,6 +29,7 @@ import {
   costoDeCompraPorUnidadDelInsumo,
   costosDeLaEntrada,
   crearLoteEnTx,
+  importeAlNacer,
   leerSaldoConCandado,
   pagarDeudaAlEntrar,
 } from './fifoBatch.service'
@@ -54,7 +55,7 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
-import { centavos, interruptorDeLotes, tomarDelLote } from '../inventory/importeDelLote'
+import { centavos, conTarifa, interruptorDeLotes, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
 import {
   calcularTotalesDeOrden,
   importeDelRenglon,
@@ -348,6 +349,35 @@ function purchasedQuantityInBaseUnit(
     batch: { quantity: new Decimal(quantityInOrderUnit), unit: orderItem.unit, costPerUnit: orderItem.unitPrice },
   }
 }
+
+/**
+ * Lotes con importe (hz:77bc0e80:D41, T6), sólo con el interruptor prendido y con la orden ya bloqueada: ¿el renglón vale a la tarifa
+ * de su total guardado? Dos primeras entregas a la vez dejan UNA marca: la segunda espera el candado y ya ve el lote y lo recibido de
+ * la primera. `enLotes` es lo que traen TODOS sus lotes (el «Ya recibido» de la corrección); `marcar`, si esta entrega es la primera.
+ */
+async function tarifaDelRenglonEnTx(tx: Prisma.TransactionClient, venueId: string, itemId: string, quantityReceived: Decimal) {
+  const fila = await tx.purchaseOrderItem.findFirst({
+    where: { id: itemId, purchaseOrder: { venueId } },
+    select: { total: true, valuedAtLineRate: true },
+  })
+  if (!fila) throw new AppError('Item de orden de compra no encontrado', 404)
+  const lotes = await tx.stockBatch.aggregate({
+    where: { purchaseOrderItemId: itemId, venueId },
+    _sum: { initialQuantity: true },
+    _count: { _all: true },
+  })
+  const conLaTarifa = conTarifa({ valuedAtLineRate: fila.valuedAtLineRate, quantityReceived }, lotes._count._all > 0)
+  return {
+    conLaTarifa,
+    marcar: conLaTarifa && fila.valuedAtLineRate === null,
+    total: new Decimal(fila.total),
+    enLotes: new Decimal(lotes._sum.initialQuantity ?? 0),
+  }
+}
+
+/** T6: un total negativo (una orden de antes de T0b) no tiene tarifa; se corrige antes de recibir, sin tocar la existencia. */
+const totalNegativo = (insumo: string) =>
+  new AppError(`El total del renglón de ${insumo} es negativo. Corrige el precio de la orden antes de recibirlo.`, 400)
 
 async function getStaffSummary(staffId?: string | null, db: Prisma.TransactionClient = prisma) {
   if (!staffId) return null
@@ -1623,6 +1653,25 @@ export async function receivePurchaseOrder(
           )
         }
 
+        // Lotes con importe (hz:77bc0e80:D41, T6a): prendido, en un renglón con la tarifa la entrega es la meta acumulada (lo recibido
+        // con ésta, en la unidad del insumo a 3 decimales) menos lo que ya traen sus lotes, como la corrección del renglón; si no, la
+        // de hoy. Apagado, ni la marca ni los lotes se leen.
+        const tarifa = lotesConImporte ? await tarifaDelRenglonEnTx(tx, venueId, orderItem.id, vigente.quantityReceived) : null
+        let entrega: { delta: Prisma.Decimal; importe: Prisma.Decimal } | null = null
+        if (tarifa?.conLaTarifa) {
+          if (tarifa.total.isNegative()) throw totalNegativo(orderItemRawMaterial.name)
+          const enElInsumo = (q: Prisma.Decimal) =>
+            purchasedQuantityInBaseUnit(orderItem, q, orderItemRawMaterial).baseQuantity.toDecimalPlaces(3)
+          const delta = enElInsumo(totalReceived).sub(tarifa.enLotes)
+          if (delta.isNegative()) {
+            throw new AppError(
+              `Los lotes de ${orderItemRawMaterial.name} ya traen más de lo recibido en el renglón: alguien lo corrigió mientras recibías. Vuelve a abrir la orden.`,
+              409,
+            )
+          }
+          entrega = { delta, importe: valorDeLaEntrega({ total: tarifa.total, ordenado: enElInsumo(vigente.quantityOrdered) }, delta) }
+        }
+
         // Update order item quantity received and set receiveStatus. Va ANTES del lote: `crearLoteEnTx` toma el candado del
         // insumo (D14, para pagar la deuda de un saldo negativo con el saldo de verdad), y la re-recepción por renglón
         // (`applyItemReceiveStatusInTx`) bloquea renglón → insumo. Mismo orden aquí, o dos recepciones del mismo renglón
@@ -1632,28 +1681,37 @@ export async function receivePurchaseOrder(
           data: {
             quantityReceived: totalReceived,
             receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+            // La primera entrega de un renglón nuevo lo marca, con la orden bloqueada (T6).
+            ...(tarifa?.marcar ? { valuedAtLineRate: true } : {}),
           },
         })
+        // Con la tarifa, una entrega que no mueve los gramos guardados sólo sube lo recibido: sin lote, movimiento ni dinero.
+        if (entrega?.delta.isZero()) continue
 
         // Create FIFO batch for this received quantity. crearLoteEnTx
         // normalizes (quantity, unit, costPerUnit) to the raw material's storage
         // unit internally. Sin bitácora: el caller audita DESPUÉS del commit para no
         // dejar un STOCK_BATCH_CREATED fantasma si la tx se revierte o se repite.
-        const receivedInRmUnit = purchased.baseQuantity
+        const receivedInRmUnit = entrega?.delta ?? purchased.baseQuantity
         // Función pura: va antes del lote para que el importe salga del mismo precio que el movimiento.
         const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
-        // T6: provisional, lo que hoy dice el movimiento a centavos; T6 lo cambia por la tarifa del renglón.
-        const importe = lotesConImporte
-          ? centavos(costoDeCompra ? costoDeCompra.mul(receivedInRmUnit) : purchased.batch.costPerUnit.mul(purchased.batch.quantity))
-          : undefined
+        // Prendido: con la tarifa, `I` (R3); sin ella, lo que hoy dice el movimiento, a centavos. El lote y el movimiento llevan el mismo.
+        const importe = !lotesConImporte
+          ? undefined
+          : (entrega?.importe ??
+            centavos(costoDeCompra ? costoDeCompra.mul(receivedInRmUnit) : purchased.batch.costPerUnit.mul(purchased.batch.quantity)))
+        // Con la tarifa el lote entra ya en la unidad del insumo (Δ a 3 decimales); su costo por unidad lo pone el importe.
+        const delLote = entrega
+          ? { quantity: entrega.delta, unit: orderItemRawMaterial.unit, costPerUnit: orderItemRawMaterial.costPerUnit }
+          : purchased.batch
         const batch = await crearLoteEnTx(
           venueId,
           orderItemRawMaterial.id,
           {
             purchaseOrderItemId: orderItem.id,
-            quantity: purchased.batch.quantity.toNumber(),
-            unit: purchased.batch.unit,
-            costPerUnit: purchased.batch.costPerUnit.toNumber(),
+            quantity: delLote.quantity.toNumber(),
+            unit: delLote.unit,
+            costPerUnit: delLote.costPerUnit.toNumber(),
             receivedDate: new Date(data.receivedDate),
             expirationDate,
             prendido: lotesConImporte,
@@ -1721,7 +1779,7 @@ export async function receivePurchaseOrder(
         batches.push({
           batch,
           rawMaterialId: orderItemRawMaterial.id,
-          quantity: purchased.batch.quantity.toNumber(),
+          quantity: delLote.quantity.toNumber(),
           costoNuevo: Boolean(costo.costPerUnit),
         })
       }
@@ -2062,6 +2120,8 @@ export async function updatePurchaseOrderItemStatus(
 ): Promise<void> {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
   // intento que se confirmó.
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { asientos, insumos, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -2072,7 +2132,17 @@ export async function updatePurchaseOrderItemStatus(
       // con mercancía (hz:b269897f:D1, r4 #10). `applyItemReceiveStatusInTx` vuelve a tomar el mismo candado (no espera: es suyo).
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
       const yaHabiaMercancia = await yaEntroMercanciaEnTx(tx, purchaseOrderId)
-      const metio = await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos, insumos)
+      const metio = await applyItemReceiveStatusInTx(
+        tx,
+        venueId,
+        purchaseOrderId,
+        itemId,
+        data,
+        staffId,
+        asientos,
+        insumos,
+        lotesConImporte,
+      )
       // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
       // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
       // quede sellada con quién recibió, sólo si este guardado metió mercancía (Codex r5 #9).
@@ -2329,6 +2399,9 @@ export async function applyItemReceiveStatusInTx(
   alConfirmar: LogActionParams[],
   // Los insumos cuyo costo movió esta recepción: quien llama recalcula sus recetas DESPUÉS del commit (hz:a66e7173:D10).
   insumosConCostoNuevo?: Set<string>,
+  // Lotes con importe (hz:77bc0e80:D41): el interruptor que leyó quien llama al EMPEZAR su operación (una lectura por operación,
+  // también con varios renglones). Sin pasarlo, apagado: lo de hoy.
+  prendido = false,
 ): Promise<boolean> {
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
@@ -2409,6 +2482,13 @@ export async function applyItemReceiveStatusInTx(
   if (rawMaterial.venueId !== venueId) {
     throw new AppError('No se puede recibir este renglón: su insumo es de otra sucursal. Quítalo de la orden.', 409)
   }
+  // T6: prendido, la marca del renglón (fuera del `omit` global), leída con la orden bloqueada. Con ella (o sin marca, sin lotes y
+  // sin nada recibido), cada entrega vale `I` a la tarifa de su total (R3); si no, la regla de hoy en centavos. Apagado, ni se lee.
+  const marca = prendido
+    ? ((await tx.purchaseOrderItem.findFirst({ where: { id: itemId, purchaseOrderId }, select: { valuedAtLineRate: true } }))
+        ?.valuedAtLineRate ?? null)
+    : null
+  const conLaTarifa = prendido && conTarifa({ valuedAtLineRate: marca, quantityReceived: item.quantityReceived }, item.batches.length > 0)
 
   // ── Compute effective received quantity in PO unit ───────────────────────
   // Only RECEIVED contributes positive stock; DAMAGED / NOT_PROCESSED /
@@ -2538,6 +2618,8 @@ export async function applyItemReceiveStatusInTx(
       400,
     )
   }
+  const entra = deltaInRmUnit.greaterThan(0)
+  if (conLaTarifa && entra && item.total.isNegative()) throw totalNegativo(rawMaterial.name)
 
   // ── 1. Update the PurchaseOrderItem metadata always ──────────────────────
   await tx.purchaseOrderItem.update({
@@ -2551,6 +2633,8 @@ export async function applyItemReceiveStatusInTx(
             : item.quantityReceived
           : new Decimal(0),
       notes: data.notes !== undefined ? data.notes : item.notes,
+      // T6: la primera entrega de un renglón nuevo lo marca, con la orden bloqueada.
+      ...(conLaTarifa && entra && marca === null ? { valuedAtLineRate: true } : {}),
     },
   })
 
@@ -2592,7 +2676,7 @@ export async function applyItemReceiveStatusInTx(
     // del candado, así que no arma un ciclo con la venta (lote → insumo). El kardex usa ese mismo saldo.
     previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
     newStock = previousStock.add(deltaInRmUnit)
-    const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
+    const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
 
     // Forward: create new batch for the increment
     const deltaInPoUnit = presentationFactor
@@ -2610,6 +2694,14 @@ export async function applyItemReceiveStatusInTx(
     } = costosDeLaEntrada(item, rawMaterial.unit, deltaInPoUnit, deltaInRmUnit)
     if (costoDeCompra) costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costoDeCompra)
     if (costoDelInsumo.costPerUnit) insumosConCostoNuevo?.add(rawMaterial.id)
+    // Lotes con importe (T6): prendido, lo que vale la entrega. Con la tarifa, `I` (R3, sólo esta entrega); sin ella, lo de hoy a
+    // centavos. El lote guarda su parte (R2) y muestra `I ÷ Δ`; el movimiento lleva el mismo `I`. Apagado, el lote y el movimiento de hoy.
+    const importe = !prendido
+      ? undefined
+      : conLaTarifa
+        ? valorDeLaEntrega({ total: item.total, ordenado: toRmUnit(item.quantityOrdered).toDecimalPlaces(3) }, deltaInRmUnit)
+        : centavos(costImpact)
+    const conImporte = importe === undefined ? null : importeAlNacer(importe, deltaInRmUnit, pagado, rawMaterial.costPerUnit)
 
     const batchNumber = await generateBatchNumberInTx(tx, venueId, rawMaterial.id)
 
@@ -2629,7 +2721,8 @@ export async function applyItemReceiveStatusInTx(
         initialQuantity: deltaInRmUnit,
         remainingQuantity: quedaEnLote,
         unit: rawMaterial.unit,
-        costPerUnit: costPerUnitInRmUnit,
+        costPerUnit: conImporte ? conImporte.costPerUnit : costPerUnitInRmUnit,
+        ...(conImporte ? { remainingValue: conImporte.remainingValue } : {}),
         receivedDate,
         expirationDate,
         status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
@@ -2647,7 +2740,7 @@ export async function applyItemReceiveStatusInTx(
         unit: rawMaterial.unit,
         previousStock,
         newStock,
-        costImpact,
+        costImpact: importe ?? costImpact,
         reason: `Orden de compra ${item.purchaseOrder.orderNumber} recibida (${rawMaterial.name})`,
         reference: item.purchaseOrder.id,
         createdBy: staffId,
@@ -2659,9 +2752,8 @@ export async function applyItemReceiveStatusInTx(
     // «liberar» se esperaban entre sí (40P01), y además le volvía a restar al saldo lo que la retención ya había sacado.
     previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
     newStock = previousStock.add(deltaInRmUnit)
-    // Lotes con importe (hz:77bc0e80:D41): una lectura para esta baja. Prendido, el importe se lee en la misma relectura bajo candado
-    // (sin candado nuevo) y cada lote suelta su parte con R1; apagado, ni se lee ni se escribe.
-    const { prendido } = interruptorDeLotes()
+    // Lotes con importe (hz:77bc0e80:D41): con el interruptor de quien llama. Prendido, el importe se lee en la misma relectura bajo
+    // candado (sin candado nuevo) y cada lote suelta su parte con R1; apagado, ni se lee ni se escribe. Con la marca o sin ella, igual.
     await bloquearLotesSinEsperar(
       tx,
       venueId,
@@ -2849,6 +2941,8 @@ export async function receiveAllItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -2890,6 +2984,7 @@ export async function receiveAllItems(
           staffId,
           asientos,
           insumos,
+          lotesConImporte,
         )
         metio = entro || metio
       }
@@ -2958,6 +3053,8 @@ export async function receiveNoItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const asientos = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -2985,6 +3082,8 @@ export async function receiveNoItems(
           { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED, notes: data.reason || 'Items not processed' },
           staffId,
           asientos,
+          undefined,
+          lotesConImporte,
         )
       }
 
