@@ -45,6 +45,8 @@ const ESCRITORES = new Set([
   'src/services/dashboard/interVenueTransfer.service.ts',
   // reversa de la salida de una venta cancelada (regresa a sus lotes)
   'src/services/inventory/reverseSalePosting.service.ts',
+  // el regreso de un reembolso (E15/E16): guarda el crédito de la venta nueva en su movimiento, y su lector (L1) lo suma en SQL
+  'src/services/inventory/regresoConImporte.ts',
   // vales por área del POS (salidas de sus lotes)
   'src/services/mobile/areaTicketV7.mobile.service.ts',
   // borrado de la sucursal (sus lotes se van con ella)

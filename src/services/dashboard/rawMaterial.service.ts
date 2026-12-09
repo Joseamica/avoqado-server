@@ -30,6 +30,7 @@ import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUp
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
+import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
 
 function calculateRawMaterialRecipeCostV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -772,25 +773,40 @@ export async function adjustStock(
     // failure (this overflow, a timeout, etc.) left an orphan batch in FIFO.
     // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
     // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-    const { prendido } = interruptorDeLotes()
+    const { prendido, loadedAt } = interruptorDeLotes()
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
-        // Un regreso se valúa con el insumo ya bloqueado: dos reembolsos del mismo renglón no acreditan dos veces (D33).
-        if (regreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
-        const costoDelRegreso = regreso
-          ? await valorDelRegreso(tx, {
-              venueId,
-              orderId: regreso.orderId,
-              orderItemId: regreso.orderItemId,
-              cantidad: data.quantity,
-              articulo: { rawMaterialId },
-            })
-          : null
-        // E14 (definitivo): el ajuste que agrega vale lo que hoy dice su movimiento, a centavos.
-        // T8: E15/E16 (regreso de un reembolso) pasan el valor del regreso a centavos; T8 decide su crédito definitivo.
-        const importe = prendido
-          ? centavos(costoDelRegreso ? costoDelRegreso.valor : rawMaterial.costPerUnit.mul(data.quantity))
-          : undefined
+        // E15/E16, prendido: el ajuste que agrega por un reembolso (con renglón, o sin él con la referencia del reembolso) es un
+        // regreso de esa venta. Apagado no se busca nada: es lo de hoy.
+        const ventaDelRegreso =
+          prendido && loadedAt && data.type === RawMaterialMovementType.ADJUSTMENT
+            ? (regreso?.orderId ?? (data.reference ? await ventaDelReembolso(tx, venueId, data.reference) : null))
+            : null
+        // Un regreso se valúa con el insumo ya bloqueado (el candado de D14, el mismo que toma el lote): dos reembolsos del mismo
+        // renglón no acreditan dos veces (D33), ni dos regresos de la misma venta pasan de su fondo (E15/E16).
+        if (regreso || ventaDelRegreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        // La venta nueva tiene una sola autoridad, su fondo; la de antes de la carga sigue con la regla de hoy.
+        const credito =
+          ventaDelRegreso && loadedAt && (await claseDeLaVenta(tx, { venueId, orderId: ventaDelRegreso, loadedAt })) === 'NUEVA'
+            ? await creditoDeVentaNueva(tx, { venueId, orderId: ventaDelRegreso, rawMaterialId, cantidad: data.quantity })
+            : null
+        const costoDelRegreso =
+          regreso && !credito
+            ? await valorDelRegreso(tx, {
+                venueId,
+                orderId: regreso.orderId,
+                orderItemId: regreso.orderItemId,
+                cantidad: data.quantity,
+                articulo: { rawMaterialId },
+              })
+            : null
+        // E14 (definitivo): el ajuste que agrega vale lo que hoy dice su movimiento, a centavos. Un regreso de una venta de antes
+        // nace con su valor de hoy a centavos (D33: el de su renglón; D30: el costo vigente); el de una venta nueva, con su crédito.
+        const importe = credito
+          ? credito.importe
+          : prendido
+            ? centavos(costoDelRegreso ? costoDelRegreso.valor : rawMaterial.costPerUnit.mul(data.quantity))
+            : undefined
         const created = await crearLoteEnTx(
           venueId,
           rawMaterialId,
@@ -830,7 +846,7 @@ export async function adjustStock(
         const newStockAtomic = updatedRm.currentStock
         const previousStockAtomic = newStockAtomic.sub(data.quantity)
 
-        await tx.rawMaterialMovement.create({
+        const movimiento = await tx.rawMaterialMovement.create({
           data: {
             rawMaterialId,
             venueId,
@@ -840,14 +856,20 @@ export async function adjustStock(
             unit: rawMaterial.unit,
             previousStock: previousStockAtomic,
             newStock: newStockAtomic,
-            // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
-            costImpact: importe ?? (costoDelRegreso ? costoDelRegreso.valor : created.costPerUnit.mul(data.quantity)),
+            // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear. El D33 de una venta de antes lleva su
+            // valor a 4 decimales, como hoy: es lo que suma el lector de hoy.
+            costImpact: credito
+              ? credito.importe
+              : costoDelRegreso
+                ? costoDelRegreso.valor
+                : (importe ?? created.costPerUnit.mul(data.quantity)),
             reason: data.reason || `Entrada manual (lote ${created.batchNumber})`,
             reference: data.reference,
             postingLineId: regreso?.postingLineId,
             createdBy: staffId,
           },
         })
+        if (credito) await guardarCreditoDelRegreso(tx, movimiento.id, credito)
 
         return { batch: created, updated: updatedRm }
       },
