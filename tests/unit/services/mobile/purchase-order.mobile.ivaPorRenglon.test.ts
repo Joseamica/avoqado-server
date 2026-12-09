@@ -118,12 +118,20 @@ describe('D8 · alta de la tablet por renglón', () => {
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })
 
-  it('un ivaCompra o un taxRate que mande la tablet se ignora: el renglón toma el IVA de su insumo', async () => {
+  // Un solo alta por prueba: `dato()` lee la primera (y única) llamada a `purchaseOrder.create`.
+  it('un ivaCompra en el renglón que mande la tablet se ignora: toma el IVA de su insumo', async () => {
     producto('IVA_0', { ivaCompra: 'IVA_16' })
     await crear([renglon({ ivaCompra: 'EXENTO' })])
     expect(renglonesGuardados()).toEqual(['IVA_16'])
+    expect(dato().taxAmount.toFixed(2)).toBe('16.00')
+  })
+
+  it('un taxRate o un ivaCompra en los parámetros que mande la tablet se ignora: IVA del insumo y tasa derivada', async () => {
+    producto('IVA_0', { ivaCompra: 'IVA_16' })
     await crearConExtras()
+    expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
     expect(renglonesGuardados()).toEqual(['IVA_16'])
     expect(dato().taxAmount.toFixed(2)).toBe('16.00')
+    expect(dato().taxRate.toFixed(4)).toBe('0.1600')
   })
 })
