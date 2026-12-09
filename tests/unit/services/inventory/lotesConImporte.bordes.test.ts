@@ -443,4 +443,47 @@ describe('E20 · cancelar un vale por área cuyo costo por unidad no cabe', () =
     const r = await costoConQueSalioLaReserva(tx(grande), VENUE, { ...reserva, quantityBaseUnits: D(1) }, material, true)
     expect([r.porUnidad.toFixed(), r.importe?.toFixed()]).toEqual(['20', '20'])
   })
+
+  // Codex r1 #2 (A2): apagado, el SQL sale letra por letra como el de la base (ed4da6084), sin una línea en blanco de más.
+  const SQL_DE_HOY = `
+    WITH primera AS (
+      SELECT "createdAt"
+        FROM "RawMaterialMovement"
+       WHERE id = ?
+         AND "venueId" = ?
+         AND "rawMaterialId" = ?
+    )
+    SELECT SUM(-m.quantity) AS cantidad,
+           SUM(-m.quantity) FILTER (WHERE m."costImpact" IS NOT NULL) AS "cantidadConCosto",
+           SUM(CASE WHEN b.id IS NOT NULL THEN -m.quantity * b."costPerUnit" ELSE -m."costImpact" END)
+             FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
+           COUNT(*) FILTER (
+             WHERE m.unit::text <> ?
+                OR b.unit::text <> ?
+                OR (m."costImpact" IS NOT NULL AND ABS(m."costImpact" - m.quantity * b."costPerUnit") > 0.0001)
+           ) AS "noCuadran"
+      FROM "RawMaterialMovement" m
+      LEFT JOIN "StockBatch" b ON b.id = m."batchId"
+      JOIN primera p
+        ON m."createdAt" BETWEEN p."createdAt" - INTERVAL '1 minute' AND p."createdAt" + INTERVAL '10 minutes'
+     WHERE m."venueId" = ?
+       AND m."rawMaterialId" = ?
+       AND m.reference = ?
+       AND m.type = 'USAGE'
+       AND m.quantity < 0
+  `
+  const textoDeLaConsulta = async (prendido: boolean) => {
+    const consulta = jest.fn().mockResolvedValue([fila])
+    await costoConQueSalioLaReserva({ $queryRaw: consulta } as unknown as Prisma.TransactionClient, VENUE, reserva, material, prendido)
+    const [strings, ...values] = consulta.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+    return Prisma.sql(strings, ...values).sql
+  }
+  it('apagado: el SQL es idéntico al de hoy', async () => {
+    expect(await textoDeLaConsulta(false)).toBe(SQL_DE_HOY)
+  })
+  it('prendido: suma lo que salió y no compara contra el costo del lote', async () => {
+    const sql = await textoDeLaConsulta(true)
+    expect(sql).toContain('AS costo,\n           SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS salio,\n           COUNT(*)')
+    expect(sql).not.toContain('ABS(m."costImpact"')
+  })
 })

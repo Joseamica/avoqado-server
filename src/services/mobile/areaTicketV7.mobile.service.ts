@@ -3580,8 +3580,11 @@ export async function costoConQueSalioLaReserva(
   })
   if (!reservation.inventoryMovementId) return alVigente()
   // Prendido: suma lo que se llevaron (`salio`) y no compara el costImpact contra el costo del lote. Apagado: `Prisma.empty`, el SQL
-  // de hoy.
-  const loQueSalio = prendido ? Prisma.sql`SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS salio,` : Prisma.empty
+  // de hoy letra por letra: el fragmento prendido trae su propio salto de línea y sangría (va pegado a `AS costo,`).
+  const loQueSalio = prendido
+    ? Prisma.sql`
+           SUM(-m."costImpact") FILTER (WHERE m."costImpact" IS NOT NULL) AS salio,`
+    : Prisma.empty
   const cuadraConElLote = prendido
     ? Prisma.empty
     : Prisma.sql`OR (m."costImpact" IS NOT NULL AND ABS(m."costImpact" - m.quantity * b."costPerUnit") > 0.0001)`
@@ -3605,8 +3608,7 @@ export async function costoConQueSalioLaReserva(
     SELECT SUM(-m.quantity) AS cantidad,
            SUM(-m.quantity) FILTER (WHERE m."costImpact" IS NOT NULL) AS "cantidadConCosto",
            SUM(CASE WHEN b.id IS NOT NULL THEN -m.quantity * b."costPerUnit" ELSE -m."costImpact" END)
-             FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,
-           ${loQueSalio}
+             FILTER (WHERE m."costImpact" IS NOT NULL) AS costo,${loQueSalio}
            COUNT(*) FILTER (
              WHERE m.unit::text <> ${material.unit}
                 OR b.unit::text <> ${material.unit}
