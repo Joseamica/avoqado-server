@@ -46,6 +46,7 @@ export const LABELS = {
   fiscalNotice: 'Este comprobante no es un CFDI',
   qrSinFactura: 'Escanea para tu recibo digital',
   rfc: 'RFC:',
+  regimen: 'Régimen:',
   lugarExpedicion: 'Lugar de expedición: CP',
   tel: 'Tel:',
   id: 'ID:',

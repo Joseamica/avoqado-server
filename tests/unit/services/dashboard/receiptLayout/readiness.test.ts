@@ -218,6 +218,7 @@ describe('cargarVenueInfo — la vista previa del dashboard predice el ticket de
           legalName: 'CAFE A SA',
           rfc: 'CAA010101AAA',
           lugarExpedicion: '06600',
+          regimenFiscal: '601',
           merchantConfigs: [{ merchantAccountId: 'maA' }],
         },
         {
@@ -225,6 +226,7 @@ describe('cargarVenueInfo — la vista previa del dashboard predice el ticket de
           legalName: 'CAFE B SA',
           rfc: 'CBB020202BBB',
           lugarExpedicion: '06700',
+          regimenFiscal: null,
           merchantConfigs: [{ merchantAccountId: 'maB' }, { merchantAccountId: null }],
         },
       ],
@@ -238,8 +240,22 @@ describe('cargarVenueInfo — la vista previa del dashboard predice el ticket de
       phone: '55 1234 5678',
       hasLogo: true,
       fiscalEmisors: [
-        { id: 'emA', legalName: 'CAFE A SA', rfc: 'CAA010101AAA', lugarExpedicion: '06600', merchantAccountIds: ['maA'] },
-        { id: 'emB', legalName: 'CAFE B SA', rfc: 'CBB020202BBB', lugarExpedicion: '06700', merchantAccountIds: ['maB'] },
+        {
+          id: 'emA',
+          legalName: 'CAFE A SA',
+          rfc: 'CAA010101AAA',
+          lugarExpedicion: '06600',
+          regimenFiscal: '601 General de Ley Personas Morales', // hz:41d22374:D3: clave + nombre, listo para el papel
+          merchantAccountIds: ['maA'],
+        },
+        {
+          id: 'emB',
+          legalName: 'CAFE B SA',
+          rfc: 'CBB020202BBB',
+          lugarExpedicion: '06700',
+          regimenFiscal: null,
+          merchantAccountIds: ['maB'],
+        },
       ],
       principalEmisorId: 'emA',
       legacy: { legalName: 'VIEJO SA', rfc: 'VIE900101AAA' },

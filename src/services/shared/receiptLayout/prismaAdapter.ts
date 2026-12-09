@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { regimenParaElTicket } from '@/services/fiscal/satCatalog'
 import type { ReceiptInput, ReceiptSale, ReceiptSaleItem, ReceiptTender, ReceiptVenueInfo } from './types'
 
 /**
@@ -81,6 +82,7 @@ export interface VenueParaTicket {
     legalName: string
     rfc: string
     lugarExpedicion: string | null
+    regimenFiscal: string | null
     /** 🔴 `merchantAccountId` es NULABLE en MerchantFiscalConfig: se filtran los nulos. */
     merchantConfigs: Array<{ merchantAccountId: string | null }>
   }>
@@ -174,6 +176,7 @@ export function buildVenueInfo(venue: VenueParaTicket): ReceiptVenueInfo {
       legalName: e.legalName,
       rfc: e.rfc,
       lugarExpedicion: e.lugarExpedicion,
+      regimenFiscal: regimenParaElTicket(e.regimenFiscal),
       merchantAccountIds: e.merchantConfigs.map(m => m.merchantAccountId).filter((id): id is string => Boolean(id)),
     })),
     // El principal = el primero de la lista; el llamador la pide con el orden TOTAL del aparato,

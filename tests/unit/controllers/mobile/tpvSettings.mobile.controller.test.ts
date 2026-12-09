@@ -418,6 +418,7 @@ describe('getVenueTpvSettings (mobile) — receiptInfo (encabezado del ticket im
               legalName: true,
               rfc: true,
               lugarExpedicion: true,
+              regimenFiscal: true, // hz:41d22374:D3: el régimen va debajo del RFC
               merchantConfigs: { orderBy: [{ merchantAccountId: 'asc' }, { id: 'asc' }], select: { merchantAccountId: true } },
             },
           },

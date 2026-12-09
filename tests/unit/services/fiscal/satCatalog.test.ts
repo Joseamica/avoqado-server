@@ -1,5 +1,11 @@
 // tests/unit/services/fiscal/satCatalog.test.ts
-import { mapFormaPago, sectorSatDefaults, isValidRegimen, isFormaPagoAmbiguous } from '../../../../src/services/fiscal/satCatalog'
+import {
+  mapFormaPago,
+  sectorSatDefaults,
+  isValidRegimen,
+  isFormaPagoAmbiguous,
+  regimenParaElTicket,
+} from '../../../../src/services/fiscal/satCatalog'
 
 describe('satCatalog', () => {
   it('maps Avoqado PaymentMethod → SAT c_FormaPago', () => {
@@ -62,5 +68,22 @@ describe('mapFormaPago — snapshot del tipo de pago del negocio', () => {
   it('isFormaPagoAmbiguous deja de marcar el cobro que YA tiene forma declarada', () => {
     expect(isFormaPagoAmbiguous('OTHER' as any)).toBe(true)
     expect(isFormaPagoAmbiguous('OTHER' as any, '05')).toBe(false)
+  })
+})
+
+describe('regimenParaElTicket (hz:41d22374:D3)', () => {
+  it('una clave del catálogo sale con su nombre', () => {
+    expect(regimenParaElTicket('612')).toBe('612 Personas Físicas con Actividades Empresariales y Profesionales')
+    expect(regimenParaElTicket(' 601 ')).toBe('601 General de Ley Personas Morales')
+  })
+
+  it('P1 una clave fuera del catálogo del SAT no se imprime (Codex D3 r1 #4)', () => {
+    expect(regimenParaElTicket('999')).toBeNull()
+  })
+
+  it('vacía o sin dato → null', () => {
+    expect(regimenParaElTicket(null)).toBeNull()
+    expect(regimenParaElTicket(undefined)).toBeNull()
+    expect(regimenParaElTicket('  ')).toBeNull()
   })
 })
