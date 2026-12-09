@@ -82,6 +82,7 @@ describe('checkInReservationAndOpenOrder', () => {
       reservationId: 'res-1',
       venueId: 'v1',
       createdByStaffId: 'staff-1',
+      noReabrirAnulada: false,
     })
   })
 
@@ -154,7 +155,14 @@ describe('checkInReservationAndOpenOrder', () => {
 
     const r = await checkInReservationAndOpenOrder(cmd)
 
-    expect(r).toMatchObject({ id: 'res-1', status: 'CHECKED_IN', outcome: 'applied', orderId: null, orderCreated: false, orderError: 'ORDER_CREATION_FAILED' })
+    expect(r).toMatchObject({
+      id: 'res-1',
+      status: 'CHECKED_IN',
+      outcome: 'applied',
+      orderId: null,
+      orderCreated: false,
+      orderError: 'ORDER_CREATION_FAILED',
+    })
     expect(createOrderFromReservation).not.toHaveBeenCalled()
   })
 
@@ -197,6 +205,8 @@ describe('checkInReservationAndOpenOrder', () => {
     const r = await checkInReservationAndOpenOrder(cmd)
 
     expect(createOrderFromReservation).toHaveBeenCalledTimes(1)
+    // hz:a3cf9914:D27: «no reabrir la anulada» se decide dentro de la transacción que crea la cuenta.
+    expect(createOrderFromReservation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ noReabrirAnulada: true }))
     expect(r).toMatchObject({ orderId: 'ord-1', orderCreated: true })
   })
 
@@ -212,8 +222,9 @@ describe('checkInReservationAndOpenOrder', () => {
 
   it('D6 · COUNTER ya registrada cuya orden se canceló ⇒ NO abre otra (como el kiosco), outcome «already»', async () => {
     armReservation('CHECKED_IN')
-    // Sin orden viva, pero sí hubo una (cancelada).
-    prismaMock.order.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'ord-cancelada' } as any)
+    // Sin orden viva, pero sí hubo una (cancelada). Por lo que se pregunta, no por el orden de las lecturas (hz:a3cf9914:D27).
+    prismaMock.order.findFirst.mockImplementation(((args: any) =>
+      Promise.resolve(args?.where?.status ? null : { id: 'ord-cancelada' })) as any)
     ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-nueva', created: true })
 
     const r = await checkInReservationAndOpenOrder(cmd)
