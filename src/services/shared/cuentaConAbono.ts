@@ -152,6 +152,13 @@ export const CARGO_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
 export const CORTESIA_CON_ABONO_REPETIDA =
   'Esa cuenta ya tenía un pago aplicado y no admitió la cortesía. Revisa la cuenta antes de repetirla.'
+/**
+ * D3 «A» (founder, 8-dic; cierra la familia de la pesada: Codex r4 #3, r5 #6, r6 #7, r7 #4, r8 #3): con un abono, una pesada que ya
+ * está en la cuenta no sube de peso; los gramos de más se agregan como otro producto, que se cobra completo al precio de hoy. Rechazo
+ * definitivo (400) para que la cola no se quede esperando.
+ */
+export const PESADA_CON_ABONO = 'PESADA_CON_ABONO'
+export const PESADA_CON_ABONO_TEXTO = 'Esta cuenta ya tiene un pago: agrega los gramos de más como otro producto.'
 export const QUITAR_CON_COBRO_EN_LA_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para quitar o regalar productos.'
 /**

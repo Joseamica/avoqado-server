@@ -116,6 +116,8 @@ import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from './fichas.service'
 import { etiquetaDeCuenta } from '../../utils/etiquetaDeCuenta'
 import {
   abonoDeLaCuentaEnTx,
+  PESADA_CON_ABONO,
+  PESADA_CON_ABONO_TEXTO,
   alBajarElTotalEnTx,
   cobradoDeLaCabecera,
   rechazarQuitarConAbonoEnTx,
@@ -1957,7 +1959,15 @@ export async function addItemsToOrder(
    * la mesa: nunca se rechaza por «agotado» (receta ni piezas), sólo lo decide quien llama, nunca la forma de la llave (la ronda
    * con red usa la misma `sync:<ronda>:<n>`). Las demás validaciones del catálogo no cambian.
    */
-  opciones?: { desdeLaColaSinRed?: boolean },
+  opciones?: {
+    desdeLaColaSinRed?: boolean
+    /**
+     * D3 (Codex r8 #2): la ronda del POS sincroniza los cargos automáticos por comensales DENTRO de su transacción y la puerta compara
+     * UNA vez el total final (ya con el cargo sincronizado) contra el de antes de la ronda. Si baja con la terminal cobrando o con un
+     * abono, el rechazo llega a quien llamó (antes el controlador sincronizaba aparte y se tragaba el 409: el cargo viejo se quedaba).
+     */
+    sincronizarCargosAutomaticos?: boolean
+  },
 ): Promise<Order & { tableName: string | null }> {
   logger.info(`📝 [ORDER SERVICE] Adding ${items.length} items to order ${orderId} (expected version: ${expectedVersion})`)
   await assertPreparationAuthoringAccess(venueId, items)
@@ -2355,13 +2365,7 @@ export async function addItemsToOrder(
         // de hoy; recotizar todo con un precio que bajó dejaría la cuenta debajo de lo cobrado o rechazaría un alta válida. Lo que baja
         // la cantidad o el peso lo rechaza la guarda de abajo. Sin abono, como siempre (el cliente paga el precio de hoy).
         const totalDelRenglon = (
-          existente: {
-            quantity: number
-            total: Prisma.Decimal
-            weightQuantity: Prisma.Decimal | null
-            unitPrice: Prisma.Decimal
-            modifiers: { price: Prisma.Decimal; quantity: number }[]
-          },
+          existente: { quantity: number; total: Prisma.Decimal; weightQuantity: Prisma.Decimal | null },
           qty: number,
         ) => {
           const pesoAntes = new Prisma.Decimal(existente.weightQuantity ?? 0)
@@ -2369,14 +2373,8 @@ export async function addItemsToOrder(
           if (!conAbono || qty < existente.quantity || peso.lessThan(pesoAntes)) return lineTotalFor(qty)
           if (qty === existente.quantity && peso.equals(pesoAntes)) return existente.total
           if (weightedBase == null) return existente.total.plus(lineTotalFor(qty - existente.quantity))
-          // D3 (Codex r4 #3, r5 #6, r6 #7, r7 #4): con abono, la pesada que sube se cobra con el precio por kilo y los extras YA
-          // GUARDADOS en el renglón, nunca con el catálogo de hoy (la cuenta abierta conserva su precio, como Square): así cuadra siempre
-          // con la factura (precio × cantidad + extras del renglón) y nunca baja de lo que valía. Mismo redondeo que el de la petición.
-          const extrasGuardados = existente.modifiers.reduce(
-            (suma, m) => suma.plus(new Prisma.Decimal(m.price).mul(m.quantity ?? 1)),
-            new Prisma.Decimal(0),
-          )
-          return new Prisma.Decimal(importePorPesoDeLaPeticionCents(Number(existente.unitPrice), weightKg!) / 100).plus(extrasGuardados)
+          // D3 «A» (founder, 8-dic): con abono, una pesada ya guardada no sube de peso: los gramos de más van como otro producto.
+          throw new BadRequestError(PESADA_CON_ABONO_TEXTO, PESADA_CON_ABONO)
         }
 
         // ⭐ Idempotency: prefer externalId when provided
@@ -2801,13 +2799,15 @@ export async function addItemsToOrder(
 
       // D3 «D»: la puerta de todo lo que baja el total, para el carrito y para las rondas (también las de la cola). Sin propina los
       // dos lados: `order.total` puede traerla y `newTotal` no (Codex r6 #3).
-      await alBajarElTotalEnTx(tx, {
-        venueId,
-        orderId,
-        cabecera: order,
-        antesSinPropina: totalSinPropinaDeLaCabecera(order),
-        nuevoSinPropina: newTotal,
-      })
+      if (!opciones?.sincronizarCargosAutomaticos) {
+        await alBajarElTotalEnTx(tx, {
+          venueId,
+          orderId,
+          cabecera: order,
+          antesSinPropina: totalSinPropinaDeLaCabecera(order),
+          nuevoSinPropina: newTotal,
+        })
+      }
 
       // 🛡️ CAS (compare-and-swap): subimos totales + versión SOLO si la versión
       // sigue siendo la que leímos (order.version). Si una ronda concurrente la
@@ -2843,6 +2843,17 @@ export async function addItemsToOrder(
           },
         })
       await dentroDeLaTx?.(tx, { orderId })
+      if (opciones?.sincronizarCargosAutomaticos) {
+        const { syncAutomaticServiceChargesInTransaction } = await import('../mobile/service-charge.mobile.service')
+        const sincronizado = await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, undefined, false)
+        await alBajarElTotalEnTx(tx, {
+          venueId,
+          orderId,
+          cabecera: order,
+          antesSinPropina: totalSinPropinaDeLaCabecera(order),
+          nuevoSinPropina: sincronizado?.total ?? newTotal,
+        })
+      }
       const updatedOrder = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
         include: {
@@ -3150,7 +3161,7 @@ export async function removeOrderItem(
         )
       }
       // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se quita nada; primero se devuelve el pago.
-      await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
+      await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId }, order)
 
       // Verify item exists in order
       const itemToRemove = order.items.find(item => item.id === orderItemId)
@@ -3421,7 +3432,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
         )
       }
       // D3 «como Square» (hz:bfdfe409:D3): con un abono (o la terminal cobrando) no se regala nada; primero se devuelve el pago.
-      await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
+      await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId }, order)
 
       // Validate staff exists
       const staff = await tx.staff.findUnique({
@@ -3842,11 +3853,11 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // When 0 items remain, order should be cancelled and removed from active list
       const isVoidingAllItems = remainingItems.length === 0
       if (isVoidingAllItems) rechazarCancelacionLocalDeRappi(order)
-      // D3 «como Square» (hz:bfdfe409:D3): la TPV ya no anula una parte con abono (antes, hasta lo cobrado: P2-8, que se queda de
-      // respaldo para las cuentas con lo cobrado sólo en la cabecera). «Anular producto» del POS conserva su código y su texto, y anular
+      // D3 «como Square» (hz:bfdfe409:D3): la TPV ya no anula una parte con abono, registrado o sólo en la cabecera (Codex r8 #1);
+      // antes, hasta lo cobrado (P2-8, que se queda de respaldo). «Anular producto» del POS conserva su código y su texto, y anular
       // TODO con PARTIAL el suyo (D21, abajo): ahí devolver el pago no basta, la cuenta no se cancela con pagos registrados.
       if (!input.soloSinCobros && !(isVoidingAllItems && order.paymentStatus === 'PARTIAL')) {
-        await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
+        await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId }, order)
       }
       if (!isVoidingAllItems && itemsToVoid.some(esRenglonDeVale)) {
         throw new ConflictError(

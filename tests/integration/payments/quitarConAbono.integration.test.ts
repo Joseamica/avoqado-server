@@ -12,7 +12,7 @@ import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobil
 import { removeServiceCharge, syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
 import { mergeOrders, splitOrderBySeat, splitOrderItems, updateOrderDetails } from '@/services/mobile/order.mobile.service'
 import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
-import { examinarRenglon } from '@/services/fiscal/cfdi.service'
+import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -37,6 +37,12 @@ const DEVUELTO =
 // D3 «D»: la puerta común de todo lo que baja el total.
 const EN_LO_COBRADO_O_DEBAJO =
   'Esta cuenta ya tiene un pago y este cambio la dejaría en lo ya cobrado o por debajo: primero devuelve el pago.'
+// D3 «A» (founder, 8-dic): con abono, una pesada ya guardada no sube de peso; los gramos de más van como otro producto.
+const PESADA_RECHAZADA = {
+  statusCode: 400,
+  code: 'PESADA_CON_ABONO',
+  message: 'Esta cuenta ya tiene un pago: agrega los gramos de más como otro producto.',
+}
 const BAJARIA_CON_TERMINAL =
   'Hay un cobro con tarjeta en curso en la terminal para esta cuenta y este cambio bajaría su total: espera a que termine.'
 
@@ -162,26 +168,6 @@ async function foto(orderId: string) {
       cortesia: i.isCortesia,
     })),
   }
-}
-
-/** Lo que diría la factura del (único) renglón por peso de la cuenta: [] = cuadra con precio × cantidad + extras guardados. */
-async function motivosDeFactura(orderId: string): Promise<string[]> {
-  const r = await prisma.orderItem.findFirstOrThrow({ where: { orderId }, include: { modifiers: true } })
-  const examinado = examinarRenglon(
-    {
-      id: r.id,
-      productName: r.productName,
-      quantity: r.quantity,
-      unitPrice: r.unitPrice,
-      discountAmount: r.discountAmount,
-      total: r.total,
-      weightQuantity: r.weightQuantity,
-      modifiers: r.modifiers.map(m => ({ name: m.name, price: m.price, quantity: m.quantity })),
-      product: { name: 'Queso', taxRate: 0.16, objetoImp: '02', satUnitKey: 'KGM' },
-    },
-    0,
-  )
-  return 'motivos' in examinado ? examinado.motivos : []
 }
 
 /** Una cuenta con un renglón suelto por importe (sin producto), para armar casos con montos exactos. */
@@ -627,9 +613,8 @@ describe('D3: el carrito completo de la TPV (PATCH) con un abono', () => {
     expect((await foto(o.id)).total).toBe(50)
   })
 
-  // D3 (Codex r7 #4, dirección de la madre): con abono, la pesada que sube se cobra con el precio por kilo y los extras YA guardados
-  // en el renglón, nunca con el catálogo de hoy: cuadra siempre con la factura y nunca baja de lo que valía.
-  it('#3 (Codex r4, r7 #4): la pesada que sube con el precio rebajado se cobra al precio guardado y la factura cuadra', async () => {
+  // D3 «A» (founder, 8-dic; Codex r4 #3, r5 #6, r6 #7, r7 #4, r8 #3): con abono, la pesada ya guardada no sube de peso.
+  it('#3 (Codex r4, «A»): con abono, subir el peso de una pesada (aunque el precio haya bajado) se rechaza y nada cambia', async () => {
     const orden = await prisma.order.create({
       data: {
         venueId,
@@ -646,17 +631,17 @@ describe('D3: el carrito completo de la TPV (PATCH) con un abono', () => {
     await prisma.product.update({ where: { id: quesoId }, data: { price: 80 } })
     try {
       const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { version: true } })
-      await addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1.1, externalId: llave }], version)
-      const despues = await foto(orden.id)
-      expect(despues.total).toBe(110)
-      expect(despues.renglones[0]).toMatchObject({ peso: 1.1, total: 110 })
-      expect(await motivosDeFactura(orden.id)).toEqual([])
+      const antes = await foto(orden.id)
+      await expect(
+        addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1.1, externalId: llave }], version),
+      ).rejects.toMatchObject(PESADA_RECHAZADA)
+      expect(await foto(orden.id)).toEqual(antes)
     } finally {
       await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
     }
   })
 
-  it('#6 (Codex r5): una pesada guardada un centavo abajo por otro camino, al subir con el mismo precio, queda en precio × peso', async () => {
+  it('#6 (Codex r5, «A»): una pesada guardada por otro camino, con abono, no sube de peso: se rechaza y nada cambia', async () => {
     const orden = await prisma.order.create({
       data: {
         venueId,
@@ -685,9 +670,11 @@ describe('D3: el carrito completo de la TPV (PATCH) con un abono', () => {
       })
       await abonar(orden.id, 20)
       const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { version: true } })
-      await addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave }], version)
-      expect((await foto(orden.id)).renglones[0]).toMatchObject({ peso: 1, total: 100.5 })
-      expect(await motivosDeFactura(orden.id)).toEqual([])
+      const antes = await foto(orden.id)
+      await expect(
+        addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave }], version),
+      ).rejects.toMatchObject(PESADA_RECHAZADA)
+      expect(await foto(orden.id)).toEqual(antes)
     } finally {
       await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
     }
@@ -961,7 +948,7 @@ describe('D3 «D» (Codex r6): una sola puerta para todo lo que baja el total', 
     expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).covers).toBe(3)
   })
 
-  it('#7 una pesada guardada un centavo ARRIBA por otro camino, al subir a 1 kg con el mismo precio, queda en precio × peso', async () => {
+  it('#7 (Codex r6, «A»): una pesada guardada un centavo arriba por otro camino, con abono, no sube a 1 kg: se rechaza', async () => {
     await prisma.product.update({ where: { id: quesoId }, data: { price: 72.6 } })
     try {
       const orden = await prisma.order.create({
@@ -987,14 +974,16 @@ describe('D3 «D» (Codex r6): una sola puerta para todo lo que baja el total', 
       await prisma.orderItem.update({ where: { id: renglon.id }, data: { total: delPos } })
       await prisma.order.update({ where: { id: orden.id }, data: { subtotal: delPos, total: delPos } })
       await abonar(orden.id, 20)
-      await addItemsToOrder(
-        venueId,
-        orden.id,
-        [{ productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave }],
-        await version(orden.id),
-      )
-      expect((await foto(orden.id)).renglones[0]).toMatchObject({ peso: 1, total: 72.6 })
-      expect(await motivosDeFactura(orden.id)).toEqual([])
+      const antes = await foto(orden.id)
+      await expect(
+        addItemsToOrder(
+          venueId,
+          orden.id,
+          [{ productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave }],
+          await version(orden.id),
+        ),
+      ).rejects.toMatchObject(PESADA_RECHAZADA)
+      expect(await foto(orden.id)).toEqual(antes)
     } finally {
       await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
     }
@@ -1130,7 +1119,7 @@ describe('D3 (Codex r7): fusionar, carrito y cortesía en cuentas viejas, y la p
     expect(await foto(o.id)).toEqual(antes)
   })
 
-  it('#4 pesada con un extra cuyo precio cambió: al volver a pesar con abono, se cobra con el extra guardado y la factura cuadra', async () => {
+  it('#4 (Codex r7, «A»): pesada con un extra cuyo precio cambió: con abono, volver a pesarla más se rechaza y nada cambia', async () => {
     const grupo = await prisma.modifierGroup.create({ data: { venueId, name: 'Extras D3' } })
     const extra = await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Nuez', price: new Prisma.Decimal(10) } })
     const orden = await prisma.order.create({
@@ -1150,9 +1139,9 @@ describe('D3 (Codex r7): fusionar, carrito y cortesía en cuentas viejas, y la p
     await abonar(orden.id, 50)
     await prisma.modifier.update({ where: { id: extra.id }, data: { price: new Prisma.Decimal(8) } })
     const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { version: true } })
-    await addItemsToOrder(venueId, orden.id, [{ ...renglon, weightQuantity: 1.1 }], version)
-    expect((await foto(orden.id)).renglones[0]).toMatchObject({ peso: 1.1, total: 120 })
-    expect(await motivosDeFactura(orden.id)).toEqual([])
+    const antes = await foto(orden.id)
+    await expect(addItemsToOrder(venueId, orden.id, [{ ...renglon, weightQuantity: 1.1 }], version)).rejects.toMatchObject(PESADA_RECHAZADA)
+    expect(await foto(orden.id)).toEqual(antes)
   })
 
   it('regresión: sin abono, la pesada que sube va al precio de hoy (como siempre)', async () => {
@@ -1173,6 +1162,172 @@ describe('D3 (Codex r7): fusionar, carrito y cortesía en cuentas viejas, y la p
       const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orden.id }, select: { version: true } })
       await addItemsToOrder(venueId, orden.id, [{ productId: quesoId, quantity: 1, weightQuantity: 1.1, externalId: llave }], version)
       expect((await foto(orden.id)).renglones[0]).toMatchObject({ peso: 1.1, total: 88 })
+    } finally {
+      await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
+    }
+  })
+})
+
+/** D3 (Codex r8): la TPV con cuentas viejas pagadas sólo en el resumen, y la ronda del POS con su cargo automático. */
+describe('D3 (Codex r8): cortesía, quitar y anular de la TPV; ronda con cargo automático', () => {
+  /** Cuenta vieja de $100 (2 × $50) con un abono anotado SÓLO en el resumen: $50 de pago, sin filas de cobro. */
+  async function cuentaVieja() {
+    const o = await cuenta()
+    await prisma.order.update({
+      where: { id: o.id },
+      data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(50), remainingBalance: new Prisma.Decimal(50) },
+    })
+    return o
+  }
+
+  it.each([
+    ['la cortesía de un renglón (TPV)', (o: Awaited<ReturnType<typeof cuenta>>) => regalar(o, [o.itemIds[0]])],
+    ['quitar un producto (TPV)', quitar],
+    ['anular un producto (TPV), que lo dejaría justo en lo cobrado', anular],
+  ])('#1 %s en una cuenta vieja con abono sólo en el resumen se rechaza y nada cambia', async (_caso, accion) => {
+    const o = await cuentaVieja()
+    const antes = await foto(o.id)
+    await expect(accion(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: CON_ABONO })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  /** $100 + un cargo automático de $20 que ya no corresponde (3 comensales, mínimo 4) = $120, con la terminal cobrando $120. */
+  async function mesaConCargoViejo() {
+    const o = await cuenta()
+    const regla = await prisma.serviceCharge.create({
+      data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+    })
+    const cargo = await prisma.orderServiceCharge.create({
+      data: {
+        orderId: o.id,
+        serviceChargeId: regla.id,
+        name: regla.name,
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(20),
+        amount: new Prisma.Decimal(20),
+        isAutomatic: true,
+      },
+    })
+    await prisma.order.update({
+      where: { id: o.id },
+      data: { covers: 3, serviceChargeAmount: new Prisma.Decimal(20), total: new Prisma.Decimal(120) },
+    })
+    await terminalCobrando(o.id)
+    return { o, regla, cargo }
+  }
+  /** La ronda del POS por su controlador (la ruta con red), como la manda ANDROID. */
+  async function rondaPorElPos(orderId: string, cantidadDeChicles: number) {
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+    const next = jest.fn()
+    await rondaDelPos(
+      {
+        params: { venueId, orderId },
+        body: { items: [{ productId: chicleId, quantity: cantidadDeChicles, externalId: `sync:${randomUUID()}:0` }], version },
+      } as any,
+      res as any,
+      next,
+    )
+    return { res, next }
+  }
+
+  it('#2 una ronda que SUBE la cuenta aunque se vaya el cargo viejo entra, y el cargo se va ($120 → $130)', async () => {
+    const { regla, o, cargo } = await mesaConCargoViejo()
+    try {
+      const { res, next } = await rondaPorElPos(o.id, 15) // $30
+      expect(next).not.toHaveBeenCalled()
+      expect(res.status).toHaveBeenCalledWith(200)
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(0)
+      expect((await foto(o.id)).total).toBe(130)
+    } finally {
+      await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
+    }
+  })
+
+  it('#2 una ronda que BAJA la cuenta al irse el cargo viejo, con la terminal cobrando, llega rechazada (409) y nada cambia', async () => {
+    const { regla, o, cargo } = await mesaConCargoViejo()
+    try {
+      const antes = await foto(o.id)
+      const { res, next } = await rondaPorElPos(o.id, 2) // $4: $124 con el cargo, $104 sin él (< $120)
+      expect(res.status).not.toHaveBeenCalledWith(200)
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409, code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' }))
+      expect(await foto(o.id)).toEqual(antes)
+      expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
+    } finally {
+      await prisma.serviceCharge.update({ where: { id: regla.id }, data: { active: false } })
+    }
+  })
+})
+
+/** D3 «A» (founder, 8-dic): con abono, la pesada ya guardada no sube de peso; lo demás de la pesada sigue igual. */
+describe('D3 «A»: la pesada con abono', () => {
+  async function ordenVacia() {
+    return prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `${fixture}-${randomUUID().slice(0, 8)}`,
+        subtotal: new Prisma.Decimal(0),
+        taxAmount: new Prisma.Decimal(0),
+        total: new Prisma.Decimal(0),
+        remainingBalance: new Prisma.Decimal(0),
+      } as Prisma.OrderUncheckedCreateInput,
+    })
+  }
+  const version = async (orderId: string) =>
+    (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })).version
+  const pesar = async (orderId: string, llave: string, kg: number) =>
+    addItemsToOrder(venueId, orderId, [{ productId: quesoId, quantity: 1, weightQuantity: kg, externalId: llave }], await version(orderId))
+
+  it('#3 (Codex r8): recotizada ANTES del abono y pesada más DESPUÉS: se rechaza con el texto de la pesada y nada cambia', async () => {
+    const orden = await ordenVacia()
+    const llave = `d3-${randomUUID()}`
+    await pesar(orden.id, llave, 1)
+    await prisma.product.update({ where: { id: quesoId }, data: { price: 140 } })
+    try {
+      await pesar(orden.id, llave, 1) // reenvío sin abono: se recotiza al precio de hoy ($140)
+      expect((await foto(orden.id)).renglones[0]).toMatchObject({ peso: 1, total: 140 })
+      await abonar(orden.id, 50)
+      const antes = await foto(orden.id)
+      await expect(pesar(orden.id, llave, 1.1)).rejects.toMatchObject(PESADA_RECHAZADA)
+      expect(await foto(orden.id)).toEqual(antes)
+    } finally {
+      await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
+    }
+  })
+
+  it('regresión: con abono, el mismo peso no cambia nada', async () => {
+    const orden = await ordenVacia()
+    const llave = `d3-${randomUUID()}`
+    await pesar(orden.id, llave, 1)
+    await abonar(orden.id, 50)
+    await prisma.product.update({ where: { id: quesoId }, data: { price: 80 } })
+    try {
+      await expect(pesar(orden.id, llave, 1)).resolves.toBeDefined()
+      expect((await foto(orden.id)).renglones[0]).toMatchObject({ peso: 1, total: 100 })
+    } finally {
+      await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
+    }
+  })
+
+  it('regresión: con abono, los gramos de más como renglón NUEVO entran y se cobran completos al precio de hoy', async () => {
+    const orden = await ordenVacia()
+    const llave = `d3-${randomUUID()}`
+    await pesar(orden.id, llave, 1)
+    await abonar(orden.id, 50)
+    await prisma.product.update({ where: { id: quesoId }, data: { price: 80 } })
+    try {
+      await addItemsToOrder(
+        venueId,
+        orden.id,
+        [
+          { productId: quesoId, quantity: 1, weightQuantity: 1, externalId: llave },
+          { productId: quesoId, quantity: 1, weightQuantity: 0.1, externalId: `d3-${randomUUID()}` },
+        ],
+        await version(orden.id),
+      )
+      const despues = await foto(orden.id)
+      expect(despues.renglones.map(r => r.total).sort((a, b) => a - b)).toEqual([8, 100])
+      expect(despues.total).toBe(108)
     } finally {
       await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
     }
