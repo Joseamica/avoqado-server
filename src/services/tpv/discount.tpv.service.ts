@@ -114,15 +114,16 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
     throw new NotFoundError('Order not found')
   }
 
-  const orderTotal = Number(order.subtotal)
+  // hz:b269897f:D16: la «Compra mínima» contra lo que queda tras los descuentos ya puestos, como al aplicarlo y como Mesas del POS.
+  const baseDelMinimo = discountEngine.baseDeLaCompraMinima(order)
 
   // Get eligible discounts from engine
-  const eligibleDiscounts = await discountEngine.getEligibleDiscounts(venueId, customerId || order.customerId || undefined, orderTotal)
+  const eligibleDiscounts = await discountEngine.getEligibleDiscounts(venueId, customerId || order.customerId || undefined, baseDelMinimo)
 
   // Get customer-specific discounts if customer is identified
   let customerDiscounts: typeof eligibleDiscounts = []
   if (customerId || order.customerId) {
-    customerDiscounts = await discountEngine.getCustomerDiscounts(venueId, customerId || order.customerId!, orderTotal)
+    customerDiscounts = await discountEngine.getCustomerDiscounts(venueId, customerId || order.customerId!, baseDelMinimo)
   }
 
   // Combine and deduplicate
@@ -336,7 +337,8 @@ export async function applyCouponCode(
       await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
       const order = await tx.order.findUnique({
         where: { id: orderId, venueId },
-        include: { orderDiscounts: true },
+        // hz:b269897f:D16: los renglones, para medir la compra mínima como Mesas.
+        include: { orderDiscounts: true, items: { include: { product: { select: { categoryId: true } } } } },
       })
 
       if (!order) {
@@ -380,11 +382,33 @@ export async function applyCouponCode(
         }
       }
 
-      // Validate coupon
+      // Codex r2 #4 (D16): «ya está aplicado» se decide antes que la compra mínima: si entre la respuesta perdida y el segundo toque
+      // otra cajera bajó la cuenta, el aviso sigue siendo el de hoy y no el del mínimo. Sólo mira los cupones de ESTA cuenta.
+      const cuponesPuestos = order.orderDiscounts.flatMap(od => (od.couponCodeId ? [od.couponCodeId] : []))
+      const yaPuesto =
+        cuponesPuestos.length > 0
+          ? await tx.couponCode.findFirst({
+              where: { id: { in: cuponesPuestos }, code: couponCode.toUpperCase() },
+              select: { id: true },
+            })
+          : null
+      if (yaPuesto) {
+        return {
+          success: false,
+          discountName: order.orderDiscounts.find(od => od.couponCodeId === yaPuesto.id)?.name ?? '',
+          amount: 0,
+          newOrderTotal: Number(order.total),
+          error: 'This coupon has already been applied to this order',
+        }
+      }
+
+      // Validate coupon. hz:b269897f:D16: su compra mínima contra lo que queda tras los descuentos ya puestos (la del catálogo igual).
+      // Sin las filas de cupón (Codex r1 #4): una cuenta con cupón se rechaza abajo de todos modos («ya está aplicado» / «ya tiene un
+      // cupón»), y así el que se vuelve a teclear tras perder la respuesta no se mide contra sí mismo y conserva su aviso de hoy.
       const validation = await couponService.validateCouponCode(
         venueId,
         couponCode.toUpperCase(),
-        Number(order.subtotal),
+        discountEngine.baseDeLaCompraMinima(order, od => od.couponCodeId != null),
         order.customerId ?? undefined,
         tx,
       )

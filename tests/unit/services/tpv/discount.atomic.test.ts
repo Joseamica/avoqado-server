@@ -25,6 +25,7 @@ import * as tpv from '@/services/tpv/discount.tpv.service'
 import * as engine from '@/services/dashboard/discountEngine.service'
 import * as repartoTx from '@/services/shared/repartoDescuentoTx'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 
 const globalDb = prisma as any
 let tx: any
@@ -1444,15 +1445,40 @@ describe('B2c R8 — el motor, al APLICAR un %, deja fuera lo ya regalado (y nad
       },
     ],
   })
-  it('control — Codex r3 V6: un descuento FIJO de $10 con mínimo de compra de $100 sigue aplicando con una cortesía de $100 + $50 (como hoy; cobra $40)', async () => {
-    tx.order.findUnique.mockResolvedValue(conCortesiaDeCien())
-    tx.discount.findMany.mockResolvedValue([{ ...discount, type: 'FIXED_AMOUNT', value: 10, minPurchaseAmount: 100 }])
+  const conCortesiaYPan = () => {
+    // Como la guarda la TPV (`order.tpv.service.ts`, cortesía de un renglón): su fila COMP espejo, que Mesas cuenta como descuento puesto.
+    tx.order.findUnique.mockResolvedValue({
+      ...conCortesiaDeCien(),
+      orderDiscounts: [
+        {
+          id: 'cortesia',
+          discountId: null,
+          type: 'COMP',
+          value: 100,
+          amount: 100,
+          isComp: true,
+          appliedToItemIds: ['regalo'],
+          reparto: nuevoRepartoDirigido(100, { regalo: 100 }, { espejo: true }),
+        },
+      ],
+    })
     tx.orderItem.findMany.mockResolvedValue([
       { id: 'regalo', total: 100, discountAmount: 100, orderPromotionId: null, isCortesia: true, taxAmount: 0 },
       { id: 'pan', total: 50, discountAmount: 0, orderPromotionId: null, isCortesia: false, taxAmount: 0 },
     ])
+  }
+  // hz:b269897f:D16 (founder 6-dic: la compra mínima se mide DESPUÉS de los otros descuentos, como Mesas): la cortesía de $100 es un
+  // descuento ya puesto, la cuenta va en $50 y un mínimo de $100 ya no llega. Antes (Codex r3 V6) se medía contra los $150 y entraba.
+  it('D16: un descuento FIJO de $10 con mínimo de $100 NO entra con una cortesía de $100 + $50 (quedan $50, como Mesas)', async () => {
+    conCortesiaYPan()
+    tx.discount.findMany.mockResolvedValue([{ ...discount, type: 'FIXED_AMOUNT', value: 10, minPurchaseAmount: 100 }])
+    await expect(tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')).rejects.toMatchObject({ statusCode: 400 })
+    expect(tx.orderDiscount.create).not.toHaveBeenCalled()
+  })
+  it('control — Codex r3 V6: con un mínimo que sí llega ($50), el FIJO de $10 sigue aplicando entero con la cortesía (cobra $40)', async () => {
+    conCortesiaYPan()
+    tx.discount.findMany.mockResolvedValue([{ ...discount, type: 'FIXED_AMOUNT', value: 10, minPurchaseAmount: 50 }])
     const res = await tpv.applyPredefinedDiscount('venue', 'order', 'discount', 'staff')
-    // Si R8 filtrara el contexto entero (la v3 de este plan), la elegibilidad vería $50 < $100 y el descuento desaparecería.
     expect(tx.orderDiscount.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amount: 10 }) }))
     expect(res.newOrderTotal).toBe(40) // 150 − (100 de la cortesía + 10)
   })
@@ -1530,6 +1556,11 @@ describe('tarjetas de regalo: los automáticos no tocan una cuenta con renglones
 describe('D5: la ruta vieja de cupón aparta como la venta nueva (Codex r3 #1 y #3)', () => {
   it('una cuenta que ya trae otro cupón no acepta un segundo: el canje es uno por orden', async () => {
     tx.order.findUnique.mockResolvedValue({ ...order(), orderDiscounts: [{ id: 'od-a', couponCodeId: 'otro' }] })
+    // hz:b269897f:D16: como la base, «¿TEN ya está entre los cupones de la cuenta?» no lo encuentra (la cuenta trae `otro`).
+    const cupon = await tx.couponCode.findFirst()
+    tx.couponCode.findFirst.mockImplementation(async (a?: { where?: { id?: { in?: string[] } } }) =>
+      a?.where?.id?.in && !a.where.id.in.includes(cupon.id) ? null : cupon,
+    )
     expect(await tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).toMatchObject({
       success: false,
       error: 'Esta cuenta ya tiene un cupón. Quítalo antes de aplicar otro.',
