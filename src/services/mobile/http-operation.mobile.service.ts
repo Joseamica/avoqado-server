@@ -156,8 +156,6 @@ const responses = {
         covers: n.nullable(),
         customerId: text.nullable(),
         orderType: z.nativeEnum(OrderType),
-        // hz:d8f737a3:D3: opcional; sólo cuando el cambio de clienta quitó algo (los recibos viejos no lo traen).
-        removedDiscounts: z.array(z.object({ name: text }).strict()).optional(),
       })
       .strict(),
   ),

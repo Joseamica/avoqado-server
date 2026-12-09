@@ -3731,9 +3731,6 @@ export async function updateOrderDetailsInTransaction(
       covers: updated.covers,
       customerId: updated.customerId,
       orderType: updated.type,
-      // hz:d8f737a3:D3: qué se quitó por ser sólo de la anterior, para que la caja se lo diga al mesero. Campo nuevo y opcional: sólo
-      // va cuando se quitó algo (las apps viejas no lo leen y la respuesta de siempre no cambia).
-      ...(descuentosQuitados.length ? { removedDiscounts: descuentosQuitados.map(d => ({ name: d.name })) } : {}),
     },
     affectedServiceChargeIds: [...new Set([...charges.createdIds, ...charges.deletedIds, ...charges.recalculatedIds])],
   }
@@ -3758,7 +3755,12 @@ export async function updateOrderDetails(
     result.descuentosQuitados,
     opciones.customerAttribution?.staffId ?? undefined,
   )
-  return result.data
+  // hz:d8f737a3:D3: qué se quitó por ser sólo de la anterior, para que la caja se lo diga al mesero. Campo nuevo y opcional, sólo cuando
+  // se quitó algo, y sólo en la ruta sin llave y el MCP: el recibo de la ruta con llave no cambia (un SERVIDOR anterior lo sigue leyendo
+  // si se regresa la versión, Codex r8 #3) y la cola sin red no lo lleva (aviso sólo en línea).
+  return result.descuentosQuitados.length
+    ? { ...result.data, removedDiscounts: result.descuentosQuitados.map(d => ({ name: d.name })) }
+    : result.data
 }
 
 // MARK: - Table order discounts (check panel "Descuentos")
