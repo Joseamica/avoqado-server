@@ -100,7 +100,7 @@ export function purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, t
 export type IvaCompra = Extract<IvaTratamiento, 'IVA_16' | 'IVA_0' | 'EXENTO'>
 export const IVAS_DE_COMPRA: readonly IvaCompra[] = ['IVA_16', 'IVA_0', 'EXENTO']
 
-const esIvaCompra = (valor: unknown): valor is IvaCompra => (IVAS_DE_COMPRA as readonly unknown[]).includes(valor)
+export const esIvaCompra = (valor: unknown): valor is IvaCompra => (IVAS_DE_COMPRA as readonly unknown[]).includes(valor)
 
 /** IVA_16 → 0.16; IVA_0 y EXENTO → 0 (mismo importe: sólo cambia lo que dice el documento). */
 export function tasaDeCompra(iva: IvaCompra): Decimal {

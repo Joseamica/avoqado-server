@@ -58,6 +58,7 @@ import {
   calcularTotalesDeOrden,
   calcularTotalesPorRenglon,
   IVAS_DE_COMPRA,
+  esIvaCompra,
   type IvaCompra,
   importeDelRenglon,
   importeDeTasa,
@@ -984,7 +985,7 @@ function ivaPorRenglonDeLaPeticion(items: Array<{ ivaCompra?: string | null }>):
   if (conIva.length > 0 && conIva.length < items.length) {
     throw new AppError('Todos los renglones deben traer su IVA de compra, o ninguno.', 400)
   }
-  const invalido = conIva.find(item => !(IVAS_DE_COMPRA as readonly string[]).includes(item.ivaCompra as string))
+  const invalido = conIva.find(item => !esIvaCompra(item.ivaCompra))
   if (invalido) {
     throw new AppError(`El IVA de compra «${invalido.ivaCompra}» no es válido. Usa ${IVAS_DE_COMPRA.join(', ')}.`, 400)
   }
@@ -2002,6 +2003,12 @@ export async function updatePurchaseOrderFees(
     const total = subtotal.add(taxAmount).add(commission)
     const overflow = purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, totalAmount: total })
     if (overflow) throw new AppError(overflow, 400)
+
+    // D8 (spec §5.1): otra tasa de IVA vuelve la orden de cabecera, y en cabecera ningún renglón guarda `ivaCompra`. Si sólo cambió
+    // la comisión, el IVA por renglón se queda como está (la tasa guardada es la derivada y no se toca).
+    if (!newTaxRate.equals(existingOrder.taxRate)) {
+      await tx.purchaseOrderItem.updateMany({ where: { purchaseOrderId }, data: { ivaCompra: null } })
+    }
 
     const actualizada = await tx.purchaseOrder.update({
       where: { id: purchaseOrderId },

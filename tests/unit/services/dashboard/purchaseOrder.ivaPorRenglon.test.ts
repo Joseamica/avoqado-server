@@ -141,3 +141,81 @@ describe('D8 · el aviso de «orden igual» no mira ivaCompra', () => {
     expect(conIva[0]).not.toContain('ivaCompra')
   })
 })
+
+// ── Editar tarifas (Task 7) ────────────────────────────────────────────────────────────────────────────────────────────
+describe('D8 · editar tarifas de una orden por renglón', () => {
+  const ORDEN = 'clpurchaseorder00000000001'
+  const guardada = (extra: Record<string, unknown> = {}) => ({
+    id: ORDEN,
+    venueId: 'venue-1',
+    orderNumber: 'OC-001',
+    status: 'DRAFT',
+    updatedAt: new Date(),
+    subtotal: new Prisma.Decimal(200),
+    taxRate: new Prisma.Decimal('0.08'),
+    taxAmount: new Prisma.Decimal(16),
+    commissionRate: new Prisma.Decimal(0),
+    commission: new Prisma.Decimal(0),
+    total: new Prisma.Decimal(216),
+    items: [
+      { id: 'i1', ivaCompra: 'IVA_0' },
+      { id: 'i2', ivaCompra: 'IVA_16' },
+    ],
+    supplier: { id: SUPPLIER },
+    ...extra,
+  })
+  const tarifas = (data: Record<string, unknown>) => purchaseOrderService.updatePurchaseOrderFees('venue-1', ORDEN, data as never)
+  const escrito = () => prismaMock.purchaseOrder.update.mock.calls[0][0].data as any
+
+  beforeEach(() => {
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(guardada() as never)
+    prismaMock.purchaseOrder.update.mockImplementation((async (args: any) => ({ ...guardada(), ...args.data })) as never)
+    ;(prismaMock.purchaseOrderItem as any).updateMany = jest.fn()
+  })
+
+  it('sólo la comisión (5 %): 10.00 de comisión, total 226.00, IVA 16.00 intacto y los renglones sin tocar', async () => {
+    await tarifas({ commissionRate: 0.05 })
+    expect(escrito().commission.toString()).toBe('10')
+    expect(escrito().total.toString()).toBe('226')
+    expect(escrito().taxAmount.toString()).toBe('16')
+    expect(escrito().taxRate.toString()).toBe('0.08')
+    expect(prismaMock.purchaseOrderItem.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('taxRate igual a la derivada (0.08) y nada más: no escribe nada', async () => {
+    await tarifas({ taxRate: 0.08 })
+    expect(prismaMock.purchaseOrder.update).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrderItem.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('otra taxRate (0.16): cabecera con IVA 32.00 y total 232.00, y TODOS los renglones vuelven a ivaCompra null', async () => {
+    await tarifas({ taxRate: 0.16 })
+    expect(escrito().taxRate.toString()).toBe('0.16')
+    expect(escrito().taxAmount.toString()).toBe('32')
+    expect(escrito().total.toString()).toBe('232')
+    expect(prismaMock.purchaseOrderItem.updateMany).toHaveBeenCalledWith({ where: { purchaseOrderId: ORDEN }, data: { ivaCompra: null } })
+  })
+
+  it('en cabecera (D51) cambiar la tasa también limpia ivaCompra, que ya era null: mismo resultado', async () => {
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue(
+      guardada({ taxRate: new Prisma.Decimal('0.16'), taxAmount: new Prisma.Decimal(32), total: new Prisma.Decimal(232) }) as never,
+    )
+    await tarifas({ taxRate: 0 })
+    expect(escrito().taxAmount.toString()).toBe('0')
+    expect(escrito().total.toString()).toBe('200')
+    expect(prismaMock.purchaseOrderItem.updateMany).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('D8 · editar renglones con un IVA inválido', () => {
+  it('un IVA fuera de IVA_16, IVA_0 y EXENTO en la EDICIÓN es 400 y no escribe nada', async () => {
+    const items = renglones(true)
+    ;(items[1] as { ivaCompra?: string }).ivaCompra = 'IVA_8'
+    await expect(purchaseOrderService.updatePurchaseOrder('venue-1', 'po-1', { items } as never)).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('IVA_8'),
+    })
+    expect(prismaMock.purchaseOrder.update).not.toHaveBeenCalled()
+    expect(prismaMock.purchaseOrderItem.deleteMany).not.toHaveBeenCalled()
+  })
+})

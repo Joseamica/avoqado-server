@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
-import { createPurchaseOrder, updatePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import { createPurchaseOrder, updatePurchaseOrder, updatePurchaseOrderFees } from '@/services/dashboard/purchaseOrder.service'
 import { ivaDeCompraDelProducto } from '@/services/shared/ivaDeCompra'
 import type { CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -365,6 +365,24 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       )
     })
 
+    it('🔴 con un renglón «Dañado»: el panel nuevo que sólo cambia la nota (mismos renglones, cada uno con su ivaCompra) guarda la nota y no recrea nada', async () => {
+      const n = await negocio()
+      const id = await ordenPorRenglon(n)
+      const antes = await leer(id)
+      await prisma.purchaseOrderItem.update({ where: { id: antes.items[1].id }, data: { receiveStatus: 'DAMAGED' } })
+      await prisma.purchaseOrder.update({ where: { id }, data: { status: 'PARTIAL' } })
+      const conDano = await leer(id)
+
+      await updatePurchaseOrder(n.venueId, id, { notes: 'sólo la nota', items: comoLoMandaElPanel(conDano) } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(despues.notes).toBe('sólo la nota')
+      expect(importes(despues)).toEqual(['200.00', '16.00', '216.00'])
+      expect(despues.items.map(i => [i.id, i.ivaCompra, i.receiveStatus])).toEqual(
+        conDano.items.map(i => [i.id, i.ivaCompra, i.receiveStatus]),
+      )
+    })
+
     it('orden vieja en cabecera + panel nuevo sin ivaCompra: como D51 (16 % de la orden, renglones en NULL)', async () => {
       const n = await negocio()
       const id = await ordenEnCabecera(n)
@@ -390,6 +408,13 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       const despues = await leer(id)
       expect(importes(despues)).toEqual(['200.00', '16.00', '216.00'])
       expect(despues.taxRate.toFixed(4)).toBe('0.0800')
+      // cada renglón recreado lleva el ivaCompra que se mandó
+      expect(despues.items.map(i => [i.rawMaterialId, i.ivaCompra]).sort()).toEqual(
+        [
+          [n.tortillaId, 'IVA_0'],
+          [n.quesoId, 'IVA_16'],
+        ].sort(),
+      )
     })
 
     it('el mismo JSON viejo de edición da la misma huella de reintento que antes de D8 y el reintento devuelve la misma respuesta', async () => {
@@ -434,6 +459,58 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       const despues = await leer(id)
       expect(despues.notes).toBeNull()
       expect(importes(despues)).toEqual(['200.00', '16.00', '216.00'])
+    })
+  })
+  // ---------------------------------------------------------------------------------------------------------------------
+  // Tarea 7 · «Editar tarifas» (spec §5.1)
+  // ---------------------------------------------------------------------------------------------------------------------
+  describe('editar tarifas', () => {
+    const porRenglon = async (n: Negocio) => (await createPurchaseOrder(n.venueId, peticion(n, renglonesMixtos(n)), n.staffId)).id
+
+    it('sólo la comisión (5 %): comisión $10, total $226, IVA $16 y el ivaCompra de cada renglón intactos', async () => {
+      const n = await negocio()
+      const id = await porRenglon(n)
+      const antes = await leer(id)
+
+      await updatePurchaseOrderFees(n.venueId, id, { commissionRate: 0.05 } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(new Decimal(despues.commission).toFixed(2)).toBe('10.00')
+      expect(importes(despues)).toEqual(['200.00', '16.00', '226.00'])
+      expect(despues.taxRate.toFixed(4)).toBe('0.0800')
+      expect(despues.items.map(i => [i.id, i.ivaCompra])).toEqual(antes.items.map(i => [i.id, i.ivaCompra]))
+    })
+
+    it('la misma tasa derivada (0.08): no escribe nada, ni la versión', async () => {
+      const n = await negocio()
+      const id = await porRenglon(n)
+      const antes = await leer(id)
+
+      await updatePurchaseOrderFees(n.venueId, id, { taxRate: 0.08 } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(despues.updatedAt.getTime()).toBe(antes.updatedAt.getTime())
+      expect(despues.items.map(i => i.ivaCompra)).toEqual(antes.items.map(i => i.ivaCompra))
+    })
+
+    it('otra tasa (16 %): la orden pasa a cabecera ($200 + $32 = $232), renglones en NULL y la bitácora con el formato de D51', async () => {
+      const n = await negocio()
+      const id = await porRenglon(n)
+
+      await updatePurchaseOrderFees(n.venueId, id, { taxRate: 0.16 } as never, n.staffId)
+
+      const despues = await leer(id)
+      expect(despues.taxRate.toFixed(4)).toBe('0.1600')
+      expect(importes(despues)).toEqual(['200.00', '32.00', '232.00'])
+      expect(despues.items.map(i => i.ivaCompra)).toEqual([null, null])
+      // Sin operationId la bitácora se escribe después de confirmar, sin esperarla: se espera a que aparezca.
+      let bitacora = null
+      for (let intento = 0; intento < 40 && !bitacora; intento++) {
+        bitacora = await prisma.activityLog.findFirst({ where: { venueId: n.venueId, action: 'PURCHASE_ORDER_FEES_UPDATED' } })
+        if (!bitacora) await new Promise(r => setTimeout(r, 100))
+      }
+      expect(bitacora).not.toBeNull()
+      expect(bitacora!.data).toMatchObject({ taxRateAnterior: '0.08', taxRateNuevo: '0.16' })
     })
   })
 })
