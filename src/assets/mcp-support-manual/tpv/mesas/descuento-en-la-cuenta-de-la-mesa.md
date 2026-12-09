@@ -23,6 +23,8 @@ keywords:
   - no me deja dar la cortesía
   - no rebaja nada
   - el descuento no se aplicó
+  - no me sale el descuento
+  - compra mínima
 ---
 
 ## Antes de empezar
@@ -40,6 +42,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen d
 ## Problemas frecuentes
 
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.
+- Si un descuento con *Compra mínima* no sale en *Descuentos disponibles*, la cuenta no llega al mínimo que el dueño le puso en el panel. El mínimo se mide con lo que queda por pagar: si la cuenta ya tiene otro descuento, cuenta lo que queda después de él, igual que en la tablet. Agrega productos o quita el otro descuento y vuelve a abrir la lista.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
 - Si al tocar un descuento sale «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó ni gastó un uso: otro descuento ya cubre lo que quedaba de esos productos (por ejemplo, el producto ya está gratis). La cuenta se queda como estaba.
 - Un cargo por servicio automático (el que se pone solo por los comensales) no trae el botón −: no se quita desde la terminal.
