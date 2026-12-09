@@ -21,6 +21,12 @@ type Tx = Prisma.TransactionClient
 /** La llave de una «Pagar después» de ANDROID e iOS: `pay-later:<uuid>`. */
 export const PREFIJO_DE_PAGAR_DESPUES = 'pay-later:'
 const LARGO_MAXIMO = 128
+/**
+ * hz:ca384958:D3: la llave del alta de una venta de mostrador de ANDROID e iOS (un uuid, sin prefijo). La caja la cierra cuando la
+ * cajera cancela un cobro en efectivo con premio combo cuyo alta se quedó sin respuesta. Sólo esta forma: las llaves de otros
+ * circuitos (`exchange:`, `giftpay:`, `maquina-…` de la máquina de efectivo, que ya tiene el dinero) nunca se cierran desde aquí.
+ */
+const LLAVE_DEL_ALTA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** EL candado de la llave de una cuenta de `/mobile`: crear la cuenta y cerrar su llave toman este mismo. */
 export function candadoDeLaLlave(venueId: string, externalId: string): Prisma.Sql {
@@ -58,8 +64,9 @@ export async function liberarLlaveDePagarDespues(
   staffId: string | null,
 ): Promise<ResultadoDeCerrarLaLlave> {
   const llave = externalId.trim()
-  if (!llave.startsWith(PREFIJO_DE_PAGAR_DESPUES) || llave.length > LARGO_MAXIMO) {
-    throw new BadRequestError('Esa llave no es de una venta de «Pagar después».')
+  const dePagarDespues = llave.startsWith(PREFIJO_DE_PAGAR_DESPUES) && llave.length <= LARGO_MAXIMO
+  if (!dePagarDespues && !LLAVE_DEL_ALTA.test(llave)) {
+    throw new BadRequestError('Esa llave no es de una venta del POS que se pueda cerrar.')
   }
   return prisma.$transaction(async tx => {
     await tx.$queryRaw(candadoDeLaLlave(venueId, llave))

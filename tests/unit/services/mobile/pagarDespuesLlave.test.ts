@@ -18,6 +18,7 @@ import {
 } from '@/services/mobile/pagarDespuesLlave'
 
 const LLAVE = 'pay-later:0f8f1c2e-1111-4a5b-9c1d-123456789abc'
+const ALTA = '3f2c1a9e-5b7d-4c21-9e8f-0a1b2c3d4e5f'
 
 beforeEach(() => jest.clearAllMocks())
 
@@ -50,11 +51,26 @@ describe('D9 · cerrar la llave de «Pagar después»', () => {
     expect(tx.orderKeyRelease.upsert).not.toHaveBeenCalled()
   })
 
-  it('sólo acepta llaves de «Pagar después»', async () => {
-    await expect(liberarLlaveDePagarDespues('venue-1', 'exchange:abc', 'staff-1')).rejects.toBeInstanceOf(BadRequestError)
-    await expect(liberarLlaveDePagarDespues('venue-1', `pay-later:${'x'.repeat(130)}`, 'staff-1')).rejects.toBeInstanceOf(
-      BadRequestError,
-    )
+  it('hz:ca384958:D3: también cierra la llave del alta de una venta de mostrador de /mobile (un uuid, como la manda la caja)', async () => {
+    tx.order.findUnique.mockResolvedValue(null)
+    tx.orderKeyRelease.upsert.mockResolvedValue({})
+
+    await expect(liberarLlaveDePagarDespues('venue-1', ALTA, 'staff-1')).resolves.toEqual({ released: true })
+    await expect(liberarLlaveDePagarDespues('venue-1', ALTA.toUpperCase(), 'staff-1')).resolves.toEqual({ released: true })
+    expect((tx.$queryRaw.mock.calls[0][0] as Prisma.Sql).values).toEqual([`avoqado:order-mobile-external:v1:venue-1:${ALTA}`])
+  })
+
+  it('sólo acepta llaves de «Pagar después» o del alta de /mobile: nunca las de otro circuito', async () => {
+    for (const llave of [
+      'exchange:abc',
+      `exchange:${ALTA}`,
+      `giftpay:${ALTA}`,
+      'maquina-123456', // la máquina de efectivo ya tiene el dinero: su venta nunca se cierra desde aquí
+      'web:abc',
+      `${ALTA}0`,
+      `pay-later:${'x'.repeat(130)}`,
+    ])
+      await expect(liberarLlaveDePagarDespues('venue-1', llave, 'staff-1')).rejects.toBeInstanceOf(BadRequestError)
     expect(tx.$queryRaw).not.toHaveBeenCalled()
   })
 
