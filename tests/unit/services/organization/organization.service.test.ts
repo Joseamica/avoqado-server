@@ -246,8 +246,8 @@ describe('Organization Service', () => {
 
     it('CEDIS (Codex r3 #5, hz:ddfcd1d0:D5): la lista conserva el almacén para navegar y trae su rol para que «Visión Global» no lo cuente', async () => {
       prismaMock.venue.findMany.mockResolvedValue([
-        { ...venueRow('v-1', 'Cafe Norte'), operationalRole: 'STORE' },
-        { ...venueRow('v-2', 'Almacen'), operationalRole: 'CEDIS' },
+        { ...venueRow('v-1', 'Cafe Norte'), operationalRole: 'STORE', salesEnabled: true },
+        { ...venueRow('v-2', 'Almacen'), operationalRole: 'CEDIS', salesEnabled: false },
       ])
       prismaMock.payment.groupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
       prismaMock.order.groupBy.mockResolvedValue([])
@@ -256,11 +256,11 @@ describe('Organization Service', () => {
       const result = await getOrganizationVenues(ORG_ID, DATE_FILTER)
 
       expect(prismaMock.venue.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ select: expect.objectContaining({ operationalRole: true }) }),
+        expect.objectContaining({ select: expect.objectContaining({ operationalRole: true, salesEnabled: true }) }),
       )
-      expect(result.map(v => [v.id, v.operationalRole])).toEqual([
-        ['v-1', 'STORE'],
-        ['v-2', 'CEDIS'],
+      expect(result.map(v => [v.id, v.operationalRole, v.salesEnabled])).toEqual([
+        ['v-1', 'STORE', true],
+        ['v-2', 'CEDIS', false],
       ])
     })
 
