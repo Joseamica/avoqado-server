@@ -74,8 +74,9 @@ export async function compOrderItemInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
 
-  // Never mutate the money of an order that was already paid (or partially).
-  if (cabeceraConPago(order)) {
+  // Never mutate the money of an order that was already paid (or partially). Como la cortesía de toda la cuenta: «ya pagada» queda
+  // para la cuenta pagada sólo en el resumen; con cobros registrados decide la puerta de abajo (hz:518a5782:D11).
+  if (cabeceraConPago(order) && !(await tieneAbonoEnTx(tx, venueId, order))) {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
   // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas

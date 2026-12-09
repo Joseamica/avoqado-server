@@ -9,7 +9,7 @@ import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { addItemsToOrder, compItems, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { removeServiceCharge, syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
+import { applyServiceCharge, removeServiceCharge, syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
 import { mergeOrders, splitOrderBySeat, splitOrderItems, updateOrderDetails } from '@/services/mobile/order.mobile.service'
 import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
@@ -32,6 +32,7 @@ let quesoId: string
 let chicleId: string
 
 const CON_ABONO = 'Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.'
+const CARGOS_CON_ABONO = 'Esta cuenta ya tiene un pago: para poner o quitar cargos por servicio, primero devuelve el pago.'
 const DEVUELTO =
   'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden quitar ni regalar productos. Cobra lo que falta tal como está.'
 // D3 «D»: la puerta común de todo lo que baja el total.
@@ -338,6 +339,46 @@ describe('D3 (Codex r1 #2): la cortesía del POS, el MCP y la cola leen los cobr
     await devolver(o.id)
     await removeServiceCharge(venueId, o.id, cargo.id, staffId)
     expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(0)
+  })
+
+  it('«Cortesía» de UN producto sobre una cuenta con abono dice «primero devuelve el pago», no «orden ya pagada» (hz:518a5782:D11)', async () => {
+    const o = await cuenta()
+    await abonar(o.id)
+    const antes = await foto(o.id)
+    await expect(compOrderItem({ venueId, orderId: o.id, itemId: o.itemIds[0], reason: 'prueba', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: CON_ABONO,
+    })
+    expect(await foto(o.id)).toEqual(antes)
+  })
+
+  it('poner o quitar un cargo por servicio con abono dice «primero devuelve el pago», no «orden ya pagada» (hz:518a5782:D11)', async () => {
+    const o = await cuenta()
+    const cargo = await prisma.orderServiceCharge.create({
+      data: { orderId: o.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), amount: new Prisma.Decimal(20) },
+    })
+    const regla = await prisma.serviceCharge.create({
+      data: { venueId, name: 'Descorche', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20) },
+    })
+    await abonar(o.id)
+    const rechazo = { statusCode: 400, code: 'CUENTA_CON_ABONO', message: CARGOS_CON_ABONO }
+    await expect(removeServiceCharge(venueId, o.id, cargo.id, staffId)).rejects.toMatchObject(rechazo)
+    await expect(applyServiceCharge(venueId, o.id, regla.id, staffId)).rejects.toMatchObject(rechazo)
+    expect((await prisma.orderServiceCharge.findMany({ where: { orderId: o.id } })).map(c => c.id)).toEqual([cargo.id])
+  })
+
+  it('una cuenta vieja con el pago sólo en la cabecera sigue sin poder tocar sus cargos (hz:518a5782:D11)', async () => {
+    const o = await cuenta()
+    const cargo = await prisma.orderServiceCharge.create({
+      data: { orderId: o.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), amount: new Prisma.Decimal(20) },
+    })
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(70) } })
+    await expect(removeServiceCharge(venueId, o.id, cargo.id, staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede modificar una orden ya pagada',
+    })
+    expect(await prisma.orderServiceCharge.count({ where: { id: cargo.id } })).toBe(1)
   })
 
   describe('el cargo automático al bajar «Comensales» (Codex r2 #2, r3 #2)', () => {
