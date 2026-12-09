@@ -81,9 +81,7 @@ export async function getSuppliers(venueId: string, filters?: SupplierFilters): 
     where,
     include: {
       pricing: {
-        where: {
-          active: true,
-        },
+        where: tarifaVigente(new Date()),
         include: {
           rawMaterial: {
             select: {
@@ -290,18 +288,24 @@ export async function createSupplierPricing(
   }
 
   return prisma.$transaction(async tx => {
-    // Deactivate existing pricing for the same raw material from this supplier
-    await tx.supplierPricing.updateMany({
-      where: {
-        supplierId,
-        rawMaterialId: data.rawMaterialId,
-        active: true,
-      },
-      data: {
-        active: false,
-        effectiveTo: new Date().toISOString(),
-      },
-    })
+    const desde = new Date(data.effectiveFrom)
+    const ahora = new Date()
+    const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
+    if (desde > ahora) {
+      // D46 (hz:77bc0e80:D46): una tarifa programada no apaga la de hoy (el insumo se quedaba sin precio hasta esa fecha). Reemplaza a
+      // lo programado para esa fecha o después, y la que vale hoy termina cuando empieza la nueva.
+      await tx.supplierPricing.updateMany({
+        where: { ...deEsteInsumo, effectiveFrom: { gte: desde } },
+        data: { active: false, effectiveTo: ahora },
+      })
+      await tx.supplierPricing.updateMany({
+        where: { ...deEsteInsumo, effectiveFrom: { lt: desde }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: desde } }] },
+        data: { effectiveTo: desde },
+      })
+    } else {
+      // Deactivate existing pricing for the same raw material from this supplier
+      await tx.supplierPricing.updateMany({ where: deEsteInsumo, data: { active: false, effectiveTo: ahora } })
+    }
 
     return tx.supplierPricing.create({
       data: {
@@ -374,6 +378,14 @@ export function precioPorEstaCantidad(
   ).toNumber()
 }
 
+/** D46: la tarifa que vale en `asOf`: activa, ya empezó y no ha terminado. Dos activas del mismo insumo no se pisan: valen por fecha. */
+const tarifaVigente = (asOf: Date) =>
+  ({
+    active: true,
+    effectiveFrom: { lte: asOf },
+    OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }],
+  }) satisfies Prisma.SupplierPricingWhereInput
+
 type RatedSupplier = Pick<
   Supplier,
   'id' | 'name' | 'contactName' | 'email' | 'phone' | 'rating' | 'leadTimeDays' | 'reliabilityScore' | 'minimumOrder'
@@ -388,7 +400,7 @@ export async function getSupplierRecommendations(
   rawMaterialId: string,
   quantity: number = 1,
   weights?: SupplierWeights,
-  asOf?: Date,
+  asOf: Date = new Date(),
   db: Prisma.TransactionClient = prisma,
 ) {
   // Verify raw material exists
@@ -403,11 +415,11 @@ export async function getSupplierRecommendations(
     throw new AppError(`Raw material not found`, 404)
   }
 
+  // D46: siempre la tarifa vigente (antes, sin fecha, el panel podía recomendar con una que aún no empezaba).
   const currentPricing = {
     rawMaterialId,
-    active: true,
     pricePerUnit: { gte: 0 },
-    ...(asOf && { effectiveFrom: { lte: asOf }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }] }),
+    ...tarifaVigente(asOf),
   } satisfies Prisma.SupplierPricingWhereInput
 
   // Get all active suppliers with pricing for this material
@@ -423,7 +435,8 @@ export async function getSupplierRecommendations(
     include: {
       pricing: {
         where: currentPricing,
-        ...(asOf && { orderBy: [{ effectiveFrom: 'desc' as const }, { id: 'desc' as const }], take: 1 }),
+        orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
+        take: 1,
       },
     },
   })

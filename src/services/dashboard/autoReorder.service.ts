@@ -91,6 +91,63 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
   return { caben, fuera }
 }
 
+/**
+ * D46 (hz:77bc0e80:D46): los proveedores cuyo pedido, con ESTOS renglones, queda bajo su «pedido mínimo». La cuenta es la de la compra
+ * manual, que ya rechaza esa orden: el total con IVA contra el mínimo, sobre el pedido completo del proveedor y no insumo por insumo.
+ */
+export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
+  const pedidos = new Map<string, { supplier: string; minimumOrder: number; subtotal: Decimal }>()
+  for (const s of renglones) {
+    const proveedor = s.suggestion.recommendedSupplier!
+    if (!proveedor.minimumOrder) continue
+    const pedido = pedidos.get(proveedor.id) ?? { supplier: proveedor.name, minimumOrder: proveedor.minimumOrder, subtotal: new Decimal(0) }
+    pedido.subtotal = pedido.subtotal.add(new Decimal(s.suggestion.suggestedQuantity).mul(proveedor.effectivePrice))
+    pedidos.set(proveedor.id, pedido)
+  }
+  const cortos = new Map<string, { supplier: string; minimumOrder: number; orderTotal: number; missing: number }>()
+  for (const [id, { supplier, minimumOrder, subtotal }] of pedidos) {
+    const total = totalConIva(subtotal)
+    if (total.lessThan(minimumOrder)) {
+      cortos.set(id, { supplier, minimumOrder, orderTotal: total.toNumber(), missing: new Decimal(minimumOrder).sub(total).toNumber() })
+    }
+  }
+  return cortos
+}
+
+/**
+ * Lo que la corrida sí pide: lo que cabe en el tope (si lo hay) y junta el mínimo de su proveedor. Si con lo que cabe un proveedor
+ * queda corto, no se le pide nada y se vuelve a repartir el tope sin él: lo que no se va a pedir no le quita el lugar a otro insumo.
+ * `fuera` cuenta lo que dejó el tope; `bajoElMinimo`, los insumos de los proveedores que quedaron cortos.
+ */
+export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Decimal | null, yaGastado: Decimal | null) {
+  let quedan = candidatos
+  for (;;) {
+    const { caben, fuera } =
+      tope && yaGastado ? renglonesQueCabenEnElTope(quedan, tope, yaGastado) : { caben: quedan.map(s => s.rawMaterial.id), fuera: 0 }
+    const dentro = new Set(caben)
+    const cortos = proveedoresBajoElMinimo(quedan.filter(s => dentro.has(s.rawMaterial.id)))
+    if (!cortos.size) return { caben, fuera, bajoElMinimo: candidatos.length - quedan.length }
+    quedan = quedan.filter(s => !cortos.has(s.suggestion.recommendedSupplier!.id))
+  }
+}
+
+/**
+ * Lo que las vistas previas del panel y del MCP enseñan de cada renglón: a quién se le pediría y cuánto costaría, o nada si la corrida no
+ * lo pediría. D46: si es porque el pedido a su proveedor queda bajo su mínimo, dice de quién es el mínimo y cuánto falta.
+ */
+export function vistaPreviaDelPedido(sugerencias: SugerenciaDeReorden[]) {
+  const cortos = proveedoresBajoElMinimo(sugerencias.filter(seOrdenariaSola))
+  return (s: SugerenciaDeReorden) => {
+    const corto = seOrdenariaSola(s) ? (cortos.get(s.suggestion.recommendedSupplier!.id) ?? null) : null
+    const sePide = seOrdenariaSola(s) && !corto
+    return {
+      estimatedCost: sePide ? s.suggestion.estimatedCost : null,
+      supplier: sePide ? s.suggestion.recommendedSupplier!.name : null,
+      belowSupplierMinimum: corto,
+    }
+  }
+}
+
 function sqlGastoAutomaticoDeHoy(venueId: string, desde: Date, mode: 'prepare' | 'confirm') {
   // Confirmations share the reorder lock. Preparing also reserves today's open drafts.
   return Prisma.sql`
@@ -161,6 +218,8 @@ export interface AutoReorderRunResult {
   skippedLowUrgency: number
   /** D42: la tarifa del proveedor está en otra unidad que el insumo, o en $0: la orden no se puede mandar sola. */
   skippedTarifaNoUsable: number
+  /** D46: el pedido a su proveedor queda bajo el «pedido mínimo» de ese proveedor: no se prepara y se vuelve a calcular en la siguiente. */
+  skippedBajoElMinimo: number
   /** Compatibilidad de la respuesta. Los insumos repuestos se excluyen al preparar la foto. */
   skippedYaRepuesto: number
 }
@@ -176,6 +235,7 @@ const ZERO_RESULT: AutoReorderRunResult = {
   skippedCap: 0,
   skippedLowUrgency: 0,
   skippedTarifaNoUsable: 0,
+  skippedBajoElMinimo: 0,
   skippedYaRepuesto: 0,
 }
 
@@ -353,6 +413,8 @@ export async function getReorderSuggestions(
               totalCost: bestSupplier.analysis.totalCost,
               estimatedDeliveryDate: new Date(asOf.getTime() + bestSupplier.supplier.leadTimeDays * 24 * 60 * 60 * 1000),
               meetsMinimumOrder: bestSupplier.analysis.meetsMinimumOrder,
+              // D46: el «pedido mínimo» del proveedor; el reorden lo mide contra su pedido completo (`proveedoresBajoElMinimo`).
+              minimumOrder: bestSupplier.supplier.minimumOrder,
             }
           : null,
         alternativeSuppliers: suppliers.slice(1, 4).map(s => ({
@@ -700,12 +762,14 @@ export async function correrReordenDeLaSucursal(
               })
               candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
 
-              let finalIds = candidatos.map(s => s.rawMaterial.id)
-              if (vigente.dailyCapMxn !== null && gasto !== null) {
-                const { caben, fuera } = renglonesQueCabenEnElTope(candidatos, new Decimal(vigente.dailyCapMxn), gasto)
-                result.skippedCap = fuera
-                finalIds = caben
-              }
+              const { caben, fuera, bajoElMinimo } = renglonesQueSePiden(
+                candidatos,
+                vigente.dailyCapMxn === null ? null : new Decimal(vigente.dailyCapMxn),
+                gasto,
+              )
+              result.skippedCap = fuera
+              result.skippedBajoElMinimo = bajoElMinimo
+              const finalIds = caben
               const creadas = finalIds.length
                 ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {
                     autoApprove: false,
@@ -780,6 +844,7 @@ export async function correrReordenDeLaSucursal(
       skippedLowUrgency: result.skippedLowUrgency,
       skippedNoSupplier: result.skippedNoSupplier,
       skippedTarifaNoUsable: result.skippedTarifaNoUsable,
+      skippedBajoElMinimo: result.skippedBajoElMinimo,
       skippedYaRepuesto: result.skippedYaRepuesto,
     },
   })
