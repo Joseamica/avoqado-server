@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T13:41:55.638Z",
-  "approvedHash": "dbc6a73c168221266d85861711c0ea04d29a58d123061ba70ce490eaa423f791",
+  "approvedAt": "2026-12-09T14:49:52.545Z",
+  "approvedHash": "ad13bb07a65a4e8ed8ee86469b1e48ed390e2d8604338b343b8a57720e290ace",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -765,7 +765,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "0a48e2d9096c973490db09fadd7c06a2f15b672c91bd5142ec732e5de77aaef0",
+      "sha256": "3fa8ef8aea2fe002042206a50363cc0e944add15b98776b8c580a68eebf22616",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1036,7 +1036,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "bb8bd3acb54f620e73233f07552e18372b3b9bc79db2952a47573682a5c36d01",
+      "sha256": "26c5d4810919f955e606a5b1fa096d09dc5aab42483fde956838a1ca72996c3a",
       "requiredPermissions": [
         "reservations:update"
       ],

@@ -19,6 +19,8 @@ import { logAction, type LogActionParams } from '../dashboard/activity-log.servi
 import {
   applyItemReceiveStatusInTx,
   apartarFolio,
+  calcularTotalesDeOrden,
+  importeDelRenglon,
   updatePurchaseOrderStatusBasedOnItems,
   yaEntroMercanciaEnTx,
 } from '../dashboard/purchaseOrder.service'
@@ -269,26 +271,29 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     }),
   )
 
-  // Calculate totals
-  let subtotal = 0
+  // Calculate totals — con la fórmula del panel (D51, Codex r3 #2): cada renglón con su cantidad y su precio como los guarda su
+  // columna, y el total como suma de partes al centavo. Con la cantidad tal como llegó (1.00049 kg × $500) el subtotal decía $500.25
+  // y los renglones guardados daban $500.00.
   const itemsData = resolvedItems.map(item => {
-    const unitPrice = (item.unitPrice || 0) / 100 // cents to dollars
-    const total = unitPrice * item.quantity
-    subtotal += total
-
+    const quantityOrdered = new Decimal(item.quantity).toDecimalPlaces(3, Decimal.ROUND_HALF_UP)
+    const unitPrice = new Decimal(item.unitPrice || 0).div(100).toDecimalPlaces(4, Decimal.ROUND_HALF_UP) // centavos → pesos
     return {
       rawMaterialId: item.rawMaterialId,
-      quantityOrdered: item.quantity,
+      quantityOrdered,
       unit: (item.unit as any) || 'PIECE',
       unitPrice,
-      total,
+      total: importeDelRenglon({ unitPrice, quantityOrdered }),
       notes: item.notes || null,
     }
   })
 
   const taxRate = 0.16
-  const taxAmount = subtotal * taxRate
-  const total = subtotal + taxAmount
+  const totales = calcularTotalesDeOrden(
+    itemsData.reduce((suma, item) => suma.add(item.total), new Decimal(0)),
+    taxRate,
+    0,
+  )
+  const total = totales.totalAmount
 
   const po = await prisma.$transaction(async tx => {
     await apartarFolio(tx, venueId)
@@ -300,20 +305,20 @@ export async function createPurchaseOrder(params: CreatePOParams) {
         status: 'DRAFT',
         orderDate: new Date(),
         expectedDeliveryDate: expectedDate ? new Date(expectedDate) : null,
-        subtotal: new Decimal(subtotal.toFixed(2)),
-        taxAmount: new Decimal(taxAmount.toFixed(2)),
+        subtotal: totales.subtotal,
+        taxAmount: totales.taxAmount,
         taxRate: new Decimal(taxRate.toFixed(4)),
-        total: new Decimal(total.toFixed(2)),
+        total,
         createdById: staffId,
         createdBy: staffId,
         notes: notes || null,
         items: {
           create: itemsData.map(item => ({
             rawMaterialId: item.rawMaterialId,
-            quantityOrdered: new Decimal(item.quantityOrdered.toString()),
+            quantityOrdered: item.quantityOrdered,
             unit: item.unit as any,
-            unitPrice: new Decimal(item.unitPrice.toFixed(4)),
-            total: new Decimal(item.total.toFixed(2)),
+            unitPrice: item.unitPrice,
+            total: item.total.toDecimalPlaces(2, Decimal.ROUND_HALF_UP),
             notes: item.notes,
           })),
         },
@@ -336,7 +341,7 @@ export async function createPurchaseOrder(params: CreatePOParams) {
     action: 'PURCHASE_ORDER_CREATED',
     entity: 'PurchaseOrder',
     entityId: po.id,
-    data: { orderNumber, supplierName, itemCount: items.length, total, source: 'MOBILE' },
+    data: { orderNumber, supplierName, itemCount: items.length, total: total.toNumber(), source: 'MOBILE' },
   })
 
   return formatPurchaseOrder(po)

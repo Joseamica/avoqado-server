@@ -88,6 +88,19 @@ describe('renglonesQueSePiden', () => {
     expect(renglonesQueCabenEnElTope(diez, new Decimal(total).sub(0.01), new Decimal(0)).fuera).toBeGreaterThan(0)
   })
 
+  it('🔴 el pedido completo de un proveedor con mínimo se mide contra el tope con cada renglón al centavo, como lo guarda la orden (D51)', () => {
+    // Diez renglones de 1 × $10.0049: cada uno se guarda en $10.00, así que la orden sale en $100.00 + $16.00 de IVA = $116.00.
+    // Sumar sin redondear cada renglón daría $116.06 y dejaría fuera un pedido que sí cabe en un tope de $116.
+    const diez = Array.from({ length: 10 }, (_, i) => renglon(`r${i}`, 'X', 1, 10.0049, 100))
+    expect(proveedoresBajoElMinimo(diez).size).toBe(0)
+    expect(renglonesQueSePiden(diez, new Decimal(116), new Decimal(0))).toEqual({
+      caben: diez.map(r => r.rawMaterial.id),
+      fuera: 0,
+      bajoElMinimo: 0,
+    })
+    expect(renglonesQueSePiden(diez, new Decimal(115.99), new Decimal(0))).toEqual({ caben: [], fuera: 10, bajoElMinimo: 0 })
+  })
+
   it('cuenta lo ya gastado hoy y deja fuera del tope lo que no cabe, sin tocar a quien sí junta su mínimo', () => {
     // Ya gastado $500 de $1,200. X (mínimo $500) junta $580 con a y b; c = $348 de Y ya no cabe.
     const r = renglonesQueSePiden(

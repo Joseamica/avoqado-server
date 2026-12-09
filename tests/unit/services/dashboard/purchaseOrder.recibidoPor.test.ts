@@ -93,7 +93,7 @@ describe('el estado por cantidades y el sello «Recibió»', () => {
 
     await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
 
-    expect(datosEscritos()).toEqual({ status: PurchaseOrderStatus.RECEIVED })
+    expect(datosEscritos()).toEqual({ status: PurchaseOrderStatus.RECEIVED, updatedAt: expect.any(Date) })
   })
 
   it('🔴 la entrega que metió mercancía sí sella, también en una recepción PARCIAL', async () => {
