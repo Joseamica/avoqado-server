@@ -114,6 +114,7 @@ const baseParams = (intents: any[]) => ({
   deviceId: DEVICE,
   intents,
   authorizeIntent: jest.fn((_intent: any, _permission: string) => true),
+  enLaSucursal: true,
 })
 
 describe('sync.mobile.service processIntents', () => {
@@ -1248,22 +1249,36 @@ describe('sync.mobile.service processIntents', () => {
       expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
     })
 
-    it('Codex r1 #1: quien ya no trabaja en la sucursal (ningún permiso) ni siquiera pregunta: REJECTED', async () => {
-      const params = baseParams([{ id: 'i-d26-baja', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
-      params.authorizeIntent.mockReturnValue(false)
+    it('Codex r1 #1: quien ya no tiene acceso a la sucursal (dado de baja) ni siquiera pregunta: REJECTED', async () => {
+      const params = {
+        ...baseParams([{ id: 'i-d26-baja', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
+        enLaSucursal: false,
+      }
+      params.authorizeIntent.mockImplementation(sinDescuentos)
 
       expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
       expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
     })
 
-    it('Codex r1 #1: mesa de otro mesero (propiedad de mesa) → REJECTED sin preguntar', async () => {
+    it('Codex r1 #1 / r2 #3: mesa de otro mesero, revisada DESPUÉS de leer con el candado → REJECTED aunque haya entrado', async () => {
       ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
-      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ servedById: 'otro', createdById: 'otro', tableId: 't-1' })
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ servedById: 'otro', tableId: 't-1' })
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockResolvedValue(true)
       const params = baseParams([{ id: 'i-d26-ajena', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }])
       params.authorizeIntent.mockImplementation(sinDescuentos)
 
       expect((await processIntents(params))[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
-      expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
+      expect(orderMobileService.descuentoDeLaColaYaEntro).toHaveBeenCalled()
+    })
+
+    it('Codex r2 #2: el manual de quien no tiene permisos de órdenes (sólo acceso a la sucursal) sale ACKED si ya entró', async () => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
+      ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockResolvedValue(true)
+      const manual = { type: 'PERCENTAGE', value: 10, llave: '0b6f1c2e-6c1a-4f53-9b7e-2f2d6a8f5c12' }
+      const params = baseParams([{ id: 'i-d26-c', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', manual } }])
+      params.authorizeIntent.mockReturnValue(false)
+
+      expect((await processIntents(params))[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-10', version: 4 } })
     })
 
     it('Codex r1 #4: la cuenta ocupada (error transitorio) es RETRY, nunca un rechazo definitivo', async () => {

@@ -332,4 +332,18 @@ describe('D26 · la cola lee «ya entró» antes de pedir el permiso otra vez', 
       errorCode: 'PERMISSION_DENIED',
     })
   })
+  it('Codex r2 #2: la CAJERA sin permisos de órdenes, con el manual aplicado con PIN → su reenvío sale ACKED', async () => {
+    const cajera = (await persona(venueId, 'CASHIER', ['tables:read'])).p
+    const orderId = await cuentaAbierta()
+    const llave = randomUUID()
+    const enLinea = await request(api(cajera))
+      .post(`/mobile/venues/${venueId}/orders/${orderId}/discounts/manual`)
+      .set('x-permission-override', await token('discounts:apply'))
+      .send({ type: 'FIXED_AMOUNT', value: 10, llave })
+    expect(enLinea.status).toBe(200)
+    const antes = await foto(orderId)
+
+    expect(await reenviar(cajera, { orderId, manual: { type: 'FIXED_AMOUNT', value: 10, llave } })).toMatchObject({ status: 'ACKED' })
+    expect(await foto(orderId)).toEqual(antes)
+  })
 })

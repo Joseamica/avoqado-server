@@ -54,6 +54,7 @@ jest.mock('@/services/tpv/order.tpv.service', () => ({ addItemsToOrder: jest.fn(
 jest.mock('@/services/mobile/order.mobile.service', () => ({
   payCashOrder: jest.fn(),
   applyOrderDiscount: jest.fn(),
+  descuentoDeLaColaYaEntro: jest.fn(),
   updateOrderDetails: jest.fn(),
   cancelOrder: jest.fn(),
   splitOrderItems: jest.fn(),
@@ -207,6 +208,18 @@ describe('replay de la cola: cajero desactivado mientras el aparato estaba sin r
     expect(prisma.posSyncIntent.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' }) }),
     )
+  })
+
+  it('hz:a3cf9914:D26 (Codex r1 #1): un descuento que ya entró NO le sale ACKED a quien ya no tiene acceso a la sucursal', async () => {
+    desactivado()
+    ;(orderMobileService.descuentoDeLaColaYaEntro as jest.Mock).mockResolvedValue(true)
+
+    const { body } = await replay(CAJERA_A, [
+      { id: 'desc-desactivada', type: 'APPLY_DISCOUNT', seq: 1, staffId: CAJERA_A, payload: { orderId: 'order-1', discountId: 'disc-1' } },
+    ])
+
+    expect(body.data?.[0]).toMatchObject({ id: 'desc-desactivada', status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+    expect(orderMobileService.descuentoDeLaColaYaEntro).not.toHaveBeenCalled()
   })
 
   it('un error de INFRAESTRUCTURA al leer permisos sigue siendo 500 (transitorio: el aparato reintenta)', async () => {

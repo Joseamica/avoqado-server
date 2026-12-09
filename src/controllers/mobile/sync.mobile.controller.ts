@@ -72,6 +72,7 @@ export async function syncIntents(req: Request, res: Response): Promise<void> {
       deviceId,
       intents,
       terminalSerialNumber: req.authContext?.terminalSerialNumber,
+      enLaSucursal: access !== null,
       authorizeIntent: (_intent, requiredPermission) =>
         requiredPermission === 'orders:attach-customer'
           ? customerActor.canAssignHistorical === true

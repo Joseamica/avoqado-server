@@ -548,6 +548,8 @@ export async function processIntents(params: {
   /** Terminal serial from the authenticated session, never deviceId or payload. */
   terminalSerialNumber?: string
   authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** hz:a3cf9914:D26: la persona sigue con acceso a la sucursal (no dada de baja). Sin él, el «ya entró» no se consulta. */
+  enLaSucursal?: boolean
 }): Promise<SyncIntentAck[]> {
   const { venueId, staffId, deviceId, authorizeIntent } = params
   const acks: SyncIntentAck[] = []
@@ -729,7 +731,9 @@ export async function processIntents(params: {
       const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
       const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
       // hz:a3cf9914:D26: un descuento que YA entró (con el PIN del gerente; se perdió la respuesta) sale hecho, sin pedir otra vez el permiso.
-      const yaEntro = missingPermission ? await descuentoQueYaEntro(venueId, staffId, intent, localRefMap, authorizeIntent) : null
+      const yaEntro = missingPermission
+        ? await descuentoQueYaEntro(venueId, staffId, intent, localRefMap, params.enLaSucursal === true)
+        : null
       if (yaEntro) {
         ack = yaEntro
       } else if (missingPermission) {
@@ -831,19 +835,18 @@ export async function processIntents(params: {
  * el PIN del GERENTE, la respuesta se perdió y la cola lo reenvía sin PIN (ya se gastó): rechazarlo por permiso trababa «Pagar». No
  * escribe nada. Si no entró (o no se puede saber), `null` y el permiso se revisa como siempre: ningún candado se afloja. Una espera
  * transitoria (candado ocupado) es RETRY, como en el camino con permiso.
- * Las mismas guardas que su reproducción (Codex r1 #1): quien ya no trabaja en la sucursal (sin `orders:create` ni `orders:update`,
- * p. ej. dado de baja) no recibe nada; servicio de mesas y propiedad de la mesa igual que `applyOrderMutation`; la cuenta se busca en
- * ESTE negocio y el descuento se arma igual.
+ * Las mismas guardas que su reproducción (Codex r1 #1): quien ya no tiene acceso a la sucursal (dado de baja) no recibe nada;
+ * servicio de mesas y propiedad de la mesa igual que `applyOrderMutation` (la propiedad, DESPUÉS de leer con el candado: Codex r2 #3);
+ * la cuenta se busca en ESTE negocio y el descuento se arma igual.
  */
 async function descuentoQueYaEntro(
   venueId: string,
   staffId: string,
   intent: SyncIntentInput,
   localRefMap: Map<string, string>,
-  authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean,
+  enLaSucursal: boolean,
 ): Promise<SyncIntentAck | null> {
-  if (intent.type !== 'APPLY_DISCOUNT') return null
-  if (!authorizeIntent(intent, 'orders:create') && !authorizeIntent(intent, 'orders:update')) return null
+  if (intent.type !== 'APPLY_DISCOUNT' || !enLaSucursal) return null
   try {
     const p = intent.payload
     let descuento: string | DescuentoManualDeMesa
@@ -856,9 +859,10 @@ async function descuentoQueYaEntro(
     await assertTableService(venueId)
     const orderId = await resolveOrderId(venueId, p, localRefMap)
     if (!orderId) return null
-    await assertOwnership(venueId, staffId, orderId)
     const motivo = motivoDelDescuento(p.reason, p.reasonComment)
     if (!(await orderMobileService.descuentoDeLaColaYaEntro(venueId, orderId, descuento, motivo))) return null
+    // Después de la lectura (que esperó el candado de la cuenta): una reasignación que la tenía tomada ya se ve (Codex r2 #3).
+    await assertOwnership(venueId, staffId, orderId)
     const current = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
     return { id: intent.id, status: 'ACKED', result: { orderId, version: current?.version ?? undefined } }
   } catch (error: any) {
