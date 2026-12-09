@@ -68,6 +68,11 @@ function contieneVersion(n: ts.Node): boolean {
   let hay = false
   const ver = (m: ts.Node) => {
     if ((ts.isPropertyAssignment(m) || ts.isShorthandPropertyAssignment(m)) && m.name.getText() === 'version') hay = true
+    // Un `...base` dentro del where: se sigue a la constante de la misma función.
+    if (ts.isSpreadAssignment(m) && ts.isIdentifier(m.expression)) {
+      const base = objeto(m.expression)
+      if (base && contieneVersion(base)) hay = true
+    }
     if (!hay) ts.forEachChild(m, ver)
   }
   ver(n)
@@ -190,7 +195,14 @@ function llamadasConElTx(scope: ts.Node, tx: string): ts.CallExpression[] {
   const out: ts.CallExpression[] = []
   const ver = (n: ts.Node) => {
     if (n !== scope && ts.isFunctionLike(n)) return
-    if (ts.isCallExpression(n) && n.arguments.some(a => a.getText() === tx)) {
+    const llevaElTx = (a: ts.Expression) =>
+      a.getText() === tx ||
+      (ts.isObjectLiteralExpression(a) &&
+        a.properties.some(
+          p =>
+            (ts.isShorthandPropertyAssignment(p) && p.name.text === tx) || (ts.isPropertyAssignment(p) && p.initializer.getText() === tx),
+        ))
+    if (ts.isCallExpression(n) && n.arguments.some(llevaElTx)) {
       const nombre = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : n.expression.getText()
       if (nombre !== 'declararVersionPropia' && !ANTES_DE_LA_MARCA.has(nombre)) out.push(n)
     }
@@ -295,6 +307,13 @@ describe('hz:e313e873:D1 · la versión de la cuenta: marca o motivo', () => {
         )
       expect(marcaValida(sql('c.venueId')[0])).toContain('otro id')
       expect(marcaValida(sql('c.id')[0])).toBeNull()
+    })
+    it('rechaza la marca después de un ayudante que recibe { tx, orderId }', () => {
+      expect(uno(`await recalcular({ tx, orderId }); await declararVersionPropia(tx, orderId); ${sitio}`)).toContain('ayudante')
+    })
+    it('ve el where que trae la versión con «...» desde una constante', () => {
+      const texto = `export async function f(tx, id, v) { const base = { version: v }; await tx.order.updateMany({ where: { id, ...base }, data: {} }) }`
+      expect(sitios('x.ts', texto).map(s => s.clave)).toEqual(['x.ts#f'])
     })
     it('ve el where armado antes en una constante', () => {
       const texto = `export async function f(tx, id, v) { const where = { id, version: v }; await tx.order.updateMany({ where, data: {} }) }`
