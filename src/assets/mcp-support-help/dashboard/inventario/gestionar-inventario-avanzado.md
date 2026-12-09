@@ -138,8 +138,9 @@ sólo un aviso: puedes guardar la orden igual. Se enseñan hasta tres órdenes p
 otra orden está en cajas y ésta en kilos, cada una sale con su propia unidad; no se suman. El mismo aviso aparece en el detalle de una
 orden en Borrador, Pendiente Aprobación, Aprobada, Enviada o Rechazada. El aviso se consulta al agregar el artículo, al abrir la orden y
 al regresar a la pestaña; no cambia solo mientras la pantalla sigue abierta, así que si la dejaste abierta un rato y alguien recibió o
-canceló la otra orden, cambia de pestaña y regresa (o vuelve a abrir la orden) para verlo al día. Si no aparece, es por una de tres
-cosas: no hay otra orden abierta con ese artículo; sí la hay, pero de ese artículo ya no falta nada por recibir (ya llegó completo, o su
+canceló la otra orden, cambia de pestaña y regresa (o vuelve a abrir la orden) para verlo al día. El aviso puede tardar
+unos segundos en salir después de elegir el artículo, sobre todo con internet lento; no hace falta esperarlo para seguir capturando. Si ya
+pasó ese momento y no aparece, es por una de tres cosas: no hay otra orden abierta con ese artículo; sí la hay, pero de ese artículo ya no falta nada por recibir (ya llegó completo, o su
 renglón se marcó **Dañado** o **No se tramitará**); o no se pudo consultar en ese momento. En los tres casos la orden se guarda normal.
 Las órdenes recibidas completas, rechazadas o canceladas no cuentan.
 

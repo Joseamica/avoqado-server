@@ -233,6 +233,10 @@ describe('D54 · lo que ya está pedido en órdenes abiertas, por artículo', ()
     expect(losDos.find(a => a.rawMaterialId === sombra.id)).toEqual(porInsumo)
     expect(losDos.find(a => a.productId === galleta.id)).toEqual(porProducto)
     expect(losDos).toHaveLength(2)
+
+    // Eliminar del catálogo ese insumo no cierra su orden: la mercancía sigue por llegar y el producto la sigue viendo (Codex r5 #7).
+    await prisma.rawMaterial.update({ where: { id: sombra.id }, data: { deletedAt: new Date() } })
+    expect(await pedidoEnOrdenesAbiertas(s.venueId, { productIds: [galleta.id] })).toEqual([porProducto])
   })
 
   it('🔴 con más órdenes que el tope enseña las más nuevas y dice cuántas son en total', async () => {

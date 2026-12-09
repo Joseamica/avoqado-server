@@ -77,12 +77,13 @@ export async function pedidoEnOrdenesAbiertas(
   // Una orden hecha en la tablet guarda el producto como un insumo con su mismo SKU y su mismo nombre
   // (`purchase-order.mobile.service.ts`): esos renglones cuentan para el producto. Se pide también el nombre para no atribuirle
   // un insumo DISTINTO que sólo comparte el SKU. Si quien pregunta también pide ese insumo, el renglón sale en los DOS: lo que
-  // se contesta de un artículo no depende de por qué otros se pregunte en la misma consulta (Codex r3 #4 y r4 #6).
+  // se contesta de un artículo no depende de por qué otros se pregunte en la misma consulta (Codex r3 #4 y r4 #6). Un insumo
+  // eliminado del catálogo también cuenta: su orden sigue abierta y la mercancía sigue por llegar (Codex r5 #7).
   const sombras = productIds.length
     ? await db.$queryRaw<{ insumo: string; producto: string }[]>`
         SELECT rm.id AS insumo, p.id AS producto
         FROM "Product" p
-        JOIN "RawMaterial" rm ON rm."venueId" = p."venueId" AND rm."deletedAt" IS NULL
+        JOIN "RawMaterial" rm ON rm."venueId" = p."venueId"
           AND rm.sku = COALESCE(NULLIF(p.sku, ''), 'PROD-' || right(p.id, 6))
           AND lower(btrim(rm.name)) = lower(btrim(p.name))
         WHERE p."venueId" = ${venueId} AND p.id = ANY(${productIds}::text[])`
