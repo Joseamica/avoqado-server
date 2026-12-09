@@ -105,6 +105,29 @@ const contrato = (venueId: string, o: Partial<NuevoContratoLocal> = {}): NuevoCo
 const crear = (c: NuevoContratoLocal) => prisma.$transaction(tx => crearContratoLocal(tx, c))
 const logs = (venueId: string, action: string) => prisma.activityLog.findMany({ where: { venueId, action }, take: 10 })
 
+/** Ola 2b: retiene `plan-cancel-intent` en OTRA conexión (como `setCancelIntent` hablando con Stripe) mientras corre `fn`. */
+async function conCandadoDeCancelarRetenido(venueId: string, fn: () => Promise<void>) {
+  let tomado!: () => void
+  let soltar!: () => void
+  const yaTomado = new Promise<void>(r => (tomado = r))
+  const suelto = new Promise<void>(r => (soltar = r))
+  const retenedor = prisma.$transaction(
+    async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0))::text`
+      tomado()
+      await suelto
+    },
+    { timeout: 30_000 },
+  )
+  await yaTomado
+  try {
+    await fn()
+  } finally {
+    soltar()
+    await retenedor
+  }
+}
+
 describe('darCortesia', () => {
   it('una cortesía PRO de 30 días manda sobre una PRUEBA BASICO_2, sube el tope a sin límite y regresa a quien el tope apagó', async () => {
     const venueId = await negocio()
@@ -145,30 +168,14 @@ describe('darCortesia', () => {
   // candado tomado en OTRA conexión, la cortesía no espera ni escribe: 409; suelto, pasa.
   it('con el candado de «Terminar/Reactivar mi Pro» tomado en otra conexión → 409 COBRO_EN_CURSO sin escribir; suelto, pasa', async () => {
     const venueId = await negocio()
-    let tomado!: () => void
-    let soltar!: () => void
-    const yaTomado = new Promise<void>(r => (tomado = r))
-    const suelto = new Promise<void>(r => (soltar = r))
-    const retenedor = prisma.$transaction(
-      async tx => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0))::text`
-        tomado()
-        await suelto
-      },
-      { timeout: 30_000 },
-    )
-    await yaTomado
-    try {
+    await conCandadoDeCancelarRetenido(venueId, async () => {
       await expect(darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + DIA) })).rejects.toMatchObject({
         statusCode: 409,
         code: 'COBRO_EN_CURSO',
       })
       expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
       expect(await prisma.activityLog.count({ where: { venueId } })).toBe(0)
-    } finally {
-      soltar()
-      await retenedor
-    }
+    })
     const c = await darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + DIA) })
     expect(await planQueManda(venueId, new Date())).toMatchObject({ fuente: 'LOCAL', tipo: 'CORTESIA', contratoId: c.id })
   })
@@ -200,6 +207,36 @@ describe('extenderPrueba', () => {
     expect(concesiones.every(g => g.endsAt.getTime() === fin + 3 * DIA)).toBe(true)
     const [a] = await logs(venueId, 'PLAN_LOCAL_PRUEBA_EXTENDIDA')
     expect(a.data).toMatchObject({ dias: 10, antes: { endsAt: p.endsAt.toISOString() } })
+  })
+})
+
+describe('«Terminar/Reactivar mi Pro» en curso: extender y corregir también ceden (ola 2b)', () => {
+  it('extenderPrueba con el candado retenido → 409 sin mover ni auditar; suelto, extiende', async () => {
+    const venueId = await negocio()
+    const p = await crear(contrato(venueId))
+    await conCandadoDeCancelarRetenido(venueId, async () => {
+      await expect(extenderPrueba(venueId, ids.duena, { dias: 10 })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+      expect((await prisma.contratoLocal.findUnique({ where: { id: p.id } }))!.revision).toBe(p.revision)
+      expect(await logs(venueId, 'PLAN_LOCAL_PRUEBA_EXTENDIDA')).toHaveLength(0)
+    })
+    const c = await extenderPrueba(venueId, ids.duena, { dias: 10 })
+    expect(c.endsAt.getTime()).toBe(p.endsAt.getTime() + 10 * DIA)
+  })
+
+  it('corregirFin con el candado retenido → 409 sin mover ni auditar; suelto, corrige', async () => {
+    const venueId = await negocio()
+    const p = await crear(contrato(venueId, { tipo: 'CORTESIA', planId: 'PRO', seatCap: null }))
+    const hasta = new Date(Date.now() + 40 * DIA)
+    await conCandadoDeCancelarRetenido(venueId, async () => {
+      await expect(corregirFin(p.id, ids.duena, { hasta, revision: p.revision, motivo: 'x' })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'COBRO_EN_CURSO',
+      })
+      expect((await prisma.contratoLocal.findUnique({ where: { id: p.id } }))!.revision).toBe(p.revision)
+      expect(await logs(venueId, 'PLAN_LOCAL_FIN_CORREGIDO')).toHaveLength(0)
+    })
+    const c = await corregirFin(p.id, ids.duena, { hasta, revision: p.revision, motivo: 'x' })
+    expect(c.endsAt).toEqual(hasta)
   })
 })
 

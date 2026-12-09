@@ -288,7 +288,7 @@ describe('extenderPrueba — opera lo que ya existe: corre con el interruptor co
 
     expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE, tipo: 'PRUEBA' } })
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, new Date(p.endsAt.getTime() + 10 * DIA), 4, STAFF)
-    expect(orden).toEqual(['candados', 'escribe', 'auditoria'])
+    expect(orden).toEqual(['candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
     expect(auditoria('PLAN_LOCAL_PRUEBA_EXTENDIDA')).toMatchObject({
       staffId: STAFF,
       venueId: VENUE,
@@ -322,6 +322,21 @@ describe('extenderPrueba — opera lo que ya existe: corre con el interruptor co
   })
 })
 
+// Ola 2b: extender o corregir un fin también revive un contrato local; con «Terminar/Reactivar mi Pro» en curso, 409 sin escribir.
+describe('«Terminar/Reactivar mi Pro» en curso (candado ocupado): extender y corregir también ceden', () => {
+  beforeEach(() => (intentarCandadoDeCancelarElPlan as jest.Mock).mockResolvedValue(false))
+
+  it.each([
+    ['extenderPrueba', () => extenderPrueba(VENUE, STAFF, { dias: 10 })],
+    ['corregirFin', () => corregirFin(CONTRATO, STAFF, { hasta: new Date(Date.now() + 3 * DIA), revision: 4, motivo: 'x' })],
+  ])('%s → 409 COBRO_EN_CURSO y no mueve ni audita', async (_n, correr) => {
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(contratoLocal() as never)
+    await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+  })
+})
+
 describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', () => {
   const hasta = new Date(Date.now() + 3 * DIA)
 
@@ -330,7 +345,7 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
     const c = await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'Se acordó otra fecha' })
     expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE, { esperar: true })
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, hasta, 4, STAFF)
-    expect(orden).toEqual(['candados', 'escribe', 'auditoria'])
+    expect(orden).toEqual(['candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
     expect(auditoria('PLAN_LOCAL_FIN_CORREGIDO')).toMatchObject({
       staffId: STAFF,
       venueId: VENUE,

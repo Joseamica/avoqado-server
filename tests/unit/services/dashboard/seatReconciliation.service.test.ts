@@ -618,11 +618,12 @@ describe('seatReconciliation.service', () => {
     // logAction is mocked globally (setup.ts): assert on what it was asked to write.
     const fallidas = () => ((logAction as jest.Mock).mock.calls as any[]).filter(([a]) => a.action === 'SEAT_CAP_RESTORE_FAILED')
 
-    it('the first attempt is inline, exactly as develop: default timeouts, no lock_timeout, nothing scheduled', async () => {
+    it('the first attempt is inline with the lock restorer: Prisma default timeouts, lock_timeout 4 s, nothing scheduled', async () => {
       expect(await restaurarLugaresSinTumbar('venue_1')).toBe(1)
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
       expect(prismaMock.$transaction.mock.calls[0]).toHaveLength(1) // no options: Prisma's defaults
-      expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
+      expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1)
+      expect((prismaMock.$executeRaw.mock.calls[0][0] as string[]).join('?')).toBe("SET LOCAL lock_timeout = '4s'")
       expect(jest.getTimerCount()).toBe(0)
     })
 
@@ -641,10 +642,21 @@ describe('seatReconciliation.service', () => {
       await jest.advanceTimersByTimeAsync(1)
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
       expect(prismaMock.$transaction.mock.calls[1][1]).toEqual({ timeout: 30_000, maxWait: 10_000 })
+      // the inline attempt was rejected before its body ran; the detached one is the only SET LOCAL, with 20 s
+      expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1)
       expect((prismaMock.$executeRaw.mock.calls[0][0] as string[]).join('?')).toBe("SET LOCAL lock_timeout = '20s'")
       expect(prismaMock.staffVenue.updateManyAndReturn).toHaveBeenCalled()
       expect(fallidas()).toHaveLength(0)
       expect(jest.getTimerCount()).toBe(0)
+    })
+
+    it('ola 2b: the inline attempt gives up on its 4 s lock_timeout; the detached one waits with 20 s', async () => {
+      prismaMock.$queryRaw.mockRejectedValueOnce(Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' }))
+      await expect(restaurarLugaresSinTumbar('venue_1')).resolves.toBeNull()
+      await jest.advanceTimersByTimeAsync(5_000)
+      const sets = prismaMock.$executeRaw.mock.calls.map(c => (c[0] as string[]).join('?'))
+      expect(sets).toEqual(["SET LOCAL lock_timeout = '4s'", "SET LOCAL lock_timeout = '20s'"])
+      expect(prismaMock.staffVenue.updateManyAndReturn).toHaveBeenCalledTimes(1)
     })
 
     it('five failures (inline + 5, 10, 20, 30 s): gives up with the 🚨 and ONE SEAT_CAP_RESTORE_FAILED row', async () => {

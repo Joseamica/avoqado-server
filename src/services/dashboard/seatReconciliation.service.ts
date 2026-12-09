@@ -407,10 +407,16 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
  *
  * @returns the number of seats reactivated.
  */
-export async function restaurarLugares(venueId: string, o: { motivo?: 'BASIC_PLAN'; paciente?: boolean } = {}): Promise<number> {
+export async function restaurarLugares(
+  venueId: string,
+  o: { motivo?: 'BASIC_PLAN'; paciente?: boolean; enLinea?: boolean } = {},
+): Promise<number> {
   const restaurar = async (tx: Prisma.TransactionClient) => {
-    // R2: un reintento en segundo plano espera los candados hasta 20 s (el intento de siempre, con lo de Prisma por defecto).
+    // R2: un reintento en segundo plano espera los candados hasta 20 s. Ola 2b: el primer intento EN LÍNEA (el que corre dentro
+    // del webhook de Stripe o de quien cambió el plan) se rinde a los 4 s: no retiene a quien llama detrás de una aceptación de
+    // invitación; lo sigue el reintento suelto.
     if (o.paciente) await tx.$executeRaw`SET LOCAL lock_timeout = '20s'`
+    else if (o.enLinea) await tx.$executeRaw`SET LOCAL lock_timeout = '4s'`
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     await lockSeatCap(tx, [venueId])
     const cap = await topeDeUsuarios(venueId, new Date(), tx)
@@ -437,8 +443,8 @@ const ESPERAS_DE_RESTAURAR_MS = [5_000, 10_000, 20_000, 30_000]
 
 /**
  * R2 (Codex b1b r2 #2): restaurar los lugares DESPUÉS de un cambio de plan ya guardado (webhook de Stripe, prueba, conversión,
- * cortesía) sin tumbar ni demorar a quien llama. El primer intento corre aquí, igual que develop (una vez, con los plazos de
- * Prisma por defecto); si falla se devuelve `null` y siguen hasta 4 intentos SUELTOS, pacientes, a los 5, 10, 20 y 30 s, con una
+ * cortesía) sin tumbar ni demorar a quien llama. El primer intento corre aquí, una vez, con los plazos de Prisma por defecto y
+ * `lock_timeout` de 4 s (ola 2b: develop hacía un solo `updateMany` sin candados; éste los toma y no debe retener al webhook); si falla se devuelve `null` y siguen hasta 4 intentos SUELTOS, pacientes, a los 5, 10, 20 y 30 s, con una
  * copia del contexto de esta operación (regla 8 de `contexto-de-ejecucion.md`). Al rendirse: 🚨 y una fila `SEAT_CAP_RESTORE_FAILED`.
  * Nunca lanza.
  * ponytail: los reintentos viven en memoria; un reinicio del proceso los pierde (queda la persona apagada hasta el siguiente
@@ -446,7 +452,7 @@ const ESPERAS_DE_RESTAURAR_MS = [5_000, 10_000, 20_000, 30_000]
  */
 export async function restaurarLugaresSinTumbar(venueId: string): Promise<number | null> {
   try {
-    return await restaurarLugares(venueId)
+    return await restaurarLugares(venueId, { enLinea: true })
   } catch (error) {
     logger.warn('🪑 No se pudieron restaurar los lugares; se reintenta en segundo plano', { venueId, error: mensajeDe(error) })
     const ctx = getContext()

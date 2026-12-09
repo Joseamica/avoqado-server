@@ -11,7 +11,7 @@
  *   - CLASICO: filas PLAN_PRO/PLAN_PREMIUM en ventana de acceso y contratos híbridos sin `planId` de Pro/Premium con concesión viva.
  * Todo con el `db` y el `ahora` de quien llama (una transacción ve lo suyo). Lo leen el tope de usuarios, /plan-tier y «Tu plan» (B4).
  */
-import type { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
@@ -557,6 +557,9 @@ export async function tomarCandadoDeObligaciones(tx: Prisma.TransactionClient, v
 /** R1: la llave del candado de «Terminar/Reactivar mi Pro» (`setCancelIntent`), escrita en UN solo lugar. */
 export const llaveDeCancelarElPlan = (venueId: string) => `plan-cancel-intent:${venueId}`
 
+/** Ola 2b: la expresión del candado de «Terminar/Reactivar mi Pro», en UN solo lugar (la toman `setCancelIntent` y el intento). */
+export const candadoDeCancelarElPlanSql = (venueId: string) => Prisma.sql`hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0)`
+
 /**
  * R1 (Codex b1b r2 #1): INTENTA (sin esperar) el candado de `setCancelIntent`, que comprueba que no haya plan local y luego habla con
  * Stripe bajo ese candado. Quien crea cobertura local lo intenta DESPUÉS de los suyos: ocupado = «Reactivar» en curso. Nadie toma
@@ -564,7 +567,7 @@ export const llaveDeCancelarElPlan = (venueId: string) => `plan-cancel-intent:${
  */
 export async function intentarCandadoDeCancelarElPlan(tx: Prisma.TransactionClient, venueId: string): Promise<boolean> {
   const [c] = await tx.$queryRaw<{ tomado: boolean }[]>`
-    SELECT pg_try_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0)) AS tomado`
+    SELECT pg_try_advisory_xact_lock(${candadoDeCancelarElPlanSql(venueId)}) AS tomado`
   return !!c?.tomado
 }
 

@@ -42,7 +42,7 @@ import {
   contratosNuevosQueMandan,
   finDeGraciaDe,
   hayObligacionLocal,
-  llaveDeCancelarElPlan,
+  candadoDeCancelarElPlanSql,
   MENSAJE_PLAN_LOCAL_PARA_EL_DUENO,
   PLAN_LOCAL_VIGENTE,
   type PlanQueManda,
@@ -737,7 +737,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   // Tolerant read: if Stripe is unreachable we proceed and treat it as "was not canceling" so the flow never blocks.
   const step = await prisma.$transaction(
     async tx => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${llaveDeCancelarElPlan(venueId)}, 0))::text`
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${candadoDeCancelarElPlanSql(venueId)})::text`
       // C14 (Codex b1b r1 #14): reactivar vuelve a renovar el plan clásico; encima de un plan local vigente (prueba, prepago o
       // cortesía) se niega con el mismo 409 de B4, ANTES de Stripe. Programar la baja (cancel) sigue pasando siempre.
       if (!cancel && (await hayObligacionLocal(venueId, new Date(), tx)))

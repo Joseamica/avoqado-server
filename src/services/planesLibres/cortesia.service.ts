@@ -57,6 +57,9 @@ async function cambiarElPlan(
   const transaccion = prisma.$transaction(
     async tx => {
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      // R1 + ola 2b: dar, extender o corregir un fin revive cobertura local; con «Terminar/Reactivar mi Pro» en curso (su candado,
+      // sin esperar: no forma ciclo) → 409 y no se escribe nada.
+      if (!(await intentarCandadoDeCancelarElPlan(tx, venueId))) throw new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO)
       const ahora = new Date()
       const topeAntes = await topeDeUsuarios(venueId, ahora, tx)
       const { contrato, auditar } = await escribir(tx, ahora, topeAntes)
@@ -83,8 +86,6 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
   const apagada = () => new ConflictError(MENSAJE_CORTESIA_APAGADA, 'PLANES_LIBRES_APAGADO')
   if (!planesLibresAbiertos(await ofertaVigente())) throw apagada()
   return cambiarElPlan(venueId, async (tx, ahora, topeAntes) => {
-    // R1: después de los candados del plan, el de «Terminar/Reactivar mi Pro», sin esperar; ocupado → 409 y no se escribe nada.
-    if (!(await intentarCandadoDeCancelarElPlan(tx, venueId))) throw new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO)
     const vigente = await ofertaVigente(tx)
     if (!planesLibresAbiertos(vigente)) throw apagada()
     const plan = planDe(aV2(vigente.definition), i.planId)
