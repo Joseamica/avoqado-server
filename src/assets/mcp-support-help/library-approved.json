@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T03:14:48.163Z",
-  "approvedHash": "2f5a7666e50d8b1e1fd1fcb6f8cf42cc1c42d68c07f538994f9868c192ae970e",
+  "approvedAt": "2026-12-09T04:49:34.289Z",
+  "approvedHash": "60fda266cfefaee41ccf3e55b9306e621d079fd034063faf872790844a6e2418",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -127,7 +127,7 @@
       ]
     },
     "android/cobro/sucursal-que-no-vende": {
-      "sha256": "ae8feb661f859150ea44b4ec722ffec151caf35362ecf93d14a5a864d50a215e",
+      "sha256": "2017f04fdf3c9702c0fd6418646619fc6593765c5b4a473825b7d8adb4da3d72",
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
@@ -1557,7 +1557,7 @@
       ]
     },
     "windows/cobro/sucursal-que-no-vende": {
-      "sha256": "dd7b007bf0b6db64070ede6d4f92282eec0609b111d99ec8d63d521f218d3384",
+      "sha256": "4bcdd31d75eb0522b0a5a90561a9435533f1a5467abe5f17ddae6f4e4dace50b",
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {

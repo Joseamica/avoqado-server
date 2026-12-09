@@ -134,24 +134,32 @@
   "aparato": {
     "estado": "PROBADO",
     "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469)",
-    "version": "2.25.74-dev (73), copia de QA com.avoqado.pos.cedisqa compilada del árbol que quedó en 59e6db28, contra un SERVIDOR de prueba de la rama feat/cedis-fase-0 con su propia base",
-    "apkSha256": "153af8870ad2a48f7d47cfce2f2b7df32bc8f2b839aa2d34ae2b09f8fc1ea420",
-    "fecha": "2026-12-07",
+    "version": "2.25.74-dev, copia de QA com.avoqado.pos.ftcedisb compilada del commit b48fbbaac, contra un SERVIDOR de prueba de la rama feat/cedis-fase-0 con su propia base",
+    "apkSha256": "494f4f9260f5a8fe7b22bc1f7e50d5f763dabbdf36ec8abcb5e1b08c8bdf0cbf",
+    "fecha": "2026-12-08",
     "fotos": [
       "docs/audit/2026-12-02-cedis/full-testing/fotos/03-tras-login.png",
       "docs/audit/2026-12-02-cedis/full-testing/fotos/11-cobrar-sin-red.png",
       "docs/audit/2026-12-02-cedis/full-testing/fotos/14-merma-sin-red-guardada.png",
       "docs/audit/2026-12-02-cedis/full-testing/fotos/21-conteo-confirmado.png",
       "docs/audit/2026-12-02-cedis/full-testing/fotos/34-tras-relevo-cobrar.png",
-      "docs/audit/2026-12-02-cedis/full-testing/fotos/26-tienda.png"
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/26-tienda.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-130-r1-ventana.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-136-r2-tras-pestana.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-138-r2-prendida-tras-pestana.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-149-r3-conred.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-153-r3-detalle-cajera.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-166-dueno-abrir-revision.png",
+      "docs/audit/2026-12-02-cedis/full-testing/fotos/fa-d3-167-tras-reintentar.png"
     ],
     "filasCreadas": [
       "RawMaterialMovement cmxdvaa1z000jgtg8j9zgxwo0 — merma con red en el almacén de prueba",
       "RawMaterialMovement cmxdveifa000pgtg8i1rvd2l6 — merma hecha sin red, subida sola",
       "StockCount cmxdvh8hv000tgtg8oajyrzr5 — conteo cíclico con la red lenta",
-      "Order cmxdvmgjk001bgtg8dp2xngsc — $50.00 en efectivo en la tienda normal (sigue cobrando)"
+      "Order cmxdvmgjk001bgtg8dp2xngsc — $50.00 en efectivo en la tienda normal (sigue cobrando)",
+      "Order cmxfnapyo… y su Payment — $50.00 en efectivo cobrado sin red, rechazado con las ventas apagadas y recuperado por el dueño con «Reintentar» (8-dic, base de prueba)"
     ],
-    "nota": "Almacén de prueba: Cobrar enseña «Esta sucursal es un almacén: aquí no se vende.» con red, sin red, con la red lenta (3 s ± 1 s) y con el servidor colgado; merma y conteo funcionan; 0 órdenes y 0 pagos en el almacén. Tienda normal: cobro en efectivo como siempre. Al apagarle las ventas a la tienda, tras «Cambiar usuario» con PIN sale «Esta sucursal tiene las ventas apagadas: aquí no se vende.»; al prenderlas, Cobrar regresa."
+    "nota": "Almacén de prueba: Cobrar enseña «Esta sucursal es un almacén: aquí no se vende.» con red, sin red, con la red lenta (3 s ± 1 s) y con el servidor colgado; merma y conteo funcionan; 0 órdenes y 0 pagos en el almacén. Tienda normal: cobro en efectivo como siempre. Al apagarle las ventas a la tienda, tras «Cambiar usuario» con PIN sale «Esta sucursal tiene las ventas apagadas: aquí no se vende.»; al prenderlas, Cobrar regresa. Re-prueba del 8-dic (b48fbbaac): al cobrar con las ventas recién apagadas sale la ventana «Ventas apagadas» (sin PIN de gerente), 0 órdenes y 0 pagos; un efectivo sin red rechazado por eso queda en «Operaciones por revisar» con «La sucursal tenía las ventas apagadas y este cobro no se registró…», un solo POST con 403, y con las ventas prendidas el dueño lo sube con «Reintentar» (1 orden, 1 pago). La tablet aprende el interruptor al renovar la sesión (10 min) y Cobrar lo refleja al salir y volver a la pestaña."
   },
   "codex": {
     "lote": 16,
