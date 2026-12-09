@@ -772,6 +772,15 @@ model Venue {
   @@index([name, id]) // Stable platform venue selector pagination
 }
 
+/// hz:ddfcd1d0:D5 (B) · Copia de `Venue.salesEnabled` en su propia fila. La escribe SÓLO el disparador de la base al crear la
+/// sucursal o al cambiar de verdad su interruptor (migración `20261207200000_orden_solo_en_sucursal_que_vende`); nunca desde el código.
+/// El disparador de `Order` la lee con FOR SHARE en REPEATABLE READ/SERIALIZABLE: así sólo choca con prender o apagar las ventas,
+/// no con cualquier guardado de la sucursal. Sin relación a `Venue` a propósito (como `Exchange`): no agrega candados a esa fila.
+model VenueSalesSwitch {
+  venueId      String  @id
+  salesEnabled Boolean
+}
+
 enum VenueChatMode {
   RELAY
   WA_ME_FALLBACK

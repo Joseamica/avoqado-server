@@ -203,6 +203,9 @@ export async function switchUserByPin(params: SwitchUserParams) {
           kycStatus: true,
           organizationId: true,
           timezone: true,
+          // hz:ddfcd1d0:D5: quien entra por PIN en un almacén tampoco vende sin red.
+          operationalRole: true,
+          salesEnabled: true,
           organization: ALTA_DEL_ASISTENTE,
         },
       },
@@ -395,6 +398,8 @@ export async function switchUserByPin(params: SwitchUserParams) {
           status: staffVenue.venue.status,
           kycStatus: staffVenue.venue.kycStatus,
           timezone: staffVenue.venue.timezone,
+          operationalRole: staffVenue.venue.operationalRole,
+          salesEnabled: staffVenue.venue.salesEnabled,
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
