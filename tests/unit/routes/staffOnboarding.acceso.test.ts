@@ -90,3 +90,8 @@ it('«Ver como»: sigue exigiendo la ficha de esa persona en ESTA sucursal, aunq
   fichas = [{ venueId: 'v', role: 'OWNER', active: true }]
   expect(await pasa({ isImpersonating: true, realUserId: 'soporte' })).toBe(true)
 })
+
+it('la sesión de «Ayuda por WhatsApp» (sin negocio) no gana la entrada del dueño', async () => {
+  membresia('OWNER')
+  expect(await pasa({ role: 'VIEWER', venueId: 'support-personal', orgId: 'support-personal' })).toBe(false)
+})

@@ -55,8 +55,9 @@ export async function requireVenueAccess(req: Request, res: Response, next: Next
     if (assignment?.active && assignment.staff?.active) return next()
 
     // El DUEÑO de la organización entra aunque no tenga ficha aquí: con 403 su «No mostrar de nuevo» nunca se
-    // guardaba. Sólo en su propia sesión («Ver como» no) y en una sucursal que opera, como al cambiar de sucursal.
-    if (isImpersonating || !(await esDuenoQueOpera(userId, venueId))) {
+    // guardaba. Sólo en su propia sesión de negocio (ni «Ver como» ni la de ayuda por WhatsApp, que no abre ningún
+    // negocio) y en una sucursal que opera, como al cambiar de sucursal.
+    if (isImpersonating || authContext.venueId === 'support-personal' || !(await esDuenoQueOpera(userId, venueId))) {
       return res.status(403).json({ success: false, error: 'forbidden', message: 'Sin acceso a este venue' })
     }
 
