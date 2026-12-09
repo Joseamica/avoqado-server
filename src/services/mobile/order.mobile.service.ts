@@ -8442,8 +8442,9 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
     await tx.$executeRawUnsafe('RELEASE SAVEPOINT canje_del_combo')
     logger.warn('No se pudo aplicar el premio combo a una venta nueva', { venueId, orderId, stampRewardId: rewardId, code: error.code })
     const rechazo = resultadoDelRechazo(error)
-    if (!combo) return { comboRechazado: rechazo }
     // S5: la venta nace SIN el combo y lo guarda así; la caja cobra el saldo definitivo sin el premio (también en el reintento).
+    // Codex r1 #1: aquí sólo se llega con un combo o con `stampRewardVersion`, que la caja manda sólo al escanear un combo: decide lo que
+    // PIDIÓ la caja, no el premio de hoy (una devolución y otra cartilla pudieron dejarlo de una parte).
     const amountDueCents = await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null, {
       codigo: error.code ?? null,
       motivo: error.message,

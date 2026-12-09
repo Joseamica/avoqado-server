@@ -206,13 +206,26 @@ describe('S5 · la petición guardada al crear la venta', () => {
     prismaMock.stampReward.findFirst.mockResolvedValue(UNA_PARTE as any)
     expect(await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada({ stampRewardVersion: undefined }), VENTA)).toBeNull()
 
-    // Con versión (la caja lo escaneó como combo) y hoy de una parte: «El premio cambió» como en S4, sin petición guardada.
+    // Codex r1 #1: con versión (la caja lo escaneó como combo) y hoy de una parte (devolución + otra cartilla): «El premio cambió» como en
+    // S4, y la petición se guarda como la de un combo: la caja recibe el saldo sin el premio y el reintento con la misma llave no vuelve a
+    // evaluar el canje. Lo que decide es lo que pidió la caja, no el premio de hoy.
+    saldos(195)
     canjearPremioMock.mockRejectedValue(new BadRequestError('El premio cambió: vuelve a leer la tarjeta', 'STAMP_REWARD_CHANGED'))
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)
     expect(r).toEqual({
-      comboRechazado: { applied: false, reason: 'El premio cambió: vuelve a leer la tarjeta', code: 'STAMP_REWARD_CHANGED' },
+      comboRechazado: {
+        applied: false,
+        reason: 'El premio cambió: vuelve a leer la tarjeta',
+        code: 'STAMP_REWARD_CHANGED',
+        amountDueCents: 19500,
+      },
     })
-    expect(prismaMock.order.updateMany).not.toHaveBeenCalled()
+    expect(peticionEscrita()).toMatchObject({
+      rewardId: 'rw1',
+      version: GENERACION,
+      resultado: 'RECHAZADO',
+      codigo: 'STAMP_REWARD_CHANGED',
+    })
     // La petición de S3 (sólo `metodo`) no es una petición de S5: el reintento de hoy.
     expect(leerPeticionGuardada({ metodo: 'CARD', rewardId: 'rw1' })).toBeNull()
     expect(leerPeticionGuardada(null)).toBeNull()

@@ -438,8 +438,9 @@ export function leerVentaDeMostrador(
       // les ignora: cobran completo, pero el premio no se gasta.
       stampRewardId: typeof stampRewardId === 'string' && stampRewardAware === true ? stampRewardId : null,
       // Cuánto descontó la caja al cobrar (centavos): si el servidor no lo confirma igual, queda rastro.
+      // Codex r1 #2: un negativo no es un importe confirmado; llega como ausente (un combo con saldo lo rechaza con «un solo pago»).
       stampRewardExpectedDiscount:
-        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount)
+        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount) && stampRewardExpectedDiscount >= 0
           ? stampRewardExpectedDiscount
           : null,
       // D7 B (hz:ca384958:D7): el total que vio el cliente (centavos, sin propina). Con premio, el SERVIDOR revisa antes de crear.

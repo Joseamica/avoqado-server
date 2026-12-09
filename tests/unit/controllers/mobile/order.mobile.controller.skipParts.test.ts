@@ -47,3 +47,16 @@ describe('S5 · stampRewardSkipParts en el cuerpo', () => {
     ])
   })
 })
+
+describe('Codex r1 #2 · stampRewardExpectedDiscount en el cuerpo', () => {
+  it('un importe negativo o no finito llega como null (ausente): el cobro con saldo de un combo lo rechaza con «un solo pago»', () => {
+    for (const malo of [-1, -13500, Number.NaN, Number.POSITIVE_INFINITY, '13500']) {
+      expect((leer({ stampRewardExpectedDiscount: malo }) as any).input.stampRewardExpectedDiscount).toBeNull()
+    }
+  })
+
+  it('cero y positivos pasan tal cual', () => {
+    for (const bueno of [0, 13500])
+      expect((leer({ stampRewardExpectedDiscount: bueno }) as any).input.stampRewardExpectedDiscount).toBe(bueno)
+  })
+})
