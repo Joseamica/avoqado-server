@@ -93,6 +93,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
@@ -103,6 +107,10 @@
       {
         "pagina": "android/reportes/dia-de-negocio",
         "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -471,8 +479,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
         "sourceRef": "206171996720ea1896831bedd99d24df6ab8f1f5"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
@@ -553,6 +569,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/mesas/anular-producto-enviado",
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
       },
@@ -563,6 +583,10 @@
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "eca4af751d05384cfc74870ed374c50e0f454827"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -585,12 +609,20 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -665,6 +697,10 @@
       {
         "pagina": "android/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
+      },
+      {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -757,6 +793,10 @@
       {
         "pagina": "windows/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1461,6 +1501,16 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt": [
+      {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/model/InventoryModels.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
@@ -1471,10 +1521,24 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt": [
+      {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt": [
       {
         "pagina": "android/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
+      },
+      {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -1483,6 +1547,10 @@
       {
         "pagina": "windows/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1495,8 +1563,16 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
         "pagina": "windows/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountDetailView.kt": [
@@ -1539,6 +1615,26 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt": [
+      {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt": [
+      {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
@@ -1561,8 +1657,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/inventario/registrar-merma",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1993,6 +2097,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
@@ -2027,6 +2135,10 @@
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "eca4af751d05384cfc74870ed374c50e0f454827"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -2093,6 +2205,10 @@
       {
         "pagina": "android/cobro/cobrar-sin-internet",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "android/inventario/contar-existencia",
@@ -2205,6 +2321,10 @@
       {
         "pagina": "windows/cobro/cobrar-sin-internet",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
@@ -2633,6 +2753,10 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "windows/cobro/cobrar-en-efectivo",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       },
@@ -2643,6 +2767,10 @@
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/data/OrderRepository.kt": [
@@ -3011,6 +3139,10 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/impresoras/la-comanda-no-sale",
         "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af"
       },
@@ -3073,6 +3205,10 @@
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4649,6 +4785,10 @@
         "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
       },
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
         "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2"
       },
@@ -4751,6 +4891,10 @@
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
         "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -5049,6 +5193,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt": [
       {
+        "pagina": "android/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
@@ -5063,6 +5211,10 @@
       {
         "pagina": "android/reservas/crear-cita",
         "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+      },
+      {
+        "pagina": "windows/cobro/sucursal-que-no-vende",
+        "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -5955,6 +6107,10 @@
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
       {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
         "pagina": "android/inventario/registrar-merma",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -6117,6 +6273,10 @@
       {
         "pagina": "windows/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -6379,6 +6539,16 @@
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
         "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
+      {
+        "pagina": "android/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
+        "pagina": "windows/inventario/recibir-mercancia",
+        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       }
     ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
@@ -8957,6 +9127,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+      },
+      {
         "pagina": "dashboard/inventario/registrar-merma",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -9321,6 +9495,12 @@
         "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
+      {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -9637,6 +9817,10 @@
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -10203,6 +10387,10 @@
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/reports.json": [
@@ -10745,10 +10933,26 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx": [
+      {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/POActions.tsx": [
+      {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
@@ -11541,6 +11745,10 @@
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/inventario/recibir-mercancia",
+        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",

@@ -112,7 +112,7 @@ export async function createCheckout(req: Request, res: Response, next: NextFunc
   try {
     const { venueSlug, packId } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
-    const { email, phone, successUrl, cancelUrl } = req.body
+    const { email, phone, successUrl, cancelUrl, paraLaClase } = req.body
     // Fase 0.B: con sesión (authenticateCustomerOptional ya validó el token contra el slug),
     // la compra se liga al customer del token; el email del body no manda.
     const sessionCustomerId = ((req as any).customerAuth?.customerId as string | undefined) ?? null
@@ -122,6 +122,7 @@ export async function createCheckout(req: Request, res: Response, next: NextFunc
 
     const result = await creditPackPublicService.createCheckoutSession(venue.id, packId, email, phone, successUrl, cancelUrl, {
       customerId: sessionCustomerId,
+      paraLaClase,
     })
 
     res.json(result)

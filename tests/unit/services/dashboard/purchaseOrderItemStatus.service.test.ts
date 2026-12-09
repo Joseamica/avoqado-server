@@ -23,6 +23,7 @@ jest.mock('@/utils/prismaClient', () => ({
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
   },
 }))
 
@@ -40,6 +41,7 @@ const mockedPrisma = prisma as unknown as {
   rawMaterialMovement: { create: jest.Mock }
   $transaction: jest.Mock
   $queryRaw: jest.Mock
+  $executeRaw: jest.Mock
 }
 
 const VENUE_ID = 'venue-1'
@@ -88,6 +90,7 @@ function wireTransaction() {
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
       $queryRaw: mockedPrisma.$queryRaw,
+      $executeRaw: mockedPrisma.$executeRaw,
     }
     return cb(tx)
   })
@@ -1035,6 +1038,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
             stockBatch: mockedPrisma.stockBatch,
             rawMaterialMovement: mockedPrisma.rawMaterialMovement,
             $queryRaw: mockedPrisma.$queryRaw,
+            $executeRaw: mockedPrisma.$executeRaw,
           })
         } finally {
           dentro = false
@@ -1488,7 +1492,11 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         'staff-que-marco',
       )
 
-      expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledTimes(1)
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledWith({
+        where: { id: PO_ID },
+        data: { status: 'PARTIAL', updatedAt: expect.any(Date) },
+      })
     })
   })
 

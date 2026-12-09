@@ -19,6 +19,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     purchaseOrder: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     $transaction: jest.fn(),
   },
 }))
@@ -27,6 +28,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 const mockedPrisma = prisma as unknown as {
   purchaseOrder: { findUnique: jest.Mock; findFirst: jest.Mock; update: jest.Mock }
   $queryRaw: jest.Mock
+  $executeRaw: jest.Mock
   $transaction: jest.Mock
 }
 
@@ -63,7 +65,7 @@ beforeEach(() => {
   mockedPrisma.$queryRaw.mockResolvedValue([])
   // La transacción usa los mismos dobles: estas pruebas miran QUÉ se escribe; la de abajo, que se escribe con la orden bloqueada.
   mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) =>
-    cb({ purchaseOrder: mockedPrisma.purchaseOrder, $queryRaw: mockedPrisma.$queryRaw }),
+    cb({ purchaseOrder: mockedPrisma.purchaseOrder, $queryRaw: mockedPrisma.$queryRaw, $executeRaw: mockedPrisma.$executeRaw }),
   )
 })
 
@@ -91,7 +93,7 @@ describe('el estado por cantidades y el sello «Recibió»', () => {
 
     await recalculatePurchaseOrderStatus(VENUE, PO, STAFF)
 
-    expect(datosEscritos()).toEqual({ status: PurchaseOrderStatus.RECEIVED })
+    expect(datosEscritos()).toEqual({ status: PurchaseOrderStatus.RECEIVED, updatedAt: expect.any(Date) })
   })
 
   it('🔴 la entrega que metió mercancía sí sella, también en una recepción PARCIAL', async () => {

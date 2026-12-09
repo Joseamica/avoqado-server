@@ -14,6 +14,13 @@ import {
 import { Decimal } from '@prisma/client/runtime/library'
 import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
+import {
+  calcularTotalesDeOrden,
+  importeDelRenglon,
+  purchaseOrderAmountOverflow,
+  purchaseOrderHeaderOverflow,
+  subtotalDeRenglones,
+} from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
@@ -407,7 +414,8 @@ export const CreateSupplierPricingSchema = z.object({
       pricePerUnit: costoQueSeGuarda('El precio por unidad debe ser mayor a cero'),
       unit: z.nativeEnum(Unit),
       minimumQuantity: z.number().positive().default(1),
-      bulkDiscount: z.number().min(0).max(1).optional(),
+      // Menor a 1: con 100 % la orden salía a $0 (D42, Codex r1 #9; en producción 0 tarifas con descuento, 7-dic).
+      bulkDiscount: z.number().min(0).lt(1, 'El descuento por volumen debe ser menor al 100 %').optional(),
       effectiveFrom: z.string().datetime(),
       effectiveTo: z.string().datetime().optional(),
     })
@@ -440,6 +448,11 @@ export const GetSupplierRecommendationsSchema = z.object({
 // PURCHASE ORDER SCHEMAS
 // ==========================================
 
+const precisionDelRenglon = (decimales: number) => ({
+  message: `Máximo ${decimales} decimales`,
+  params: { code: 'PURCHASE_ORDER_ITEM_PRECISION', messageEn: `At most ${decimales} decimal places` },
+})
+
 /**
  * Renglón de orden de compra: insumo de cocina O producto de reventa, nunca los dos.
  *
@@ -458,22 +471,33 @@ const renglonOrdenDeCompra = z
     // —/mobile, chatbot, autoReorder— que no pasan por este esquema.
     rawMaterialId: cuidLikeId().optional(),
     productId: cuidLikeId().optional(),
-    quantityOrdered: z.number().positive(),
+    // PurchaseOrderItem.quantityOrdered: Decimal(12,3), checked after the same rounding as Postgres.
+    quantityOrdered: z
+      .number()
+      .finite('La cantidad debe ser un número finito')
+      .positive('La cantidad debe ser mayor a cero')
+      .refine(
+        value => new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).lt(1_000_000_000),
+        'La cantidad debe guardarse por debajo de 1,000,000,000 (se redondea a 3 decimales)',
+      )
+      .pipe(z.number().refine(value => new Decimal(value).decimalPlaces() <= 3, precisionDelRenglon(3))),
     // D41 · T0b: la regla de °C/°F (sólo en los mismos grados que su insumo) la aplica el servicio, que conoce el insumo.
     unit: z.nativeEnum(Unit),
+    // El precio lo decide una sola regla, la misma de todo costo por unidad: se guarda a 8 decimales y se rechaza
+    // sólo si no cabe o si se guardaría en $0. Aquí no se rechaza el noveno decimal (son milmillonésimas de peso).
     unitPrice: costoQueSeGuarda('El precio unitario debe ser mayor a cero'),
     // Presentación de compra del insumo ("caja"). Si viene, `quantityOrdered`
     // y `unitPrice` están EN ESA presentación (50 cajas a $360 la caja) y se
     // convierten a la unidad base al recibir. Si NO viene, el renglón se
     // comporta byte-idéntico a como se comportaba antes de existir esto.
     //
-    // En EDITAR es igual de obligatorio conservarlo: el update borra y recrea los
-    // renglones, así que si Zod tira este campo el snapshot se pierde en silencio y
-    // la orden se recibe con la conversión apagada (stock ÷ factor, costo ×factor).
-    // Editar una orden no puede cambiar cómo se valúa.
+    // En EDITAR, el id del renglón permite conservar el factor de la presentación guardada.
     presentationName: z.string().trim().min(1).max(40).optional(),
   })
   .superRefine((item, ctx) => {
+    const overflow = purchaseOrderAmountOverflow('importe del renglón', importeDelRenglon(item))
+    if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['unitPrice'] })
+
     const insumo = !!item.rawMaterialId
     const producto = !!item.productId
 
@@ -500,22 +524,47 @@ const renglonOrdenDeCompra = z
     }
   })
 
+// Both rates are stored as Decimal(5,4); the purchase order accepts fractions from 0 to 1.
+const purchaseOrderRate = (message: string) => z.number().finite(message).min(0, message).max(1, message)
+const purchaseOrderTaxRate = purchaseOrderRate('El impuesto debe estar entre 0 y 100 %')
+const purchaseOrderCommissionRate = purchaseOrderRate('La comisión debe estar entre 0 y 100 %')
+
+const purchaseOrderOperationId = z.string().uuid('La llave del guardado no es válida').optional()
+
 export const CreatePurchaseOrderSchema = z.object({
-  body: z.object({
-    supplierId: z.string().cuid(),
-    orderDate: z.string().datetime(),
-    expectedDeliveryDate: z.string().datetime().optional(),
-    taxRate: z.number().min(0).max(1).default(0.16),
-    commissionRate: z.number().min(0).max(1).default(0), // Optional commission rate
-    notes: z.string().optional(),
-    // Shipping address (optional custom delivery location)
-    shippingAddressType: z.enum(['VENUE', 'CUSTOM']).default('VENUE'),
-    shippingAddress: z.string().optional(),
-    shippingCity: z.string().optional(),
-    shippingState: z.string().optional(),
-    shippingZipCode: z.string().optional(),
-    items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón'),
-  }),
+  body: z
+    .object({
+      operationId: purchaseOrderOperationId,
+      allowDuplicateOf: z
+        .array(z.string().cuid('El folio de la orden revisada no es válido'), {
+          invalid_type_error: 'Indica los folios de las órdenes revisadas',
+        })
+        .max(100, 'Puedes confirmar hasta 100 folios revisados')
+        .optional(),
+      expectedStaffId: z.string().cuid('La cuenta de la captura no es válida').optional(),
+      status: z
+        .enum([PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.CONFIRMED], {
+          errorMap: () => ({ message: 'El alta sólo puede confirmarse o guardarse como borrador' }),
+        })
+        .optional(),
+      supplierId: z.string().cuid(),
+      orderDate: z.string().datetime(),
+      expectedDeliveryDate: z.string().datetime().optional(),
+      taxRate: purchaseOrderTaxRate.default(0.16),
+      commissionRate: purchaseOrderCommissionRate.default(0),
+      notes: z.string().optional(),
+      // Shipping address (optional custom delivery location)
+      shippingAddressType: z.enum(['VENUE', 'CUSTOM']).default('VENUE'),
+      shippingAddress: z.string().optional(),
+      shippingCity: z.string().optional(),
+      shippingState: z.string().optional(),
+      shippingZipCode: z.string().optional(),
+      items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón'),
+    })
+    .superRefine(({ items, taxRate, commissionRate }, ctx) => {
+      const overflow = purchaseOrderHeaderOverflow(calcularTotalesDeOrden(subtotalDeRenglones(items), taxRate, commissionRate))
+      if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
+    }),
 })
 
 export const UpdatePurchaseOrderSchema = z.object({
@@ -523,14 +572,24 @@ export const UpdatePurchaseOrderSchema = z.object({
     venueId: z.string().cuid(),
     purchaseOrderId: z.string().cuid(),
   }),
-  body: z.object({
-    status: z.nativeEnum(PurchaseOrderStatus).optional(),
-    expectedDeliveryDate: z.string().datetime().optional(),
-    notes: z.string().optional(),
-    // MISMA definición que al crear: editar borra y recrea los renglones, así que
-    // cualquier campo que este esquema no conozca se pierde en la edición.
-    items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón').optional(),
-  }),
+  body: z
+    .object({
+      operationId: purchaseOrderOperationId,
+      status: z.nativeEnum(PurchaseOrderStatus).optional(),
+      expectedDeliveryDate: z.string().datetime().optional(),
+      notes: z.string().optional(),
+      items: z
+        .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').nullish() })))
+        .min(1, 'La orden de compra necesita al menos un renglón')
+        .optional(),
+      // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
+      version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
+    })
+    .superRefine(({ items }, ctx) => {
+      if (!items) return
+      const overflow = purchaseOrderAmountOverflow('subtotal', subtotalDeRenglones(items))
+      if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
+    }),
 })
 
 // Lo que vio quien capturó: el «Ya recibidos» del renglón (hz:b269897f:D1, dirección 1). Opcional; `null` = sin dato, como hoy.
@@ -564,6 +623,10 @@ export const GetPurchaseOrdersQuerySchema = z.object({
     supplierId: z.string().cuid().optional(),
     startDate: z.string().datetime().optional(),
     endDate: z.string().datetime().optional(),
+    pendingOnly: z.enum(['true', 'false'], { message: 'El filtro Por enviar debe ser verdadero o falso' }).optional(),
+    pendingCountOnly: z.enum(['true', 'false'], { message: 'El indicador de sólo conteo debe ser verdadero o falso' }).optional(),
+    pendingPage: z.string().optional(),
+    search: z.string().optional(),
   }),
 })
 
@@ -615,8 +678,11 @@ export const UpdatePurchaseOrderFeesSchema = z.object({
     purchaseOrderId: z.string().cuid(),
   }),
   body: z.object({
-    taxRate: z.number().min(0).max(1).optional(),
-    commissionRate: z.number().min(0).max(1).optional(),
+    operationId: purchaseOrderOperationId,
+    taxRate: purchaseOrderTaxRate.optional(),
+    commissionRate: purchaseOrderCommissionRate.optional(),
+    // D51: el `updatedAt` con que se abrió la orden. Si cambió desde entonces, 409 sin escribir nada.
+    version: z.string().datetime({ message: 'La versión de la orden no es válida' }).optional(),
   }),
 })
 
