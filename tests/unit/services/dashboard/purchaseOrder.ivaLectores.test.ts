@@ -269,6 +269,40 @@ describe('D8 · PDF de la orden de compra', () => {
     expect(t).toContain('Tasa 0 % y exento sobre $200.00')
   })
 
+  // R2-1 (hz:b269897f:D8, Codex código r2): una orden de la tablet por renglón, con dos tasas y todo a $0, enseña sus dos bases en
+  // el detalle; el PDF también, con «IVA estimado: $0.00». Cabecera y una sola tasa a $0 siguen sin renglón de IVA.
+  const enCero = (r: ReturnType<typeof renglon>) => ({ ...r, unitPrice: new Decimal(0), total: new Decimal(0) })
+  it('🔴 mixta a $0 (por renglón, 2 tasas): «IVA estimado: $0.00» y el desglose por tasa, como el detalle', async () => {
+    const t = await textos(
+      ordenMixta({
+        items: [enCero(renglon('tortilla', 'IVA_0')), enCero(renglon('queso', 'IVA_16'))],
+        subtotal: new Decimal(0),
+        taxRate: new Decimal('0.16'),
+        taxAmount: new Decimal(0),
+        total: new Decimal(0),
+      }),
+    )
+    expect(t).toContain('IVA estimado:')
+    expect(t).toContain('IVA 16 % sobre $0.00: $0.00')
+    expect(t).toContain('Tasa 0 % sobre $0.00')
+  })
+
+  it('cabecera a $0 y una sola tasa por renglón a $0: sin renglón de IVA ni desglose, como ahora', async () => {
+    const cabecera = await textos(ordenCabecera({ subtotal: new Decimal(0), taxAmount: new Decimal(0), total: new Decimal(0) }))
+    expect(cabecera.filter(x => x.startsWith('IVA'))).toEqual([])
+    const unaTasa = await textos(
+      ordenMixta({
+        items: [enCero(renglon('a', 'IVA_16')), enCero(renglon('b', 'IVA_16'))],
+        subtotal: new Decimal(0),
+        taxRate: new Decimal('0.16'),
+        taxAmount: new Decimal(0),
+        total: new Decimal(0),
+      }),
+    )
+    expect(unaTasa).not.toContain('IVA estimado:')
+    expect(unaTasa.filter(x => x.includes(' sobre $'))).toEqual([])
+  })
+
   it('una sola tasa (por renglón, todo 16 %) o cabecera: sin desglose por tasa, como ahora', async () => {
     const unaTasa = await textos(
       ordenMixta({

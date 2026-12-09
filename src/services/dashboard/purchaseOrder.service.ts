@@ -3425,11 +3425,13 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // El bloque de totales (raya, subtotal, IVA, comisión y TOTAL) va completo en una página y arriba del pie fijo
   // (y=720): se mide ANTES de pintarlo. Si no, «TOTAL:» y su importe podían caer en páginas distintas (Codex D1 r2).
-  const conIva = !!purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0
-  // Las líneas por tasa (sólo por renglón y con 2 o más tasas) van debajo del IVA, 14 pt cada una, en la misma página.
-  const lineasPorTasa = porRenglon && conIva ? lineasDelDesglosePorTasa(purchaseOrder) : []
+  // Las líneas por tasa (sólo por renglón y con 2 o más tasas) van debajo del IVA, 14 pt cada una más 6 al final, en la misma página.
+  const lineasPorTasa = porRenglon ? lineasDelDesglosePorTasa(purchaseOrder) : []
+  // Con desglose, el IVA se imprime aunque sea $0.00, como en el detalle (Codex r2, R2-1); sin él, un IVA de $0 no se imprime.
+  const conIva = lineasPorTasa.length > 0 || (!!purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0)
   const renglonesDeTotales = 2 + (conIva ? 1 : 0) + (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
-  if (yPosition + 20 + 15 + renglonesDeTotales * 20 + lineasPorTasa.length * 14 > 712) {
+  const altoDelDesglose = lineasPorTasa.length > 0 ? lineasPorTasa.length * 14 + 6 : 0
+  if (yPosition + 20 + 15 + renglonesDeTotales * 20 + altoDelDesglose > 712) {
     doc.addPage()
     yPosition = 50
   }
