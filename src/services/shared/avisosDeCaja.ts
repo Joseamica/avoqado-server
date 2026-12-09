@@ -80,7 +80,7 @@ async function destinatarios(venueId: string, extra: string | null, permisos: st
       take: TANDA_DE_DESTINATARIOS,
     })
     for (const f of tanda)
-      ((await staffHasPermissionsInVenue({ staffId: f.staffId, venueId, permissions: permisos })) ? con : sinPermiso).add(f.staffId)
+      ((await staffHasPermissionsInVenue({ staffId: f.staffId, venueId, todos: permisos })) ? con : sinPermiso).add(f.staffId)
     if (tanda.length < TANDA_DE_DESTINATARIOS) return { con: [...con], sinPermiso: [...sinPermiso].filter(x => !con.has(x)) }
     cursor = tanda[tanda.length - 1].id
   }
