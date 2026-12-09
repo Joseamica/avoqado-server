@@ -3184,6 +3184,7 @@ model PurchaseOrder {
   // Relations
   items    PurchaseOrderItem[]
   invoices PurchaseOrderInvoice[]
+  dispatch PurchaseOrderDispatch?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3193,6 +3194,34 @@ model PurchaseOrder {
   @@index([supplierId])
   @@index([status])
   @@index([orderDate])
+}
+
+enum PurchaseOrderEmailStatus {
+  SENDING
+  SENT
+  DELIVERED
+  FAILED
+  STOPPED
+}
+
+// The confirmation and its spend are immutable. Only the email request can be retried.
+model PurchaseOrderDispatch {
+  purchaseOrderId String                   @id
+  purchaseOrder   PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  payload         Json
+  reviewKey       String
+  amount          Decimal                  @db.Decimal(12, 2)
+  confirmedAt     DateTime
+  requestedAt     DateTime
+  keyStartedAt    DateTime
+  revision        Int                      @default(0)
+  nextAttemptAt   DateTime
+  emailStatus     PurchaseOrderEmailStatus @default(SENDING)
+  failureReason   String?
+  uncertain       Boolean                  @default(false)
+  emailId         String?
+
+  @@index([emailStatus, nextAttemptAt])
 }
 
 // Individual items in a purchase order
