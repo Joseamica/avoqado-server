@@ -350,21 +350,6 @@ describe('🔴 hz:1b1ff063:D1: cambiar la clienta quita sólo los descuentos exc
     }
   })
 
-  it('hz:d8f737a3:D3: el nombre de la cuenta que se llenó solo con Ana pasa a Beto (y se borra al quitarla); uno escrito se queda', async () => {
-    const llena = await nuevaCuenta(ana.id)
-    await prisma.order.update({ where: { id: llena.id }, data: { customerName: `${ana.firstName} ${ana.lastName}` } })
-    await updateOrderDetails(venueId, llena.id, { customerId: betoId })
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: llena.id } })).customerName).toBe('Beto')
-    await updateOrderDetails(venueId, llena.id, { customerId: '' })
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: llena.id } })).customerName).toBeNull()
-
-    const escrita = await nuevaCuenta(ana.id)
-    await prisma.order.update({ where: { id: escrita.id }, data: { customerName: 'Cumpleaños de la abuela' } })
-    await updateOrderDetails(venueId, escrita.id, { customerId: betoId })
-    await updateOrderDetails(venueId, escrita.id, { customerId: '' })
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: escrita.id } })).customerName).toBe('Cumpleaños de la abuela')
-  })
-
   it('control: el panel guarda la misma clienta (el formulario la reenvía) y no quita nada', async () => {
     const orden = await cuentaDeAnaConSusDescuentos()
     await updateOrder(venueId, orden.id, { customerId: ana.id, customerName: 'Ana R.' } as any, { staffId })

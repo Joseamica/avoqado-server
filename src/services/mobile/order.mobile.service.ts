@@ -3684,15 +3684,6 @@ export async function updateOrderDetailsInTransaction(
     data.type = input.orderType
   }
   if (input.customerId !== undefined && input.customerId !== null) {
-    // hz:d8f737a3:D3 (visto en la SAMSUNG): el nombre de la cuenta que se llenó SOLO con la clienta que sale la sigue al cambiarla
-    // (a la nueva) o al quitarla (se borra); el mesero veía «Ana» con la cuenta ya a nombre de Beto. Uno que él escribió no se toca.
-    const nombreDeLaQueSale =
-      order.customerName && order.customerId && order.customerId !== (input.customerId || null)
-        ? nombreDeClienta(
-            await tx.customer.findFirst({ where: { id: order.customerId, venueId }, select: { firstName: true, lastName: true } }),
-          )
-        : null
-    const nombreLlenoSolo = nombreDeLaQueSale !== null && order.customerName === nombreDeLaQueSale
     if (input.customerId) {
       const customer = await tx.customer.findFirst({
         where: { id: input.customerId, venueId },
@@ -3704,13 +3695,12 @@ export async function updateOrderDetailsInTransaction(
       // no explicit name yet (never clobber a name the waiter typed). Checked
       // against the STORED name because clients that serialize defaults send
       // name:null on every call.
-      if ((!order.customerName || nombreLlenoSolo) && data.customerName === undefined) {
-        data.customerName = nombreDeClienta(customer)
+      if (!order.customerName && data.customerName === undefined) {
+        data.customerName = `${customer.firstName || ''} ${customer.lastName || ''}`.trim() || null
       }
     } else {
       // Empty string detaches the customer.
       data.customerId = null
-      if (nombreLlenoSolo && data.customerName === undefined) data.customerName = null
     }
   }
   if (Object.keys(data).length === 0) throw new BadRequestError('Nada que actualizar')
@@ -4498,11 +4488,6 @@ async function descuentosDeOtraClientaPorQuitar(
   if (order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, { id: orderId })))
     throw new BadRequestError(TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO, CAMBIO_DE_CLIENTA_CON_ABONO)
   return ajenas.map(({ id, discountId, name }) => ({ id, discountId, name }))
-}
-
-/** El nombre con que se llena sola la etiqueta de la cuenta al ligar una clienta (null si no tiene). */
-function nombreDeClienta(c: { firstName: string | null; lastName: string | null } | null): string | null {
-  return c ? `${c.firstName || ''} ${c.lastName || ''}`.trim() || null : null
 }
 
 /** La bitácora de lo que quitó el cambio de clienta: un `ORDER_DISCOUNT_REMOVED` por fila, con el motivo. Después del commit. */
