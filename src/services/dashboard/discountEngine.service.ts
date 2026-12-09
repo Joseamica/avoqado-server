@@ -33,6 +33,7 @@ import {
   porcentajeEnCentavos,
   reduccionDeImpuestoCobrado,
   regaladoPorRenglon,
+  capacidadRestante,
   repartosDeLaOrden,
   type AlcanceDeDescuento,
   type Ambito,
@@ -841,7 +842,7 @@ function calculateBOGO(
 // ==========================================
 
 /** Everything the evaluator reads from an Order: lines with product/category and modifiers, plus applied discounts. */
-const ORDER_EVALUATION_INCLUDE = {
+export const ORDER_EVALUATION_INCLUDE = {
   items: {
     include: {
       product: { select: { id: true, categoryId: true, taxRate: true } },
@@ -886,12 +887,8 @@ export async function evaluateAutomaticDiscounts(
   return evaluateOrderDiscounts(order, forceDiscountId, db)
 }
 
-/** The evaluator proper, over an Order already loaded through `db` (under the writer's lock when it writes). */
-async function evaluateOrderDiscounts(
-  order: EvaluationOrder,
-  forceDiscountId: string | undefined,
-  db: Prisma.TransactionClient,
-): Promise<DiscountCalculationResult[]> {
+/** La foto de una cuenta con la que se calcula cualquier descuento: la usan el evaluador y la lista de la terminal. */
+function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
   // Build order context
   // Note: productId and product can be null if the product was deleted (Toast/Square pattern)
   // R8 (founder, 2-oct; acotado por Codex r3 V6): se MARCA lo ya regalado, no se quita. Sólo la base de un % lo deja fuera
@@ -899,7 +896,7 @@ async function evaluateOrderDiscounts(
   // D1 (hz:6d7988af): la pieza que regaló un premio de sellos también está regalada (su fila no marca el renglón), con la MISMA regla
   // que el recálculo (`regaladoPorRenglon`): el premio va antes que los %.
   const regalado = regaladoPorRenglon(order.items, order.orderDiscounts)
-  const context: OrderContext = {
+  return {
     orderId: order.id,
     venueId: order.venueId,
     customerId: order.customerId ?? undefined,
@@ -940,6 +937,34 @@ async function evaluateOrderDiscounts(
         isAutomatic: od.isAutomatic,
       })),
   }
+}
+
+/**
+ * D3 (hz:2a215c44): lo que un descuento de la lista rebajaría HOY en esta cuenta: sobre SU base (producto, categoría, extras o
+ * cuenta) y sin pasar de lo que a esos renglones y a la cuenta les queda. Antes la lista lo calculaba sobre toda la cuenta.
+ * ponytail: no simula el recálculo de las demás filas; en el raro cruce con premio o tope de exceso puede diferir de lo que se
+ * guarda. Si importa, cotizar con la misma cuenta en memoria que hace aplicar.
+ */
+export function loQueRebajaria(order: EvaluationOrder, discount: DiscountCandidate['discount']): number {
+  const calculo = calculateDiscountAmount(discount, contextoDeLaCuenta(order))
+  const libre = Math.max(0, aCentavos(order.subtotal) - aCentavos(order.discountAmount))
+  let enSusRenglones = libre // una cuenta sin renglones (cobro sin productos) no tiene a quién repartirle
+  if (order.items.length > 0) {
+    const cabe = capacidadRestante(order.items, order.orderDiscounts)
+    const ids =
+      calculo.alcance === 'DIRIGIDO' ? Object.keys(calculo.pesosPorRenglon ?? {}) : (calculo.idsBase ?? order.items.map(i => i.id))
+    enSusRenglones = ids.reduce((suma, id) => suma + (cabe.get(id) ?? 0), 0)
+  }
+  return Math.min(aCentavos(calculo.amount), enSusRenglones, libre) / 100
+}
+
+/** The evaluator proper, over an Order already loaded through `db` (under the writer's lock when it writes). */
+async function evaluateOrderDiscounts(
+  order: EvaluationOrder,
+  forceDiscountId: string | undefined,
+  db: Prisma.TransactionClient,
+): Promise<DiscountCalculationResult[]> {
+  const context = contextoDeLaCuenta(order)
 
   // 🔴 S9 (P2-5; Codex r1 P1, ruling del controlador): la cuenta de un folio anulado y revivido conserva el precio que vio la clienta.
   // Su beneficio ya regresó y quedó como cortesía SIN `discountId`, así que «ya aplicado» (abajo) no lo reconoce: un automático o el
