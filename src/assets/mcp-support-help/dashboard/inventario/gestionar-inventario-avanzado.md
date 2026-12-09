@@ -91,7 +91,7 @@ a la **Orden Mínima** que tiene en **Inventario > Proveedores**. El aviso indic
 vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Al tocar **Ejecutar ahora**, el aviso
 también dice cuántos insumos no se pidieron por esta razón.
 
-Si el aviso de **Ejecutar ahora** dice que un insumo no se pidió porque «no cabe en el tope de gasto diario», el pedido pasa del
+Si el aviso de **Ejecutar ahora** dice que un artículo «quedó fuera por el tope diario», el pedido pasa del
 **Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:
 el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, o haz esa compra manual.
 
