@@ -57,6 +57,8 @@ const sugerencia = {
     alternativeSuppliers: [],
   },
   analysis: { hasSuppliers: true, supplierCount: 1, avgDailyUsage: 1 },
+  // D8: la sugerencia lleva el IVA de compra del insumo (todo insumo nace en 16 %).
+  ivaCompra: 'IVA_16',
 } as any
 
 const unaTx = () => ({ purchaseOrder: { create: jest.fn().mockResolvedValue({ id: 'po-1' }) } }) as any
