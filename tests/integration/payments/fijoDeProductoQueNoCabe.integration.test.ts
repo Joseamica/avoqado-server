@@ -6,7 +6,12 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { addItemsToOrder, createOrderWithItems as crearEnTerminal, voidItems } from '@/services/tpv/order.tpv.service'
-import { applyAutomaticDiscounts, applyDiscountToOrder, removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
+import {
+  applyAutomaticDiscounts,
+  applyDiscountToOrder,
+  applyManualDiscount,
+  removeDiscountFromOrder,
+} from '@/services/dashboard/discountEngine.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({
@@ -264,6 +269,43 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe, nun
       expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 100, total: 100 })
     } finally {
       await prisma.discount.updateMany({ where: { id: { in: [cien.id, fijo.id] } }, data: { active: false } })
+    }
+  })
+
+  // Codex r6 #2 (los números de su recorrido): al fijo de C le cabía $0.01 medido sin él, pero el reparto final le dio $0.00 (el tope de
+  // exceso movió un centavo del 90 %). En el lote se guardaba la fila en $0 y gastaba su único uso: el siguiente cliente lo encontraba
+  // agotado. Ahora el lote lo quita, como al tocarlo a mano: sin fila ni uso, y la cabecera es Σ filas.
+  it('Codex r6 #2: lote con $0.01 por cobrar ⇒ un fijo que termina en $0 no se pone ni gasta su único uso', async () => {
+    const c2 = (await prisma.product.create({ data: { venueId, categoryId: categoriaX, name: 'D1F-C2', sku: 'D1F-C2', price: 0.05 } })).id
+    const precios: [string, number][] = [
+      [aId, 1.12],
+      [bId, 0.83],
+      [c2, 0.05],
+    ]
+    const orderId = (
+      await crearEnTerminal(venueId, {
+        items: precios.map(([productId, unitPrice]) => ({ productId, quantity: 1, unitPrice })),
+        staffId,
+        taxAmount: 0,
+        subtotal: 2,
+        total: 2,
+        tip: 0,
+      } as any)
+    ).id
+    await applyManualDiscount(orderId, 'PERCENTAGE', 2.5, 'Manual 1', staffVenueId, undefined, undefined, venueId, true)
+    await applyManualDiscount(orderId, 'PERCENTAGE', 7.25, 'Manual 2', staffVenueId, undefined, undefined, venueId, true)
+    const noventa = await descuento('PERCENTAGE', 90, { categoria: categoriaX }, { maxDiscountAmount: 1.8 })
+    expect((await aplicar(orderId, noventa.id)).success).toBe(true)
+    const fijo = await descuento('FIXED_AMOUNT', 1, { producto: c2 }, { isAutomatic: true, maxTotalUses: 1 })
+    try {
+      await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
+      expect(await prisma.orderDiscount.count({ where: { orderId, discountId: fijo.id } })).toBe(0)
+      expect((await prisma.discount.findUniqueOrThrow({ where: { id: fijo.id } })).currentUses).toBe(0)
+      const filas = await prisma.orderDiscount.findMany({ where: { orderId }, take: 10 })
+      const suma = Math.round(filas.reduce((s, f) => s + Number(f.amount), 0) * 100) / 100
+      expect((await cabecera(orderId)).descuento).toBe(suma)
+    } finally {
+      await prisma.discount.updateMany({ where: { id: { in: [noventa.id, fijo.id] } }, data: { active: false } })
     }
   })
 })

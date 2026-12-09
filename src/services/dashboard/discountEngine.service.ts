@@ -1372,10 +1372,22 @@ async function applyEvaluatedDiscount(
   // renglones ya están llenos), y la cabecera baja lo mismo. Si no repartió nada, a mano se deshace todo (sin fila ni uso).
   const repartio = Object.values(sincronizado.repartos.get(orderDiscount.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
   const sobra = recalcula && fijoDirigido ? Math.max(0, aCentavos(guardar) - repartio) : 0
+  // Codex r6 #2: en el lote, un fijo que no repartió nada se quita (sin fila ni uso, como al tocarlo a mano); la cabecera de abajo ya lo
+  // descuenta entero (`sobra`). El centavo que eso puede regresarle a otro % en la siguiente ronda es el límite aceptado de D1 (founder,
+  // 9-dic: «lo que tú consideres»; docs/audit/huecos-extremadamente-raros.md): el aviso de abajo mide cuántas veces pasa.
+  const fueraDelLote = sobra > 0 && repartio <= 0 && enLote
   if (sobra > 0) {
     if (repartio <= 0 && !enLote)
       throw new BadRequestError(`El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`)
-    await tx.orderDiscount.update({ where: { id: orderDiscount.id }, data: { amount: repartio / 100 } })
+    if (fueraDelLote) await tx.orderDiscount.delete({ where: { id: orderDiscount.id } })
+    else await tx.orderDiscount.update({ where: { id: orderDiscount.id }, data: { amount: repartio / 100 } })
+    logger.warn('[D1] Un fijo de producto repartió menos de lo medido; se guardó lo repartido (centavo de redondeo)', {
+      orderId,
+      discountId: discount.discountId,
+      medidoCentavos: aCentavos(guardar),
+      repartidoCentavos: repartio,
+      enLote,
+    })
   }
   const appliedAmount = montosRederivados.get(orderDiscount.id) ?? (aCentavos(guardar) - sobra) / 100
   // D16 (spec §4.8; Codex r1 #1, #2, r3 V3): la reducción de la fila nueva la calcula y la escribe SÓLO la sincronización —con
@@ -1414,6 +1426,14 @@ async function applyEvaluatedDiscount(
       remainingBalance: Math.max(0, newTotal - Number(order.paidAmount)),
     },
   })
+
+  if (fueraDelLote)
+    return {
+      success: false,
+      amount: 0,
+      newOrderTotal: newTotal,
+      error: `El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+    }
 
   // Increment discount usage counter — the automatic batch defers it (see `applyAutomaticDiscounts`)
   if (deferredUses) deferredUses.push(discount.discountId)
