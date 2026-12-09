@@ -217,8 +217,15 @@ export async function getEligibleDiscounts(
     where: {
       venueId,
       active: true,
-      // Date validity
-      AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: now } }] }],
+      AND: [
+        // Date validity
+        { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+        { OR: [{ validUntil: null }, { validUntil: { gte: now } }] },
+        // hz:3f9045b4:D1: un premio de referidos es de UNA clienta y entra sólo por `getCustomerDiscounts` (su asignación) o por su
+        // cupón; aquí se le ponía solo a cualquier cuenta (el permanente nace automático). El `OR` conserva las promociones sin origen
+        // (un `not` solo deja fuera el null).
+        { OR: [{ source: null }, { source: { not: 'REFERRAL_TIER' } }] },
+      ],
     },
     orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }],
   })
