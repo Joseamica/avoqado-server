@@ -4,13 +4,16 @@
  * Si alguien firma la caja entre el commit del pago y la anotación de su movimiento, el barrido de la firma sólo encuentra los pagos que
  * ya llevan su gaveta (marca `cajaDeLaVenta`, o `cajaAlGuardar` en un reembolso). Un escritor que no la guarda deja su venta debajo del
  * corte que debía incluirla. Por eso cada `payment.create(` de `src/` está en este inventario, con cuántos tiene el archivo:
- *  - `ayudante`: cobros que pueden ser efectivo de gaveta; el archivo llama a `guardarLaCajaDelCobroEnTx` (al menos `ayudante` veces);
+ *  - `ayudante`: cuántas de sus creaciones pueden ser efectivo de gaveta (las demás, eximidas con su razón en el comentario); el archivo
+ *    llama a `guardarLaCajaDelCobroEnTx` al menos esas veces (Codex v12 r3: se cuentan LLAMADAS en el árbol del código, no el nombre en el
+ *    texto: un comentario o un import no cuentan);
  *  - `reembolso`: reembolsos; guardan `cajaAlGuardar` con `marcaDeLaCajaAlGuardar`;
  *  - una razón: nunca es efectivo de gaveta.
  * Un escritor nuevo (o uno más en un archivo) pone esto en rojo hasta que alguien lo clasifica.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import ts from 'typescript'
 
 const RAIZ = join(__dirname, '../../..')
 
@@ -50,23 +53,48 @@ function archivos(dir: string): string[] {
   })
 }
 
-const cuenta = (texto: string, patron: RegExp) => [...texto.matchAll(patron)].length
+const CREAR = new Set(['create', 'createMany', 'createManyAndReturn', 'upsert'])
+
+/** Las llamadas reales del archivo (árbol de TypeScript; comentarios y textos no cuentan): `*.payment.create(…)` y `guardarLaCajaDelCobroEnTx(…)`. */
+function llamadas(archivo: string): { creaciones: number; ayudante: number } {
+  const fuente = ts.createSourceFile(archivo, readFileSync(join(RAIZ, archivo), 'utf8'), ts.ScriptTarget.Latest, true)
+  const n = { creaciones: 0, ayudante: 0 }
+  const visitar = (nodo: ts.Node): void => {
+    if (ts.isCallExpression(nodo)) {
+      const f = nodo.expression
+      if (ts.isIdentifier(f) && f.text === 'guardarLaCajaDelCobroEnTx') n.ayudante++
+      if (ts.isPropertyAccessExpression(f) && CREAR.has(f.name.text)) {
+        const dueno = f.expression
+        if ((ts.isPropertyAccessExpression(dueno) && dueno.name.text === 'payment') || (ts.isIdentifier(dueno) && dueno.text === 'payment'))
+          n.creaciones++
+      }
+    }
+    ts.forEachChild(nodo, visitar)
+  }
+  visitar(fuente)
+  return n
+}
 
 describe('cajaDelCobroEnTx.guard (v12.3 B1): cada escritor de un cobro guarda su gaveta en su transacción', () => {
   const encontrados: Record<string, number> = {}
   for (const archivo of archivos('src')) {
-    const n = cuenta(readFileSync(join(RAIZ, archivo), 'utf8'), /\.payment\s*\.\s*(create|createMany|createManyAndReturn|upsert)\s*\(/g)
-    if (n > 0) encontrados[archivo] = n
+    const { creaciones } = llamadas(archivo)
+    if (creaciones > 0) encontrados[archivo] = creaciones
   }
 
   it('el inventario de escritores está completo y al día (uno nuevo se clasifica aquí)', () => {
     expect(encontrados).toEqual(Object.fromEntries(Object.entries(ESCRITORES).map(([a, c]) => [a, c.creates])))
   })
 
-  it.each(Object.entries(ESCRITORES).filter(([, c]) => 'ayudante' in c))('%s llama al ayudante común', (archivo, clase) => {
-    const texto = readFileSync(join(RAIZ, archivo), 'utf8')
-    expect(cuenta(texto, /\bguardarLaCajaDelCobroEnTx\s*\(/g)).toBeGreaterThanOrEqual((clase as { ayudante: number }).ayudante)
-  })
+  it.each(Object.entries(ESCRITORES).filter(([, c]) => 'ayudante' in c))(
+    '%s llama al ayudante al menos una vez por cada creación de efectivo no eximida',
+    (archivo, clase) => {
+      const { ayudante } = clase as { creates: number; ayudante: number }
+      expect(ayudante).toBeGreaterThan(0)
+      expect(ayudante).toBeLessThanOrEqual(clase.creates)
+      expect(llamadas(archivo).ayudante).toBeGreaterThanOrEqual(ayudante)
+    },
+  )
 
   it.each(Object.entries(ESCRITORES).filter(([, c]) => 'reembolso' in c))('%s guarda la gaveta del reembolso', archivo => {
     expect(readFileSync(join(RAIZ, archivo), 'utf8')).toMatch(/\bmarcaDeLaCajaAlGuardar\s*\(/)

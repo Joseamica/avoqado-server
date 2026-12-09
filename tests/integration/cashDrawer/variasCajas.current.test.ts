@@ -6,7 +6,7 @@
  * Correr (base desechable, nunca av-db-25): por avq-verify, en la nube, con el comando de integración del CI.
  */
 import { randomUUID } from 'crypto'
-import { Prisma, StaffRole, type PaymentMethod } from '@prisma/client'
+import { OrgRole, Prisma, StaffRole, type PaymentMethod } from '@prisma/client'
 
 const mockDifusion = { broadcastNewNotification: jest.fn() }
 const mockSocket = { conDifusion: false }
@@ -1058,6 +1058,24 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
       })
       await drenar()
       expect((await buzon(n.venueId, e.id)).map(b => b.recipientId).sort()).toEqual([n.staffId, admin].sort())
+    })
+
+    // Codex v12 r3 B7: el permiso se resuelve EXACTAMENTE como la ruta: la dueña de la organización es OWNER aunque su ficha local
+    // diga ADMIN y al puesto ADMIN le hayan quitado `payments:read` (puede abrir la liga, así que recibe el aviso).
+    it('🔴 B7: la dueña de la organización con ficha local ADMIN sin `payments:read` SÍ recibe «sin corte»', async () => {
+      const n = await negocio()
+      const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
+      const duena = await persona(n.venueId, StaffRole.ADMIN)
+      await prisma.staffOrganization.create({ data: { staffId: duena, organizationId, role: OrgRole.OWNER, isActive: true } })
+      const otraAdmin = await persona(n.venueId, StaffRole.ADMIN)
+      await puestoCon(n, StaffRole.ADMIN, ['shifts:read'])
+      await n.sesion(null, hace(300), 100, { closedAt: hace(200), contado: 100, diferencia: 0 })
+
+      const p = await n.cobro(80, hace(30), null)
+      await avisarEfectivoSinCorte(p.createdAt, p.createdAt)
+      const recibieron = (await buzon(n.venueId, p.id)).map(b => b.recipientId)
+      expect(recibieron.sort()).toEqual([n.staffId, duena].sort())
+      expect(recibieron).not.toContain(otraAdmin)
     })
 
     // Codex v12 r1 #10 (v12.3 #11): más de una tanda (200) de destinatarios: todos reciben el aviso, ninguno dos veces.

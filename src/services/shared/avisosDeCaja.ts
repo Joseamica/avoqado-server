@@ -26,8 +26,7 @@ import { llaveDelCandadoDelPago } from './eventosDelCorte'
 import { conNegocio } from '../demo/candadoDemo'
 import { diaDeNegocioDe } from '../../utils/diaDeNegocio'
 import { conRedondeo, porMonto } from '../mobile/avisoDeVentaSinRed'
-import { SELECT_FILA_DE_ROL, filaConcede } from '../../lib/permisosDelRol'
-import { evaluatePermissionList } from '../../lib/permissions'
+import { staffHasPermissionsInVenue } from '../../middlewares/checkPermission.middleware'
 
 export const KIND_SIN_CORTE = 'CAJA_SIN_CORTE'
 const ENTIDAD_POSTERIOR = 'CajaLlegoDespues'
@@ -60,45 +59,28 @@ async function candado(tx: Tx, llave: string): Promise<void> {
 
 /**
  * OWNER y ADMIN activos del negocio, más `extra` (quien cerró) si sigue activo en él. Todos, por páginas (Codex v12 r1 #10). v12.3 B7:
- * sólo quienes tienen `permisos` en ESTE negocio (su lista propia o la fila de su puesto, por el lector único), evaluado por tanda; el
- * resto va en `sinPermiso`.
+ * sólo quienes tienen `permisos` en ESTE negocio, resueltos EXACTAMENTE como la ruta (`staffHasPermissionsInVenue`: el dueño de la
+ * organización es OWNER aunque su ficha local diga otra cosa; su lista propia; la fila de su puesto); el resto va en `sinPermiso`.
+ * Se llama FUERA de la transacción del aviso: sólo lee, y resolver persona por persona no debe alargar el candado.
  */
-async function destinatarios(
-  tx: Pick<Tx, 'staffVenue' | 'venueRolePermission'>,
-  venueId: string,
-  extra: string | null,
-  permisos: string[],
-): Promise<{ con: string[]; sinPermiso: string[] }> {
+async function destinatarios(venueId: string, extra: string | null, permisos: string[]): Promise<{ con: string[]; sinPermiso: string[] }> {
   const con = new Set<string>()
   const sinPermiso = new Set<string>()
   let cursor: string | undefined
   for (;;) {
-    const tanda = await tx.staffVenue.findMany({
+    const tanda = await prisma.staffVenue.findMany({
       where: {
         venueId,
         active: true,
         OR: [{ role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } }, ...(extra ? [{ staffId: extra }] : [])],
         ...(cursor ? { id: { gt: cursor } } : {}),
       },
-      select: { id: true, staffId: true, role: true, permissionSet: { select: { permissions: true } } },
+      select: { id: true, staffId: true },
       orderBy: { id: 'asc' },
       take: TANDA_DE_DESTINATARIOS,
     })
-    const roles = [...new Set(tanda.filter(f => !f.permissionSet).map(f => f.role))]
-    const filas = roles.length
-      ? await tx.venueRolePermission.findMany({
-          where: { venueId, role: { in: roles } },
-          select: { role: true, ...SELECT_FILA_DE_ROL },
-          take: roles.length,
-        })
-      : []
-    const filaDe = new Map(filas.map(f => [f.role, f]))
-    for (const f of tanda) {
-      const puede = permisos.every(permiso =>
-        f.permissionSet ? evaluatePermissionList(f.permissionSet.permissions, permiso) : filaConcede(f.role, filaDe.get(f.role), permiso),
-      )
-      ;(puede ? con : sinPermiso).add(f.staffId)
-    }
+    for (const f of tanda)
+      ((await staffHasPermissionsInVenue({ staffId: f.staffId, venueId, permissions: permisos })) ? con : sinPermiso).add(f.staffId)
     if (tanda.length < TANDA_DE_DESTINATARIOS) return { con: [...con], sinPermiso: [...sinPermiso].filter(x => !con.has(x)) }
     cursor = tanda[tanda.length - 1].id
   }
@@ -197,7 +179,7 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
   // ve-posteriores: aviso de «llegó después»: sólo los posteriores pendientes (índice parcial)
   const pendientes = await prisma.cashDrawerEvent.findMany({
     where: { posteriorAlCierre: true, avisadoAt: null },
-    select: { id: true, localId: true },
+    select: { id: true, localId: true, venueId: true, session: { select: { closedByStaffId: true } } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: limite,
   })
@@ -205,6 +187,8 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
   for (const p of pendientes) {
     const pago = pagoDelMovimiento(p.localId)
     try {
+      // B7: a quién (con su permiso efectivo), fuera de la transacción; quien cerró una sesión ya cerrada no cambia.
+      const { con: todos } = await destinatarios(p.venueId, p.session.closedByStaffId, PERMISOS_LLEGO_DESPUES)
       const hecho = await prisma.$transaction(async tx => {
         await candado(tx, pago ? llaveDelCandadoDelPago(pago) : `aviso-caja:evento:${p.id}`)
         // ve-posteriores: relectura bajo el candado del mismo movimiento posterior
@@ -228,7 +212,6 @@ export async function avisarLoQueLlegoDespues(limite = 50): Promise<number> {
           return []
         }
         const venue = await tx.venue.findUnique({ where: { id: e.venueId }, select: { slug: true, timezone: true } })
-        const { con: todos } = await destinatarios(tx, e.venueId, e.session.closedByStaffId, PERMISOS_LLEGO_DESPUES)
         const ya = new Set([...e.avisadosA, ...(pago ? await yaAvisadosSinCorte(tx, e.venueId, pago, todos, true) : [])])
         const faltan = todos.filter(s => !ya.has(s))
         let creadas: { id: string }[] = []
@@ -336,6 +319,8 @@ export async function avisarEfectivoSinCorte(
 /** El aviso de UN pago, bajo su candado: relee qué componentes siguen sin corte y avisa a quien falte. ¿Avisó a alguien? */
 async function avisarUnoSinCorte(c: { id: string; venueId: string; orderId: string | null }): Promise<boolean> {
   try {
+    // B7: a quién (con su permiso efectivo), fuera de la transacción.
+    const { con: todos, sinPermiso } = await destinatarios(c.venueId, null, PERMISOS_SIN_CORTE)
     const hecho = await prisma.$transaction(async tx => {
       await candado(tx, llaveDelCandadoDelPago(c.id))
       // Bajo el candado (el mismo que toma quien anota su movimiento, #9): si ya entró a una caja (normal o «llegó después»), no es
@@ -362,7 +347,6 @@ async function avisarUnoSinCorte(c: { id: string; venueId: string; orderId: stri
       if (!p) return null
       if (await tieneElAvisoViejo(tx, c.venueId, c.id)) return []
       const venue = await tx.venue.findUnique({ where: { id: c.venueId }, select: { slug: true, timezone: true } })
-      const { con: todos, sinPermiso } = await destinatarios(tx, c.venueId, null, PERMISOS_SIN_CORTE)
       const ya = new Set(await yaAvisadosSinCorte(tx, c.venueId, c.id, [...todos, ...sinPermiso]))
       const faltan = todos.filter(s => !ya.has(s))
       // B7: quien no puede abrir la liga no recibe el aviso; su constancia (sin aviso) saca el pago del barrido.
