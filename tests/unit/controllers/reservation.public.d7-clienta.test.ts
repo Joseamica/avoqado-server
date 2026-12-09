@@ -199,6 +199,7 @@ beforeEach(() => {
     .mockResolvedValue([{ id: 'servicio-1', name: 'Corte', price: new Prisma.Decimal(600), duration: 60 }])
   prismaMock.staff.findUnique.mockReset().mockResolvedValue({ firstName: 'Lu', lastName: 'Paz' })
   prismaMock.creditTransaction.findMany.mockReset().mockResolvedValue([])
+  prismaMock.creditTransaction.aggregate.mockReset().mockResolvedValue({ _sum: { quantity: null } } as any) // hz:6ecaa6e1:D2: la cancelada cuenta lo devuelto
   prismaMock.reservationModifier.findMany
     .mockReset()
     .mockResolvedValue([{ id: 'rm-1', productId: 'servicio-1', name: 'Extra', quantity: 2, price: new Prisma.Decimal(50) }])
@@ -433,7 +434,7 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
 
     expect(next).not.toHaveBeenCalled()
     expect(crearCitaPagada).toHaveBeenCalledWith(CITA, lecturaPagada, { sinConfirmacion: true })
-    expect(cancelarLaReserva).toHaveBeenCalledWith(NEGOCIO, RESERVA, 'CUSTOMER', undefined)
+    expect(cancelarLaReserva).toHaveBeenCalledWith(NEGOCIO, RESERVA, 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
     expect(emailService.sendReservationCancelledEmail).toHaveBeenCalledTimes(1)
     expect(avisarCitaConfirmada).not.toHaveBeenCalled()
     const cuerpo = res.json.mock.calls[0][0]
