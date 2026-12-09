@@ -2,7 +2,8 @@
  * hz:3f9045b4:D1 (8-dic-2026): un premio de referidos es sólo de la clienta que lo ganó. El «descuento permanente» nace como
  * descuento automático del negocio; el motor tomaba todos los automáticos del negocio, así que el % de Ana se le ponía solo a
  * cualquier cuenta (caja y tienda en línea, que usan el mismo lote). Contra PostgreSQL real, con el premio creado por el emisor
- * real de referidos, por las puertas de caja: el lote automático, la lista de la TPV y aplicar a mano. Promesa:
+ * real de referidos, por las puertas de caja: el lote automático (`aplicarDescuentosDelMotorEnTx`, también el de la tienda en línea), la
+ * lista de la TPV y aplicar a mano desde esa lista. Promesa:
  * `docs/audit/2026-12-08-d1-referido-permanente/promesa.md` (workspace).
  */
 import { randomUUID } from 'crypto'
@@ -112,7 +113,7 @@ describe.each([
   ['Beto (otra clienta)', () => betoId],
   ['una cuenta sin clienta', () => null],
 ])('premio de Ana en la cuenta de %s', (_quien, cliente) => {
-  it('el lote automático (caja y tienda en línea) no le pone el permanente, pero sí la promoción normal', async () => {
+  it('el lote automático (su motor es el mismo de la tienda en línea) no le pone el permanente, pero sí la promoción normal', async () => {
     const orden = await nuevaOrden(cliente())
     await applyAutomaticDiscounts(orden.id, staffVenueId, venueId)
     const puestos = await descuentosDe(orden.id)
@@ -128,7 +129,7 @@ describe.each([
     expect(ofrecidos).toContain(promocionId)
   })
 
-  it('aplicar a mano un premio de Ana se rechaza', async () => {
+  it('aplicar a mano desde la lista de la TPV un premio de Ana se rechaza', async () => {
     const orden = await nuevaOrden(cliente())
     await expect(applyPredefinedDiscount(venueId, orden.id, permanenteId, staffVenueId)).rejects.toThrow(
       'This discount cannot be applied to this order',
