@@ -399,6 +399,45 @@ describe('🔴 hz:feb65e93:D1 — un % de TODA la cuenta va sobre lo ya rebajado
     const despues = importesDeLasFilas([normal, combo], [pct('s1', 70, 70, 1), pct('s2', 70, 30, 2), mitadDeN])
     expect([despues.montosRederivados.get('s1'), despues.montosRederivados.get('s2'), despues.descuento]).toEqual([35, 15, 100])
   })
+
+  // Codex r2 #1 y #2: el tope de los % nuevos es lo que de verdad les cabe en SUS destinos al repartirse (el combo cuenta para un cupón
+  // «con promociones»; la fila de antes ocupa su lugar), no una bolsa aparte que no ve ni lo uno ni lo otro.
+  const colocado = (renglones: RenglonParaReparto[], filas: FilaParaReparto[], id: string) => {
+    const res = importesDeLasFilas(renglones, filas)
+    const m = repartosDeLaOrden(
+      renglones,
+      filas.map(f => (res.montosRederivados.has(f.id) ? { ...f, amount: res.montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(res.montosRederivados.keys()) },
+    )
+    return Object.values(renglonesDe(m, id) ?? {}).reduce((s, c) => s + c, 0)
+  }
+  it('🔴 Codex r2 #1: 90 % de cuenta + cupón 50 % «con promociones» con un combo: el cupón cabe en el combo y sigue en $50, la cuenta en $60 (r2 lo dejaba en $10)', () => {
+    const normal = rp('n', 100, 'pn', 'c1')
+    const combo = rp('k', 100, 'pk', 'c1', { orderPromotionId: 'op' })
+    const cupon = pct('cupon', 50, 55, 2, nuevoRepartoDeCuenta({ conPromociones: true }))
+    const filas = [pct('s1', 90, 90, 1), cupon]
+    const res = importesDeLasFilas([normal, combo], filas)
+    expect([res.montosRederivados.get('s1'), res.montosRederivados.get('cupon'), res.descuento]).toEqual([90, 50, 140])
+    expect(colocado([normal, combo], filas, 'cupon')).toBe(5000)
+    // y una rebaja fija de $10 de la cuenta la BAJA a $50 (r2: la subía a $90)
+    const conFijo = importesDeLasFilas(
+      [normal, combo],
+      [...filas, fila('fx', 10, nuevoRepartoDeCuenta({ conPromociones: false }), { createdAt: t(3) })],
+    )
+    expect(conFijo.descuento).toBe(150)
+  })
+  it('🔴 Codex r2 #2: un 70 % de ANTES ocupa su lugar: el 20 % nuevo guarda sólo lo que le cabe ($15, no $17) y el reparto cuadra con la cuenta', () => {
+    const normal = rp('n', 100, 'pn', 'c1')
+    const combo = rp('k', 100, 'pk', 'c1', { orderPromotionId: 'op' })
+    const viejo = pct('viejo', 70, 70, 1, deAntes)
+    const sinDirigido = importesDeLasFilas([normal, combo], [viejo, pct('nuevo', 20, 20, 2)])
+    expect([sinDirigido.montosRederivados.get('nuevo'), sinDirigido.descuento]).toEqual([20, 90])
+    const quinceDeN = fila('fx', 15, nuevoRepartoDirigido(15, { n: 15 }, { espejo: false }), { createdAt: t(3) })
+    const filas = [viejo, pct('nuevo', 20, 20, 2), quinceDeN]
+    const res = importesDeLasFilas([normal, combo], filas)
+    expect([res.montosRederivados.get('viejo'), res.montosRederivados.get('nuevo'), res.descuento]).toEqual([70, 15, 100])
+    expect(colocado([normal, combo], filas, 'nuevo')).toBe(1500)
+  })
   it('🔴 la marca viaja: la fila nueva nace marcada, el recálculo la conserva y a la de antes no se la pone', () => {
     expect(nuevoRepartoDeCuenta({ conPromociones: true }).sobreLoRebajado).toBe(true)
     expect(nuevoRepartoDeCuenta({ conPromociones: true, sobreLoRebajado: false }).sobreLoRebajado).toBeUndefined()
@@ -764,7 +803,7 @@ describe('repartosDeLaOrden — el cálculo canónico', () => {
     )
     expect(renglonesDe(m, 'cta')).toEqual({ cafe: 1000 })
   })
-  it('una fila de CUENTA re-derivada conserva su tope y su marca de D16', () => {
+  it('una fila de CUENTA re-derivada conserva su tope, su marca de D16 y, si es nueva (hz:feb65e93:D1, Codex r2 #1), sus destinos', () => {
     const conTope = { ...nuevoRepartoDeCuenta({ conPromociones: true, tope: 12 }), reduceImpuesto: true }
     const m = repartosDeLaOrden([r('a', 100)], [fila('cta', 10, conTope, { type: 'PERCENTAGE', value: 10 })], {
       rederivadas: new Set(['cta']),
@@ -772,7 +811,7 @@ describe('repartosDeLaOrden — el cálculo canónico', () => {
     expect(m.get('cta')).toEqual({
       v: 1,
       alcance: 'CUENTA',
-      conPromociones: false,
+      conPromociones: true,
       espejo: false,
       tope: 12,
       reduceImpuesto: true,

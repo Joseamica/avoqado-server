@@ -376,22 +376,22 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       const baseDeCuenta = renglones
         .filter(x => !x.orderPromotionId)
         .reduce((s, x) => s + aportacionCents(x) - dirigidas.reduce((d, f) => d + (finalesNuevos.get(f.id)?.renglones[x.id] ?? 0), 0), 0)
-      // Codex r1 #2: los marcados, por (createdAt, id), juntos nunca más que esa base.
-      const esperadoDeCuenta = new Map<string, number>()
-      let cabe = baseDeCuenta
-      for (const f of filas
-        .filter(f => seRecalculaComoPorcentajeDeCuenta(f) && leerReparto(f.reparto)?.sobreLoRebajado)
-        .sort((x, y) => x.createdAt!.getTime() - y.createdAt!.getTime() || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))) {
+      // Codex r1 #2 y r2 #1/#2: cada marcado, el % de esa base (con su tope), pero nunca más de lo que de verdad le cabe en SUS
+      // destinos en el reparto canónico (en su turno, después de lo dirigido y de las filas de cuenta más viejas).
+      const sinTope = new Map<string, number>()
+      for (const f of filas.filter(f => seRecalculaComoPorcentajeDeCuenta(f) && leerReparto(f.reparto)?.sobreLoRebajado)) {
         const tope = leerReparto(f.reparto)?.tope ?? null
         const pct = new Prisma.Decimal(Math.max(0, baseDeCuenta))
           .mul(String(f.value))
           .div(100)
           .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
           .toNumber()
-        const cents = Math.min(tope === null ? pct : Math.min(pct, aCentavos(tope)), Math.max(0, cabe))
-        cabe -= cents
-        esperadoDeCuenta.set(f.id, cents)
+        sinTope.set(f.id, tope === null ? pct : Math.min(pct, aCentavos(tope)))
       }
+      const montosSinTope = new Map(nuevo.montosRederivados)
+      for (const [id, cents] of sinTope) montosSinTope.set(id, cents / 100)
+      const cabeConSinTope = colocado(montosSinTope)
+      const esperadoDeCuenta = new Map([...sinTope].map(([id, cents]) => [id, Math.min(cents, cabeConSinTope(id))] as const))
       let quitado = 0
       for (const [id, monto] of exacto.montosRederivados) {
         const ahora = nuevo.montosRederivados.get(id)!
@@ -399,6 +399,7 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
         if (esperadoDeCuenta.has(id)) {
           expect({ caso: i, fila: id, monto: aCentavos(ahora) }).toEqual({ caso: i, fila: id, monto: esperadoDeCuenta.get(id) })
           expect(aCentavos(ahora)).toBeLessThanOrEqual(aCentavos(monto)) // nunca rebaja más que develop
+          expect({ caso: i, fila: id, colocado: colocadoConNuevo(id) }).toEqual({ caso: i, fila: id, colocado: aCentavos(ahora) }) // y cuadra
           if (aCentavos(ahora) < aCentavos(monto)) deCuenta++
           quitado += aCentavos(monto) - aCentavos(ahora)
           continue

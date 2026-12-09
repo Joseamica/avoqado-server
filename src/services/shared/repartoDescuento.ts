@@ -522,17 +522,22 @@ export function importesDeLasFilas(
   const sinPromocion = renglones.filter(x => !x.orderPromotionId)
   const baseRebajada = sinPromocion.reduce((s, x) => s + (capacidad.get(x.id) ?? 0), 0)
   const baseDeAntes = sinPromocion.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
-  // Codex r1 #2: los % de cuenta re-derivados sólo caben en esos renglones; juntos nunca guardan más que su base (dos 70 % con un
-  // combo guardaban $140 sobre $100 y agregar otro descuento SUBÍA lo que se debía). El más nuevo cede, como en el tope de abajo.
-  let cabe = baseRebajada
-  for (const fila of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(cronologico)) {
-    if (!leerReparto(fila.reparto)?.sobreLoRebajado) {
-      montosRederivados.set(fila.id, porcentajeConTope(baseDeAntes, fila))
-      continue
+  const marcadas = new Set<string>()
+  for (const fila of filas.filter(seRecalculaComoPorcentajeDeCuenta)) {
+    const marcada = !!leerReparto(fila.reparto)?.sobreLoRebajado
+    if (marcada) marcadas.add(fila.id)
+    montosRederivados.set(fila.id, porcentajeConTope(marcada ? baseRebajada : baseDeAntes, fila))
+  }
+  // Codex r1 #2 y r2 #1/#2: un % nuevo guarda sólo lo que de verdad le cabe en SUS destinos al repartirse en su turno (lo dirigido
+  // primero, luego las de cuenta por fecha): dos 70 % con un combo guardaban $140 sobre $100 y agregar otro descuento SUBÍA lo que se
+  // debía; un cupón «con promociones» cabe también en el combo; una fila de antes ocupa su lugar. Sin filas nuevas, nada cambia.
+  if (marcadas.size > 0) {
+    const conMontos = filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f))
+    const { finales } = calcular(renglones, conMontos, { rederivadas: new Set(montosRederivados.keys()) })
+    for (const id of marcadas) {
+      const cabe = Object.values(finales.get(id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+      if (cabe < aCentavos(montosRederivados.get(id))) montosRederivados.set(id, cabe / 100)
     }
-    const cents = Math.min(aCentavos(porcentajeConTope(baseRebajada, fila)), Math.max(0, cabe))
-    cabe -= cents
-    montosRederivados.set(fila.id, cents / 100)
   }
   let descuento = filas.reduce((s, f) => s + Number(montosRederivados.get(f.id) ?? f.amount), 0)
   let exceso =
@@ -591,11 +596,14 @@ function calcular(
         const pesos = Object.fromEntries(renglones.filter(x => enSuAmbito(x, previo)).map(x => [x.id, aCentavos(x.total)] as const))
         dirigidas.push([fila, { ...previo, renglones: pesos }])
       } else {
-        // La regla del recálculo, conservando lo que el escritor declaró: su tope (R6) y su marca de D16 (B2b).
+        // La regla del recálculo, conservando lo que el escritor declaró: su tope (R6) y su marca de D16 (B2b). Una fila nueva
+        // (hz:feb65e93:D1) conserva también sus destinos (con promociones, su base); la de antes se reparte como siempre.
+        const nueva = !!previo?.sobreLoRebajado
         const regla = nuevoRepartoDeCuenta({
-          conPromociones: false,
+          conPromociones: nueva && previo!.conPromociones === true,
+          base: nueva ? (previo!.base ?? null) : null,
           tope: previo?.tope ?? null,
-          sobreLoRebajado: !!previo?.sobreLoRebajado,
+          sobreLoRebajado: nueva,
         })
         deCuenta.push([fila, previo?.reduceImpuesto !== undefined ? { ...regla, reduceImpuesto: previo.reduceImpuesto } : regla])
       }
