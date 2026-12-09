@@ -4,6 +4,7 @@ import AppError from '../../errors/AppError'
 import { CreateSupplierDto, UpdateSupplierDto } from '../../schemas/dashboard/inventory.schema'
 import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
+import { utcTs } from '../../utils/sqlDates'
 
 /** Filters a supplier listing can be narrowed by. Shared by the screen and its export. */
 export interface SupplierFilters {
@@ -288,37 +289,37 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  // Deactivate existing pricing for the same raw material from this supplier
-  await prisma.supplierPricing.updateMany({
-    where: {
-      supplierId,
-      rawMaterialId: data.rawMaterialId,
-      active: true,
-    },
-    data: {
-      active: false,
-      effectiveTo: new Date().toISOString(),
-    },
-  })
+  return prisma.$transaction(async tx => {
+    // Deactivate existing pricing for the same raw material from this supplier
+    await tx.supplierPricing.updateMany({
+      where: {
+        supplierId,
+        rawMaterialId: data.rawMaterialId,
+        active: true,
+      },
+      data: {
+        active: false,
+        effectiveTo: new Date().toISOString(),
+      },
+    })
 
-  const pricing = await prisma.supplierPricing.create({
-    data: {
-      supplierId,
-      rawMaterialId: data.rawMaterialId,
-      pricePerUnit: data.pricePerUnit,
-      unit: data.unit as Unit,
-      minimumQuantity: data.minimumQuantity,
-      bulkDiscount: data.bulkDiscount,
-      effectiveFrom: new Date(data.effectiveFrom),
-      effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
-    },
-    include: {
-      supplier: true,
-      rawMaterial: true,
-    },
+    return tx.supplierPricing.create({
+      data: {
+        supplierId,
+        rawMaterialId: data.rawMaterialId,
+        pricePerUnit: data.pricePerUnit,
+        unit: data.unit as Unit,
+        minimumQuantity: data.minimumQuantity,
+        bulkDiscount: data.bulkDiscount,
+        effectiveFrom: new Date(data.effectiveFrom),
+        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
+      },
+      include: {
+        supplier: true,
+        rawMaterial: true,
+      },
+    })
   })
-
-  return pricing as any
 }
 
 /**
@@ -359,22 +360,39 @@ export async function getSupplierPricingHistory(venueId: string, rawMaterialId: 
 }
 
 /**
- * Get best suppliers for a raw material based on price, lead time, and reliability
+ * Precio que da el proveedor por ESTA cantidad (con su descuento por volumen). D42 (hz:77bc0e80:D42): la orden automática lleva
+ * este mismo precio y el tope diario lo suma, así que va en Decimal y a 8 decimales, como la columna del renglón.
  */
+export function precioPorEstaCantidad(
+  pricing: { pricePerUnit: Decimal; minimumQuantity: Decimal; bulkDiscount: Decimal | null },
+  quantity: number,
+): number {
+  return (
+    quantity >= pricing.minimumQuantity.toNumber() && pricing.bulkDiscount
+      ? pricing.pricePerUnit.mul(new Decimal(1).sub(pricing.bulkDiscount)).toDecimalPlaces(8)
+      : pricing.pricePerUnit
+  ).toNumber()
+}
+
+type RatedSupplier = Pick<
+  Supplier,
+  'id' | 'name' | 'contactName' | 'email' | 'phone' | 'rating' | 'leadTimeDays' | 'reliabilityScore' | 'minimumOrder'
+>
+type RatedPricing = Pick<SupplierPricing, 'id' | 'unit' | 'pricePerUnit' | 'minimumQuantity' | 'bulkDiscount'>
+type SupplierOffer = { supplier: RatedSupplier; pricing: RatedPricing }
+type SupplierWeights = { priceWeight?: number; leadTimeWeight?: number; reliabilityWeight?: number }
+
+/** Get best suppliers for a raw material based on price, lead time, and reliability. */
 export async function getSupplierRecommendations(
   venueId: string,
   rawMaterialId: string,
   quantity: number = 1,
-  weights?: {
-    priceWeight?: number
-    leadTimeWeight?: number
-    reliabilityWeight?: number
-  },
+  weights?: SupplierWeights,
+  asOf?: Date,
+  db: Prisma.TransactionClient = prisma,
 ) {
-  const { priceWeight = 0.5, leadTimeWeight = 0.2, reliabilityWeight = 0.3 } = weights || {}
-
   // Verify raw material exists
-  const rawMaterial = await prisma.rawMaterial.findFirst({
+  const rawMaterial = await db.rawMaterial.findFirst({
     where: {
       id: rawMaterialId,
       venueId,
@@ -385,65 +403,80 @@ export async function getSupplierRecommendations(
     throw new AppError(`Raw material not found`, 404)
   }
 
+  const currentPricing = {
+    rawMaterialId,
+    active: true,
+    pricePerUnit: { gte: 0 },
+    ...(asOf && { effectiveFrom: { lte: asOf }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: asOf } }] }),
+  } satisfies Prisma.SupplierPricingWhereInput
+
   // Get all active suppliers with pricing for this material
-  const suppliers = await prisma.supplier.findMany({
+  const suppliers = await db.supplier.findMany({
     where: {
       venueId,
       active: true,
       deletedAt: null, // the auto-reorder cron buys from here: a deleted supplier must not supply
       pricing: {
-        some: {
-          rawMaterialId,
-          active: true,
-          pricePerUnit: { gte: 0 }, // D41 · T0b (Codex t0b-r3 #2, r4 #1): una tarifa negativa guardada antes no se recomienda
-        },
+        some: currentPricing,
       },
     },
     include: {
       pricing: {
-        where: {
-          rawMaterialId,
-          active: true,
-          pricePerUnit: { gte: 0 },
-        },
+        where: currentPricing,
+        ...(asOf && { orderBy: [{ effectiveFrom: 'desc' as const }, { id: 'desc' as const }], take: 1 }),
       },
     },
   })
 
-  if (suppliers.length === 0) {
-    return []
+  return rankSupplierOffers(
+    suppliers.map(supplier => ({ supplier, pricing: supplier.pricing[0] })),
+    quantity,
+    weights,
+  )
+}
+
+/** Latest eligible price per supplier and candidate, including delivery times from the same snapshot. */
+export async function getReorderSupplierOffers(db: Prisma.TransactionClient, venueId: string, materialIds: string[], asOf: Date) {
+  const offers = await db.$queryRaw<(RatedSupplier & Omit<RatedPricing, 'id'> & { pricingId: string; rawMaterialId: string })[]>`
+    SELECT DISTINCT ON (p."rawMaterialId", p."supplierId") p."rawMaterialId", p.id AS "pricingId", p.unit,
+      p."pricePerUnit", p."minimumQuantity", p."bulkDiscount", s.id, s.name, s."contactName", s.email, s.phone,
+      s.rating, s."leadTimeDays", s."reliabilityScore", s."minimumOrder"
+    FROM "SupplierPricing" p
+    JOIN "Supplier" s ON s.id = p."supplierId"
+    WHERE s."venueId" = ${venueId} AND s.active AND s."deletedAt" IS NULL
+      AND p."rawMaterialId" = ANY(${materialIds}::text[]) AND p.active AND p."pricePerUnit" >= 0
+      AND p."effectiveFrom" <= ${utcTs(asOf)} AND (p."effectiveTo" IS NULL OR p."effectiveTo" > ${utcTs(asOf)})
+    ORDER BY p."rawMaterialId", p."supplierId", p."effectiveFrom" DESC, p.id DESC
+  `
+  const byMaterial = new Map<string, SupplierOffer[]>()
+  for (const { rawMaterialId, pricingId, unit, pricePerUnit, minimumQuantity, bulkDiscount, ...supplier } of offers) {
+    const offer = { supplier, pricing: { id: pricingId, unit, pricePerUnit, minimumQuantity, bulkDiscount } }
+    const group = byMaterial.get(rawMaterialId)
+    if (group) group.push(offer)
+    else byMaterial.set(rawMaterialId, [offer])
   }
+  return byMaterial
+}
 
-  // Calculate scores for each supplier
-  const recommendations = suppliers.map(supplier => {
-    const pricing = supplier.pricing[0] // Active pricing for this material
+export function rankSupplierOffers(offers: SupplierOffer[], quantity: number, weights?: SupplierWeights) {
+  const { priceWeight = 0.5, leadTimeWeight = 0.2, reliabilityWeight = 0.3 } = weights ?? {}
+  const prices = offers.map(({ pricing }) => precioPorEstaCantidad(pricing, quantity))
+  const leadTimes = offers.map(({ supplier }) => supplier.leadTimeDays)
+  const minPrice = Math.min(...prices)
+  const maxPrice = Math.max(...prices)
+  const minLeadTime = Math.min(...leadTimes)
+  const maxLeadTime = Math.max(...leadTimes)
 
-    // Calculate effective price considering bulk discounts
-    let effectivePrice = pricing.pricePerUnit.toNumber()
-    if (quantity >= pricing.minimumQuantity.toNumber() && pricing.bulkDiscount) {
-      effectivePrice = effectivePrice * (1 - pricing.bulkDiscount.toNumber())
-    }
-
+  const recommendations = offers.map(({ supplier, pricing }, index) => {
+    const effectivePrice = prices[index]
     const totalCost = effectivePrice * quantity
 
     // Normalize metrics to 0-100 scale
     // Price score: Lower is better (inverse relationship)
-    const prices = suppliers.map(s => {
-      const p = s.pricing[0].pricePerUnit.toNumber()
-      const q =
-        quantity >= s.pricing[0].minimumQuantity.toNumber() && s.pricing[0].bulkDiscount
-          ? p * (1 - s.pricing[0].bulkDiscount.toNumber())
-          : p
-      return q
-    })
-    const minPrice = Math.min(...prices)
-    const maxPrice = Math.max(...prices)
+    // El mismo precio que se compara arriba (Codex r1 #8: con dos cálculos distintos, un casi empate daba 0 y 0).
     const priceScore = maxPrice === minPrice ? 100 : ((maxPrice - effectivePrice) / (maxPrice - minPrice)) * 100
 
     // Lead time score: Faster is better (inverse relationship)
-    const leadTimes = suppliers.map(s => s.leadTimeDays)
-    const minLeadTime = Math.min(...leadTimes)
-    const maxLeadTime = Math.max(...leadTimes)
     const leadTimeScore = maxLeadTime === minLeadTime ? 100 : ((maxLeadTime - supplier.leadTimeDays) / (maxLeadTime - minLeadTime)) * 100
 
     // Reliability score: Higher is better (direct relationship)
@@ -466,6 +499,7 @@ export async function getSupplierRecommendations(
         minimumOrder: supplier.minimumOrder?.toNumber() || null,
       },
       pricing: {
+        id: pricing.id,
         pricePerUnit: pricing.pricePerUnit.toNumber(),
         unit: pricing.unit,
         minimumQuantity: pricing.minimumQuantity.toNumber(),

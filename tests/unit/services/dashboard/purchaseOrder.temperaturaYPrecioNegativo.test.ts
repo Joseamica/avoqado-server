@@ -378,11 +378,12 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     expect(prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0].rawMaterialId).toBe('clrmrecien0000000000000001')
   })
 
-  // Codex t0b-r8 #3 (REGRESIÓN de r7): una transacción alrededor del alta vencía a los 5 s con la base lenta; develop no la usaba.
-  it('regresión: el alta del móvil no abre una transacción, como en develop', async () => {
+  it('el alta del móvil usa una sola transacción para apartar el folio y guardar la orden', async () => {
     await crearMovil({})
-    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$executeRaw).toHaveBeenCalledWith(expect.objectContaining({ values: [`purchase-order-number:${VENUE}`] }))
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.purchaseOrder.create.mock.invocationCallOrder[0])
   })
 
   // Codex t0b-r8 #1 (REGRESIÓN de r7): si otra orden crea el mismo insumo o el mismo proveedor en ese instante, el alta choca con
