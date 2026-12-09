@@ -50,6 +50,7 @@ import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/
 import { logAction, type LogActionParams } from './activity-log.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 
 /**
  * Un renglón de orden de compra apunta a UN insumo de cocina O a UN producto de
@@ -2979,7 +2980,7 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   if (purchaseOrder.expectedDeliveryDate) {
     doc.text(`Entrega esperada: ${fechaDeLaOrden(purchaseOrder.expectedDeliveryDate, zona)}`, { align: 'right' })
   }
-  doc.text(`Estado: ${purchaseOrder.status}`, { align: 'right' })
+  doc.text(`Estado: ${etiquetaDelEstadoDeLaOrden(purchaseOrder.status)}`, { align: 'right' })
 
   doc.moveDown(1)
 
