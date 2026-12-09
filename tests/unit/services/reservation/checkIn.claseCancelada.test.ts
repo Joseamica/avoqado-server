@@ -14,7 +14,7 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
 jest.mock('@/services/reservation/createOrderFromReservation', () => ({
   __esModule: true,
   ...jest.requireActual('@/services/reservation/createOrderFromReservation'),
-  createOrderFromReservation: jest.fn(async () => ({ orderId: 'ord-1', created: true })),
+  abrirCuentaDeLaLlegadaEnTx: jest.fn(async () => ({ orderId: 'ord-1', created: true })),
 }))
 jest.mock('@/utils/serializableRetry', () => ({
   __esModule: true,

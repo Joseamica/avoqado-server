@@ -23,7 +23,8 @@ import { ConflictError, NotFoundError, ValidationError } from '@/errors/AppError
 import { getReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import { RESERVATION_INCLUDE, reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
 import { resolveServicesMany } from '@/services/reservation/reservation-services.resolver'
-import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
+import { abrirCuentaDeLaLlegadaEnTx } from '@/services/reservation/createOrderFromReservation'
+import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { onVenueCheckIn } from '@/services/aggregators/core/visitHook'
@@ -430,15 +431,29 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
   let orderError: typeof ORDER_CREATION_FAILED | undefined
 
   try {
+    // hz:fa9494ad:D14: el anticipo pagado en línea entra a la cuenta como un pago «Pagado en línea». Su medio se asegura AQUÍ, fuera
+    // de la transacción que abre la cuenta (crear una fila de catálogo dentro la haría chocar con otra llegada del mismo negocio).
+    // Si no se puede asegurar, cae al catch: la cuenta no nace sin su anticipo y el siguiente toque lo intenta otra vez.
+    const conAnticipo = await prisma.reservation.findFirst({
+      where: { id: cmd.reservationId, venueId: cmd.venueId, depositStatus: 'PAID' },
+      select: { id: true },
+    })
+    if (conAnticipo) await ensureReservationPrepaymentTender(prisma, cmd.venueId)
     const created = await withSerializableRetry(
       tx =>
-        createOrderFromReservation(tx, {
+        abrirCuentaDeLaLlegadaEnTx(tx, {
           reservationId: cmd.reservationId,
           venueId: cmd.venueId,
           createdByStaffId: cmd.actor.type === 'HUMAN' ? cmd.actor.staffId : null,
           noReabrirAnulada: result.outcome === 'ALREADY_CHECKED_IN',
         }),
-      { timeoutMs: ORDER_LOCK_WAIT_BUDGET.timeout, maxWaitMs: ORDER_LOCK_WAIT_BUDGET.maxWait },
+      // El cierre de la cuenta (`settleStandalonePaymentInTx`) exige una transacción que también repite un interbloqueo.
+      {
+        timeoutMs: ORDER_LOCK_WAIT_BUDGET.timeout,
+        maxWaitMs: ORDER_LOCK_WAIT_BUDGET.maxWait,
+        reintentarInterbloqueo: true,
+        etiqueta: 'abrirOrden',
+      },
     )
     orderId = created?.orderId ?? null
     orderCreated = created?.created ?? false

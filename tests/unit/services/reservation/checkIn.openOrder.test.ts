@@ -12,7 +12,11 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
 }))
 jest.mock('@/services/reservation/createOrderFromReservation', () => ({
   __esModule: true,
-  createOrderFromReservation: jest.fn(),
+  abrirCuentaDeLaLlegadaEnTx: jest.fn(),
+}))
+jest.mock('@/services/reservation/reservationPrepaymentTender', () => ({
+  __esModule: true,
+  ensureReservationPrepaymentTender: jest.fn(),
 }))
 jest.mock('@/utils/serializableRetry', () => ({
   __esModule: true,
@@ -23,7 +27,8 @@ jest.mock('@/utils/serializableRetry', () => ({
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
-import { createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
+import { abrirCuentaDeLaLlegadaEnTx as createOrderFromReservation } from '@/services/reservation/createOrderFromReservation'
+import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 
 /**
  * Fase 0.C — wrapper COUNTER: check-in puro en tx + orden TPV fuera de la tx, respuesta PLANA
@@ -51,7 +56,8 @@ function armReservation(status = 'CONFIRMED') {
   }
   prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org-del-venue' } as any)
   prismaMock.product.findMany.mockResolvedValue([{ id: 'svc-1', name: 'Yoga', price: null, duration: 60 }] as any)
-  prismaMock.reservation.findFirst.mockResolvedValue(row as any)
+  // La lectura «¿trae anticipo pagado en línea?» (hz:fa9494ad:D14) contesta que no, salvo en sus pruebas.
+  prismaMock.reservation.findFirst.mockImplementation(async (q: any) => (q?.where?.depositStatus ? null : row) as any)
   // D1: el candado del kiosco relee la clase de la reserva bloqueada (sin clase: cita suelta).
   ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'res-1', classSessionId: null }])
   prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
@@ -132,7 +138,48 @@ describe('checkInReservationAndOpenOrder', () => {
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
     const { withSerializableRetry } = jest.requireMock('@/utils/serializableRetry')
     expect(withSerializableRetry).toHaveBeenCalledTimes(1)
-    expect(withSerializableRetry).toHaveBeenCalledWith(expect.any(Function), { timeoutMs: 15_000, maxWaitMs: 5_000 })
+    // hz:fa9494ad:D14: el cierre de la cuenta con anticipo exige que la transacción también repita un interbloqueo.
+    expect(withSerializableRetry).toHaveBeenCalledWith(expect.any(Function), {
+      timeoutMs: 15_000,
+      maxWaitMs: 5_000,
+      reintentarInterbloqueo: true,
+      etiqueta: 'abrirOrden',
+    })
+    expect(ensureReservationPrepaymentTender).not.toHaveBeenCalled()
+  })
+
+  describe('hz:fa9494ad:D14 · reserva con anticipo pagado en línea', () => {
+    const conAnticipo = () =>
+      prismaMock.reservation.findFirst.mockImplementation(
+        async (q: any) =>
+          (q?.where?.depositStatus === 'PAID'
+            ? { id: 'res-1' }
+            : { id: 'res-1', venueId: 'v1', status: 'CONFIRMED', startsAt: NOW, statusLog: [], productId: 'svc-1', productIds: [] }) as any,
+      )
+
+    it('asegura el medio «Pagado en línea» ANTES de abrir la cuenta, fuera de su transacción', async () => {
+      conAnticipo()
+      const orden: string[] = []
+      ;(ensureReservationPrepaymentTender as jest.Mock).mockImplementation(async () => void orden.push('medio'))
+      ;(createOrderFromReservation as jest.Mock).mockImplementation(async () => (orden.push('cuenta'), { orderId: 'ord-1', created: true }))
+
+      await checkInReservationAndOpenOrder(cmd)
+
+      expect(orden).toEqual(['medio', 'cuenta'])
+      expect(ensureReservationPrepaymentTender).toHaveBeenCalledWith(prismaMock, 'v1')
+    })
+
+    it('🔴 si el medio no se puede asegurar, la cuenta NO se abre: la llegada queda y contesta ORDER_CREATION_FAILED', async () => {
+      conAnticipo()
+      ;(ensureReservationPrepaymentTender as jest.Mock).mockRejectedValue(new Error('base ocupada'))
+
+      const r = await checkInReservationAndOpenOrder(cmd)
+
+      expect(createOrderFromReservation).not.toHaveBeenCalled()
+      expect(r).toEqual(
+        expect.objectContaining({ status: 'CHECKED_IN', orderId: null, orderCreated: false, orderError: 'ORDER_CREATION_FAILED' }),
+      )
+    })
   })
 
   // nuevo — la visita ya la pagó el pase

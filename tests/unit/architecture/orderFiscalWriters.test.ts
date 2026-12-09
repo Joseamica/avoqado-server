@@ -729,7 +729,12 @@ const WRITERS: Record<string, Writer> = {
   },
   'src/services/tpv/payment.tpv.service.ts#settleStandalonePaymentInTx': {
     class: 'CALLER_LOCKED',
-    callers: ['src/services/tpv/payment.tpv.service.ts#recordOrderPayment', 'src/services/exchanges/exchangeTx.ts#finishExchangeInTx'],
+    callers: [
+      'src/services/tpv/payment.tpv.service.ts#recordOrderPayment',
+      'src/services/exchanges/exchangeTx.ts#finishExchangeInTx',
+      // hz:fa9494ad:D14: the arrival account, created by this same transaction (its own insert holds the row).
+      'src/services/reservation/createOrderFromReservation.ts#createOrderFromReservation',
+    ],
     proof: [
       ...PAYMENT_LANE('recordOrderPayment'),
       ...proof(
@@ -1657,7 +1662,7 @@ function orderLockHelpers(code: Map<string, string>, calls: Call[]): Set<string>
   const helpers = new Set(['lockExistingOrderForPayment', 'bloquearVentaParaLiga'])
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockOrdersForUpdate') ?? '')) helpers.add('lockOrdersForUpdate')
   if (hasOrderedOrderClaim(code.get('src/services/shared/tableOrderLock.ts#lockTableOrderScope') ?? '')) helpers.add('lockTableOrderScope')
-  for (let grew = true; grew;) {
+  for (let grew = true; grew; ) {
     grew = false
     for (const [key, body] of code) {
       const name = key.split('#')[1]
