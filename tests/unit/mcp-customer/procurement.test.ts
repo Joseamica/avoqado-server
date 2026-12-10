@@ -41,8 +41,14 @@ jest.mock('@/mcp/guard', () => ({
       if (v && !['v1', 'v2'].includes(v)) throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: ['v1'] } }
     },
-    requirePermission: jest.fn(),
+    requirePermission: (...a: unknown[]) => mockRequirePermission(...a),
   }),
+}))
+const mockRequirePermission = jest.fn()
+const mockCostos = jest.fn()
+jest.mock('@/services/shared/costoSugeridoDeCompra', () => ({
+  MAX_ARTICULOS_POR_CONSULTA: 100,
+  costosSugeridosDeCompra: (...a: unknown[]) => mockCostos(...a),
 }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
@@ -335,4 +341,31 @@ it.each([
   )
   expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/confirmación.*folio.*sucursal/i) })
   expect(mockResend).not.toHaveBeenCalled()
+})
+
+describe('costo_sugerido_de_compra (hz:99a60f18:D1)', () => {
+  it('P1 devuelve los costos en pesos con el proveedor y los ids pedidos', async () => {
+    mockCostos.mockResolvedValueOnce([{ id: 'rm1', costo: 17.25, fuente: 'PROVEEDOR', ivaCompra: 'EXENTO', comprable: true, motivo: null }])
+    const out = parse(await call('costo_sugerido_de_compra', { venueId: 'v1', ids: ['rm1'], supplierId: 'sup1' }))
+    expect(out).toMatchObject({ ok: true, supplierId: 'sup1', articulos: [{ id: 'rm1', costo: 17.25, fuente: 'PROVEEDOR' }] })
+    expect(mockCostos).toHaveBeenCalledWith(expect.anything(), 'v1', 'sup1', ['rm1'])
+    expect(mockRequirePermission).toHaveBeenCalledWith('inventory:read', 'v1')
+  })
+  it('P1 rechaza una sucursal fuera de alcance', async () => {
+    await expect(call('costo_sugerido_de_compra', { venueId: 'foreign', ids: ['rm1'] })).rejects.toThrow('out of scope')
+    expect(mockCostos).not.toHaveBeenCalled()
+  })
+  it('P1 sin el permiso de inventario no consulta nada', async () => {
+    mockRequirePermission.mockImplementationOnce(() => {
+      throw new Error('Sin permiso: inventory:read')
+    })
+    await expect(call('costo_sugerido_de_compra', { venueId: 'v1', ids: ['rm1'] })).rejects.toThrow('inventory:read')
+    expect(mockCostos).not.toHaveBeenCalled()
+  })
+  it('P2 sin el plan de inventario no consulta nada', async () => {
+    mockPlanGate.mockResolvedValueOnce('El control de inventario requiere PREMIUM')
+    const out = parse(await call('costo_sugerido_de_compra', { venueId: 'v1', ids: ['rm1'] }))
+    expect(out.planRequired).toBe(true)
+    expect(mockCostos).not.toHaveBeenCalled()
+  })
 })

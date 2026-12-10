@@ -4063,6 +4063,17 @@ router.post(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/purchase-orders/costos-sugeridos?supplierId=&ids=a,b
+ * hz:99a60f18:D1: costo sugerido por renglón. Va ANTES de `/:poId`, que tomaría «costos-sugeridos» como folio.
+ */
+router.get(
+  '/venues/:venueId/purchase-orders/costos-sugeridos',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:read'),
+  purchaseOrderMobileController.getCostosSugeridos,
+)
+
+/**
  * GET /api/v1/mobile/venues/:venueId/purchase-orders/:poId
  * Get purchase order detail with items.
  */

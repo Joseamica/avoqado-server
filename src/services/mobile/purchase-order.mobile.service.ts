@@ -31,6 +31,7 @@ import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../sh
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import { costosSugeridosDeCompra } from '../shared/costoSugeridoDeCompra'
 
 // ============================================================================
 // LIST PURCHASE ORDERS
@@ -107,6 +108,10 @@ export async function listPurchaseOrders(venueId: string, page: number, pageSize
 /**
  * Get a single purchase order with full details.
  */
+/** hz:99a60f18:D1: los costos que la hoja «Crear orden» le pone a cada renglón (`costosSugeridosDeCompra`). */
+export const costosSugeridos = (venueId: string, supplierId: string | null, ids: string[]) =>
+  costosSugeridosDeCompra(prisma, venueId, supplierId, ids)
+
 export async function getPurchaseOrder(poId: string, venueId: string) {
   const po = await prisma.purchaseOrder.findFirst({
     where: { id: poId, venueId },

@@ -138,6 +138,28 @@ export const getPurchaseOrder = async (req: Request, res: Response, next: NextFu
 }
 
 /**
+ * hz:99a60f18:D1: costo sugerido, IVA de compra y si se puede comprar, por artículo.
+ * @route GET /api/v1/mobile/venues/:venueId/purchase-orders/costos-sugeridos?supplierId=&ids=a,b
+ */
+export const getCostosSugeridos = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId } = req.params
+    const supplierId = typeof req.query.supplierId === 'string' && req.query.supplierId ? req.query.supplierId : null
+    const ids =
+      typeof req.query.ids === 'string'
+        ? req.query.ids
+            .split(',')
+            .map(id => id.trim())
+            .filter(Boolean)
+        : []
+    if (ids.length === 0) throw new BadRequestError('Indica al menos un artículo.')
+    return res.json({ success: true, data: await poService.costosSugeridos(venueId, supplierId, ids) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * Update purchase order status
  * @route PUT /api/v1/mobile/venues/:venueId/purchase-orders/:poId/status
  */

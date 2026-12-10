@@ -14,6 +14,7 @@ import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceInventory.schema'
 import { PurchaseOrderStatus } from '@prisma/client'
+import { costosSugeridosDeCompra, MAX_ARTICULOS_POR_CONSULTA } from '@/services/shared/costoSugeridoDeCompra'
 
 // Procurement (suppliers + purchase orders) is part of inventory — gate it exactly like the
 // other inventory READ tools: the PREMIUM INVENTORY_TRACKING feature. Reads, so venue-scoped
@@ -461,6 +462,25 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           })),
         },
       })
+    },
+  )
+
+  // hz:99a60f18:D1: el mismo costo que la tablet le pone a cada renglón al armar una orden de compra.
+  server.tool(
+    'costo_sugerido_de_compra',
+    'Suggested purchase cost per unit for items (insumos or resale products) of a venue you can access, the same one the POS tablet pre-fills when building a purchase order: the current price list of THAT supplier in the item unit if above zero, otherwise the item own cost, otherwise empty (null). Also returns the purchase IVA (IVA_16, IVA_0 or EXENTO), whether the item can be bought (a product prepared from a recipe cannot: buy its ingredients) and why not. Pesos, 1:1. Answers "¿a cuánto le compro X a este proveedor? ¿qué costo le pongo a la orden?". Pass venueId, the item ids (up to 100) and optionally supplierId. PREMIUM (INVENTORY_TRACKING).',
+    {
+      venueId: z.string().describe('Venue that owns the items (must be in your scope)'),
+      ids: z.array(z.string()).min(1).max(MAX_ARTICULOS_POR_CONSULTA).describe('Ids of the insumos or products to price (up to 100)'),
+      supplierId: z.string().optional().describe('Supplier whose current price list to use; without it, only the item cost'),
+    },
+    async ({ venueId, ids, supplierId }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:read', venueId)
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      const articulos = await costosSugeridosDeCompra(prisma, venueId, supplierId ?? null, ids)
+      return text({ ok: true, venueId, supplierId: supplierId ?? null, articulos })
     },
   )
 }
