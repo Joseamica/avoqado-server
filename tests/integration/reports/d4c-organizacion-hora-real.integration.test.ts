@@ -199,17 +199,20 @@ describe('D4c · organización', () => {
   it('R11 · la serie conserva el día UTC y usa la hora real en ambos periodos', async () => {
     const day11 = await getRevenueTrends(n.organizationId, RANGO_11)
     const day12 = await getRevenueTrends(n.organizationId, RANGO_12)
-    expect(day11.currentPeriod.dataPoints).toEqual([{ date: DIA_12, revenue: 80, orders: 2 }])
+    // Desde hz:0fa69c17:D11 un día del periodo sin ventas sale en $0.
+    const SIN_VENTAS_11 = { date: '2026-11-11', revenue: 0, orders: 0 }
+    expect(day11.currentPeriod.dataPoints).toEqual([SIN_VENTAS_11, { date: DIA_12, revenue: 80, orders: 2 }])
     expect(day11.previousPeriod.dataPoints).toEqual([{ date: '2026-11-10', revenue: 10, orders: 1 }])
     expect(day12.currentPeriod.dataPoints).toEqual([{ date: DIA_12, revenue: 40, orders: 1 }])
     expect(day12.previousPeriod).toMatchObject({
-      dataPoints: [{ date: DIA_12, revenue: 80, orders: 2 }],
+      dataPoints: [SIN_VENTAS_11, { date: DIA_12, revenue: 80, orders: 2 }],
       totals: { revenue: 80, orders: 2 },
     })
     expect(day12.comparison).toEqual({ revenueChange: -50, ordersChange: -50 })
     const acrossUtcMidnight = await getRevenueTrends(n.organizationId, { from: new Date('2026-11-10T06:00:00Z'), to: RANGO_11.to })
     expect(acrossUtcMidnight.currentPeriod.dataPoints).toEqual([
       { date: '2026-11-10', revenue: 10, orders: 1 },
+      SIN_VENTAS_11,
       { date: DIA_12, revenue: 80, orders: 2 },
     ])
   })

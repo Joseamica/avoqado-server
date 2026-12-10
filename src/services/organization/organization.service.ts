@@ -19,6 +19,8 @@ import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.sch
 import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStatus, PaymentType, StaffRole } from '@prisma/client'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
+import { formatInTimeZone } from 'date-fns-tz'
+import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 
 // hz:0fa69c17:D8 · Qué cuenta en los conteos de TODO el panel de organización. Los importes no cambian (siguen netos de devoluciones).
 // Una cuenta cancelada o borrada no es una orden (la gráfica de tendencia repite esta regla en SQL).
@@ -639,7 +641,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
   // Get all venue IDs
   const venues = await prisma.venue.findMany({
     where: { organizationId: orgId },
-    select: { id: true },
+    select: { id: true, timezone: true },
   })
   const venueIds = venues.map(v => v.id)
 
@@ -707,6 +709,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
   const mergeTrend = (
     revenueRows: Array<{ date: string; revenue: number }>,
     orderRows: Array<{ date: string; count: bigint }>,
+    periodo: { from: Date; to: Date },
   ): TrendDataPoint[] => {
     const dateMap = new Map<string, { revenue: number; orders: number }>()
 
@@ -719,6 +722,24 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       dateMap.set(row.date, existing)
     }
 
+    // Un día sin ventas es un punto en $0: sin él la gráfica une los días vecinos (hz:0fa69c17:D11).
+    if (dateMap.size > 0) {
+      // Las cubetas son días UTC, así que sólo se rellena hasta el «hoy» local de las sucursales: de tarde en México
+      // el día UTC ya es mañana y saldría en $0 un día que no ha empezado.
+      const fin = new Date(Math.min(periodo.to.getTime(), Date.now()))
+      const ultimo = venues
+        .map(v => formatInTimeZone(fin, v.timezone || DEFAULT_TIMEZONE, 'yyyy-MM-dd'))
+        .sort()
+        .reverse()[0]
+      // Un periodo de más de un año («Todo») empieza en la primera venta, no en 2020.
+      const masDeUnAno = periodo.to.getTime() - periodo.from.getTime() > 367 * 86_400_000
+      const primero = masDeUnAno ? Array.from(dateMap.keys()).sort()[0] : periodo.from.toISOString().slice(0, 10)
+      for (let dia = Date.parse(primero); dia <= Date.parse(ultimo); dia += 86_400_000) {
+        const date = new Date(dia).toISOString().slice(0, 10)
+        if (!dateMap.has(date)) dateMap.set(date, { revenue: 0, orders: 0 })
+      }
+    }
+
     return Array.from(dateMap.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([date, data]) => ({
@@ -728,8 +749,8 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       }))
   }
 
-  const currentDataPoints = mergeTrend(currentRevenueByDate, currentOrdersByDate)
-  const previousDataPoints = mergeTrend(previousRevenueByDate, previousOrdersByDate)
+  const currentDataPoints = mergeTrend(currentRevenueByDate, currentOrdersByDate, { from, to })
+  const previousDataPoints = mergeTrend(previousRevenueByDate, previousOrdersByDate, previousPeriodDates)
 
   // Calculate totals
   const currentTotals = currentDataPoints.reduce(
