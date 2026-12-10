@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-12-09
+lastVerified: 2026-12-10
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - editar-venue-local
@@ -29,6 +29,8 @@ keywords:
   - volver a vender en el almacén
   - prendí las ventas y sigue sin vender
   - el almacén no sale en el correo de ventas
+  - no se pudo guardar el almacén
+  - la dirección es requerida
 ---
 
 ## Antes de empezar
@@ -72,6 +74,8 @@ Ojo: en cuanto esa sucursal venda algo, ya no podrás regresarla a almacén desd
 
 - **«Esta sucursal ya ha vendido. Para convertirla en almacén, escribe a soporte de Avoqado.»** La sucursal ya tiene alguna
   actividad de las de arriba, aunque sea una venta cancelada o una caja que se abrió de prueba. No se guardó nada. Escribe a soporte.
+- **«No se pudo guardar»**, con «La dirección es requerida» (o la ciudad, el estado o el código postal). A la sucursal le falta su
+  domicilio, que es obligatorio aunque sólo sea un almacén. Llénalo en esa misma pestaña y toca **Guardar** otra vez.
 - **La regresé a Tienda y sigue sin vender.** Falta prender **Ventas habilitadas** y guardar. Después, en el punto de venta toca
   **Cambiar usuario** o espera unos 10 minutos.
 - **No me deja mover Ventas habilitadas.** Con **Rol operativo** en CEDIS está bloqueado a propósito. Si no es CEDIS y sigue
