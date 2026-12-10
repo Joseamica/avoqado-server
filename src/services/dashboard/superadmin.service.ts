@@ -272,6 +272,7 @@ export async function getAllVenuesForSuperadmin(includeDemos = false): Promise<S
     // mantenemos ambos en la query y priorizamos OWNER al elegir).
     const venues = await prisma.venue.findMany({
       where: includeDemos ? undefined : PRODUCTION_VENUE_FILTER,
+      omit: { idDocumentUrl: false, taxDocumentUrl: false }, // sólo para hasKycDocs (hz:9ec1f8a5:D2)
       include: {
         organization: {
           select: { id: true, name: true, email: true, phone: true },

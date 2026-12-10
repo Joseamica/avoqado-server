@@ -25,6 +25,7 @@
  * - Framework independent: Could switch from Express to Fastify without touching services
  */
 import prisma from '../../utils/prismaClient'
+import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { effectiveExchangesEnabled } from '../exchanges/exchangeRules'
 import { storeCreditAvailable } from '../storeCredit/storeCreditTender'
@@ -164,7 +165,7 @@ export async function listVenuesForOrganization(orgId: string, _queryOptions: an
 export async function getVenueById(
   orgId: string,
   venueId: string,
-  options?: { skipOrgCheck?: boolean },
+  options?: { skipOrgCheck?: boolean; conDocumentosKyc?: boolean },
 ): Promise<Venue & { exchangesEnabledEffective: boolean; storeCreditOnly: boolean; storeCreditAvailable: boolean }> {
   // SUPERADMIN can access venues across organizations (skipOrgCheck = true)
   // Other roles (including OWNER) are restricted to their own organization
@@ -175,6 +176,8 @@ export async function getVenueById(
 
   const venue = await prisma.venue.findFirst({
     where: whereClause,
+    // Las ligas del KYC sólo para quien puede verlas (hz:9ec1f8a5:D2); el controlador lo decide con puedeVerDocumentosKyc.
+    ...(options?.conDocumentosKyc ? { omit: CON_DOCUMENTOS_KYC } : {}),
     // 🔴 Aquí NUNCA se incluyen relaciones que crecen con cada venta (orders, payments,
     // transactions, shifts, reviews). Incidente 2026-09-01: con 33k órdenes + 33k pagos
     // de Testarudo, cada carga del dashboard materializaba ~66k filas → bloqueos del
