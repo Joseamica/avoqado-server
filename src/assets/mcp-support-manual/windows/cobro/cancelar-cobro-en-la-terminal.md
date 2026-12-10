@@ -9,14 +9,17 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
-deviceTested: 2026-11-18
+sourceRef: 6c203c85a84d83b5d749b8500bd9cd5806e45df5
+deviceTested: 2026-12-10
 keywords:
   - cancelar cobro
   - cancelar en la terminal
   - cancelación pendiente
   - cancelando el cobro
   - la terminal sí cobró
+  - reintentar tarjeta
+  - el cobro se canceló
+  - volver a cobrar la misma venta
 ---
 
 ## Antes de empezar
@@ -26,7 +29,7 @@ Cancelar no toca la venta mientras no conste que la tarjeta no se cobró; si la 
 ## Pasos
 
 1. Mientras dice *Esperando respuesta de la terminal*, toca *Cancelar*.
-2. Espera mientras dice «Cancelando el cobro…». Si consta que no se cobró, sales del cobro; si consta que sí cobró, sale «La terminal sí cobró este pago…».
+2. Espera «Cancelando el cobro…». Si sale «El cobro se canceló. No se cobró la tarjeta.», toca *Reintentar tarjeta* (la misma venta, sin otro PIN) o *Cancelar venta*. Si sí cobró, sale «La terminal sí cobró este pago…».
 3. Si sale «Cancelación pendiente», mira la pantalla de la terminal.
 4. Si la terminal no cobró, toca *No se cobró* y luego *Sí, no se cobró*; si sale «Pide a un gerente que ingrese su PIN», un gerente teclea su PIN.
 5. Para no esperar, toca *Salir (queda pendiente)*: mientras siga pendiente, arriba sale la banda «Cancelaciones pendientes».
@@ -34,6 +37,7 @@ Cancelar no toca la venta mientras no conste que la tarjeta no se cobró; si la 
 
 ## Problemas frecuentes
 
+- Si la cancelación termina sin esa pantalla, sales del cobro y la venta se cancela sola. *Reintentar tarjeta* conserva el folio y el descuento de la venta.
 - Si la terminal sí cobró y era sólo una parte de una venta dividida, lo demás sigue por cobrar.
 - Si tras cancelar el POS pregunta si se cobró la venta, no la vuelvas a cobrar: mira la terminal y sigue esa pantalla.
 - Si aparece «La terminal ya está libre, pero no consta si esta venta se cobró…», mira la terminal: si no cobró, decláralo con *No se cobró*.
