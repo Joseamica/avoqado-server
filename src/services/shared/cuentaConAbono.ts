@@ -169,11 +169,13 @@ export const CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO =
 /**
  * hz:26a49023:D7: separar y dividir por puesto se rechazan con PAID, PARTIAL o un cobro registrado (eso no cambia), pero con un abono la
  * cuenta todavía debe y «ya pagada» confundía. Un solo texto, cierto en todos esos casos (abono vivo, devuelto, centavos, vales con el
- * cierre atrasado; Codex r1 #1 #2 #4) y SIN consulta nueva en el rechazo: una consulta ahí podía vencerse y la cola sin red convertía
- * el rechazo definitivo en RETRY (Codex r1 #3). PAID sigue «ya pagada».
+ * cierre atrasado; Codex r1 #1 #2) y SIN consulta nueva en el rechazo: una consulta ahí podía vencerse y la cola sin red convertía
+ * el rechazo definitivo en RETRY (Codex r1 #3). Sin instrucción de qué hacer: una cuenta con vales nunca se separa (Codex r2). PAID
+ * sigue «ya pagada». Límite: una cuenta vieja con un abono borrado (versión de octubre) quedó PARTIAL sin pago; ahí el texto miente
+ * igual que antes («ya pagada»): docs/audit/huecos-extremadamente-raros.md del workspace.
  */
-export const CUENTA_CON_COBRO_SIN_SEPARAR = 'Esta cuenta ya tiene un cobro registrado: se separa antes de cobrar.'
-export const CUENTA_CON_COBRO_SIN_DIVIDIR = 'Esta cuenta ya tiene un cobro registrado: se divide por puesto antes de cobrar.'
+export const CUENTA_CON_COBRO_SIN_SEPARAR = 'Esta cuenta ya tiene un cobro registrado: ya no se puede separar.'
+export const CUENTA_CON_COBRO_SIN_DIVIDIR = 'Esta cuenta ya tiene un cobro registrado: ya no se puede dividir por puesto.'
 
 export const CARGO_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
