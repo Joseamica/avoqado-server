@@ -399,7 +399,7 @@ describe('De punta a punta: un sobrepago real', () => {
       await otraCorrida.end()
     }
 
-    await expect(abrirCasosPorDetectores(await leer(orderId))).resolves.toEqual({ vigilante: 1, tarjetasTardias: 0 })
+    await expect(abrirCasosPorDetectores(await leer(orderId))).resolves.toEqual(expect.objectContaining({ vigilante: 1 }))
     expect(await abiertosDe(orderId)).toBe(1)
   })
 

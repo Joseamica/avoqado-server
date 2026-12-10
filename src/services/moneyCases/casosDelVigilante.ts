@@ -12,6 +12,7 @@ import {
   llaveDelCasoDeTarjetaTardia,
   type DatosDeTarjetaTardia,
 } from '../shared/avisoDeTarjetaTardia'
+import { abrirCasosDeDepositosRechazados } from './depositosRechazados'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -375,6 +376,12 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
       porDetector.tarjetasTardias = await abrirCasosDeTarjetasTardias()
     } catch (err) {
       logger.error('❌ [Casos de dinero] tarjetas tardías', { error: mensaje(err) })
+    }
+    // hz:cf0cb7d8:D5: la devolución de depósito que Stripe rechazó, también aparte y en su propia transacción corta.
+    try {
+      porDetector.depositosRechazados = await abrirCasosDeDepositosRechazados()
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] depósitos rechazados', { error: mensaje(err) })
     }
   }
   return porDetector
