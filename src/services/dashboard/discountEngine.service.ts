@@ -1043,6 +1043,8 @@ function cuentaConLaFilaNueva(
           ambito: discount.ambito ?? null,
           ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
           tope: discount.tope ?? null,
+          // hz:2a215c44:D6: el fijo de D1 (abajo, `fijoDirigido`) lo declara, para que un recálculo lo baje si pierde lugar. El 2×1 no.
+          guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
         })
       : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
@@ -1445,12 +1447,15 @@ async function applyEvaluatedDiscount(
   // por centavos). El fijo se queda con lo que de verdad repartió: bajarlo a eso no mueve el reparto de nadie (no cupo, así que sus
   // renglones ya están llenos), y la cabecera baja lo mismo. Si no repartió nada, a mano se deshace todo (sin fila ni uso).
   const repartio = Object.values(sincronizado.repartos.get(orderDiscount.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-  const sobra = recalcula && fijoDirigido ? Math.max(0, aCentavos(guardar) - repartio) : 0
+  const medido = recalcula && fijoDirigido ? Math.max(0, aCentavos(guardar) - repartio) : 0
+  // hz:2a215c44:D6: la regla única (`importesDeLasFilas`) ya baja el fijo marcado a lo que reparte, y `descuento` ya lo trae; aquí sólo
+  // se resta lo que ella no bajó (sin esto, la cabecera restaba dos veces ese centavo).
+  const sobra = medido > 0 ? Math.max(0, aCentavos(montosRederivados.get(orderDiscount.id) ?? guardar) - repartio) : 0
   // Codex r6 #2: en el lote, un fijo que no repartió nada se quita (sin fila ni uso, como al tocarlo a mano); la cabecera de abajo ya lo
   // descuenta entero (`sobra`). El centavo que eso puede regresarle a otro % en la siguiente ronda es el límite aceptado de D1 (founder,
   // 9-dic: «lo que tú consideres»; docs/audit/huecos-extremadamente-raros.md): el aviso de abajo mide cuántas veces pasa.
-  const fueraDelLote = sobra > 0 && repartio <= 0 && enLote
-  if (sobra > 0) {
+  const fueraDelLote = medido > 0 && repartio <= 0 && enLote
+  if (medido > 0) {
     if (repartio <= 0 && !enLote)
       throw new BadRequestError(`El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`)
     if (fueraDelLote) await tx.orderDiscount.delete({ where: { id: orderDiscount.id } })
@@ -1463,7 +1468,7 @@ async function applyEvaluatedDiscount(
       enLote,
     })
   }
-  const appliedAmount = montosRederivados.get(orderDiscount.id) ?? (aCentavos(guardar) - sobra) / 100
+  const appliedAmount = medido > 0 ? repartio / 100 : (montosRederivados.get(orderDiscount.id) ?? aCentavos(guardar) / 100)
   // D16 (spec §4.8; Codex r1 #1, #2, r3 V3): la reducción de la fila nueva la calcula y la escribe SÓLO la sincronización —con
   // el reparto FINAL, sobre el importe ya recortado, en Decimal, con un redondeo y topada al impuesto que la orden trae—, igual
   // que la de las filas anteriores, para CUENTA y DIRIGIDO. Aquí sólo se suma lo que movió: calcularla también aquí la restaba

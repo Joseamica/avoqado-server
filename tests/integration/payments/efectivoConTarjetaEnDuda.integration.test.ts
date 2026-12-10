@@ -473,11 +473,13 @@ describe('D10-B · si después la tarjeta SÍ pasó', () => {
     expect(action).toBe('CONFIRMED')
     await exigirLaAlerta(venta.id, solicitud.requestId, efectivo.paymentId, paymentId!, 'UNKNOWN')
     expect(await fila(solicitud.requestId)).toMatchObject({ closedVia: 'webhook' })
-    expect(
-      await prisma.activityLog.count({
+    const confirmadasPorElWebhook = () =>
+      prisma.activityLog.count({
         where: { venueId: f.venueId, action: 'TERMINAL_PAYMENT_CONFIRMED_BY_WEBHOOK', entityId: solicitud.requestId },
-      }),
-    ).toBe(1)
+      })
+    // El asiento se escribe sin esperarlo (`void logAction`): con la base cargada llega después.
+    await f.esperar(async () => (await confirmadasPorElWebhook()) > 0)
+    expect(await confirmadasPorElWebhook()).toBe(1)
   })
 
   it('la historia completa queda en la bitácora: el efectivo sobre la duda y, después, el sobrepago que nombra a la tarjeta', async () => {

@@ -59,6 +59,12 @@ export type RepartoDescuento = {
    * ya enseñó ni sube al agregarle otro descuento (Codex r1 #1; «la cuenta abierta conserva el viejo», Square visto el 6-dic).
    */
   sobreLoRebajado?: boolean
+  /**
+   * hz:2a215c44:D6: sólo DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
+   * Si un recálculo le quita lugar (una ronda le da un centavo más a un % que se sirve antes), `importesDeLasFilas` lo baja a lo que
+   * reparte; nunca lo sube. Ausente = conserva su importe como siempre (el 2×1 de «Monto fijo», R10, y los fijos de antes de D6).
+   */
+  guardaLoQueCabe?: boolean
 }
 
 /** El ámbito de un % dirigido del motor: sus productos o categorías. */
@@ -194,6 +200,7 @@ export function nuevoRepartoDirigido(
     tope?: number | null
     deValeV7?: boolean
     regalo?: boolean
+    guardaLoQueCabe?: boolean
   },
 ): RepartoDescuento {
   const ids = Object.keys(pesosPorRenglon)
@@ -218,6 +225,7 @@ export function nuevoRepartoDirigido(
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.deValeV7 ? { deValeV7: true } : {}),
     ...(o.regalo ? { regalo: true } : {}),
+    ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
   }
 }
 
@@ -253,6 +261,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
   if (r.deValeV7 !== undefined && typeof r.deValeV7 !== 'boolean') return null
   if (r.regalo !== undefined && typeof r.regalo !== 'boolean') return null
   if (r.sobreLoRebajado !== undefined && typeof r.sobreLoRebajado !== 'boolean') return null
+  if (r.guardaLoQueCabe !== undefined && typeof r.guardaLoQueCabe !== 'boolean') return null
   // D4: el mapa sólo afina el recálculo; uno mal formado (o sin ámbito) se ignora y la fila sigue con la categoría de hoy. No invalida el
   // reparto: la factura lee una proyección sin él (`REPARTO_FISCAL`) y debe decidir lo mismo.
   const porRenglon = r.ambitoPorRenglon
@@ -282,6 +291,7 @@ export function leerReparto(valor: unknown): RepartoDescuento | null {
     ...(typeof r.deValeV7 === 'boolean' ? { deValeV7: r.deValeV7 } : {}),
     ...(typeof r.regalo === 'boolean' ? { regalo: r.regalo } : {}),
     ...(r.alcance === 'CUENTA' && r.sobreLoRebajado === true ? { sobreLoRebajado: true } : {}),
+    ...(typeof r.guardaLoQueCabe === 'boolean' ? { guardaLoQueCabe: r.guardaLoQueCabe } : {}),
     ...(mapaValido ? { ambitoPorRenglon: { ...(porRenglon as Record<string, boolean>) } } : {}),
   }
 }
@@ -302,6 +312,7 @@ export function mismoReparto(a: RepartoDescuento | null, b: RepartoDescuento | n
     !!a.deValeV7 === !!b.deValeV7 &&
     !!a.regalo === !!b.regalo &&
     !!a.sobreLoRebajado === !!b.sobreLoRebajado &&
+    !!a.guardaLoQueCabe === !!b.guardaLoQueCabe &&
     !a.ambito === !b.ambito &&
     igualLista(ordenada(a.ambito?.productos), ordenada(b.ambito?.productos)) &&
     igualLista(ordenada(a.ambito?.categorias), ordenada(b.ambito?.categorias)) &&
@@ -510,6 +521,10 @@ export function fueraDeLaBaseDeCuenta(renglones: RenglonParaReparto[], filas: Fi
  * de los renglones, el exceso sale de las filas RE-DERIVADAS, de la más reciente a la más vieja, nunca abajo de 0: lo dirigido (el
  * premio, P11) y lo fijo conservan su importe. Sin exceso, nada cambia. Quitar una fila en la TPV recalcula aquí también (B, 12-nov):
  * al liberar lugar, el % vuelve a lo suyo.
+ *
+ * 🔴 hz:2a215c44:D6: un fijo con `guardaLoQueCabe` (D1) que ya no reparte todo su importe baja a lo que reparte y va en
+ * `montosRederivados` (así la sincronización lo guarda); nunca sube ni cede al exceso. Antes la cabecera conservaba el centavo que una
+ * ronda le quitaba y la factura con IVA mezclado se bloqueaba.
  */
 export function importesDeLasFilas(
   renglones: RenglonParaReparto[],
@@ -545,11 +560,30 @@ export function importesDeLasFilas(
       if (cabe < aCentavos(montosRederivados.get(id))) montosRederivados.set(id, cabe / 100)
     }
   }
+  // D6 (hz:2a215c44): un fijo con `guardaLoQueCabe` que ya no reparte todo su importe baja a lo que reparte, medido con los % ya topados
+  // a su ámbito. Va ANTES del exceso (Codex r1 #1 de D6): medido con su importe viejo, el exceso recortaba de más un % de cuenta y la
+  // siguiente pasada se lo regresaba. Una sola pasada (Codex r2 #2: repetirla hasta un punto fijo podía dar decenas de miles de
+  // vueltas). Lo que esto no cierra (un centavo que se mueve entre un % topado y un fijo en una cuenta llena) es el límite aceptado de
+  // D1 (founder, 9-dic); el cálculo único para todos es hz:2a215c44:D5.
+  const fijos = filas.filter(f => !montosRederivados.has(f.id) && leerReparto(f.reparto)?.guardaLoQueCabe === true)
+  if (fijos.length > 0) {
+    const { finales } = calcular(
+      renglones,
+      filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(montosRederivados.keys()) },
+    )
+    for (const fila of fijos) {
+      const reparte = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+      if (reparte < aCentavos(fila.amount)) montosRederivados.set(fila.id, reparte / 100)
+    }
+  }
+  const bajados = new Set(fijos.filter(f => montosRederivados.has(f.id)).map(f => f.id))
   let descuento = filas.reduce((s, f) => s + Number(montosRederivados.get(f.id) ?? f.amount), 0)
   let exceso =
     filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
     renglones.reduce((s, x) => s + aCentavos(x.total), 0)
-  for (const fila of filas.filter(f => montosRederivados.has(f.id)).sort((a, b) => cronologico(b, a))) {
+  // El exceso sale sólo de lo que se re-deriva, nunca de un fijo (aunque D6 lo haya bajado).
+  for (const fila of filas.filter(f => montosRederivados.has(f.id) && !bajados.has(f.id)).sort((a, b) => cronologico(b, a))) {
     if (exceso <= 0) break
     const cents = aCentavos(montosRederivados.get(fila.id))
     const quita = Math.min(Math.max(0, cents), exceso)
@@ -601,6 +635,9 @@ function calcular(
         // P1: sigue DIRIGIDA; sus pesos son los totales de los renglones de su ámbito (D4: el congelado).
         const pesos = Object.fromEntries(renglones.filter(x => enSuAmbito(x, previo)).map(x => [x.id, aCentavos(x.total)] as const))
         dirigidas.push([fila, { ...previo, renglones: pesos }])
+      } else if (previo?.alcance === 'DIRIGIDO') {
+        // D6: el fijo que `importesDeLasFilas` bajó a lo que reparte sigue DIRIGIDO a sus mismos renglones (sin ámbito no se re-deriva).
+        dirigidas.push([fila, previo])
       } else {
         // La regla del recálculo (fuera la promoción, dentro el «Otro importe»: D5, founder 8-dic «A»), conservando lo que el
         // escritor declaró: su tope (R6), su marca de D16 (B2b) y la de hz:feb65e93:D1. Sus destinos son los mismos renglones sobre los
