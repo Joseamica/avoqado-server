@@ -26,7 +26,7 @@ import {
 } from '@/services/mobile/loyalty.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
-import { CUENTA_CON_DEVOLUCION_SIN_REABRIR } from '@/services/shared/cuentaConAbono'
+import { CUENTA_DEVUELTA_SIN_PUNTOS } from '@/services/shared/cuentaConAbono'
 
 const cfg = (o: Partial<{ redemptionRate: number; minPointsRedeem: number; active: boolean }> = {}) => ({
   active: true,
@@ -211,7 +211,7 @@ describe('redeemPointsToOrderInTransaction con la regla B', () => {
       { type: 'REFUND', _sum: { amount: -40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
     ])
     await expect(redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 950, undefined, config as any)).rejects.toThrow(
-      CUENTA_CON_DEVOLUCION_SIN_REABRIR,
+      CUENTA_DEVUELTA_SIN_PUNTOS,
     )
     expect(tx.customer.updateMany).not.toHaveBeenCalled()
   })
