@@ -143,6 +143,10 @@ describe('El monto de los escritores que ya lo guardan', () => {
       '300.00',
     ],
     ['cita por pagar atorada: el depósito', 'RESERVATION_CHECKOUT_STUCK', { observedState: { depositAmount: '99.9' } }, '99.90'],
+    // Codex r4 R4-2: la devolución de un pedido en línea que Stripe revirtió, y la hecha fuera de Avoqado.
+    ['devolución revertida: su monto', 'ONLINE_ORDER_CARD_REFUND_REVERSED', { observedState: { amount: '120.00' } }, '120.00'],
+    ['devolución fuera de Avoqado: su monto', 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO', { observedState: { amount: '35.5' } }, '35.50'],
+    ['un número JSON también vale', 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO', { observedState: { amount: 42.5 } }, '42.50'],
   ])('%s', async (n, category, estados, esperado) => {
     const c = await nace(n, category, estados)
     expect(c.amount?.toFixed(2)).toBe(esperado)
@@ -154,6 +158,7 @@ describe('El monto de los escritores que ya lo guardan', () => {
     ['tres decimales', 'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', { observedState: { amountReceived: '1.005' } }],
     ['más de 10 enteros', 'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', { observedState: { amountReceived: '12345678901.00' } }],
     ['otra categoría con un campo parecido', 'PRUEBA_CASO_NACE', { observedState: { amountReceived: '10.00', depositAmount: '10.00' } }],
+    ['devolución fuera de Avoqado sin monto de Stripe', 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO', { observedState: { amount: null } }],
   ])('se queda vacío: %s', async (n, category, estados) => {
     const c = await nace(`vacio-${n}`, category, estados)
     expect(c.amount).toBeNull()
@@ -172,12 +177,71 @@ describe('El monto de los escritores que ya lo guardan', () => {
 
     const sql = readFileSync(join(__dirname, '../../../prisma/migrations/20261209210000_casos_de_dinero/migration.sql'), 'utf8')
     // El UPDATE del paso 2b, tal cual (las funciones que usa ya existen: las creó la migración).
-    const paso = sql.slice(sql.indexOf('-- 2b.'), sql.indexOf('-- 3.'))
+    const paso = sql.slice(sql.indexOf('-- 2b.'), sql.indexOf('-- 2c.'))
     const relleno = paso.slice(paso.indexOf('UPDATE "MoneyAnomaly"'), paso.indexOf(';', paso.indexOf('UPDATE "MoneyAnomaly"')))
     expect(relleno).toContain('SET amount = money_anomaly_amount')
     await prisma.$executeRawUnsafe(relleno)
 
     expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: vieja.id } })).amount?.toFixed(2)).toBe('45.50')
     expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: invalida.id } })).amount).toBeNull()
+  })
+})
+
+/**
+ * Codex r4 #1: el código viejo CERRABA el «está tardando» cuando Stripe rechazaba la devolución («No se pudo devolver: …»), aunque
+ * el depósito siguiera sin devolverse. La migración reabre esos casos si la reserva sigue con la devolución fallida y el depósito
+ * pagado, con el motivo en lo observado; su plazo lo pone el paso siguiente de la misma migración (el de los abiertos).
+ */
+describe('La migración reabre los rechazos de Stripe que el código viejo cerraba', () => {
+  async function reserva(depositStatus: 'PAID' | 'REFUNDED', refundStatus: 'FAILED' | 'SUCCEEDED') {
+    const inicio = new Date(Date.now() + 2 * 86_400_000)
+    const fin = new Date(inicio.getTime() + 3_600_000)
+    return prisma.reservation.create({
+      data: {
+        venueId,
+        confirmationCode: `${fixture.slice(-6)}${depositStatus[0]}${refundStatus[0]}`,
+        startsAt: inicio,
+        endsAt: fin,
+        duration: 60,
+        blockedEndsAt: fin,
+        depositStatus,
+        refundStatus,
+      },
+    })
+  }
+
+  const cerradoPorElSistema = (n: string, rid: string) =>
+    prisma.moneyAnomaly.create({
+      data: {
+        category: 'DEPOSIT_REFUND_TAKING_LONG',
+        stripeEventId: llave(`reabrir-${n}`),
+        reservationId: rid,
+        expectedState: { venueId, refundStatus: 'SUCCEEDED' },
+        observedState: { refundStatus: 'PENDING', intentos: 8 },
+        resolvedAt: new Date(),
+        resolvedBy: 'SYSTEM',
+        resolution: 'No se pudo devolver: charge_disputed',
+      },
+    })
+
+  it('reopens it with the reason when the deposit is still owed; leaves alone one that was refunded after all', async () => {
+    const debe = await cerradoPorElSistema('debe', (await reserva('PAID', 'FAILED')).id)
+    const yaDevuelto = await cerradoPorElSistema('devuelto', (await reserva('REFUNDED', 'SUCCEEDED')).id)
+
+    const sql = readFileSync(join(__dirname, '../../../prisma/migrations/20261209210000_casos_de_dinero/migration.sql'), 'utf8')
+    // Va ANTES del paso que pone el plazo a lo abierto: así el caso reabierto también nace con su plazo.
+    expect(sql.indexOf('-- 2c.')).toBeGreaterThan(-1)
+    expect(sql.indexOf('-- 2c.')).toBeLessThan(sql.indexOf('-- 3.'))
+    const paso = sql.slice(sql.indexOf('-- 2c.'), sql.indexOf('-- 3.'))
+    await prisma.$executeRawUnsafe(
+      paso.slice(paso.indexOf('UPDATE "MoneyAnomaly"'), paso.indexOf(';', paso.indexOf('UPDATE "MoneyAnomaly"'))),
+    )
+
+    const reabierto = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: debe.id } })
+    expect(reabierto).toMatchObject({ resolvedAt: null, resolvedBy: null, resolution: null, resolutionKind: null })
+    expect(reabierto.observedState).toEqual({ refundStatus: 'FAILED', motivo: 'charge_disputed', intentos: 8 })
+    const igual = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: yaDevuelto.id } })
+    expect(igual.resolvedAt).not.toBeNull()
+    expect(igual.resolution).toBe('No se pudo devolver: charge_disputed')
   })
 })

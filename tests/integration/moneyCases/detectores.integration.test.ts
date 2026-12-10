@@ -47,8 +47,9 @@ const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): Candi
   order_number: 'ORD-9',
   detalle: 'cobrado=150.00 cuenta=100.00 exceso=50.00 cobros=1',
   monto: new Prisma.Decimal('50.00'),
-  ultimo_cobro: 'p1',
-  llave: `vigilante:${fixture}-orden-${n}:p1`,
+  // Órdenes inventadas, sin cobros: su evidencia vigente es «sin-cobro» (bajo el candado se relee; Codex r4 R4-1).
+  ultimo_cobro: 'sin-cobro',
+  llave: `vigilante:${fixture}-orden-${n}:sin-cobro`,
   caso_abierto: null,
   llave_abierta: null,
   monto_abierto: null,
@@ -84,7 +85,7 @@ describe('El vigilante escribe sus casos', () => {
       owner: 'Avoqado',
       resolvedAt: null,
       expectedState: { orderId: c.order_id, orderNumber: 'ORD-9', venueName: 'Sucursal de prueba' },
-      observedState: { detalle: c.detalle, ultimoCobro: 'p1' },
+      observedState: { detalle: c.detalle, ultimoCobro: 'sin-cobro' },
     })
     expect(fila?.amount?.toFixed(2)).toBe('50.00')
     expect(Math.abs(fila!.dueAt!.getTime() - (Date.now() + TRES_DIAS))).toBeLessThan(5 * 60_000)
@@ -181,9 +182,7 @@ describe('El vigilante escribe sus casos', () => {
 
   it('a new finding whose order already has an open case (opened by another run meanwhile) is not inserted', async () => {
     await casoGuardado('otra-corrida')
-    await expect(
-      abrirCasosDelVigilante([candidato('otra-corrida', { ultimo_cobro: 'p9', llave: `vigilante:${fixture}-orden-otra-corrida:p9` })]),
-    ).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    await expect(abrirCasosDelVigilante([candidato('otra-corrida')])).resolves.toEqual({ abiertos: 0, actualizados: 0 })
     expect(
       await prisma.moneyAnomaly.count({
         where: { venueId, expectedState: { path: ['orderId'], equals: `${fixture}-orden-otra-corrida` } },
@@ -298,6 +297,22 @@ describe('De punta a punta: un sobrepago real', () => {
     expect(abiertos[0].observedState).toMatchObject({ yaAtendido: '50.00' })
     // Y la corrida siguiente lo deja igual: lo escrito es justo lo que la consulta compara.
     expect(await leer(orderId)).toEqual([])
+  })
+
+  // Codex r4 R4-1: la foto de la corrida vio p1 ($50); antes de escribir entra p2 (y otra corrida ya pudo abrir y cerrar su caso).
+  // Bajo el candado se relee el último cobro: la foto vieja no se inserta; la siguiente corrida decide con lo vigente.
+  it('🔴 a stale snapshot (its last payment is no longer the latest) is not inserted', async () => {
+    const orderId = await sobrepago()
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null })])
+    const llaveVieja = foto[0].llave
+    await cobrar(orderId, 30, 1)
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    expect(await porLlave(llaveVieja)).toBeNull()
+    expect(await abiertosDe(orderId)).toBe(0)
+    // Con la foto nueva sí abre (lo vigente).
+    await expect(abrirCasosDelVigilante(await leer(orderId))).resolves.toEqual({ abiertos: 1, actualizados: 0 })
   })
 
   it('🔴 another run holds the lock → no case inserted, alerts still emitted; once free, the same finding opens', async () => {

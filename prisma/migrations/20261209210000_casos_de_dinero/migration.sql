@@ -19,7 +19,7 @@ SET "venueId" = COALESCE(
 )
 WHERE m."venueId" IS NULL;
 
--- 2b. El monto de las dos alertas que ya lo guardan exacto en pesos (texto con 2 decimales). Sólo si es un monto válido: un texto
+-- 2b. El monto de las alertas que ya lo guardan exacto en pesos (texto con 2 decimales). Sólo si es un monto válido: un texto
 --     que no lo es (o no cabe en DECIMAL(12,2)) deja el monto vacío y la persona ve el detalle. La misma regla está en el disparador.
 CREATE OR REPLACE FUNCTION money_anomaly_pesos(t text) RETURNS numeric AS $$
   SELECT CASE WHEN t ~ '^\d{1,10}(\.\d{1,2})?$' THEN t::numeric END
@@ -30,12 +30,28 @@ CREATE OR REPLACE FUNCTION money_anomaly_amount(category text, expected jsonb, o
     WHEN 'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE'
       THEN COALESCE(money_anomaly_pesos(observed->>'amountReceived'), money_anomaly_pesos(expected->>'amount'))
     WHEN 'RESERVATION_CHECKOUT_STUCK' THEN money_anomaly_pesos(observed->>'depositAmount')
+    WHEN 'ONLINE_ORDER_CARD_REFUND_REVERSED' THEN money_anomaly_pesos(observed->>'amount')
+    WHEN 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO' THEN money_anomaly_pesos(observed->>'amount')
   END
 $$ LANGUAGE sql IMMUTABLE;
 
 UPDATE "MoneyAnomaly" m
 SET amount = money_anomaly_amount(m.category, m."expectedState", m."observedState")
-WHERE m.amount IS NULL AND m.category IN ('ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', 'RESERVATION_CHECKOUT_STUCK');
+WHERE m.amount IS NULL
+  AND m.category IN ('ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', 'RESERVATION_CHECKOUT_STUCK', 'ONLINE_ORDER_CARD_REFUND_REVERSED',
+                     'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO');
+
+-- 2c. El código viejo CERRABA «la devolución del depósito está tardando» cuando Stripe la rechazaba («No se pudo devolver: …»),
+--     aunque el depósito siguiera sin devolverse. Se reabren los que siguen así (devolución FALLIDA y depósito PAGADO), con el
+--     motivo en lo observado. Va antes del paso 3, que les pone el plazo de lo abierto.
+UPDATE "MoneyAnomaly" m
+SET "observedState" = m."observedState" || jsonb_build_object(
+      'refundStatus', 'FAILED', 'motivo', regexp_replace(m.resolution, '^No se pudo devolver: ?', '')),
+    "resolvedAt" = NULL, "resolvedBy" = NULL, resolution = NULL, "resolutionKind" = NULL
+FROM "Reservation" r
+WHERE r.id = m."reservationId"
+  AND m.category = 'DEPOSIT_REFUND_TAKING_LONG' AND m."resolvedBy" = 'SYSTEM' AND m.resolution LIKE 'No se pudo devolver:%'
+  AND r."refundStatus" = 'FAILED' AND r."depositStatus" = 'PAID';
 
 -- 3. El plazo de lo abierto empieza hoy (no vencen todos de golpe). Después, el default para lo nuevo. Hora UTC: la columna
 --    es `timestamp without time zone` en UTC y la base local corre en America/Mexico_City.

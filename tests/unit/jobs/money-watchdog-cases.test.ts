@@ -98,15 +98,26 @@ describe('casos del vigilante · la consulta', () => {
  * depender de cuántas consultas haga el paso de casos (candado, relectura de abiertos, vencidos).
  */
 const SQL = buildWatchdogSql(NOW)
-function responder(r: { counts?: unknown; details?: unknown; casos?: unknown; abiertos?: unknown; vencidos?: unknown; candado?: boolean }) {
+function responder(r: {
+  counts?: unknown
+  details?: unknown
+  casos?: unknown
+  abiertos?: unknown
+  vencidos?: unknown
+  candado?: boolean
+  cobros?: unknown
+}) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
-  db.$queryRawUnsafe.mockImplementation((sql: string) => {
+  db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql === SQL.casos) return valor(r.casos)
     if (sql === SQL.counts) return valor(r.counts)
     if (sql === SQL.details) return valor(r.details)
     if (sql.includes('= ANY($2::text[])')) return valor(r.abiertos)
+    // El último cobro vigente de cada orden, releído bajo el candado. Por omisión, el mismo que vio la foto ('p1').
+    if (sql.includes('unnest($1::text[])'))
+      return valor(r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1' })))
     return Promise.reject(new Error(`consulta inesperada: ${sql.slice(0, 60)}`))
   })
 }
@@ -192,6 +203,25 @@ describe('abrirCasosPorDetectores', () => {
     expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
       'vigilante:orden-otro:p1',
     ])
+  })
+
+  it('a new finding whose order has a newer payment than the snapshot is not inserted (stale evidence)', async () => {
+    responder({
+      cobros: [
+        { order_id: 'orden-viejo', ultimo_cobro: 'p2' },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1' },
+      ],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await casos.abrirCasosPorDetectores([candidato('viejo'), candidato('vigente')])
+
+    expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-vigente:p1',
+    ])
+    // La relectura usa la MISMA definición de cobro que la consulta (completado y type <> 'REFUND').
+    const relectura = consultas().find(sql => sql.includes('unnest($1::text[])'))!
+    expect(relectura).toContain(`p.status = 'COMPLETED' AND p.type <> 'REFUND'`)
   })
 
   it('🔴 another run holds the lock → no case opened, no escalation, one info line', async () => {

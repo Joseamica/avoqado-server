@@ -70,6 +70,16 @@ const CATEGORIA_SOBREPAGO = 'WATCHDOG_OVERPAYMENT'
 const literal = (s: string) => `'${s.replace(/'/g, "''")}'`
 
 /**
+ * El último COBRO de una orden, con la MISMA definición que SOBREPAGO y PROPINA (completado y type <> 'REFUND', que deja fuera el
+ * tipo nulo): un intento rechazado, pendiente o sin tipo no es evidencia nueva. Lo usan la consulta de casos y la relectura bajo el
+ * candado, para que las dos digan lo mismo.
+ */
+const ultimoCobroSql = (orden: string) =>
+  `COALESCE((SELECT p.id FROM "Payment" p
+             WHERE p."orderId" = ${orden} AND p.status = 'COMPLETED' AND p.type <> 'REFUND'
+             ORDER BY p."createdAt" DESC, p.id DESC LIMIT 1), 'sin-cobro')`
+
+/**
  * La consulta de casos sobre el CTE del vigilante (`v` + `w`, de `buildWatchdogSql`). Las órdenes triadas se pasan desde el
  * vigilante (no se importan) para no crear un ciclo entre los dos módulos.
  *
@@ -87,11 +97,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
     c AS (
       SELECT w."check", ${categoria} AS category, w.venue, w.venue_id, w.order_id, w.detalle,
              ROUND(w.monto::numeric, 2) AS monto, o."orderNumber" AS order_number,
-             -- El último COBRO, con la MISMA definición que SOBREPAGO y PROPINA (completado y type <> 'REFUND', que deja
-             -- fuera el tipo nulo): un intento rechazado, pendiente o sin tipo no es evidencia nueva.
-             COALESCE((SELECT p.id FROM "Payment" p
-                       WHERE p."orderId" = w.order_id AND p.status = 'COMPLETED' AND p.type <> 'REFUND'
-                       ORDER BY p."createdAt" DESC, p.id DESC LIMIT 1), 'sin-cobro') AS ultimo_cobro
+             ${ultimoCobroSql('w.order_id')} AS ultimo_cobro
       FROM w LEFT JOIN "Order" o ON o.id = w.order_id
       WHERE w."check" IN (${reglas.map(([check]) => literal(check)).join(', ')}) ${sinTriadas}
     ),
@@ -155,9 +161,10 @@ type Db = Pick<Prisma.TransactionClient, '$executeRawUnsafe' | '$queryRawUnsafe'
 
 /**
  * Escribe lo que encontró el vigilante. Lanza si la base falla (lo atrapa `abrirCasosPorDetectores`).
- * Antes de insertar vuelve a mirar, con la base de ahora, si la orden ya tiene un caso abierto de la regla: la consulta vio una
- * foto anterior y otra corrida pudo abrirlo entretanto. Ése se salta; la siguiente corrida lo pone al día. Con el candado de
- * los casos tomado, nadie más escribe estas categorías mientras tanto.
+ * Antes de insertar vuelve a mirar, con la base de ahora, si la orden ya tiene un caso abierto de la regla y si su último cobro
+ * sigue siendo el de la foto: la consulta vio una foto anterior y otra corrida pudo abrir (o abrir y cerrar) un caso entretanto.
+ * Lo que ya no es vigente se salta; la siguiente corrida decide con lo de ahora. Con el candado de los casos tomado, nadie más
+ * escribe estas categorías mientras tanto.
  */
 export async function abrirCasosDelVigilante(
   candidatos: CandidatoDelVigilante[],
@@ -194,6 +201,16 @@ export async function abrirCasosDelVigilante(
     )
     const abierto = new Set(yaAbiertos.map(a => `${a.category}|${a.order_id}`))
     nuevos = nuevos.filter(c => !abierto.has(`${c.category}|${c.order_id}`))
+  }
+  if (nuevos.length > 0) {
+    // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
+    // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
+    const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string }>>(
+      `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro FROM unnest($1::text[]) AS o(id)`,
+      [...new Set(nuevos.map(c => c.order_id))],
+    )
+    const cobroVigente = new Map(vigentes.map(v => [v.order_id, v.ultimo_cobro]))
+    nuevos = nuevos.filter(c => cobroVigente.get(c.order_id) === c.ultimo_cobro)
   }
 
   const abiertos = await abrirCasos(
