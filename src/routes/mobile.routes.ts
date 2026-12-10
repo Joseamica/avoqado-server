@@ -4099,7 +4099,7 @@ router.put(
 
 /**
  * POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/email
- * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1). Body: { confirmationKey, updatedAt, correo, ultimoVisto }
+ * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1). Body: { confirmationKey, updatedAt, correo, marcaVista }
  */
 router.post(
   '/venues/:venueId/purchase-orders/:poId/email',

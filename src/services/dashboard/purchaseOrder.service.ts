@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   BatchStatus,
   PurchaseOrder,
@@ -635,6 +635,8 @@ export function datosDelCorreoDeLaOrden(
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
   // Declared outside try so it is accessible in the catch block for the email-failure audit log
   let po: OrdenParaElCorreo | null = null
+  // hz:99a60f18:D1, Codex r11 #1: la llave de este intento, para que la ficha junte su «empezó» con su desenlace.
+  const confirmationKey = `panel:${randomUUID()}`
   try {
     po = await prisma.purchaseOrder.findUnique({ where: { id: purchaseOrderId }, include: incluirParaElCorreo })
 
@@ -670,17 +672,18 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       return false
     }
 
+    // hz:99a60f18:D1: la ficha de la tablet y el MCP leen estas filas para avisar que al proveedor ya le llegó (o que no sabemos).
+    // Mismos nombres que `correoDeLaOrden.service.ts`. El «empezó» va ANTES de mandarlo (Codex r11 #1): una tablet que confirma
+    // mientras tanto lo ve y no sale otro. `logAction` no falla: si no se pudo guardar, el correo sale igual.
+    const intento = { staffId: staffId ?? null, venueId, entity: 'PurchaseOrder', entityId: po.id }
+    const to = po.supplier.email.trim()
+    await logAction({ ...intento, action: 'PURCHASE_ORDER_EMAIL_REQUESTED', data: { confirmationKey, to, origen: 'PANEL' } })
     const emailSent = await sendPurchaseOrderEmail(datosDelCorreoDeLaOrden(po, staff))
-    // hz:99a60f18:D1, Codex r8 #3: la ficha de la tablet y el MCP leen esta fila para avisar que al proveedor ya le llegó (o que no
-    // sabemos). Mismos nombres que `correoDeLaOrden.service.ts`; sin llave: es un intento propio. Un `false` puede ser un error de
-    // red después de que Resend aceptó, por eso va «en duda».
+    // Un `false` puede ser un error de red después de que Resend aceptó, por eso va «en duda» (Codex r8 #3).
     void logAction({
-      staffId: staffId ?? null,
-      venueId,
+      ...intento,
       action: emailSent ? 'PURCHASE_ORDER_EMAIL_SENT' : 'PURCHASE_ORDER_EMAIL_NOT_SENT',
-      entity: 'PurchaseOrder',
-      entityId: po.id,
-      data: { to: po.supplier.email.trim(), origen: 'PANEL', ...(!emailSent && { enDuda: true }) },
+      data: { confirmationKey, to, origen: 'PANEL', ...(!emailSent && { enDuda: true }) },
     })
 
     if (emailSent) {
@@ -698,6 +701,7 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       entity: 'PurchaseOrder',
       entityId: purchaseOrderId,
       data: {
+        confirmationKey,
         orderNumber: po?.orderNumber ?? null,
         supplierId: po?.supplierId ?? null,
         error: error instanceof Error ? error.message : String(error),

@@ -389,7 +389,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     updatedAt: new Date(VERSION),
     supplier: { name: 'Harinas del Centro', email: 'compras@harinas.mx', active: true },
   }
-  const puede = { correo: 'compras@harinas.mx', puedeMandar: true, motivo: null, ultimo: null, enviado: null }
+  const puede = { correo: 'compras@harinas.mx', puedeMandar: true, motivo: null, ultimo: null, pudoLlegar: null, marca: '0' }
 
   it('la vista previa dice a dónde va, ata la versión de la orden y no manda nada', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
@@ -413,7 +413,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
   it('si ya se le mandó, la vista previa avisa que le llegará otra vez', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
     const salio = { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION }
-    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: salio, enviado: salio })
+    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: salio, pudoLlegar: salio, marca: '2' })
 
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
     expect(preview.preview).toContain('le llegará otra vez')
@@ -424,17 +424,22 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     mockCorreoDeLaOrden.mockResolvedValueOnce({
       ...puede,
       ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: '2026-12-09T21:00:00.000Z' },
-      enviado: { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION },
+      pudoLlegar: { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION },
+      marca: '4',
     })
 
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
     expect(preview.preview).toContain(`Ya se le mandó el ${VERSION}: le llegará otra vez`)
   })
 
-  it('Codex r10 #3: la confirmación lleva el último intento que vio la vista previa, firmado', async () => {
-    const visto = '2026-12-09T21:00:00.000Z'
+  it('Codex r10 #3 y r11 #4: la confirmación lleva la marca de los intentos que vio la vista previa, firmada', async () => {
+    const visto = '2'
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
-    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: visto } })
+    mockCorreoDeLaOrden.mockResolvedValueOnce({
+      ...puede,
+      ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: '2026-12-09T21:00:00.000Z' },
+      marca: visto,
+    })
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
     expect(preview.lastAttemptSeen).toBe(visto)
     mockMandarCorreo.mockResolvedValueOnce({ estado: 'ENVIADO', correo: puede.correo })
@@ -454,15 +459,29 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     expect(mockMandarCorreo).not.toHaveBeenCalled()
 
     expect(parse(await call('send_purchase_order_email', { ...confirmacion, lastAttemptSeen: visto }))).toMatchObject({ ok: true })
-    expect(mockMandarCorreo).toHaveBeenCalledWith(expect.objectContaining({ ultimoVisto: visto }))
+    expect(mockMandarCorreo).toHaveBeenCalledWith(expect.objectContaining({ marcaVista: visto }))
   })
 
   it('Codex r8 #2: si no se supo cómo terminó el anterior, la vista previa avisa que podría recibirlo dos veces', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
-    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: { estado: 'EN_DUDA', correo: puede.correo, fecha: VERSION } })
+    const enDuda = { estado: 'EN_DUDA', correo: puede.correo, fecha: VERSION }
+    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: enDuda, pudoLlegar: enDuda, marca: '1' })
 
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
     expect(preview.preview).toContain('podría recibirlo dos veces')
+  })
+
+  it('Codex r11 #2: el aviso de duda se conserva aunque el último intento no saliera', async () => {
+    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
+    mockCorreoDeLaOrden.mockResolvedValueOnce({
+      ...puede,
+      ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: '2026-12-09T21:00:00.000Z' },
+      pudoLlegar: { estado: 'EN_DUDA', correo: puede.correo, fecha: VERSION },
+      marca: '4',
+    })
+
+    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
+    expect(preview.preview).toContain(`No supimos si le llegó el del ${VERSION}: podría recibirlo dos veces`)
   })
 
   it('confirmar manda con la llave y la versión de la vista previa; repetir usa las mismas', async () => {
@@ -477,6 +496,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       confirmationToken: preview.confirmationToken,
       orderVersion: preview.orderVersion,
       supplierEmail: preview.supplierEmail,
+      lastAttemptSeen: preview.lastAttemptSeen,
     }
     expect(preview.supplierEmail).toBe('compras@harinas.mx')
     mockMandarCorreo
@@ -493,7 +513,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       confirmationKey: preview.confirmationKey,
       vista: VERSION,
       correo: 'compras@harinas.mx',
-      ultimoVisto: null,
+      marcaVista: '0',
       provenance: { source: 'customer-mcp' },
     })
   })
@@ -504,7 +524,8 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     { orderVersion: '2026-12-09T21:00:00.000Z' },
     { supplierEmail: 'ventas@otro.mx' },
     { supplierEmail: undefined },
-    { lastAttemptSeen: '2026-12-09T21:00:00.000Z' },
+    { lastAttemptSeen: '7' },
+    { lastAttemptSeen: undefined },
   ])('no ejecuta una confirmación con otro destino o versión %j', async otro => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
     mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
@@ -519,6 +540,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         confirmationToken: preview.confirmationToken,
         orderVersion: preview.orderVersion,
         supplierEmail: preview.supplierEmail,
+        lastAttemptSeen: preview.lastAttemptSeen,
         ...otro,
       }),
     )
@@ -551,6 +573,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         confirmationToken: preview.confirmationToken,
         orderVersion: preview.orderVersion,
         supplierEmail: preview.supplierEmail,
+        lastAttemptSeen: preview.lastAttemptSeen,
       }),
     )
     expect(result).toEqual({ ok: false, error: 'La orden cambió desde que la abriste. Ábrela de nuevo antes de mandarla.' })
