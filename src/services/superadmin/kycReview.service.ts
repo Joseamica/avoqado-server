@@ -9,6 +9,7 @@
 import { Prisma, NotificationType, NotificationPriority, NotificationChannel, VenueStatus } from '@prisma/client'
 import { exigirConfirmacionDePosiciones, tomarCandado, type ConfirmacionDePosiciones } from '@/services/shared/candadoDePosiciones'
 import prisma from '@/utils/prismaClient'
+import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import * as notificationService from '@/services/dashboard/notification.service'
@@ -23,6 +24,7 @@ import { logAction } from '../dashboard/activity-log.service'
  */
 export async function getPendingKycVenues() {
   const venues = await prisma.venue.findMany({
+    omit: CON_DOCUMENTOS_KYC, // las ligas del KYC (hz:9ec1f8a5:D2)
     where: {
       kycStatus: {
         in: ['PENDING_REVIEW', 'IN_REVIEW'],
@@ -53,6 +55,7 @@ export async function getPendingKycVenues() {
 export async function getVenueKycDetails(venueId: string) {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
+    omit: CON_DOCUMENTOS_KYC, // las ligas del KYC (hz:9ec1f8a5:D2)
     include: {
       organization: {
         select: {
@@ -134,6 +137,7 @@ async function sendKycToBlumonAfterApproval(venueId: string, approvedById: strin
     // Get complete venue data with all relationships
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
+      omit: CON_DOCUMENTOS_KYC, // las ligas del KYC (hz:9ec1f8a5:D2)
       include: {
         organization: {
           select: {

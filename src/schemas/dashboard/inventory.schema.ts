@@ -607,8 +607,9 @@ export const UpdatePurchaseOrderSchema = z.object({
     .object({
       operationId: purchaseOrderOperationId,
       status: z.nativeEnum(PurchaseOrderStatus).optional(),
-      expectedDeliveryDate: z.string().datetime().optional(),
-      notes: z.string().optional(),
+      // D56: `null` borra el dato; omitirlo lo conserva (paneles anteriores).
+      expectedDeliveryDate: z.string().datetime().nullable().optional(),
+      notes: z.string().nullable().optional(),
       items: z
         .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').nullish() })))
         .min(1, 'La orden de compra necesita al menos un renglón')

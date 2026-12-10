@@ -58,7 +58,7 @@ export function getUnitAbbreviation(unit: Unit): string {
     UNIT: 'ud',
     PIECE: 'pz',
     DOZEN: 'dz',
-    CASE: 'caja',
+    CASE: 'caja de 24', // 24 = UNIT_METADATA.CASE.toBaseConversion; «caja» a secas es BOX
     BOX: 'caja',
     BAG: 'bolsa',
     BOTTLE: 'bot',

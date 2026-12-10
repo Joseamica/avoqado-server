@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T08:08:01.065Z",
-  "approvedHash": "387c9f12d41a81b110e901d28727825f200200e1c356d012760eaba3f021ca6b",
+  "approvedAt": "2026-12-10T18:12:24.958Z",
+  "approvedHash": "a6c5d8b0c6293589a4570f77cd84a473c7fcf7fc2b121e4a023d31a41fd6c41f",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -210,7 +210,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "278c35e70c1575999707f6e760642b9e7f04926e059435825696d5f78af817ac",
+      "sha256": "38edde67ab2d171efa54c99824af9fd460642cc20cd0ecdd8812180ee2433087",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -691,6 +691,12 @@
         "billing:read"
       ]
     },
+    "dashboard/configuracion/sucursal-almacen": {
+      "sha256": "ce3b90ec258f8b266e9d7a56b3aeaef9d803856a2735e7adb3be3d686bbd69a4",
+      "requiredPermissions": [
+        "venues:update"
+      ]
+    },
     "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar": {
       "sha256": "df1f7dbad7ca3e86b83d9e79d344815ce8f858f46c0c6d0fba32f8b9b3d24bf7",
       "requiredPermissions": [
@@ -816,7 +822,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "f266fe138ccca0b609933d143682f9ccdcb331287d92fcf82203cdb6dd77a7b4",
+      "sha256": "03eec321d960a8273c73d506f1ee37974a987f8ebd697cef5e426980d2da38d0",
       "requiredPermissions": [
         "inventory:update"
       ],
