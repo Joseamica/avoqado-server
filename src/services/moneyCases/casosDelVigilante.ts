@@ -331,48 +331,96 @@ async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Prom
 }
 
 /**
- * Aprobado tardío de la terminal (hz:cf0cb7d8:D1): el banco aprobó un cobro POS → TPV que ya se había dado por no cobrado. La rama
- * ganadora de `closeRowFromPaymentTx` (terminal-payment.service.ts) deja UNA bitácora por reapertura, dentro de la transacción del
- * cobro, y el dueño recibe su aviso al momento (`avisarAprobadoTardio`). El caso NO se escribe en esa transacción (Codex r2 #1 de la
- * bandeja: si fallara, desharía el registro de un cobro que el banco ya hizo): nace aquí, desde la bitácora guardada.
+ * Cobro tardío sobre una venta POS → TPV ya dada por «no cobrada» (hz:cf0cb7d8:D1 y hz:7bebcbb5:D1). Dos fuentes, UN caso por
+ * solicitud: la llave es la solicitud (`cobro-tras-liberar:<solicitud>`) y la categoría es la misma, así que la llave única de la
+ * base decide sola cuál nace primero, también con dos corridas a la vez (Codex r1 #2 y #3 de hz:7bebcbb5:D1: con dos llaves, cada
+ * detector adivinaba lo que había hecho el otro y salían cero o dos casos).
+ *  - Registrado: el banco aprobó y el cobro se registró. La rama ganadora de `closeRowFromPaymentTx` deja UNA bitácora por reapertura
+ *    (`entityId` = la solicitud) dentro de la transacción del cobro, y el dueño recibe su aviso al momento. Monto = cobro + propina.
+ *  - Sin registrar: llegó una señal de cobro que NO se pudo registrar (el banco aprobó otro importe, un cobro sin ligar, una
+ *    referencia repetida, la terminal dijo que cobró, o evidencia que no acredita su terminal). Su bitácora va con la solicitud y
+ *    se avisa por correo. Monto = el PEDIDO (cobro + propina de la solicitud; el del banco puede diferir).
+ * Las dos se leen en la MISMA consulta y, por solicitud, gana el registrado. Si nació el de la señal y el cobro se registra
+ * después, el caso sigue siendo uno: el motivo pide revisar en la solicitud. Ningún caso se escribe en
+ * la transacción del cobro (Codex r2 #1 de la bandeja): nacen aquí, desde la bitácora guardada.
  */
 export const ACCION_APROBADO_TARDIO = 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'
 export const CATEGORIA_APROBADO_TARDIO = 'CARD_APPROVED_LATE'
-export const llaveDelAprobadoTardio = (paymentId: string) => `aprobado-tardio:${paymentId}`
+export const llaveDeCobroTrasLiberar = (solicitud: string) => `cobro-tras-liberar:${solicitud}`
+
+/** Las señales de cobro sobre una venta ya liberada que NO crean el cobro (re-retención y evidencia sin identidad). */
+export const ACCIONES_DE_SENAL_SIN_REGISTRAR = [
+  'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+  'TERMINAL_PAYMENT_UNBOUND_PAYMENT_AFTER_RELEASE',
+  'TERMINAL_PAYMENT_REFERENCE_COLLISION_AFTER_RELEASE',
+  'TERMINAL_PAYMENT_TERMINAL_CLAIM_AFTER_RELEASE',
+  'TERMINAL_PAYMENT_EVIDENCE_NOT_ACCREDITED_AFTER_RELEASE',
+]
+
+const MOTIVO_DEL_COBRO_TRAS_LIBERAR =
+  'Después de dar la venta por no cobrada llegó un cobro (o una señal de cobro): revisar en la solicitud si quedó registrado y en el portal del procesador si hubo cargo; si el cliente pagó otra vez, devolverle uno, y si el cargo no quedó registrado, registrarlo o devolverlo'
 
 export async function abrirCasosDeAprobadosTardios(): Promise<number> {
   return enTransaccionCorta(async db => {
+    // UNA sola consulta (una sola foto de la base) para las dos fuentes: por solicitud, la bitácora del cobro registrado si la
+    // hay, si no la primera señal sin registrar (Codex r2 #1 de hz:7bebcbb5:D1: con dos lecturas, un cobro registrado entre una y
+    // otra abría el caso como «no registrado»). `senales` lista TODAS las de la solicitud, así un segundo cargo de la misma
+    // solicitud (reintento de la Nexgo) queda a la vista en el mismo caso (Codex r2 #2).
     const sinCaso = await db.$queryRawUnsafe<
-      Array<{ payment_id: string; venue_id: string | null; monto: string | null; data: Record<string, unknown> }>
+      Array<{
+        solicitud: string
+        venue_id: string | null
+        accion: string
+        monto: string | null
+        senales: string[] | null
+        data: Record<string, unknown>
+      }>
     >(
-      `SELECT a.data->>'paymentId' AS payment_id, a."venueId" AS venue_id,
-              (p.amount + COALESCE(p."tipAmount", 0))::text AS monto, a.data
-       FROM "ActivityLog" a
-       LEFT JOIN "Payment" p ON p.id = a.data->>'paymentId' AND p."venueId" = a."venueId"
-       WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
-         AND a.action = $2 AND a.data->>'paymentId' IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || (a.data->>'paymentId') AND m.category = $4)
-       ORDER BY a."createdAt", a.id
+      `SELECT * FROM (
+         SELECT DISTINCT ON (a."entityId") a."entityId" AS solicitud, a."venueId" AS venue_id, a.action AS accion, a.data,
+                a."createdAt" AS creada, a.id AS bitacora,
+                CASE WHEN a.action = $2 THEN (p.amount + COALESCE(p."tipAmount", 0))::text
+                     ELSE ((s."amountCents" + COALESCE(s."tipCents", 0))::numeric / 100)::numeric(12, 2)::text END AS monto,
+                (SELECT array_agg(l.action ORDER BY l."createdAt", l.id) FROM "ActivityLog" l
+                 WHERE l.entity = 'TerminalPaymentRequest' AND l."entityId" = a."entityId"
+                   AND (l.action = $2 OR l.action = ANY($3::text[]))) AS senales
+         FROM "ActivityLog" a
+         LEFT JOIN "Payment" p ON a.action = $2 AND p.id = a.data->>'paymentId' AND p."venueId" = a."venueId"
+         LEFT JOIN "TerminalPaymentRequest" s ON s.id = a."entityId" AND s."venueId" = a."venueId"
+         WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+           AND (a.action = $2 OR a.action = ANY($3::text[])) AND a."entityId" IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $4 || a."entityId" AND m.category = $5)
+         -- El registrado gana; si no hay, la primera señal.
+         ORDER BY a."entityId", (a.action = $2) DESC, a."createdAt", a.id
+       ) primera
+       ORDER BY primera.creada, primera.bitacora
        LIMIT ${CASOS_POR_CORRIDA}`,
       DIAS_DE_LOS_DETECTORES,
       ACCION_APROBADO_TARDIO,
-      llaveDelAprobadoTardio(''),
+      ACCIONES_DE_SENAL_SIN_REGISTRAR,
+      llaveDeCobroTrasLiberar(''),
       CATEGORIA_APROBADO_TARDIO,
     )
     return abrirCasos(
       db,
-      sinCaso.map(a => ({
-        category: CATEGORIA_APROBADO_TARDIO,
-        key: llaveDelAprobadoTardio(a.payment_id),
-        venueId: a.venue_id,
-        amount: a.monto,
-        expectedState: {
-          orderId: (a.data.orderId as string | null) ?? null,
-          motivo:
-            'El banco aprobó tarde un cobro que se había dado por no cobrado: revisar si el cliente pagó otra vez y, si sí, devolverle uno',
-        },
-        observedState: { ...a.data, monto: a.monto } as Prisma.InputJsonValue,
-      })),
+      sinCaso.map(a => {
+        const registrado = a.accion === ACCION_APROBADO_TARDIO
+        return {
+          category: CATEGORIA_APROBADO_TARDIO,
+          key: llaveDeCobroTrasLiberar(a.solicitud),
+          venueId: a.venue_id,
+          amount: a.monto,
+          expectedState: { orderId: (a.data.orderId as string | null) ?? null, motivo: MOTIVO_DEL_COBRO_TRAS_LIBERAR },
+          observedState: {
+            ...a.data,
+            solicitud: a.solicitud,
+            registrado,
+            accion: a.accion,
+            senales: a.senales ?? [],
+            ...(registrado ? { monto: a.monto } : { montoPedido: a.monto }),
+          } as Prisma.InputJsonValue,
+        }
+      }),
     )
   })
 }

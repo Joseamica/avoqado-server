@@ -18,7 +18,7 @@ const fila = {
     { productId: 'p1', productName: 'Alitas', quantity: 2 },
   ]),
   createdById: 's1',
-  createdByName: 'Staff',
+  createdByName: 'Ana López',
   createdAt: new Date('2026-12-08T20:00:00Z'),
   updatedAt: new Date('2026-12-08T20:00:00Z'),
 }
@@ -50,7 +50,7 @@ describe('transferencias del POS: lo que las apps instaladas saben leer', () => 
     const body = res.json.mock.calls[0][0]
     expect(body.success).toBe(true)
     expect(body.data.id).toBe(fila.id)
-    expect(body).toMatchObject({ id: fila.id, venueId: 'v1', status: 'DRAFT', createdByName: 'Staff', createdAt: expect.any(String) })
+    expect(body).toMatchObject({ id: fila.id, venueId: 'v1', status: 'DRAFT', createdByName: 'Ana López', createdAt: expect.any(String) })
     expect(body.items).toHaveLength(2)
   })
 

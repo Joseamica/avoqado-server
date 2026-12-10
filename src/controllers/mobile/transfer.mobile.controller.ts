@@ -49,7 +49,7 @@ export const createTransfer = async (req: Request, res: Response, next: NextFunc
   try {
     const { venueId } = req.params
     const staffId = req.authContext?.userId || ''
-    const { fromLocationName, toLocationName, items, notes, staffName } = req.body
+    const { fromLocationName, toLocationName, items, notes } = req.body
 
     if (!fromLocationName || !toLocationName) {
       return res.status(400).json({ success: false, message: 'fromLocationName y toLocationName son requeridos' })
@@ -62,7 +62,6 @@ export const createTransfer = async (req: Request, res: Response, next: NextFunc
     const result = await transferService.createTransfer({
       venueId,
       staffId,
-      staffName: staffName || 'Staff',
       fromLocationName,
       toLocationName,
       items,

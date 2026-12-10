@@ -378,6 +378,13 @@ export const previewPublicationReversal = endpoint(async (req, res) => {
   )
 })
 
+/**
+ * Todo lo que escribe el catálogo maestro en la bitácora (`writeCatalogAudit` y sus envolturas) empieza con `CATALOG_`.
+ * Sin este filtro, la pantalla «Bitácora del catálogo maestro» le enseñaba a un ADMIN o LECTOR de la organización la
+ * bitácora de TODA la organización (hz:b18b3ed3:D3).
+ */
+const PREFIJO_DEL_CATALOGO = 'CATALOG_'
+
 export const listAudit = endpoint(async (req, res) => {
   const context = await readContext(req, ['venueId', 'staffId', 'action', 'entity', 'search', 'startDate', 'endDate', 'page', 'pageSize'])
   const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = parsed(
@@ -396,13 +403,14 @@ export const listAudit = endpoint(async (req, res) => {
       endDate: endDate as string | undefined,
       page,
       pageSize,
+      actionPrefix: PREFIJO_DEL_CATALOGO,
     }),
   )
 })
 
 export const listAuditActions = endpoint(async (req, res) => {
   const context = await readContext(req)
-  await respond(res, getDistinctActions(context.organizationId))
+  await respond(res, getDistinctActions(context.organizationId, PREFIJO_DEL_CATALOGO))
 })
 
 export const getVenueAccess = endpoint(async (req, res) => {
