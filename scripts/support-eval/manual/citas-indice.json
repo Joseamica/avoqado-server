@@ -1286,7 +1286,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/SincronizadorDeHuellas.kt": [
@@ -1296,7 +1296,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt": [
@@ -1320,7 +1320,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt": [
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt": [
@@ -1330,7 +1330,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/AtajosDeTeclado.kt": [
@@ -2594,7 +2594,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -5212,7 +5212,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -5314,7 +5314,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt": [
@@ -5344,7 +5344,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/EnElPanelWeb.kt": [
@@ -5366,7 +5366,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt": [
@@ -6314,7 +6314,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -6740,7 +6740,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       },
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
@@ -6896,7 +6896,7 @@
       },
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/end-of-day.mobile.service.ts": [
@@ -7204,7 +7204,7 @@
     "avoqado-android:desktop/lector4500/src/main/kotlin/com/avoqado/lector4500/TransporteUsb.kt": [
       {
         "pagina": "windows/personal/registrar-huellas",
-        "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+        "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/java/android/app/Activity.java": [

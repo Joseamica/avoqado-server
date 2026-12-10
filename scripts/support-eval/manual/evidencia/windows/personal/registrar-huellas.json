@@ -1,8 +1,8 @@
 {
   "pagina": "windows/personal/registrar-huellas",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b",
-  "version": "rama feat/huella-dactilar-windows en 8a85b302 (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
+  "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718",
+  "version": "rama feat/huella-dactilar-windows en 6202879f (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 825,
+      "linea": 834,
       "cita": "label = \"Ajustes\","
     },
     {
@@ -43,74 +43,74 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 58,
+      "linea": 60,
       "cita": "const val CONECTADO = \"Conectado\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 144,
+      "linea": 145,
       "cita": "e.lector == EstadoDelLector.Listo -> Text(T.CONECTADO, style = MaterialTheme.typography.bodyLarge)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 63,
+      "linea": 65,
       "cita": "const val SIN_ACTIVAR = \"Esta caja todavía no usa huellas\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 64,
+      "linea": 66,
       "cita": "const val ACTIVAR = \"Activar en esta caja\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 131,
+      "linea": 132,
       "cita": "item { Text(T.SIN_ACTIVAR, style = MaterialTheme.typography.titleSmall) }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 132,
+      "linea": 133,
       "cita": "PrimaryButton(text = T.ACTIVAR, onClick = vm::activar"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 67,
+      "linea": 69,
       "cita": "const val REGISTRAR = \"Registrar huella\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 124,
+      "linea": 125,
       "cita": "text = T.REGISTRAR,"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 73,
+      "linea": 75,
       "cita": "const val BUSCAR = \"Buscar persona\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 169,
+      "linea": 170,
       "cita": "placeholder = T.BUSCAR"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 75,
+      "linea": 77,
       "cita": "const val YA_TIENE_HUELLA = \"Ya tiene huella\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
       "linea": 175,
-      "cita": "Secundario(if (p.tieneHuella) \"$rol · ${T.YA_TIENE_HUELLA}\" else rol)"
+      "cita": "Secundario(T.detalle(RoleDisplay.label(null, p.rol).orEmpty(), p.tieneHuella, esTu = p.staffVenueId == paso.tu))"
     },
     {
       "paso": 4,
@@ -121,13 +121,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 89,
+      "linea": 99,
       "cita": "fun escribeTuPin(nombre: String) = \"${pila(nombre)}, escribe tu PIN para aceptar\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 76,
+      "linea": 79,
       "cita": "const val ACEPTAR = \"Aceptar\""
     },
     {
@@ -139,14 +139,14 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 90,
+      "linea": 100,
       "cita": "fun ponTuDedo(n: Int) = \"Pon tu dedo índice ($n de ${ParametrosDactilares.TOMAS})\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ParametrosDactilares.kt",
-      "linea": 11,
-      "cita": "const val TOMAS = 6"
+      "linea": 17,
+      "cita": "const val TOMAS = 4"
     },
     {
       "paso": 5,
@@ -157,27 +157,27 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 92,
-      "cita": "fun guardada(nombre: String) = \"Huella guardada, ${pila(nombre)}. Ya sirve en todas las cajas activadas de la sucursal.\""
+      "linea": 104,
+      "cita": "\"Huella guardada, ${pila(nombre)}.\" + if (enTodasLasCajas) \" Ya sirve en todas las cajas activadas de la sucursal.\" else \"\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 83,
+      "linea": 86,
       "cita": "const val ENTENDIDO = \"Entendido\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 70,
-      "cita": "Aviso(T.guardada(paso.nombre), reintentar = null, cerrar = T.ENTENDIDO, alCerrar = viewModel::cancelarAlta)"
+      "linea": 71,
+      "cita": "Aviso(T.guardada(paso.nombre, paso.enTodasLasCajas), reintentar = null, cerrar = T.ENTENDIDO, alCerrar = viewModel::cancelarAlta)"
     }
   ],
   "permisos": [
     {
       "permiso": "teams:update",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 815
+      "linea": 899
     },
     {
       "permiso": "teams:update",
@@ -200,17 +200,17 @@
     {
       "afirmacion": "Activar, registrar y quitar no empiezan sin internet: «Sin conexión: para registrar o quitar huellas se necesita internet. Mientras, entren con su PIN.»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 785
+      "linea": 868
     },
     {
       "afirmacion": "El texto sin internet",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 72
+      "linea": 74
     },
     {
       "afirmacion": "Si el internet se cae al guardar: «No se pudo guardar: revisa el internet.» con «Reintentar», con la misma llave y sin pedir el dedo",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 681
+      "linea": 629
     },
     {
       "afirmacion": "Quien ya tiene huella la sigue usando sin red: reconocer un dedo es local",
@@ -227,22 +227,22 @@
     {
       "ruta": "Sin teams:update, activar, registrar y quitar piden la autorización de un encargado",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 737
+      "linea": 805
     },
     {
       "ruta": "Activar sin permiso: «Se necesita autorización»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 350
+      "linea": 373
     },
     {
       "ruta": "Registrar sin permiso: la autorización se pide al «Aceptar»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 483
+      "linea": 506
     },
     {
       "ruta": "Quitar sin permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 381
+      "linea": 404
     },
     {
       "ruta": "Nadie registra su propia huella: «Pide a otro gerente que registre tu huella.»",
@@ -257,27 +257,27 @@
     {
       "ruta": "Quitar: botón junto a cada persona",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 119
+      "linea": 120
     },
     {
       "ruta": "Quitar: «¿Quitar la huella de {nombre}?»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 94
+      "linea": 106
     },
     {
       "ruta": "Quitar: «En todas las cajas tendrá que entrar con su PIN.»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 95
+      "linea": 112
     },
     {
       "ruta": "Quitar: botón de confirmar",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 86
+      "linea": 87
     },
     {
       "ruta": "Quitar: «Huella quitada»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 69
+      "linea": 71
     },
     {
       "ruta": "Quitar también en el panel, en la ficha de la persona",
@@ -287,32 +287,32 @@
     {
       "ruta": "Problema: «Registrar huella» en gris sin el lector «Conectado»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 126
+      "linea": 127
     },
     {
       "ruta": "Problema: «No veo el lector»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 59
+      "linea": 61
     },
     {
       "ruta": "Problema: «Elige el lector»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 61
+      "linea": 63
     },
     {
       "ruta": "Problema: cada lector sale como «USB …»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt",
-      "linea": 153
+      "linea": 154
     },
     {
       "ruta": "Problema: el lector cambia de nombre",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 62
+      "linea": 64
     },
     {
       "ruta": "Problema: «Falta el controlador del lector»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 60
+      "linea": 62
     },
     {
       "ruta": "Problema: falta el controlador o lo tiene otro programa",
@@ -337,32 +337,37 @@
     {
       "ruta": "Problema: «No pude registrar tu huella…»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 78
+      "linea": 81
     },
     {
       "ruta": "Problema: «Este dedo ya está registrado como {nombre}.»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 91
+      "linea": 101
     },
     {
       "ruta": "Problema: «Este dedo se parece a otra huella registrada…»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 79
+      "linea": 82
     },
     {
       "ruta": "Problema: «Se venció el registro. Empieza otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 86
+      "linea": 89
     },
     {
       "ruta": "Problema: el registro vence a los 3 minutos",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ParametrosDactilares.kt",
-      "linea": 20
+      "linea": 26
+    },
+    {
+      "ruta": "Problema: «Este negocio no usa la autorización de un encargado…» (autorización con código apagada; OVERRIDE_DISABLED)",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
+      "linea": 94
     },
     {
       "ruta": "Problema: «La autorización venció…»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 84
+      "linea": 87
     },
     {
       "ruta": "Problema: «Esta caja necesita actualizarse para registrar huellas.»",
@@ -372,12 +377,17 @@
     {
       "ruta": "Problema: «No pude guardar las huellas en esta computadora…»",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 71
+      "linea": 73
     },
     {
       "ruta": "La «Primera vez» llena la cajita: registrar no guarda el PIN en la caja",
       "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
-      "linea": 176
+      "linea": 197
+    },
+    {
+      "ruta": "El aviso de la autorización apagada sale de verdad al fallar la autorización con ese código",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt",
+      "linea": 843
     }
   ],
   "aparato": {

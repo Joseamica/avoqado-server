@@ -8,7 +8,7 @@ requiredPermissions:
   - teams:update
 versionMin: 2.25.75
 sourceRepo: avoqado-android
-sourceRef: 8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b
+sourceRef: 6202879ff84c188528446e7618b56ac6f6c41718
 keywords:
   - lector de huellas
   - huella digital
@@ -41,7 +41,7 @@ Cada persona registra su huella una sola vez y le sirve en todas las cajas activ
 2. Si dice «Esta caja todavía no usa huellas», da clic en *Activar en esta caja*. Se hace una vez en cada computadora.
 3. Da clic en *Registrar huella* y elige a la persona; puedes usar *Buscar persona*. Si ya tiene, junto a su puesto dice «· Ya tiene huella».
 4. La persona lee el aviso, escribe su PIN donde dice «{nombre}, escribe tu PIN para aceptar» y da clic en *Aceptar*.
-5. Con «Pon tu dedo índice (1 de 6)», la persona pone el mismo dedo 6 veces, plano y centrado, hasta llenar la barra.
+5. Con «Pon tu dedo índice (1 de 4)», la persona pone el mismo dedo 4 veces, plano y centrado, hasta que se llene la huella en pantalla.
 6. Cuando salga «Huella guardada, {nombre}. Ya sirve en todas las cajas activadas de la sucursal.», da clic en *Entendido*.
 
 ## Quitar una huella
@@ -59,6 +59,7 @@ En la misma página, en «Con huella en esta sucursal», da clic en *Quitar* jun
 - Si sale «No pude registrar tu huella: pon el dedo plano, centrado y siempre igual», vuelve a poner el mismo dedo, sin moverlo.
 - Si sale «Este dedo ya está registrado como {nombre}.» o «Este dedo se parece a otra huella registrada. Usa otro dedo.», registra otro dedo.
 - Si sale «Se venció el registro. Empieza otra vez.», pasaron unos 3 minutos: da clic en *Entendido* y vuelve a *Registrar huella*.
+- Si sale «Este negocio no usa la autorización de un encargado: un gerente tiene que entrar con su usuario («Cambiar usuario») y hacerlo aquí. Nadie registra su propia huella.», el negocio tiene apagado el PIN de gerente: que un gerente entre con su usuario (*Cambiar usuario*) y la registre ahí; o prende *Activar el PIN de gerente* en el panel, en *Información del local* › *Información Básica*.
 - Si sale «La autorización venció. Pide otra vez que autorice un gerente.», vuelve a empezar y que un encargado autorice otra vez.
 - Si sale «Esta caja necesita actualizarse para registrar huellas.», actualiza el POS.
 - Si sale «No pude guardar las huellas en esta computadora. Mientras, entren con su PIN.», todos entran con su PIN; si el aviso no se quita, pide ayuda.
