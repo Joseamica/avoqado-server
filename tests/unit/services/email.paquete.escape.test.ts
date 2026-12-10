@@ -48,11 +48,11 @@ it('invitación al equipo: quien invita, negocio, puesto y organización', async
   expect(envio.mock.calls[0][0].html).toContain('href="https://app.avoqado.io/invite/abc"')
 })
 
-it('comprobante SPEI rechazado: el motivo', async () => {
+it('comprobante SPEI rechazado: el motivo y la dirección del botón', async () => {
   await emailService.sendTerminalOrderSpeiRejected({
     order: { orderNumber: 'AVQ-1', contactEmail: 'a@correo.mx' } as any,
     reason: LIGA,
-    orderDetailUrl: 'https://app.avoqado.io/pedido',
+    orderDetailUrl: `https://app.avoqado.io/venues/${LIGA}/pedido`,
   })
-  revisa(1)
+  revisa(2)
 })
