@@ -348,9 +348,12 @@ describe('Venue Dashboard Service', () => {
 
       await updateVenue(orgId, venueId, { name: 'Nuevo' }, { staffId: 'staff-9' })
 
-      expect(prisma.$transaction).toHaveBeenCalled()
+      // Codex r4 #2: espera la fila hasta 15 s, no los 5 s de Prisma (antes el UPDATE suelto esperaba sin límite propio)
+      expect((prisma.$transaction as jest.Mock).mock.calls[0][1]).toEqual({ timeout: 15_000 })
       expect(String((prisma.$queryRaw as jest.Mock).mock.calls[0][0].join('?'))).toContain('FOR NO KEY UPDATE')
       expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: { name: { antes: 'Ya cambiado', despues: 'Nuevo' } } })
+      // Codex r3 #3 y r4: sin organización propia, como en develop (el registro corporativo lo encuentra por la sucursal)
+      expect((logAction as jest.Mock).mock.calls[0][0]).not.toHaveProperty('organizationId')
     })
 
     it('la liga de una imagen no se copia a la bitácora (trae el token de descarga)', async () => {
@@ -360,15 +363,6 @@ describe('Venue Dashboard Service', () => {
       await updateVenue(orgId, venueId, { logo: 'https://x/nuevo.png?token=BBB' }, { staffId: 'staff-9' })
 
       expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: { logo: { cambio: true } } })
-    })
-
-    it('la bitácora va a la organización de la fila escrita, no a la de la lectura previa (traslado a la vez)', async () => {
-      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue })
-      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, organizationId: 'org-nueva', name: 'Nuevo' })
-
-      await updateVenue(orgId, venueId, { name: 'Nuevo' }, { staffId: 'staff-9' })
-
-      expect((logAction as jest.Mock).mock.calls[0][0].organizationId).toBe('org-nueva')
     })
 
     // hz:f32fb920:D6 — la bitácora dice quién guardó y qué cambió (antes → después), sin valores de secretos.
@@ -398,7 +392,6 @@ describe('Venue Dashboard Service', () => {
       expect(logAction).toHaveBeenCalledWith(
         expect.objectContaining({
           staffId: 'staff-9',
-          organizationId: orgId,
           action: 'VENUE_UPDATED',
           data: {
             changes: {

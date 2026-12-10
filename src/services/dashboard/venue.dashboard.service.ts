@@ -413,10 +413,13 @@ export async function updateVenue(
           }
           return escribir(tx)
         })
-      : await prisma.$transaction(async tx => {
-          await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
-          return escribir(tx)
-        })
+      : await prisma.$transaction(
+          async tx => {
+            await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+            return escribir(tx)
+          },
+          { timeout: 15_000 }, // Codex r4 #2: espera la fila como el UPDATE suelto de antes, no los 5 s de Prisma
+        )
 
   // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
@@ -473,7 +476,6 @@ export async function updateVenue(
   void logAction({
     staffId: options?.staffId ?? null,
     venueId,
-    organizationId: updatedVenue.organizationId, // la de la fila escrita (Codex r3 #3: un traslado a la vez no la desvía)
     action: 'VENUE_UPDATED',
     entity: 'Venue',
     entityId: venueId,
