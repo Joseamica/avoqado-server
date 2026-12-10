@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T21:58:29.488Z",
-  "approvedHash": "ad70850e7be97319d99c495d574c1bebe04e7a99c7e42e7b47374ccaf87947b8",
+  "approvedAt": "2026-12-10T01:06:53.531Z",
+  "approvedHash": "93d7c1f7d6f37d71d722d011b6892e7c2c5f52999f8bbb0bbdf98bf0375deccd",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -172,6 +172,15 @@
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "android/inventario/recibir-traslado": {
+      "sha256": "473c2a147c1649239457f78e577042d8bb0adeec356093c709c81f83253e9210",
+      "requiredPermissions": [
+        "inventory-transfers:read",
+        "inventory-transfers:receive"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -819,6 +828,16 @@
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/recibir-traslado": {
+      "sha256": "80b7c55e4d1e30f8dc692fe83edf086c133b0f2a0999de734ebc6f77034bf2a0",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory-transfers:read",
+        "inventory-transfers:receive"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1639,6 +1658,15 @@
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "windows/inventario/recibir-traslado": {
+      "sha256": "84e70094eff045ef17b766106347c3e794c1376182b22f9c36b2c56fa906bca5",
+      "requiredPermissions": [
+        "inventory-transfers:read",
+        "inventory-transfers:receive"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
