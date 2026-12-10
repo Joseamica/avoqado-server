@@ -399,6 +399,7 @@ describe('De punta a punta: un sobrepago real', () => {
       await otraCorrida.end()
     }
 
+    // Sólo el vigilante: los detectores de fuentes pueden encontrar filas que otras suites dejaron en esta misma base.
     await expect(abrirCasosPorDetectores(await leer(orderId))).resolves.toEqual(expect.objectContaining({ vigilante: 1 }))
     expect(await abiertosDe(orderId)).toBe(1)
   })
