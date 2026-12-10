@@ -36,7 +36,14 @@ const db = prisma as unknown as {
 }
 const info = logger.info as jest.Mock
 /** Lo que devuelven los detectores de fuentes cuando no encuentran nada (hz:cf0cb7d8:D2, D1, D3 y D5). */
-const FUENTES_EN_CERO = { tarjetasTardias: 0, aprobadosTardios: 0, blumonSinAviso: 0, blumonHuerfanos: 0, depositosRechazados: 0 }
+const FUENTES_EN_CERO = {
+  tarjetasTardias: 0,
+  aprobadosTardios: 0,
+  blumonSinAviso: 0,
+  blumonHuerfanos: 0,
+  depositosRechazados: 0,
+  cobrosEnSucursalSinVentas: 0,
+}
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
 
@@ -118,11 +125,13 @@ function responder(r: {
   sinAviso?: unknown
   huerfanos?: unknown
   depositos?: unknown
+  sucursal?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
+    if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -457,6 +466,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       blumonSinAviso: 0,
       blumonHuerfanos: 0,
       depositosRechazados: 0,
+      cobrosEnSucursalSinVentas: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
@@ -499,10 +509,8 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     responder({ depositos: new Error('reservas lentas') })
     await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
       vigilante: 0,
-      tarjetasTardias: 0,
-      aprobadosTardios: 0,
-      blumonSinAviso: 0,
-      blumonHuerfanos: 0,
+      ...FUENTES_EN_CERO,
+      depositosRechazados: undefined,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] depósitos rechazados', expect.objectContaining({ error: 'reservas lentas' }))
     const orden = consultas()
@@ -511,6 +519,60 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     expect(sql).toContain('"refundStatus" = \'FAILED\' AND r."depositStatus" = \'PAID\'')
     expect(sql).toMatch(/LIMIT 500/)
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_DEPOSITOS_RECHAZADOS_MS}`)
+  })
+
+  // hz:cf0cb7d8:D4 (dirección «B»): el aviso de la bitácora de un cobro en una sucursal con las ventas apagadas abre su caso.
+  it('un aviso de cobro en sucursal sin ventas ⇒ abre su caso con la llave del cobro, su monto y el detalle', async () => {
+    responder({
+      sucursal: [
+        {
+          llave: 'sucursal-sin-ventas:pay-1',
+          venue_id: 'venue',
+          data: { via: 'cobro-de-cuenta', paymentId: 'pay-1', orderId: 'ord-1' },
+          monto: '115.00',
+        },
+      ],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    const r = await casos.abrirCasosPorDetectores([])
+
+    expect(r.cobrosEnSucursalSinVentas).toBe(1)
+    const llamada = db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE')
+    expect(llamada?.[0]).toEqual({
+      data: [
+        expect.objectContaining({
+          stripeEventId: 'sucursal-sin-ventas:pay-1',
+          venueId: 'venue',
+          amount: '115.00',
+          expectedState: expect.objectContaining({ paymentId: 'pay-1', orderId: 'ord-1' }),
+          observedState: expect.objectContaining({ via: 'cobro-de-cuenta' }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('el de cobros en sucursal sin ventas va al final, con tope; si falla, se reporta y no borra lo demás', async () => {
+    responder({ sucursal: new Error('bitácora lenta') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
+      vigilante: 0,
+      ...FUENTES_EN_CERO,
+      cobrosEnSucursalSinVentas: undefined,
+    })
+    expect(error).toHaveBeenCalledWith(
+      '❌ [Casos de dinero] cobros en sucursal sin ventas',
+      expect.objectContaining({ error: 'bitácora lenta' }),
+    )
+    const orden = consultas()
+    expect(orden.findIndex(q => q.includes('FROM "Reservation" r'))).toBeLessThan(
+      orden.findIndex(q => q.includes("'sucursal-sin-ventas:'")),
+    )
+    const sql = orden.find(q => q.includes("'sucursal-sin-ventas:'")) ?? ''
+    expect(sql).toContain('make_interval(days => $1::int)')
+    expect(sql).toMatch(/LIMIT 500/)
+    const params = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes("'sucursal-sin-ventas:'"))?.slice(1)
+    expect(params).toEqual([30, 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE', 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE'])
   })
 
   it('otra corrida trae el candado ⇒ tampoco corre este detector', async () => {
