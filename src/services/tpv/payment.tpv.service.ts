@@ -4062,6 +4062,9 @@ export async function recordOrderPayment(
   // Codex r5 #3: el aviso se decide DESPUÉS del commit (`avisarDineroEnSucursalSinVentas` lee la sucursal ya registrado el cobro).
   const dineroCapturadoEnLaCuenta = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
   if (!dineroCapturadoEnLaCuenta) await assertVenueSalesEnabled(venueId)
+  // hz:cf0cb7d8:D4 (Codex r5 #3 de la bandeja): lo que la transacción vio de la sucursal. Si la vio apagada, el aviso sale aunque el
+  // dueño las prenda antes de avisar; si la vio prendida, el aviso vuelve a leerla (un apagado confirmado en medio también avisa).
+  let sinVentasVista = false
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
   const totalAmount = paymentData.amount / 100
@@ -4401,7 +4404,7 @@ export async function recordOrderPayment(
         })
         // hz:ddfcd1d0:D5 (B del cobro): la base niega un cobro nuevo en una sucursal con las ventas apagadas. La tarjeta que el banco
         // YA cobró se registra igual (el aprobado manda): se declara ESTA cuenta, sólo en esta transacción.
-        if (dineroCapturadoEnLaCuenta) await declararSinVentaNuevaEnTx(tx, venueId, activeOrder.id, 'dinero-capturado')
+        if (dineroCapturadoEnLaCuenta) sinVentasVista = await declararSinVentaNuevaEnTx(tx, venueId, activeOrder.id, 'dinero-capturado')
 
         // Create the payment record
         const newPayment = await tx.payment.create({
@@ -5369,7 +5372,7 @@ export async function recordOrderPayment(
         amount: String(payment.amount),
         terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
       },
-      false,
+      sinVentasVista,
     )
   }
 
