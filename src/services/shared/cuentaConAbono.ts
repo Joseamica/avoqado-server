@@ -167,34 +167,13 @@ export const CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO =
 export const CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO =
   'El pago de esta cuenta ya se devolvió, pero su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
 /**
- * hz:26a49023:D7: separar y dividir por puesto se rechazan con PAID, PARTIAL o un cobro registrado (no cambia), pero con un abono la
- * cuenta todavía debe: «ya pagada» confundía. No piden devolver nada: con el pago devuelto la cuenta sigue en PARTIAL y sigue sin
- * separarse.
+ * hz:26a49023:D7: separar y dividir por puesto se rechazan con PAID, PARTIAL o un cobro registrado (eso no cambia), pero con un abono la
+ * cuenta todavía debe y «ya pagada» confundía. Un solo texto, cierto en todos esos casos (abono vivo, devuelto, centavos, vales con el
+ * cierre atrasado; Codex r1 #1 #2 #4) y SIN consulta nueva en el rechazo: una consulta ahí podía vencerse y la cola sin red convertía
+ * el rechazo definitivo en RETRY (Codex r1 #3). PAID sigue «ya pagada».
  */
-export const CUENTA_CON_ABONO_SIN_SEPARAR = 'Esta cuenta ya tiene un pago: ya no se puede separar. Cobra lo que falta tal como está.'
-export const CUENTA_DEVUELTA_SIN_SEPARAR =
-  'El pago de esta cuenta ya se devolvió, pero ya no se puede separar. Cobra lo que falta tal como está.'
-export const CUENTA_CON_ABONO_SIN_DIVIDIR =
-  'Esta cuenta ya tiene un pago: ya no se puede dividir por puesto. Cobra lo que falta tal como está.'
-export const CUENTA_DEVUELTA_SIN_DIVIDIR =
-  'El pago de esta cuenta ya se devolvió, pero ya no se puede dividir por puesto. Cobra lo que falta tal como está.'
-
-/**
- * El texto del rechazo de separar o dividir, ya decidido el rechazo (sólo se llama ahí: la consulta de cobros no toca el camino que
- * pasa). PAID sigue «ya pagada»; un abono vivo (o el de una cuenta vieja que sólo está en la cabecera), «ya tiene un pago»; lo demás
- * (devuelto sin reabrir, o devuelto y reabierto: PARTIAL con $0), «ya se devolvió».
- */
-export async function textoAlPartirCuentaConPagoEnTx(
-  tx: Prisma.TransactionClient,
-  venueId: string,
-  cuenta: { id: string; paymentStatus: string | null; paidAmount: Monto },
-  textos: { pagada: string; conAbono: string; devuelto: string },
-): Promise<string> {
-  if (cuenta.paymentStatus === 'PAID') return textos.pagada
-  const abono = await abonoDeLaCuentaEnTx(tx, venueId, cuenta)
-  if (abono === 'ABONO' || (!abono && cabeceraConPago(cuenta))) return textos.conAbono
-  return textos.devuelto
-}
+export const CUENTA_CON_COBRO_SIN_SEPARAR = 'Esta cuenta ya tiene un cobro registrado: se separa antes de cobrar.'
+export const CUENTA_CON_COBRO_SIN_DIVIDIR = 'Esta cuenta ya tiene un cobro registrado: se divide por puesto antes de cobrar.'
 
 export const CARGO_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
