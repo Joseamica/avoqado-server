@@ -817,6 +817,10 @@
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       },
       {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
+      },
+      {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
         "sourceRef": "a4e7d854341cdef73bf94ff109a9b54e0f029bf9"
       },
@@ -5333,6 +5337,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
+      },
+      {
         "pagina": "android/personal/cambiar-de-usuario",
         "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0"
       },
@@ -5385,6 +5393,12 @@
       {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt": [
+      {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt": [
@@ -5503,6 +5517,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt": [
       {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "703766777aab037bdefbf310f3e9948c6c28bc0d"
       },
@@ -5539,6 +5557,10 @@
       {
         "pagina": "android/mesas/cliente-y-comensales-de-la-mesa",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+      },
+      {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -5615,6 +5637,10 @@
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
       },
       {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "d6c3f302cb00ce545e3b1f07923438ffef463b44"
       },
@@ -5659,6 +5685,10 @@
       {
         "pagina": "android/mesas/anular-producto-enviado",
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+      },
+      {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
       },
       {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
@@ -6325,6 +6355,10 @@
       {
         "pagina": "android/mesas/anular-producto-enviado",
         "sourceRef": "9ffba05b58cda839dd74906ede1cca3847653a42"
+      },
+      {
+        "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+        "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",

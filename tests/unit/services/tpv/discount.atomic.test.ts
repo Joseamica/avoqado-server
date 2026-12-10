@@ -829,7 +829,14 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
       where: { id: 'od-nueva' },
       data: {
         amount: 20,
-        reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: { cafe: 1000, otro: 1000 } },
+        reparto: {
+          v: 1,
+          alcance: 'CUENTA',
+          conPromociones: false,
+          espejo: false,
+          renglones: { cafe: 1000, otro: 1000 },
+          sobreLoRebajado: true,
+        },
       },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])

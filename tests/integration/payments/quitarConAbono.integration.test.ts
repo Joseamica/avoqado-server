@@ -10,7 +10,14 @@ import socketManager from '@/communication/sockets/managers/socketManager'
 import { addItemsToOrder, compItems, removeOrderItem, voidItems } from '@/services/tpv/order.tpv.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
 import { applyServiceCharge, removeServiceCharge, syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
-import { mergeOrders, splitOrderBySeat, splitOrderItems, updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import {
+  mergeOrders,
+  removeOrderDiscount,
+  splitOrderBySeat,
+  splitOrderItems,
+  updateOrderDetails,
+} from '@/services/mobile/order.mobile.service'
+import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
 
@@ -1407,5 +1414,127 @@ describe('D3 «A»: la pesada con abono', () => {
     } finally {
       await prisma.product.update({ where: { id: quesoId }, data: { price: 100 } })
     }
+  })
+})
+
+/**
+ * hz:26a49023:D1: con un abono, «usar puntos», «quitar descuento» y la cortesía de toda la cuenta dejan de decir «orden ya pagada».
+ * Sólo cambia el aviso: lo que se rechazaba se rechaza y lo que entraba entra.
+ */
+describe('hz:26a49023:D1: puntos, quitar descuento y cortesía de la cuenta dicen la verdad', () => {
+  const PUNTOS_CON_ABONO =
+    'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.'
+  const PUNTOS_DEVUELTO =
+    'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden canjear puntos. Cobra lo que falta tal como está.'
+  const DESCUENTO_CON_ABONO = 'Esta cuenta ya tiene un pago: su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
+  const DESCUENTO_DEVUELTO =
+    'El pago de esta cuenta ya se devolvió, pero su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
+  const YA_PAGADA = 'No se puede modificar una orden ya pagada'
+  let clienteId: string
+
+  beforeAll(async () => {
+    await prisma.loyaltyConfig.create({ data: { venueId, active: true, redemptionRate: new Prisma.Decimal(0.01), minPointsRedeem: 1 } })
+    clienteId = (await prisma.customer.create({ data: { venueId, firstName: 'Prueba', loyaltyPoints: 5000 } })).id
+  })
+
+  afterAll(async () => {
+    await prisma.orderDiscount.deleteMany({ where: { order: { venueId } } })
+    await prisma.loyaltyTransaction.deleteMany({ where: { customerId: clienteId } })
+    await prisma.order.updateMany({ where: { venueId, customerId: clienteId }, data: { customerId: null } })
+    await prisma.customer.deleteMany({ where: { venueId } })
+    await prisma.loyaltyConfig.deleteMany({ where: { venueId } })
+  })
+
+  async function conCliente() {
+    const o = await cuenta()
+    await prisma.order.update({ where: { id: o.id }, data: { customerId: clienteId } })
+    return o
+  }
+  async function conDescuento() {
+    const o = await cuenta()
+    const fila = await prisma.orderDiscount.create({
+      data: { orderId: o.id, type: 'FIXED_AMOUNT', name: 'Cinco', value: new Prisma.Decimal(5), amount: new Prisma.Decimal(5) },
+    })
+    await prisma.order.update({
+      where: { id: o.id },
+      data: { discountAmount: new Prisma.Decimal(5), total: new Prisma.Decimal(95), remainingBalance: new Prisma.Decimal(95) },
+    })
+    return { ...o, filaId: fila.id }
+  }
+  const puntos = async () => (await prisma.customer.findUniqueOrThrow({ where: { id: clienteId } })).loyaltyPoints
+  const canjear = (orderId: string) => redeemPointsToOrder(venueId, orderId, clienteId, 100, staffId)
+  const quitarDescuento = (o: { id: string; filaId: string }) => removeOrderDiscount(venueId, o.id, o.filaId, staffId)
+
+  it('usar puntos con abono dice «primero devuelve el pago» y, devuelto el abono, sí entra', async () => {
+    const o = await conCliente()
+    await abonar(o.id)
+    const [antes, saldo] = [await foto(o.id), await puntos()]
+    await expect(canjear(o.id)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: PUNTOS_CON_ABONO })
+    expect(await foto(o.id)).toEqual(antes)
+    expect(await puntos()).toBe(saldo)
+    await devolver(o.id)
+    await expect(canjear(o.id)).resolves.toMatchObject({ pointsRedeemed: 100 })
+  })
+
+  it('usar puntos con el pago devuelto que sigue aplicado habla de puntos', async () => {
+    const o = await conCliente()
+    await abonar(o.id)
+    await devolver(o.id, 30, false)
+    await expect(canjear(o.id)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: PUNTOS_DEVUELTO })
+  })
+
+  it('usar puntos en una cuenta pagada completa sigue diciendo «orden ya pagada»', async () => {
+    const o = await conCliente()
+    await abonar(o.id, 100)
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID' } })
+    await expect(canjear(o.id)).rejects.toMatchObject({ statusCode: 400, message: YA_PAGADA })
+  })
+
+  it('quitar un descuento con abono dice que ya tiene un pago, y devolverlo no lo destraba', async () => {
+    const o = await conDescuento()
+    await abonar(o.id)
+    const antes = await foto(o.id)
+    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: DESCUENTO_CON_ABONO })
+    await devolver(o.id)
+    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: DESCUENTO_DEVUELTO })
+    expect(await foto(o.id)).toEqual(antes)
+    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
+  })
+
+  it('quitar un descuento con el pago devuelto que sigue aplicado lo dice', async () => {
+    const o = await conDescuento()
+    await abonar(o.id)
+    await devolver(o.id, 30, false)
+    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: DESCUENTO_DEVUELTO })
+  })
+
+  it.each([
+    ['pagada completa', { paymentStatus: 'PAID' as const }],
+    ['vieja con el pago sólo en el resumen', { paymentStatus: 'PARTIAL' as const, paidAmount: new Prisma.Decimal(70) }],
+  ])('quitar un descuento en una cuenta %s sigue diciendo «orden ya pagada»', async (_caso, cabecera) => {
+    const o = await conDescuento()
+    await prisma.order.update({ where: { id: o.id }, data: cabecera })
+    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, message: YA_PAGADA })
+    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
+  })
+
+  it('regresión: con la cabecera en PENDING y un cobro registrado, quitar el descuento sigue entrando (sube la cuenta)', async () => {
+    const o = await conDescuento()
+    await abonar(o.id)
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PENDING' } })
+    await expect(quitarDescuento(o)).resolves.toBeDefined()
+    expect((await foto(o.id)).total).toBe(100)
+  })
+
+  it('«Cortesía en la cuenta» sobre una cuenta pagada completa dice «orden ya pagada», no que devuelvan', async () => {
+    const o = await cuenta()
+    await abonar(o.id, 100)
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID' } })
+    const antes = await foto(o.id)
+    await expect(compWholeOrder({ venueId, orderId: o.id, reason: 'prueba', staffId })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'No se puede dar cortesía en una orden ya pagada',
+    })
+    expect(await foto(o.id)).toEqual(antes)
   })
 })
