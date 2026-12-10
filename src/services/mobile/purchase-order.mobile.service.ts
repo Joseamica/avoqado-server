@@ -351,6 +351,12 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
     updateData.rejectedAt = new Date()
   }
 
+  // Codex r10 #1: «Enviada» otra vez con una versión que ya no es la de hoy (otra tablet la envió, o la respuesta se perdió) no
+  // contesta «Enviada»: la tablet ofrecería el correo con lo que nadie revisó. Sin versión (apps viejas) contesta como siempre.
+  if (repetido && updatedAt && po.updatedAt.getTime() !== new Date(updatedAt).getTime()) {
+    throw new ConflictError('Esta orden ya se envió. Revisa lo que lleva antes de mandarla por correo.')
+  }
+
   const updated = await prisma.$transaction(async tx => {
     if (!repetido) {
       if (po.status === 'REJECTED' && newStatus === 'DRAFT') await apartarFolio(tx, venueId)

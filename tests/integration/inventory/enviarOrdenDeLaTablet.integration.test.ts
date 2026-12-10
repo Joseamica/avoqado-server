@@ -160,6 +160,21 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     await expect(updateStatus(po.id, n.venueId, 'SENT', n.staffId, nueva)).resolves.toMatchObject({ status: 'SENT' })
   })
 
+  it('P1 (Codex r10 #1) otra tablet ya la envió: «Enviar orden» con la versión vieja contesta 409, no «Enviada»', async () => {
+    const n = await negocio()
+    const po = await orden(n)
+    const vista = po.updatedAt.toISOString()
+    await new Promise(res => setTimeout(res, 5))
+    await updateStatus(po.id, n.venueId, 'SENT', n.staffId) // la otra tablet (o una app vieja, sin versión)
+
+    await expect(updateStatus(po.id, n.venueId, 'SENT', n.staffId, vista)).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'Esta orden ya se envió. Revisa lo que lleva antes de mandarla por correo.',
+    })
+    // Sin versión (app vieja) el repetido sigue contestando como siempre.
+    await expect(updateStatus(po.id, n.venueId, 'SENT', n.staffId)).resolves.toMatchObject({ status: 'SENT' })
+  })
+
   it('P1 «Mandar por correo»: UN correo al proveedor con copia a quien la manda, con su llave; la ficha dice «enviado»', async () => {
     const n = await negocio()
     const po = await enviada(n)
@@ -195,10 +210,14 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     const po = await enviada(n)
     const llave = randomUUID()
 
-    await Promise.all([mandar(n, po, llave), mandar(n, po, llave)])
-    await mandar(n, po, llave)
+    const respuestas = await Promise.all([mandar(n, po, llave), mandar(n, po, llave)])
+    respuestas.push(await mandar(n, po, llave))
+    expect(respuestas).toEqual(Array(3).fill({ estado: 'ENVIADO', correo: PROVEEDOR }))
 
-    expect(sellado).toHaveBeenCalledTimes(3)
+    // Codex r8 #4: la llave que ya terminó no vuelve a Resend; dos toques simultáneos pueden llegar los dos (Resend deduplica).
+    const vecesConLaLlave = sellado.mock.calls.length
+    expect(vecesConLaLlave).toBeGreaterThanOrEqual(1)
+    expect(vecesConLaLlave).toBeLessThanOrEqual(2)
     const peticiones = sellado.mock.calls.map(([o]) => o)
     for (const o of peticiones) {
       expect(o.idempotencyKey).toBe(`orden-de-compra:${llave}`)
@@ -208,8 +227,21 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
 
     // Tocar otra vez «Mandar por correo» es otra confirmación: otra llave, a propósito.
     await mandar(n, po)
-    expect(sellado.mock.calls[3][0].idempotencyKey).not.toBe(`orden-de-compra:${llave}`)
+    expect(sellado).toHaveBeenCalledTimes(vecesConLaLlave + 1)
+    expect(sellado.mock.calls[vecesConLaLlave][0].idempotencyKey).not.toBe(`orden-de-compra:${llave}`)
     expect(await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')).toHaveLength(2)
+  })
+
+  it('P1 (Codex r10 #7) el reintento de un correo que ya salió contesta «enviado» aunque la orden cambió después', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const llave = randomUUID()
+    expect(await mandar(n, po, llave)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
+    // La respuesta se perdió y, mientras, alguien la cambió en el panel (otra versión).
+    await prisma.purchaseOrder.update({ where: { id: po.id }, data: { notes: 'recibieron una parte' } })
+
+    expect(await mandar(n, po, llave)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
+    expect(sellado).toHaveBeenCalledTimes(1)
   })
 
   it('P1 la orden cambió desde que se abrió: 409 y no sale nada', async () => {
@@ -340,7 +372,7 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     await mandar(n, po, llave)
     const tags = { orden_de_compra: po.id, orden_de_compra_llave: llave }
 
-    await registrarAvisoDelCorreoDeLaOrden({ type: 'email.bounced', data: { to: [n.staffEmail], tags, bounce: { type: 'Permanent' } } })
+    await registrarAvisoDelCorreoDeLaOrden({ type: 'email.bounced', data: { to: [n.staffEmail], tags } })
     await registrarAvisoDelCorreoDeLaOrden({ type: 'email.delivered', data: { to: [n.staffEmail], tags } })
     expect((await getPurchaseOrder(po.id, n.venueId)).correoAlProveedor.ultimo).toMatchObject({ estado: 'EN_DUDA' })
 

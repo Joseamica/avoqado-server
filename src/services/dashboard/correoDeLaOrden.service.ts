@@ -200,6 +200,17 @@ export async function mandarCorreoDeLaOrden(args: {
     const [bloqueada] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "PurchaseOrder" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
     if (!bloqueada) throw new NotFoundError('No encontramos esta orden de compra.')
+    // La misma llave que ya terminó (salió o rebotó) no vuelve a Resend: se contesta cómo terminó (Codex r8 #4). Va antes que la
+    // versión: si la respuesta se perdió y la orden cambió después, el reintento sabe que sí salió (Codex r10 #7).
+    const deEstaLlave = await tx.activityLog.findMany({
+      where: { ...filtroDelCorreo(venueId, id), data: { path: ['confirmationKey'], equals: confirmationKey } },
+      take: 30,
+      select: CAMPOS_DE_LA_FILA,
+    })
+    const yaTermino = deEstaLlave.length > 0 ? estadoDeLaLlave(deEstaLlave) : null
+    if (yaTermino && (yaTermino.estado === 'ENVIADO' || yaTermino.estado === 'REBOTO')) {
+      return { tipo: 'terminado' as const, estado: yaTermino.estado, correo: yaTermino.correo }
+    }
     const po = await tx.purchaseOrder.findFirstOrThrow({ where: { id, venueId }, include: incluirParaElCorreo })
     if (po.updatedAt.getTime() !== new Date(args.vista).getTime()) {
       throw new ConflictError('La orden cambió desde que la abriste. Ábrela de nuevo antes de mandarla.', 'PURCHASE_ORDER_CHANGED')
@@ -211,17 +222,6 @@ export async function mandarCorreoDeLaOrden(args: {
         'El correo del proveedor cambió desde que lo viste. Ábrela de nuevo antes de mandarla.',
         'PURCHASE_ORDER_CHANGED',
       )
-    }
-
-    // La misma llave que ya terminó (salió o rebotó) no vuelve a Resend: se contesta cómo terminó (Codex r8 #4).
-    const deEstaLlave = await tx.activityLog.findMany({
-      where: { ...filtroDelCorreo(venueId, id), data: { path: ['confirmationKey'], equals: confirmationKey } },
-      take: 30,
-      select: CAMPOS_DE_LA_FILA,
-    })
-    const yaTermino = deEstaLlave.length > 0 ? estadoDeLaLlave(deEstaLlave) : null
-    if (yaTermino && (yaTermino.estado === 'ENVIADO' || yaTermino.estado === 'REBOTO')) {
-      return { tipo: 'terminado' as const, estado: yaTermino.estado, correo: yaTermino.correo }
     }
 
     const staff = await tx.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
