@@ -183,7 +183,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1990
+      "linea": 2216
     }
   ],
   "plan": [],
