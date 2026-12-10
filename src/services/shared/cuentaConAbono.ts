@@ -51,7 +51,7 @@ async function cobroDeLaCuentaEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   order: { id: string },
-): Promise<{ abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR' | null; sinPropina: Prisma.Decimal }> {
+): Promise<{ abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR' | null; sinPropina: Prisma.Decimal; propina: Prisma.Decimal }> {
   const porTipo = await tx.payment.groupBy({
     by: ['type'],
     where: { venueId, orderId: order.id, status: 'COMPLETED' },
@@ -67,8 +67,16 @@ async function cobroDeLaCuentaEnTx(
     })),
   )
   const sinPropina = netPaidAmount.minus(netTipAmount)
-  if (!netPaidAmount.greaterThan(0)) return { abono: null, sinPropina }
-  return { abono: refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO', sinPropina }
+  if (!netPaidAmount.greaterThan(0)) return { abono: null, sinPropina, propina: netTipAmount }
+  return { abono: refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO', sinPropina, propina: netTipAmount }
+}
+
+/**
+ * hz:26a49023:D6 (Codex r1 #3): la propina que YA trajeron los cobros, con la misma lectura que el saldo (`computeOrderBalance` suma
+ * al total la propina neta de los `Payment`). No la cabecera: el alta de una cuenta puede anotar `tipAmount` antes de cobrar.
+ */
+export async function propinaCobradaEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<Prisma.Decimal> {
+  return (await cobroDeLaCuentaEnTx(tx, venueId, order)).propina
 }
 
 /**
@@ -98,8 +106,12 @@ export const CUENTA_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el descuento. Revisa la cuenta antes de repetirlo.'
 
 /** El texto del rechazo: el de quien llama («primero devuelve el pago»), o el de la devolución que no reabrió. */
-export function textoDeCuentaConAbono(abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR', texto: string): string {
-  return abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_CON_DEVOLUCION_SIN_REABRIR : texto
+export function textoDeCuentaConAbono(
+  abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR',
+  texto: string,
+  textoDevuelto: string = CUENTA_CON_DEVOLUCION_SIN_REABRIR,
+): string {
+  return abono === 'DEVUELTO_SIN_REABRIR' ? textoDevuelto : texto
 }
 
 /** La guarda de los escritores: con dinero cobrado, 400 `CUENTA_CON_ABONO` con el texto que corresponde. */
@@ -111,7 +123,7 @@ export async function rechazarSiTieneAbonoEnTx(
   textoDevuelto: string = CUENTA_CON_DEVOLUCION_SIN_REABRIR,
 ): Promise<void> {
   const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
-  if (abono) throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? textoDevuelto : texto, CUENTA_CON_ABONO)
+  if (abono) throw new BadRequestError(textoDeCuentaConAbono(abono, texto, textoDevuelto), CUENTA_CON_ABONO)
 }
 
 export const DESCUENTO_CON_COBRO_EN_LA_TERMINAL =
@@ -153,6 +165,26 @@ export const CUENTA_CON_ABONO_SIN_CARGOS =
   'Esta cuenta ya tiene un pago: para poner o quitar cargos por servicio, primero devuelve el pago.'
 export const CUENTA_DEVUELTA_SIN_CARGOS =
   'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden poner ni quitar cargos por servicio. Cobra lo que falta tal como está.'
+export const CUENTA_CON_ABONO_SIN_PUNTOS =
+  'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.'
+export const CUENTA_DEVUELTA_SIN_PUNTOS =
+  'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden canjear puntos. Cobra lo que falta tal como está.'
+/** hz:26a49023:D1: no piden devolver nada. Desde D6 (10-dic) sólo los dice una ANULACIÓN: «Quitar» del POS ya se deja con abono. */
+export const CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO =
+  'Esta cuenta ya tiene un pago: su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
+export const CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO =
+  'El pago de esta cuenta ya se devolvió, pero su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
+/**
+ * hz:26a49023:D7: separar y dividir por puesto se rechazan con PAID, PARTIAL o un cobro registrado (eso no cambia), pero con un abono la
+ * cuenta todavía debe y «ya pagada» confundía. Un solo texto, cierto en todos esos casos (abono vivo, devuelto, centavos, vales con el
+ * cierre atrasado; Codex r1 #1 #2) y SIN consulta nueva en el rechazo: una consulta ahí podía vencerse y la cola sin red convertía
+ * el rechazo definitivo en RETRY (Codex r1 #3). Sin instrucción de qué hacer: una cuenta con vales nunca se separa (Codex r2). PAID
+ * sigue «ya pagada». Límite: una cuenta vieja con un abono borrado (versión de octubre) quedó PARTIAL sin pago; ahí el texto miente
+ * igual que antes («ya pagada»): docs/audit/huecos-extremadamente-raros.md del workspace.
+ */
+export const CUENTA_CON_COBRO_SIN_SEPARAR = 'Esta cuenta ya tiene un cobro registrado: ya no se puede separar.'
+export const CUENTA_CON_COBRO_SIN_DIVIDIR = 'Esta cuenta ya tiene un cobro registrado: ya no se puede dividir por puesto.'
+
 export const CARGO_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
 export const CORTESIA_CON_ABONO_REPETIDA =

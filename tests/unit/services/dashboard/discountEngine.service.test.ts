@@ -658,6 +658,43 @@ describe('Discount Engine Service', () => {
     })
   })
 
+  describe('🔴 hz:feb65e93:D1: un % de CUENTA va sobre lo ya rebajado de cada renglón (la regla del recálculo)', () => {
+    const pizza = { id: 'pizza', productId: 'p1', categoryId: 'c1', quantity: 1, unitPrice: 189, total: 189, modifiers: [] }
+    const cafe = { id: 'cafe', productId: 'p2', categoryId: 'c2', quantity: 1, unitPrice: 30, total: 30, modifiers: [] }
+    const conRebaja = (extra: Record<string, any>[] = []) =>
+      createMockOrderContext({
+        items: [{ ...pizza, fueraDeCuentaPesos: 151.2 }, { ...cafe, fueraDeCuentaPesos: 0 }, ...extra],
+        subtotal: 219 + extra.reduce((s, i) => s + i.total, 0),
+        subtotalFueraDeCuenta: 151.2,
+      })
+    it('🔴 antes/después: pizza con 80 % + café, 50 % de la cuenta ⇒ $33.90 (hoy $109.50)', () => {
+      expect(calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 50 }), conRebaja()).amount).toBe(33.9)
+    })
+    it('🔴 con una línea de promoción la base se rearma con lo de cada renglón sin promoción: también $33.90', () => {
+      const combo = {
+        id: 'combo',
+        productId: 'p3',
+        categoryId: 'c1',
+        quantity: 1,
+        unitPrice: 99,
+        total: 99,
+        orderPromotionId: 'op',
+        modifiers: [],
+      }
+      expect(calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 50 }), conRebaja([combo])).amount).toBe(33.9)
+    })
+    it('control — un % de artículo conserva su base (sólo sin lo regalado): 80 % de $189 = $151.20', () => {
+      expect(
+        calculateDiscountAmount(createMockEngineDiscount({ scope: 'ITEM', targetItemIds: ['p1'], value: 80 }), conRebaja()).amount,
+      ).toBe(151.2)
+    })
+    it('control — un FIJO de cuenta no cambia: $50', () => {
+      expect(
+        calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', type: 'FIXED_AMOUNT', value: 50 }), conRebaja()).amount,
+      ).toBe(50)
+    })
+  })
+
   // ==========================================
   // BOGO CALCULATION
   // ==========================================
@@ -1660,7 +1697,7 @@ describe('Discount Engine Service', () => {
       const result = await applyDiscountToOrder('order-123', discount)
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Discount already applied to this order')
+      expect(result.error).toBe('Este descuento ya está en la cuenta')
     })
 
     it('should require authorization for approval-required discounts', async () => {
@@ -1696,7 +1733,7 @@ describe('Discount Engine Service', () => {
       const result = await applyDiscountToOrder('order-123', discount, 'staff-1', 'manager-1')
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('This discount requires manager approval')
+      expect(result.error).toBe('Este descuento requiere aprobación: no se puede aplicar desde la terminal')
     })
 
     it('should apply with authorization when provided', async () => {
@@ -1840,7 +1877,7 @@ describe('Discount Engine Service', () => {
       const result = await removeDiscountFromOrder('order-123', 'nonexistent')
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Discount not found on this order')
+      expect(result.error).toBe('Ese descuento ya no está en la cuenta')
     })
   })
 
@@ -1981,7 +2018,7 @@ describe('Discount Engine Service', () => {
       const result = await applyManualDiscount('order-123', 'PERCENTAGE', 150, 'Invalid', 'staff-1')
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Percentage must be 0-100')
+      expect(result.error).toBe('El porcentaje debe estar entre 0 y 100')
     })
   })
 

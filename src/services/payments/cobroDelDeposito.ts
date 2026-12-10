@@ -37,7 +37,8 @@ export const depositoParaLaClienta = <T extends string | null>(r: {
   depositStatus: T
   cancelledBy?: string | null
   cancellationReason?: string | null
-}): T | null => (r.status === 'CANCELLED' && r.depositStatus === 'EXPIRED' && r.cancelledBy && !cancelaPorVencimiento(r) ? null : r.depositStatus)
+}): T | null =>
+  r.status === 'CANCELLED' && r.depositStatus === 'EXPIRED' && r.cancelledBy && !cancelaPorVencimiento(r) ? null : r.depositStatus
 
 export type DesenlaceDelCobro = 'CONFIRMADA' | 'COBRADA_EN_CANCELADA' | 'COBRADA' | 'SIN_CAMBIO'
 
@@ -116,7 +117,7 @@ export async function resolverAlertaSiYaSeDevolvio(
   if (r?.depositStatus !== 'REFUNDED') return
   await db.moneyAnomaly.updateMany({
     where: { stripeEventId: llaveDeLaAlerta(a.checkoutSessionId), category: CATEGORIA_COBRO_EN_CANCELADA, resolvedAt: null },
-    data: { resolvedAt: new Date(), resolvedBy: 'SYSTEM', resolution: 'Devuelto solo al registrar el cobro' },
+    data: { resolvedAt: new Date(), resolvedBy: 'SYSTEM', resolution: 'Devuelto solo al registrar el cobro', resolutionKind: 'DEVUELTO' },
   })
 }
 

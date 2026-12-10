@@ -246,9 +246,9 @@
       "linea": 2151
     },
     {
-      "ruta": "No se puede modificar una orden ya pagada (quitar la recompensa con un abono)",
+      "ruta": "Quitar la recompensa con un abono sí se deja: los puntos regresan y la cuenta sube (hz:26a49023:D6)",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3978
+      "linea": 4427
     },
     {
       "ruta": "En Cobrar (mostrador) el menú del carrito ya no trae «Canjear recompensa»",
@@ -258,7 +258,7 @@
     {
       "ruta": "«La cuenta cambió»: el saldo del cliente bajó por un canje en otra cuenta",
       "archivo": "avoqado-server/src/services/mobile/loyalty.mobile.service.ts",
-      "linea": 85
+      "linea": 93
     },
     {
       "ruta": "«Canjear» en gris con menos del mínimo o 0 puntos elegidos",

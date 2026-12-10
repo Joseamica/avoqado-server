@@ -24,6 +24,8 @@ probar en hardware, con los tres lados leídos (servidor, terminal, POS).
   sellos que se comparan con esos plazos (`noResponseAt`, `cancelRequestedAt`) son del reloj del SERVIDOR (R3-11); «contestó
   ACTIVE» se decide con el sello guardado `probeActiveAt` contra sí mismo, y el CAS de entrada lo exige igual (R3-9).
 - **Aprobado tardío** ⇒ el cierre común reabre a `COMPLETED` con 🚨 y avisa al DUEÑO y a los gerentes (`avisarAprobadoTardio`).
+  Su caso en la bandeja de casos de dinero (`aprobado-tardio:<paymentId>`, cobro + propina; hz:cf0cb7d8:D1) NO se escribe en esa
+  transacción: lo abre el vigilante cada 6 h desde la bitácora `TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW` (`abrirCasosDeAprobadosTardios`).
 - **Ningún cierre negativo gana a un aprobado ya conocido** (`aprobacionBancariaConocida`, la afirmación de la terminal
   `claimedSuccess` —un `success` sin ids también lo es— y los vetos de `sinVetoDeDineroSql`): queda «aprobado, por registrar»
   (UNKNOWN, la cuenta cercada; el POS sigue esperando y el GET la proyecta en vuelo hasta la alarma: 🚨 a los 5 min sin `Payment`,
@@ -76,7 +78,10 @@ Invariantes de este lado que SIGUEN (no los debilites):
   `posRawData.splitTypeDeLaTerminal`), y salta el sobrepago. Un cruce entre divisiones de una cuenta ABIERTA sigue con el 400. En
   **Pago rápido** no hay cuenta con qué chocar: toda tarjeta que llega aprobada ≥ 1 min después de su intento (la TPV manda
   `edadDelIntentoMs`, una duración con su propio reloj; se guarda `processorData.intentoAbiertoEn` en el reloj del servidor) deja
-  UNA fila `LATE_CARD_RECORDED` para que el dueño revise si se cobró de otra forma (`avisoDeTarjetaTardia.ts`). A propósito NO se
+  UNA fila `LATE_CARD_RECORDED` para que el dueño revise si se cobró de otra forma (`avisoDeTarjetaTardia.ts`), y abre su caso en
+  la bandeja de casos de dinero (`tarjeta-tardia:<paymentId>`, monto = tarjeta + propina; hz:cf0cb7d8:D2): al momento, después del
+  aviso y del 🚨 (si falla, el aviso se queda), y si aun así no nace, el detector del vigilante lo abre desde el aviso guardado
+  (`abrirCasosDeTarjetasTardias`, cada 6 h). A propósito NO se
   empareja con un efectivo (Codex r1 y r2: siempre quedan huecos). Nunca bloquea. Es de MEJOR ESFUERZO: sus límites conocidos están
   en la cabecera de `avisoDeTarjetaTardia.ts` (Codex r5).
 Evidencia y clases de evidencia (A/B/C): `docs/investigations/testarudo-relevo-2026-09-10/README.md` §2-ter.
