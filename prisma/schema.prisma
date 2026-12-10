@@ -8149,6 +8149,16 @@ model ProcessedStripeEvent {
 /// o el movimiento explicado (regla de dinero del método, hz:38974bf4:D2). La llave «regla + objeto» es
 /// `(stripeEventId, category)`: `stripeEventId` es la llave genérica del objeto, no sólo de Stripe. El disparador
 /// `money_anomaly_fill_venue` llena `venueId` desde el estado guardado o la reserva; `dueAt` y `owner` salen de la base.
+/// hz:cf0cb7d8:D4: un cobro que un procesador YA hizo y se guardó en una sucursal que en ese momento tenía las ventas apagadas. La
+/// escribe SÓLO el disparador `cobroSoloEnSucursalQueVende`, en la misma sentencia que guarda el cobro (se guardan los dos o
+/// ninguno); la corrida de 6 h abre su caso en la bandeja aunque el dueño prenda las ventas antes. Sin llave foránea: el disparador
+/// escribe antes de que exista el cobro.
+model CapturedPaymentInSalesDisabledVenue {
+  paymentId String   @id
+  venueId   String
+  createdAt DateTime @default(now())
+}
+
 model MoneyAnomaly {
   id             String    @id @default(cuid())
   detectedAt     DateTime  @default(now())

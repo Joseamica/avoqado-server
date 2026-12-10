@@ -186,7 +186,9 @@ no a quien bloquea la sucursal por otra cosa, y reciben 40001 si el interruptor 
 `withSerializableRetry` o `isRetryableDbError` (no quites ese reintento). En el protocolo con llave (`http-operation.mobile.service.ts`) el 403 se guarda como recibo REJECTED.
 Pruebas de integración que siembran órdenes o cobros en una sucursal con las ventas apagadas: siembra con las ventas prendidas y
 apágalas después. `Payment` tiene su disparador gemelo (`cobroSoloEnSucursalQueVende`, migración 20261208120000) con las mismas
-salidas: otro sistema, devolución y el dinero ya recibido que la transacción declaró.
+salidas: otro sistema, devolución y el dinero ya recibido que la transacción declaró. Ese dinero declarado, si la sucursal tiene las
+ventas apagadas, queda marcado en `CapturedPaymentInSalesDisabledVenue` en la MISMA sentencia (sólo lo escribe el disparador) y abre
+su caso en la bandeja de casos de dinero en la corrida de 6 h (hz:cf0cb7d8:D4, migración 20261210120000).
 🔴 **Apagar sólo pasa en una sucursal SIN ESTRENAR (rumbo A, 8-dic).** `updateVenue` apaga (a mano o al volverla almacén) por
 `apagarVentasSoloSinEstrenar` (`src/services/venueSalesGuard.ts`): fila de la sucursal tomada y, en la misma transacción, una lectura
 `EXISTS` por cada tabla que cuenta como «ya vendió» (órdenes, cobros, caja, turnos, paquetes, tarjetas de regalo, ligas, pagos en

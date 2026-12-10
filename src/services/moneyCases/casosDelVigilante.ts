@@ -12,6 +12,7 @@ import {
   llaveDelCasoDeTarjetaTardia,
   type DatosDeTarjetaTardia,
 } from '../shared/avisoDeTarjetaTardia'
+import { abrirCasosDeCobrosEnSucursalSinVentas, abrirCasosDeDepositosRechazados } from './detectoresDeDepositoYSucursal'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -362,6 +363,14 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
           porDetector.vigilante = (await abrirCasosDelVigilante(vigilante, tx)).abiertos
         })
       }
+      // hz:cf0cb7d8:D5 y D4: leen tablas chicas por índice (reservas con la devolución rechazada, marcas de cobros en sucursal sin
+      // ventas), así que van aquí, con el candado, y no aparte como las tarjetas tardías.
+      await aislado(tx, 'depósitos rechazados', async () => {
+        porDetector.depositosRechazados = await abrirCasosDeDepositosRechazados(tx)
+      })
+      await aislado(tx, 'cobros en sucursal sin ventas', async () => {
+        porDetector.cobrosEnSucursalSinVentas = await abrirCasosDeCobrosEnSucursalSinVentas(tx)
+      })
       await aislado(tx, 'vencidos', async () => {
         await escalarCasosVencidos(tx)
       })

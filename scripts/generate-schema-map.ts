@@ -384,6 +384,7 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   CashMachineFolio: 'Orders, KDS & Cash',
   CashMachineObservation: 'Orders, KDS & Cash',
   MoneyAnomaly: 'Orders, KDS & Cash',
+  CapturedPaymentInSalesDisabledVenue: 'Orders, KDS & Cash',
   DeliveryChannelLink: 'Orders, KDS & Cash',
   DeliveryOrderEvent: 'Orders, KDS & Cash',
   DeliveryActivationRequest: 'Orders, KDS & Cash',

@@ -107,12 +107,16 @@ function responder(r: {
   candado?: boolean
   cobros?: unknown
   tardias?: unknown
+  depositos?: unknown
+  sucursal?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
     if (sql.includes('FROM "ActivityLog" a')) return valor(r.tardias)
+    if (sql.includes('FROM "Reservation" r')) return valor(r.depositos)
+    if (sql.includes('FROM "CapturedPaymentInSalesDisabledVenue" c')) return valor(r.sucursal)
     if (sql === SQL.casos) return valor(r.casos)
     if (sql === SQL.counts) return valor(r.counts)
     if (sql === SQL.details) return valor(r.details)
@@ -133,11 +137,56 @@ describe('abrirCasosPorDetectores', () => {
 
     const r = await casos.abrirCasosPorDetectores([candidato('a')])
 
-    expect(r).toEqual({ tarjetasTardias: 0 })
+    expect(r).toEqual({ depositosRechazados: 0, cobrosEnSucursalSinVentas: 0, tarjetasTardias: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vigilante', expect.objectContaining({ error: 'base caída' }))
     // Cada detector va en su punto de guardado: el que falla se deshace solo y el escalado sí corre.
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('ROLLBACK TO SAVEPOINT'))
     expect(escalo()).toBe(true)
+  })
+
+  // hz:cf0cb7d8:D5 y D4: los dos detectores nuevos van dentro del paso con candado, cada uno en su punto de guardado, ANTES de los
+  // vencidos; uno que falla se reporta y no frena al otro ni al escalado.
+  it('los detectores de depósitos rechazados y de cobros en sucursal sin ventas corren con el candado, antes de los vencidos', async () => {
+    responder({ depositos: new Error('reservas rotas') })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(r).toMatchObject({ cobrosEnSucursalSinVentas: 0 })
+    expect(r).not.toHaveProperty('depositosRechazados')
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] depósitos rechazados', expect.objectContaining({ error: 'reservas rotas' }))
+    const orden = consultas()
+    const i = (t: string) => orden.findIndex(q => q.includes(t))
+    expect(i('pg_try_advisory_xact_lock')).toBeLessThan(i('FROM "Reservation" r'))
+    expect(i('FROM "Reservation" r')).toBeLessThan(i('FROM "CapturedPaymentInSalesDisabledVenue" c'))
+    expect(i('FROM "CapturedPaymentInSalesDisabledVenue" c')).toBeLessThan(i('FOR UPDATE OF m SKIP LOCKED'))
+  })
+
+  it('un depósito rechazado y un cobro marcado abren su caso con su llave, monto y negocio', async () => {
+    responder({
+      depositos: [{ id: 'res-1', venueId: 'venue', codigo: 'RES-1', monto: '250.50', motivo: 'Stripe rechazó la devolución', ref: null }],
+      sucursal: [{ paymentId: 'pay-1', venueId: 'venue', orderId: 'ord-1', method: 'CREDIT_CARD', monto: '115.00', marcadoEn: NOW }],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    const r = await casos.abrirCasosPorDetectores([])
+
+    expect(r).toMatchObject({ depositosRechazados: 1, cobrosEnSucursalSinVentas: 1 })
+    const datos = db.moneyAnomaly.createMany.mock.calls.map(([a]) => a.data[0])
+    expect(datos).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          category: 'DEPOSIT_REFUND_FAILED',
+          stripeEventId: 'deposito-devolucion-fallida:res-1',
+          reservationId: 'res-1',
+          venueId: 'venue',
+          amount: '250.50',
+        }),
+        expect.objectContaining({
+          category: 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE',
+          stripeEventId: 'sucursal-sin-ventas:pay-1',
+          venueId: 'venue',
+          amount: '115.00',
+        }),
+      ]),
+    )
   })
 
   it('a failed read of the watchdog cases is reported and the escalation still runs', async () => {
@@ -150,7 +199,12 @@ describe('abrirCasosPorDetectores', () => {
   it('a failing escalation is reported and does not erase what was opened', async () => {
     responder({ vencidos: new Error('candado') })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
-    await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({ vigilante: 1, tarjetasTardias: 0 })
+    await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({
+      vigilante: 1,
+      depositosRechazados: 0,
+      cobrosEnSucursalSinVentas: 0,
+      tarjetasTardias: 0,
+    })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vencidos', expect.objectContaining({ error: 'candado' }))
   })
 
@@ -367,7 +421,9 @@ describe('el vigilante con sus casos', () => {
 
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(info).toHaveBeenCalledWith('💰 [Casos de dinero] abiertos', { porDetector: { vigilante: 1, tarjetasTardias: 0 } })
+    expect(info).toHaveBeenCalledWith('💰 [Casos de dinero] abiertos', {
+      porDetector: { vigilante: 1, depositosRechazados: 0, cobrosEnSucursalSinVentas: 0, tarjetasTardias: 0 },
+    })
   })
 
   it('no info line when nothing opened', async () => {
@@ -436,7 +492,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
 
   it('va DESPUÉS de los vencidos y en su propia transacción con tope: nunca los retrasa ni los revierte (Codex r5 #3)', async () => {
     responder({ tardias: new Error('bitácora lenta') })
-    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0 })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, depositosRechazados: 0, cobrosEnSucursalSinVentas: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
     const orden = consultas()
