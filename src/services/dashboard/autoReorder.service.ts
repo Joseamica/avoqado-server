@@ -452,6 +452,8 @@ export async function getReorderSuggestions(
       ...(options?.category && { category: options.category as RawMaterialCategory }),
     },
     select: { id: true, name: true, sku: true, category: true, unit: true, currentStock: true, reorderPoint: true, ivaCompra: true },
+    // Orden fijo: con dos insumos empatados y un tope que sólo deja uno, la vista previa y la corrida escogen el mismo.
+    orderBy: { id: 'asc' },
     ...(options?.limit && { take: options.limit }),
     ...(options?.offset && { skip: options.offset }),
   })

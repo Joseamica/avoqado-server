@@ -7,6 +7,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({ __esModule: true, defau
 
 import { Decimal } from '@prisma/client/runtime/library'
 import {
+  getReorderSuggestions,
   proveedoresBajoElMinimo,
   renglonesQueCabenEnElTope,
   renglonesQueSePiden,
@@ -240,6 +241,12 @@ describe('seleccionDelReorden (la corrida, el panel «Esto se re-ordenaría hoy�
     const r = seleccionDelReorden([renglon('a', 'X', 10, 10)], [{ rawMaterialId: 'a', rejected: true, open: true }], SIN_AJUSTES, null)
     expect(motivos(r)).toEqual({ a: 'OPEN_ORDER' })
     expect(r.rechazadas).toBe(1)
+  })
+
+  it('los insumos se leen en un orden fijo: entre empates, la lista y la corrida escogen el mismo (Codex r1 #2)', async () => {
+    const findMany = jest.fn().mockResolvedValue([])
+    await getReorderSuggestions('v1', undefined, { rawMaterial: { findMany, fields: {} } } as any)
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { id: 'asc' } }))
   })
 
   it('🔴 lo menos urgente que la urgencia elegida no se pide', () => {
