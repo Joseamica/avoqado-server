@@ -205,7 +205,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           log: { campos: keys, ...(await mcpProvenance(scope)) },
         })
       } catch (error) {
-        if ((error as { code?: string }).code === 'P2025') return stale() // alguien guardó justo entre la revisión y la escritura
+        const { code, statusCode } = error as { code?: string; statusCode?: number }
+        if (code === 'P2025' || statusCode === 404) return stale() // alguien lo guardó o lo borró justo antes de escribir
         throw error
       }
       return text({ ok: true, venueId, supplier: { id: supplierId, name: changes.name ?? existing.name }, change: { from, to: changes } })

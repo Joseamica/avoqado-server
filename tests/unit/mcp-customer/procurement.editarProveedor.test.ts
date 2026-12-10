@@ -81,6 +81,12 @@ describe('update_supplier', () => {
     expect(out).toMatchObject({ ok: false, needsInput: true })
   })
 
+  it('si lo borran justo antes de escribir, pide otra vista previa en español', async () => {
+    mockUpdate.mockRejectedValueOnce(Object.assign(new Error('Supplier with ID sup1 not found'), { statusCode: 404 }))
+    const out = await call({ minimumOrder: 1, confirm: true, expectedUpdatedAt: updatedAt.toISOString() })
+    expect(out).toMatchObject({ ok: false, needsInput: true, error: expect.stringContaining('vista previa') })
+  })
+
   it('no devuelve ni anota datos que no se pidió cambiar', async () => {
     const out = await call({ minimumOrder: 1, confirm: true, expectedUpdatedAt: updatedAt.toISOString() })
     expect(JSON.stringify([out, mockUpdate.mock.calls])).not.toContain('a@b.mx')
