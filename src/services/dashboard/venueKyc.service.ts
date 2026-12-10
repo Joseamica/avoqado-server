@@ -5,6 +5,7 @@
  */
 
 import prisma from '@/utils/prismaClient'
+import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import logger from '@/config/logger'
 import { uploadFileToStorage, buildStoragePath } from '@/services/storage.service'
 
@@ -66,6 +67,34 @@ const DOCUMENT_KEY_TO_NAME: Record<string, string> = {
 async function esSuperadminDeKyc(userId: string, role?: string): Promise<boolean> {
   if (userId === MASTER_ADMIN_PRINCIPAL_ID && role === 'SUPERADMIN') return true
   return esSuperadminDeLaSesion({ userId, role })
+}
+
+/**
+ * ¿Puede ver las ligas de los documentos del KYC de esta sucursal? (hz:9ec1f8a5:D2) La misma puerta que subirlos y
+ * enviarlos: superadmin (según la base), dueño o administrador activo de la sucursal, o dueño de su organización.
+ * Cualquier otro (mesero, cajera, gerente) recibe la ficha sin ellas.
+ */
+export async function puedeVerDocumentosKyc(
+  venueId: string,
+  sesion: (SesionDeKyc & { role?: string }) | undefined | null,
+): Promise<boolean> {
+  const userId = sesion?.userId
+  if (!userId) return false
+  if (await esSuperadminDeKyc(userId, sesion?.role)) return true
+  const venue = await prisma.venue.findUnique({
+    where: { id: venueId },
+    select: {
+      organizationId: true,
+      staff: {
+        where: { staffId: userId, role: { in: ['OWNER', 'ADMIN'] }, active: true, staff: { active: true } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  })
+  if (!venue) return false
+  if (venue.staff.length > 0) return true
+  return esDuenoDeLaOrgEnSuSesion(sesion, venue.organizationId)
 }
 
 /**
@@ -227,6 +256,7 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
     // Get venue with staff assignments (only needed for non-superadmin)
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
+      omit: CON_DOCUMENTOS_KYC, // las ligas del KYC (hz:9ec1f8a5:D2)
       include: {
         staff: isSuperadmin
           ? undefined
