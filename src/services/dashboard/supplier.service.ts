@@ -165,11 +165,14 @@ export async function createSupplier(
   return supplier
 }
 
+const candadoDeNombre = (tx: Prisma.TransactionClient, venueId: string, name: string) =>
+  tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`supplier:create:${venueId}:${name.toLowerCase()}`}, 0))`)
+
 /** The XML purchase creates its supplier in the SAME transaction as its order. */
 export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: string, data: CreateSupplierDto): Promise<Supplier> {
   const name = data.name.trim()
   // Serialize equal normalized names, including simultaneous MCP/dashboard/XML requests.
-  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`supplier:create:${venueId}:${name.toLowerCase()}`}, 0))`)
+  await candadoDeNombre(tx, venueId, name)
   const select = { id: true } as const
   const existing =
     (await tx.supplier.findUnique({ where: { venueId_name: { venueId, name } }, select })) ??
@@ -203,10 +206,22 @@ export async function updateSupplier(
     throw new AppError(`Supplier with ID ${supplierId} not found`, 404)
   }
 
-  const supplier = await prisma.supplier.update({
-    where: { id: supplierId, updatedAt: actor?.expectedUpdatedAt }, // sin versión (panel), Prisma ignora el filtro
-    data,
-  })
+  const update = (db: Prisma.TransactionClient) =>
+    db.supplier.update({ where: { id: supplierId, updatedAt: actor?.expectedUpdatedAt }, data }) // sin versión (panel) no filtra
+  // Un renombre con versión (el conector) toma el candado del alta: dos a la vez no dejan dos proveedores con el mismo nombre.
+  const { name } = data
+  const supplier =
+    actor?.expectedUpdatedAt && name
+      ? await prisma.$transaction(async tx => {
+          await candadoDeNombre(tx, venueId, name)
+          const otro = await tx.supplier.findFirst({
+            where: { venueId, id: { not: supplierId }, name: mismoNombre(name) },
+            select: { id: true },
+          })
+          if (otro) throw new BadRequestError(`Ya existe un proveedor llamado "${name}".`, 'SUPPLIER_NAME_ALREADY_EXISTS')
+          return update(tx)
+        })
+      : await update(prisma)
 
   // La orden mínima decide qué compras se pueden crear y qué prepara el reorden: su cambio queda con autor y con el antes y el
   // después, en pesos (0 y vacío son «sin mínimo»).

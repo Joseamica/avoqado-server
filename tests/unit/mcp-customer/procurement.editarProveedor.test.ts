@@ -70,9 +70,20 @@ describe('update_supplier', () => {
       {
         staffId: 's1',
         expectedUpdatedAt: updatedAt,
-        log: { antes: { minimumOrder: null }, despues: { minimumOrder: 0 }, source: 'customer-mcp' },
+        log: { campos: ['minimumOrder'], source: 'customer-mcp' },
       },
     )
+  })
+
+  it('si alguien guarda entre la revisión y la escritura, pide otra vista previa (no un error interno)', async () => {
+    mockUpdate.mockRejectedValueOnce(Object.assign(new Error('Record to update not found'), { code: 'P2025' }))
+    const out = await call({ minimumOrder: 1, confirm: true, expectedUpdatedAt: updatedAt.toISOString() })
+    expect(out).toMatchObject({ ok: false, needsInput: true })
+  })
+
+  it('no devuelve ni anota datos que no se pidió cambiar', async () => {
+    const out = await call({ minimumOrder: 1, confirm: true, expectedUpdatedAt: updatedAt.toISOString() })
+    expect(JSON.stringify([out, mockUpdate.mock.calls])).not.toContain('a@b.mx')
   })
 
   it('si el proveedor cambió después de la vista previa no escribe', async () => {

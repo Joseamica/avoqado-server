@@ -149,7 +149,13 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       email: z.string().email('El correo no es válido').optional(),
       phone: z.string().max(50).optional(),
       leadTimeDays: z.number().int().positive().max(365).optional(),
-      minimumOrder: z.number().min(0).max(9_999_999_999.99).multipleOf(0.01).optional().describe('Pesos; 0 = no minimum'),
+      minimumOrder: z
+        .number()
+        .min(0)
+        .max(9_999_999_999.99)
+        .refine(v => Number(v.toFixed(2)) === v, 'La orden mínima admite máximo dos decimales')
+        .optional()
+        .describe('Pesos; 0 = no minimum'),
       notes: z.string().max(2000).optional(),
       expectedUpdatedAt: z.string().datetime().optional(),
       confirm: z.boolean().optional(),
@@ -189,27 +195,20 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           change: { from, to: changes },
           message: `Editar el proveedor "${existing.name}" en esta sucursal. Confirma los valores mostrados.`,
         })
-      if (expectedUpdatedAt !== version)
-        return text({ ok: false, needsInput: true, error: 'El proveedor cambió desde la vista previa. Solicita una nueva.' })
-      const updated = await updateSupplier(venueId, supplierId, changes, {
-        staffId: scope.staffId,
-        expectedUpdatedAt: existing.updatedAt,
-        log: { antes: from, despues: changes, ...(await mcpProvenance(scope)) },
-      })
-      return text({
-        ok: true,
-        venueId,
-        supplier: {
-          id: updated.id,
-          name: updated.name,
-          contactName: updated.contactName,
-          email: updated.email,
-          phone: updated.phone,
-          leadTimeDays: updated.leadTimeDays,
-          minimumOrder: num(updated.minimumOrder), // pesos
-          notes: updated.notes,
-        },
-      })
+      const stale = () => text({ ok: false, needsInput: true, error: 'El proveedor cambió desde la vista previa. Solicita una nueva.' })
+      if (expectedUpdatedAt !== version) return stale()
+      try {
+        // En la bitácora van los NOMBRES de lo que cambió, no el correo ni las notas: la lee más gente que el proveedor.
+        await updateSupplier(venueId, supplierId, changes, {
+          staffId: scope.staffId,
+          expectedUpdatedAt: existing.updatedAt,
+          log: { campos: keys, ...(await mcpProvenance(scope)) },
+        })
+      } catch (error) {
+        if ((error as { code?: string }).code === 'P2025') return stale() // alguien guardó justo entre la revisión y la escritura
+        throw error
+      }
+      return text({ ok: true, venueId, supplier: { id: supplierId, name: changes.name ?? existing.name }, change: { from, to: changes } })
     },
   )
 
