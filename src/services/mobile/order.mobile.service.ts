@@ -2,6 +2,7 @@ import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
+import { nombreDeLaClienta } from '../../utils/nombreDeLaClienta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
@@ -707,6 +708,11 @@ export interface OrderDetailResponse {
   etiqueta?: string | null
   /** Attached customer (Cliente tab) — needed to read their loyalty balance. */
   customerId: string | null
+  /**
+   * Aditivo (hz:d8f737a3:D6): el NOMBRE de la clienta ligada (`customerId`), aparte de la etiqueta `customerName`. Sólo el nombre: el
+   * detalle lo lee quien tiene `orders:read`, no `customers:read`. null sin clienta o si no tiene nombre.
+   */
+  customerDisplayName?: string | null
   specialRequests: string | null
   /** TABLE_SERVICE: comensales — editable from the check panel. */
   covers: number | null
@@ -3420,6 +3426,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       servedBy: {
         select: { firstName: true, lastName: true },
       },
+      // hz:d8f737a3:D6: el panel «Cliente» enseña a la clienta ligada, no la etiqueta. Sólo su nombre (Codex r1 #1).
+      customer: { select: { firstName: true, lastName: true } },
       serviceCharges: true,
       items: {
         include: {
@@ -3545,6 +3553,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // The ATTACHED customer (Cliente tab). Additive: the POS needs it to read
     // that customer's loyalty balance for "Recompensas".
     customerId: flattenedOrder.customerId ?? null,
+    // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
+    customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
     specialRequests: flattenedOrder.specialRequests,
     covers: flattenedOrder.covers ?? null,
     orderType: flattenedOrder.type,
