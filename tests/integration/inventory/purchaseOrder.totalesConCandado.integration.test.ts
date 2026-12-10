@@ -411,6 +411,24 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
     expect(await http.post(path).send({ ...payload, allowDuplicateOf: [id] })).toMatchObject({ status: 201 })
   })
 
+  // D56 (#24): con dos órdenes iguales recientes salía un aviso por cada una. Uno solo las trae todas.
+  it('d56: una confirmación cubre todas las iguales que había en ese aviso', async () => {
+    const n = await negocio()
+    const { http, path } = comprasDelPanel(n)
+    const payload = { ...datosConLlave(n), status: 'CONFIRMED', expectedStaffId: n.staffId }
+    const primera = await http.post(path).send(payload)
+    const otraLlave = () => ({ ...payload, operationId: randomUUID() })
+    const segunda = await http.post(path).send({ ...otraLlave(), allowDuplicateOf: [primera.body.data.id] })
+    expect(segunda.status).toBe(201)
+
+    const aviso = await http.post(path).send(otraLlave())
+    expect(aviso).toMatchObject({ status: 409, body: { code: 'PURCHASE_ORDER_DUPLICATE', details: { id: segunda.body.data.id } } })
+    expect(aviso.body.details.alsoMatching).toEqual([{ id: primera.body.data.id, orderNumber: primera.body.data.orderNumber }])
+    expect(
+      await http.post(path).send({ ...otraLlave(), allowDuplicateOf: [aviso.body.details.id, aviso.body.details.alsoMatching[0].id] }),
+    ).toMatchObject({ status: 201 })
+  })
+
   it.each(['DRAFT', 'PENDING_APPROVAL', 'REJECTED', 'APPROVED', 'SENT'] as const)(
     'r13-1: una compra del panel en %s no activa el aviso',
     async status => {
@@ -567,7 +585,12 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
         status: 'rejected',
         reason: expect.objectContaining({
           statusCode: 409,
-          details: { id: created[0].value.id, orderNumber: created[0].value.orderNumber, createdAt: expect.any(Date) },
+          details: {
+            id: created[0].value.id,
+            orderNumber: created[0].value.orderNumber,
+            createdAt: expect.any(Date),
+            alsoMatching: [],
+          },
         }),
       }),
     )

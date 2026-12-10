@@ -555,7 +555,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     it('🔴 del borrador al importe sellado: $216 se sella tal cual y el tope se revisa otra vez al sellar con el IVA de cada renglón', async () => {
       const n = await tortillaYDetergente()
       await correr(n.venueId, { enabled: true, dailyCapMxn: 216, minUrgency: 'LOW' }, reordenPremium)
-      const { id, reviewKey, review } = await ficha(n.venueId)
+      const { id, review } = await ficha(n.venueId)
       expect([review.subtotal, review.tax, review.total]).toEqual(['200.00', '16.00', '216.00'])
       const gerente = await crearGerente(n.venueId)
 
@@ -2391,6 +2391,36 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       ).toBe(1)
     },
   )
+
+  // D56 (hz:77bc0e80:D56, #7 y #16): un rechazo en el reintento no despeja el envío en duda, y el resultado queda en la bitácora.
+  it('d56: a refusal on the retry keeps the first send in doubt, and each outcome is logged', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, configR20, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+    const key = randomUUID()
+    const send = () => resendAutoReorderEmail(n.venueId, id, staffId, key)
+    jest.mocked(logAction).mockClear()
+    correo.mockResolvedValueOnce({ ok: false, transient: true, errorCode: 'timeout' })
+    await expect(send()).resolves.toMatchObject({ state: 'FAILED', uncertain: true })
+    correo.mockResolvedValueOnce({ ok: false, transient: false, statusCode: 403, errorCode: 'validation_error' })
+    await expect(send()).resolves.toMatchObject({ state: 'FAILED', uncertain: true })
+    await expect(send()).resolves.toEqual({ state: 'SENT' })
+
+    const resultados = jest
+      .mocked(logAction)
+      .mock.calls.map(([entry]) => entry)
+      .filter(entry => entry.action === 'AUTO_REORDER_EMAIL_RESEND_RESULT')
+    expect(resultados).toHaveLength(3)
+    expect(resultados[2]).toMatchObject({
+      venueId: n.venueId,
+      staffId,
+      entity: 'PurchaseOrder',
+      entityId: id,
+      data: { confirmationKey: key, state: 'SENT' },
+    })
+  })
 
   it.each(['expired key', 'changed address'] as const)('r31-1: protects a prior attempt from %s', async change => {
     const n = await negocioConDescuentoPorVolumen()
