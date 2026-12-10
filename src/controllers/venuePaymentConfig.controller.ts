@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import * as venuePaymentConfigService from '../services/venuePaymentConfig.service'
+import { afiliacionPublica, configConAfiliacionesPublicas } from '../utils/afiliacionPublica'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
@@ -35,7 +36,7 @@ export async function getVenuePaymentConfig(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: config,
+      data: configConAfiliacionesPublicas(config), // sin secretos de la afiliación (hz:9ec1f8a5:D5)
     })
   } catch (error: any) {
     logger.error('Error getting venue payment config:', error)
@@ -74,7 +75,7 @@ export async function createVenuePaymentConfig(req: Request, res: Response) {
 
     res.status(201).json({
       success: true,
-      data: config,
+      data: configConAfiliacionesPublicas(config), // sin secretos de la afiliación (hz:9ec1f8a5:D5)
     })
   } catch (error: any) {
     if (respuestaDelCandado(res, error)) return
@@ -106,7 +107,7 @@ export async function updateVenuePaymentConfig(req: Request, res: Response) {
 
     res.json({
       success: true,
-      data: config,
+      data: configConAfiliacionesPublicas(config), // sin secretos de la afiliación (hz:9ec1f8a5:D5)
     })
   } catch (error: any) {
     if (respuestaDelCandado(res, error)) return
@@ -157,7 +158,8 @@ export async function getVenueMerchantAccounts(req: Request, res: Response) {
     // credentials and the AngelPay webhook signing secret must never go over the
     // wire to the dashboard. The internal callers (e.g. getVenueCostStructures)
     // keep using the unredacted service result.
-    const sanitized = accounts.map(({ credentialsEncrypted, angelpayWebhookSecret, angelpayWebhookEndpointId, ...safe }: any) => safe)
+    // hz:9ec1f8a5:D5: además, la CLABE del negocio sale como ****1234 (la GERENTE no la necesita completa).
+    const sanitized = accounts.map((cuenta: unknown) => afiliacionPublica(cuenta))
 
     res.json({
       success: true,

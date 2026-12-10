@@ -87,7 +87,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
   // El tope de este proceso depende de la URL de la base de pruebas: aquí se fija para que los casos simulen (el de la URL, en R8''').
-  Object.assign(SIMULACION, { ...original, global: 3, transaccion: { ...original.transaccion } })
+  // Estas pruebas miden QUÉ se cotiza, no la velocidad: con el plazo de producción (800 ms) una máquina lenta contesta
+  // «sin calcular» y la prueba falla sola (hz:19aedcbb:D3). El plazo de producción lo fija beneficios.service.test.ts.
+  Object.assign(SIMULACION, { ...original, global: 3, transaccion: { maxWait: 10_000, timeout: 30_000 } })
 })
 
 afterEach(() => jest.restoreAllMocks())

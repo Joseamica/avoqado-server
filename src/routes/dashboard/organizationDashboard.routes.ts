@@ -25,6 +25,7 @@ import * as orgVenueAccessService from '../../services/organization-dashboard/or
 import { grantVenueAccessSchema, listCandidatesSchema } from '../superadmin/venue-access.schemas'
 import * as orgMessagesService from '../../services/organization-dashboard/orgMessages.service'
 import * as activityLogService from '../../services/dashboard/activity-log.service'
+import { orgActivityLogQuerySchema } from '../../schemas/dashboard/activityLog.schema'
 import { getOrgTerminalLocations } from '../../services/promoters/terminalLocation.service'
 import {
   GetOrgTerminalSchema,
@@ -1679,22 +1680,25 @@ router.get(
   authenticateTokenMiddleware,
   checkOrgAccess,
   requireDuenoDeLaOrganizacion,
+  validateRequest(orgActivityLogQuerySchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
-      const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query
+      const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query as z.infer<
+        typeof orgActivityLogQuerySchema
+      >['query']
 
       const result = await activityLogService.queryActivityLogs({
         organizationId: orgId,
-        venueId: venueId as string | undefined,
-        staffId: staffId as string | undefined,
-        action: action as string | undefined,
-        entity: entity as string | undefined,
-        search: search as string | undefined,
-        startDate: startDate as string | undefined,
-        endDate: endDate as string | undefined,
-        page: page ? parseInt(page as string, 10) : undefined,
-        pageSize: pageSize ? parseInt(pageSize as string, 10) : undefined,
+        venueId,
+        staffId,
+        action,
+        entity,
+        search,
+        startDate,
+        endDate,
+        page,
+        pageSize,
       })
 
       res.json({
