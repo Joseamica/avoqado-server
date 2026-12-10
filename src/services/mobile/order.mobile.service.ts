@@ -141,7 +141,13 @@ import {
   type OrderCancelGuardOptions,
 } from '../shared/orderCancelGuard'
 import { combinarContratos } from '../fiscal/contratoDePrecio'
-import { DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION, textoDelDescuentoSinPermiso } from '../shared/descuentoDelCliente.service'
+import {
+  CAMBIO_DE_CLIENTA_CON_ABONO,
+  DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION,
+  TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO,
+  descuentoDeOtraClientaWhere,
+  textoDelDescuentoSinPermiso,
+} from '../shared/descuentoDelCliente.service'
 import {
   cubreElImporte,
   leerAutorizacionDelDescuentoConTope,
@@ -3649,7 +3655,8 @@ export interface OpcionesDeDetalleDeCuenta {
  * change; covers also synchronizes automatic service charges atomically.
  */
 export async function updateOrderDetailsInTransaction(
-  tx: Prisma.TransactionClient,
+  // hz:1b1ff063:D1: quitar un descuento ajeno devuelve su uso (escribe `Discount`) ⇒ corre con reintento por traba (S5b).
+  tx: TxConReintento,
   venueId: string,
   orderId: string,
   input: OrderDetailsInput,
@@ -3661,7 +3668,7 @@ export async function updateOrderDetailsInTransaction(
   const charges: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, status: true, customerName: true },
+    select: { id: true, status: true, customerName: true, customerId: true },
   })
   if (!order) throw new NotFoundError('Order not found')
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
@@ -3730,8 +3737,14 @@ export async function updateOrderDetailsInTransaction(
     const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
     await syncAutomaticServiceChargesInTransaction(tx, venueId, orderId, charges)
   }
+  // hz:1b1ff063:D1: la clienta nueva no se queda con lo que sólo era de la anterior.
+  const descuentosQuitados =
+    data.customerId !== undefined && data.customerId !== order.customerId
+      ? await quitarDescuentosDeOtraClientaEnTx(tx, venueId, orderId, order.customerId, updated.customerId)
+      : []
 
   return {
+    descuentosQuitados,
     data: {
       name: updated.customerName,
       notes: updated.specialRequests,
@@ -3749,14 +3762,25 @@ export async function updateOrderDetails(
   input: OrderDetailsInput,
   opciones: OpcionesDeDetalleDeCuenta = {},
 ) {
-  const result = await prisma.$transaction(
-    tx => updateOrderDetailsInTransaction(tx, venueId, orderId, input, opciones),
-    ORDER_LOCK_WAIT_BUDGET,
-  )
+  const result = await withDeadlockRetry(tx => updateOrderDetailsInTransaction(tx, venueId, orderId, input, opciones), {
+    etiqueta: 'updateOrderDetails',
+    ...ORDER_LOCK_WAIT_BUDGET,
+  })
   // D2: los comensales pueden poner o quitar el cargo automático por personas (cambia el total). Sólo si cambió un cargo: el
-  // mismo cambio reenviado por la cola no avisa otra vez (Codex r4 #1).
-  if (result.affectedServiceChargeIds.length > 0) avisarQueCambioLaCuenta(venueId, orderId)
-  return result.data
+  // mismo cambio reenviado por la cola no avisa otra vez (Codex r4 #1). hz:1b1ff063:D1: o si se fue un descuento de la anterior.
+  if (result.affectedServiceChargeIds.length > 0 || result.descuentosQuitados.length > 0) avisarQueCambioLaCuenta(venueId, orderId)
+  registrarDescuentosQuitadosPorCambioDeClienta(
+    venueId,
+    orderId,
+    result.descuentosQuitados,
+    opciones.customerAttribution?.staffId ?? undefined,
+  )
+  // hz:d8f737a3:D3: qué se quitó por ser sólo de la anterior, para que la caja se lo diga al mesero. Campo nuevo y opcional, sólo cuando
+  // se quitó algo, y sólo en la ruta sin llave y el MCP: el recibo de la ruta con llave no cambia (un SERVIDOR anterior lo sigue leyendo
+  // si se regresa la versión, Codex r8 #3) y la cola sin red no lo lleva (aviso sólo en línea).
+  return result.descuentosQuitados.length
+    ? { ...result.data, removedDiscounts: result.descuentosQuitados.map(d => ({ name: d.name })) }
+    : result.data
 }
 
 // MARK: - Table order discounts (check panel "Descuentos")
@@ -4419,6 +4443,118 @@ export async function removeOrderDiscountInTransaction(
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
   const t = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, propinaYaCobrada, puerta)
   return { row, refund: refunded, stampRefund: stamp, totals: t }
+}
+
+/**
+ * hz:1b1ff063:D1: al cambiar (o quitar) la titular de una cuenta abierta, se va lo que sólo era de la que SALE (`clienteAnterior`): su
+ * premio de referidos y su cupón dado sin código (`descuentoDeOtraClientaWhere`, leído con el catálogo de hoy, como decidiría la caja
+ * ahora) y sus canjes de puntos y de sellos (vuelven a ella). Lo de una acompañante se queda: sigue en la cuenta (Codex D1 r3 #2 y #3).
+ * Cada fila sale por `removeOrderDiscountInTransaction` (devuelve su uso marcado, sus puntos o su premio y su impuesto, y recalcula). Lo
+ * demás se queda, también lo que entró con su código. Con un pago recibido la cuenta ya no cambia sus descuentos (D1 «como Square»): si
+ * lleva algo de la que sale, el cambio se rechaza. Una venta cerrada o cobrada es historia: no se toca (su cambio de dueña ya lo decide
+ * `asegurarCambioDeClienteBajoCandado`). Se llama bajo el candado de la cuenta; un rechazo deshace también el cambio de titular.
+ * Devuelve lo quitado para el aviso y la bitácora, después del commit.
+ */
+export async function quitarDescuentosDeOtraClientaEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  clienteAnterior: string | null,
+  clienteNuevo: string | null,
+): Promise<Array<{ orderDiscountId: string; discountId: string | null; name: string }>> {
+  const ajenas = await descuentosDeOtraClientaPorQuitar(tx, venueId, orderId, clienteAnterior, clienteNuevo)
+  for (const fila of ajenas) await removeOrderDiscountInTransaction(tx, venueId, orderId, fila.id)
+  return ajenas.map(f => ({ orderDiscountId: f.id, discountId: f.discountId, name: f.name }))
+}
+
+// ponytail: una cuenta no llega a mil filas de descuento de otra clienta (el motor pone una por renglón); si llegara, sale el resto en
+// otro cambio de clienta. Subirlo si una cuenta real lo alcanza.
+const TOPE_DE_FILAS_DE_OTRA_CLIENTA = 1000
+
+/**
+ * Las filas de la cuenta que sólo eran de la titular que sale, ordenadas por descuento (dos retiros a la vez toman los contadores de
+ * `Discount` en el mismo orden, Codex D1 r1 #8). Se buscan por la cuenta, no entre sus primeras filas (Codex D1 r2 #3). Con un pago
+ * recibido (también uno ya devuelto: la cuenta sigue `PARTIAL`, Codex D1 r3 #1), el 400 `CAMBIO_DE_CLIENTA_CON_ABONO`; cerrada o
+ * cobrada, nada. El estado va primero (Codex D1 r3 #6). No escribe.
+ */
+async function descuentosDeOtraClientaPorQuitar(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  clienteAnterior: string | null,
+  clienteNuevo: string | null,
+): Promise<Array<{ id: string; discountId: string | null; name: string }>> {
+  if (!clienteAnterior || clienteAnterior === clienteNuevo) return []
+  const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
+  if (!order || ['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status) || ['PAID', 'REFUNDED'].includes(order.paymentStatus))
+    return []
+  // Lo exclusivo que se va es lo ASIGNADO a la que sale y no a la titular nueva: la misma regla con que la caja lo PONE (sólo mira a la
+  // titular de la cuenta, `applyOrderDiscountInTransaction`), así que las acompañantes no cuentan (Codex r5 #2 y r6 #1). Una promoción con
+  // código que no está asignada a nadie (la de grupo de la tienda) no es de la clienta y se queda (Codex r5 #1). Lo que queda fuera
+  // (asignación borrada con la cuenta abierta, promoción de grupo también asignada a la que sale) está en huecos extremadamente raros.
+  const [directas, sellos] = await Promise.all([
+    tx.orderDiscount.findMany({
+      where: {
+        orderId,
+        OR: [
+          {
+            couponCodeId: null,
+            loyaltyTransactionId: null,
+            isManual: false,
+            discount: {
+              AND: [descuentoDeOtraClientaWhere(venueId, clienteNuevo), { customerDiscounts: { some: { customerId: clienteAnterior } } }],
+            },
+          },
+          { loyaltyTransaction: { is: { customerId: clienteAnterior } } },
+        ],
+      },
+      select: { id: true },
+      take: TOPE_DE_FILAS_DE_OTRA_CLIENTA,
+    }),
+    // `StampReward` apunta a su fila sin relación de vuelta: se une por SQL, acotado a esta cuenta.
+    tx.$queryRaw<Array<{ id: string }>>`
+      SELECT od.id FROM "OrderDiscount" od JOIN "StampReward" sr ON sr."orderDiscountId" = od.id
+      WHERE od."orderId" = ${orderId} AND sr."venueId" = ${venueId} AND sr."customerId" = ${clienteAnterior}
+      LIMIT ${TOPE_DE_FILAS_DE_OTRA_CLIENTA}`,
+  ])
+  const ids = [...new Set([...directas, ...sellos].map(f => f.id))]
+  if (ids.length === 0) return []
+  const filas = await tx.orderDiscount.findMany({
+    where: { id: { in: ids }, orderId },
+    select: { id: true, discountId: true, name: true, reparto: true },
+    take: TOPE_DE_FILAS_DE_OTRA_CLIENTA * 2,
+  })
+  const ajenas = filas
+    .filter(f => !esFilaDeValeV7(f.reparto))
+    .sort((a, b) => (a.discountId ?? '').localeCompare(b.discountId ?? '') || a.id.localeCompare(b.id))
+  if (ajenas.length === 0) return []
+  if (order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, { id: orderId })))
+    throw new BadRequestError(TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO, CAMBIO_DE_CLIENTA_CON_ABONO)
+  return ajenas.map(({ id, discountId, name }) => ({ id, discountId, name }))
+}
+
+/** La bitácora de lo que quitó el cambio de clienta: un `ORDER_DISCOUNT_REMOVED` por fila, con el motivo. Después del commit. */
+export function registrarDescuentosQuitadosPorCambioDeClienta(
+  venueId: string,
+  orderId: string,
+  quitados: Array<{ orderDiscountId: string; discountId: string | null; name: string }>,
+  staffId?: string,
+): void {
+  // Va después del commit y nadie lo espera: nunca debe tronar (un rechazo sin atrapar tumba el proceso).
+  if (!Array.isArray(quitados) || quitados.length === 0) return
+  void import('../dashboard/activity-log.service')
+    .then(({ logAction }) => {
+      for (const q of quitados)
+        void logAction({
+          action: 'ORDER_DISCOUNT_REMOVED',
+          entity: 'Order',
+          entityId: orderId,
+          staffId,
+          venueId,
+          data: { orderDiscountId: q.orderDiscountId, discountId: q.discountId, name: q.name, motivo: 'CAMBIO_DE_CLIENTA' },
+        })
+    })
+    .catch(error => logger.warn(`⚠️ [ORDER.MOBILE] No se pudo anotar lo que quitó el cambio de clienta de ${orderId}`, { error }))
 }
 
 export async function removeOrderDiscount(venueId: string, orderId: string, orderDiscountId: string, staffId?: string) {
@@ -9213,89 +9349,105 @@ export async function attachCustomerToOrder(
   // candado de la fila de la orden tomado.
   const { reabrirLealtadSiAplica, awardLoyaltyForLateCustomer } = await import('@/services/shared/loyaltyOnLateCustomer')
 
+  // hz:1b1ff063:D1: por `withDeadlockRetry` porque la liga puede quitar un canje de la titular que sale (escribe `Customer`,
+  // `LoyaltyTransaction`, `StampReward`): un interbloqueo se repite entero, como en «Cambiar cliente».
   const ligarEnTransaccion = () =>
-    prisma.$transaction(async tx => {
-      // 🔴 Ronda 1 (F1/F3): PRIMERA sentencia, el candado de la venta — el MISMO que toman la liga de la TPV, quitar cliente,
-      // editar invitado y `/fast` (el cobro toma el `FOR UPDATE` canónico, que choca con éste). Sin él, una liga del POS (inserta
-      // la liga y luego escribe la venta) y una de la TPV (candado de la venta y luego la liga) se tomaban los candados en orden
-      // inverso y Postgres mataba a una por bloqueo mutuo (40P01), medido con 3 POS + 3 TPV.
-      // R3-2 (ronda 3): `FOR NO KEY UPDATE` (`bloquearVentaParaLiga`): serializa contra el cobro y las demás ligas sin
-      // interbloquearse con el `FOR KEY SHARE` de las llaves foráneas (las métricas del cobro).
-      if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }, 'ATRIBUCION'))) throw new NotFoundError('Order not found')
-      await assertCustomerAttributionUnderLock(tx, { venueId, orderId, customerId: normalizedCustomerId, ...opciones })
-      const existingAssociation = await tx.orderCustomer.findUnique({
-        where: {
-          orderId_customerId: {
-            orderId,
-            customerId: normalizedCustomerId,
-          },
-        },
-      })
-
-      const hasPrimaryCustomer = await tx.orderCustomer.findFirst({
-        where: {
+    withDeadlockRetry(
+      async tx => {
+        // 🔴 Ronda 1 (F1/F3): PRIMERA sentencia, el candado de la venta — el MISMO que toman la liga de la TPV, quitar cliente,
+        // editar invitado y `/fast` (el cobro toma el `FOR UPDATE` canónico, que choca con éste). Sin él, una liga del POS (inserta
+        // la liga y luego escribe la venta) y una de la TPV (candado de la venta y luego la liga) se tomaban los candados en orden
+        // inverso y Postgres mataba a una por bloqueo mutuo (40P01), medido con 3 POS + 3 TPV.
+        // R3-2 (ronda 3): `FOR NO KEY UPDATE` (`bloquearVentaParaLiga`): serializa contra el cobro y las demás ligas sin
+        // interbloquearse con el `FOR KEY SHARE` de las llaves foráneas (las métricas del cobro).
+        if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }, 'ATRIBUCION'))) throw new NotFoundError('Order not found')
+        await assertCustomerAttributionUnderLock(tx, { venueId, orderId, customerId: normalizedCustomerId, ...opciones })
+        // hz:1b1ff063:D1 (Codex r2 #2, r3 #2 y #3): mientras la venta no está cobrada, la guarda de arriba deja reemplazar a la titular
+        // (recibo de un abono, sello tardío del MCP por folio). Aquí pasa lo mismo que en «Cambiar cliente»: se va lo que sólo era de
+        // la que sale, o con un pago recibido se rechaza. La misma titular no cambia nada.
+        const titularAnterior = (await tx.order.findFirst({ where: { id: orderId, venueId }, select: { customerId: true } }))?.customerId
+        const descuentosQuitados = await quitarDescuentosDeOtraClientaEnTx(
+          tx,
+          venueId,
           orderId,
-          isPrimary: true,
-        },
-        select: { id: true },
-      })
-
-      // BAJO-3: ¿ESTA llamada creó la liga (o la promovió a primario)? Sólo ésa audita.
-      let ligaNueva = false
-      if (!existingAssociation) {
-        await tx.orderCustomer.create({
-          data: {
-            orderId,
-            customerId: normalizedCustomerId,
-            isPrimary: !hasPrimaryCustomer,
+          titularAnterior ?? null,
+          normalizedCustomerId,
+        )
+        const existingAssociation = await tx.orderCustomer.findUnique({
+          where: {
+            orderId_customerId: {
+              orderId,
+              customerId: normalizedCustomerId,
+            },
           },
         })
-        ligaNueva = true
-      } else if (!hasPrimaryCustomer && !existingAssociation.isPrimary) {
-        // Condicional (`isPrimary: false`): si otra llamada simultánea ya la promovió, ésta espera su candado de fila, relee y
-        // no toca nada (count 0) — así sólo UNA cuenta como la que promovió.
-        const promovida = await tx.orderCustomer.updateMany({
-          where: { id: existingAssociation.id, isPrimary: false },
-          data: { isPrimary: true },
+
+        const hasPrimaryCustomer = await tx.orderCustomer.findFirst({
+          where: {
+            orderId,
+            isPrimary: true,
+          },
+          select: { id: true },
         })
-        ligaNueva = promovida.count === 1
-      }
 
-      const ligada = await tx.order.update({
-        where: { id: orderId },
-        data: {
-          customerId: normalizedCustomerId,
-          customerName: displayName,
-          customerPhone: customer.phone || null,
-          customerEmail: customer.email || null,
-        },
-        select: {
-          id: true,
-          orderNumber: true,
-          customerId: true,
-          customerName: true,
-          customerPhone: true,
-          customerEmail: true,
-          // R3-1: el hecho «venta cobrada», leído bajo el candado, para la auditoría del sello tardío. No va en la respuesta.
-          paymentStatus: true,
-        },
-      })
+        // BAJO-3: ¿ESTA llamada creó la liga (o la promovió a primario)? Sólo ésa audita.
+        let ligaNueva = false
+        if (!existingAssociation) {
+          await tx.orderCustomer.create({
+            data: {
+              orderId,
+              customerId: normalizedCustomerId,
+              isPrimary: !hasPrimaryCustomer,
+            },
+          })
+          ligaNueva = true
+        } else if (!hasPrimaryCustomer && !existingAssociation.isPrimary) {
+          // Condicional (`isPrimary: false`): si otra llamada simultánea ya la promovió, ésta espera su candado de fila, relee y
+          // no toca nada (count 0) — así sólo UNA cuenta como la que promovió.
+          const promovida = await tx.orderCustomer.updateMany({
+            where: { id: existingAssociation.id, isPrimary: false },
+            data: { isPrimary: true },
+          })
+          ligaNueva = promovida.count === 1
+        }
 
-      // 🔴 Auditoría A #1: en la MISMA transacción que la liga se reabre el trabajo durable de lealtad de la venta
-      // (`loyaltyProcessedAt = null`, …) si es elegible y ESTE cliente quedó como primario. Si el intento inmediato de abajo
-      // falla, el reconciliador de siempre la termina. Sin esto, la venta —cobrada sin cliente y ya «procesada»— no volvía a la
-      // cola nunca y el sello se perdía otra vez, en silencio. Si falla, la liga falla entera y el cajero reintenta: nunca queda
-      // una liga sin su trabajo de lealtad reabierto.
-      // 🔴 Y es la ÚLTIMA escritura antes del commit (ruling tras la medición de S3b): la reapertura deja una MARCA en la fila
-      // (`loyaltyLastError`). La lealtad del cobro que leyó la venta «sin cliente» puede estar esperando el candado de esta fila
-      // para cerrarla; al soltarse, Postgres sólo relee las columnas de la fila, y la marca es lo que la detiene.
-      // H5: con el actor de la liga, para que el reconciliador selle a nombre de quien agregó al cliente.
-      await reabrirLealtadSiAplica(tx, { venueId, orderId, customerId: normalizedCustomerId, staffId: staffId ?? null })
+        const ligada = await tx.order.update({
+          where: { id: orderId },
+          data: {
+            customerId: normalizedCustomerId,
+            customerName: displayName,
+            customerPhone: customer.phone || null,
+            customerEmail: customer.email || null,
+          },
+          select: {
+            id: true,
+            orderNumber: true,
+            customerId: true,
+            customerName: true,
+            customerPhone: true,
+            customerEmail: true,
+            // R3-1: el hecho «venta cobrada», leído bajo el candado, para la auditoría del sello tardío. No va en la respuesta.
+            paymentStatus: true,
+          },
+        })
 
-      const { paymentStatus, ...respuesta } = ligada
-      // «Cobrada» por la regla compartida, con el estado leído bajo este candado.
-      return { ligada: respuesta, ligaNueva, ventaCobrada: esVentaYaCobrada({ paymentStatus }) }
-    }, ORDER_LOCK_WAIT_BUDGET)
+        // 🔴 Auditoría A #1: en la MISMA transacción que la liga se reabre el trabajo durable de lealtad de la venta
+        // (`loyaltyProcessedAt = null`, …) si es elegible y ESTE cliente quedó como primario. Si el intento inmediato de abajo
+        // falla, el reconciliador de siempre la termina. Sin esto, la venta —cobrada sin cliente y ya «procesada»— no volvía a la
+        // cola nunca y el sello se perdía otra vez, en silencio. Si falla, la liga falla entera y el cajero reintenta: nunca queda
+        // una liga sin su trabajo de lealtad reabierto.
+        // 🔴 Y es la ÚLTIMA escritura antes del commit (ruling tras la medición de S3b): la reapertura deja una MARCA en la fila
+        // (`loyaltyLastError`). La lealtad del cobro que leyó la venta «sin cliente» puede estar esperando el candado de esta fila
+        // para cerrarla; al soltarse, Postgres sólo relee las columnas de la fila, y la marca es lo que la detiene.
+        // H5: con el actor de la liga, para que el reconciliador selle a nombre de quien agregó al cliente.
+        await reabrirLealtadSiAplica(tx, { venueId, orderId, customerId: normalizedCustomerId, staffId: staffId ?? null })
+
+        const { paymentStatus, ...respuesta } = ligada
+        // «Cobrada» por la regla compartida, con el estado leído bajo este candado.
+        return { ligada: respuesta, ligaNueva, ventaCobrada: esVentaYaCobrada({ paymentStatus }), descuentosQuitados }
+      },
+      { etiqueta: 'attachCustomerToOrder', ...ORDER_LOCK_WAIT_BUDGET },
+    )
 
   let liga: Awaited<ReturnType<typeof ligarEnTransaccion>> | undefined
   for (let intento = 1; !liga; intento++) {
@@ -9304,12 +9456,14 @@ export async function attachCustomerToOrder(
     } catch (error) {
       // 🔴 BAJO-3 + M1: otra llamada ligó a ESTE cliente mientras ésta lo intentaba: ya está ligado. Se reintenta (la
       // transacción entera se revirtió) y la relectura ve la liga de la otra; nunca un 500 por un doble toque.
-      // R3-2 (ronda 3), como defensa: un interbloqueo (40P01) también se reintenta, acotado. Lo demás sube como antes.
+      // R3-2 (ronda 3): un interbloqueo (40P01) se reintenta acotado; desde D1 lo hace `withDeadlockRetry` (no se reintenta dos
+      // veces aquí: el tope sería el producto). Lo demás sube como antes.
       const motivo = motivoDeReintentoDeLiga(error)
       const reintenta =
         intento < INTENTOS_DE_LIGA &&
-        ((motivo === 'UNICO' && esChoqueDeUnico(error) && (await clienteYaLigadoALaVenta(orderId, normalizedCustomerId))) ||
-          motivo === 'INTERBLOQUEO')
+        motivo === 'UNICO' &&
+        esChoqueDeUnico(error) &&
+        (await clienteYaLigadoALaVenta(orderId, normalizedCustomerId))
       if (reintenta) {
         logger.warn(
           `⚠️ [ORDER.MOBILE] ${etiquetaDeReintento(motivo!)} linking customer ${normalizedCustomerId} to order ${orderId}; retrying`,
@@ -9319,7 +9473,8 @@ export async function attachCustomerToOrder(
       throw error
     }
   }
-  const { ligada: result, ligaNueva, ventaCobrada } = liga
+  const { ligada: result, ligaNueva, ventaCobrada, descuentosQuitados } = liga
+  registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, staffId ?? undefined)
 
   logger.info(`✅ [ORDER.MOBILE] Customer attached to payment order | order=${order.orderNumber} | customer=${normalizedCustomerId}`)
 
