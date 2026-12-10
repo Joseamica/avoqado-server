@@ -72,6 +72,7 @@ import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_REPETIDO,
 } from '../shared/cuentaConAbono'
+import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
 
 // ─── Contrato (espejo EXACTO por nombre en iOS/Android) ─────────────────────
 
@@ -237,6 +238,9 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       // Codex r2 #5: un cargo por servicio tampoco es un descuento.
       if (tipo === 'COMP_ORDER') return CORTESIA_CON_ABONO_REPETIDA
       return tipo === 'APPLY_SERVICE_CHARGE' ? CARGO_CON_ABONO_REPETIDO : CUENTA_CON_ABONO_REPETIDO
+    // hz:1b1ff063:D1 (Codex r2 #1): su texto es fijo, el mismo de la primera vez.
+    case CAMBIO_DE_CLIENTA_CON_ABONO:
+      return TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO
     // D1 (Codex r4 #5): la primera vez dijo que esperara al cobro de la terminal; al repetirse, lo mismo en llano.
     case 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE':
       return 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.'
