@@ -384,7 +384,12 @@ export type ReintentoYaAplicado = (req: Request, venueId: string) => Promise<boo
 
 export const checkPermission = (
   requiredPermission: string,
-  opciones: { tarjetaYaCobrada?: boolean; reintentoYaAplicado?: ReintentoYaAplicado } = {},
+  opciones: {
+    tarjetaYaCobrada?: boolean
+    reintentoYaAplicado?: ReintentoYaAplicado
+    /** Gastar el `X-Permission-Override` también cuando la sesión YA tiene el permiso (ver «Permission granted» abajo). */
+    gastarAutorizacionAunqueTenga?: (req: Request, res: Response) => boolean
+  } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -407,6 +412,89 @@ export const checkPermission = (
           error: 'Bad Request',
           message: 'Venue ID required',
         })
+      }
+
+      /**
+       * 🔴 PIN de autorización de gerente (`X-Permission-Override`): lo gasta y lo deja en la bitácora. `true` = se gastó uno de
+       * este permiso y `authContext.overrideAuthorizedBy` ya dice quién autorizó.
+       */
+      const gastarAutorizacion = async (userRole: string): Promise<boolean> => {
+        // 🔴 PIN de autorización de gerente. Este es el ÚNICO punto de integración
+        // del override: cubre las ~200 rutas con checkPermission de hoy y las que
+        // vengan. Cero cambios por-acción, igual que lo resuelve Square.
+        const overrideToken = PERMISOS_SOLO_DE_LA_SESION.has(requiredPermission) ? undefined : req.headers?.['x-permission-override']
+        if (typeof overrideToken === 'string' && overrideToken.length > 0) {
+          // D4 (Codex r1 #4): una venta puede traer varios tokens separados por coma (cortesía y descuento con aprobación). Cada
+          // token está atado a UN permiso al consumirse, así que esta revisión sólo gasta el suyo y deja los demás para la suya.
+          // Tope de 4: hoy una venta trae a lo más 2; sin tope, un encabezado largo serían cientos de consultas por petición.
+          let consumed: Awaited<ReturnType<typeof consumePermissionOverride>> = null
+          for (const token of overrideToken
+            .split(',')
+            .map(t => t.trim())
+            .filter(Boolean)
+            .slice(0, 4)) {
+            consumed = await consumePermissionOverride({
+              token,
+              venueId,
+              permission: requiredPermission,
+              route: `${req.method} ${rutaSinQuery(req)}`,
+              // Sólo el retiro de caja pone la llave (`ponerLlaveDelRetiro`); en las demás rutas es null.
+              operationKey: (req as any).llaveDeOperacion ?? null,
+            })
+            if (consumed) break
+          }
+
+          if (consumed) {
+            ;(req as any).authContext.overrideAuthorizedBy = consumed.authorizedById
+
+            // La acción queda en la bitácora con QUIÉN la autorizó. Es lo que se
+            // lee después por el MCP `get_activity_log`.
+            try {
+              void logAction({
+                staffId: authContext.userId,
+                venueId,
+                action: 'PERMISSION_OVERRIDE_USED',
+                entity: 'permission',
+                entityId: requiredPermission,
+                data: {
+                  permission: requiredPermission,
+                  userRole,
+                  authorizedByStaffVenueId: consumed.authorizedById,
+                  method: req.method,
+                  path: rutaSinQuery(req),
+                },
+                ipAddress: req.ip,
+                userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
+              })
+            } catch (auditErr) {
+              logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
+            }
+
+            logger.info(
+              `checkPermission: '${requiredPermission}' autorizado por override (StaffVenue ${consumed.authorizedById}) en venue ${venueId}`,
+            )
+            return true
+          }
+
+          // Token reusado, expirado, de otro permiso o de otro venue. No es un
+          // 500 ni un mensaje distinto: se cae al 403 de siempre y el POS vuelve
+          // a pedir el PIN.
+          try {
+            void logAction({
+              staffId: authContext.userId,
+              venueId,
+              action: 'PERMISSION_OVERRIDE_REJECTED',
+              entity: 'permission',
+              entityId: requiredPermission,
+              data: { permission: requiredPermission, userRole, reason: 'token_invalido_o_consumido' },
+              ipAddress: req.ip,
+              userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
+            })
+          } catch (auditErr) {
+            logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
+          }
+        }
+        return false
       }
 
       // Check if user is SUPERADMIN (they have access to ALL venues)
@@ -438,6 +526,7 @@ export const checkPermission = (
         // Expose the effective role for downstream controllers (role assignment /
         // permission editing) — additive, does not affect this authorization.
         ;(req as any).resolvedRole = StaffRole.SUPERADMIN
+        if (opciones.gastarAutorizacionAunqueTenga?.(req, res)) await gastarAutorizacion(StaffRole.SUPERADMIN)
         logger.debug(`checkPermission: SUPERADMIN ${authContext.userId} granted '${requiredPermission}' in venue ${venueId}`)
         return next()
       }
@@ -494,81 +583,7 @@ export const checkPermission = (
       const authorized = await evaluateRolePermission({ venueId, role: userRole, permissionSet, permission: requiredPermission })
 
       if (!authorized) {
-        // 🔴 PIN de autorización de gerente. Este es el ÚNICO punto de integración
-        // del override: cubre las ~200 rutas con checkPermission de hoy y las que
-        // vengan. Cero cambios por-acción, igual que lo resuelve Square.
-        const overrideToken = PERMISOS_SOLO_DE_LA_SESION.has(requiredPermission) ? undefined : req.headers?.['x-permission-override']
-        if (typeof overrideToken === 'string' && overrideToken.length > 0) {
-          // D4 (Codex r1 #4): una venta puede traer varios tokens separados por coma (cortesía y descuento con aprobación). Cada
-          // token está atado a UN permiso al consumirse, así que esta revisión sólo gasta el suyo y deja los demás para la suya.
-          // Tope de 4: hoy una venta trae a lo más 2; sin tope, un encabezado largo serían cientos de consultas por petición.
-          let consumed: Awaited<ReturnType<typeof consumePermissionOverride>> = null
-          for (const token of overrideToken
-            .split(',')
-            .map(t => t.trim())
-            .filter(Boolean)
-            .slice(0, 4)) {
-            consumed = await consumePermissionOverride({
-              token,
-              venueId,
-              permission: requiredPermission,
-              route: `${req.method} ${rutaSinQuery(req)}`,
-              // Sólo el retiro de caja pone la llave (`ponerLlaveDelRetiro`); en las demás rutas es null.
-              operationKey: (req as any).llaveDeOperacion ?? null,
-            })
-            if (consumed) break
-          }
-
-          if (consumed) {
-            ;(req as any).authContext.overrideAuthorizedBy = consumed.authorizedById
-
-            // La acción queda en la bitácora con QUIÉN la autorizó. Es lo que se
-            // lee después por el MCP `get_activity_log`.
-            try {
-              void logAction({
-                staffId: authContext.userId,
-                venueId,
-                action: 'PERMISSION_OVERRIDE_USED',
-                entity: 'permission',
-                entityId: requiredPermission,
-                data: {
-                  permission: requiredPermission,
-                  userRole,
-                  authorizedByStaffVenueId: consumed.authorizedById,
-                  method: req.method,
-                  path: rutaSinQuery(req),
-                },
-                ipAddress: req.ip,
-                userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
-              })
-            } catch (auditErr) {
-              logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
-            }
-
-            logger.info(
-              `checkPermission: '${requiredPermission}' autorizado por override (StaffVenue ${consumed.authorizedById}) en venue ${venueId}`,
-            )
-            return next()
-          }
-
-          // Token reusado, expirado, de otro permiso o de otro venue. No es un
-          // 500 ni un mensaje distinto: se cae al 403 de siempre y el POS vuelve
-          // a pedir el PIN.
-          try {
-            void logAction({
-              staffId: authContext.userId,
-              venueId,
-              action: 'PERMISSION_OVERRIDE_REJECTED',
-              entity: 'permission',
-              entityId: requiredPermission,
-              data: { permission: requiredPermission, userRole, reason: 'token_invalido_o_consumido' },
-              ipAddress: req.ip,
-              userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
-            })
-          } catch (auditErr) {
-            logger.error('checkPermission: audit log construction failed (non-fatal)', auditErr)
-          }
-        }
+        if (await gastarAutorizacion(userRole)) return next()
 
         // D8: la tarjeta ya cobrada entra; el controlador deja la bitácora y el aviso al dueño (`avisarCobroSinPermiso`).
         if (opciones.tarjetaYaCobrada && esTarjetaYaCobradaEnLaTerminal(req, venueId)) {
@@ -646,7 +661,10 @@ export const checkPermission = (
         })
       }
 
-      // Permission granted, continue
+      // Permission granted, continue. Una ruta puede pedir que la autorización de OTRO gerente se gaste aunque la sesión ya
+      // tenga el permiso (registrar tu propia huella, hz:45c542ef:D1): así la acción queda a nombre de quien autorizó. Sin una
+      // autorización válida, sigue a nombre de la sesión (y la ruta decide si eso le basta).
+      if (opciones.gastarAutorizacionAunqueTenga?.(req, res)) await gastarAutorizacion(userRole)
       logger.debug(
         `checkPermission: User ${authContext.userId} (${userRole}) granted '${requiredPermission}' in venue ${venueId} [source=${roleSource}]`,
       )

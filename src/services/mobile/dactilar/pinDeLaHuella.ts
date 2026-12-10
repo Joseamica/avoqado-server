@@ -72,7 +72,7 @@ export function marcarSiElPinAcerto(res: Response, error: unknown): void {
 
 /** La misma forma que `.cuid()` de Zod, para el checador (que no gana esquema): lo que acepta Zod en las otras tres rutas. */
 const CUID = /^c[^\s-]{8,}$/i
-const esCuid = (v: unknown): v is string => typeof v === 'string' && CUID.test(v)
+export const esCuid = (v: unknown): v is string => typeof v === 'string' && CUID.test(v)
 
 /**
  * El checador no gana Zod: su controlador lee el cuerpo a mano, con la misma regla que el esquema de las otras tres rutas. Cada

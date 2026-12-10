@@ -1491,7 +1491,8 @@ router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('team
  *       Revisa la caja (con su `X-Dactilar-Caja`), el aviso que la persona vio (`consentimientoSha256`, el de
  *       `GET …/dactilar/permiso`), la persona y su PIN ANTES de gastar la autorización del gerente (`teams:update`); el PIN se
  *       compara sólo ahí. Contesta una llave de alta cifrada que vale 3 min, con el texto aceptado. Limitador propio por sesión
- *       (10 cada 15 min, devuelve los aciertos).
+ *       (10 cada 15 min, devuelve los aciertos). Tu propia huella: la autorización de OTRO gerente se gasta aunque la sesión
+ *       tenga `teams:update`; sin ella, HUELLA_TU_MISMO.
  *     security: [{ bearerAuth: [] }]
  *     requestBody:
  *       required: true
@@ -1518,7 +1519,7 @@ router.post(
   pinAltaDactilarRateLimiter,
   validateRequest(empezarAltaSchema),
   dactilarMobileController.revisarPersonaDelAlta,
-  checkPermission('teams:update'),
+  checkPermission('teams:update', { gastarAutorizacionAunqueTenga: dactilarMobileController.gastarAutorizacionDelAltaPropia }),
   dactilarMobileController.empezarAlta,
 )
 
@@ -1754,6 +1755,9 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *             properties:
  *               pin:
  *                 type: string
+ *               timeEntryId:
+ *                 type: string
+ *                 description: "Opcional: el turno que muestra la caja (`currentEntry.id` de identify). Si ya no es el abierto, 409 y no se cierra nada."
  *               checkOutPhotoUrl:
  *                 type: string
  *               latitude:
@@ -1767,6 +1771,8 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *         description: Not clocked in
  *       401:
  *         description: Invalid PIN
+ *       409:
+ *         description: "TURNO_YA_CERRADO: con `timeEntryId`, ese turno ya no es el abierto (ya se cerró, o hay otro)"
  */
 router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEntryMobileController.clockOut)
 

@@ -84,3 +84,26 @@ describe.each(Object.entries(HANDLERS))('%s', (nombre, handler) => {
     expect(ajeno.next).toHaveBeenCalledWith(expect.objectContaining({ code: 'HUELLA_PIN_VIEJO' }))
   })
 })
+
+describe('🔴 Codex windows-arreglos r1 #2: «Salida» puede traer el `timeEntryId` del turno que muestra la caja', () => {
+  const TURNO = 'cturno0000000000000000000'
+  it('un cuid llega al servicio; ausente o null, el servicio no lo recibe (apps viejas)', async () => {
+    await call(clockOut as any, { pin: '1234', timeEntryId: TURNO })
+    expect(svc.clockOut).toHaveBeenCalledWith(expect.objectContaining({ timeEntryId: TURNO }))
+    for (const body of [{ pin: '1234' }, { pin: '1234', timeEntryId: null }]) {
+      svc.clockOut.mockClear()
+      await call(clockOut as any, body)
+      expect(svc.clockOut.mock.calls[0][0].timeEntryId).toBeUndefined()
+    }
+  })
+
+  it.each([
+    ['un número', 7],
+    ['un objeto (filtro de Prisma)', { not: null }],
+    ['texto que no es cuid', 'hola'],
+  ])('🔴 %s ⇒ 400 y nunca llega al servicio', async (_caso, timeEntryId) => {
+    const { next } = await call(clockOut as any, { pin: '1234', timeEntryId })
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
+    expect(svc.clockOut).not.toHaveBeenCalled()
+  })
+})

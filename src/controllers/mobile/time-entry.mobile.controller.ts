@@ -7,9 +7,9 @@
 
 import { NextFunction, Request, Response } from 'express'
 import logger from '../../config/logger'
-import AppError from '../../errors/AppError'
+import AppError, { BadRequestError } from '../../errors/AppError'
 import * as timeEntryService from '../../services/mobile/time-entry.mobile.service'
-import { huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
+import { esCuid, huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
 
 /**
  * El PIN llega del cuerpo sin esquema y va directo al `where` de Prisma: un objeto como
@@ -100,7 +100,7 @@ export const clockIn = async (req: Request, res: Response, next: NextFunction) =
 export const clockOut = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
-    const { pin, checkOutPhotoUrl, latitude, longitude, accuracy, note } = req.body
+    const { pin, checkOutPhotoUrl, latitude, longitude, accuracy, note, timeEntryId } = req.body
 
     if (!isPinText(pin)) {
       return res.status(400).json({
@@ -108,11 +108,16 @@ export const clockOut = async (req: Request, res: Response, next: NextFunction) 
         message: 'PIN es requerido',
       })
     }
+    // El turno que muestra la caja (opcional; Codex windows-arreglos r1 #2): un cuid, `null` o ausente. Va al `where`: otro tipo ⇒ 400.
+    if (timeEntryId !== undefined && timeEntryId !== null && !esCuid(timeEntryId)) {
+      throw new BadRequestError('El turno no es válido.')
+    }
 
     const timeEntry = await timeEntryService.clockOut({
       venueId,
       pin,
       huella: huellaDelCuerpo(req.body),
+      ...(timeEntryId ? { timeEntryId } : {}),
       checkOutPhotoUrl,
       latitude,
       longitude,

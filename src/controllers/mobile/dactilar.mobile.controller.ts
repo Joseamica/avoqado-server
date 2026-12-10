@@ -30,6 +30,9 @@ export function exigirDactilar(_req: Request, _res: Response, next: NextFunction
 
 const permisoDeRegistrar = checkPermission('teams:update')
 
+/** Para `checkPermission('teams:update', …)` de empezar el alta: ¿la persona del alta es la de la sesión? (lo deja `revisarPersonaDelAlta`). */
+export const gastarAutorizacionDelAltaPropia = (_req: Request, res: Response): boolean => res.locals.altaPropia === true
+
 /**
  * Antes de `checkPermission`: la caja, el aviso que la persona vio, la persona y su PIN. Así un PIN mal tecleado o un aviso que
  * cambió mientras se leía no gastan la autorización del gerente; el PIN se compara sólo aquí.
@@ -51,7 +54,7 @@ export async function revisarPersonaDelAlta(req: Request, res: Response, next: N
       })
       if (!tienePermiso) return // `checkPermission` ya contestó (403, o 500 si no pudo revisar)
     }
-    const { texto } = await servicio.revisarPersonaDelAlta({
+    const { texto, persona } = await servicio.revisarPersonaDelAlta({
       venueId: req.params.venueId,
       sesionId: sesionId(req),
       secreto: secreto(req),
@@ -62,6 +65,9 @@ export async function revisarPersonaDelAlta(req: Request, res: Response, next: N
     })
     // El texto que se comparó contra el sha256 de la caja: `empezarAlta` lo sella en la llave y la constancia lo guarda.
     res.locals.textoDelPermiso = texto
+    // Tu propia huella (Codex windows-arreglos r1 #1): la autorización de OTRO gerente se gasta aunque la sesión tenga el permiso
+    // (`gastarAutorizacionDelAltaPropia`); sin ella el alta queda a tu nombre y `empezarAlta` la rechaza (HUELLA_TU_MISMO).
+    res.locals.altaPropia = persona.staffId === ctx(req).userId
     next()
   } catch (error) {
     next(error)

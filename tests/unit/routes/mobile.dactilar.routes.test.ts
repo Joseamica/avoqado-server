@@ -23,6 +23,11 @@ jest.mock('@/services/mobile/dactilar/plantillaDactilar.service', () => ({
   quitarPlantillaDactilar: (...a: unknown[]) => mockQuitar(...a),
 }))
 
+jest.mock('@/services/dashboard/activity-log.service', () => ({
+  ...jest.requireActual('@/services/dashboard/activity-log.service'),
+  logAction: jest.fn(),
+}))
+
 import crypto from 'crypto'
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -30,6 +35,7 @@ import mobileRouter from '@/routes/mobile.routes'
 import { pinAltaDactilarRateLimiter, pinSwitchUserRateLimiter } from '@/middlewares/pin-login-rate-limit.middleware'
 import { VERSION_VIGENTE_DEL_PERMISO, textoDelPermiso } from '@/services/mobile/dactilar/textosDelPermiso'
 import { sellarLlave } from '@/services/mobile/dactilar/llaveDeAlta'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const VENUE = 'cvenue000000000000000000a'
 const ANA = 'csvana0000000000000000000'
@@ -243,6 +249,73 @@ it('🔴 la autorización de gerente se gasta al empezar: un segundo empezar con
   expect(segundo.status).toBe(403)
   expect(segundo.json).toMatchObject({ required: 'teams:update' })
   expect(mockEmpezar).toHaveBeenCalledTimes(1)
+})
+
+describe('🔴 Codex windows-arreglos r1 #1: el gerente registra SU huella con la autorización de OTRO gerente', () => {
+  const SESION = 'cstcajera00000000000000000'
+  beforeEach(() => {
+    // La sesión es de un gerente (tiene teams:update) y la persona del alta es él mismo.
+    prismaMock.staffVenue.findUnique.mockResolvedValue({
+      role: StaffRole.MANAGER,
+      active: true,
+      permissionSetId: null,
+      permissionSet: null,
+    })
+    const porDefecto = prismaMock.staffVenue.findFirst.getMockImplementation()!
+    prismaMock.staffVenue.findFirst.mockImplementation((async (a: any) =>
+      a.where.id === CAJERA
+        ? { id: CAJERA, staffId: SESION, pin: '2222', role: 'MANAGER', staff: { firstName: 'Beto', lastName: 'Ruiz' } }
+        : porDefecto(a)) as any)
+  })
+  const altaPropia = (pin = '2222') => ({ ...cuerpoDelAlta(pin), staffVenueId: CAJERA })
+
+  it('con la autorización viva de otro gerente: se GASTA aunque la sesión tenga el permiso, y el alta va a su nombre', async () => {
+    tokens.add('tok-b')
+    const out = await correr(ALTAS, 'post', { body: altaPropia(), token: 'tok-b' })
+    expect(out.status).toBe(201)
+    expect(mockConsume).toHaveBeenCalledWith(expect.objectContaining({ token: 'tok-b', venueId: VENUE, permission: 'teams:update' }))
+    expect(tokens.has('tok-b')).toBe(false) // de un solo uso
+    expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: CAJERA, autorizoStaffVenueId: GERENTE }))
+    const usado = (logAction as jest.Mock).mock.calls.find(([e]) => e.action === 'PERMISSION_OVERRIDE_USED')?.[0]
+    expect(usado).toMatchObject({
+      staffId: SESION,
+      venueId: VENUE,
+      entityId: 'teams:update',
+      data: expect.objectContaining({ authorizedByStaffVenueId: GERENTE }),
+    })
+  })
+
+  it('sin autorización, o con una gastada o inventada: el alta queda a nombre de la sesión (⇒ HUELLA_TU_MISMO en el servicio)', async () => {
+    for (const token of [undefined, 'inventado']) {
+      mockEmpezar.mockClear()
+      const out = await correr(ALTAS, 'post', { body: altaPropia(), token })
+      expect(out.status).toBe(201)
+      expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: CAJERA, autorizoStaffVenueId: CAJERA }))
+    }
+  })
+
+  it('una autorización que dio la MISMA persona se gasta, pero el alta va a su nombre (⇒ HUELLA_TU_MISMO en el servicio)', async () => {
+    tokens.add('tok-propio')
+    mockConsume.mockImplementation(async ({ token }: { token: string }) => (tokens.delete(token) ? { authorizedById: CAJERA } : null))
+    await correr(ALTAS, 'post', { body: altaPropia(), token: 'tok-propio' })
+    expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: CAJERA, autorizoStaffVenueId: CAJERA }))
+  })
+
+  it('PIN de la persona equivocado: la autorización del otro gerente NO se gasta', async () => {
+    tokens.add('tok-b')
+    const out = await correr(ALTAS, 'post', { body: altaPropia('9999'), token: 'tok-b' })
+    expect(out.error).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_DE_LA_PERSONA' })
+    expect(mockConsume).not.toHaveBeenCalled()
+    expect(tokens.has('tok-b')).toBe(true)
+  })
+
+  it('registrar a OTRA persona con el permiso de la sesión no gasta una autorización que venga de más (igual que hoy)', async () => {
+    tokens.add('tok-b')
+    const out = await correr(ALTAS, 'post', { body: cuerpoDelAlta(), token: 'tok-b' })
+    expect(out.status).toBe(201)
+    expect(mockConsume).not.toHaveBeenCalled()
+    expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: ANA, autorizoStaffVenueId: CAJERA }))
+  })
 })
 
 it('🔴 el aviso cambió entre leerlo y empezar ⇒ 422 HUELLA_PERMISO_CAMBIO y la autorización del gerente NO se gasta', async () => {

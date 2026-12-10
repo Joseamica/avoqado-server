@@ -16,7 +16,7 @@ import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
 import { logAction } from '../dashboard/activity-log.service'
 import logger from '../../config/logger'
-import { BadRequestError, UnauthorizedError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { ParaLaHuella, revisarPinDeLaHuella } from './dactilar/pinDeLaHuella'
 
@@ -45,6 +45,8 @@ interface ClockOutParams {
   venueId: string
   pin: string
   huella?: ParaLaHuella | null
+  /** El turno que muestra la caja (Codex windows-arreglos r1 #2): si ya no es el abierto, 409 TURNO_YA_CERRADO y no se cierra nada. */
+  timeEntryId?: string
   checkOutPhotoUrl?: string
   latitude?: number
   longitude?: number
@@ -314,7 +316,7 @@ export async function clockIn(params: ClockInParams) {
  * Clock out a staff member (identified by PIN)
  */
 export async function clockOut(params: ClockOutParams) {
-  const { venueId, pin, huella, checkOutPhotoUrl, latitude, longitude, accuracy, note } = params
+  const { venueId, pin, huella, timeEntryId, checkOutPhotoUrl, latitude, longitude, accuracy, note } = params
 
   logger.info(`📱 [TIME-ENTRY.MOBILE] Clock-out request | venue=${venueId}`)
 
@@ -362,6 +364,9 @@ export async function clockOut(params: ClockOutParams) {
       },
     })
     if (!activeEntry) return { id: null, cerrada: false }
+    // Con el turno que mostraba la caja: si el abierto es OTRO (la primera salida sí se cerró y la persona ya entró en otra caja),
+    // no se toca. Bajo el candado de la persona y con el cierre condicional a esa fila, nadie lo cambia entre leer y escribir.
+    if (timeEntryId && activeEntry.id !== timeEntryId) return { id: null, cerrada: false, otroTurno: true }
     const cerrada = await cerrarEntrada(tx, activeEntry, {
       clockOutTime: new Date(),
       checkOutPhotoUrl,
@@ -376,7 +381,12 @@ export async function clockOut(params: ClockOutParams) {
   // Sin entrada (la regla la acababa de cerrar) o el cierre automático ganó mientras esta salida leía (Codex r2 #6): la
   // evidencia de esta salida se anota en esa checada y se dice qué pasó (Codex r1 #8).
   if (!cierre.id || !cierre.cerrada) {
-    const yaOlvidada = await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', checkOutPhotoUrl, latitude, longitude, accuracy })
+    const yaOlvidada =
+      'otroTurno' in cierre
+        ? null
+        : await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', checkOutPhotoUrl, latitude, longitude, accuracy })
+    // La caja que mandó el turno relee y enseña lo que pasó con él (Codex windows-arreglos r1 #2).
+    if (timeEntryId) throw new ConflictError('Ese turno ya se cerró.', 'TURNO_YA_CERRADO')
     throw new BadRequestError(yaOlvidada ?? 'No tienes entrada registrada', yaOlvidada ? 'SALIDA_OLVIDADA' : undefined)
   }
   const updatedEntry = await prisma.timeEntry.findUniqueOrThrow({
