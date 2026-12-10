@@ -243,6 +243,7 @@ describe('cortesías y descuento de cuenta en la orden de mobile — servicio', 
       base: ['oi-1', 'oi-2'],
       espejo: false,
       renglones: {},
+      sobreLoRebajado: true,
     })
     // Ninguna fila de «Descuento de la cuenta» libre: el `discount` se ignoró.
     expect(filas.map(f => f.name)).toEqual(['Cortesía', 'Diez por ciento'])

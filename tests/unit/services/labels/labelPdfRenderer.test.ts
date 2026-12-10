@@ -1,4 +1,5 @@
-import { renderLabelsPdf, type LabelConfig } from '../../../../src/services/labels/labelPdfRenderer'
+import { getUnitAbbreviation, renderLabelsPdf, type LabelConfig } from '../../../../src/services/labels/labelPdfRenderer'
+import { UNIT_METADATA } from '../../../../src/utils/unitConversion'
 
 const countPages = (pdf: Buffer) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length
 
@@ -29,4 +30,10 @@ describe('renderLabelsPdf — paginación', () => {
     expect(countPages((await renderLabelsPdf(items(31), cfg('avery-5160'))).pdfBuffer)).toBe(2)
     expect(countPages((await renderLabelsPdf(items(30), cfg('avery-5160'))).pdfBuffer)).toBe(1)
   })
+})
+
+// D56 (#10): CASE y BOX salían los dos como «caja», pero CASE convierte a 24 piezas y BOX a una.
+it('d56: la caja de 24 no se llama igual que la caja suelta', () => {
+  expect(getUnitAbbreviation('CASE')).toBe(`caja de ${UNIT_METADATA.CASE.toBaseConversion}`)
+  expect(getUnitAbbreviation('BOX')).toBe('caja')
 })

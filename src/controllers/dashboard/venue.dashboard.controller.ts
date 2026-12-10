@@ -23,6 +23,7 @@
  */
 import { NextFunction, Request, Response } from 'express'
 import * as venueDashboardService from '../../services/dashboard/venue.dashboard.service'
+import { puedeVerDocumentosKyc } from '../../services/dashboard/venueKyc.service'
 import * as planStateService from '../../services/dashboard/planState.service'
 import { cotizacionDeTuPlanSinRomper, versionDeTuPlanSinRomper } from '../../services/billing/cotizacionDeLaOferta'
 import { LECTURA_ACOTADA } from '../../services/billing/tarjetaQueCobraria'
@@ -88,7 +89,9 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
     // 4. Llamada al servicio con datos limpios (Controller delega)
     // SUPERADMIN can access any venue across organizations
     const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck })
+    // Las ligas del KYC (INE, carátula bancaria…) sólo para el dueño, un administrador o el superadmin (hz:9ec1f8a5:D2)
+    const conDocumentosKyc = await puedeVerDocumentosKyc(venueId, req.authContext)
+    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck, conDocumentosKyc })
 
     res.status(200).json(toLegacyVenuePayload(venue)) // 5. Enviar respuesta HTTP (Controller)
   } catch (error) {
@@ -129,7 +132,10 @@ export async function updateVenue(req: Request<{ venueId: string }, any, any>, r
 
     // SUPERADMIN can update any venue across organizations
     const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const updatedVenue = await venueDashboardService.updateVenue(orgId, venueId, updateData, { skipOrgCheck })
+    const updatedVenue = await venueDashboardService.updateVenue(orgId, venueId, updateData, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId, // hz:f32fb920:D6: la bitácora dice quién guardó
+    })
 
     res.status(200).json({
       success: true,
