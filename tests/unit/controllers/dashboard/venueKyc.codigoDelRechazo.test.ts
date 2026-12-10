@@ -23,7 +23,7 @@ const req = {
   params: { venueId: 'v-1', documentKey: 'ineUrl' },
   authContext: { userId: 'u', role: 'OWNER', origen: 'POS' },
   file: {},
-  files: {},
+  files: { ineUrl: [{}] },
 }
 
 it.each([
