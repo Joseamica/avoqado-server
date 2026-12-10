@@ -52,16 +52,20 @@ const cerrar = (id: string, body: object, token = superToken) =>
   api().post(`${BASE}/${id}/cerrar`).set('Authorization', `Bearer ${token}`).send(body)
 const mios = (casos: any[]) => casos.filter(c => c.category === CATEGORY)
 
-/** Recorre todas las páginas de una lista con ese límite; falla si el cursor no termina. */
-async function todas(qs: string, limit: number) {
-  const ids: string[] = []
+/**
+ * Recorre todas las páginas de una lista con ese límite y devuelve los casos en orden; falla si el cursor no termina.
+ * Las pruebas buscan sus casos aquí y no en la primera página: en el CI este archivo corre después de otros en la misma base, y
+ * los casos abiertos que dejaron pueden llenar la primera página antes que los de la prueba (D4).
+ */
+async function todas(qs: string, limit: number): Promise<any[]> {
+  const casos: any[] = []
   let cursor: string | null = null
   for (let i = 0; i < 200; i++) {
     const res: any = await get(`?${qs}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
     expect(res.status).toBe(200)
-    ids.push(...res.body.data.casos.map((c: any) => c.id))
+    casos.push(...res.body.data.casos)
     cursor = res.body.data.nextCursor
-    if (!cursor) return ids
+    if (!cursor) return casos
   }
   throw new Error('el cursor no termina')
 }
@@ -123,7 +127,8 @@ describe('SUPERADMIN · casos de dinero', () => {
     const d = res.body.data
     expect(d.total - antes.total).toBe(2)
     expect(d.vencidos - antes.vencidos).toBe(1)
-    const v = d.casos.find((c: any) => c.id === vencido.id)
+    const lista = await todas('estado=abiertos', 50)
+    const v = lista.find((c: any) => c.id === vencido.id)
     expect(v).toMatchObject({
       category: CATEGORY,
       venueId,
@@ -134,26 +139,32 @@ describe('SUPERADMIN · casos de dinero', () => {
       resolvedAt: null,
       resolvedByName: null,
     })
-    expect(d.casos.find((c: any) => c.id === vigente.id).vencido).toBe(false)
+    expect(lista.find((c: any) => c.id === vigente.id).vencido).toBe(false)
     // Abiertos por plazo: el vencido va antes que el vigente.
-    const ids = d.casos.map((c: any) => c.id)
+    const ids = lista.map((c: any) => c.id)
     expect(ids.indexOf(vencido.id)).toBeLessThan(ids.indexOf(vigente.id))
   })
 
   it('case without venue lists', async () => {
     const c = await sembrar({ venueId: null })
-    const res = await get('?estado=abiertos')
-    const fila = res.body.data.casos.find((x: any) => x.id === c.id)
+    const fila = (await todas('estado=abiertos', 50)).find((x: any) => x.id === c.id)
     expect(fila).toMatchObject({ venueId: null, venueName: null })
   })
 
   it('cursor crosses a dueAt tie without repeats', async () => {
-    const empate = new Date(Date.now() + 40 * DIA)
+    // El plazo más viejo de la base: el empate llena las primeras páginas aunque otros archivos hayan dejado casos abiertos (D4).
+    const empate = new Date('1970-06-01T00:00:00Z')
     const a = await sembrar({ dueAt: empate })
     const b = await sembrar({ dueAt: empate })
     const c = await sembrar({ dueAt: empate })
     const sinPlazo = await sembrar({ dueAt: null })
-    const ids = await todas('estado=abiertos', 2)
+    // Páginas de 2: la primera trae dos del empate y la segunda empieza con el tercero (el cursor cruza el empate).
+    const [x, y, z] = [a.id, b.id, c.id].sort()
+    const p1 = (await get('?estado=abiertos&limit=2')).body.data
+    const p2 = (await get(`?estado=abiertos&limit=2&cursor=${encodeURIComponent(p1.nextCursor)}`)).body.data
+    expect(p1.casos.map((f: any) => f.id)).toEqual([x, y])
+    expect(p2.casos[0].id).toBe(z)
+    const ids = (await todas('estado=abiertos', 50)).map(f => f.id)
     expect(new Set(ids).size).toBe(ids.length) // ningún repetido
     const orden = ids.filter(id => [a.id, b.id, c.id, sinPlazo.id].includes(id))
     // Empate de plazo → por id ascendente; sin plazo al final.
@@ -161,7 +172,8 @@ describe('SUPERADMIN · casos de dinero', () => {
   })
 
   it('closing the cursor row between pages does not skip', async () => {
-    const base = Date.now() + 80 * DIA
+    // Plazos de los más viejos de la base: la fila del cursor sale en pocas páginas de 1, haya lo que haya en la base (D4).
+    const base = Date.parse('1970-07-01T00:00:00Z')
     const filas = []
     for (let i = 0; i < 4; i++) filas.push(await sembrar({ dueAt: new Date(base + i * 1000) }))
     // Se pagina de a una fila hasta llegar a filas[1]: ésa es la fila del cursor.
@@ -180,7 +192,7 @@ describe('SUPERADMIN · casos de dinero', () => {
     expect((await cerrar(filas[1].id, { tipo: 'EXPLICADO', texto: 'Ya revisado', montoVisto: '100.00' })).status).toBe(200)
     const resto: string[] = []
     while (cur) {
-      const r: any = await get(`?estado=abiertos&limit=1&cursor=${encodeURIComponent(cur)}`)
+      const r: any = await get(`?estado=abiertos&limit=50&cursor=${encodeURIComponent(cur)}`)
       resto.push(...r.body.data.casos.map((c: any) => c.id))
       cur = r.body.data.nextCursor
     }

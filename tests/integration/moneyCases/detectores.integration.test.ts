@@ -14,6 +14,7 @@ import {
   abrirCasosPorDetectores,
   escalarCasosVencidos,
   CANDADO_DE_LOS_CASOS,
+  CASOS_POR_CORRIDA,
   type CandidatoDelVigilante,
 } from '@/services/moneyCases/casosDelVigilante'
 import { buildWatchdogSql, MoneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
@@ -25,6 +26,8 @@ const venueId = fixture
 const TRES_DIAS = 3 * 24 * 3_600_000
 const error = logger.error as jest.Mock
 const info = logger.info as jest.Mock
+/** La línea 🚨 del total del vigilante: sale siempre que hay algo (el detalle por orden se corta a DETAIL_LIMIT_POR_CHECK). */
+const ALERTA_DEL_TOTAL = /^🚨 \[Money watchdog\] \d+ problema\(s\) de dinero detectado\(s\)$/
 
 beforeAll(() => {
   exigirBaseDesechable()
@@ -198,9 +201,17 @@ describe('El vigilante escribe sus casos', () => {
 describe('De punta a punta: un sobrepago real', () => {
   const sucursal = `${fixture}-e2e`
 
-  /** Los casos que la consulta de producción propone para UNA orden (cada prueba siembra la suya). */
-  const leer = async (orderId: string) =>
-    (await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)).filter(c => c.order_id === orderId)
+  /**
+   * Los casos que la consulta de producción propone para UNA orden (cada prueba siembra la suya). Sin su tope por corrida: en el CI
+   * corre después de otros archivos en la misma base, y si dejaron más de CASOS_POR_CORRIDA candidatos que ordenan antes, la orden de
+   * la prueba queda fuera del tope (en producción entra en la corrida siguiente) y la prueba fallaba sin que el código cambiara (D4).
+   */
+  const leer = async (orderId: string) => {
+    const conTope = buildWatchdogSql().casos
+    const sinTope = conTope.replace(new RegExp(`LIMIT ${CASOS_POR_CORRIDA}\\s*$`), '')
+    if (sinTope === conTope) throw new Error('la consulta de casos ya no termina con su tope: ajusta leer()')
+    return prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(`SELECT * FROM (${sinTope}) t WHERE t.order_id = $1`, orderId)
+  }
 
   const abiertosDe = (orderId: string) =>
     prisma.moneyAnomaly.count({ where: { venueId: sucursal, resolvedAt: null, expectedState: { path: ['orderId'], equals: orderId } } })
@@ -391,7 +402,9 @@ describe('De punta a punta: un sobrepago real', () => {
 
       await new MoneyIntegrityWatchdogJob().runNow()
 
-      expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] SOBREPAGO', expect.objectContaining({ orderId }))
+      // La línea del total y no la de esta orden: el detalle se corta a DETAIL_LIMIT_POR_CHECK por regla, y con lo que otros
+      // archivos dejan en la base la orden de la prueba puede quedar fuera del detalle (sigue contada en el total).
+      expect(error).toHaveBeenCalledWith(expect.stringMatching(ALERTA_DEL_TOTAL), expect.anything())
       expect(info).toHaveBeenCalledWith(expect.stringContaining('otra corrida'))
       expect(await abiertosDe(orderId)).toBe(0)
     } finally {
@@ -399,47 +412,57 @@ describe('De punta a punta: un sobrepago real', () => {
       await otraCorrida.end()
     }
 
-    await expect(abrirCasosPorDetectores(await leer(orderId))).resolves.toEqual({ vigilante: 1, tarjetasTardias: 0 })
+    // Sólo lo del vigilante: las tarjetas tardías leen avisos de toda la base, que otros archivos pueden haber dejado.
+    await expect(abrirCasosPorDetectores(await leer(orderId))).resolves.toMatchObject({ vigilante: 1 })
     expect(await abiertosDe(orderId)).toBe(1)
   })
 
   it('🔴 a case query slower than the statement limit is cancelled: the 🚨 alerts come from the fallback without waiting', async () => {
     const orderId = await sobrepago()
     // Otra conexión toma la tabla de casos: la consulta de casos se queda esperando (la «consulta lenta»); las de las alertas
-    // no la tocan. Se suelta 1.5 s después.
+    // no la tocan. El candado se suelta en cuanto sale la alerta, o a los 25 s si nunca sale: así la prueba mide «la alerta no
+    // esperó al candado» y no cuánto tardan las alertas en una base grande y una máquina cargada (antes: 1.5 s fijos; D4).
     const lenta = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000 })
     await lenta.connect()
-    let soltadaEn = 0
-    let alertaEn = 0
+    let conCandado = false
+    let alertaConCandado: boolean | null = null
+    let soltada: Promise<unknown> = Promise.resolve()
+    const soltar = () => {
+      if (!conCandado) return
+      conCandado = false
+      soltada = lenta.query('ROLLBACK')
+    }
     error.mockClear()
-    error.mockImplementation((mensaje: string, meta?: { orderId?: string }) => {
-      if (mensaje === '🚨 [Money watchdog] SOBREPAGO' && meta?.orderId === orderId && !alertaEn) alertaEn = Date.now()
+    error.mockImplementation((mensaje: string) => {
+      if (alertaConCandado === null && ALERTA_DEL_TOTAL.test(mensaje)) {
+        alertaConCandado = conCandado
+        soltar()
+      }
     })
+    let reserva: NodeJS.Timeout | undefined
     try {
       await lenta.query('BEGIN')
       await lenta.query('LOCK TABLE "MoneyAnomaly" IN ACCESS EXCLUSIVE MODE')
-      const soltar = new Promise<void>(resolve =>
-        setTimeout(() => {
-          soltadaEn = Date.now()
-          void lenta.query('ROLLBACK').then(() => resolve())
-        }, 1_500),
-      )
+      conCandado = true
+      reserva = setTimeout(soltar, 25_000)
 
       await new MoneyIntegrityWatchdogJob({ limiteDeLaLecturaCompartidaMs: 300 }).runNow()
-      await soltar
+      await soltada
 
-      expect(alertaEn).toBeGreaterThan(0)
-      expect(alertaEn).toBeLessThan(soltadaEn)
+      expect(alertaConCandado).toBe(true)
       expect(error).toHaveBeenCalledWith(
         '❌ [Casos de dinero] vigilante',
         expect.objectContaining({ error: expect.stringMatching(/statement timeout/) }),
       )
       expect(await abiertosDe(orderId)).toBe(0)
     } finally {
+      clearTimeout(reserva)
       error.mockReset()
+      soltar()
+      await soltada.catch(() => undefined)
       await lenta.end()
     }
-  })
+  }, 60_000)
 })
 
 describe('abrirCasos', () => {
