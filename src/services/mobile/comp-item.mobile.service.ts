@@ -51,6 +51,21 @@ export const COMP_REASONS = [
   'Especial del administrador',
 ] as const
 
+/**
+ * Never mutate the money of an order that was already paid (or partially). «Ya pagada» queda para la venta cerrada (devolver no la
+ * reabre, así que no se pide) y para el pago anotado sólo en el resumen; con un abono registrado decide `rechazarQuitarConAbonoEnTx`
+ * (hz:518a5782:D11 la cortesía de un producto, hz:26a49023:D1 la de toda la cuenta).
+ */
+async function rechazarCortesiaSiYaEstaPagada(
+  tx: TxConReintento,
+  venueId: string,
+  order: { id: string; paymentStatus: string | null; paidAmount: Prisma.Decimal | null },
+): Promise<void> {
+  if (order.paymentStatus === 'PAID' || (cabeceraConPago(order) && !(await tieneAbonoEnTx(tx, venueId, order)))) {
+    throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
+  }
+}
+
 export async function compOrderItemInTransaction(
   tx: TxConReintento,
   params: { venueId: string; orderId: string; itemId: string; reason: string; staffId?: string; captureBenefits?: boolean },
@@ -74,11 +89,7 @@ export async function compOrderItemInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
 
-  // Never mutate the money of an order that was already paid (or partially). «Ya pagada» queda para la venta cerrada (devolver no la
-  // reabre) y para el pago anotado sólo en el resumen; con un abono registrado decide la puerta de abajo (hz:518a5782:D11).
-  if (order.paymentStatus === 'PAID' || (cabeceraConPago(order) && !(await tieneAbonoEnTx(tx, venueId, order)))) {
-    throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
-  }
+  await rechazarCortesiaSiYaEstaPagada(tx, venueId, order)
   // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
   // en PENDING con pagos; y un abono devuelto deja PARTIAL con pagado $0, que vuelve a dejar como en la TPV), y la terminal cobrando
   // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
@@ -181,11 +192,9 @@ export async function compWholeOrderInTransaction(
   // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
   // en PENDING con pagos; y un abono devuelto deja PARTIAL con pagado $0, que vuelve a dejar como en la TPV), y la terminal cobrando
   // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta. Con cobros registrados, «primero devuelve el pago» («D»); la cuenta
-  // pagada sólo en el resumen (cuenta vieja, o PAID sin filas) sigue con «orden ya pagada», y las dos ANTES de preguntar por la
-  // terminal (Codex r7 #3): un rechazo definitivo nunca sale como el 409 que deja la cola esperando.
-  if (cabeceraConPago(order) && !(await tieneAbonoEnTx(tx, venueId, order))) {
-    throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
-  }
+  // cerrada o pagada sólo en el resumen sigue con «orden ya pagada», y las dos ANTES de preguntar por la terminal (Codex r7 #3): un
+  // rechazo definitivo nunca sale como el 409 que deja la cola esperando.
+  await rechazarCortesiaSiYaEstaPagada(tx, venueId, order)
   await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const items = await tx.orderItem.findMany({
