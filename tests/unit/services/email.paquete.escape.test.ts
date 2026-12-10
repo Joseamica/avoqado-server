@@ -51,6 +51,7 @@ it('invitación al equipo: quien invita, negocio, puesto y organización', async
 it('comprobante SPEI rechazado: el motivo y la dirección del botón', async () => {
   await emailService.sendTerminalOrderSpeiRejected({
     order: { orderNumber: 'AVQ-1', contactEmail: 'a@correo.mx' } as any,
+    items: [],
     reason: LIGA,
     orderDetailUrl: `https://app.avoqado.io/venues/${LIGA}/pedido`,
   })
