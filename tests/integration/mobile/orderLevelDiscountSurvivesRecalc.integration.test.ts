@@ -186,7 +186,15 @@ describe('el descuento de CUENTA sobrevive a los recálculos (PostgreSQL real)',
     const [fila] = await prisma.orderDiscount.findMany({ where: { orderId: creada.id } })
     const [renglon] = await prisma.orderItem.findMany({ where: { orderId: creada.id } })
     expect(fila).toMatchObject({ type: 'FIXED_AMOUNT', name: 'Descuento de la cuenta' })
-    expect(fila.reparto).toEqual({ v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { [renglon.id]: 2000 } })
+    // hz:feb65e93:D1: toda fila de cuenta nueva nace con la marca «sobre lo rebajado» (sólo la leen los %).
+    expect(fila.reparto).toEqual({
+      v: 1,
+      alcance: 'CUENTA',
+      conPromociones: true,
+      espejo: false,
+      sobreLoRebajado: true,
+      renglones: { [renglon.id]: 2000 },
+    })
   })
 
   it('sin nada más que el descuento de cuenta, la venta nace como hoy', async () => {
