@@ -1026,7 +1026,9 @@ export async function createPurchaseOrder(
   staffId?: string,
   origin: 'dashboard' | 'internal' = 'internal',
   // hz:7b93121d:D2: el asistente pide rechazar una unidad que no cuadra con el artículo; el panel y la API guardan la que llega.
-  opciones: { rechazarUnidadIncompatible?: boolean } = {},
+  // hz:99a60f18:D1 (founder, «b»): la tablet crea un borrador SIN correo (`correoAlProveedor: false`); su correo sale al «Enviar
+  // orden». `fuente` deja en la auditoría de dónde vino el alta.
+  opciones: { rechazarUnidadIncompatible?: boolean; correoAlProveedor?: boolean; fuente?: 'MOBILE' } = {},
 ): Promise<PurchaseOrder> {
   if (data.expectedStaffId && data.expectedStaffId !== staffId) {
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
@@ -1167,7 +1169,11 @@ export async function createPurchaseOrder(
           action: 'PURCHASE_ORDER_CREATED',
           entity: 'PurchaseOrder',
           entityId: order.id,
-          data: { orderNumber, supplierId: order.supplierId },
+          data: {
+            orderNumber,
+            supplierId: order.supplierId,
+            ...(opciones.fuente && { source: opciones.fuente, renglones: order.items.length, total: Number(order.total) }),
+          },
         },
       ]
       if (data.status === PurchaseOrderStatus.CONFIRMED) {
@@ -1175,11 +1181,13 @@ export async function createPurchaseOrder(
       }
       return { order, audit }
     },
-    order => {
-      sendPurchaseOrderEmailAsync(venueId, order.id, staffId).catch(error => {
-        logger.error(`Failed to send Purchase Order email for PO ${order.orderNumber}:`, error)
-      })
-    },
+    opciones.correoAlProveedor === false
+      ? undefined
+      : order => {
+          sendPurchaseOrderEmailAsync(venueId, order.id, staffId).catch(error => {
+            logger.error(`Failed to send Purchase Order email for PO ${order.orderNumber}:`, error)
+          })
+        },
   )
 }
 

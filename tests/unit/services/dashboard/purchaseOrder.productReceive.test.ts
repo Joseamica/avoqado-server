@@ -205,12 +205,15 @@ describe('recepción de mercancía de reventa', () => {
       } as any)
 
       expect(mockedPrisma.inventory.findFirst).toHaveBeenCalledWith(
-        // hz:7dc9092c:D13: la fila que conserva un producto que pasó a receta no recibe mercancía.
+        // hz:7dc9092c:D13: la fila que conserva un producto que pasó a receta no recibe mercancía. hz:db2bd45c:D1 (Codex r4 #6): sin
+        // método guardado y con receta también se prepara (el criterio del alta, `metodoDeInventarioEfectivo`).
         expect.objectContaining({
           where: {
             productId: PRODUCT_ID,
             venueId: VENUE_ID,
-            product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] },
+            product: {
+              OR: [{ inventoryMethod: { not: 'RECIPE' } }, { inventoryMethod: null, OR: [{ trackInventory: false }, { recipe: null }] }],
+            },
           },
         }),
       )
