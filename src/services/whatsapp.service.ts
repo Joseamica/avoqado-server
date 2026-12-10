@@ -17,6 +17,7 @@
  * - reservation_confirmation: Reservation confirmation (4 params: name, venue, date, time)
  * - reservation_reminder: Reservation reminder (4 params: name, venue, date, time)
  * - reservation_reschedule: Reservation reschedule (5 params: name, venue, date, time, message)
+ * - reservation_cancelled: El negocio canceló la reservación o la clase (4 params: name, venue, date, time + botón con el slug)
  * - order_status_update: Order status update (3 params: name, venue, status)
  * - gift_card_delivery: Gift card delivery (4 params: venue, amount, from, folio + URL button with the pageToken)
  */
@@ -484,6 +485,33 @@ export async function sendReservationRescheduleWhatsApp(
     { type: 'text', text: data.time },
     { type: 'text', text: fifth },
   ])
+  return true
+}
+
+/**
+ * Avisa por WhatsApp que el NEGOCIO canceló la reservación o la clase (hz:cc60a312:D2).
+ * Template: reservation_cancelled (UTILITY, es_MX; dada de alta en Meta el 8-dic-2026) — params:
+ *   {{1}}=nombre de pila, {{2}}=negocio, {{3}}=fecha, {{4}}=hora, y el botón «Reservar otro horario» a
+ *   `https://book.avoqado.io/{{1}}` con el slug del negocio. Nombre configurable con WHATSAPP_TEMPLATE_RESERVATION_CANCELLED.
+ * Lanza `WhatsappCloudApiError` si Meta la rechaza (p. ej. 132001 mientras la plantilla siga PENDING): quien llama decide;
+ * un aviso nunca debe tumbar la cancelación.
+ */
+export async function sendReservationCancelledWhatsApp(
+  phone: string,
+  data: WhatsAppReservationData & { venueSlug: string },
+): Promise<boolean> {
+  const template = process.env.WHATSAPP_TEMPLATE_RESERVATION_CANCELLED || 'reservation_cancelled'
+  await sendTemplateMessage(
+    phone,
+    template,
+    [
+      { type: 'text', text: sanitizeTemplateVar(data.customerName, 60) },
+      { type: 'text', text: sanitizeTemplateVar(data.venueName, 60) },
+      { type: 'text', text: data.date },
+      { type: 'text', text: data.time },
+    ],
+    data.venueSlug,
+  )
   return true
 }
 
