@@ -22,7 +22,6 @@ import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
 import type { TxConReintento } from '@/utils/serializableRetry'
-import { MOTIVO_BENEFICIO_REGRESADO } from '@/services/online-ordering/cortesiaDeFolio'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -1522,12 +1521,22 @@ describe('hz:26a49023:D1: puntos, quitar descuento y cortesía de la cuenta dice
     expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
   })
 
-  it('D6 (Codex r1 #2): la rebaja que conserva el precio de un folio anulado no se quita, ni con el abono devuelto', async () => {
+  it('D6 (Codex r1 #2 y r2 #2): en la cuenta de un pedido en línea con abono, «Quitar» sigue rechazado (su precio lo pactó la clienta)', async () => {
     const o = await conDescuento()
-    await prisma.orderDiscount.update({ where: { id: o.filaId }, data: { isComp: true, compReason: MOTIVO_BENEFICIO_REGRESADO } })
+    await prisma.onlineOrder.create({
+      data: {
+        venueId,
+        orderId: o.id,
+        trackingToken: randomUUID(),
+        paymentMode: 'PAY_AT_PICKUP',
+        requiresAcceptance: false,
+        status: 'PENDING_ACCEPTANCE',
+        acceptDeadlineAt: new Date(Date.now() + 30 * 60000),
+      },
+    })
     await abonar(o.id)
     await devolver(o.id)
-    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'PRECIO_DEL_FOLIO' })
+    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
     expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
   })
 

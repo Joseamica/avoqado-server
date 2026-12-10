@@ -63,7 +63,7 @@ import { copiaQueCuadra } from '../shared/lineasDelTicket'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
-import { MOTIVO_BENEFICIO_REGRESADO, despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
+import { despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
 // Reuse the SAME helpers the TPV order/fast endpoints use so the mobile cash
 // response carries an identical `digitalReceipt` shape — mobile and TPV never
 // drift on how the receipt QR (accessKey + receiptUrl + autofactura) is built.
@@ -4422,9 +4422,13 @@ export async function removeOrderDiscountInTransaction(
     // volvió a deber (D19).
     const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
     if (!abono && cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
-    // hz:26a49023:D6 (founder, 10-dic, «B»): con un abono, «Quitar» del POS sí se deja, como en la TPV: sube la cuenta y lo pagado se
-    // conserva (D3: con abono se agrega, no se baja). El rechazo se queda sólo para una ANULACIÓN, que no cambia con D6.
-    if (opciones.porAnulacion) {
+    // hz:26a49023:D6 (founder, 10-dic, «B»): con un abono, «Quitar» del POS sí se deja, como en la TPV: lo pagado se conserva y, si
+    // re-derivar los demás baja la cuenta, decide la puerta común de abajo (D3 «D»). El rechazo se queda para una ANULACIÓN y para la
+    // cuenta de un pedido en línea: su precio lo pactó la clienta, y un folio vencido con el abono devuelto sigue abierto (R44; Codex D6
+    // r1 #2 y r2 #2). Así quedan como antes de D6.
+    const esDePedidoEnLinea =
+      !opciones.porAnulacion && (await tx.onlineOrder.findFirst({ where: { orderId, venueId }, select: { id: true } })) !== null
+    if (opciones.porAnulacion || esDePedidoEnLinea) {
       const texto = abono === 'ABONO' ? CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO : CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO
       throw new BadRequestError(texto, CUENTA_CON_ABONO)
     }
@@ -4434,10 +4438,6 @@ export async function removeOrderDiscountInTransaction(
   if (!row) throw new NotFoundError('Descuento no aplicado a esta orden')
   // Tarjeta na24531d: la fila que nació al cobrar vales V7 (marcada) no se quita desde la caja (la anulación sólo regresa canjes).
   if (!opciones.porAnulacion) rechazarSiQuitaUnDescuentoDeVale(row)
-  // D6 (Codex r1 #2): la cortesía que conserva el precio de un folio anulado (S9) es el precio que vio la clienta: no se quita. Antes la
-  // protegía el rechazo de la cuenta con abono, porque sólo queda abierta con un abono (R44); la anulación sí la retira.
-  if (!opciones.porAnulacion && row.isComp && row.compReason === MOTIVO_BENEFICIO_REGRESADO)
-    throw new BadRequestError('Esta rebaja es el precio que la clienta vio en su pedido en línea: ya no se quita.', 'PRECIO_DEL_FOLIO')
   // D19 (encargo 01765a): devuelve el uso SÓLO si esta fila lo sumó (`usoContado`); una fila vieja o de otro camino no resta lo que no
   // sumó aquí. Va ANTES de escribir cualquier fila de la cuenta (Codex r1 #6): con el gerente borrando ese descuento del catálogo
   // (Discount → poner en NULL las filas que lo usan), tomar Discount primero evita el ciclo con la fila que esta caja borra después.
@@ -4457,10 +4457,13 @@ export async function removeOrderDiscountInTransaction(
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
   // D6: la propina que ya trajeron los cobros se queda en el total, con la lectura del saldo (Codex r1 #3: no la de la cabecera, que el
-  // alta puede anotar antes de cobrar); sin cobros es 0. «Regresar saldo» sigue con la cabecera: sus abonos se regresan aquí mismo.
+  // alta puede anotar antes de cobrar). Sólo la cuenta con abono la lee; sin cobros es 0, como antes. «Regresar saldo» sigue con la
+  // cabecera: sus abonos se regresan aquí mismo.
   const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx
     ? Number(order.tipAmount || 0)
-    : (await propinaCobradaEnTx(tx, venueId, order)).toNumber()
+    : order.paymentStatus === 'PARTIAL'
+      ? (await propinaCobradaEnTx(tx, venueId, order)).toNumber()
+      : 0
   // D3 «D»: si re-derivar los demás BAJA la cuenta, la puerta común decide (lo cobrado, la terminal). «Antes» es la cabecera leída arriba,
   // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
