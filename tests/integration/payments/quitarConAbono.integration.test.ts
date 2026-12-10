@@ -22,6 +22,7 @@ import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
 import type { TxConReintento } from '@/utils/serializableRetry'
+import { MOTIVO_BENEFICIO_REGRESADO } from '@/services/online-ordering/cortesiaDeFolio'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -1514,11 +1515,27 @@ describe('hz:26a49023:D1: puntos, quitar descuento y cortesía de la cuenta dice
     expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(0)
   })
 
-  it('D6: una cuenta vieja con el pago sólo en el resumen también deja quitarlo (como la TPV)', async () => {
+  it('D6 (Codex r1 #1): una cuenta vieja con el pago sólo en el resumen sigue diciendo «orden ya pagada»', async () => {
     const o = await conDescuento()
     await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(70) } })
+    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, message: YA_PAGADA })
+    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
+  })
+
+  it('D6 (Codex r1 #2): la rebaja que conserva el precio de un folio anulado no se quita, ni con el abono devuelto', async () => {
+    const o = await conDescuento()
+    await prisma.orderDiscount.update({ where: { id: o.filaId }, data: { isComp: true, compReason: MOTIVO_BENEFICIO_REGRESADO } })
+    await abonar(o.id)
+    await devolver(o.id)
+    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'PRECIO_DEL_FOLIO' })
+    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
+  })
+
+  it('D6 (Codex r1 #3): una propina anotada sin cobro no se suma al quitar el descuento', async () => {
+    const o = await conDescuento()
+    await prisma.order.update({ where: { id: o.id }, data: { tipAmount: new Prisma.Decimal(15) } })
     await expect(quitarDescuento(o)).resolves.toMatchObject({ total: 100 })
-    expect(await saldoDe(o.id)).toBe(30)
+    expect(await saldoDe(o.id)).toBe(100)
   })
 
   it('D6: una anulación sobre una cuenta con abono sigue rechazando (el rechazo se queda para `porAnulacion`)', async () => {

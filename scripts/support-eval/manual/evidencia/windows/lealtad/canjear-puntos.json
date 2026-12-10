@@ -248,7 +248,7 @@
     {
       "ruta": "Quitar la recompensa con un abono sí se deja: los puntos regresan y la cuenta sube (hz:26a49023:D6)",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 4418
+      "linea": 4425
     },
     {
       "ruta": "En Cobrar (mostrador) el menú del carrito ya no trae «Canjear recompensa»",

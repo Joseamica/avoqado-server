@@ -51,7 +51,7 @@ async function cobroDeLaCuentaEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   order: { id: string },
-): Promise<{ abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR' | null; sinPropina: Prisma.Decimal }> {
+): Promise<{ abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR' | null; sinPropina: Prisma.Decimal; propina: Prisma.Decimal }> {
   const porTipo = await tx.payment.groupBy({
     by: ['type'],
     where: { venueId, orderId: order.id, status: 'COMPLETED' },
@@ -67,8 +67,16 @@ async function cobroDeLaCuentaEnTx(
     })),
   )
   const sinPropina = netPaidAmount.minus(netTipAmount)
-  if (!netPaidAmount.greaterThan(0)) return { abono: null, sinPropina }
-  return { abono: refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO', sinPropina }
+  if (!netPaidAmount.greaterThan(0)) return { abono: null, sinPropina, propina: netTipAmount }
+  return { abono: refundState === 'FULL' ? 'DEVUELTO_SIN_REABRIR' : 'ABONO', sinPropina, propina: netTipAmount }
+}
+
+/**
+ * hz:26a49023:D6 (Codex r1 #3): la propina que YA trajeron los cobros, con la misma lectura que el saldo (`computeOrderBalance` suma
+ * al total la propina neta de los `Payment`). No la cabecera: el alta de una cuenta puede anotar `tipAmount` antes de cobrar.
+ */
+export async function propinaCobradaEnTx(tx: Prisma.TransactionClient, venueId: string, order: { id: string }): Promise<Prisma.Decimal> {
+  return (await cobroDeLaCuentaEnTx(tx, venueId, order)).propina
 }
 
 /**

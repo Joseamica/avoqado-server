@@ -63,7 +63,7 @@ import { copiaQueCuadra } from '../shared/lineasDelTicket'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
-import { despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
+import { MOTIVO_BENEFICIO_REGRESADO, despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
 // Reuse the SAME helpers the TPV order/fast endpoints use so the mobile cash
 // response carries an identical `digitalReceipt` shape — mobile and TPV never
 // drift on how the receipt QR (accessKey + receiptUrl + autofactura) is built.
@@ -274,6 +274,7 @@ import {
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
   cabeceraConPago,
+  propinaCobradaEnTx,
   rechazarSiHayCobroEnLaTerminal,
   textoDeCuentaConAbono,
   totalSinPropinaDeLaCabecera,
@@ -4415,21 +4416,28 @@ export async function removeOrderDiscountInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de descuento')
   if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede modificar una orden ya pagada')
-  // hz:26a49023:D6 (founder, 10-dic, «B»): con un abono, «Quitar» del POS sí se deja, como en la TPV: sube la cuenta y lo pagado se
-  // conserva (D3: con abono se agrega, no se baja). El rechazo se queda sólo para una ANULACIÓN, que no cambia con D6.
-  if (opciones.porAnulacion && order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx) {
-    // hz:26a49023:D1: sólo el aviso depende de los cobros. La cuenta vieja con el pago sólo en el resumen sigue con «ya pagada». Sin
-    // abono y en $0, el pago se devolvió y la cuenta volvió a deber (D19).
+  if (order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx) {
+    // hz:26a49023:D1: sólo el aviso depende de los cobros. La cuenta vieja con el pago sólo en el resumen sigue con «ya pagada»: sus
+    // cobros no lo respaldan y el saldo que lee el POS no lo vería (Codex D6 r1 #1). Sin abono y en $0, el pago se devolvió y la cuenta
+    // volvió a deber (D19).
     const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
     if (!abono && cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
-    const texto = abono === 'ABONO' ? CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO : CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO
-    throw new BadRequestError(texto, CUENTA_CON_ABONO)
+    // hz:26a49023:D6 (founder, 10-dic, «B»): con un abono, «Quitar» del POS sí se deja, como en la TPV: sube la cuenta y lo pagado se
+    // conserva (D3: con abono se agrega, no se baja). El rechazo se queda sólo para una ANULACIÓN, que no cambia con D6.
+    if (opciones.porAnulacion) {
+      const texto = abono === 'ABONO' ? CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO : CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO
+      throw new BadRequestError(texto, CUENTA_CON_ABONO)
+    }
   }
 
   const row = await tx.orderDiscount.findFirst({ where: { id: orderDiscountId, orderId } })
   if (!row) throw new NotFoundError('Descuento no aplicado a esta orden')
   // Tarjeta na24531d: la fila que nació al cobrar vales V7 (marcada) no se quita desde la caja (la anulación sólo regresa canjes).
   if (!opciones.porAnulacion) rechazarSiQuitaUnDescuentoDeVale(row)
+  // D6 (Codex r1 #2): la cortesía que conserva el precio de un folio anulado (S9) es el precio que vio la clienta: no se quita. Antes la
+  // protegía el rechazo de la cuenta con abono, porque sólo queda abierta con un abono (R44); la anulación sí la retira.
+  if (!opciones.porAnulacion && row.isComp && row.compReason === MOTIVO_BENEFICIO_REGRESADO)
+    throw new BadRequestError('Esta rebaja es el precio que la clienta vio en su pedido en línea: ya no se quita.', 'PRECIO_DEL_FOLIO')
   // D19 (encargo 01765a): devuelve el uso SÓLO si esta fila lo sumó (`usoContado`); una fila vieja o de otro camino no resta lo que no
   // sumó aquí. Va ANTES de escribir cualquier fila de la cuenta (Codex r1 #6): con el gerente borrando ese descuento del catálogo
   // (Discount → poner en NULL las filas que lo usan), tomar Discount primero evita el ciclo con la fila que esta caja borra después.
@@ -4448,8 +4456,11 @@ export async function removeOrderDiscountInTransaction(
   const impuestoDevuelto = new Prisma.Decimal(row.taxReduction ?? 0)
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
-  // D6: la propina que ya trajo un abono se queda en el total, como en la TPV (`computeStoredOrderTotal`); sin cobros es 0.
-  const propinaYaCobrada = Number(order.tipAmount || 0)
+  // D6: la propina que ya trajeron los cobros se queda en el total, con la lectura del saldo (Codex r1 #3: no la de la cabecera, que el
+  // alta puede anotar antes de cobrar); sin cobros es 0. «Regresar saldo» sigue con la cabecera: sus abonos se regresan aquí mismo.
+  const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx
+    ? Number(order.tipAmount || 0)
+    : (await propinaCobradaEnTx(tx, venueId, order)).toNumber()
   // D3 «D»: si re-derivar los demás BAJA la cuenta, la puerta común decide (lo cobrado, la terminal). «Antes» es la cabecera leída arriba,
   // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
