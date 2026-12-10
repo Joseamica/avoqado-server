@@ -133,7 +133,8 @@ function responder(r: {
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
-    if (sql.includes('FROM "ActivityLog" a') && sql.includes('DISTINCT ON')) return valor(r.retenidas)
+    // Marca propia de la consulta de señales sin registrar (no DISTINCT ON: la de D4 también lo usa).
+    if (sql.includes('JOIN "TerminalPaymentRequest" s')) return valor(r.retenidas)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -768,7 +769,10 @@ describe('señal de cobro sobre una venta ya liberada que no quedó registrada (
   it('lee las 4 bitácoras de la re-retención (una por solicitud), sin caso, sin aprobado tardío de esa solicitud y con tope', async () => {
     responder({})
     await casos.abrirCasosPorDetectores([])
-    const [sql, ...params] = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('DISTINCT ON')) as [string, ...unknown[]]
+    const [sql, ...params] = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('JOIN "TerminalPaymentRequest" s')) as [
+      string,
+      ...unknown[],
+    ]
     expect(sql).toContain('DISTINCT ON (a."entityId")')
     expect(sql).toContain('a.action = ANY($2::text[])')
     expect(sql).toContain('make_interval(days => $1::int)')
