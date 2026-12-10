@@ -40,7 +40,8 @@ const datasourceUrl = buildDatasourceUrl()
 // prendidos y la carga las piden, con `omit: { …: false }`, `select` o SQL.
 const serverOnlyOmit = {
   product: { createdById: true },
-  venue: { catalogGovernanceEnforcedAt: true },
+  // Llaves de Google Business Profile (hz:b82ca1b7:D1): nunca salen en una respuesta; sólo googleBusinessProfile.service las pide con select.
+  venue: { catalogGovernanceEnforcedAt: true, googleAccessToken: true, googleRefreshToken: true },
   terminal: { deviceDiagnostics: true },
   stockBatch: { remainingValue: true },
   interVenueTransferAllocation: { valueDispatched: true },
