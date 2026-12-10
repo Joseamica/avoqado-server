@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T01:18:38.116Z",
-  "approvedHash": "61658b9239cae22ddc4a27fa5232ad209037c6edc35ca74d59a4cbbc5df52e17",
+  "approvedAt": "2026-12-10T02:39:41.357Z",
+  "approvedHash": "701745ece6b550af8c96bf1a6bdaded16fe77ad335e7c914013bf3538f707090",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -201,7 +201,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "63381975c63641c649fdab4f5b2aaf4954768a1968e99af2acbf6cdda37b10c1",
+      "sha256": "b8bea78698f577d0cd747dae4f4d23aa9cf1c0242854f501a5d7ae9198f4c6fd",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -1396,7 +1396,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "8bd6c7f5346e49b70501a2805a29276578f11dd8bcf2e0599caf3ec2889d87f6",
+      "sha256": "ca759340fc76fc4f5ee0c52ba99ab9a66e54af736ff5391179c142d5f7a43bd7",
       "requiredPermissions": [
         "discounts:apply"
       ],

@@ -1102,6 +1102,8 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
       const r = await orderMobileService.updateOrderDetailsInTransaction(tx, venueId, orderId, manifest.payload, opciones)
       return {
         response: { status: 200, body: { success: true, data: r.data } },
+        // hz:1b1ff063:D1: lo que quitó el cambio de clienta sale en el retorno del intento ganador (R65 b), no afuera del cuerpo.
+        audit: r.descuentosQuitados,
         affectedRefs: [
           { kind: 'Order', id: orderId },
           ...r.affectedServiceChargeIds.map(id => ({ kind: 'OrderServiceCharge' as const, id })),
@@ -1109,7 +1111,13 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
         ],
       }
     })
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) avisarQueCambioLaCuenta(venueId, orderId)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
+      const descuentosQuitados = Array.isArray(reply.audit)
+        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.updateOrderDetailsInTransaction>>['descuentosQuitados'])
+        : []
+      orderMobileService.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, actorId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)

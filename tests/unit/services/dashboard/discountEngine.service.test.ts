@@ -1697,7 +1697,7 @@ describe('Discount Engine Service', () => {
       const result = await applyDiscountToOrder('order-123', discount)
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Discount already applied to this order')
+      expect(result.error).toBe('Este descuento ya está en la cuenta')
     })
 
     it('should require authorization for approval-required discounts', async () => {
@@ -1733,7 +1733,7 @@ describe('Discount Engine Service', () => {
       const result = await applyDiscountToOrder('order-123', discount, 'staff-1', 'manager-1')
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('This discount requires manager approval')
+      expect(result.error).toBe('Este descuento requiere aprobación: no se puede aplicar desde la terminal')
     })
 
     it('should apply with authorization when provided', async () => {
@@ -1877,7 +1877,7 @@ describe('Discount Engine Service', () => {
       const result = await removeDiscountFromOrder('order-123', 'nonexistent')
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Discount not found on this order')
+      expect(result.error).toBe('Ese descuento ya no está en la cuenta')
     })
   })
 
@@ -2018,7 +2018,7 @@ describe('Discount Engine Service', () => {
       const result = await applyManualDiscount('order-123', 'PERCENTAGE', 150, 'Invalid', 'staff-1')
 
       expect(result.success).toBe(false)
-      expect(result.error).toBe('Percentage must be 0-100')
+      expect(result.error).toBe('El porcentaje debe estar entre 0 y 100')
     })
   })
 
