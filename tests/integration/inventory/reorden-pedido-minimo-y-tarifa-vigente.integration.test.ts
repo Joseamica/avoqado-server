@@ -213,7 +213,7 @@ describe('D46 · pedido mínimo del proveedor y tarifa vigente en el reorden', (
     const corrida = await runAutoReorderForVenue(n.venueId, config, reordenPremium)
     expect(corrida).toMatchObject({ ordersCreated: 1, itemsOrdered: 1, skippedCap: 2 })
     const [orden] = await ordenes(n.venueId)
-    const pedido = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: orden.items[0].rawMaterialId } })
+    const pedido = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: orden.items[0].rawMaterialId! } })
     expect(pedido.name).toBe(antes[0].name)
 
     const despues = await porInsumo()
