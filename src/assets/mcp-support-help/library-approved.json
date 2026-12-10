@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T08:48:15.279Z",
-  "approvedHash": "9af2711ba57cbaf4f10335cbb6f3bf7f0305d5e2c5d77eb41187786dc0419680",
+  "approvedAt": "2026-12-10T15:20:42.472Z",
+  "approvedHash": "c1390f247ea7cc2ad5a9e04c2aafd14d5453ce53e9ac2ef164e8770a5f06f15a",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -680,6 +680,12 @@
       "sha256": "aa5c156c3eba4e33aac3a086f3d45a9e8de9d35ee3fcaccd9660b3626e694aaf",
       "requiredPermissions": [
         "billing:read"
+      ]
+    },
+    "dashboard/configuracion/sucursal-almacen": {
+      "sha256": "ce3b90ec258f8b266e9d7a56b3aeaef9d803856a2735e7adb3be3d686bbd69a4",
+      "requiredPermissions": [
+        "venues:update"
       ]
     },
     "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar": {
