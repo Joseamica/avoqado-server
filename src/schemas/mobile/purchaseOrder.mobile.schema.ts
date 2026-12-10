@@ -59,4 +59,12 @@ export const MandarCorreoDeLaOrdenSchema = z.object({
     .string({ required_error: 'Falta el correo que confirmaste. Ábrela de nuevo.' })
     .trim()
     .min(1, 'Falta el correo que confirmaste.'),
+  /** La `fecha` del último intento que vio la ventana, o `null` si no vio ninguno (Codex r10 #3). */
+  ultimoVisto: z
+    .string({
+      required_error: 'Falta lo que viste del último correo. Ábrela de nuevo.',
+      invalid_type_error: 'Lo que viste del último correo no es válido. Ábrela de nuevo.',
+    })
+    .datetime({ offset: true, message: 'Lo que viste del último correo no es válido. Ábrela de nuevo.' })
+    .nullable(),
 })

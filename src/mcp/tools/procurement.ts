@@ -380,7 +380,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
   // hz:99a60f18:D1 (founder «A», como Square): el correo al proveedor es un paso aparte, confirmado por quien lo manda.
   server.tool(
     'send_purchase_order_email',
-    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go and whether it was already emailed (or may have been). Send only after the operator approves, passing confirm:true with confirmationKey, confirmationToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain, repeat with the same arguments: the supplier never gets it twice for the same confirmation. Does not change the order.',
+    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go and whether it was already emailed (or may have been). Send only after the operator approves, passing confirm:true with confirmationKey, confirmationToken, orderVersion, supplierEmail and lastAttemptSeen from that preview. If the supplier email or the order changed since the preview, or someone else emailed it meanwhile, nothing is sent. If the result is uncertain, repeat with the same arguments: the supplier never gets it twice for the same confirmation. Does not change the order.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
@@ -388,9 +388,10 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       confirmationToken: z.string().optional(),
       orderVersion: z.string().optional(),
       supplierEmail: z.string().optional(),
+      lastAttemptSeen: z.string().nullable().optional(),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, purchaseOrderId, confirmationKey, confirmationToken, orderVersion, supplierEmail, confirm }) => {
+    async ({ venueId, purchaseOrderId, confirmationKey, confirmationToken, orderVersion, supplierEmail, lastAttemptSeen, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
       guard.requirePermission('mcp:write', venueId)
@@ -399,8 +400,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
 
       const tool = 'send_purchase_order_email'
       if (confirm && (confirmationKey || confirmationToken)) {
-        // El correo va firmado (Codex r8 #1): la confirmación es de ESA dirección.
-        const args = { venueId, purchaseOrderId, confirmationKey, orderVersion, supplierEmail }
+        // El correo va firmado (Codex r8 #1): la confirmación es de ESA dirección y de lo que vio (Codex r10 #3).
+        const args = { venueId, purchaseOrderId, confirmationKey, orderVersion, supplierEmail, lastAttemptSeen: lastAttemptSeen ?? null }
         if (!confirmationKey || !orderVersion || !supplierEmail || !validConfirmation(confirmationToken, scope, tool, args)) {
           return text({ ok: false, error: 'La confirmación no corresponde a esta orden y sucursal o ya venció. Solicita la vista previa.' })
         }
@@ -412,6 +413,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             confirmationKey,
             vista: orderVersion,
             correo: supplierEmail,
+            ultimoVisto: lastAttemptSeen ?? null,
             provenance: await mcpProvenance(scope),
           })
           return text({ ok: result.estado === 'ENVIADO', purchaseOrderId, ...result })
@@ -438,14 +440,21 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const key = randomUUID()
       const version = po.updatedAt.toISOString()
       const destino = correo.correo ?? ''
-      // Codex r8 #2: también si no se supo cómo terminó el anterior (pudo haberle llegado).
-      const ultimo =
-        correo.ultimo?.estado === 'ENVIADO'
-          ? ` Ya se le mandó el ${correo.ultimo.fecha}: le llegará otra vez.`
-          : correo.ultimo?.estado === 'EN_DUDA'
-            ? ` No supimos si le llegó el del ${correo.ultimo.fecha}: podría recibirlo dos veces.`
-            : ''
-      const firmados = { venueId, purchaseOrderId, confirmationKey: key, orderVersion: version, supplierEmail: destino }
+      // Codex r8 #2 y r10 #4: el que ya salió, aunque después otro no saliera; si no, el último en duda (pudo haberle llegado).
+      const ultimo = correo.enviado
+        ? ` Ya se le mandó el ${correo.enviado.fecha}: le llegará otra vez.`
+        : correo.ultimo?.estado === 'EN_DUDA'
+          ? ` No supimos si le llegó el del ${correo.ultimo.fecha}: podría recibirlo dos veces.`
+          : ''
+      const visto = correo.ultimo?.fecha ?? null
+      const firmados = {
+        venueId,
+        purchaseOrderId,
+        confirmationKey: key,
+        orderVersion: version,
+        supplierEmail: destino,
+        lastAttemptSeen: visto,
+      }
       return text({
         ok: false,
         requiresConfirmation: true,
@@ -453,6 +462,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         confirmationKey: key,
         orderVersion: version,
         supplierEmail: destino,
+        lastAttemptSeen: visto,
         confirmationToken: issueConfirmation(scope, tool, firmados),
         preview: `${po.orderNumber} · ¿Mandar el pedido a ${po.supplier.name} por correo (${correo.correo})?${ultimo}`,
       })

@@ -389,7 +389,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     updatedAt: new Date(VERSION),
     supplier: { name: 'Harinas del Centro', email: 'compras@harinas.mx', active: true },
   }
-  const puede = { correo: 'compras@harinas.mx', puedeMandar: true, motivo: null, ultimo: null }
+  const puede = { correo: 'compras@harinas.mx', puedeMandar: true, motivo: null, ultimo: null, enviado: null }
 
   it('la vista previa dice a dónde va, ata la versión de la orden y no manda nada', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
@@ -412,10 +412,49 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
 
   it('si ya se le mandó, la vista previa avisa que le llegará otra vez', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
-    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION } })
+    const salio = { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION }
+    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: salio, enviado: salio })
 
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
     expect(preview.preview).toContain('le llegará otra vez')
+  })
+
+  it('Codex r10 #4: avisa del que ya salió aunque el último no saliera', async () => {
+    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
+    mockCorreoDeLaOrden.mockResolvedValueOnce({
+      ...puede,
+      ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: '2026-12-09T21:00:00.000Z' },
+      enviado: { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION },
+    })
+
+    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
+    expect(preview.preview).toContain(`Ya se le mandó el ${VERSION}: le llegará otra vez`)
+  })
+
+  it('Codex r10 #3: la confirmación lleva el último intento que vio la vista previa, firmado', async () => {
+    const visto = '2026-12-09T21:00:00.000Z'
+    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
+    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: visto } })
+    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
+    expect(preview.lastAttemptSeen).toBe(visto)
+    mockMandarCorreo.mockResolvedValueOnce({ estado: 'ENVIADO', correo: puede.correo })
+    const { confirmationKey, confirmationToken, orderVersion, supplierEmail } = preview
+    const confirmacion = {
+      venueId: 'v1',
+      purchaseOrderId: 'po1',
+      confirm: true,
+      confirmationKey,
+      confirmationToken,
+      orderVersion,
+      supplierEmail,
+    }
+
+    // Sin lo que vio, la firma no cuadra y no sale nada.
+    expect(parse(await call('send_purchase_order_email', confirmacion))).toMatchObject({ ok: false })
+    expect(mockMandarCorreo).not.toHaveBeenCalled()
+
+    expect(parse(await call('send_purchase_order_email', { ...confirmacion, lastAttemptSeen: visto }))).toMatchObject({ ok: true })
+    expect(mockMandarCorreo).toHaveBeenCalledWith(expect.objectContaining({ ultimoVisto: visto }))
   })
 
   it('Codex r8 #2: si no se supo cómo terminó el anterior, la vista previa avisa que podría recibirlo dos veces', async () => {
@@ -454,6 +493,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       confirmationKey: preview.confirmationKey,
       vista: VERSION,
       correo: 'compras@harinas.mx',
+      ultimoVisto: null,
       provenance: { source: 'customer-mcp' },
     })
   })
@@ -464,6 +504,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     { orderVersion: '2026-12-09T21:00:00.000Z' },
     { supplierEmail: 'ventas@otro.mx' },
     { supplierEmail: undefined },
+    { lastAttemptSeen: '2026-12-09T21:00:00.000Z' },
   ])('no ejecuta una confirmación con otro destino o versión %j', async otro => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
     mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
