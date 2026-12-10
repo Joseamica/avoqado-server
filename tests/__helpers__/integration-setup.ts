@@ -6,6 +6,7 @@
 // Load .env file for integration tests
 import * as dotenv from 'dotenv'
 import { motivoParaRechazarBaseDePruebas } from './baseDePruebasPermitida'
+import { quitarLlavesDeEnvio } from './sinLlavesDeEnvio'
 
 const testDatabaseUrlWasPresent = Object.prototype.hasOwnProperty.call(process.env, 'TEST_DATABASE_URL')
 const testDatabaseUrlFromCaller = process.env.TEST_DATABASE_URL
@@ -60,6 +61,10 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_dummy_for_jest'
 // Never inherit a developer or release broker from dotenv in integration tests.
 // Port 1 is deliberately inert; suites that exercise messaging mock the client.
 process.env.RABBITMQ_URL = 'amqp://127.0.0.1:1'
+// Nunca mandar correo ni WhatsApp de verdad desde una prueba (hz:6dab954e:D1): `dotenv.config()` de arriba trae la llave real
+// de la Mac, y las pruebas de pedidos en línea mandaron ~40 correos en un minuto, gastando el cupo diario de Resend que
+// también usan el login y los recibos de clientes reales. Detalle y razones: sinLlavesDeEnvio.ts.
+quitarLlavesDeEnvio()
 
 console.log('ℹ️  Using caller-supplied TEST_DATABASE_URL for integration tests')
 
