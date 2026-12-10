@@ -150,7 +150,7 @@ const yaEsta = (actual: string, pedido: string) =>
 /**
  * Update the status of an inventory transfer.
  */
-export async function updateStatus(transferId: string, venueId: string, newStatus: string, staffId: string) {
+export async function updateStatus(transferId: string, venueId: string, newStatus: string, staffId: string, fromStatus?: string) {
   const transfer = await prisma.inventoryTransfer.findFirst({
     where: { id: transferId, venueId },
   })
@@ -159,6 +159,8 @@ export async function updateStatus(transferId: string, venueId: string, newStatu
     throw new NotFoundError('Transferencia no encontrada')
   }
 
+  // La tablet vio otro estado (otra ya la envió o la canceló): no se guarda sobre lo que el usuario no vio (Codex r1 #1)
+  if (fromStatus && fromStatus !== transfer.status) throw yaEsta(transfer.status, newStatus)
   const allowed = VALID_TRANSITIONS[transfer.status] || []
   if (!allowed.includes(newStatus)) throw yaEsta(transfer.status, newStatus)
 

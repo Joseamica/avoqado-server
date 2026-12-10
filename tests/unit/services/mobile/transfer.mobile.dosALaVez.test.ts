@@ -60,4 +60,20 @@ describe('transferencias del POS: dos tablets a la vez', () => {
     await expect(updateStatus('t1', 'v1', 'COMPLETED', 's1')).rejects.toThrow('La transferencia ya está «Completado»')
     expect(db.inventoryMovement.create).not.toHaveBeenCalled()
   })
+  it('«Enviar» y «Cancelar» a la vez: la tablet que vio «Borrador» no cancela lo que la otra ya envió (Codex r1 #1)', async () => {
+    db.inventoryTransfer.findFirst.mockResolvedValueOnce(fila({ status: 'IN_TRANSIT' }))
+
+    await expect(updateStatus('t1', 'v1', 'CANCELLED', 's1', 'DRAFT')).rejects.toThrow(
+      'La transferencia ya está «En tránsito»: no se puede pasar a «Cancelado».',
+    )
+    expect(db.inventoryTransfer.updateManyAndReturn).not.toHaveBeenCalled()
+  })
+
+  it('una app vieja que no manda lo que vio sigue funcionando igual', async () => {
+    db.inventoryTransfer.findFirst.mockResolvedValueOnce(fila({ status: 'IN_TRANSIT' }))
+    db.inventoryTransfer.updateManyAndReturn.mockResolvedValueOnce([fila({ status: 'CANCELLED' })])
+
+    const r = await updateStatus('t1', 'v1', 'CANCELLED', 's1')
+    expect(r.status).toBe('CANCELLED')
+  })
 })
