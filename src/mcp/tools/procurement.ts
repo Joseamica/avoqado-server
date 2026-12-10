@@ -7,7 +7,7 @@ import { issueConfirmation, validConfirmation } from '../confirmation'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { mismoNombre } from '../../utils/mismoNombre'
-import { createSupplier, getSuppliersPage } from '@/services/dashboard/supplier.service'
+import { createSupplier, getSuppliersPage, updateSupplier } from '@/services/dashboard/supplier.service'
 import prisma from '@/utils/prismaClient'
 import { CreateSupplierSchema } from '@/schemas/dashboard/inventory.schema'
 import { getPurchaseOrders, getPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
@@ -135,6 +135,81 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         supplier: { id: created.id, name: created.name },
         message: 'Proveedor creado. Conserva su id para verificarlo antes de reintentar.',
       })
+    },
+  )
+
+  server.tool(
+    'update_supplier',
+    'Edit ONE existing supplier of the selected venue: name, contact (person, email, phone), delivery lead time in days, notes or minimum order value («Orden Mínima», pesos; 0 = no minimum). Get its exact id with list_suppliers; never create another supplier to correct one. The minimum order decides which purchase orders can be created and what automatic reorder prepares, and purchase orders are emailed to the supplier address. Show current → new values, then confirm with the returned arguments and token. Does not deactivate or delete suppliers. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING).',
+    {
+      venueId: z.string().min(1),
+      supplierId: z.string().min(1),
+      name: z.string().trim().min(1, 'El nombre es requerido').max(200).optional(),
+      contactName: z.string().max(200).optional(),
+      email: z.string().email('El correo no es válido').optional(),
+      phone: z.string().max(50).optional(),
+      leadTimeDays: z.number().int().positive().max(365).optional(),
+      minimumOrder: z
+        .number()
+        .min(0)
+        .max(9_999_999_999.99)
+        .refine(v => Number(v.toFixed(2)) === v, 'La orden mínima admite máximo dos decimales')
+        .optional()
+        .describe('Pesos; 0 = no minimum'),
+      notes: z.string().max(2000).optional(),
+      expectedUpdatedAt: z.string().datetime().optional(),
+      confirm: z.boolean().optional(),
+    },
+    async ({ venueId, supplierId, expectedUpdatedAt, confirm, ...fields }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:update', venueId) // same gate as the dashboard's edit
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      const changes = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<typeof fields>
+      const keys = Object.keys(changes) as Array<keyof typeof fields>
+      if (!keys.length) return text({ ok: false, needsInput: true, error: 'Indica qué dato del proveedor deseas cambiar.' })
+      const existing = await prisma.supplier.findFirst({ where: { id: supplierId, venueId, deletedAt: null } })
+      if (!existing) return text({ ok: false, needsInput: true, error: 'No encontré ese proveedor en esta sucursal. Usa list_suppliers.' })
+      if (changes.name) {
+        const other = await prisma.supplier.findFirst({
+          where: { venueId, id: { not: supplierId }, name: mismoNombre(changes.name) },
+          select: { id: true },
+        })
+        if (other)
+          return text({
+            ok: false,
+            needsInput: true,
+            existingSupplierId: other.id,
+            error: 'Ya existe otro proveedor con ese nombre en esta sucursal.',
+          })
+      }
+      const from = Object.fromEntries(keys.map(k => [k, k === 'minimumOrder' ? num(existing.minimumOrder) : existing[k]]))
+      const version = existing.updatedAt.toISOString()
+      if (!confirm)
+        return text({
+          ok: true,
+          requiresConfirmation: true,
+          expectedUpdatedAt: version,
+          venueId,
+          supplierId,
+          change: { from, to: changes },
+          message: `Editar el proveedor "${existing.name}" en esta sucursal. Confirma los valores mostrados.`,
+        })
+      const stale = () => text({ ok: false, needsInput: true, error: 'El proveedor cambió desde la vista previa. Solicita una nueva.' })
+      if (expectedUpdatedAt !== version) return stale()
+      try {
+        // En la bitácora van los NOMBRES de lo que cambió, no el correo ni las notas: la lee más gente que el proveedor.
+        await updateSupplier(venueId, supplierId, changes, {
+          staffId: scope.staffId,
+          expectedUpdatedAt: existing.updatedAt,
+          log: { campos: keys, ...(await mcpProvenance(scope)) },
+        })
+      } catch (error) {
+        const { code, statusCode } = error as { code?: string; statusCode?: number }
+        if (code === 'P2025' || statusCode === 404) return stale() // alguien lo guardó o lo borró justo antes de escribir
+        throw error
+      }
+      return text({ ok: true, venueId, supplier: { id: supplierId, name: changes.name ?? existing.name }, change: { from, to: changes } })
     },
   )
 

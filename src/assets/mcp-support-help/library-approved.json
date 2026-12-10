@@ -1,9 +1,12 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T18:12:24.958Z",
-  "approvedHash": "a6c5d8b0c6293589a4570f77cd84a473c7fcf7fc2b121e4a023d31a41fd6c41f",
-  "retired": {},
+  "approvedAt": "2026-12-10T19:07:11.915Z",
+  "approvedHash": "ba141699a4286fd9451999ace2f40e9cc8b17e8a267baace012db91315c66228",
+  "retired": {
+    "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
+    "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
+  },
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
       "sha256": "f434941305f824772e4a91f2e37b91f73321b9e27dadf2fd1ba01c559cd1ad2e",
@@ -90,12 +93,6 @@
         "discounts:apply"
       ]
     },
-    "android/cobro/caja-cerrada-al-cobrar": {
-      "sha256": "a633c78767942a7067dcbb7f2bc8a6d4bd6234e9a66425361a9bbc43a91dd0fd",
-      "requiredPermissions": [
-        "payments:create"
-      ]
-    },
     "android/cobro/cancelar-cobro-en-la-terminal": {
       "sha256": "75b3f53bc9ef691df21f278a8836bbdea462dca2646b1e2e8d16e7f8ada54747",
       "requiredPermissions": [
@@ -168,7 +165,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-mercancia": {
-      "sha256": "e4759fc1f609e7ffd10b7569b203e52c36e3f0649cbbd79150a561d15e149c47",
+      "sha256": "13a25a45bbd918080da985966349b8deddb81cd397901bacee36cd6404ea3645",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -1173,12 +1170,6 @@
         "giftCards:manage"
       ]
     },
-    "dashboard/terminales/elegir-caja-de-un-aparato": {
-      "sha256": "49c065590879ee8d0663c97366cd619e299a2cfad0b62c2a579a412565f40fd0",
-      "requiredPermissions": [
-        "tpv:read"
-      ]
-    },
     "dashboard/terminales/gestionar-terminales": {
       "sha256": "198ca87b22d3f20c1434b84ab2495c5fb8d2ffa38371d42c61adadd6c5608c0c",
       "requiredPermissions": [
@@ -1668,7 +1659,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-mercancia": {
-      "sha256": "422495af66575cfa7929a22553c0e81d8e792c4edbe7713636e9de66a9c09042",
+      "sha256": "1feaaf42254a26003c093269e6d9ff1e8fe1a0ec188d61386aa995553a002ab1",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
