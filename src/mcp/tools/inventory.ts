@@ -7,7 +7,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { operationHash } from '@/utils/operationHash'
-import { auditMcpWrite } from '../audit'
+import { auditMcpWrite, mcpProvenance } from '../audit'
 import { registerInventoryWasteTools } from './inventoryWaste'
 import { registerProductionTools } from './produccion'
 import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
@@ -201,11 +201,17 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue to configure (must be in your scope)'),
       enabled: z.boolean().describe('true = turn auto-reorder ON (prepares drafts for a manager to send), false = OFF'),
-      dailyCapMxn: z.number().positive().nullable().optional().describe('Optional daily auto-spend cap in MXN. null/omit = no cap.'),
+      dailyCapMxn: z
+        .number()
+        .finite()
+        .positive()
+        .nullable()
+        .optional()
+        .describe('Daily confirmed reorder spending cap in MXN. null clears it. Omit to keep the current cap.'),
       minUrgency: z
         .enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'])
         .optional()
-        .describe("Only auto-order items at/above this urgency. Default 'LOW' (everything below reorder point)."),
+        .describe('Only auto-order items at/above this urgency. Omit to keep the current minimum.'),
       confirm: z.boolean().optional().describe('Must be true to actually apply; without it you get a preview'),
     },
     async ({ venueId, enabled, dailyCapMxn, minUrgency, confirm }) => {
@@ -215,8 +221,8 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if (entitled.length === 0) {
         return text({ ok: false, planRequired: true, error: await textoDePlanRequerido('AUTO_REORDER', 'El re-orden automático') })
       }
-      const current = await getAutoReorderConfig(venueId)
       if (!confirm) {
+        const current = await getAutoReorderConfig(venueId)
         // High-impact: turning this ON makes the nightly job prepare purchase orders. Never on a vague request.
         return text({
           ok: false,
@@ -226,18 +232,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        const config = await setAutoReorderConfig(venueId, {
-          enabled,
-          dailyCapMxn: dailyCapMxn !== undefined ? dailyCapMxn : current.dailyCapMxn,
-          minUrgency: minUrgency ?? current.minUrgency,
-        })
-        await auditMcpWrite(scope, {
-          action: 'AUTO_REORDER_CONFIG_UPDATED',
-          entity: 'Venue',
-          entityId: venueId,
+        const config = await setAutoReorderConfig(
           venueId,
-          data: { enabled: config.enabled, dailyCapMxn: config.dailyCapMxn, minUrgency: config.minUrgency },
-        })
+          { enabled, dailyCapMxn, minUrgency },
+          { staffId: scope.staffId, provenance: await mcpProvenance(scope) },
+        )
         return text({ ok: true, config })
       } catch (err) {
         // e.g. enabling without a venue delivery address (blocked by setAutoReorderConfig)

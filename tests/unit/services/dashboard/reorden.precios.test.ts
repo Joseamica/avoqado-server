@@ -36,20 +36,10 @@ describe('precioUnitarioDelCorreo', () => {
 })
 
 describe('totalDelRenglonEnElCorreo', () => {
-  const renglon = (cantidad: string, precio: string, total: string) => ({
-    quantityOrdered: new Decimal(cantidad),
-    unitPrice: new Decimal(precio),
-    total: new Decimal(total),
-  })
-
-  it('🔴 Codex r2 #4 y r3 #4: cantidad × precio exacto cuando da el importe guardado, para que la suma dé el subtotal', () => {
-    expect(totalDelRenglonEnElCorreo(renglon('30', '9.909833', '297.29'))).toBe('297.29499') // recortado: «297.295» → $297.30
-    expect(totalDelRenglonEnElCorreo(renglon('30', '9.9099', '297.30'))).toBe('297.297')
-    expect(totalDelRenglonEnElCorreo(renglon('2', '50', '100'))).toBe('100.00')
-  })
-
-  it('🔴 Codex r4 #4: si la cantidad se guardó recortada (1.0004 kg → 1.000), va el importe guardado, como antes', () => {
-    expect(totalDelRenglonEnElCorreo(renglon('1.000', '500', '500.20'))).toBe('500.20') // con el producto saldría «500.00»
+  it('🔴 D51: el proveedor lee el importe que guarda la orden, al centavo, para que los renglones sumen el subtotal', () => {
+    expect(totalDelRenglonEnElCorreo({ total: new Decimal('297.29') })).toBe('297.29')
+    expect(totalDelRenglonEnElCorreo({ total: new Decimal('100') })).toBe('100.00')
+    expect(totalDelRenglonEnElCorreo({ total: new Decimal('500.2') })).toBe('500.20')
   })
 })
 

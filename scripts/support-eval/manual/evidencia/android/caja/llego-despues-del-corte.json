@@ -1,0 +1,229 @@
+{
+  "pagina": "android/caja/llego-despues-del-corte",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a",
+  "version": "rama d1-ronda4 en 04025ff8e (árbol 2.25.76, sin publicar; sale en 2.25.77 o después)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 741,
+      "cita": "label = \"Caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 74,
+      "cita": "HISTORY(\"Historial\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 182,
+      "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 98,
+      "cita": "const val FRASE_CORTE_FIRMADO = \"Este corte ya no cambia, aunque después lleguen cobros hechos sin internet.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 94,
+      "cita": "const val TITULO = \"Llegó después\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 156,
+      "cita": "\"CASH_SALE\" -> \"Venta en efectivo\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 157,
+      "cita": "\"PAY_IN\" -> \"Ingreso\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 158,
+      "cita": "\"PAY_OUT\" -> if (m.llave?.startsWith(\"srv-refund:\") == true) \"Devolución en efectivo\" else \"Retiro\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 584,
+      "cita": "text = ld.detalle(m, cierre),"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 107,
+      "cita": "const val VER_MAS = \"Ver más\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 603,
+      "cita": "Text(text = ld.VER_MAS, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 607,
+      "cita": "ReportRow(label = \"Total\", value = ld.importeConSigno(l.totalCents), isBold = true)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 177,
+      "cita": "diferenciaCents > 0 -> \"Con lo que llegó después: sobrante ${formatMoneyFromCents(diferenciaCents)}\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 179,
+      "cita": "else -> \"Con lo que llegó después: sin diferencia\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 546,
+      "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 235,
+      "cita": "p.printLine(LlegoDespues.TITULO.uppercase())"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 242,
+      "cita": "if (l.siguiente != null) p.printLine(\"Hay más: velos en la pantalla.\")"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3588
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión el corte dice «Diferencia por confirmar» en vez de Sobrante o Faltante",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 60
+    },
+    {
+      "afirmacion": "«Ver más» pide la siguiente página al SERVIDOR (GET /history?sesionId=&llegoDespuesCursor=): necesita conexión",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 4453
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: «Caja» en Más sólo con canManageCashDrawer (puesto que opera el cajón y aparato que no está en «Ninguna»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 395
+    },
+    {
+      "ruta": "Límite (a): la tablet pide el historial sin pageSize",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2234
+    },
+    {
+      "ruta": "Límite (a): el SERVIDOR da 20 cortes por página si no se pide otro tamaño",
+      "archivo": "avoqado-server/src/controllers/mobile/cash-drawer.mobile.controller.ts",
+      "linea": 351
+    },
+    {
+      "ruta": "Límite (b): un corte sin foto del desglose (de antes de D1) se lee con la consulta de siempre",
+      "archivo": "avoqado-server/src/services/shared/desgloseAlFirmar.ts",
+      "linea": 9
+    },
+    {
+      "ruta": "Límite (b): el conciliador del efectivo mira 7 días atrás",
+      "archivo": "avoqado-server/src/jobs/cash-drawer-reconciler.job.ts",
+      "linea": 44
+    },
+    {
+      "ruta": "Al cerrar: «Última actividad de X: HH:mm» de las otras cajas calladas",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 184
+    },
+    {
+      "ruta": "El SERVIDOR manda las otras cajas POS calladas más de 60 s y menos de 12 h",
+      "archivo": "avoqado-server/src/services/mobile/cash-drawer.mobile.service.ts",
+      "linea": 189
+    },
+    {
+      "ruta": "Cierre del día: «Sin caja» en la tabla «Cajas»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CierreDelDiaPorCaja.kt",
+      "linea": 36
+    },
+    {
+      "ruta": "Cierre del día: título de la tabla",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/EndOfDayScreen.kt",
+      "linea": 160
+    },
+    {
+      "ruta": "Cierre del día en Más",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 750
+    },
+    {
+      "ruta": "Corte firmado que ya no está entre los ~20 del historial: bajo la frase del corte sale «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "La línea sólo sale con la firma del SERVIDOR y el corte fuera del historial (no en cortes abiertos, parciales ni recientes)",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 4337
+    },
+    {
+      "ruta": "En pantalla va debajo de la frase del corte firmado; el corte parcial no la enseña",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 510
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 del laboratorio del Alien (tableta)",
+    "version": "2.25.76-dev (73), copia de QA com.avoqado.pos.cajaft compilada de 172d8dc48 (rama d1-ronda4; el sourceRef 04025ff8e es ese commit más develop #499 y #500, que no tocan la caja), contra un SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor 952627dec) con Toxiproxy delante y base desechable",
+    "apkSha256": "8dffc16b9b4a1f005a9e94cd5f3a42cf44249063aded77ab3132eceb535879a4",
+    "fecha": "2026-12-09",
+    "fotos": [
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-2-0-historial-fondo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-2-1-corte-viejo-fuera-del-historial.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-2-2-corte-reciente.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-2-3-turno-abierto.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-2-4-corte-parcial.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-6-1-corte-caja-C-firmado.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-6-4-cobro-sin-red-caja-E.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-6-5-tras-volver-la-red.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-6-6-corte-E-llego-despues.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/A-07-corte-firmado.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/B-04-d3-historial.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/B-05-d3-corte-llego-despues.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/B-06-d3-llego-despues.png"
+    ],
+    "filasCreadas": [
+      "CashDrawerSession cmxgiqlrp00fpgto12k99e0i9 (vuelta 2): abierta con $500 en la D3, $50 en efectivo cobrados sin red y cerrada por la API con otra sesión contando $500; al volver la red el cobro entró como CASH_SALE de esa caja con la marca de «después»",
+      "CashDrawerSession cmxge23sd001hgttkh6nvbvx5 (vuelta 1): fondo $500, contado $700, diferencia $0; Payment cmxge8wnf002ngttk9sr3mgf9 de $200 cobrado sin red en otra tablet y llegado después del cierre (evento con posteriorAlCierre=true); el corte firmado no cambió"
+    ],
+    "nota": "Tableta en una sucursal de prueba de una base desechable, sólo efectivo. Vuelta 2 (APK de 172d8dc48): con el historial en más de 20 cortes, el corte viejo que ya no sale en el historial trae, bajo la frase del corte, «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»; el corte reciente sólo trae la frase; el turno abierto y el corte parcial no traen ni la frase ni la línea. *Llegó después* con la D3 sola: caja abierta, $50 en efectivo sin red («Sin conexión — 1 por sincronizar (todo se guarda aquí)»), cierre por la API con otra sesión contando $500; al volver la red el corte trae «Venta en efectivo +$50.00 · 13:28 · <la tableta>» y «Con lo que llegó después: faltante $50.00». Vuelta 1 (APK de f960bda53, sha256 38e287f27db71f1fa189989a1a26f438556c1d73e47d62e1f6283742d8b4494f): lo mismo con dos aparatos (otra tablet cobró $200 sin red y la D3 cerró la caja): una sola venta y el corte firmado sin cambios. NO PROBADO en la tableta: *Ver más* (paso 4; sí en el panel), *Imprimir corte* (paso 6; los aparatos no tenían impresora) y la hoja «Última actividad de …» al cerrar (se vio en WINDOWS)."
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

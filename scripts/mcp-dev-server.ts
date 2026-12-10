@@ -17,10 +17,13 @@ import express from 'express'
 import prisma from '@/utils/prismaClient'
 import { issueMcpToken } from '@/mcp/mcpToken'
 import { handleMcpRequest } from '@/mcp/server'
+import { fijarModoDesdeLaBase } from '@/services/inventory/cargaDelEncendido'
 
 const PORT = Number(process.env.MCP_DEV_PORT ?? 4100)
 
 async function main() {
+  // «Lotes con importe» (T11b, R32): este proceso no es el servidor; fija el modo con la base ANTES de servir las herramientas de inventario (nunca carga).
+  await fijarModoDesdeLaBase(prisma)
   let staffId = process.argv[2]
   let orgId = process.argv[3]
 

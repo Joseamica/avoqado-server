@@ -72,7 +72,7 @@ it('commits a server-owned migration intent only inside the safe execution permi
   expect(await service.updateCommandStatus('c1', 'EXECUTING', undefined, undefined, 't1', { executionSessionId: sessionId })).toBe(true)
   expect(prismaMock.terminal.updateMany).toHaveBeenCalledWith({
     where: { id: 't1', venueId: 'v1' },
-    data: { venueId: 'v2', assignedMerchantIds: [] },
+    data: { venueId: 'v2', assignedMerchantIds: [], cashRegisterId: null, sinCaja: false },
   })
   expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
     expect.objectContaining({

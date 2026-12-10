@@ -178,6 +178,8 @@ const SELECT_PAGO = {
   fundsFlow: true,
   tenderTypeId: true,
   tenderCountsAsCash: true,
+  // Varias cajas (vc-r2 #9): el efectivo de un aparato sin caja es venta, pero no entra al cajón.
+  sinCaja: true,
   type: true,
   orderId: true,
   processedById: true,

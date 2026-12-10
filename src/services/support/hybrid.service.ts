@@ -884,8 +884,12 @@ export function savedGuidesNeed(
  * (183 entre 1.2). Ninguna app pasa de 210, así que con 210 y con 220 la petición de hoy es la misma; la guía de más agrega
  * ~70 tokens (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
  * CEDIS (hz:ddfcd1d0:D5, 7-dic): «Sucursal que no vende» va en ANDROID y WINDOWS, otras apps: con las dos, 220 sigue bastando.
+ * Caja que no falla (9-dic, hz:de3ca3e4:D1): dos guías de caja de ANDROID y dos del panel entran probadas y llevan la app más
+ * grande (ANDROID) a 184 (221 con el 20 %), así que sube a 230 (191 entre 1.2). Ninguna app pasa de 220, así que con 220 y con
+ * 230 la petición de hoy es la misma; las 4 guías de más agregan ~280 tokens (~US$0.00003 por mensaje sin caché), lejos del tope
+ * de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 220
+export const UNDERSTAND_INDEX_CAP = 230
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

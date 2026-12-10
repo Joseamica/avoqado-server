@@ -70,7 +70,13 @@ describe('buscarParejasAMedias — a quién se le pregunta y qué se descarta', 
     const p = db({ gavetas: [gavetaCerrada] })
     await buscarParejasAMedias(p, { limit: 25, since: DESDE })
 
-    expect(p.shift.groupBy).toHaveBeenCalledWith(expect.objectContaining({ by: ['venueId'], orderBy: { venueId: 'asc' }, take: 1 }))
+    expect(p.shift.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ['venueId', 'cashRegisterId'],
+        orderBy: [{ venueId: 'asc' }, { cashRegisterId: 'asc' }],
+        take: 1,
+      }),
+    )
     expect(p.shift.groupBy.mock.calls[0][0].distinct).toBeUndefined()
   })
 
@@ -123,9 +129,10 @@ describe('buscarParejasAMedias — a quién se le pregunta y qué se descarta', 
     // como «el negocio siguió» y la pareja se quedaba sin reparar y, tras el lookback, sin reportar.
     expect(p.shift.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
-        by: ['venueId'],
-        where: { venueId: { in: [VENUE] }, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
-        orderBy: { venueId: 'asc' },
+        // Varias cajas (D-M17e): por (sucursal, caja); la gaveta sin caja es la principal.
+        by: ['venueId', 'cashRegisterId'],
+        where: { OR: [{ venueId: VENUE, cashRegisterId: null }], endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
+        orderBy: [{ venueId: 'asc' }, { cashRegisterId: 'asc' }],
         take: 1,
       }),
     )
