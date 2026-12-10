@@ -145,13 +145,27 @@ export function allocateReceiptFIFO(
   quantity: Decimal.Value,
   previouslyResolvedInTransit: Decimal.Value = 0,
 ): Array<{ allocationId: string; quantity: Decimal }> {
+  return tramosFIFO(allocations, quantity, previouslyResolvedInTransit).map(({ allocationId, quantity }) => ({ allocationId, quantity }))
+}
+
+/**
+ * Las mismas líneas (y los mismos rechazos) que `allocateReceiptFIFO`, más DÓNDE empieza cada una dentro de su asignación
+ * (hz:77bc0e80:D41, R3 de traslados): `desde` = lo ya recibido + la diferencia en tránsito que este mismo reparto FIFO le
+ * atribuye a esa asignación. Como la diferencia siempre se atribuye a las primeras posiciones sin recibir y las recepciones la
+ * saltan, los tramos `[desde, desde + quantity)` de recepciones y diferencias no se enciman y juntos cubren lo despachado.
+ */
+export function tramosFIFO(
+  allocations: ReceiptAllocationInput[],
+  quantity: Decimal.Value,
+  previouslyResolvedInTransit: Decimal.Value = 0,
+): Array<{ allocationId: string; quantity: Decimal; desde: Decimal }> {
   let pending = new Decimal(quantity)
   let toSkip = new Decimal(previouslyResolvedInTransit)
   if (!pending.greaterThan(0) || toSkip.isNegative()) {
     throw new AppError('Las cantidades de recepción deben ser válidas', 400)
   }
 
-  const lines: Array<{ allocationId: string; quantity: Decimal }> = []
+  const lines: Array<{ allocationId: string; quantity: Decimal; desde: Decimal }> = []
   for (const allocation of allocations) {
     if (pending.equals(0)) break
     let available = new Decimal(allocation.quantityDispatched).sub(allocation.quantityReceived)
@@ -163,7 +177,7 @@ export function allocateReceiptFIFO(
     if (!available.greaterThan(0)) continue
 
     const received = Decimal.min(available, pending)
-    lines.push({ allocationId: allocation.id, quantity: received })
+    lines.push({ allocationId: allocation.id, quantity: received, desde: new Decimal(allocation.quantityReceived).add(skipped) })
     pending = pending.sub(received)
   }
 

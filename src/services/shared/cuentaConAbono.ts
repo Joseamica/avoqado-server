@@ -108,9 +108,10 @@ export async function rechazarSiTieneAbonoEnTx(
   venueId: string,
   order: { id: string },
   texto: string = CUENTA_CON_ABONO_SIN_DESCUENTOS,
+  textoDevuelto: string = CUENTA_CON_DEVOLUCION_SIN_REABRIR,
 ): Promise<void> {
   const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
-  if (abono) throw new BadRequestError(textoDeCuentaConAbono(abono, texto), CUENTA_CON_ABONO)
+  if (abono) throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? textoDevuelto : texto, CUENTA_CON_ABONO)
 }
 
 export const DESCUENTO_CON_COBRO_EN_LA_TERMINAL =
@@ -148,6 +149,10 @@ export async function rechazarSiHayCobroEnLaTerminal(
 export const CUENTA_CON_ABONO_SIN_QUITAR = 'Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.'
 export const CUENTA_DEVUELTA_SIN_QUITAR =
   'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden quitar ni regalar productos. Cobra lo que falta tal como está.'
+export const CUENTA_CON_ABONO_SIN_CARGOS =
+  'Esta cuenta ya tiene un pago: para poner o quitar cargos por servicio, primero devuelve el pago.'
+export const CUENTA_DEVUELTA_SIN_CARGOS =
+  'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden poner ni quitar cargos por servicio. Cobra lo que falta tal como está.'
 export const CARGO_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
 export const CORTESIA_CON_ABONO_REPETIDA =

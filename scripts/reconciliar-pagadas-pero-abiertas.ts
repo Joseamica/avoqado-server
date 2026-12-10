@@ -35,6 +35,7 @@ import { PaidOrderReconcilerJob } from '../src/jobs/paid-order-reconciler.job'
 import type { SesionDeVentaCerradaPorOtroCanal } from '../src/services/mobile/areaTicketV7.mobile.service'
 import type { CandidataPagadaAbierta, PedidoDePlataformaPorCerrar } from '../src/services/shared/pagadaPeroAbierta'
 import prisma from '../src/utils/prismaClient'
+import { fijarModoDesdeLaBase } from '../src/services/inventory/cargaDelEncendido'
 
 /**
  * Cron inerte: el constructor del barrido agenda su tic de cada 10 minutos si no se le pasa uno.
@@ -197,6 +198,8 @@ async function main(): Promise<void> {
     }
   }
 
+  // «Lotes con importe» (T11b, R32): este proceso no es el servidor; fija el modo con la base ANTES de tocar inventario (nunca carga; también en simulación).
+  await fijarModoDesdeLaBase(prisma)
   const barrido = new PaidOrderReconcilerJob({ cron: cronInerte })
 
   const simulacion = await barrido.runNow({ dryRun: true, since: desde })

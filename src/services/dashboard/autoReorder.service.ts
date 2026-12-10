@@ -7,7 +7,7 @@ import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
 import { crearConNumeroDeOrden, llaveDelFolio, numerarEnTx } from './purchaseOrder.service'
-import { calcularTotalesDeOrden, importeDelRenglon } from '../shared/purchaseOrderAmounts'
+import { calcularTotalesPorRenglon, importeDelRenglon, type IvaCompra } from '../shared/purchaseOrderAmounts'
 import { venueStartOfDay } from '../../utils/datetime'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { utcTs } from '../../utils/sqlDates'
@@ -37,9 +37,6 @@ export const DEFAULT_AUTO_REORDER_CONFIG: AutoReorderConfig = {
 
 export const URGENCY_RANK: Record<ReorderUrgency, number> = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 }
 
-/** IVA de la orden automática; el «Tope de gasto diario» compara el total con él, el mismo que dice la orden (D42). */
-const IVA_DE_LA_ORDEN = new Decimal('0.16')
-
 type SugerenciaDeReorden = Awaited<ReturnType<typeof getReorderSuggestions>>['suggestions'][number]
 
 /**
@@ -57,35 +54,55 @@ export function seOrdenariaSola(s: SugerenciaDeReorden): boolean {
 }
 
 /**
- * El total con IVA de una orden con este subtotal, como lo guarda la orden: subtotal al centavo + su IVA al centavo, la misma cuenta
- * que `calcularTotalesDeOrden` sin comisión (D51: el total es la suma de lo que se ve, como el CFDI). El tope y la orden usan ESTE
- * número (D42).
+ * El total con IVA de una orden con estos renglones, como lo guarda la orden: la MISMA cuenta que el alta (`calcularTotalesPorRenglon`,
+ * sin comisión): cada renglón al centavo con el IVA de compra de su insumo (D8) y el IVA redondeado una vez por tasa. El tope, el
+ * pedido mínimo y la orden usan ESTE número (D42).
  */
-export function totalConIva(subtotal: Decimal): Decimal {
-  const base = subtotal.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-  return base.add(base.mul(IVA_DE_LA_ORDEN).toDecimalPlaces(2, Decimal.ROUND_HALF_UP))
+export function totalConIva(
+  renglones: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string; ivaCompra: IvaCompra }>,
+): Decimal {
+  return calcularTotalesPorRenglon(renglones, 0).totalAmount
+}
+
+/**
+ * Un pedido a un proveedor mientras se va armando: la suma de los importes de sus renglones por IVA de compra (≤ 3 claves) y su total.
+ * Sumar un renglón cuesta O(1), no volver a recorrer los anteriores (D46, Codex r3 #5: con 800 renglones tardaba 0.5 s). El total sale
+ * de `totalConIva` con cada base como un renglón de cantidad 1: la misma aritmética que la orden, sobre bases que ya son centavos.
+ */
+type PedidoEnCurso = { bases: Map<IvaCompra, Decimal>; total: Decimal }
+const pedidoVacio = (): PedidoEnCurso => ({ bases: new Map(), total: new Decimal(0) })
+
+function conRenglones(pedido: PedidoEnCurso, nuevos: SugerenciaDeReorden[]): PedidoEnCurso {
+  const bases = new Map(pedido.bases)
+  for (const s of nuevos) {
+    const proveedor = s.suggestion.recommendedSupplier!
+    const importe = importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity })
+    bases.set(s.ivaCompra, (bases.get(s.ivaCompra) ?? new Decimal(0)).add(importe))
+  }
+  const total = totalConIva([...bases].map(([ivaCompra, base]) => ({ unitPrice: base, quantityOrdered: 1, ivaCompra })))
+  return { bases, total }
 }
 
 /**
  * Qué renglones caben en el «Tope de gasto diario», los más urgentes primero (así vienen). Cada orden se cuenta como saldrá: agrupada
- * por proveedor, cada renglón al centavo como lo guarda la orden (D51) y su IVA redondeado al centavo una sola vez (Codex r1 #6:
- * redondear el IVA por renglón dejaba fuera uno que sí cabía), encima de lo que el reorden ya ordenó hoy.
+ * por proveedor, cada renglón al centavo como lo guarda la orden (D51) y su IVA redondeado al centavo una sola vez por tasa (Codex r1 #6:
+ * redondear el IVA por renglón dejaba fuera uno que sí cabía; D8: cada renglón con el IVA de su insumo), encima de lo que el reorden ya ordenó hoy.
  */
 export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], tope: Decimal, yaGastado: Decimal) {
-  const subtotalPorProveedor = new Map<string, Decimal>()
+  const pedidoPorProveedor = new Map<string, PedidoEnCurso>()
   let gastado = yaGastado
   const caben: string[] = []
   let fuera = 0
   for (const s of candidatos) {
     const proveedor = s.suggestion.recommendedSupplier!
-    const antes = subtotalPorProveedor.get(proveedor.id) ?? new Decimal(0)
-    const despues = antes.add(importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity }))
-    const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
+    const antes = pedidoPorProveedor.get(proveedor.id) ?? pedidoVacio()
+    const despues = conRenglones(antes, [s])
+    const conEste = gastado.sub(antes.total).add(despues.total)
     if (conEste.greaterThan(tope)) {
       fuera++
       continue
     }
-    subtotalPorProveedor.set(proveedor.id, despues)
+    pedidoPorProveedor.set(proveedor.id, despues)
     gastado = conEste
     caben.push(s.rawMaterial.id)
   }
@@ -98,19 +115,17 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
  * D51), sobre el pedido completo y no insumo por insumo.
  */
 export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
-  const pedidos = new Map<string, { supplier: string; minimumOrder: number; subtotal: Decimal }>()
+  const pedidos = new Map<string, { supplier: string; minimumOrder: number; pedido: PedidoEnCurso }>()
   for (const s of renglones) {
     const proveedor = s.suggestion.recommendedSupplier!
     if (!proveedor.minimumOrder) continue
-    const pedido = pedidos.get(proveedor.id) ?? { supplier: proveedor.name, minimumOrder: proveedor.minimumOrder, subtotal: new Decimal(0) }
-    pedido.subtotal = pedido.subtotal.add(
-      importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity }),
-    )
-    pedidos.set(proveedor.id, pedido)
+    const actual = pedidos.get(proveedor.id) ?? { supplier: proveedor.name, minimumOrder: proveedor.minimumOrder, pedido: pedidoVacio() }
+    actual.pedido = conRenglones(actual.pedido, [s])
+    pedidos.set(proveedor.id, actual)
   }
   const cortos = new Map<string, { supplier: string; minimumOrder: number; orderTotal: number; missing: number }>()
-  for (const [id, { supplier, minimumOrder, subtotal }] of pedidos) {
-    const total = totalConIva(subtotal)
+  for (const [id, { supplier, minimumOrder, pedido }] of pedidos) {
+    const total = pedido.total
     if (total.lessThan(minimumOrder)) {
       cortos.set(id, { supplier, minimumOrder, orderTotal: total.toNumber(), missing: new Decimal(minimumOrder).sub(total).toNumber() })
     }
@@ -139,7 +154,7 @@ export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Dec
     if (!s.suggestion.recommendedSupplier!.minimumOrder) continue
     pedidoCompleto.set(proveedorDe(s), [...(pedidoCompleto.get(proveedorDe(s)) ?? []), s])
   }
-  const subtotalPorProveedor = new Map<string, Decimal>()
+  const pedidoPorProveedor = new Map<string, PedidoEnCurso>()
   const yaDecididos = new Set<string>()
   const caben: string[] = []
   let gastado = yaGastado
@@ -148,20 +163,11 @@ export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Dec
     const bloque = pedidoCompleto.get(proveedor) ?? [s]
     if (pedidoCompleto.has(proveedor) && yaDecididos.has(proveedor)) continue
     yaDecididos.add(proveedor)
-    const antes = subtotalPorProveedor.get(proveedor) ?? new Decimal(0)
-    const despues = bloque.reduce(
-      (suma, o) =>
-        suma.add(
-          importeDelRenglon({
-            unitPrice: o.suggestion.recommendedSupplier!.effectivePrice,
-            quantityOrdered: o.suggestion.suggestedQuantity,
-          }),
-        ),
-      antes,
-    )
-    const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
+    const antes = pedidoPorProveedor.get(proveedor) ?? pedidoVacio()
+    const despues = conRenglones(antes, bloque)
+    const conEste = gastado.sub(antes.total).add(despues.total)
     if (conEste.greaterThan(tope)) continue
-    subtotalPorProveedor.set(proveedor, despues)
+    pedidoPorProveedor.set(proveedor, despues)
     gastado = conEste
     caben.push(...bloque.map(o => o.rawMaterial.id))
   }
@@ -366,7 +372,7 @@ export async function getReorderSuggestions(
       ...(!options && { currentStock: { lte: db.rawMaterial.fields.reorderPoint } }),
       ...(options?.category && { category: options.category as RawMaterialCategory }),
     },
-    select: { id: true, name: true, sku: true, category: true, unit: true, currentStock: true, reorderPoint: true },
+    select: { id: true, name: true, sku: true, category: true, unit: true, currentStock: true, reorderPoint: true, ivaCompra: true },
     ...(options?.limit && { take: options.limit }),
     ...(options?.offset && { skip: options.offset }),
   })
@@ -420,6 +426,8 @@ export async function getReorderSuggestions(
     const daysUntilStockout = avgDailyUsage > 0 ? Math.floor(rm.currentStock.toNumber() / avgDailyUsage) : null
 
     return {
+      // D8: el IVA de compra del insumo; con él cuentan el tope y el pedido mínimo, y con ÉL se guarda la orden (el que aprobó el tope).
+      ivaCompra: rm.ivaCompra as IvaCompra,
       rawMaterial: {
         id: rm.id,
         name: rm.name,
@@ -506,17 +514,18 @@ export async function getReorderSuggestions(
  * Automatically generates POs for materials with supplier recommendations
  */
 /**
- * Totales de una orden del reorden con la MISMA cuenta que el alta manual (`calcularTotalesDeOrden`): cada renglón al centavo,
- * el subtotal es su suma y el IVA del 16 % va al centavo, así que el correo al proveedor muestra un total que suma lo que se ve.
+ * Totales de una orden del reorden con la MISMA cuenta que el alta manual (`calcularTotalesPorRenglon`): cada renglón al centavo con
+ * el IVA de compra de su insumo (D8), el IVA al centavo una vez por tasa, así que el correo al proveedor muestra un total que suma lo
+ * que se ve. `taxRate` es la que se guarda en la cabecera: la común, o la efectiva si hay varias.
  * Antes el reorden guardaba el subtotal sin redondear: $10.013 daba $11.62 contra $11.61 del alta manual (D51 r4 #8).
  */
-export function totalesDelReorden(items: Array<{ quantity: Decimal | number | string; pricePerUnit: Decimal | number | string }>) {
-  const taxRate = IVA_DE_LA_ORDEN
-  const suma = items.reduce(
-    (s, item) => s.add(importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity })),
-    new Decimal(0),
+export function totalesDelReorden(
+  items: Array<{ quantity: Decimal | number | string; pricePerUnit: Decimal | number | string; ivaCompra: IvaCompra }>,
+) {
+  const { subtotal, taxRate, taxAmount, totalAmount } = calcularTotalesPorRenglon(
+    items.map(item => ({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity, ivaCompra: item.ivaCompra })),
+    null,
   )
-  const { subtotal, taxAmount, totalAmount } = calcularTotalesDeOrden(suma, taxRate, null)
   return { subtotal, taxRate, taxAmount, total: totalAmount }
 }
 
@@ -555,6 +564,7 @@ export async function createPurchaseOrdersFromSuggestions(
       quantity: number
       pricePerUnit: number
       unit: string
+      ivaCompra: IvaCompra
     }>
   >()
 
@@ -571,14 +581,16 @@ export async function createPurchaseOrdersFromSuggestions(
       quantity: suggestion.suggestion.suggestedQuantity,
       pricePerUnit: suggestion.suggestion.recommendedSupplier.effectivePrice,
       unit: suggestion.rawMaterial.unit,
+      // El IVA que la sugerencia llevó al tope, aunque el insumo cambie después: la orden guarda lo que se aprobó.
+      ivaCompra: suggestion.ivaCompra,
     })
   }
 
   // Create purchase orders (one per supplier)
   const createdOrders = []
   for (const [supplierId, items] of supplierGroups.entries()) {
-    // Una sola cuenta para toda orden de compra (D51): cada renglón al centavo, el subtotal es su suma y el IVA va al centavo.
-    // Es el MISMO número que contó el tope (D42), y el documento cuadra: subtotal + IVA = total.
+    // Una sola cuenta para toda orden de compra (D51 y D8): cada renglón al centavo con el IVA de su insumo, el subtotal es su suma y
+    // el IVA va al centavo por tasa. Es el MISMO número que contó el tope (D42), y el documento cuadra: subtotal + IVA = total.
     const { subtotal, taxRate, taxAmount, total } = totalesDelReorden(items)
 
     const crear = (tx: Prisma.TransactionClient, orderNumber: string) =>
@@ -607,6 +619,7 @@ export async function createPurchaseOrdersFromSuggestions(
                 unit: item.unit as Unit,
                 unitPrice: item.pricePerUnit,
                 total: importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity }),
+                ivaCompra: item.ivaCompra,
                 quantityReceived: 0,
               })),
             },

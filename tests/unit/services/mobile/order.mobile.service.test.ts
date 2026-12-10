@@ -1157,6 +1157,8 @@ describe('cancelOrder — guard against live terminal charges', () => {
       if (sql.includes('FROM "Venue"')) return [{ id: 'venue-1' }]
       if (sql.includes('FROM "Order"')) return [{ id: 'order-1' }]
       if (sql.includes('pg_advisory_xact_lock')) return []
+      // hz:e313e873:D1: la marca de que este abono maneja la versión de la cuenta.
+      if (sql.includes('set_config')) return [{ set_config: '' }]
       throw new Error('Unexpected cancel fixture SQL')
     })
   })

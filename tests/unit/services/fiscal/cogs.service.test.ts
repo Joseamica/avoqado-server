@@ -26,6 +26,7 @@ import { resolveScopeOrNull } from '../../../../src/services/fiscal/chartOfAccou
 import { getMappings } from '../../../../src/services/fiscal/accountMapping.service'
 import { postJournalEntry } from '../../../../src/services/fiscal/journalEntry.service'
 import { computePeriodCogsCents, generateCogsPolicyForVenue } from '../../../../src/services/fiscal/cogs.service'
+import { fijarInterruptorDeLotes } from '../../../../src/services/inventory/importeDelLote'
 
 const p = prisma as unknown as {
   rawMaterialMovement: { aggregate: jest.Mock }
@@ -264,6 +265,45 @@ describe('computePeriodCogsCents (lo que se LEE: sin los pedidos cancelados)', (
     leido(-100, [{ quantity: D(-2), unitCost: D(40) }], { insumos: 10.0025, guardadoInsumos: 20.0025, piezas: 15, guardadoPiezas: 25 })
     // 100 + 80 − round(30.005) − 40 = 100 + 80 − 30.01 − 40
     expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(10999)
+  })
+})
+
+// hz:77bc0e80:D41 (L1) — lotes con importe. Qué regreso trae crédito y cuál cuenta en el periodo lo deciden las consultas, probadas
+// contra Postgres en tests/integration/inventory/lotesConImporte.regresos.integration.test.ts. Aquí, las dos mitades del interruptor.
+describe('computePeriodCogsCents con lotes con importe (L1)', () => {
+  /** El SQL completo de cada consulta, con sus fragmentos. */
+  const textos = () =>
+    p.$queryRaw.mock.calls.map((c: unknown[]) => Prisma.sql(c[0] as readonly string[], ...(c.slice(1) as Prisma.Sql[])).sql)
+  afterEach(() => fijarInterruptorDeLotes(null))
+
+  it('🔴 apagado: las seis consultas de hoy, sin nombrar el crédito del regreso', async () => {
+    fijarInterruptorDeLotes(null)
+    leido(-100, [], { insumos: 10, guardadoInsumos: 20 })
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(7000)
+    expect(p.$queryRaw).toHaveBeenCalledTimes(6)
+    expect(textos().some((t: string) => t.includes('cogsCredit'))).toBe(false)
+  })
+
+  it('🔴 prendido: los regresos de hoy sin crédito guardado, más una séptima consulta con los créditos, en la misma foto', async () => {
+    fijarInterruptorDeLotes(new Date())
+    leido(-100, [], { insumos: 10, guardadoInsumos: 20 })
+    p.$queryRaw.mockResolvedValueOnce([{ total: D(55.01) }])
+    // 100 − round(10 + 20 + 55.01) = 100 − 85.01
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(1499)
+    expect(p.$queryRaw).toHaveBeenCalledTimes(7)
+    const t = textos()
+    expect(t[2]).toContain('"cogsCredit" IS NULL') // D30 de una venta de antes
+    expect(t[4]).toContain('"cogsCredit" IS NULL') // D33 de una venta de antes
+    expect(t[6]).toContain('SUM(r."cogsCredit")')
+    for (const i of [0, 1, 3, 5]) expect(t[i]).not.toContain('cogsCredit')
+    expect(p.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
+  })
+
+  it('prendido sin créditos en el periodo (suma vacía) da lo de hoy', async () => {
+    fijarInterruptorDeLotes(new Date())
+    leido(-100, [], { insumos: 10 })
+    p.$queryRaw.mockResolvedValueOnce([{ total: null }])
+    expect(await computePeriodCogsCents('v1', new Date(), new Date())).toBe(9000)
   })
 })
 

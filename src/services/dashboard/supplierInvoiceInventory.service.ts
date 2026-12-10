@@ -13,6 +13,7 @@ import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { interruptorDeLotes } from '../inventory/importeDelLote'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
@@ -301,6 +302,8 @@ export async function confirmSupplierInvoiceInventory(
 ) {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora de cada renglón
   // nace en cada intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para toda la factura, la misma para cada renglón.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { createdSupplier, asientos, insumos, ...result } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -445,6 +448,7 @@ export async function confirmSupplierInvoiceInventory(
           staffId,
           asientos,
           insumos,
+          lotesConImporte,
         )
       }
       return {
