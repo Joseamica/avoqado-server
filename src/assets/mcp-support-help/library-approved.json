@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T20:07:18.690Z",
-  "approvedHash": "fffe4bd44c808eb8a258ba11996737851ee09352705fbec5b532ea3685539c47",
+  "approvedAt": "2026-12-10T21:22:06.292Z",
+  "approvedHash": "5375081c03a27e8fd526421e0392b09f23c273de1784f292dd9b899c6720cf95",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -94,7 +94,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "75b3f53bc9ef691df21f278a8836bbdea462dca2646b1e2e8d16e7f8ada54747",
+      "sha256": "9c28124fe9e3166e33a61cf75d26b18ad0351ee406f7dd9297c1b0e12ccf7942",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1594,7 +1594,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "8f0f5ec701cdeffd08deeab7dcb7e44ed5d41e758ce4ea4b55f21a10747f6048",
+      "sha256": "24109f9d03e8bd292fd9601a0e53e463f92dbdc4d0e63b6705b5e2f4dfbcbe24",
       "requiredPermissions": [
         "payments:create"
       ]
