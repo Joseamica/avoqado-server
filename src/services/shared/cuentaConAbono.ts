@@ -166,6 +166,36 @@ export const CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO =
   'Esta cuenta ya tiene un pago: su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
 export const CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO =
   'El pago de esta cuenta ya se devolvió, pero su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
+/**
+ * hz:26a49023:D7: separar y dividir por puesto se rechazan con PAID, PARTIAL o un cobro registrado (no cambia), pero con un abono la
+ * cuenta todavía debe: «ya pagada» confundía. No piden devolver nada: con el pago devuelto la cuenta sigue en PARTIAL y sigue sin
+ * separarse.
+ */
+export const CUENTA_CON_ABONO_SIN_SEPARAR = 'Esta cuenta ya tiene un pago: ya no se puede separar. Cobra lo que falta tal como está.'
+export const CUENTA_DEVUELTA_SIN_SEPARAR =
+  'El pago de esta cuenta ya se devolvió, pero ya no se puede separar. Cobra lo que falta tal como está.'
+export const CUENTA_CON_ABONO_SIN_DIVIDIR =
+  'Esta cuenta ya tiene un pago: ya no se puede dividir por puesto. Cobra lo que falta tal como está.'
+export const CUENTA_DEVUELTA_SIN_DIVIDIR =
+  'El pago de esta cuenta ya se devolvió, pero ya no se puede dividir por puesto. Cobra lo que falta tal como está.'
+
+/**
+ * El texto del rechazo de separar o dividir, ya decidido el rechazo (sólo se llama ahí: la consulta de cobros no toca el camino que
+ * pasa). PAID sigue «ya pagada»; un abono vivo (o el de una cuenta vieja que sólo está en la cabecera), «ya tiene un pago»; lo demás
+ * (devuelto sin reabrir, o devuelto y reabierto: PARTIAL con $0), «ya se devolvió».
+ */
+export async function textoAlPartirCuentaConPagoEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  cuenta: { id: string; paymentStatus: string | null; paidAmount: Monto },
+  textos: { pagada: string; conAbono: string; devuelto: string },
+): Promise<string> {
+  if (cuenta.paymentStatus === 'PAID') return textos.pagada
+  const abono = await abonoDeLaCuentaEnTx(tx, venueId, cuenta)
+  if (abono === 'ABONO' || (!abono && cabeceraConPago(cuenta))) return textos.conAbono
+  return textos.devuelto
+}
+
 export const CARGO_CON_ABONO_REPETIDO =
   'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.'
 export const CORTESIA_CON_ABONO_REPETIDA =
