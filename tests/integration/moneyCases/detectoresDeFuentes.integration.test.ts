@@ -155,6 +155,46 @@ beforeAll(async () => {
     },
   })
 
+  // hz:7bebcbb5:D1 · señales de cobro sobre ventas ya liberadas que no quedaron registradas (re-retención).
+  const solicitud = (nombre: string) =>
+    prisma.terminalPaymentRequest
+      .create({
+        data: {
+          requestId: `${fixture}-${nombre}`,
+          venueId,
+          terminalId: `${fixture}-terminal`,
+          amountCents: 10000,
+          tipCents: 1500,
+          status: 'TIMED_OUT',
+          failureCode: 'BANK_APPROVED_AWAITING_PAYMENT',
+          expiresAt: hace(60 * 24),
+        } as Prisma.TerminalPaymentRequestUncheckedCreateInput,
+      })
+      .then(r => (ids[nombre] = r.id))
+  const bitacora = (accion: string, solicitudId: string, data: Record<string, unknown> = {}) =>
+    prisma.activityLog.create({
+      data: {
+        action: accion,
+        entity: 'TerminalPaymentRequest',
+        entityId: solicitudId,
+        venueId,
+        createdAt: hace(60 * 24 * 2),
+        data: { requestId: `${fixture}-req`, orderId: null, amountCents: 10000, ...data },
+      },
+    })
+  // Dos señales de la MISMA venta: un solo caso.
+  await solicitud('retenida')
+  await bitacora('TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT', ids.retenida, { eventLogId: 'ev-1' })
+  await bitacora('TERMINAL_PAYMENT_TERMINAL_CLAIM_AFTER_RELEASE', ids.retenida)
+  // Retenida y después registrada (aprobado tardío de la misma solicitud): sólo el caso del aprobado tardío.
+  await solicitud('retenidaLuegoRegistrada')
+  await bitacora('TERMINAL_PAYMENT_UNBOUND_PAYMENT_AFTER_RELEASE', ids.retenidaLuegoRegistrada)
+  const registrado = await cobro('registradoTrasRetener', { processorData: { blumonWebhookReceived: true } })
+  await bitacora('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW', ids.retenidaLuegoRegistrada, { paymentId: registrado.id })
+  // Retenida cuyo cobro se registra DESPUÉS de abrir su caso: lo agrega la segunda prueba.
+  await solicitud('retenidaPrimero')
+  await bitacora('TERMINAL_PAYMENT_REFERENCE_COLLISION_AFTER_RELEASE', ids.retenidaPrimero)
+
   // D3 · cobros de Blumon TPV.
   // La alarma de 10 min es la autoridad: sólo lo que ELLA selló es caso.
   const sello = { webhookAuditAlertedAt: hace(90).toISOString() }
@@ -248,6 +288,7 @@ afterAll(async () => {
   })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.providerEventLog.deleteMany({ where: { eventId: { startsWith: `blumon-tpv-${fixture}` } } })
+  await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.venuePaymentConfig.deleteMany({ where: { venueId: { in: todas } } })
@@ -305,7 +346,18 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     )
     expect(await cuantos(`blumon-huerfano:${ids.huerfanoYaConCobro}`)).toBe(0)
 
+    const retenida = await caso(`retenida:${ids.retenida}`, 'CHARGE_SIGNAL_AFTER_RELEASE')
+    expect(retenida).toEqual(expect.objectContaining({ venueId, owner: 'Avoqado' }))
+    expect(retenida?.amount?.toFixed(2)).toBe('115.00')
+    expect(retenida?.observedState).toEqual(
+      expect.objectContaining({ solicitud: ids.retenida, accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT' }),
+    )
+    // Retenida y después registrada: un solo caso, el del aprobado tardío.
+    expect(await cuantos(`retenida:${ids.retenidaLuegoRegistrada}`)).toBe(0)
+    expect(await caso(`aprobado-tardio:${ids.registradoTrasRetener}`, 'CARD_APPROVED_LATE')).not.toBeNull()
+
     await abrirCasosPorDetectores([])
+    expect(await cuantos(`retenida:${ids.retenida}`)).toBe(1)
     for (const llave of [
       `aprobado-tardio:${ids.tarde}`,
       `blumon-sin-aviso:${ids.sinAviso}`,
@@ -330,5 +382,24 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     await abrirCasosPorDetectores([])
     expect(await cuantos(`aprobado-tardio:${ids.tarde}`)).toBe(1)
     expect((await caso(`aprobado-tardio:${ids.tarde}`, 'CARD_APPROVED_LATE'))?.resolvedAt).not.toBeNull()
+  })
+
+  it('hz:7bebcbb5:D1 · si el cobro de una venta re-retenida se registra DESPUÉS de abrir su caso, el aprobado tardío no abre otro', async () => {
+    await abrirCasosPorDetectores([])
+    expect(await cuantos(`retenida:${ids.retenidaPrimero}`)).toBe(1)
+    const tarde = await cobro('registradoDespues', { processorData: { blumonWebhookReceived: true } })
+    await prisma.activityLog.create({
+      data: {
+        action: 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',
+        entity: 'TerminalPaymentRequest',
+        entityId: ids.retenidaPrimero,
+        venueId,
+        createdAt: hace(60),
+        data: { requestId: `${fixture}-req`, paymentId: tarde.id, orderId: tarde.orderId },
+      },
+    })
+    await abrirCasosPorDetectores([])
+    expect(await cuantos(`aprobado-tardio:${tarde.id}`)).toBe(0)
+    expect(await cuantos(`retenida:${ids.retenidaPrimero}`)).toBe(1)
   })
 })

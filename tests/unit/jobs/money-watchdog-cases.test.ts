@@ -3,6 +3,8 @@
  * Lo que estas pruebas fijan: cada regla tiene su categoría, y una falla al abrir casos NUNCA esconde las alertas 🚨 ni
  * frena al siguiente paso (el escalado de vencidos).
  */
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { MoneyIntegrityWatchdogJob, buildWatchdogSql, TRIAGED_AWAITING_THIRD_PARTY } from '@/jobs/money-integrity-watchdog.job'
@@ -36,7 +38,14 @@ const db = prisma as unknown as {
 }
 const info = logger.info as jest.Mock
 /** Lo que devuelven los detectores de fuentes cuando no encuentran nada (hz:cf0cb7d8:D2, D1, D3 y D5). */
-const FUENTES_EN_CERO = { tarjetasTardias: 0, aprobadosTardios: 0, blumonSinAviso: 0, blumonHuerfanos: 0, depositosRechazados: 0 }
+const FUENTES_EN_CERO = {
+  tarjetasTardias: 0,
+  aprobadosTardios: 0,
+  retenidas: 0,
+  blumonSinAviso: 0,
+  blumonHuerfanos: 0,
+  depositosRechazados: 0,
+}
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
 
@@ -118,11 +127,13 @@ function responder(r: {
   sinAviso?: unknown
   huerfanos?: unknown
   depositos?: unknown
+  retenidas?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
+    if (sql.includes('FROM "ActivityLog" a') && sql.includes('DISTINCT ON')) return valor(r.retenidas)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -454,6 +465,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
       vigilante: 0,
       aprobadosTardios: 0,
+      retenidas: 0,
       blumonSinAviso: 0,
       blumonHuerfanos: 0,
       depositosRechazados: 0,
@@ -501,6 +513,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       vigilante: 0,
       tarjetasTardias: 0,
       aprobadosTardios: 0,
+      retenidas: 0,
       blumonSinAviso: 0,
       blumonHuerfanos: 0,
     })
@@ -576,7 +589,11 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
       'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',
       'aprobado-tardio:',
       'CARD_APPROVED_LATE',
+      'retenida:',
+      'CHARGE_SIGNAL_AFTER_RELEASE',
     ])
+    // Si la misma solicitud ya tiene su caso de «señal de cobro sin registrar», no nace otro por el mismo dinero (hz:7bebcbb5:D1).
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" r WHERE r."stripeEventId" = $5 || a."entityId" AND r.category = $6)')
   })
 
   it('D3 · un cobro de Blumon sin aviso ⇒ abre BLUMON_PAYMENT_WITHOUT_WEBHOOK con monto = cobro + propina', async () => {
@@ -712,5 +729,80 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     responder({ candado: false, aprobados: [aprobado], huerfanos: [huerfano('ev1')] })
     await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({})
     expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('señal de cobro sobre una venta ya liberada que no quedó registrada (hz:7bebcbb5:D1)', () => {
+  const caso = (categoria: string) => db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === categoria)?.[0]
+  const retenida = {
+    solicitud: 'tpr-1',
+    venue_id: 'venue',
+    accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+    monto: '115.00',
+    data: { requestId: 'req-1', orderId: 'o-1', amountCents: 10000, previousFailureCode: 'NO_EVIDENCE_AFTER_WINDOW', eventLogId: 'ev-1' },
+  }
+
+  it('una re-retención sin caso ⇒ abre CHARGE_SIGNAL_AFTER_RELEASE por solicitud, con el monto pedido (cobro + propina)', async () => {
+    responder({ retenidas: [retenida] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(r.retenidas).toBe(1)
+    expect(caso('CHARGE_SIGNAL_AFTER_RELEASE')).toEqual({
+      data: [
+        expect.objectContaining({
+          stripeEventId: 'retenida:tpr-1',
+          venueId: 'venue',
+          amount: '115.00',
+          expectedState: expect.objectContaining({ orderId: 'o-1' }),
+          observedState: expect.objectContaining({
+            solicitud: 'tpr-1',
+            accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+            eventLogId: 'ev-1',
+          }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('lee las 4 bitácoras de la re-retención (una por solicitud), sin caso, sin aprobado tardío de esa solicitud y con tope', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const [sql, ...params] = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('DISTINCT ON')) as [string, ...unknown[]]
+    expect(sql).toContain('DISTINCT ON (a."entityId")')
+    expect(sql).toContain('a.action = ANY($2::text[])')
+    expect(sql).toContain('make_interval(days => $1::int)')
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
+    expect(sql).toContain(`l.entity = 'TerminalPaymentRequest'`)
+    expect(sql).toMatch(/LIMIT 1000/)
+    expect(params).toEqual([
+      casos.DIAS_DE_LOS_DETECTORES,
+      casos.ACCIONES_DE_RETENCION,
+      'retenida:',
+      'CHARGE_SIGNAL_AFTER_RELEASE',
+      'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',
+    ])
+  })
+
+  it('las 4 acciones son EXACTAMENTE las que escribe la re-retención del cobro (si cambian allá, esta prueba avisa)', () => {
+    const fuente = readFileSync(join(__dirname, '../../../src/services/terminal-payment.service.ts'), 'utf8')
+    const bloque = fuente.slice(
+      fuente.indexOf('const MARCA_DE_LA_RETENCION'),
+      fuente.indexOf('}\n\n', fuente.indexOf('const MARCA_DE_LA_RETENCION')),
+    )
+    const acciones = [...bloque.matchAll(/accion: '([A-Z_]+)'/g)].map(m => m[1]).sort()
+    expect(acciones).toHaveLength(4)
+    expect([...casos.ACCIONES_DE_RETENCION].sort()).toEqual(acciones)
+  })
+
+  it('si falla, se reporta y las demás fuentes siguen', async () => {
+    responder({ retenidas: new Error('bitácora lenta') })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(error).toHaveBeenCalledWith(
+      '❌ [Casos de dinero] señales de cobro sin registrar',
+      expect.objectContaining({ error: 'bitácora lenta' }),
+    )
+    expect(r).not.toHaveProperty('retenidas')
+    expect(r).toEqual(expect.objectContaining({ aprobadosTardios: 0, blumonSinAviso: 0 }))
   })
 })

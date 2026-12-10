@@ -351,12 +351,16 @@ export async function abrirCasosDeAprobadosTardios(): Promise<number> {
        WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
          AND a.action = $2 AND a.data->>'paymentId' IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || (a.data->>'paymentId') AND m.category = $4)
+         -- El mismo dinero ya tiene su caso como «señal de cobro sin registrar» de esta solicitud (hz:7bebcbb5:D1): no otro.
+         AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" r WHERE r."stripeEventId" = $5 || a."entityId" AND r.category = $6)
        ORDER BY a."createdAt", a.id
        LIMIT ${CASOS_POR_CORRIDA}`,
       DIAS_DE_LOS_DETECTORES,
       ACCION_APROBADO_TARDIO,
       llaveDelAprobadoTardio(''),
       CATEGORIA_APROBADO_TARDIO,
+      llaveDeSenalSinRegistrar(''),
+      CATEGORIA_SENAL_SIN_REGISTRAR,
     )
     return abrirCasos(
       db,
@@ -371,6 +375,69 @@ export async function abrirCasosDeAprobadosTardios(): Promise<number> {
             'El banco aprobó tarde un cobro que se había dado por no cobrado: revisar si el cliente pagó otra vez y, si sí, devolverle uno',
         },
         observedState: { ...a.data, monto: a.monto } as Prisma.InputJsonValue,
+      })),
+    )
+  })
+}
+
+/**
+ * Señal de cobro sobre una venta POS → TPV ya liberada «no cobrada» que NO se pudo registrar (hz:7bebcbb5:D1): el banco aprobó con
+ * otro importe, un cobro que no se pudo ligar, una referencia repetida o la terminal dijo que cobró. La re-retención
+ * (`MARCA_DE_LA_RETENCION` en terminal-payment.service.ts) deja UNA bitácora por señal dentro de su transacción, con la solicitud en
+ * `entityId`, y avisa por correo; el caso nace aquí, desde esa bitácora (nada se escribe en la transacción del cobro).
+ * Uno por solicitud (aunque llegue más de una señal), con el monto PEDIDO (cobro + propina de la solicitud; el del banco puede
+ * diferir y queda a la vista). Si después el cobro sí se registró (bitácora del aprobado tardío de la misma solicitud), este caso no
+ * nace: lo abre el aprobado tardío; y si éste ya nació, el aprobado tardío no abre otro. Un solo caso por el mismo dinero.
+ */
+export const ACCIONES_DE_RETENCION = [
+  'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+  'TERMINAL_PAYMENT_UNBOUND_PAYMENT_AFTER_RELEASE',
+  'TERMINAL_PAYMENT_REFERENCE_COLLISION_AFTER_RELEASE',
+  'TERMINAL_PAYMENT_TERMINAL_CLAIM_AFTER_RELEASE',
+]
+export const CATEGORIA_SENAL_SIN_REGISTRAR = 'CHARGE_SIGNAL_AFTER_RELEASE'
+export const llaveDeSenalSinRegistrar = (solicitud: string) => `retenida:${solicitud}`
+
+export async function abrirCasosDeSenalesSinRegistrar(): Promise<number> {
+  return enTransaccionCorta(async db => {
+    const sinCaso = await db.$queryRawUnsafe<
+      Array<{ solicitud: string; venue_id: string | null; accion: string; monto: string | null; data: Record<string, unknown> }>
+    >(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (a."entityId") a."entityId" AS solicitud, a."venueId" AS venue_id, a.action AS accion, a.data,
+                a."createdAt" AS creada, a.id AS bitacora,
+                ((s."amountCents" + COALESCE(s."tipCents", 0))::numeric / 100)::numeric(12, 2)::text AS monto
+         FROM "ActivityLog" a
+         LEFT JOIN "TerminalPaymentRequest" s ON s.id = a."entityId" AND s."venueId" = a."venueId"
+         WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+           AND a.action = ANY($2::text[]) AND a."entityId" IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || a."entityId" AND m.category = $4)
+           -- Si después se registró, el caso es el del aprobado tardío (una sola vez por el mismo dinero).
+           AND NOT EXISTS (SELECT 1 FROM "ActivityLog" l
+                           WHERE l.entity = 'TerminalPaymentRequest' AND l."entityId" = a."entityId" AND l.action = $5)
+         ORDER BY a."entityId", a."createdAt", a.id
+       ) primera
+       ORDER BY primera.creada, primera.bitacora
+       LIMIT ${CASOS_POR_CORRIDA}`,
+      DIAS_DE_LOS_DETECTORES,
+      ACCIONES_DE_RETENCION,
+      llaveDeSenalSinRegistrar(''),
+      CATEGORIA_SENAL_SIN_REGISTRAR,
+      ACCION_APROBADO_TARDIO,
+    )
+    return abrirCasos(
+      db,
+      sinCaso.map(r => ({
+        category: CATEGORIA_SENAL_SIN_REGISTRAR,
+        key: llaveDeSenalSinRegistrar(r.solicitud),
+        venueId: r.venue_id,
+        amount: r.monto,
+        expectedState: {
+          orderId: (r.data.orderId as string | null) ?? null,
+          motivo:
+            'Después de dar la venta por no cobrada llegó una señal de cobro que no quedó registrada: confirmar en el portal del procesador si hubo cargo; si lo hubo, registrarlo o devolverlo',
+        },
+        observedState: { ...r.data, solicitud: r.solicitud, accion: r.accion, montoPedido: r.monto } as Prisma.InputJsonValue,
       })),
     )
   })
@@ -533,6 +600,7 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
 const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => Promise<number>]> = [
   ['tarjetasTardias', 'tarjetas tardías', abrirCasosDeTarjetasTardias],
   ['aprobadosTardios', 'aprobados tardíos', abrirCasosDeAprobadosTardios],
+  ['retenidas', 'señales de cobro sin registrar', abrirCasosDeSenalesSinRegistrar],
   ['blumonSinAviso', 'cobros de Blumon sin aviso', abrirCasosDeCobrosBlumonSinAviso],
   ['blumonHuerfanos', 'avisos de Blumon sin cobro', abrirCasosDeAvisosBlumonHuerfanos],
   // hz:cf0cb7d8:D5: la devolución de depósito que Stripe rechazó (su propia transacción corta, en depositosRechazados.ts).
