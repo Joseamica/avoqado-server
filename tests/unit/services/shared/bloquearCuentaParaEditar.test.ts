@@ -28,6 +28,8 @@ function transaccion(status = 'CANCELLED') {
       count: jest.fn(async () => (['CANCELLED', 'DELETED'].includes(status) ? 1 : 0)),
     },
     orderDiscount: { findFirst: jest.fn(async () => fila), delete: jest.fn(async () => fila) },
+    // D6: «Quitar» lee la propina de los cobros (`propinaCobradaEnTx`); sin cobros.
+    payment: { groupBy: jest.fn(async () => []) },
   }
 }
 
