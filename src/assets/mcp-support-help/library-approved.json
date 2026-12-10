@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T03:04:57.196Z",
-  "approvedHash": "53e306f873df111a2300946d06c2f8bdf5acad89125f34d3050ae0aa2a0bbc6b",
+  "approvedAt": "2026-12-10T03:05:15.529Z",
+  "approvedHash": "a0b1fa3dfe000a777d30a205421c7d09ff1d7294bfdabfe21e970b197c4e4287",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1404,7 +1404,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "253c746e0fedd809272f0c7ad74dc99e8081d1c6bee39c0de53e8fd63507d54e",
+      "sha256": "abfe86affe2bbc16e7ac419784642f86b694ebcc5c3927620a79432a0d7d2efd",
       "requiredPermissions": [
         "discounts:apply"
       ],
