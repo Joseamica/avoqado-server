@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { avisarDineroEnSucursalSinVentas } from '@/services/shared/dineroYaRecibido'
 import {
   ACCION_DEL_AVISO,
+  AVISOS_POR_CORRIDA,
   abrirCasosDeCobrosEnSucursalSinVentas,
   CATEGORIA_COBRO_EN_SUCURSAL_SIN_VENTAS,
 } from '@/services/moneyCases/cobrosEnSucursalSinVentas'
@@ -117,6 +118,25 @@ describe('D4 · el cobro en una sucursal con las ventas apagadas abre su caso (d
     const [caso] = await casos()
     expect(caso).toMatchObject({ stripeEventId: 'sucursal-sin-ventas:cs_test_csv_1', amount: null })
     expect(caso.observedState).toMatchObject({ via: 'checkout-stripe', stripeSessionId: 'cs_test_csv_1' })
+  })
+
+  it('🔴 con el lote lleno, entra primero el aviso más viejo (no se sale de la ventana detrás del tope; Codex r6 #2)', async () => {
+    // 500 avisos nuevos cuyas llaves van ANTES en orden alfabético, y uno de hace 29 días cuya llave va al final: ordenar por llave lo
+    // dejaba fuera de esta corrida y, pasado el día 30, para siempre.
+    await prisma.activityLog.createMany({
+      data: Array.from({ length: AVISOS_POR_CORRIDA }, (_, i) => ({
+        venueId: f.venueId,
+        action: ACCION_DEL_AVISO,
+        entity: 'Venue',
+        entityId: f.venueId,
+        data: { via: 'cobro-de-cuenta', paymentId: `aaa-${f.fixture}-${String(i).padStart(3, '0')}` },
+      })),
+    })
+    await aviso({ via: 'cobro-de-cuenta', paymentId: `zzz-${f.fixture}` }, 29 * DIA)
+
+    await abrirCasosDeCobrosEnSucursalSinVentas()
+
+    expect(await prisma.moneyAnomaly.count({ where: { stripeEventId: `sucursal-sin-ventas:zzz-${f.fixture}` } })).toBe(1)
   })
 
   it('no lee avisos de hace más de 30 días', async () => {

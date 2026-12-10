@@ -20,6 +20,7 @@ import { createRefund } from '@/services/mobile/refund.mobile.service'
 import { payCashOrder, venderLoQueCobroLaMaquina } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
+import * as dineroYaRecibido from '@/services/shared/dineroYaRecibido'
 import { settleOrder } from '@/services/dashboard/order.dashboard.service'
 import { createManualPayment } from '@/services/dashboard/manualPayment.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
@@ -258,21 +259,22 @@ describe('el aprobado manda: dinero que el banco ya cobró se registra y se avis
     expect((await avisos())[0].data).toMatchObject({ via: 'cobro-de-cuenta', orderId: venta.id, paymentId: cobro.id })
   })
 
-  // hz:cf0cb7d8:D4 (Codex r5 #3 de la bandeja): el aviso es de lo que vio la transacción del cobro. Si el dueño prende las ventas justo
-  // después del commit, antes de que el aviso vuelva a leer la sucursal, el aviso sale igual (antes se perdía y su caso también).
-  it('🔴 tarjeta sobre una cuenta: si el dueño prende las ventas justo después del cobro, el aviso sale igual', async () => {
+  // hz:cf0cb7d8:D4 (Codex r5 #3 y r6 #1 de la bandeja): el aviso es de lo que vio la transacción del cobro. El doble prende las ventas
+  // JUSTO antes de que el aviso decida (entre el guardado y el aviso): con lo que vio la transacción («apagadas») el aviso sale igual;
+  // antes el aviso volvía a leer la sucursal, la veía prendida y no salía (ni su caso).
+  it('🔴 tarjeta sobre una cuenta: si el dueño prende las ventas entre el guardado y el aviso, el aviso sale igual', async () => {
     const venta = await f.nuevaVenta(100)
     await ventasApagadas()
-    const leer = prisma.venue.findUnique.bind(prisma.venue)
-    const espia = jest.spyOn(prisma.venue, 'findUnique').mockImplementation((async (args: any) => {
-      const soloElInterruptor = args?.where?.id === f.venueId && Object.keys(args?.select ?? {}).join() === 'salesEnabled'
-      if (soloElInterruptor) await ventasApagadasNo()
-      return leer(args)
-    }) as never)
+    const real = dineroYaRecibido.avisarDineroEnSucursalSinVentas
+    const espia = jest.spyOn(dineroYaRecibido, 'avisarDineroEnSucursalSinVentas').mockImplementation(async (venueId, detalle, visto) => {
+      await ventasApagadasNo()
+      return real(venueId, detalle, visto)
+    })
     try {
       const cobro = await recordOrderPayment(f.venueId, venta.id, f.registroDeLaTerminal({ attemptId: randomUUID() }), f.staffId)
 
       expect(cobro).toMatchObject({ status: 'COMPLETED', orderId: venta.id })
+      expect(espia).toHaveBeenCalledWith(f.venueId, expect.objectContaining({ via: 'cobro-de-cuenta', paymentId: cobro.id }), true)
       expect(await esperarAviso()).toBe(true)
     } finally {
       espia.mockRestore()
