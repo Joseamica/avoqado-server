@@ -81,6 +81,7 @@ import prisma from '@/utils/prismaClient'
 import { recordFastPayment } from '@/services/tpv/payment.tpv.service'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
+import logger from '@/config/logger'
 
 const prismaMock = prisma as any
 const award = awardLoyaltyForPaidOrder as jest.Mock
@@ -256,5 +257,37 @@ describe('recordFastPayment — la hora del aparato de la venta rápida sin red,
     await recordFastPayment(VENUE, cobroRapido({ createdAtLocal: VEINTITRES_50.getTime() }), 'staff-1', 'org-1', {}, LLEGADA)
     expect(prismaMock.order.create.mock.calls[0][0].data).not.toHaveProperty('clientCreatedAt')
     expect(prismaMock.payment.create.mock.calls[0][0].data.clientCreatedAt ?? null).toBeNull()
+  })
+})
+
+describe('recordFastPayment — el log del cobro no repite la tarjeta (hz:e3330e43:D18)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    installFakes()
+    prismaMock.$transaction.mockImplementation(async (callback: any) => callback(prismaMock))
+  })
+
+  it('dice qué cobro fue, sin los dígitos, la marca ni la autorización', async () => {
+    const tarjeta = { maskedPan: '555555******4444', last4: '4444', cardBrand: 'MASTERCARD', authorizationNumber: 'AUT123' }
+    await recordFastPayment(
+      VENUE,
+      cobroRapido({ method: 'CREDIT_CARD', externalSource: 'Clip', referenceNumber: 'REF-9', idempotencyKey: 'k-1', ...tarjeta }),
+      'staff-1',
+      'org-1',
+      {},
+      LLEGADA,
+    )
+
+    const [, meta] = (logger.info as jest.Mock).mock.calls.find(([mensaje]) => mensaje === 'Recording fast payment')!
+    for (const dato of Object.values(tarjeta)) expect(JSON.stringify(meta)).not.toContain(dato)
+    expect(JSON.stringify(meta)).not.toContain('555555')
+    expect(meta).toMatchObject({
+      venueId: VENUE,
+      amount: 10000,
+      method: 'CREDIT_CARD',
+      referenceNumber: 'REF-9',
+      idempotencyKey: 'k-1',
+      traeTarjeta: true,
+    })
   })
 })

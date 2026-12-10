@@ -5530,7 +5530,21 @@ export async function recordFastPayment(
   llegada: Date = new Date(),
 ) {
   const timing = paymentStepTimer(venueId, paymentData.terminalPaymentRequestId)
-  logger.info('Recording fast payment', { venueId, amount: paymentData.amount, paymentData })
+  // hz:e3330e43:D18: campo por campo, nunca `paymentData` entero: trae los dígitos, la marca y la autorización de la tarjeta.
+  logger.info('Recording fast payment', {
+    venueId,
+    amount: paymentData.amount,
+    tip: paymentData.tip,
+    status: paymentData.status,
+    method: paymentData.method,
+    source: paymentData.source,
+    referenceNumber: paymentData.referenceNumber,
+    idempotencyKey: paymentData.idempotencyKey,
+    terminalPaymentRequestId: paymentData.terminalPaymentRequestId,
+    deviceSerialNumber: paymentData.deviceSerialNumber,
+    isOfflineReplay: paymentData.isOfflineReplay,
+    traeTarjeta: Boolean(paymentData.maskedPan || paymentData.last4 || paymentData.cardBrand),
+  })
 
   // 🔴 EL CLIENTE EFECTIVO de esta venta. Por defecto, el que mandó quien registra el
   // cobro; si no vino y la solicitud de arbitraje trae uno sembrado por el POS, ése.
