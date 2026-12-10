@@ -238,9 +238,13 @@ export async function consumePermissionOverride(params: {
   permission: string
   route: string
   operationKey?: string | null
+  /** Sólo un token que pidió ESTA persona (`PermissionOverride.requestedById`, su StaffVenue). Hoy sólo el alta de tu propia huella
+   *  (Codex windows-arreglos r2 #6): un token pedido desde la sesión de otra persona no sirve ahí. Sin él: lo de siempre. */
+  requestedById?: string | null
   now?: Date
 }): Promise<{ authorizedById: string } | null> {
   const { token, venueId, permission, route, operationKey = null } = params
+  const deQuienLaPidio = params.requestedById ? { requestedById: params.requestedById } : {}
   const now = params.now ?? new Date()
   // A3 (cierre): sin query string, también si quien llama la mandara (un código de tarjeta viajaba en una).
   const consumedRoute = route.split('?')[0]
@@ -248,7 +252,7 @@ export async function consumePermissionOverride(params: {
   try {
     if (operationKey) {
       const row = await prisma.permissionOverride.findFirst({
-        where: { token, venueId, permission, operationKey, expiresAt: { gt: now } },
+        where: { token, venueId, permission, operationKey, expiresAt: { gt: now }, ...deQuienLaPidio },
         select: { authorizedById: true },
       })
       if (!row) return null
@@ -271,7 +275,7 @@ export async function consumePermissionOverride(params: {
     }
 
     const claimed = await prisma.permissionOverride.updateMany({
-      where: { token, venueId, permission, consumedAt: null, operationKey: null, expiresAt: { gt: now } },
+      where: { token, venueId, permission, consumedAt: null, operationKey: null, expiresAt: { gt: now }, ...deQuienLaPidio },
       data: { consumedAt: now, consumedRoute },
     })
 

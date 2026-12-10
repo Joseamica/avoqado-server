@@ -30,8 +30,10 @@ export function exigirDactilar(_req: Request, _res: Response, next: NextFunction
 
 const permisoDeRegistrar = checkPermission('teams:update')
 
-/** Para `checkPermission('teams:update', …)` de empezar el alta: ¿la persona del alta es la de la sesión? (lo deja `revisarPersonaDelAlta`). */
-export const gastarAutorizacionDelAltaPropia = (_req: Request, res: Response): boolean => res.locals.altaPropia === true
+/** Para `checkPermission('teams:update', …)` de empezar el alta: si la persona del alta es la de la sesión, su StaffVenue (lo deja
+ *  `revisarPersonaDelAlta`); sólo se gasta una autorización que pidió ella. Si no, null. */
+export const gastarAutorizacionDelAltaPropia = (_req: Request, res: Response): string | null =>
+  typeof res.locals.altaPropiaDe === 'string' ? res.locals.altaPropiaDe : null
 
 /**
  * Antes de `checkPermission`: la caja, el aviso que la persona vio, la persona y su PIN. Así un PIN mal tecleado o un aviso que
@@ -66,8 +68,9 @@ export async function revisarPersonaDelAlta(req: Request, res: Response, next: N
     // El texto que se comparó contra el sha256 de la caja: `empezarAlta` lo sella en la llave y la constancia lo guarda.
     res.locals.textoDelPermiso = texto
     // Tu propia huella (Codex windows-arreglos r1 #1): la autorización de OTRO gerente se gasta aunque la sesión tenga el permiso
-    // (`gastarAutorizacionDelAltaPropia`); sin ella el alta queda a tu nombre y `empezarAlta` la rechaza (HUELLA_TU_MISMO).
-    res.locals.altaPropia = persona.staffId === ctx(req).userId
+    // (`gastarAutorizacionDelAltaPropia`); sin ella el alta queda a tu nombre y `empezarAlta` la rechaza (HUELLA_TU_MISMO). Sólo la
+    // que pidió esta persona (r2 #6): `persona.id` es su StaffVenue en esta sucursal, el `requestedById` con que se emitió.
+    res.locals.altaPropiaDe = persona.staffId === ctx(req).userId ? persona.id : null
     next()
   } catch (error) {
     next(error)

@@ -387,8 +387,9 @@ export const checkPermission = (
   opciones: {
     tarjetaYaCobrada?: boolean
     reintentoYaAplicado?: ReintentoYaAplicado
-    /** Gastar el `X-Permission-Override` también cuando la sesión YA tiene el permiso (ver «Permission granted» abajo). */
-    gastarAutorizacionAunqueTenga?: (req: Request, res: Response) => boolean
+    /** Gastar el `X-Permission-Override` también cuando la sesión YA tiene el permiso (ver «Permission granted» abajo): devuelve el
+     *  StaffVenue de la sesión, y sólo se gasta un token que pidió esa persona (`requestedById`); null = no gastar nada. */
+    gastarAutorizacionAunqueTenga?: (req: Request, res: Response) => string | null
   } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
@@ -418,7 +419,7 @@ export const checkPermission = (
        * 🔴 PIN de autorización de gerente (`X-Permission-Override`): lo gasta y lo deja en la bitácora. `true` = se gastó uno de
        * este permiso y `authContext.overrideAuthorizedBy` ya dice quién autorizó.
        */
-      const gastarAutorizacion = async (userRole: string): Promise<boolean> => {
+      const gastarAutorizacion = async (userRole: string, requestedById?: string): Promise<boolean> => {
         // 🔴 PIN de autorización de gerente. Este es el ÚNICO punto de integración
         // del override: cubre las ~200 rutas con checkPermission de hoy y las que
         // vengan. Cero cambios por-acción, igual que lo resuelve Square.
@@ -440,6 +441,7 @@ export const checkPermission = (
               route: `${req.method} ${rutaSinQuery(req)}`,
               // Sólo el retiro de caja pone la llave (`ponerLlaveDelRetiro`); en las demás rutas es null.
               operationKey: (req as any).llaveDeOperacion ?? null,
+              requestedById,
             })
             if (consumed) break
           }
@@ -526,7 +528,8 @@ export const checkPermission = (
         // Expose the effective role for downstream controllers (role assignment /
         // permission editing) — additive, does not affect this authorization.
         ;(req as any).resolvedRole = StaffRole.SUPERADMIN
-        if (opciones.gastarAutorizacionAunqueTenga?.(req, res)) await gastarAutorizacion(StaffRole.SUPERADMIN)
+        const pidio = opciones.gastarAutorizacionAunqueTenga?.(req, res)
+        if (pidio) await gastarAutorizacion(StaffRole.SUPERADMIN, pidio)
         logger.debug(`checkPermission: SUPERADMIN ${authContext.userId} granted '${requiredPermission}' in venue ${venueId}`)
         return next()
       }
@@ -664,7 +667,9 @@ export const checkPermission = (
       // Permission granted, continue. Una ruta puede pedir que la autorización de OTRO gerente se gaste aunque la sesión ya
       // tenga el permiso (registrar tu propia huella, hz:45c542ef:D1): así la acción queda a nombre de quien autorizó. Sin una
       // autorización válida, sigue a nombre de la sesión (y la ruta decide si eso le basta).
-      if (opciones.gastarAutorizacionAunqueTenga?.(req, res)) await gastarAutorizacion(userRole)
+      // Sólo la autorización que pidió ESTA persona (Codex windows-arreglos r2 #6): una pedida desde otra sesión no sirve aquí.
+      const pidio = opciones.gastarAutorizacionAunqueTenga?.(req, res)
+      if (pidio) await gastarAutorizacion(userRole, pidio)
       logger.debug(
         `checkPermission: User ${authContext.userId} (${userRole}) granted '${requiredPermission}' in venue ${venueId} [source=${roleSource}]`,
       )

@@ -410,6 +410,29 @@ describe('consumePermissionOverride', () => {
     expect(result).toBeNull()
   })
 
+  it('🔴 con `requestedById` (alta propia de la huella, hz:45c542ef:D1): sólo gasta el token que pidió ESA persona', async () => {
+    ;(prisma.permissionOverride.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+    const result = await consumePermissionOverride({
+      token: 'tok_1',
+      venueId: VENUE,
+      permission: 'teams:update',
+      route: 'r',
+      requestedById: 'sv_sesion',
+      now: NOW,
+    })
+    expect(result).toBeNull()
+    expect((prisma.permissionOverride.updateMany as jest.Mock).mock.calls[0][0].where).toMatchObject({
+      token: 'tok_1',
+      requestedById: 'sv_sesion',
+    })
+  })
+
+  it('sin `requestedById` el where no gana la llave (las rutas de siempre no cambian)', async () => {
+    ;(prisma.permissionOverride.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+    await consumePermissionOverride({ token: 'tok_1', venueId: VENUE, permission: 'orders:merge', route: 'r', now: NOW })
+    expect((prisma.permissionOverride.updateMany as jest.Mock).mock.calls[0][0].where).not.toHaveProperty('requestedById')
+  })
+
   it('nunca lanza si la base falla al consumir — el 403 de siempre gana', async () => {
     ;(prisma.permissionOverride.updateMany as jest.Mock).mockRejectedValue(new Error('db down'))
     await expect(

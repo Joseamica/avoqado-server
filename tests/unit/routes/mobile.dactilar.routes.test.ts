@@ -273,7 +273,9 @@ describe('🔴 Codex windows-arreglos r1 #1: el gerente registra SU huella con l
     tokens.add('tok-b')
     const out = await correr(ALTAS, 'post', { body: altaPropia(), token: 'tok-b' })
     expect(out.status).toBe(201)
-    expect(mockConsume).toHaveBeenCalledWith(expect.objectContaining({ token: 'tok-b', venueId: VENUE, permission: 'teams:update' }))
+    expect(mockConsume).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'tok-b', venueId: VENUE, permission: 'teams:update', requestedById: CAJERA }),
+    )
     expect(tokens.has('tok-b')).toBe(false) // de un solo uso
     expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: CAJERA, autorizoStaffVenueId: GERENTE }))
     const usado = (logAction as jest.Mock).mock.calls.find(([e]) => e.action === 'PERMISSION_OVERRIDE_USED')?.[0]
@@ -292,6 +294,20 @@ describe('🔴 Codex windows-arreglos r1 #1: el gerente registra SU huella con l
       expect(out.status).toBe(201)
       expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: CAJERA, autorizoStaffVenueId: CAJERA }))
     }
+  })
+
+  it('🔴 Codex windows-arreglos r2 #6: sólo se gasta una autorización que pidió ESTA persona (la pedida en otra sesión no sirve)', async () => {
+    // tok-b lo pidió la sesión de OTRA persona (requestedById ≠ el StaffVenue de la sesión): la base no lo encuentra.
+    const pedidoPor = new Map([['tok-ajeno', ANA]])
+    tokens.add('tok-ajeno')
+    mockConsume.mockImplementation(async ({ token, requestedById }: { token: string; requestedById?: string }) =>
+      requestedById === pedidoPor.get(token) && tokens.delete(token) ? { authorizedById: GERENTE } : null,
+    )
+    const out = await correr(ALTAS, 'post', { body: altaPropia(), token: 'tok-ajeno' })
+    expect(out.status).toBe(201)
+    expect(mockConsume).toHaveBeenCalledWith(expect.objectContaining({ token: 'tok-ajeno', requestedById: CAJERA }))
+    expect(tokens.has('tok-ajeno')).toBe(true) // no se gastó
+    expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: CAJERA, autorizoStaffVenueId: CAJERA }))
   })
 
   it('una autorización que dio la MISMA persona se gasta, pero el alta va a su nombre (⇒ HUELLA_TU_MISMO en el servicio)', async () => {
