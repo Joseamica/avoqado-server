@@ -71,6 +71,13 @@ describe('transferencias del POS: quién la creó', () => {
     expect((await getTransfer('t1', 'v1')).createdByName).toBe('Usuario eliminado')
   })
 
+  it('al leer, si falla la consulta del nombre no contesta «Staff» (la app conserva la lista que tenía)', async () => {
+    db.inventoryTransfer.findMany.mockResolvedValue([fila()])
+    db.staff.findMany.mockRejectedValue(new Error('sin base'))
+
+    await expect(listTransfers('v1', 1, 20)).rejects.toThrow('sin base')
+  })
+
   it('si la consulta del nombre falla, el cambio ya guardado se contesta bien', async () => {
     db.inventoryTransfer.findFirst.mockResolvedValue(fila())
     db.inventoryTransfer.update.mockResolvedValue(fila({ status: 'IN_TRANSIT' }))

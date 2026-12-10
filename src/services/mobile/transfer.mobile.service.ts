@@ -210,7 +210,8 @@ export async function updateStatus(transferId: string, venueId: string, newStatu
     data: { from: transfer.status, to: newStatus, source: 'MOBILE' },
   })
 
-  return (await conNombres([updated]))[0]
+  // Ya quedó guardado: si falla la consulta del nombre, no se contesta como error. Al leer sí, y la app conserva lo que tenía.
+  return (await conNombres([updated]).catch(() => [formatTransfer(updated)]))[0]
 }
 
 // ============================================================================
@@ -224,14 +225,9 @@ function nombreCompleto(staff?: { firstName: string; lastName: string } | null) 
 /** Las filas guardadas con el «Staff» de antes muestran al leerse el nombre de quien las creó (hz:8a5afd58:D7). */
 async function conNombres(transfers: any[]) {
   const ids = [...new Set(transfers.filter(t => t.createdByName === 'Staff' && t.createdById).map(t => t.createdById as string))]
-  // Es sólo el nombre: si su consulta falla, un cambio ya guardado no se contesta como error.
   const staff = ids.length
-    ? await prisma.staff
-        .findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true }, take: ids.length })
-        .catch(() => null)
+    ? await prisma.staff.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true }, take: ids.length })
     : []
-  if (!staff) return transfers.map(formatTransfer)
-
   const nombres = new Map(staff.map(s => [s.id, nombreCompleto(s)]))
   const nombreDe = (id: string | null) => (id ? nombres.get(id) || 'Usuario eliminado' : '')
 
