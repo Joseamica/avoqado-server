@@ -4344,14 +4344,15 @@ Aviso de privacidad: https://avoqado.io/privacy`
   }
 
   async sendReservationRescheduledEmail(email: string, data: ReservationRescheduledEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const subject = `Tu reservacion en ${data.venueName} cambio de horario`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
-    const serviceLine = data.serviceName ? `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${data.serviceName}</p>` : ''
+    const serviceLine = data.serviceName ? `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${h.serviceName}</p>` : ''
     const customMessageBlock = data.customMessage
       ? `
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 24px;">
-      <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Nota de ${data.venueName}</p>
-      <p style="font-size: 15px; margin: 0; color: #000; white-space: pre-wrap;">${data.customMessage}</p>
+      <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Nota de ${h.venueName}</p>
+      <p style="font-size: 15px; margin: 0; color: #000; white-space: pre-wrap;">${h.customMessage}</p>
     </div>`
       : ''
 
@@ -4375,14 +4376,14 @@ Aviso de privacidad: https://avoqado.io/privacy`
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">Cambio de horario</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">Reservacion ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">Reservacion ${h.confirmationCode}</p>
     </div>
 
     <!-- Greeting -->
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
-        Tu reservacion en <strong>${data.venueName}</strong> se cambio a un nuevo horario.
+        Tu reservacion en <strong>${h.venueName}</strong> se cambio a un nuevo horario.
       </p>
       ${serviceLine}
     </div>
@@ -4394,14 +4395,14 @@ Aviso de privacidad: https://avoqado.io/privacy`
       <tr>
         <td style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; vertical-align: top;">
           <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Original</p>
-          <p style="font-size: 16px; color: #666; margin: 0; text-decoration: line-through;">${data.oldDateTime}</p>
+          <p style="font-size: 16px; color: #666; margin: 0; text-decoration: line-through;">${h.oldDateTime}</p>
         </td>
       </tr>
       <tr><td style="height: 12px;"></td></tr>
       <tr>
         <td style="padding: 16px 20px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; vertical-align: top;">
           <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Nuevo horario</p>
-          <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0;">${data.newDateTime}</p>
+          <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0;">${h.newDateTime}</p>
         </td>
       </tr>
     </table>
@@ -4409,7 +4410,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
     ${
       data.manageUrl
         ? `<div style="margin: 0 0 32px 0;">
-      <a href="${data.manageUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(data.manageUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Ver mi reservación
       </a>
     </div>`
@@ -4417,7 +4418,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
     }
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Si tienes preguntas, contacta directamente con ${data.venueName}.
+      Si tienes preguntas, contacta directamente con ${h.venueName}.
     </p>
 
     <!-- Footer -->
@@ -4432,7 +4433,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
         Ciudad de Mexico, Mexico
       </p>
       <p style="margin: 0; font-size: 12px; color: #666;">
-        Recibiste este correo porque tienes una reservacion activa en ${data.venueName}.
+        Recibiste este correo porque tienes una reservacion activa en ${h.venueName}.
       </p>
       <p style="margin: 16px 0 0 0; font-size: 14px;">
         <a href="https://avoqado.io/privacy" style="color: #000; text-decoration: none; font-weight: 600;">Política de Privacidad</a>
@@ -4496,6 +4497,7 @@ Equipo de Avoqado
       currency?: string
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     const manageUrl = data.cancelSecret
@@ -4525,10 +4527,10 @@ Equipo de Avoqado
               const qtyLabel = m.quantity > 1 ? ` × ${m.quantity}` : ''
               const lineTotal = m.price * m.quantity
               const priceLabel = lineTotal > 0 ? ` (${fmt(lineTotal)})` : ''
-              return `<p style="font-size: 13px; color: #666; margin: 2px 0 0 12px;">• ${m.name}${qtyLabel}${priceLabel}</p>`
+              return `<p style="font-size: 13px; color: #666; margin: 2px 0 0 12px;">• ${escapeHtml(m.name)}${qtyLabel}${priceLabel}</p>`
             })
             .join('')
-          return `<div style="margin: 0 0 6px 0;"><p style="font-size: 15px; color: #000; margin: 0;">${svc.name}</p>${mods}</div>`
+          return `<div style="margin: 0 0 6px 0;"><p style="font-size: 15px; color: #000; margin: 0;">${escapeHtml(svc.name)}</p>${mods}</div>`
         })
         .join('')}
     </div>`
@@ -4557,7 +4559,7 @@ Equipo de Avoqado
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4569,37 +4571,37 @@ Equipo de Avoqado
 
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">¡Tu reservación está confirmada!</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.confirmationCode}</p>
     </div>
 
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Tu cita en <strong>${data.venueName}</strong> quedó agendada. Te esperamos.</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Tu cita en <strong>${h.venueName}</strong> quedó agendada. Te esperamos.</p>
     </div>
 
     <div style="padding: 20px 24px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Tu cita</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${data.dateLong}</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${data.time} hrs</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${h.dateLong}</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${h.time} hrs</p>
     </div>
 
     ${servicesBlock}
 
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Código de confirmación</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${data.confirmationCode}</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${h.confirmationCode}</p>
     </div>
 
     ${paymentBlock}
 
     <div style="margin: 0 0 32px 0;">
-      <a href="${manageUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(manageUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Ver mi reservación
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Te enviaremos un recordatorio antes de tu cita. Si necesitas cancelar o reagendar, hazlo desde el enlace de arriba o contacta directamente con ${data.venueName}.
+      Te enviaremos un recordatorio antes de tu cita. Si necesitas cancelar o reagendar, hazlo desde el enlace de arriba o contacta directamente con ${h.venueName}.
     </p>
 
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
@@ -4613,7 +4615,7 @@ Equipo de Avoqado
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Recibiste este correo porque hiciste una reservación en ${data.venueName}.
+        Recibiste este correo porque hiciste una reservación en ${h.venueName}.
       </p>
     </div>
 
@@ -4661,6 +4663,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       bookAgainUrl?: string
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     const bookAgainUrl = data.bookAgainUrl ?? `${bookingHost}/${data.venueSlug}/appointments`
@@ -4677,7 +4680,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       ? `
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Motivo</p>
-      <p style="font-size: 15px; color: #000; margin: 0; white-space: pre-wrap;">${data.reason}</p>
+      <p style="font-size: 15px; color: #000; margin: 0; white-space: pre-wrap;">${h.reason}</p>
     </div>`
       : ''
 
@@ -4687,7 +4690,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4699,30 +4702,30 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">Reservación cancelada</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.confirmationCode}</p>
     </div>
 
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${intro}</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(intro)}</p>
     </div>
 
     <div style="padding: 20px 24px; background-color: #fef2f2; border-radius: 8px; border-left: 4px solid #dc2626; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #dc2626; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Horario cancelado</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0 0 4px 0; text-decoration: line-through;">${data.dateLong}</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; text-decoration: line-through;">${data.time} hrs</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0 0 4px 0; text-decoration: line-through;">${h.dateLong}</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; text-decoration: line-through;">${h.time} hrs</p>
     </div>
 
     ${reasonBlock}
 
     <div style="margin: 0 0 32px 0;">
-      <a href="${bookAgainUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(bookAgainUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Reservar nuevo horario
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Si esto fue un error o tienes preguntas, contacta directamente con ${data.venueName}.
+      Si esto fue un error o tienes preguntas, contacta directamente con ${h.venueName}.
     </p>
 
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
@@ -4736,7 +4739,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Recibiste este correo porque tenías una reservación en ${data.venueName}.
+        Recibiste este correo porque tenías una reservación en ${h.venueName}.
       </p>
     </div>
 
@@ -5014,6 +5017,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       offsetMinutes: number
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     // Link straight into the widget's Manage Booking flow if we have a cancel
@@ -5042,7 +5046,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -5056,37 +5060,37 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">Recordatorio de tu cita</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.confirmationCode}</p>
     </div>
 
     <!-- Greeting -->
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${leadline}</p>
     </div>
 
     <!-- Highlight card with date/time -->
     <div style="padding: 20px 24px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Tu cita</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${data.dateLong}</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${data.time} hrs</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${h.dateLong}</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${h.time} hrs</p>
     </div>
 
     <!-- Confirmation code block -->
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 32px;">
       <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Código de confirmación</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${data.confirmationCode}</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${h.confirmationCode}</p>
     </div>
 
     <!-- CTA Button -->
     <div style="margin: 0 0 32px 0;">
-      <a href="${manageUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(manageUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Ver mi reservación
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      ¿Necesitas cancelar o reagendar? Puedes hacerlo desde el enlace de arriba o contactando directamente con ${data.venueName}.
+      ¿Necesitas cancelar o reagendar? Puedes hacerlo desde el enlace de arriba o contactando directamente con ${h.venueName}.
     </p>
 
     <!-- Divider -->
@@ -5102,7 +5106,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Recibiste este correo porque tienes una reservación activa en ${data.venueName}.
+        Recibiste este correo porque tienes una reservación activa en ${h.venueName}.
       </p>
     </div>
 
@@ -6228,6 +6232,20 @@ export default new EmailService()
 function escapeHtmlForReferralEmail(value: string | null | undefined): string {
   if (!value) return ''
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+/**
+ * Copia de los datos de un correo con cada texto escapado para el HTML (hz:6dab954e:D3): el nombre de quien reserva, un
+ * motivo o una nota los escribe una persona y, sin esto, un `<a href>` salía como liga viva en un correo de Avoqado.
+ * Recorre objetos simples y listas; números, fechas y lo demás pasan igual.
+ */
+function escaparTextos<T>(valor: T): T {
+  if (typeof valor === 'string') return escapeHtml(valor) as T
+  if (Array.isArray(valor)) return valor.map(escaparTextos) as T
+  if (valor && Object.getPrototypeOf(valor) === Object.prototype) {
+    return Object.fromEntries(Object.entries(valor).map(([k, v]) => [k, escaparTextos(v)])) as T
+  }
+  return valor
 }
 
 export interface SendReferralWelcomeEmailInput {
