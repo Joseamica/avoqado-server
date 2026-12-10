@@ -29,6 +29,9 @@ describe('updateStockCount — una cantidad que no es número se rechaza con 400
     ['texto vacío', ''],
     ['NaN', NaN],
     ['infinito', Infinity],
+    ['hexadecimal (Codex r1 #1)', '0x10'],
+    ['con basura al final', '2_'],
+    ['con espacios', ' 2 '],
   ])('cantidad %s → 400 «%s» sin escribir nada', async (_nombre, counted) => {
     const err = await updateStockCount(COUNT, VENUE, [
       { id: 'item-1', counted: 3 },
@@ -57,6 +60,11 @@ describe('updateStockCount — una cantidad que no es número se rechaza con 400
   it('un número en texto («2») se sigue guardando, como hoy', async () => {
     await expect(updateStockCount(COUNT, VENUE, [{ id: 'item-1', counted: '2' as any }])).resolves.toEqual({ success: true, revision: 1 })
     expect(prismaMock.stockCountItem.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('un decimal o negativo en texto se lee: «1.5» guarda, «-1» dice su propio mensaje', async () => {
+    await expect(updateStockCount(COUNT, VENUE, [{ id: 'item-1', counted: '1.5' as any }])).resolves.toEqual({ success: true, revision: 1 })
+    await expect(updateStockCount(COUNT, VENUE, [{ id: 'item-1', counted: '-1' as any }])).rejects.toThrow(/no puede ser negativa/)
   })
 
   it('cero y decimales se siguen guardando', async () => {
