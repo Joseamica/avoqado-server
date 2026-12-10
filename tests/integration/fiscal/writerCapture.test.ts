@@ -362,22 +362,9 @@ const CASES: Array<[string, Case]> = [
       because: 'no coincide con lo cobrado',
     },
   ],
-  [
-    'compItems (TPV courtesy of one line)',
-    {
-      build: () => nativeOrder(),
-      run: o => compItems(venueId, o.id, { itemIds: [o.items[1]], reason: 'Cortesía', staffId }),
-      money: { subtotal: 150, discount: 50, charge: 0, tax: 0, total: 100, paid: 50, remaining: 50, paymentStatus: 'PARTIAL' },
-      document: {
-        status: 'VALIDATION_FAILED',
-        montos: { subtotalCents: 8621, taxCents: 1379, totalCents: 10000 },
-        paidCents: 5000,
-        renglones: 2,
-        conceptos: [PLATO],
-      },
-      because: 'no coincide con lo cobrado',
-    },
-  ],
+  // D3 «como Square» (hz:bfdfe409:D3): el caso «compItems (TPV courtesy of one line)» salió de esta tabla por la misma razón que el
+  // descuento de D1: una cuenta que se puede capturar ya tiene un pago, y con un pago la TPV ya no regala ni quita productos. Que el
+  // escritor se rechaza bajo el candado y la cuenta no cambia lo prueba `tests/integration/payments/quitarConAbono.integration.test.ts`.
   // D1 «como Square» (hz:bfdfe409:D1): el caso «applyManualDiscount (discount engine, 10 % of the check)» salió de esta tabla. Una cuenta
   // que se puede capturar ya tiene un pago, y con un pago ya no entra ningún descuento nuevo: la carrera captura ↔ descuento no puede
   // pasar. Lo que queda (el escritor se rechaza bajo el candado y la captura no cambia) lo prueba «D1: descuento sobre una cuenta

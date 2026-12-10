@@ -159,7 +159,10 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, RECORTA, 'nuevoRepartoDirigido(', 'importesDeLasFilas(', SYNC],
   },
-  'src/services/tpv/discount.tpv.service.ts#applyCouponCode': { clase: 'ESCRIBE', marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', SYNC] },
+  'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
+    clase: 'ESCRIBE',
+    marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'importesDeLasFilas(', SYNC],
+  },
   // Tienda híbrida S10 (P2-4): el cupón de la clienta sobre su cuenta nueva (la cotización y el folio), montado como `applyCouponCode`.
   'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx': {
     clase: 'ESCRIBE',
@@ -268,6 +271,8 @@ const RECALCULADORES = [
   'src/services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems',
   'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
+  // hz:9520ac8a:D2 (aviso de hz:feb65e93:D1): el cupón por código recalcula como el motor (D5): con combos guardaba lo que la ronda no.
+  'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
   // B2c T4b (ruling de la revisión de T4): la cortesía de la terminal re-deriva los % sin lo regalado, como la del móvil.
   'src/services/tpv/order.tpv.service.ts#compItems',
   'src/services/tpv/order.tpv.service.ts#removeOrderItem',
@@ -276,6 +281,8 @@ const RECALCULADORES = [
 
 // D3: calcula cómo quedaría la cuenta con una fila más, sin escribir: no es un recalculador, no tiene qué sincronizar.
 const CUENTA_EN_MEMORIA = 'src/services/dashboard/discountEngine.service.ts#cuentaConLaFilaNueva'
+// hz:b269897f:D16: mide la compra mínima con los importes re-derivados de las filas, sin escribir: tampoco es un recalculador.
+const BASE_DEL_MINIMO = 'src/services/dashboard/discountEngine.service.ts#baseDeLaCompraMinima'
 
 type Origen = { origen: 'FILAS' | 'RECALCULO' | 'CERO' | 'RENGLON' | 'D8'; nota: string }
 const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
@@ -296,8 +303,8 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
     nota: 'P2: el descuento heredado de la terminal ya tiene fila',
   },
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
-    origen: 'FILAS',
-    nota: 'cabecera += la fila del cupón, que trae su reparto',
+    origen: 'RECALCULO',
+    nota: 'hz:9520ac8a:D2: cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como el motor desde D5',
   },
   'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx': {
     origen: 'FILAS',
@@ -434,7 +441,9 @@ describe('B2: inventario de quien escribe descuentos (spec §4.1)', () => {
   })
   it('los recalculadores son exactamente los de la lista y sincronizan con los importes re-derivados', () => {
     const conPredicado = [...codigo.entries()].filter(([, c]) => c.includes('importesDeLasFilas(')).map(([k]) => k)
-    const escriben = conPredicado.filter(k => !k.startsWith('src/services/shared/repartoDescuento') && k !== CUENTA_EN_MEMORIA)
+    const escriben = conPredicado.filter(
+      k => !k.startsWith('src/services/shared/repartoDescuento') && k !== CUENTA_EN_MEMORIA && k !== BASE_DEL_MINIMO,
+    )
     expect(escriben.sort()).toEqual([...RECALCULADORES].sort())
     // Los importes re-derivados tienen que viajar DENTRO de la llamada a sincronizarRepartos (no basta con que la función los
     // desestructure): sin ellos la cabecera cambia y la fila de cada descuento se queda con el importe de antes.
@@ -446,6 +455,11 @@ describe('B2: inventario de quien escribe descuentos (spec §4.1)', () => {
     const cuenta = de(CUENTA_EN_MEMORIA)
     for (const marca of ['nuevoRepartoDirigido(', 'nuevoRepartoDeCuenta(', 'importesDeLasFilas(']) expect(cuenta).toContain(marca)
     expect(cuenta).not.toMatch(/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw/)
+  })
+  it('la base de la compra mínima (D16) re-deriva las filas y no escribe nada', () => {
+    const base = de(BASE_DEL_MINIMO)
+    expect(base).toContain('importesDeLasFilas(')
+    expect(base).not.toMatch(/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw/)
   })
   // Codex r1 P1: el resto histórico se congela (D8). Con un reparto, la sincronización lo re-repartiría como si fuera de hoy.
   // B2c F2: los únicos repartos que escribe son los de los espejos de renglón —siempre espejo: la factura no los cuenta dos veces—.

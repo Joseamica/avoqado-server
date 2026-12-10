@@ -972,7 +972,7 @@
       "nombre": "Cobrar {total}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:457",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) con artículos en el carrito; el botón dice «Cobrar $total». En Windows también con F12 (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:673).",
-      "paginas": ["windows/cobro/cobrar-en-efectivo", "windows/cobro/cobrar-con-terminal", "windows/cobro/cobrar-con-el-teclado"]
+      "paginas": ["windows/cobro/cobrar-en-efectivo", "windows/cobro/cobrar-con-terminal", "windows/cobro/cobrar-con-el-teclado", "windows/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-en-efectivo",
@@ -1242,7 +1242,7 @@
       "nombre": "Recibir mercancía",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt:227",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), con la orden ya enviada (app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt:166); confirma con «Confirmar recepcion» (:164).",
-      "paginas": []
+      "paginas": ["windows/inventario/recibir-mercancia"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/crear-transferencia",
@@ -1745,7 +1745,7 @@
       "nombre": "Abrir caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt:106",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270); pide «Monto inicial ($)» (:80). Sin turno abierto la pantalla ofrece «Abrir caja» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:855).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/registrar-ingreso-de-efectivo",
@@ -1777,7 +1777,7 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:173",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), con el turno abierto (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1080); pide «Conteo real ($)» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:134).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/imprimir-corte",
@@ -1785,7 +1785,7 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:135). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",
@@ -3098,6 +3098,14 @@
       "origen": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt:19",
       "quienLaVe": "Quien abre Mesas con servicio de mesas (TABLE_SERVICE, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:167); lo ajusta en el panel quien tiene `tables:configure`.",
       "paginas": ["windows/mesas/colores-de-mesa-por-tiempo"]
+    },
+    {
+      "id": "extra:sucursal-sin-ventas",
+      "tipo": "pantalla",
+      "nombre": "Esta sucursal es un almacén: aquí no se vende.",
+      "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:1522",
+      "quienLaVe": "Quien abre Cobrar o Mesas en una sucursal marcada como almacén (CEDIS) o con las ventas apagadas en el panel, también sin red (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:646-655; texto en app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt:1487-1490). Las líneas son del commit 59e6db2837736e3c42dc536a79c62489b6653771 de ANDROID (hz:ddfcd1d0:D5), posterior a la ref de este inventario. El extractor no la ve: es un aviso dentro de una pestaña.",
+      "paginas": ["windows/cobro/sucursal-que-no-vende"]
     }
   ]
 }

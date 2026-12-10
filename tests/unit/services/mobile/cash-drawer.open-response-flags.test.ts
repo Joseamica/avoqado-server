@@ -25,7 +25,7 @@ jest.mock('@/services/shared/turnoDeCaja', () => ({
   ESTADOS_DE_TURNO_VIVO: ['OPEN', 'CLOSING'],
   abrirTurnoDeCaja: jest.fn(),
   cerrarTurnoDeCaja: jest.fn(),
-  turnoAbiertoDelNegocio: jest.fn(),
+  turnoAbiertoDeLaCaja: jest.fn(),
 }))
 
 import { openSession } from '@/services/mobile/cash-drawer.mobile.service'

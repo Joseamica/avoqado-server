@@ -12,6 +12,12 @@ jest.mock('@/utils/prismaClient', () => ({
   },
 }))
 
+// Estas pruebas miden el turno sin gaveta: el esperado del cajón (que ahora se lee dentro de la
+// transacción del cierre, Codex vc-r3-final #9) no encuentra ninguna.
+jest.mock('@/services/shared/turnoDeCaja', () => ({
+  ...jest.requireActual('@/services/shared/turnoDeCaja'),
+  esperadoDelCajonAbierto: jest.fn().mockResolvedValue(null),
+}))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },

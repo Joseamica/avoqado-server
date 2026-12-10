@@ -1,4 +1,11 @@
 import { rechazarSiCuentaAnuladaEnTx, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import {
+  CUENTA_CON_ABONO_SIN_CARGOS,
+  CUENTA_DEVUELTA_SIN_CARGOS,
+  cabeceraConPago,
+  rechazarSiTieneAbonoEnTx,
+  tieneAbonoEnTx,
+} from '../shared/cuentaConAbono'
 /**
  * Cobros por servicio ("Cobros por servicio" en el panel del cheque).
  *
@@ -79,10 +86,23 @@ async function requireOpenOrder(tx: Prisma.TransactionClient, venueId: string, o
     select: { id: true, subtotal: true, discountAmount: true, paymentStatus: true, paidAmount: true, covers: true, originSystem: true },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
-    throw new BadRequestError('No se puede modificar una orden ya pagada')
-  }
+  await rechazarCargoSiYaHayDinero(tx, venueId, order)
   return order
+}
+
+/** Con dinero cobrado no se tocan los cargos. Una sola regla para el POS, la TPV, la cola y la vista previa del MCP. */
+export async function rechazarCargoSiYaHayDinero(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  order: { id: string; paymentStatus: string | null; paidAmount: Prisma.Decimal | null },
+): Promise<void> {
+  // Una venta cerrada no se reabre al devolver (`esVentaCerrada`): ahí no se pide devolver nada.
+  if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede modificar una orden ya pagada')
+  // Con cobros registrados, «primero devuelve el pago», aunque la cabecera todavía no los refleje (D3, Codex r1 #2: vales V7,
+  // cuentas viejas en PENDING). Va antes que la cabecera para no decir «ya pagada» con saldo por cobrar (hz:518a5782:D11).
+  await rechazarSiTieneAbonoEnTx(db, venueId, order, CUENTA_CON_ABONO_SIN_CARGOS, CUENTA_DEVUELTA_SIN_CARGOS)
+  // La cuenta vieja con el pago sólo en el resumen. D3 (Codex r3 #4): la misma regla de la cabecera que la cortesía.
+  if (cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
 }
 
 /** Monto de un cargo sobre la base (subtotal − descuentos) de la cuenta. */
@@ -259,7 +279,9 @@ export async function removeServiceChargeInTransaction(
   await tx.orderServiceCharge.delete({ where: { id: row.id } })
 
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
-  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  // D3 «D» (Codex r2 #2): la terminal cobra el importe que se le mandó; quitar el cargo mientras cobra dejaría la cuenta debajo. Lo
+  // decide la puerta común (sólo si de verdad baja el total).
+  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, { venueId })
 
   return { row, totals }
 }
@@ -311,6 +333,8 @@ export async function syncAutomaticServiceChargesInTransaction(
   venueId: string,
   orderId: string,
   capture?: AutomaticServiceChargeCapture,
+  /** «Fusionar» la pasa en false: revisa UNA vez el total final contra el de antes de juntar (Codex r7 #1). */
+  conPuerta = true,
 ) {
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
   async function capturedAmounts() {
@@ -335,6 +359,10 @@ export async function syncAutomaticServiceChargesInTransaction(
   })
   if (!order) return null
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') return null
+  // D3 (Codex r2 #2, r3 #2): tampoco con un cobro registrado que la cabecera aún no refleja (cripto, vales): quitar el cargo automático
+  // al bajar «Comensales» la dejaría debajo de lo cobrado. Con la terminal cobrando decide la puerta del recálculo de abajo («D», Codex
+  // r6 #6): poner un cargo pasa; quitarlo (baja el total) espera con 409 y no se guarda nada.
+  if (await tieneAbonoEnTx(tx, venueId, order)) return null
   // R11 (Codex r5): lo automático no truena sobre una importada de SoftRestaurant, pero tampoco la rearma (su cabecera manda y sus
   // renglones traen el IVA dentro): como cuando la regla no aplica.
   // Rappi 2b (T10): tampoco rearma un pedido de plataforma (su total lo manda la plataforma).
@@ -391,7 +419,7 @@ export async function syncAutomaticServiceChargesInTransaction(
   // Complete cursor pages under the caller's Order lock; no capture reads without a sink.
   const before = capture ? await capturedAmounts() : new Map<string, Prisma.Decimal>()
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
-  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, conPuerta ? { venueId } : undefined)
   if (capture) {
     const after = await capturedAmounts()
     for (const [id, amount] of after) {

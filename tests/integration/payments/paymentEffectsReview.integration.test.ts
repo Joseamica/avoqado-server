@@ -15,7 +15,11 @@ import { onOrderRefunded } from '@/services/referrals/referralRefund.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { postCashRefundToDrawer } from '@/services/shared/cashDrawerPosting'
 
-jest.mock('@/services/shared/cashDrawerPosting', () => ({ postCashRefundToDrawer: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  postCashRefundToDrawer: jest.fn().mockResolvedValue(undefined),
+  // hz:de3ca3e4:D1 (v12.1 B2): el reembolso guarda su caja al guardarse; sin gaveta abierta = la regla de hoy.
+  marcaDeLaCajaAlGuardar: jest.fn(async () => ({ cajaAlGuardar: 'NINGUNA' })),
+}))
 jest.mock('@/communication/rabbitmq/publisher', () => ({ publishCommand: jest.fn() }))
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const manager = { broadcastToVenue: jest.fn(), getServer: jest.fn() }

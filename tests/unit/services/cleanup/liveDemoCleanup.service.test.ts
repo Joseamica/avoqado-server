@@ -371,6 +371,7 @@ describe('deleteVenueData — lo que bloquea el borrado del VENUE se quita antes
     'cfdi', // D2 del 7a: Cfdi.venueId es RESTRICT y no cae en cascada con el venue
     'giftCardActivity', // Tarjetas de regalo (E2): la libreta apunta al sobre con RESTRICT
     'giftCard', // y el sobre al venue con RESTRICT: ninguno cae en cascada con el venue
+    'cashRegister', // Varias cajas (hz:de3ca3e4:D1): la caja extra apunta al venue con RESTRICT (se archiva, nunca se borra)
   ] as const
 
   it.each(BLOQUEADORES_DEL_VENUE)('borra %s ANTES que el venue', async modelo => {

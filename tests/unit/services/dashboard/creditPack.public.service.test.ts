@@ -24,6 +24,8 @@ jest.mock('stripe', () => {
 import { prismaMock } from '../../../__helpers__/setup'
 
 // Mock reservation service helpers used by credit-pack fulfillment.
+// El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   generateConfirmationCode: jest.fn().mockReturnValue('RES-ABC123'),
 }))
@@ -425,6 +427,35 @@ describe('CreditPack Public Service', () => {
       const [params] = mockStripeCheckoutCreate.mock.calls[0]
       expect(params.metadata).toEqual(expect.objectContaining({ customerId: 'c_sesion' }))
       expect(params.metadata).not.toHaveProperty('customerPhone')
+    })
+
+    // hz:cc60a312:D1 (Codex código r6 #1): recepción movió la clase mientras la clienta pagaba; el paquete ya no llega a ella.
+    it('D1: comprar para una clase que empieza en o después del vencimiento del paquete se rechaza antes de Stripe', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ validityDays: 1 }))
+      prismaMock.classSession.findFirst.mockResolvedValue({ startsAt: new Date(Date.now() + 2 * 24 * 3600 * 1000) } as any)
+      await expect(
+        createCheckoutSession(VENUE_ID, PACK_ID, undefined, undefined, successUrl, cancelUrl, {
+          customerId: 'c_sesion',
+          paraLaClase: 'cs_clase',
+        }),
+      ).rejects.toMatchObject({ code: 'CREDIT_PACK_ENDS_BEFORE_CLASS' })
+      expect(prismaMock.classSession.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'cs_clase', venueId: VENUE_ID } }),
+      )
+      expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
+    })
+
+    it('D1: si el paquete sí llega a la clase (o no se dice clase), se abre el pago como siempre', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ validityDays: 3 }))
+      prismaMock.classSession.findFirst.mockResolvedValue({ startsAt: new Date(Date.now() + 2 * 24 * 3600 * 1000) } as any)
+      prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(merchant())
+      mockStripeCheckoutCreate.mockResolvedValue({ id: 'cs_1', url: 'https://checkout.stripe.com/cs_1' })
+      await createCheckoutSession(VENUE_ID, PACK_ID, undefined, undefined, successUrl, cancelUrl, {
+        customerId: 'c_sesion',
+        paraLaClase: 'cs_clase',
+      })
+      await createCheckoutSession(VENUE_ID, PACK_ID, undefined, undefined, successUrl, cancelUrl, { customerId: 'c_sesion' })
+      expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(2)
     })
 
     it('con customerId: maxPerCustomer cuenta por ese id, NO busca por el email del body', async () => {

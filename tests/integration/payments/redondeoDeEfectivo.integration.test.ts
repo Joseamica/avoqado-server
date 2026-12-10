@@ -45,7 +45,7 @@ import { getCashPaymentByKey } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { getCurrentSession, getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
 import { getDrawerSessions, getDrawerStatus } from '@/services/dashboard/cashDrawer.dashboard.service'
-import { runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
+import { avisosNuevosDeCaja } from '../../helpers/avisosDeCaja'
 import { defaults as reconciliador } from '@/jobs/cash-drawer-reconciler.job'
 import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboard.service'
 
@@ -151,6 +151,14 @@ const ventasEnCaja = (n: Negocio) =>
   prisma.cashDrawerEvent.findMany({ where: { sessionId: n.caja, type: 'CASH_SALE' }, orderBy: { createdAt: 'asc' }, take: 20 })
 const cifras = (e: { amount: Prisma.Decimal; cashRoundingAmount: Prisma.Decimal }) => [e.amount.toFixed(2), e.cashRoundingAmount.toFixed(2)]
 const pagosDe = (orderId: string) => prisma.payment.findMany({ where: { orderId }, orderBy: { createdAt: 'asc' }, take: 10 })
+
+/** hz:de3ca3e4:D1 (plan v12 §8): corre los barridos de avisos de caja y devuelve lo que recibió el dueño. */
+const avisoNuevoAlDueno = async (n: { venueId: string; staffId: string }) => {
+  expect(await avisosNuevosDeCaja(n.venueId)).toHaveLength(1)
+  return prisma.notification.findFirstOrThrow({
+    where: { venueId: n.venueId, recipientId: n.staffId, entityType: { in: ['CajaLlegoDespues', 'EfectivoSinCorte'] } },
+  })
+}
 
 afterAll(async () => {
   await prisma.$disconnect()
@@ -279,7 +287,8 @@ describe('/orders/:id/pay · redondeo de efectivo', () => {
     expect((await ventasEnCaja(n)).map(cifras)).toEqual([['50.50', '0.24']])
   })
 
-  it('venta apartada (su turno ya cerrado): el aviso durable lleva el efectivo retenido y su ajuste', async () => {
+  // hz:de3ca3e4:D1 (plan v12 §8): el aviso de la venta apartada es «Efectivo sin corte», con el efectivo que entró (retenido).
+  it('venta apartada (su turno ya cerrado): el aviso nuevo lleva el efectivo retenido y su ajuste', async () => {
     const n = await negocio()
     const o = await cuenta(n, 39.92)
     const r = await pagar(n, o.id, {
@@ -290,8 +299,7 @@ describe('/orders/:id/pay · redondeo de efectivo', () => {
       shiftIdDeLaVenta: n.turnoA,
     })
     expect(r.status).toBe(200)
-    const aviso = await prisma.paymentEffect.findFirstOrThrow({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })
-    expect(aviso.payload).toMatchObject({ montoCents: 3992, cashRoundingCents: 8, cashRetainedCents: 4000 })
+    expect((await avisoNuevoAlDueno(n)).message).toContain('en efectivo por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
   })
 })
 
@@ -479,12 +487,11 @@ describe('/mobile/…/fast · redondeo de efectivo', () => {
     expect(await pagoDeLaLlave(n, llave)).toHaveLength(0)
   })
 
-  it('venta apartada de la cola (su turno ya cerrado): el aviso durable de /fast lleva el efectivo retenido y su ajuste', async () => {
+  it('venta apartada de la cola (su turno ya cerrado): el aviso nuevo de /fast lleva el efectivo retenido y su ajuste', async () => {
     const n = await negocio()
     const r = await ventaRapida(n, { cashRoundingCents: 8, cashRoundingMode: 'UP', isOfflineReplay: true, shiftIdDeLaVenta: n.turnoA })
     expect(r.status).toBe(201)
-    const aviso = await prisma.paymentEffect.findFirstOrThrow({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })
-    expect(aviso.payload).toMatchObject({ montoCents: 3992, cashRoundingCents: 8, cashRetainedCents: 4000 })
+    expect((await avisoNuevoAlDueno(n)).message).toContain('en efectivo por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
   })
 
   it('la ruta de la TPV descarta el campo: el pago queda sin ajuste (su efectivo sigue exacto)', async () => {
@@ -530,7 +537,7 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
     const pendientes = await reconciliador.findUnpostedCashPayments(new Date(Date.now() - 86_400_000), new Date(), 200)
     const fila = pendientes.find(p => p.id === pago.id)
     expect(fila).toBeDefined()
-    expect(await reconciliador.postSale(fila!, n.caja, false)).toBe('POSTED')
+    expect(await reconciliador.postSale(fila!)).toBe('POSTED')
     expect((await ventasEnCaja(n)).map(cifras)).toEqual([['40.00', '0.08']])
   })
 
@@ -555,16 +562,6 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
         },
       })
     ).id
-  }
-
-  /** Corre el aviso durable de la venta apartada (como el trabajador de efectos) y devuelve lo que recibió el dueño. */
-  const avisoAlDueno = async (n: Negocio) => {
-    const efecto = await prisma.paymentEffect.findFirstOrThrow({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })
-    const claimToken = randomUUID()
-    const leaseUntil = new Date(Date.now() + 60_000)
-    await prisma.paymentEffect.update({ where: { id: efecto.id }, data: { status: 'PROCESSING', claimToken, leaseUntil } })
-    await runClaimedPaymentEffect({ ...efecto, claimToken, leaseUntil, payload: efecto.payload as Prisma.InputJsonValue } as never)
-    return prisma.notification.findFirstOrThrow({ where: { venueId: n.venueId, recipientId: n.staffId } })
   }
 
   it.each(['/pay', '/fast'] as const)(
@@ -594,7 +591,9 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
       const historial: any = await getDrawerSessions(n.venueId, { page: 1, pageSize: 10 }, false)
       expect(historial.sessions.find((s: any) => s.id === cajaA)).toMatchObject({ cashSales: 0, cashRounding: 0, expectedAmount: 500 })
 
-      const aviso = await avisoAlDueno(n)
+      // v12 §3/§8: entra debajo del corte de A («llegó después») con el efectivo retenido, y así lo avisa.
+      const aviso = await avisoNuevoAlDueno(n)
+      expect(aviso.title).toBe('Llegó un movimiento después de firmar el corte')
       expect(aviso.message).toContain('por $39.92 ($40.00 en efectivo, incluye redondeo +$0.08)')
     },
   )

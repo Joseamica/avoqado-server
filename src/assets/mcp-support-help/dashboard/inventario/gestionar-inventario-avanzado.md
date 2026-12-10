@@ -15,7 +15,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-11-26
+lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-inventario
@@ -28,6 +28,10 @@ keywords:
   - la orden automática aparece por enviar
   - el proveedor no recibió la orden automática
   - no le llegó el pedido al proveedor
+  - el reorden automático no pidió un insumo
+  - bajo la orden mínima del proveedor
+  - cómo pongo la orden mínima de un proveedor
+  - el total de la orden queda bajo la orden mínima
   - reenviar pedido
   - la orden de compra no sube el stock
   - el conteo no coincide
@@ -45,6 +49,14 @@ keywords:
   - no se pudo guardar la configuración del re-orden automático
   - no puedo cambiar el proveedor de una orden de compra
   - no sé si se guardó el proveedor
+  - el IVA sale mal en la orden de compra
+  - el IVA de la orden de compra es de más
+  - ¿dónde pongo el IVA del insumo?
+  - la tortilla no lleva IVA
+  - insumo exento en la orden de compra
+  - Editar tarifas no deja cambiar el IVA
+  - no encuentro añadir impuesto en la orden
+  - IVA estimado y total estimado de la orden
 ---
 
 ## Antes de empezar
@@ -59,7 +71,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 ## Pasos
 
 1. Abre **Inventario > Pedidos** para revisar pedidos a proveedores.
-2. Verifica proveedor, ingredientes, cantidades, costo, estado y fecha esperada.
+2. Verifica proveedor, ingredientes, cantidades, costo, IVA, estado y fecha esperada.
 3. Usa **Conteos de inventario** para auditar recuentos físicos y diferencias.
 4. Revisa **Transferencias** cuando existan movimientos entre ubicaciones o áreas.
 5. Consulta **Reabastecimientos pendientes** para identificar necesidades cuando la pantalla esté disponible.
@@ -71,7 +83,8 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Pedidos > Por enviar** en el panel.
    Si **Por enviar** no carga, toca **Reintentar** en esa lista o abre el folio desde el aviso del reorden.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
-3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**. Toca **Enviar al proveedor** para confirmar.
+3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**, que suma el IVA de cada insumo
+   (un insumo en **Tasa 0 %** o **Exento** no lleva IVA). Toca **Enviar al proveedor** para confirmar.
    Si el botón está apagado y ves «El reorden automático está apagado», actívalo en **Inventario > Re-orden automático**. Si el aviso
    dice que el reorden automático no está incluido en tu plan actual, revisa **Tu plan**. Si el panel avisa que no pudo actualizar
    la lista, toca **Reintentar** para revisar los datos vigentes antes de enviar.
@@ -103,6 +116,23 @@ más artículos quedaron fuera por el tope diario, esos no entraron en las órde
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no
 corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises.
 
+Si un insumo bajo no aparece en **Por enviar**, abre **Inventario > Re-orden automático** y revisa **Esto se re-ordenaría hoy**.
+Si debajo del insumo dice «Bajo la orden mínima de» y el nombre del proveedor, el pedido completo a ese proveedor todavía no llega
+a la **Orden Mínima** que tiene en **Inventario > Proveedores**. El aviso indica cuánto falta. El sistema no sube las cantidades:
+vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Al tocar **Ejecutar ahora**, el aviso
+también dice cuántos insumos no se pidieron por esta razón.
+
+Si el aviso de **Ejecutar ahora** dice que un artículo «quedó fuera por el tope diario», el pedido pasa del
+**Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:
+el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, o haz esa compra manual.
+
+Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
+(**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Si no
+ves el lápiz, pídele a tu administrador el permiso para editar inventario. Al crear un proveedor nuevo el campo también aparece. Una
+compra manual a ese proveedor por menos de esa cantidad tampoco se puede crear: el panel avisa «El total de la orden queda bajo la
+Orden Mínima de este proveedor». Si necesitas el insumo antes de juntar el mínimo, agrega más producto a la compra o baja o quita la
+**Orden Mínima** del proveedor.
+
 El resultado del correo sólo cambia el aviso del correo. Para cancelar la compra, abre el pedido y toca **Cancelar pedido**.
 Si cancelas una automática confirmada, el diálogo dice «Si el proveedor ya recibió este pedido, avísale que lo cancelaste.» y
 «Su importe sigue contando para el tope del día en que se confirmó.» Cada día tiene su propio tope. También puedes hacer una compra manual.
@@ -113,8 +143,21 @@ Si una orden de compra no actualiza stock, revisa si fue recibida o sigue pendie
 movimientos posteriores. Si una transferencia no aparece, confirma sucursal y rango de fechas. Si rentabilidad muestra margen bajo, valida
 receta, costo de ingrediente y precio de venta antes de cambiar el producto.
 
-Si al guardar una orden de compra ves **Escríbelo sin comas y con punto decimal**, escribe cantidades, precios e impuestos sin comas de
-miles y con punto decimal (1500 o 1.5). Si ves **La orden cambió mientras la editabas; ábrela de nuevo.**, revisa la versión vigente que
+Cada insumo trae su propio **IVA de compra** (**16 %**, **Tasa 0 %** o **Exento**), que se cambia en **Inventario > Ingredientes**:
+toca los tres puntos del insumo, **Editar**, cambia **IVA de compra** y **Guardar**. Todos empiezan en **16 %**, así que si el IVA de una
+orden sale de más, revisa ahí los insumos que no llevan IVA (la tortilla, por ejemplo). Un artículo de reventa toma el IVA de venta de su
+producto. En **Crear Orden** la columna **IVA** de cada renglón lo muestra, y abajo salen **IVA estimado** y **Total estimado**: el IVA real
+es el de la factura del proveedor, y tú no eliges ningún impuesto (ya no hay **Añadir impuesto**). Al abrir una orden verás la columna
+**IVA** y, si tiene dos tasas, el desglose por tasa. Las órdenes ya guardadas conservan el IVA con que se crearon. **Editar** (borrador o rechazada)
+pone el IVA nuevo sólo si la orden ya es de IVA por renglón; una orden creada antes de este cambio sigue con su único IVA, y para ponerle
+el nuevo toca **Duplicar**. En una orden con IVA por renglón, **Editar tarifas** sólo cambia la comisión.
+Las órdenes creadas antes de este cambio llevan un solo IVA para toda la orden, se ven y se ajustan como antes, y en ellas **Editar tarifas**
+sí cambia el impuesto. Si marcas un artículo como dañado o no tramitado, el total ajustado le quita el IVA con la tasa de ese artículo.
+Si un renglón dice **IVA…**, espera a que cargue el catálogo; si dice **Este insumo ya no está activo: cámbialo o quítalo**, elige otro
+artículo o quita el renglón.
+
+Si al guardar una orden de compra ves **Escríbelo sin comas y con punto decimal**, escribe cantidades, precios y comisión (o el impuesto de una
+orden antigua) sin comas de miles y con punto decimal (1500 o 1.5). Si ves **La orden cambió mientras la editabas; ábrela de nuevo.**, revisa la versión vigente que
 aparece junto a lo que escribiste. Abre **Editar** o **Editar tarifas** de nuevo para aplicar tu cambio sobre esa versión. Si ves **Esta
 captura ya se guardó con otros datos. Ábrela de nuevo.**, abre la orden de nuevo antes de editarla.
 

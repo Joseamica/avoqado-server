@@ -10,7 +10,7 @@ import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
 
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { DiscountScope, DiscountType, Prisma } from '@prisma/client'
@@ -23,8 +23,15 @@ import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
-import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
-import { conservarDescuentoHistorico, sincronizarRepartos } from '../shared/repartoDescuentoTx'
+import {
+  aCentavos,
+  comoJson,
+  esFilaDeValeV7,
+  importesDeLasFilas,
+  nuevoRepartoDeCuenta,
+  porcentajeEnCentavos,
+} from '../shared/repartoDescuento'
+import { conservarDescuentoHistorico, filasDeLaOrden, renglonesParaReparto, sincronizarRepartos } from '../shared/repartoDescuentoTx'
 import { ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE } from '../shared/orderCancelGuard'
 import {
   CUENTA_CON_ABONO,
@@ -114,15 +121,16 @@ export async function getAvailableDiscounts(venueId: string, orderId: string, cu
     throw new NotFoundError('Order not found')
   }
 
-  const orderTotal = Number(order.subtotal)
+  // hz:b269897f:D16: la «Compra mínima» contra lo que queda tras los descuentos ya puestos, como al aplicarlo y como Mesas del POS.
+  const baseDelMinimo = discountEngine.baseDeLaCompraMinima(order)
 
   // Get eligible discounts from engine
-  const eligibleDiscounts = await discountEngine.getEligibleDiscounts(venueId, customerId || order.customerId || undefined, orderTotal)
+  const eligibleDiscounts = await discountEngine.getEligibleDiscounts(venueId, customerId || order.customerId || undefined, baseDelMinimo)
 
   // Get customer-specific discounts if customer is identified
   let customerDiscounts: typeof eligibleDiscounts = []
   if (customerId || order.customerId) {
-    customerDiscounts = await discountEngine.getCustomerDiscounts(venueId, customerId || order.customerId!, orderTotal)
+    customerDiscounts = await discountEngine.getCustomerDiscounts(venueId, customerId || order.customerId!, baseDelMinimo)
   }
 
   // Combine and deduplicate
@@ -304,6 +312,11 @@ export async function applyManualDiscount(
 // APPLY COUPON CODE
 // ==========================================
 
+/** hz:9520ac8a:D2: el mismo cupón otra vez (también el segundo toque tras perder la respuesta). */
+export const CUPON_YA_EN_LA_CUENTA = 'Este cupón ya está en la cuenta.'
+/** hz:9520ac8a:D2 (antes en inglés): un cupón cuyo descuento pide aprobación todavía no tiene aprobador en caja. */
+export const CUPON_CON_APROBACION = 'Este cupón pide la aprobación de un gerente y todavía no se puede usar en caja.'
+
 /**
  * Validate and apply a coupon code to an order
  * Used when customer provides a coupon code at checkout
@@ -336,7 +349,8 @@ export async function applyCouponCode(
       await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
       const order = await tx.order.findUnique({
         where: { id: orderId, venueId },
-        include: { orderDiscounts: true },
+        // hz:b269897f:D16: los renglones, para medir la compra mínima como Mesas.
+        include: { orderDiscounts: true, items: { include: { product: { select: { categoryId: true } } } } },
       })
 
       if (!order) {
@@ -346,6 +360,28 @@ export async function applyCouponCode(
       // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
       rechazarSiEsImportada(order)
       await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cupones')
+
+      // hz:9520ac8a:D2 (Codex r1 #9): «ya está aplicado» va ANTES de todo rechazo (pagada, abono, terminal cobrando): el segundo toque
+      // tras perder la respuesta dice que el cupón ya entró aunque mientras tanto alguien abonara o empezara a cobrar. No escribe nada.
+      // Codex r2 #4 (D16): «ya está aplicado» se decide antes que la compra mínima: si entre la respuesta perdida y el segundo toque
+      // otra cajera bajó la cuenta, el aviso sigue siendo el de hoy y no el del mínimo. Sólo mira los cupones de ESTA cuenta.
+      const cuponesPuestos = order.orderDiscounts.flatMap(od => (od.couponCodeId ? [od.couponCodeId] : []))
+      const yaPuesto =
+        cuponesPuestos.length > 0
+          ? await tx.couponCode.findFirst({
+              where: { id: { in: cuponesPuestos }, code: couponCode.toUpperCase() },
+              select: { id: true },
+            })
+          : null
+      if (yaPuesto) {
+        return {
+          success: false,
+          discountName: order.orderDiscounts.find(od => od.couponCodeId === yaPuesto.id)?.name ?? '',
+          amount: 0,
+          newOrderTotal: Number(order.total),
+          error: CUPON_YA_EN_LA_CUENTA,
+        }
+      }
 
       if (order.paymentStatus === 'PAID') {
         return {
@@ -380,11 +416,13 @@ export async function applyCouponCode(
         }
       }
 
-      // Validate coupon
+      // Validate coupon. hz:b269897f:D16: su compra mínima contra lo que queda tras los descuentos ya puestos (la del catálogo igual).
+      // Sin las filas de cupón (Codex r1 #4): una cuenta con cupón se rechaza abajo de todos modos («ya está aplicado» / «ya tiene un
+      // cupón»), y así el que se vuelve a teclear tras perder la respuesta no se mide contra sí mismo y conserva su aviso de hoy.
       const validation = await couponService.validateCouponCode(
         venueId,
         couponCode.toUpperCase(),
-        Number(order.subtotal),
+        discountEngine.baseDeLaCompraMinima(order, od => od.couponCodeId != null),
         order.customerId ?? undefined,
         tx,
       )
@@ -395,7 +433,8 @@ export async function applyCouponCode(
           discountName: '',
           amount: 0,
           newOrderTotal: Number(order.total),
-          error: validation.error || 'Invalid coupon',
+          // hz:9520ac8a:D2: el texto de la cajera, no el inglés del validador (lo pinta la TPV y ahora Mesas del POS).
+          error: textoDeRechazoDeCupon(validation),
         }
       }
 
@@ -417,7 +456,7 @@ export async function applyCouponCode(
           discountName: discount.name,
           amount: 0,
           newOrderTotal: Number(order.total),
-          error: 'This coupon has already been applied to this order',
+          error: CUPON_YA_EN_LA_CUENTA,
         }
       }
       // D5 (Codex r3 #3): una orden lleva UN cupón: el canje es uno por orden (`CouponRedemption.orderId` único) y el segundo nunca contaría.
@@ -440,7 +479,7 @@ export async function applyCouponCode(
           discountName: discount.name,
           amount: 0,
           newOrderTotal: Number(order.total),
-          error: 'This discount requires manager approval',
+          error: CUPON_CON_APROBACION,
         }
       }
       // D5 (Codex r3 #1): el mismo apartado que la venta nueva, bajo el mismo candado del descuento (lanza el 400 del límite).
@@ -502,8 +541,9 @@ export async function applyCouponCode(
           // B2: % de lo que queda (con promociones) ⇒ fila de CUENTA. R6: el tope del catálogo viaja en el reparto para que el
           // siguiente recálculo lo respete (todo tope no nulo, incluido 0 — Codex r1 —, igual que el móvil y el motor).
           reparto: comoJson(
+            // hz:9520ac8a:D2: nace como la deja la ronda (D5: el % de cuenta no cuenta los combos); el recálculo de abajo la confirma.
             nuevoRepartoDeCuenta({
-              conPromociones: true,
+              conPromociones: false,
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
             }),
           ),
@@ -511,7 +551,21 @@ export async function applyCouponCode(
       })
       // Bajo el candado y ANTES de los totales: un fallo al escribirlos revierte también el reparto. B2b (D16): la
       // sincronización ya escribió en `Order.taxAmount` lo que devolvió al re-repartir las filas marcadas.
-      const sincronizado = await sincronizarRepartos(tx, orderId)
+      // hz:9520ac8a:D2 (aviso de hz:feb65e93:D1, condición de hz:6d7988af:D2): con la regla ÚNICA de los recalculadores (D5, founder
+      // 8-dic «A»), igual que el motor y el POS. Antes se guardaba el % sobre lo que quedaba de la CABECERA (que cuenta los combos) y la
+      // siguiente ronda lo re-derivaba sin la promoción: un 50 % sobre $100 + combo $100 guardaba $100 y luego la cuenta SUBÍA $50.
+      // Ahora lo que se ve al aplicar es lo que deja la ronda. Sin renglones (cuenta sin productos) se queda lo calculado arriba.
+      const renglones = await renglonesParaReparto(tx, orderId)
+      const recalcula = renglones.length > 0
+      const filas = recalcula ? await filasDeLaOrden(tx, orderId) : []
+      const { montosRederivados, descuento } = recalcula
+        ? importesDeLasFilas(renglones, filas)
+        : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + discountAmount }
+      const montoFinal = montosRederivados.get(orderDiscount.id) ?? discountAmount
+      // Si con la regla de la ronda no rebaja nada, se deshace TODO (también el uso apartado): se lanza, no se regresa.
+      if (montoFinal <= 0)
+        throw new BadRequestError(`El cupón "${couponCode.toUpperCase()}" no rebaja nada en esta cuenta, así que no se aplicó.`)
+      const sincronizado = await sincronizarRepartos(tx, orderId, recalcula ? { renglones, filas, montosRederivados } : undefined)
 
       // Update order totals. El recorte de arriba ya garantiza newDiscountAmount <= subtotal;
       // el clamp de la mercancía es cinturón-y-tirantes.
@@ -519,7 +573,7 @@ export async function applyCouponCode(
       // 🔴 MONEY: la suma vive en `computeStoredOrderTotal` (shared/orderBalance.ts), no aquí.
       // Escrita a mano OMITÍA `serviceChargeAmount` —ingreso gravable que SUMA al total y entra
       // al corte y al CFDI—, así que aplicar un cupón borraba el cargo del total guardado.
-      const newDiscountAmount = alreadyDiscounted + discountAmount
+      const newDiscountAmount = descuento
       // 🔴 MONEY: un cargo por servicio PORCENTUAL se mueve CON la base (subtotal − descuentos),
       // y `order.serviceChargeAmount` es el snapshot CONGELADO. Regla compartida en
       // `shared/serviceCharges.ts`; se persiste abajo porque `computeOrderBalance` —lo que de
@@ -557,7 +611,7 @@ export async function applyCouponCode(
         discountId: discount.id,
         couponId: coupon.id,
         discountName: discount.name,
-        amount: discountAmount,
+        amount: montoFinal,
         newOrderTotal: newTotal,
       }
     },

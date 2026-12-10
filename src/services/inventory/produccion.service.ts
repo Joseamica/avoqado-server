@@ -15,6 +15,7 @@ import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { crearLoteEnTx, deductStockFIFOInTx } from '@/services/dashboard/fifoBatch.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
+import { centavos, interruptorDeLotes } from '@/services/inventory/importeDelLote'
 
 export interface RenglonDeProduccion {
   rawMaterialId: string
@@ -169,6 +170,8 @@ export async function registrarProduccion(
   const renglones = [...items].sort((a, b) => (a.rawMaterialId < b.rawMaterialId ? -1 : 1))
   const ids = renglones.map(r => r.rawMaterialId)
 
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido } = interruptorDeLotes()
   let guardado: Guardado
   try {
     guardado = await withDeadlockRetry(
@@ -259,6 +262,8 @@ export async function registrarProduccion(
           const insumo = porId.get(r.rawMaterialId)!
           // El mismo lote que una entrada manual (`adjustStock`): al costo del insumo, con caducidad si es perecedero, y pagando
           // primero la deuda de las ventas que lo dejaron en negativo (D14, `pagarDeudaAlEntrar`).
+          // E28 (definitivo): lo producido vale el costo del insumo × la cantidad, a centavos.
+          const importe = prendido ? centavos(new Prisma.Decimal(insumo.costPerUnit).mul(r.quantity)) : undefined
           const lote = await crearLoteEnTx(
             venueId,
             insumo.id,
@@ -269,6 +274,8 @@ export async function registrarProduccion(
               receivedDate: new Date(),
               expirationDate:
                 insumo.perishable && insumo.shelfLifeDays ? new Date(Date.now() + insumo.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
+              prendido,
+              importe,
             },
             tx,
           )
@@ -288,7 +295,8 @@ export async function registrarProduccion(
               unit: insumo.unit,
               previousStock: nuevo.sub(r.quantity),
               newStock: nuevo,
-              costImpact: new Prisma.Decimal(lote.costPerUnit).mul(r.quantity),
+              // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+              costImpact: importe ?? new Prisma.Decimal(lote.costPerUnit).mul(r.quantity),
               reason: 'Producción',
               // No es el id de un reembolso: el costo de ventas no la toma por un regreso (`cogs.service.ts`).
               reference: `produccion:${run.id}`,

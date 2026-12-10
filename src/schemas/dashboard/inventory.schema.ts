@@ -16,7 +16,10 @@ import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 import {
   calcularTotalesDeOrden,
+  calcularTotalesPorRenglon,
   importeDelRenglon,
+  IVAS_DE_COMPRA,
+  type IvaCompra,
   purchaseOrderAmountOverflow,
   purchaseOrderHeaderOverflow,
   subtotalDeRenglones,
@@ -24,6 +27,11 @@ import {
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
+
+// D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
+const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
+  errorMap: () => ({ message: 'El IVA de compra debe ser 16 %, Tasa 0 % o Exento.' }),
+})
 
 // Some legacy products and raw materials in production use non-cuid-v1 IDs
 // (e.g. "rb44l0fgk30kp0soskrlys5c", "prod_ad_blanq_003", UUIDs). Strict z.cuid()
@@ -106,6 +114,9 @@ export const CreateRawMaterialSchema = z.object({
       notifyOnLowStock: z.boolean().optional(),
       // «Lo hacemos aquí» (hz:ddfcd1d0:D4): aparece en «Registrar producción».
       producedInHouse: z.boolean().optional(),
+      // D8: el IVA con que se compra este insumo. Sin él, la columna pone IVA_16; uno fuera del vocabulario es 400 (nada se
+      // vuelve IVA_16 en silencio).
+      ivaCompra: ivaCompraSchema.optional(),
     })
     // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
     // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
@@ -184,6 +195,7 @@ export const UpdateRawMaterialSchema = z.object({
       active: z.boolean().optional(),
       notifyOnLowStock: z.boolean().optional(),
       producedInHouse: z.boolean().optional(),
+      ivaCompra: ivaCompraSchema.optional(), // D8, como en el alta
     })
     .refine(
       data => {
@@ -493,6 +505,9 @@ const renglonOrdenDeCompra = z
     //
     // En EDITAR, el id del renglón permite conservar el factor de la presentación guardada.
     presentationName: z.string().trim().min(1).max(40).optional(),
+    // D8: el IVA de compra del renglón. Opcional (una pestaña anterior no lo manda) y nunca `null`: ni 8 ni 'IVA_8'.
+    // Todos los renglones lo traen o ninguno; eso lo valida la orden (`ivaPorRenglonTodosONinguno`).
+    ivaCompra: ivaCompraSchema.optional(),
   })
   .superRefine((item, ctx) => {
     const overflow = purchaseOrderAmountOverflow('importe del renglón', importeDelRenglon(item))
@@ -529,6 +544,15 @@ const purchaseOrderRate = (message: string) => z.number().finite(message).min(0,
 const purchaseOrderTaxRate = purchaseOrderRate('El impuesto debe estar entre 0 y 100 %')
 const purchaseOrderCommissionRate = purchaseOrderRate('La comisión debe estar entre 0 y 100 %')
 
+/** D8: o todos los renglones traen `ivaCompra` o ninguno (el modo lo dice la petición). Devuelve si todos lo traen. */
+function ivaPorRenglonTodosONinguno(items: Array<{ ivaCompra?: IvaCompra }>, ctx: z.RefinementCtx): boolean {
+  const conIva = items.filter(item => item.ivaCompra).length
+  if (conIva > 0 && conIva < items.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Todos los renglones deben traer su IVA de compra, o ninguno.', path: ['items'] })
+  }
+  return conIva === items.length
+}
+
 const purchaseOrderOperationId = z.string().uuid('La llave del guardado no es válida').optional()
 
 export const CreatePurchaseOrderSchema = z.object({
@@ -562,7 +586,14 @@ export const CreatePurchaseOrderSchema = z.object({
       items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón'),
     })
     .superRefine(({ items, taxRate, commissionRate }, ctx) => {
-      const overflow = purchaseOrderHeaderOverflow(calcularTotalesDeOrden(subtotalDeRenglones(items), taxRate, commissionRate))
+      // Por renglón (todos con IVA) el impuesto sale de cada renglón; sin IVA, la llamada de D51 con el taxRate de cabecera.
+      const totales = ivaPorRenglonTodosONinguno(items, ctx)
+        ? calcularTotalesPorRenglon(
+            items.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+            commissionRate,
+          )
+        : calcularTotalesDeOrden(subtotalDeRenglones(items), taxRate, commissionRate)
+      const overflow = purchaseOrderHeaderOverflow(totales)
       if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
     }),
 })
@@ -588,6 +619,7 @@ export const UpdatePurchaseOrderSchema = z.object({
     })
     .superRefine(({ items }, ctx) => {
       if (!items) return
+      ivaPorRenglonTodosONinguno(items, ctx)
       const overflow = purchaseOrderAmountOverflow('subtotal', subtotalDeRenglones(items))
       if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
     }),

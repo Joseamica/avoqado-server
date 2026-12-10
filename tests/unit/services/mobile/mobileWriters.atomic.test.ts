@@ -475,7 +475,7 @@ describe('writer-specific fresh decisions', () => {
 
     await applyOrderDiscount('venue', 'order', 'disc', 'staff')
 
-    expect(tx.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'disc', venueId: 'venue' } })
+    expect(tx.discount.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'disc', venueId: 'venue' } }))
     // 10 % of 150 = 15, but only 150 − 145 = 5 is still discountable on the locked photo.
     expect(tx.orderDiscount.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amount: 5 }) }))
   })
@@ -1328,6 +1328,7 @@ describe('Task5 details and assignment transaction capture', () => {
     expect(r).toEqual({
       data: { name: null, notes: 'Keep', covers: 2, customerId: null, orderType: 'DINE_IN' },
       affectedServiceChargeIds: [],
+      descuentosQuitados: [], // hz:1b1ff063:D1: sin cambio de clienta no se quita nada
     })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.order.findFirst.mock.invocationCallOrder[0])

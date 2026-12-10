@@ -187,6 +187,16 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     expect(r.accessToken).toBeDefined()
   })
 
+  it('🔴 hz:ddfcd1d0:D5 · cada sucursal de la sesión trae si es almacén y si vende (el POS lo guarda para no vender ahí sin red)', async () => {
+    const almacen = { ...VENUE, operationalRole: 'CEDIS', salesEnabled: false }
+
+    const r = await conUnaAsercionValida(staffFixture({ venues: [staffVenue({ venue: almacen })] }))
+
+    expect(r.staff.venues[0]).toMatchObject({ operationalRole: 'CEDIS', salesEnabled: false })
+    const consulta = prismaMock.staffPasskey.findUnique.mock.calls.at(-1)[0]
+    expect(consulta.include.staff.select.venues.include.venue.select).toMatchObject({ operationalRole: true, salesEnabled: true })
+  })
+
   it('pasa el sid de la sesión a access y refresh token', async () => {
     createSessionMock.mockResolvedValue({ id: 'sess-passkey' })
 

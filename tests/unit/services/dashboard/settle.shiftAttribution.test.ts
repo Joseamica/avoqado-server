@@ -186,6 +186,8 @@ describe('settleOrder — turno y señal atómica', () => {
     prismaMock.$transaction.mockImplementationOnce(async (callback: any) => {
       const staged = { payments: [...committed.payments], audits: [...committed.audits] }
       const tx = {
+        // hz:de3ca3e4:D1: el ayudante de la caja del cobro busca la gaveta abierta; en esta prueba no hay ninguna.
+        cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
         $queryRaw: jest.fn().mockResolvedValue([]),
         // Pedidos en línea fase 2 (T8): la guarda de tarjeta lee el pedido en línea de la cuenta; aquí no hay ninguno.
         onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -247,6 +249,8 @@ describe('settleOrder — turno y señal atómica', () => {
     prismaMock.$transaction.mockImplementationOnce(async (callback: any) => {
       const staged = { payments: [...committed.payments], audits: [...committed.audits] }
       const tx = {
+        // hz:de3ca3e4:D1: el ayudante de la caja del cobro busca la gaveta abierta; en esta prueba no hay ninguna.
+        cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
         $queryRaw: jest.fn().mockResolvedValue([]),
         // Pedidos en línea fase 2 (T8): la guarda de tarjeta lee el pedido en línea de la cuenta; aquí no hay ninguno.
         onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -359,6 +363,8 @@ describe('settleCustomerBalance — un claim por cada Payment ganador', () => {
       version: 1,
     })
     const makeTx = (name: TxName) => ({
+      // hz:de3ca3e4:D1: el ayudante de la caja del cobro busca la gaveta abierta; en esta prueba no hay ninguna.
+      cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
         if (!sql.join('?').includes('"Order"')) return []
         if (Array.isArray(values[1])) {
@@ -473,6 +479,10 @@ describe('settleCustomerBalance — un claim por cada Payment ganador', () => {
       if (sql.join('?').includes('"Order"')) {
         expect(sql.join('?')).toContain('ORDER BY "createdAt" DESC, id DESC FOR UPDATE')
         ops.push(`order-set:${(values[1] as string[]).join(',')}`)
+      } else if (/transaction_isolation|pg_advisory_xact_lock_shared|AS vende/.test(sql.join('?'))) {
+        // hz:ddfcd1d0:D5 (Codex r7 #2): la revisión de ventas bajo su candado, después de las órdenes y antes del turno.
+        ops.push('ventas')
+        if (sql.join('?').includes('transaction_isolation')) return [{ nivel: 'read committed' }]
       } else ops.push('venue')
       return []
     })
@@ -483,8 +493,8 @@ describe('settleCustomerBalance — un claim por cada Payment ganador', () => {
 
     await settleCustomerBalance(VENUE, 'customer-1', undefined, ACTOR)
 
-    expect(ops.slice(0, 3)).toEqual(['venue', 'order-set:order-a,order-b', 'shift'])
-    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(2)
+    expect(ops.slice(0, 6)).toEqual(['venue', 'order-set:order-a,order-b', 'ventas', 'ventas', 'ventas', 'shift'])
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(5)
     expect(prismaMock.payment.create).toHaveBeenCalledTimes(2)
   })
 
