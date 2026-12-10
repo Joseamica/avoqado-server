@@ -61,7 +61,9 @@ export type TarjetaGuardada = {
  * acompaña). Límites conocidos y aceptados tras cinco rondas de Codex (la familia no bajaba; se paró ahí, regla del método):
  *  · si la bitácora falla justo al escribir y la TPV ya no reintenta, no hay aviso;
  *  · si el registro en vivo entró sin edad y sólo un reintento la trae, el aviso sale pero la hora no se guarda en la tarjeta;
- *  · cerca del minuto, el tiempo que tarda el reintento en llegar puede dejar una tarjeta de ~1 min sin aviso.
+ *  · cerca del minuto, el tiempo que tarda el reintento en llegar puede dejar una tarjeta de ~1 min sin aviso;
+ *  · si la bandeja falla justo después del aviso y la TPV ya no reintenta, queda el aviso y el 🚨 pero no el caso (Codex r2 #2;
+ *    extremadamente raro: dos escrituras seguidas en la misma base, la segunda falla).
  * El dinero nunca depende de esto: los dos Payment quedan y el dueño los ve en sus ventas.
  */
 export async function revisarTarjetaTardia(
@@ -106,9 +108,17 @@ export async function revisarTarjetaTardia(
       })
       return true
     })
-    // Bandeja de casos de dinero (hz:cf0cb7d8:D2): la tarjeta tardía abre su caso. Va APARTE del aviso (Codex r1): si la bandeja
-    // falla, el aviso y el 🚨 de siempre se quedan. Y se intenta en CADA revisión de una tarjeta tardía, también si el aviso ya
-    // estaba (de antes de la bandeja, o de una revisión cuyo caso falló): la llave es la tarjeta, así que nunca nacen dos.
+    // Better Stack vigila «🚨 [Tarjeta tardía]».
+    if (escrito) {
+      logger.error('🚨 [Tarjeta tardía] Llegó aprobada tarde una tarjeta de Pago rápido: revisar si esa venta se cobró de otra forma', {
+        venueId,
+        ...datos,
+      })
+    }
+    // Bandeja de casos de dinero (hz:cf0cb7d8:D2): la tarjeta tardía abre su caso. Va APARTE del aviso y DESPUÉS del 🚨 (Codex r1
+    // y r2): si la bandeja falla o se tarda, el aviso y el 🚨 de siempre ya quedaron. Y se intenta en CADA revisión de una tarjeta
+    // tardía, también si el aviso ya estaba (de antes de la bandeja, o de una revisión cuyo caso falló): la llave es la tarjeta, así
+    // que nunca nacen dos.
     try {
       await abrirCasos(prisma, [
         {
@@ -128,13 +138,6 @@ export async function revisarTarjetaTardia(
         venueId,
         paymentId,
         error: error instanceof Error ? error.message : String(error),
-      })
-    }
-    // Better Stack vigila «🚨 [Tarjeta tardía]».
-    if (escrito) {
-      logger.error('🚨 [Tarjeta tardía] Llegó aprobada tarde una tarjeta de Pago rápido: revisar si esa venta se cobró de otra forma', {
-        venueId,
-        ...datos,
       })
     }
   } catch (error) {

@@ -86,6 +86,8 @@ describe('revisarTarjetaTardia', () => {
       }),
     ])
     expect(escribir.mock.invocationCallOrder[0]).toBeLessThan(abrirCaso.mock.invocationCallOrder[0])
+    // El 🚨 sale ANTES de esperar a la bandeja: si la bandeja se cuelga o el proceso muere ahí, la alarma ya salió (Codex r2 #1).
+    expect((logger.error as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(abrirCaso.mock.invocationCallOrder[0])
   })
 
   it('la bandeja falla ⇒ el aviso y el 🚨 de siempre se quedan, y no lanza (Codex r1 #1)', async () => {
