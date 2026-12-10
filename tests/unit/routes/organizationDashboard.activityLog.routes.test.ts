@@ -365,3 +365,51 @@ describe('regresión: lo que lee el dueño no cambia', () => {
     expect(queryActivityLogs).not.toHaveBeenCalled()
   })
 })
+
+describe('el tamaño de página lo pone el servidor (hz:b18b3ed3:D5)', () => {
+  const pedir = (query: string) => request(makeApp()).get(`${BASE}/activity-log?${query}`).set(como('dueno-org', 'OWNER'))
+
+  it.each(['pageSize=100000', 'pageSize=0', 'pageSize=abc', 'page=-5', 'page=0', 'page=1.5', 'startDate=ayer', 'endDate=no-es-fecha'])(
+    '%s → 400 en español, sin llegar a la base',
+    async query => {
+      const res = await pedir(query)
+      expect(res.status).toBe(400)
+      expect(res.body.message).toMatch(/^Error de validación/)
+      expect(queryActivityLogs).not.toHaveBeenCalled()
+    },
+  )
+
+  it('el máximo, 100, sí pasa', async () => {
+    const res = await pedir('pageSize=100')
+    expect(res.status).toBe(200)
+    expect(queryActivityLogs).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 100 }))
+  })
+
+  it('sin page ni pageSize el servicio pone sus defaults', async () => {
+    const res = await pedir('')
+    expect(res.status).toBe(200)
+    expect(queryActivityLogs).toHaveBeenCalledWith(expect.objectContaining({ page: undefined, pageSize: undefined }))
+  })
+
+  it('las fechas ISO y el resto de los filtros siguen llegando', async () => {
+    const res = await pedir(
+      `venueId=${VENUE_A}&staffId=s1&entity=Payment&search=caja&startDate=2026-12-01T00:00:00.000Z&endDate=2026-12-10`,
+    )
+    expect(res.status).toBe(200)
+    expect(queryActivityLogs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        venueId: VENUE_A,
+        staffId: 's1',
+        entity: 'Payment',
+        search: 'caja',
+        startDate: '2026-12-01T00:00:00.000Z',
+        endDate: '2026-12-10',
+      }),
+    )
+  })
+
+  it('una cajera sigue recibiendo 403 (la puerta va antes que la validación)', async () => {
+    const res = await request(makeApp()).get(`${BASE}/activity-log?pageSize=100000`).set(como('cajero', 'CASHIER'))
+    expect(res.status).toBe(403)
+  })
+})
