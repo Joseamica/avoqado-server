@@ -12,7 +12,12 @@ import { uploadFileToStorage, buildStoragePath } from '@/services/storage.servic
 import { notifySuperadminsNewKycSubmission } from '@/services/superadmin/kycReview.service'
 import { sendKycDocumentUploadedNotification } from '@/services/resend.service'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
-import { esDuenoDeLaOrgEnSuSesion, esSesionDelPanel, SesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
+import {
+  esDuenoDeLaOrgEnSuSesion,
+  esSesionDelPanel,
+  exigirSesionDePersona,
+  SesionDelPanel,
+} from '@/services/access/duenoDeEstaOrganizacion'
 import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { logAction } from './activity-log.service'
@@ -80,6 +85,8 @@ export async function puedeVerDocumentosKyc(
 ): Promise<boolean> {
   const userId = sesion?.userId
   if (!userId) return false
+  // Un aparato o la ayuda por WhatsApp nunca, aunque diga SUPERADMIN (hz:9ec1f8a5:D4). «Ver como» se niega más abajo.
+  if (sesion?.terminalSerialNumber || sesion?.origen || sesion?.venueId === 'support-personal') return false
   if (await esSuperadminDeKyc(userId, sesion?.role)) return true
   // Sólo desde el DASHBOARD de la propia persona: una sesión de aparato por PIN (TPV, POS), «Ver como» o la ayuda por
   // WhatsApp reciben la ficha sin las ligas aunque sea un ADMIN (Codex r1 de D2).
@@ -121,6 +128,7 @@ export async function uploadSingleKycDocument(
   sesion?: SesionDeKyc,
 ) {
   try {
+    exigirSesionDePersona(sesion) // los documentos del KYC no se suben desde un aparato (hz:9ec1f8a5:D4)
     // Validate document key
     const prismaField = DOCUMENT_KEY_TO_PRISMA[documentKey]
     if (!prismaField) {
@@ -253,6 +261,7 @@ export async function uploadSingleKycDocument(
  */
 export async function submitKycForReview(venueId: string, userId: string, userRole?: string, sesion?: SesionDeKyc) {
   try {
+    exigirSesionDePersona(sesion) // hz:9ec1f8a5:D4
     // SUPERADMIN can submit for any venue (read from the database, not the token: hz:0817eb11:D3)
     const isSuperadmin = await esSuperadminDeKyc(userId, userRole)
 
@@ -357,6 +366,7 @@ export async function submitKycForReview(venueId: string, userId: string, userRo
  */
 export async function resubmitKycDocuments(venueId: string, userId: string, files: Record<string, UploadedFile[]>, sesion?: SesionDeKyc) {
   try {
+    exigirSesionDePersona(sesion) // hz:9ec1f8a5:D4
     // Get venue with staff assignments
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
