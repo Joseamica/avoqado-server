@@ -188,6 +188,63 @@ describe('SUPERADMIN · casos de dinero', () => {
     expect(resto).not.toContain(filas[1].id)
   })
 
+  it('cerrados: cursor crosses a resolvedAt tie without repeats, newest first', async () => {
+    // Tres cerrados con la MISMA fecha de cierre (en el futuro, para quedar arriba de todo lo demás) y un cuarto más viejo.
+    const empate = new Date(Date.now() + 400 * DIA)
+    const filas = [await sembrar(), await sembrar(), await sembrar()]
+    for (const f of filas) {
+      await prisma.moneyAnomaly.update({
+        where: { id: f.id },
+        data: { resolvedAt: empate, resolvedBy: superId, resolutionKind: 'EXPLICADO', resolution: 'Cerrado de prueba' },
+      })
+    }
+    const viejo = await sembrar()
+    await prisma.moneyAnomaly.update({
+      where: { id: viejo.id },
+      data: { resolvedAt: new Date(empate.getTime() - DIA), resolvedBy: superId, resolutionKind: 'EXPLICADO', resolution: 'Cerrado viejo' },
+    })
+    const esperado = [
+      ...filas
+        .map(f => f.id)
+        .sort()
+        .reverse(),
+      viejo.id,
+    ] // resolvedAt desc, id desc
+
+    const vistos: string[] = []
+    let cursor: string | null = null
+    let paginas = 0
+    do {
+      const res: any = await get(`?estado=cerrados&limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
+      expect(res.status).toBe(200)
+      vistos.push(...res.body.data.casos.map((c: any) => c.id))
+      cursor = res.body.data.nextCursor
+      paginas++
+    } while (cursor && vistos.length < esperado.length)
+    expect(paginas).toBeGreaterThanOrEqual(2) // el empate cruza una página
+    expect(new Set(vistos).size).toBe(vistos.length) // ningún repetido
+    expect(vistos.slice(0, esperado.length)).toEqual(esperado)
+  })
+
+  it('cerrados: a cursor without date → 400 (not a silent restart)', async () => {
+    const sinFecha = Buffer.from(JSON.stringify({ k: null, id: 'cualquiera' })).toString('base64url')
+    const res = await get(`?estado=cerrados&cursor=${sinFecha}`)
+    expect(res.status).toBe(400)
+    expect(res.body.message).toBe('El cursor no es válido')
+  })
+
+  it('total and vencidos count only open cases (and are the same on both tabs)', async () => {
+    const vencido = await sembrar({ dueAt: new Date(Date.now() - 2 * DIA) })
+    const antes = (await get('?estado=abiertos')).body.data
+    expect((await cerrar(vencido.id, { tipo: 'DEVUELTO', texto: 'Devuelto al cliente', montoVisto: '100.00' })).status).toBe(200)
+    const despuesAbiertos = (await get('?estado=abiertos')).body.data
+    const despuesCerrados = (await get('?estado=cerrados')).body.data
+    expect(despuesAbiertos.total).toBe(antes.total - 1)
+    expect(despuesAbiertos.vencidos).toBe(antes.vencidos - 1)
+    expect(despuesCerrados.total).toBe(despuesAbiertos.total)
+    expect(despuesCerrados.vencidos).toBe(despuesAbiertos.vencidos)
+  })
+
   it('closes as EXPLICADO and stores the staff id', async () => {
     const c = await sembrar({ amount: new Prisma.Decimal('250.5') })
     const res = await cerrar(c.id, { tipo: 'EXPLICADO', texto: '  Era una prueba del negocio  ', montoVisto: '250.50' })
@@ -231,6 +288,15 @@ describe('SUPERADMIN · casos de dinero', () => {
     expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: c.id } })).resolvedAt).toBeNull()
     // Con el monto actual sí cierra.
     expect((await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Con el monto nuevo', montoVisto: '300.00' })).status).toBe(200)
+  })
+
+  it('amount changed to null → 409 CASE_CHANGED says it has no amount', async () => {
+    const c = await sembrar({ amount: new Prisma.Decimal('100.00') })
+    await prisma.moneyAnomaly.update({ where: { id: c.id }, data: { amount: null } })
+    const res = await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Con el monto viejo', montoVisto: '100.00' })
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('CASE_CHANGED')
+    expect(res.body.message).toBe('El caso cambió: ahora no tiene monto. Revísalo antes de cerrarlo.')
   })
 
   it('case without amount closes with montoVisto null; unknown id → 404', async () => {

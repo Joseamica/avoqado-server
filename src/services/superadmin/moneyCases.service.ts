@@ -126,7 +126,8 @@ export async function listMoneyCases(params: { estado: 'abiertos' | 'cerrados'; 
     where = { resolvedAt: null, ...(despues ?? {}) }
   } else {
     orderBy = [{ resolvedAt: 'desc' }, { id: 'desc' }]
-    // resolvedAt IS NOT NULL ya queda implícito en `lt`; el cursor de cerrados siempre trae fecha.
+    // El cursor de cerrados siempre trae fecha: uno sin ella no es nuestro, y reiniciar en silencio repetiría la primera página.
+    if (cursor && cursor.k === null) throw new BadRequestError('El cursor no es válido')
     where = cursor?.k
       ? { OR: [{ resolvedAt: { lt: new Date(cursor.k) } }, { resolvedAt: new Date(cursor.k), id: { lt: cursor.id } }] }
       : { resolvedAt: { not: null } }
@@ -169,7 +170,7 @@ export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; tex
     }
     // Sigue abierto: lo que cambió es el monto (el vigilante lo actualiza si el cliente vuelve a pagar).
     throw new ConflictError(
-      `El caso cambió: ahora son $${actual.amount ? actual.amount.toFixed(2) : '—'}. Revísalo antes de cerrarlo.`,
+      `El caso cambió: ahora ${actual.amount ? `son $${actual.amount.toFixed(2)}` : 'no tiene monto'}. Revísalo antes de cerrarlo.`,
       'CASE_CHANGED',
     )
   }
