@@ -334,6 +334,53 @@ describe('🔴 Codex windows-arreglos r1 #1: el gerente registra SU huella con l
   })
 })
 
+describe('🔴 Codex windows-arreglos r3 #1: la CAJERA sin teams:update registra SU huella', () => {
+  const SESION = 'cstcajera00000000000000000'
+  const pedidoPor = new Map<string, string>()
+  beforeEach(() => {
+    // La sesión es la cajera de siempre (sin teams:update) y la persona del alta es ella misma.
+    const porDefecto = prismaMock.staffVenue.findFirst.getMockImplementation()!
+    prismaMock.staffVenue.findFirst.mockImplementation((async (a: any) =>
+      a.where.id === CAJERA
+        ? { id: CAJERA, staffId: SESION, pin: '2222', role: 'CASHIER', staff: { firstName: 'Beto', lastName: 'Ruiz' } }
+        : porDefecto(a)) as any)
+    pedidoPor.clear()
+    // La base sólo encuentra el token si lo pidió quien dice `requestedById` (sin `requestedById`, cualquiera).
+    mockConsume.mockImplementation(async ({ token, requestedById }: { token: string; requestedById?: string }) =>
+      (requestedById === undefined || requestedById === pedidoPor.get(token)) && tokens.delete(token) ? { authorizedById: GERENTE } : null,
+    )
+  })
+  const altaPropia = () => ({ ...cuerpoDelAlta('2222'), staffVenueId: CAJERA })
+
+  it('con una autorización viva que pidió OTRA persona: no se gasta y sale el 403 de siempre', async () => {
+    tokens.add('tok-ajeno')
+    pedidoPor.set('tok-ajeno', ANA)
+    const out = await correr(ALTAS, 'post', { body: altaPropia(), token: 'tok-ajeno' })
+    expect(out.status).toBe(403)
+    expect(out.json).toMatchObject({ error: 'Forbidden', required: 'teams:update' })
+    expect(mockConsume).toHaveBeenCalledWith(expect.objectContaining({ token: 'tok-ajeno', requestedById: CAJERA }))
+    expect(tokens.has('tok-ajeno')).toBe(true)
+    expect(mockEmpezar).not.toHaveBeenCalled()
+  })
+
+  it('con la autorización que pidió ELLA: se gasta y el alta va a nombre del gerente que autorizó', async () => {
+    tokens.add('tok-suyo')
+    pedidoPor.set('tok-suyo', CAJERA)
+    const out = await correr(ALTAS, 'post', { body: altaPropia(), token: 'tok-suyo' })
+    expect(out.status).toBe(201)
+    expect(tokens.has('tok-suyo')).toBe(false)
+    expect(mockEmpezar).toHaveBeenCalledWith(expect.objectContaining({ staffVenueId: CAJERA, autorizoStaffVenueId: GERENTE }))
+  })
+
+  it('registrar a OTRA persona sin permiso sigue gastando la autorización como hoy (sin mirar quién la pidió)', async () => {
+    tokens.add('tok')
+    pedidoPor.set('tok', ANA)
+    const out = await correr(ALTAS, 'post', { body: cuerpoDelAlta(), token: 'tok' })
+    expect(out.status).toBe(201)
+    expect(mockConsume.mock.calls[0][0].requestedById).toBeUndefined()
+  })
+})
+
 it('🔴 el aviso cambió entre leerlo y empezar ⇒ 422 HUELLA_PERMISO_CAMBIO y la autorización del gerente NO se gasta', async () => {
   tokens.add('tok')
   // La caja leyó el texto (sha256 en el cuerpo); el DUEÑO publica el aviso de privacidad antes de que la persona teclee su PIN.

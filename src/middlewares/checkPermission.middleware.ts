@@ -586,7 +586,9 @@ export const checkPermission = (
       const authorized = await evaluateRolePermission({ venueId, role: userRole, permissionSet, permission: requiredPermission })
 
       if (!authorized) {
-        if (await gastarAutorizacion(userRole)) return next()
+        // Alta de tu propia huella sin el permiso (Codex windows-arreglos r3 #1): también aquí sólo la autorización que pidió esta
+        // persona. En las demás rutas (y al registrar a otra persona) no hay persona fija: cualquier autorización viva, como siempre.
+        if (await gastarAutorizacion(userRole, opciones.gastarAutorizacionAunqueTenga?.(req, res) ?? undefined)) return next()
 
         // D8: la tarjeta ya cobrada entra; el controlador deja la bitácora y el aviso al dueño (`avisarCobroSinPermiso`).
         if (opciones.tarjetaYaCobrada && esTarjetaYaCobradaEnLaTerminal(req, venueId)) {
