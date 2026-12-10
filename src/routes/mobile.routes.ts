@@ -4135,7 +4135,8 @@ router.get(
 /**
  * POST /api/v1/mobile/venues/:venueId/transfers
  * Create a new inventory transfer.
- * Body: { fromLocationName, toLocationName, items: [{ productId, productName, quantity }], notes?, staffName }
+ * Body: { fromLocationName, toLocationName, items: [{ productId, productName, quantity }], notes? }
+ * Quién la crea sale de la sesión.
  */
 router.post(
   '/venues/:venueId/transfers',

@@ -30,7 +30,7 @@ export async function listTransfers(venueId: string, page: number, pageSize: num
   ])
 
   return {
-    transfers: transfers.map(formatTransfer),
+    transfers: await conNombres(transfers),
     pagination: {
       page,
       pageSize,
@@ -56,7 +56,7 @@ export async function getTransfer(transferId: string, venueId: string) {
     throw new NotFoundError('Transferencia no encontrada')
   }
 
-  return formatTransfer(transfer)
+  return (await conNombres([transfer]))[0]
 }
 
 // ============================================================================
@@ -72,7 +72,6 @@ interface TransferItem {
 interface CreateTransferParams {
   venueId: string
   staffId: string
-  staffName: string
   fromLocationName: string
   toLocationName: string
   items: TransferItem[]
@@ -83,7 +82,7 @@ interface CreateTransferParams {
  * Create a new inventory transfer.
  */
 export async function createTransfer(params: CreateTransferParams) {
-  const { venueId, staffId, staffName, fromLocationName, toLocationName, items, notes } = params
+  const { venueId, staffId, fromLocationName, toLocationName, items, notes } = params
 
   if (!fromLocationName || !toLocationName) {
     throw new BadRequestError('fromLocationName y toLocationName son requeridos')
@@ -92,6 +91,9 @@ export async function createTransfer(params: CreateTransferParams) {
   if (!items || items.length === 0) {
     throw new BadRequestError('Se requiere al menos un producto')
   }
+
+  // El nombre sale de la sesión, no de la app: las instaladas no lo mandan (hz:8a5afd58:D7)
+  const staff = await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } })
 
   const transfer = await prisma.inventoryTransfer.create({
     data: {
@@ -102,7 +104,7 @@ export async function createTransfer(params: CreateTransferParams) {
       notes: notes || null,
       itemsJson: JSON.stringify(items),
       createdById: staffId,
-      createdByName: staffName,
+      createdByName: nombreCompleto(staff),
     },
   })
 
@@ -132,6 +134,14 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
   IN_TRANSIT: ['COMPLETED', 'CANCELLED'],
 }
 
+// Los mismos nombres que muestran las apps
+const ESTADO_EN_PANTALLA: Record<string, string> = {
+  DRAFT: 'Borrador',
+  IN_TRANSIT: 'En tránsito',
+  COMPLETED: 'Completado',
+  CANCELLED: 'Cancelado',
+}
+
 /**
  * Update the status of an inventory transfer.
  */
@@ -146,7 +156,9 @@ export async function updateStatus(transferId: string, venueId: string, newStatu
 
   const allowed = VALID_TRANSITIONS[transfer.status] || []
   if (!allowed.includes(newStatus)) {
-    throw new BadRequestError(`No se puede cambiar de ${transfer.status} a ${newStatus}`)
+    const actual = ESTADO_EN_PANTALLA[transfer.status] ?? transfer.status
+    const pedido = ESTADO_EN_PANTALLA[newStatus] ?? newStatus
+    throw new BadRequestError(`La transferencia ya está «${actual}»: no se puede pasar a «${pedido}».`)
   }
 
   const updated = await prisma.inventoryTransfer.update({
@@ -198,12 +210,29 @@ export async function updateStatus(transferId: string, venueId: string, newStatu
     data: { from: transfer.status, to: newStatus, source: 'MOBILE' },
   })
 
-  return formatTransfer(updated)
+  // Ya quedó guardado: si falla la consulta del nombre, no se contesta como error. Al leer sí, y la app conserva lo que tenía.
+  return (await conNombres([updated]).catch(() => [formatTransfer(updated)]))[0]
 }
 
 // ============================================================================
 // HELPERS
 // ============================================================================
+
+function nombreCompleto(staff?: { firstName: string; lastName: string } | null) {
+  return staff ? [staff.firstName, staff.lastName].filter(Boolean).join(' ') : ''
+}
+
+/** Las filas guardadas con el «Staff» de antes muestran al leerse el nombre de quien las creó (hz:8a5afd58:D7). */
+async function conNombres(transfers: any[]) {
+  const ids = [...new Set(transfers.filter(t => t.createdByName === 'Staff' && t.createdById).map(t => t.createdById as string))]
+  const staff = ids.length
+    ? await prisma.staff.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true }, take: ids.length })
+    : []
+  const nombres = new Map(staff.map(s => [s.id, nombreCompleto(s)]))
+  const nombreDe = (id: string | null) => (id ? nombres.get(id) || 'Usuario eliminado' : '')
+
+  return transfers.map(t => formatTransfer(t.createdByName === 'Staff' ? { ...t, createdByName: nombreDe(t.createdById) } : t))
+}
 
 function formatTransfer(transfer: any) {
   let items: any[] = []
