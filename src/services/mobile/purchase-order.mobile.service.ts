@@ -361,7 +361,7 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
       if (count === 0) {
         throw new ConflictError(
           newStatus === 'SENT'
-            ? 'La orden cambió mientras la enviabas. Ábrela de nuevo.'
+            ? 'La orden cambió desde que la abriste. Revísala y vuelve a tocar «Enviar orden».'
             : 'La orden cambió mientras la cambiabas. Ábrela de nuevo.',
         )
       }
@@ -728,6 +728,8 @@ function formatPurchaseOrder(po: any) {
     subtotal: Math.round(Number(po.subtotal) * 100),
     taxAmount: Math.round(Number(po.taxAmount) * 100),
     total: Math.round(Number(po.total) * 100),
+    // hz:99a60f18:D1, Codex r8 #11: aditivo, en centavos como los demás. Va dentro del total; sin él la tablet no cuadraba.
+    commission: Math.round(Number(po.commission ?? 0) * 100),
     notes: po.notes,
     createdBy: po.createdBy,
     createdByName: '',

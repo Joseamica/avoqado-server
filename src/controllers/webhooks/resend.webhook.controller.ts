@@ -20,6 +20,7 @@ import { procesarAvisoCrm } from '../../services/crm/email/campaignWebhook.servi
 import { recordSuppression } from '../../services/marketing/emailSuppression.service'
 import { FALLO_FINAL_DE_CORREO, marcarEntregaFallidaPorMensaje } from '../../services/giftCards/giftCardDelivery.service'
 import { recordAutoReorderEmailEvent } from '../../services/dashboard/autoReorderDispatch.service'
+import { registrarAvisoDelCorreoDeLaOrden } from '../../services/dashboard/correoDeLaOrden.service'
 
 /**
  * Los avisos que CAMBIAN un estado en algún carril: si uno truena antes de llegar al carril que lo maneja, se contesta 500 para que
@@ -160,6 +161,8 @@ export async function handleResendWebhook(req: Request, res: Response, _next: Ne
 
     try {
       if (await recordAutoReorderEmailEvent(event)) return res.status(200).json({ success: true, handled: true })
+      // «Mandar por correo» de una orden manual (hz:99a60f18:D1, Codex r8 #5): rebote o entrega de esa llave.
+      if (await registrarAvisoDelCorreoDeLaOrden(event)) return res.status(200).json({ success: true, handled: true })
     } catch (error) {
       logger.error('Failed to record purchase order email status', { error })
       return res.status(500).json({ success: false, error: 'Error procesando el aviso de una orden de compra' })

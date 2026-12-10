@@ -6,6 +6,9 @@
  * (`confirmationKey`): un reintento con la misma llave manda el MISMO cuerpo con la misma llave de Resend y, si el primero sí salió,
  * no llega otro. La llave se guarda en `ActivityLog` (`PURCHASE_ORDER_EMAIL_REQUESTED`) dentro de la transacción que bloquea la orden,
  * como el reenvío del reorden (D42). El reorden tiene su propio envío (`autoReorderDispatch.service.ts`) y aquí no entra.
+ *
+ * La ficha enseña el último intento POR LLAVE (Codex r8 #4): dentro de una llave, un «enviado» no lo tapa un reintento que falla, un
+ * pedido sin desenlace es «no sabemos» y el aviso de rebote de Resend gana. El correo del alta del panel cuenta como intento propio.
  */
 import { PurchaseOrderStatus, type Prisma } from '@prisma/client'
 import { ConflictError, NotFoundError } from '../../errors/AppError'
@@ -14,7 +17,6 @@ import { operationHash } from '../../utils/operationHash'
 import { conNegocio } from '../demo/candadoDemo'
 import emailService from '../email.service'
 import { pedidoSellado } from '../resend.service'
-import { logAction } from './activity-log.service'
 import { emailOutcomeUncertain } from './autoReorderDispatch.service'
 import { datosDelCorreoDeLaOrden, incluirParaElCorreo } from './purchaseOrder.service'
 
@@ -73,7 +75,8 @@ export async function motivoSinCorreo(db: Prisma.TransactionClient, po: OrdenQue
   return null
 }
 
-export type EstadoDelCorreo = 'ENVIADO' | 'NO_SALIO' | 'EN_DUDA'
+/** REBOTO: Resend avisó que el servidor del proveedor no lo aceptó (dirección mala o suprimida). */
+export type EstadoDelCorreo = 'ENVIADO' | 'NO_SALIO' | 'EN_DUDA' | 'REBOTO'
 
 /** Lo que la ficha de la orden enseña del correo: a dónde iría, si se puede mandar y el último intento. Campo nuevo y opcional. */
 export interface CorreoDeLaOrden {
@@ -86,29 +89,90 @@ export interface CorreoDeLaOrden {
 const ACCION_ENVIADO = 'PURCHASE_ORDER_EMAIL_SENT'
 const ACCION_NO_ENVIADO = 'PURCHASE_ORDER_EMAIL_NOT_SENT'
 const ACCION_PEDIDO = 'PURCHASE_ORDER_EMAIL_REQUESTED'
+/** El fallo viejo del alta del panel (`sendPurchaseOrderEmailAsync`). */
+const ACCION_FALLO_DEL_PANEL = 'PURCHASE_ORDER_EMAIL_FAILED'
+const ACCIONES_DEL_CORREO = [ACCION_PEDIDO, ACCION_ENVIADO, ACCION_NO_ENVIADO, ACCION_FALLO_DEL_PANEL]
+
+interface FilaDelCorreo {
+  id: string
+  action: string
+  createdAt: Date
+  data: unknown
+}
+interface DatosDeLaFila {
+  confirmationKey?: string
+  to?: string
+  enDuda?: boolean
+  rebote?: boolean
+  /** Resend avisó `email.failed`: no se le mandó a nadie (cupo, dominio, API). */
+  falloDelEnvio?: boolean
+}
+const datosDe = (f: FilaDelCorreo) => (f.data ?? {}) as DatosDeLaFila
+
+/** Cómo terminó UNA llave (sus filas en cualquier orden). Gana el rebote, luego el primer «enviado», luego el último «no salió». */
+function estadoDeLaLlave(filas: FilaDelCorreo[]): NonNullable<CorreoDeLaOrden['ultimo']> {
+  const enOrden = [...filas].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+  const correo = enOrden.map(f => datosDe(f).to).find(Boolean) ?? ''
+  const fila = (estado: EstadoDelCorreo, f: FilaDelCorreo) => ({
+    estado,
+    correo: datosDe(f).to ?? correo,
+    fecha: f.createdAt.toISOString(),
+  })
+  const rebote = enOrden.find(f => f.action === ACCION_NO_ENVIADO && datosDe(f).rebote)
+  if (rebote) return fila('REBOTO', rebote)
+  const fallo = enOrden.find(f => f.action === ACCION_NO_ENVIADO && datosDe(f).falloDelEnvio)
+  if (fallo) return fila('NO_SALIO', fallo)
+  const salio = enOrden.find(f => f.action === ACCION_ENVIADO)
+  if (salio) return fila('ENVIADO', salio)
+  const negativos = enOrden.filter(f => f.action === ACCION_NO_ENVIADO || f.action === ACCION_FALLO_DEL_PANEL)
+  // Codex r9 #4: un «no» posterior de la MISMA llave no borra la duda de un intento anterior (su respuesta se perdió y pudo salir).
+  if (negativos.length) return fila(negativos.some(f => datosDe(f).enDuda) ? 'EN_DUDA' : 'NO_SALIO', negativos[negativos.length - 1])
+  // Sólo el pedido: el proceso se cayó antes de guardar el desenlace, o va en camino.
+  return fila('EN_DUDA', enOrden[0])
+}
+
+/**
+ * El intento que cuenta para la ficha y para el aviso de «le llegará otra vez» (Codex r9 #3): el más nuevo que SALIÓ; si ninguno, el
+ * más nuevo que PUDO salir; si ninguno, el último. Así un segundo envío que falla no esconde que el primero ya le llegó al proveedor.
+ * Cada llave es un intento; una fila sin llave (el alta del panel) es su propio intento.
+ */
+export function ultimoIntento(filas: FilaDelCorreo[]): CorreoDeLaOrden['ultimo'] {
+  const porLlave = new Map<string, FilaDelCorreo[]>()
+  for (const f of filas) {
+    const llave = datosDe(f).confirmationKey ?? `sin-llave:${f.id}`
+    porLlave.set(llave, [...(porLlave.get(llave) ?? []), f])
+  }
+  const inicio = (g: FilaDelCorreo[]) => Math.min(...g.map(f => f.createdAt.getTime()))
+  const intentos = [...porLlave.values()].sort((a, b) => inicio(b) - inicio(a)).map(estadoDeLaLlave)
+  return intentos.find(i => i.estado === 'ENVIADO') ?? intentos.find(i => i.estado === 'EN_DUDA') ?? intentos[0] ?? null
+}
+
+const filtroDelCorreo = (venueId: string, id: string) => ({
+  venueId,
+  entity: 'PurchaseOrder',
+  entityId: id,
+  action: { in: ACCIONES_DEL_CORREO },
+})
+const CAMPOS_DE_LA_FILA = { id: true, action: true, createdAt: true, data: true } as const
 
 export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaOrden> {
-  const [motivo, intento] = await Promise.all([
+  const [motivo, filas] = await Promise.all([
     motivoSinCorreo(prisma, po),
-    // Índice (entity, entityId): una orden tiene pocos intentos.
-    prisma.activityLog.findFirst({
-      where: { entity: 'PurchaseOrder', entityId: po.id, venueId: po.venueId, action: { in: [ACCION_ENVIADO, ACCION_NO_ENVIADO] } },
+    // Índice (entity, entityId): una orden tiene pocos intentos; los 30 más nuevos alcanzan para el último.
+    prisma.activityLog.findMany({
+      where: filtroDelCorreo(po.venueId, po.id),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { action: true, createdAt: true, data: true },
+      take: 30,
+      select: CAMPOS_DE_LA_FILA,
     }),
   ])
-  const datos = (intento?.data ?? {}) as { to?: string; enDuda?: boolean }
+  // El fallo viejo del alta del panel no guardaba la dirección: se enseña la del proveedor.
+  const ultimo = ultimoIntento(filas)
   return {
     correo: po.supplier.email?.trim() || null,
     puedeMandar: motivo === null,
     motivo: motivo && textoSinCorreo[motivo],
-    ultimo: intento
-      ? {
-          estado: intento.action === ACCION_ENVIADO ? 'ENVIADO' : datos.enDuda ? 'EN_DUDA' : 'NO_SALIO',
-          correo: datos.to ?? '',
-          fecha: intento.createdAt.toISOString(),
-        }
-      : null,
+    ultimo: ultimo && !ultimo.correo ? { ...ultimo, correo: po.supplier.email?.trim() ?? '' } : ultimo,
   }
 }
 
@@ -127,10 +191,12 @@ export async function mandarCorreoDeLaOrden(args: {
   staffId: string
   confirmationKey: string
   vista: string
+  /** La dirección que vio quien confirma (Codex r8 #1): si el proveedor cambió de correo, no sale a la nueva. */
+  correo: string
   provenance?: Record<string, string>
 }): Promise<ResultadoDelCorreo> {
   const { venueId, purchaseOrderId: id, staffId, confirmationKey } = args
-  const { sealedRequest, reintento, updatedAt } = await prisma.$transaction(async tx => {
+  const listo = await prisma.$transaction(async tx => {
     const [bloqueada] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "PurchaseOrder" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
     if (!bloqueada) throw new NotFoundError('No encontramos esta orden de compra.')
@@ -140,15 +206,36 @@ export async function mandarCorreoDeLaOrden(args: {
     }
     const motivo = await motivoSinCorreo(tx, po)
     if (motivo) throw new ConflictError(textoSinCorreo[motivo], `PURCHASE_ORDER_EMAIL_${motivo}`)
+    if (po.supplier.email?.trim() !== args.correo.trim()) {
+      throw new ConflictError(
+        'El correo del proveedor cambió desde que lo viste. Ábrela de nuevo antes de mandarla.',
+        'PURCHASE_ORDER_CHANGED',
+      )
+    }
+
+    // La misma llave que ya terminó (salió o rebotó) no vuelve a Resend: se contesta cómo terminó (Codex r8 #4).
+    const deEstaLlave = await tx.activityLog.findMany({
+      where: { ...filtroDelCorreo(venueId, id), data: { path: ['confirmationKey'], equals: confirmationKey } },
+      take: 30,
+      select: CAMPOS_DE_LA_FILA,
+    })
+    const yaTermino = deEstaLlave.length > 0 ? estadoDeLaLlave(deEstaLlave) : null
+    if (yaTermino && (yaTermino.estado === 'ENVIADO' || yaTermino.estado === 'REBOTO')) {
+      return { tipo: 'terminado' as const, estado: yaTermino.estado, correo: yaTermino.correo }
+    }
 
     const staff = await tx.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
-    const sealedRequest = pedidoSellado(datosDelCorreoDeLaOrden(po, staff))
+    // Con sus etiquetas, el aviso de Resend (rebote o entrega) encuentra la orden y la llave (Codex r8 #5).
+    const sealedRequest = {
+      ...pedidoSellado(datosDelCorreoDeLaOrden(po, staff)),
+      tags: [
+        { name: ETIQUETA_ORDEN, value: id },
+        { name: ETIQUETA_LLAVE, value: confirmationKey },
+      ],
+    }
     const requestHash = operationHash(sealedRequest)
     const audit = { venueId, entity: 'PurchaseOrder', entityId: id, action: ACCION_PEDIDO }
-    const intento = await tx.activityLog.findFirst({
-      where: { ...audit, data: { path: ['confirmationKey'], equals: confirmationKey } },
-      select: { createdAt: true, data: true },
-    })
+    const intento = deEstaLlave.find(f => f.action === ACCION_PEDIDO)
     if (!intento) {
       await tx.activityLog.create({
         data: { ...audit, staffId, data: { ...args.provenance, confirmationKey, requestHash, to: sealedRequest.to } },
@@ -164,8 +251,13 @@ export async function mandarCorreoDeLaOrden(args: {
         'PURCHASE_ORDER_EMAIL_CHANGED',
       )
     }
-    return { sealedRequest, reintento: intento !== null, updatedAt: po.updatedAt }
+    return { tipo: 'mandar' as const, sealedRequest, reintento: intento !== undefined, updatedAt: po.updatedAt }
   })
+  if (listo.tipo === 'terminado') {
+    const { estado, correo } = listo
+    return estado === 'ENVIADO' ? { estado, correo } : { estado: 'NO_SALIO', correo, mensaje: MENSAJE_REBOTO }
+  }
+  const { sealedRequest, reintento, updatedAt } = listo
 
   const result = await conNegocio(venueId, () =>
     emailService.sendEmailWithResult({
@@ -190,8 +282,9 @@ export async function mandarCorreoDeLaOrden(args: {
   )
 
   const correo = sealedRequest.to
-  // Una negativa local en un reintento no prueba que el primer intento no saliera.
-  const enDuda = !result.ok && (emailOutcomeUncertain(result) || (reintento && result.notSent === true))
+  // En un reintento, ningún «no» prueba que el primer intento no saliera: ni una negativa local ni un rechazo de Resend que llega
+  // antes de su revisión de la llave (por ejemplo, demasiadas peticiones) (Codex r9 #4).
+  const enDuda = !result.ok && (emailOutcomeUncertain(result) || reintento)
   const resultado: ResultadoDelCorreo = result.ok
     ? { estado: 'ENVIADO', correo }
     : {
@@ -199,18 +292,81 @@ export async function mandarCorreoDeLaOrden(args: {
         correo,
         mensaje: enDuda ? MENSAJE_EN_DUDA : mensajeNoSalio(result.errorCode, result.invalidRecipient),
       }
-  void logAction({
-    staffId,
-    venueId,
-    action: result.ok ? ACCION_ENVIADO : ACCION_NO_ENVIADO,
-    entity: 'PurchaseOrder',
-    entityId: id,
-    data: { confirmationKey, to: correo, ...(!result.ok && { enDuda, motivo: result.errorCode ?? null }) },
+  // Se espera y NO se traga el error (Codex r9 #10): la respuesta sale con el desenlace ya guardado. Si no se pudo guardar, la tablet
+  // recibe un error, dice «No sabemos si el correo salió» y su «Reintentar» va con la misma llave: Resend contesta lo mismo y se guarda.
+  await prisma.activityLog.create({
+    data: {
+      staffId,
+      venueId,
+      action: result.ok ? ACCION_ENVIADO : ACCION_NO_ENVIADO,
+      entity: 'PurchaseOrder',
+      entityId: id,
+      data: { confirmationKey, to: correo, ...(!result.ok && { enDuda, motivo: result.errorCode ?? null }) },
+    },
   })
   return resultado
 }
 
 const MENSAJE_EN_DUDA = 'No sabemos si el correo salió. Toca «Reintentar»: si ya le llegó, no se le manda otro.'
+const MENSAJE_REBOTO = 'El correo rebotó: el servidor del proveedor no lo aceptó. Revisa su correo en el panel de Avoqado.'
+
+const ETIQUETA_ORDEN = 'orden_de_compra'
+const ETIQUETA_LLAVE = 'orden_de_compra_llave'
+const CUID = /^c[a-z0-9]{24}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * El aviso de Resend de un correo «Mandar por correo» (Codex r8 #5): un rebote, una supresión o un fallo dejan la llave en «rebotó»;
+ * una entrega convierte un «no sabemos» en «enviado». Devuelve `true` si el aviso es de una orden de compra (lleva sus etiquetas),
+ * aunque no cambie nada. Un error sube: el webhook contesta 500 y Resend lo reintenta. Idempotente: un aviso repetido no escribe.
+ */
+export async function registrarAvisoDelCorreoDeLaOrden(event: {
+  type: string
+  data?: { email_id?: string; tags?: unknown; to?: unknown; failed?: { reason?: unknown } }
+}): Promise<boolean> {
+  const tags = event.data?.tags as Record<string, unknown> | undefined
+  const id = tags?.[ETIQUETA_ORDEN]
+  const llave = tags?.[ETIQUETA_LLAVE]
+  if (typeof id !== 'string' || !CUID.test(id) || typeof llave !== 'string' || !UUID.test(llave)) return false
+
+  // Codex r9 #6: un rebote es de la dirección; un `email.failed` es del envío (cupo, dominio): no salió a nadie, pero no es su culpa.
+  const reboto = event.type === 'email.bounced' || event.type === 'email.suppressed'
+  const fallo = event.type === 'email.failed'
+  const entregado = event.type === 'email.delivered' || event.type === 'email.sent'
+  if (!reboto && !fallo && !entregado) return true
+  const po = await prisma.purchaseOrder.findUnique({ where: { id }, select: { venueId: true } })
+  if (!po) return true
+  const filas = await prisma.activityLog.findMany({
+    where: { ...filtroDelCorreo(po.venueId, id), data: { path: ['confirmationKey'], equals: llave } },
+    take: 30,
+    select: CAMPOS_DE_LA_FILA,
+  })
+  if (!filas.some(f => f.action === ACCION_PEDIDO)) return true
+  const estado = estadoDeLaLlave(filas)
+  // Codex r9 #6: cada aviso es de UN destinatario (`data.to`, Resend «Webhook Event Visibility», 2026). El rebote o la entrega de la
+  // copia a quien la mandó no dicen nada del proveedor.
+  const destinatarios = (Array.isArray(event.data?.to) ? event.data.to : []).map(d => String(d).trim().toLowerCase())
+  if (!fallo && !destinatarios.includes(estado.correo.trim().toLowerCase())) return true
+  if (estado.estado === 'REBOTO' || (entregado && estado.estado === 'ENVIADO')) return true
+  if (fallo && filas.some(f => datosDe(f).falloDelEnvio)) return true
+  await prisma.activityLog.create({
+    data: {
+      venueId: po.venueId,
+      entity: 'PurchaseOrder',
+      entityId: id,
+      action: entregado ? ACCION_ENVIADO : ACCION_NO_ENVIADO,
+      data: {
+        confirmationKey: llave,
+        to: estado.correo,
+        emailId: event.data?.email_id ?? null,
+        porAviso: event.type,
+        ...(reboto && { enDuda: false, rebote: true }),
+        ...(fallo && { enDuda: false, falloDelEnvio: true, motivo: String(event.data?.failed?.reason ?? '') || null }),
+      },
+    },
+  })
+  return true
+}
 
 function mensajeNoSalio(errorCode?: string, invalidRecipient?: boolean) {
   if (invalidRecipient || errorCode === 'UNDELIVERABLE_RECIPIENT') {

@@ -671,6 +671,17 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
     }
 
     const emailSent = await sendPurchaseOrderEmail(datosDelCorreoDeLaOrden(po, staff))
+    // hz:99a60f18:D1, Codex r8 #3: la ficha de la tablet y el MCP leen esta fila para avisar que al proveedor ya le llegó (o que no
+    // sabemos). Mismos nombres que `correoDeLaOrden.service.ts`; sin llave: es un intento propio. Un `false` puede ser un error de
+    // red después de que Resend aceptó, por eso va «en duda».
+    void logAction({
+      staffId: staffId ?? null,
+      venueId,
+      action: emailSent ? 'PURCHASE_ORDER_EMAIL_SENT' : 'PURCHASE_ORDER_EMAIL_NOT_SENT',
+      entity: 'PurchaseOrder',
+      entityId: po.id,
+      data: { to: po.supplier.email.trim(), origen: 'PANEL', ...(!emailSent && { enDuda: true }) },
+    })
 
     if (emailSent) {
       logger.info(`✅ Purchase Order email sent successfully for ${po.orderNumber}`)

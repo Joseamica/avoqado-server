@@ -19,6 +19,11 @@ import { motivoDeUnidadQueNoCuadra } from '@/services/shared/renglonDeCompra'
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/services/email.service', () => ({ sendEmail: jest.fn() }))
 
+// La respuesta de la orden trae lo del correo al proveedor (hz:99a60f18:D1), que lee la bitácora: sin intentos guardados.
+beforeEach(() => {
+  prismaMock.activityLog.findMany.mockResolvedValue([] as never)
+})
+
 const VENUE = 'clvenue000000000000000001'
 const SUPPLIER = 'clsupplier000000000000001'
 const RM = 'clrawmaterial000000000001'

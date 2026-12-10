@@ -21,6 +21,11 @@ jest.mock('@/services/shared/costoSugeridoDeCompra', () => ({
   costosSugeridosDeCompra: jest.fn(),
 }))
 
+// La respuesta de la orden trae lo del correo al proveedor (hz:99a60f18:D1), que lee la bitácora: sin intentos guardados.
+beforeEach(() => {
+  prismaMock.activityLog.findMany.mockResolvedValue([] as never)
+})
+
 const VENUE = 'venue-1'
 const SUPPLIER = 'clsupplier000000000000001'
 const INSUMO = 'clrawmaterial00000000001'
@@ -192,6 +197,13 @@ describe('alta de la tablet con el alta del panel', () => {
 
     expect(prismaMock.purchaseOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'po-1', venueId: VENUE } }))
     expect(r).toMatchObject({ id: 'po-1', orderNumber: 'OC-001', total: 11600 })
+    // Codex r8 #11: la comisión viaja en centavos como los demás; sin comisión, 0.
+    expect(r).toMatchObject({ commission: 0 })
+    prismaMock.purchaseOrder.findFirst.mockResolvedValue({ ...ordenFresca, total: 119, commission: 3 } as never)
+    const conComision = await nueva([
+      { id: INSUMO, tipo: 'RAW_MATERIAL', quantity: 1, unitCostPesos: 10, unit: 'KILOGRAM', ivaCompra: 'IVA_0' },
+    ])
+    expect(conComision).toMatchObject({ total: 11900, commission: 300 })
   })
 
   it('cada renglón de la respuesta dice su presentación, su factor y su IVA de compra (null si no los tiene)', async () => {

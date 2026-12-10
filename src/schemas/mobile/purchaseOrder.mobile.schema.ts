@@ -47,11 +47,16 @@ export const CrearOrdenDeLaTabletSchema = z.object({
 
 export type CrearOrdenDeLaTablet = z.infer<typeof CrearOrdenDeLaTabletSchema>
 
-/** «Mandar por correo» la orden al proveedor (hz:99a60f18:D1): una llave por confirmación y la versión de la orden que se vio. */
+/** «Mandar por correo» la orden al proveedor (hz:99a60f18:D1): una llave por confirmación, la versión de la orden y el correo que se vieron. */
 export const MandarCorreoDeLaOrdenSchema = z.object({
   confirmationKey: z.string({ required_error: 'Falta la llave del envío.' }).uuid('La llave del envío no es válida.'),
   updatedAt: z.string({ required_error: 'Falta la versión de la orden. Ábrela de nuevo.' }).datetime({
     offset: true,
     message: 'La versión de la orden no es válida. Ábrela de nuevo.',
   }),
+  /** La dirección que vio quien confirma (Codex r8 #1): si el proveedor cambió de correo, no sale a la nueva. */
+  correo: z
+    .string({ required_error: 'Falta el correo que confirmaste. Ábrela de nuevo.' })
+    .trim()
+    .min(1, 'Falta el correo que confirmaste.'),
 })
