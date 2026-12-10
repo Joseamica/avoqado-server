@@ -220,15 +220,29 @@ describe('D46 · pedido mínimo del proveedor y tarifa vigente en el reorden', (
     expect(despues).toContainEqual([pedido.name.slice(-1), 'OPEN_ORDER'])
     expect(despues.filter(([, motivo]) => motivo === 'DAILY_CAP')).toHaveLength(2)
 
-    // Rechazada: ya no gasta el tope (no se aprobó) pero frena ese insumo; sale primero uno de los otros dos.
-    await prisma.purchaseOrder.update({ where: { id: orden.id }, data: { status: 'REJECTED', rejectedAt: new Date() } })
-    await ajustar({ ...config, dailyCapMxn: null })
-    expect(await porInsumo()).toEqual(expect.arrayContaining([[pedido.name.slice(-1), 'REJECTED_ORDER']]))
+    // Una compra manual de otro de los tres, rechazada hoy: frena ese insumo.
+    const [rechazado, tercero] = n.rawMaterialIds.filter(id => id !== pedido.id)
+    await prisma.purchaseOrder.create({
+      data: {
+        venueId: n.venueId,
+        supplierId: n.supplierId,
+        orderNumber: `QA-RECHAZADA-${n.venueId.slice(-8)}`,
+        orderDate: new Date(),
+        status: 'REJECTED',
+        rejectedAt: new Date(),
+        subtotal: 10,
+        taxRate: 0.16,
+        taxAmount: 1.6,
+        total: 11.6,
+        items: { create: { rawMaterialId: rechazado, quantityOrdered: 1, unit: 'KILOGRAM', unitPrice: 10, total: 10 } },
+      },
+    })
+    const nombre = async (id: string) => (await prisma.rawMaterial.findUniqueOrThrow({ where: { id } })).name.slice(-1)
+    expect(await porInsumo()).toContainEqual([await nombre(rechazado), 'REJECTED_ORDER'])
 
-    // Uno apenas bajo su punto de reorden, con «urgencia mínima: Alta».
-    const otro = n.rawMaterialIds.find(id => id !== pedido.id)!
-    const { name } = await prisma.rawMaterial.update({ where: { id: otro }, data: { currentStock: new Decimal(9) } })
+    // El tercero queda apenas bajo su punto de reorden, con «urgencia mínima: Alta».
+    await prisma.rawMaterial.update({ where: { id: tercero }, data: { currentStock: new Decimal(9) } })
     await ajustar({ ...config, dailyCapMxn: null, minUrgency: 'HIGH' })
-    expect(await porInsumo()).toContainEqual([name.slice(-1), 'LOW_URGENCY'])
+    expect(await porInsumo()).toContainEqual([await nombre(tercero), 'LOW_URGENCY'])
   })
 })
