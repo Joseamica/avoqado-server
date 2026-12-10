@@ -10,7 +10,12 @@
  */
 const SECRETOS = ['credentialsEncrypted', 'angelpayWebhookSecret', 'angelpayWebhookEndpointId'] as const
 
-export const enmascararClabe = (clabe: unknown): unknown => (typeof clabe === 'string' && clabe ? `****${clabe.slice(-4)}` : clabe)
+// Sin espacios antes de cortar: una CLABE guardada con un espacio al final enseñaría 3 dígitos (Codex r1 de D5).
+export const enmascararClabe = (clabe: unknown): unknown => {
+  if (typeof clabe !== 'string') return clabe
+  const digitos = clabe.replace(/\s+/g, '')
+  return digitos ? `****${digitos.slice(-4)}` : clabe
+}
 
 /** Quita los secretos de una afiliación y, si `clabe` es `'enmascarada'`, deja sólo sus últimos 4. */
 export function afiliacionPublica<T>(afiliacion: T, clabe: 'enmascarada' | 'completa' = 'enmascarada'): T {

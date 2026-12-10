@@ -28,6 +28,8 @@ describe('afiliación pública', () => {
 
   it('🔴 la CLABE sale como ****7891', () => {
     expect(afiliacionPublica(AFILIACION).clabeNumber).toBe('****7891')
+    expect(enmascararClabe('012180001234567891 ')).toBe('****7891') // Codex r1: espacio al final
+    expect(enmascararClabe('0121 8000 1234 5678 91')).toBe('****7891')
     expect(enmascararClabe(null)).toBeNull()
     expect(enmascararClabe(undefined)).toBeUndefined()
   })
