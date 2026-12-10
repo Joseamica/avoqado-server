@@ -349,6 +349,8 @@ describe('candados de inventario: dos toques a la vez cuentan una sola vez (hz:a
           { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
           undefined,
           [],
+          undefined,
+          false,
         )
       })
       const pid = await recepcion.pid
