@@ -384,6 +384,9 @@ describe('el tamaño de página lo pone el servidor (hz:b18b3ed3:D5)', () => {
     'startDate=ayer',
     'endDate=no-es-fecha',
     'startDate=2026-02-31',
+    'startDate=2026-12-01T00:00:00%2B24:00',
+    'endDate=2026-12-01T00:00:00-99:99',
+    'search=caja%00x',
   ])('%s → 400 en español, sin llegar a la base', async query => {
     const res = await pedir(query)
     expect(res.status).toBe(400)

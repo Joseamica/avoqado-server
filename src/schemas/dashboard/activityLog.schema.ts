@@ -14,9 +14,18 @@ export const activityLogQuerySchema = z.object({
 })
 
 /** Una fecha real del calendario (`2026-12-10`) o un instante ISO con zona: «31 de febrero» o «ayer» se rechazan. */
-const fechaValida = z.union([z.string().date(), z.string().datetime({ offset: true })], {
-  errorMap: () => ({ message: 'La fecha no es válida (usa AAAA-MM-DD o una fecha ISO)' }),
-})
+const fechaValida = z
+  .union([z.string().date(), z.string().datetime({ offset: true })], {
+    errorMap: () => ({ message: 'La fecha no es válida (usa AAAA-MM-DD o una fecha ISO)' }),
+  })
+  // La forma ISO deja pasar zonas imposibles (`+24:00`) que JavaScript no sabe leer: llegarían a la base como 500.
+  .refine(v => !Number.isNaN(Date.parse(v)), { message: 'La fecha no es válida (usa AAAA-MM-DD o una fecha ISO)' })
+
+/** Texto de filtro: PostgreSQL rechaza el carácter nulo con un 500; aquí sale 400. */
+const textoDeFiltro = z
+  .string()
+  .max(200)
+  .refine(v => !v.includes('\u0000'), { message: 'El texto trae un carácter no permitido' })
 
 /** Sólo dígitos: un `page[x]=1` (objeto) o `1e308` se rechazan con 400, nunca tumban la conversión con un 500. */
 const enteroEntre = (min: number, max: number) =>
@@ -39,7 +48,7 @@ export const orgActivityLogQuerySchema = z.object({
     staffId: z.string().optional(),
     action: z.string().optional(),
     entity: z.string().optional(),
-    search: z.string().optional(),
+    search: textoDeFiltro.optional(),
     startDate: fechaValida.optional(),
     endDate: fechaValida.optional(),
   }),
