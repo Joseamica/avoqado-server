@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T07:34:11.982Z",
-  "approvedHash": "25f7dcfaf81aec5c1a8ffba467593bcd280ba39b0f24b7b2be9dc6f5f701096f",
+  "approvedAt": "2026-12-10T15:20:42.472Z",
+  "approvedHash": "c1390f247ea7cc2ad5a9e04c2aafd14d5453ce53e9ac2ef164e8770a5f06f15a",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -121,7 +121,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "fbb2c769505dccfdd50555644bf10ac951032ff6c976215cdba40a3724e13c87",
+      "sha256": "28e74f254b8a0c1f2ab755516410fe4f9cd810db447bfd0163db015e196a54d0",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -683,7 +683,7 @@
       ]
     },
     "dashboard/configuracion/sucursal-almacen": {
-      "sha256": "9166f28d6b1ea2cf6674b95dfc3d540fa6c74d817ff100b44ac49295ba73780d",
+      "sha256": "ce3b90ec258f8b266e9d7a56b3aeaef9d803856a2735e7adb3be3d686bbd69a4",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -813,7 +813,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "f266fe138ccca0b609933d143682f9ccdcb331287d92fcf82203cdb6dd77a7b4",
+      "sha256": "03eec321d960a8273c73d506f1ee37974a987f8ebd697cef5e426980d2da38d0",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1410,7 +1410,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "abfe86affe2bbc16e7ac419784642f86b694ebcc5c3927620a79432a0d7d2efd",
+      "sha256": "ca759340fc76fc4f5ee0c52ba99ab9a66e54af736ff5391179c142d5f7a43bd7",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1602,7 +1602,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e12bbb22c6ee48e887c4c3b7bb94a8585c9b2642ab8bd4b4b64f4e3f5be90424",
+      "sha256": "27d9ec1f4d0f6f5cf23e86626926f22fda915b336d1dc9584cbe38195779f9af",
       "requiredPermissions": [
         "discounts:apply"
       ]

@@ -32,6 +32,7 @@ import {
   urgenciaDelInsumo,
 } from './autoReorder.service'
 import { precioPorEstaCantidad } from './supplier.service'
+import { logAction } from './activity-log.service'
 
 async function loadOrder(db: Prisma.TransactionClient, venueId: string, id: string) {
   return db.purchaseOrder.findFirst({
@@ -468,14 +469,23 @@ export async function resendAutoReorderEmail(
       },
     }),
   )
-  return result.ok
+  const outcome = result.ok
     ? { state: 'SENT' as const }
     : {
         state: 'FAILED' as const,
-        // A local refusal on this retry cannot settle the previous request.
-        uncertain: emailOutcomeUncertain(result) || (retrying && result.notSent === true),
+        // A refusal on a retry, local or from the provider, cannot settle the previous request.
+        uncertain: retrying || emailOutcomeUncertain(result),
         reason: result.invalidRecipient || result.errorCode === 'UNDELIVERABLE_RECIPIENT' ? ('RECIPIENT' as const) : ('SERVICE' as const),
       }
+  logAction({
+    venueId,
+    staffId,
+    entity: 'PurchaseOrder',
+    entityId: id,
+    action: 'AUTO_REORDER_EMAIL_RESEND_RESULT',
+    data: { ...provenance, confirmationKey, ...outcome },
+  })
+  return outcome
 }
 
 export async function deliverAutoReorder(venueId: string, id: string) {
