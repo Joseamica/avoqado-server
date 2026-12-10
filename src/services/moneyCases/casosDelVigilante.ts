@@ -6,6 +6,12 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { abrirCasos } from './abrirCasos'
+import {
+  ACCION_TARJETA_CONFIRMADA_TARDE,
+  casoDeTarjetaTardia,
+  llaveDelCasoDeTarjetaTardia,
+  type DatosDeTarjetaTardia,
+} from '../shared/avisoDeTarjetaTardia'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -270,6 +276,50 @@ export async function escalarCasosVencidos(tx?: Prisma.TransactionClient): Promi
   return casos.length
 }
 
+/**
+ * Cuántos días atrás mira el detector de tarjetas tardías. La corrida es cada 6 h: 14 días cubren un vigilante caído casi dos
+ * semanas (Codex r5 #2) y la lectura sigue acotada por el índice de fecha de la bitácora.
+ */
+export const DIAS_DE_TARJETAS_TARDIAS = 14
+
+/** Tope de su consulta: corre en su propia transacción corta, aparte del paso de casos (Codex r5 #3). */
+export const LIMITE_DE_TARJETAS_TARDIAS_MS = 20_000
+
+/**
+ * Detector de tarjetas tardías (hz:cf0cb7d8:D2, Codex r3-r4): el aviso `LATE_CARD_RECORDED` de Pago rápido intenta abrir su caso al
+ * momento, pero si eso falla (o el servidor se reinicia justo ahí) y la TPV ya no reintenta, el aviso queda sin caso. Aquí se abre
+ * desde el aviso guardado, con la misma llave: nunca dos. Lee sólo los últimos días (índice por fecha de la bitácora).
+ * No toma el candado de los casos: la llave única basta, y así no alarga la transacción del vigilante ni de los vencidos.
+ */
+export async function abrirCasosDeTarjetasTardias(): Promise<number> {
+  return prisma.$transaction(
+    async db => {
+      await db.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMITE_DE_TARJETAS_TARDIAS_MS}`)
+      return abrirCasosDeTarjetasTardiasEn(db)
+    },
+    { timeout: LIMITE_DE_TARJETAS_TARDIAS_MS + 5_000, maxWait: 10_000 },
+  )
+}
+
+async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Promise<number> {
+  const sinCaso = await db.$queryRawUnsafe<Array<{ payment_id: string; venue_id: string | null; data: DatosDeTarjetaTardia }>>(
+    `SELECT a."entityId" AS payment_id, a."venueId" AS venue_id, a.data
+     FROM "ActivityLog" a
+     WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+       AND a.action = $2 AND a."entityId" IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || a."entityId" AND m.category = $2)
+     ORDER BY a."createdAt", a.id
+     LIMIT ${CASOS_POR_CORRIDA}`,
+    DIAS_DE_TARJETAS_TARDIAS,
+    ACCION_TARJETA_CONFIRMADA_TARDE,
+    llaveDelCasoDeTarjetaTardia(''),
+  )
+  return abrirCasos(
+    db,
+    sinCaso.map(a => casoDeTarjetaTardia(a.payment_id, a.venue_id, { ...a.data, paymentId: a.payment_id })),
+  )
+}
+
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /**
@@ -296,7 +346,8 @@ async function aislado(tx: Prisma.TransactionClient, detector: string, paso: () 
  */
 export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[] | Error | undefined): Promise<Record<string, number>> {
   if (vigilante instanceof Error) logger.error('❌ [Casos de dinero] vigilante', { error: vigilante.message })
-  return prisma.$transaction(
+  let conCandado = false
+  const porDetector = await prisma.$transaction(
     async tx => {
       const porDetector: Record<string, number> = {}
       await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMITE_DEL_PASO_DE_CASOS_MS}`)
@@ -305,6 +356,7 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
         logger.info('💰 [Casos de dinero] otra corrida los está abriendo; ésta no abre ni escala casos')
         return porDetector
       }
+      conCandado = true
       if (Array.isArray(vigilante)) {
         await aislado(tx, 'vigilante', async () => {
           porDetector.vigilante = (await abrirCasosDelVigilante(vigilante, tx)).abiertos
@@ -317,4 +369,13 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
     },
     { timeout: 60_000, maxWait: 10_000 },
   )
+  // Las tarjetas tardías van DESPUÉS y en su propia transacción corta: nunca retrasan ni revierten lo de arriba (Codex r5 #3).
+  if (conCandado) {
+    try {
+      porDetector.tarjetasTardias = await abrirCasosDeTarjetasTardias()
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] tarjetas tardías', { error: mensaje(err) })
+    }
+  }
+  return porDetector
 }
