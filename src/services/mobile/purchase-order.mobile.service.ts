@@ -34,6 +34,10 @@ import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/i
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
+// Sin orden, Postgres devuelve al final el renglón recién actualizado y quien recibe tecleando por posición se equivoca de
+// producto (hz:8a5afd58:D3). El id es cuid: orden de captura, el mismo que usa el panel.
+const ORDEN_DE_LOS_RENGLONES = { id: 'asc' } as const
+
 // ============================================================================
 // LIST PURCHASE ORDERS
 // ============================================================================
@@ -78,6 +82,7 @@ export async function listPurchaseOrders(venueId: string, page: number, pageSize
       include: {
         supplier: { select: { id: true, name: true } },
         items: {
+          orderBy: ORDEN_DE_LOS_RENGLONES,
           include: {
             rawMaterial: { select: { id: true, name: true, sku: true } },
             product: { select: { id: true, name: true, sku: true } }, // renglón de mercancía de reventa
@@ -115,6 +120,7 @@ export async function getPurchaseOrder(poId: string, venueId: string) {
     include: {
       supplier: true,
       items: {
+        orderBy: ORDEN_DE_LOS_RENGLONES,
         include: {
           rawMaterial: { select: { id: true, name: true, sku: true, unit: true } },
           product: { select: { id: true, name: true, sku: true, unit: true } }, // renglón de mercancía de reventa
@@ -428,6 +434,7 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
       include: {
         supplier: { select: { id: true, name: true } },
         items: {
+          orderBy: ORDEN_DE_LOS_RENGLONES,
           include: {
             rawMaterial: { select: { id: true, name: true, sku: true } },
             product: { select: { id: true, name: true, sku: true } }, // renglón de mercancía de reventa
