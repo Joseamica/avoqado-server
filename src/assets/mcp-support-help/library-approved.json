@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T17:30:44.226Z",
-  "approvedHash": "9cb43414fed61da4604d766b72413095dc761082bc0c2687f2d415ceb430383f",
+  "approvedAt": "2026-12-10T17:33:54.780Z",
+  "approvedHash": "692c3be79ae3df96aaa7b7c7f7ce9b40644f6f71809f77c3c81900b9a292db26",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -1809,7 +1809,7 @@
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
-      "sha256": "e808d01868bb6cae5162afc51c5008d52789230fb5ff9723a25bf9982518e209",
+      "sha256": "a3a5bf335ddff02e78a8be70889a119760b2ec86a34b4033abc97a53588376f2",
       "requiredPermissions": [
         "teams:update"
       ]

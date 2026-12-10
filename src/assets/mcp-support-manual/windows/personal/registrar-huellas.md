@@ -39,7 +39,7 @@ Cada persona registra su huella una sola vez y le sirve en todas las cajas activ
 
 1. En *Más*, abre *Ajustes* y, en *Hardware y aparatos*, *Lector de huellas* (también sale si buscas «huella»). Arriba debe decir «Conectado».
 2. Si dice «Esta caja todavía no usa huellas», da clic en *Activar en esta caja*. Se hace una vez en cada computadora.
-3. Da clic en *Registrar huella* y elige a la persona; puedes usar *Buscar persona*. Si ya tiene, junto a su puesto dice «· Ya tiene huella».
+3. Da clic en *Registrar huella* y elige a la persona; puedes usar *Buscar persona*. Si ya tiene, junto a su puesto dice «· Ya tiene huella». Si eres tú: «Tú · otro gerente autoriza».
 4. La persona lee el aviso, escribe su PIN donde dice «{nombre}, escribe tu PIN para aceptar» y da clic en *Aceptar*.
 5. Con «Pon tu dedo índice (1 de 4)», la persona pone el mismo dedo 4 veces, plano y centrado, hasta que se llene la huella en pantalla.
 6. Cuando salga «Huella guardada, {nombre}. Ya sirve en todas las cajas activadas de la sucursal.», da clic en *Entendido*.
@@ -54,6 +54,7 @@ En la misma página, en «Con huella en esta sucursal», da clic en *Quitar* jun
 - Si sale «Este lector cambia de nombre si lo desconectas: al volver a conectarlo, elígelo otra vez.», después de desconectarlo vuelve a marcarlo en «Elige el lector».
 - Si dice «Falta el controlador del lector», Windows no deja abrir el lector: le falta su controlador u otro programa lo está usando. Cierra ese programa; si sigue, pide ayuda para instalar el controlador.
 - Si sale «Esta caja no tiene activado el lector de huellas.», activa esta caja (paso 2).
+- Si sólo sale «Huella guardada, {nombre}.», sí quedó: las demás cajas la reciben en unos minutos.
 - Si sale «Pide a otro gerente que registre tu huella.», nadie puede registrar su propia huella: que la registre otra persona con permiso.
 - Si sale «Ese no es el PIN de {nombre}.», la persona escribe su propio PIN, no el de quien registra. Si sale «Esta persona no tiene PIN. Asígnale uno en el panel antes de registrar su huella.», ponle un PIN en el panel y vuelve a empezar.
 - Si sale «No pude registrar tu huella: pon el dedo plano, centrado y siempre igual», vuelve a poner el mismo dedo, sin moverlo.
