@@ -5,6 +5,7 @@ import { CreateSupplierDto, UpdateSupplierDto } from '../../schemas/dashboard/in
 import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
 import { utcTs } from '../../utils/sqlDates'
+import { mismoNombre } from '../../utils/mismoNombre'
 
 /** Filters a supplier listing can be narrowed by. Shared by the screen and its export. */
 export interface SupplierFilters {
@@ -164,15 +165,18 @@ export async function createSupplier(
   return supplier
 }
 
+const candadoDeNombre = (tx: Prisma.TransactionClient, venueId: string, name: string) =>
+  tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`supplier:create:${venueId}:${name.toLowerCase()}`}, 0))`)
+
 /** The XML purchase creates its supplier in the SAME transaction as its order. */
 export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: string, data: CreateSupplierDto): Promise<Supplier> {
   const name = data.name.trim()
   // Serialize equal normalized names, including simultaneous MCP/dashboard/XML requests.
-  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`supplier:create:${venueId}:${name.toLowerCase()}`}, 0))`)
+  await candadoDeNombre(tx, venueId, name)
   const select = { id: true } as const
   const existing =
     (await tx.supplier.findUnique({ where: { venueId_name: { venueId, name } }, select })) ??
-    (await tx.supplier.findFirst({ where: { venueId, name: { equals: name, mode: 'insensitive' } }, orderBy: { id: 'asc' }, select }))
+    (await tx.supplier.findFirst({ where: { venueId, name: mismoNombre(name) }, orderBy: { id: 'asc' }, select }))
   if (existing) {
     // Sólo el aviso, con el nombre que escribió quien da de alta (nunca el guardado): los datos de esa ficha se ven en la lista de
     // proveedores, que pide su propio permiso.
@@ -188,7 +192,8 @@ export async function updateSupplier(
   venueId: string,
   supplierId: string,
   data: UpdateSupplierDto,
-  actor?: { staffId?: string },
+  // `expectedUpdatedAt`: sólo escribe sobre la versión que quien confirma vio. `log`: datos extra para SU renglón de bitácora.
+  actor?: { staffId?: string; expectedUpdatedAt?: Date; log?: Record<string, unknown> },
 ): Promise<Supplier> {
   const existing = await prisma.supplier.findFirst({
     // `deletedAt: null` is NOT cosmetic: without it a deleted supplier — one that no longer
@@ -201,10 +206,22 @@ export async function updateSupplier(
     throw new AppError(`Supplier with ID ${supplierId} not found`, 404)
   }
 
-  const supplier = await prisma.supplier.update({
-    where: { id: supplierId },
-    data,
-  })
+  const update = (db: Prisma.TransactionClient) =>
+    db.supplier.update({ where: { id: supplierId, updatedAt: actor?.expectedUpdatedAt }, data }) // sin versión (panel) no filtra
+  // Un renombre con versión (el conector) toma el candado del alta: dos a la vez no dejan dos proveedores con el mismo nombre.
+  const { name } = data
+  const supplier =
+    actor?.expectedUpdatedAt && name
+      ? await prisma.$transaction(async tx => {
+          await candadoDeNombre(tx, venueId, name)
+          const otro = await tx.supplier.findFirst({
+            where: { venueId, id: { not: supplierId }, name: mismoNombre(name) },
+            select: { id: true },
+          })
+          if (otro) throw new BadRequestError(`Ya existe un proveedor llamado "${name}".`, 'SUPPLIER_NAME_ALREADY_EXISTS')
+          return update(tx)
+        })
+      : await update(prisma)
 
   // La orden mínima decide qué compras se pueden crear y qué prepara el reorden: su cambio queda con autor y con el antes y el
   // después, en pesos (0 y vacío son «sin mínimo»).
@@ -216,7 +233,7 @@ export async function updateSupplier(
     staffId: actor?.staffId,
     entity: 'Supplier',
     entityId: supplier.id,
-    data: { name: supplier.name, ...(antes !== ahora ? { minimumOrder: { antes, ahora } } : {}) },
+    data: { name: supplier.name, ...(antes !== ahora ? { minimumOrder: { antes, ahora } } : {}), ...actor?.log },
   })
 
   return supplier

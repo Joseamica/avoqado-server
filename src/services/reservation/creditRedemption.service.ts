@@ -182,6 +182,45 @@ const TEXTOS: Record<
  * Quien llama pasa la transacción: la clase canjea en la MISMA que crea la reserva (todo o nada); la cita, en la suya, con
  * compensación si falla.
  */
+/**
+ * hz:58b8415a:D2: «Requiere crédito para reservar» en una CITA en línea de un solo servicio: necesita, entre los saldos que se van
+ * a canjear, uno de SU producto (en clases ya se exige al dar de alta). Va antes de crear la cita o abrir su liga de anticipo:
+ * así ninguna cita de un servicio «sólo con créditos» nace sin canje. Recepción, panel y POS no pasan por aquí.
+ */
+export async function exigirCreditoDeLosServicios(
+  db: Pick<Prisma.TransactionClient, 'product' | 'creditItemBalance'>,
+  venueId: string,
+  productIds: string[],
+  balanceIds: string[],
+): Promise<void> {
+  // Sólo una cita de UN servicio (founder, 9-dic: «que después no sea un backfire»). La de varios servicios se queda como antes hasta
+  // que hz:58b8415a:D1 resuelva un saldo por servicio, el adelanto del otro y comprar el que falta (Codex D2 r2 #2, #4).
+  if (productIds.length !== 1) return
+  const exigen = (
+    await db.product.findMany({
+      where: { id: { in: productIds }, venueId, requireCreditForBooking: true },
+      select: { id: true, requireCreditForBooking: true },
+      take: productIds.length,
+    })
+  ).filter(p => p.requireCreditForBooking === true)
+  if (exigen.length === 0) return
+  const saldos =
+    balanceIds.length > 0
+      ? await db.creditItemBalance.findMany({
+          where: { id: { in: balanceIds }, creditPackPurchase: { venueId } },
+          select: { productId: true },
+          take: balanceIds.length,
+        })
+      : []
+  const sinSaldo = exigen.filter(p => !saldos.some(s => s.productId === p.id))
+  if (sinSaldo.length > 0) {
+    throw new BadRequestError(
+      'Este servicio se paga con créditos: entra a tu cuenta en la página de reservas del negocio y usa o compra un paquete.',
+      'CREDIT_REQUIRED_FOR_BOOKING',
+    )
+  }
+}
+
 export async function redeemCreditsForReservation(
   tx: Prisma.TransactionClient,
   args: {

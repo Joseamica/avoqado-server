@@ -159,7 +159,6 @@
     "android accion:nav:MainTab.TRANSACTIONS.route/guardar-telefono-del-saldo-a-favor: sin página",
     "android accion:nav:MainTab.TRANSACTIONS.route/marcar-es-por-defecto: sin página",
     "android accion:nav:MainTab.TRANSACTIONS.route/marcar-operacion-revisada: sin página",
-    "android accion:nav:MainTab.TRANSACTIONS.route/marcar-resuelta: sin página",
     "android accion:nav:MainTab.TRANSACTIONS.route/pasar-a-carritos-guardados: sin página",
     "android accion:nav:MainTab.TRANSACTIONS.route/reintentar-cuenta-por-pagar: sin página",
     "android accion:nav:MainTab.TRANSACTIONS.route/resolver-cobro-en-efectivo-en-duda: sin página",

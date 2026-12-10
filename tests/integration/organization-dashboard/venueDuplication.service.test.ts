@@ -404,7 +404,8 @@ describe('duplicateVenue — qué copia', () => {
   })
 
   it('no copia conexiones, suscripciones ni comisiones', async () => {
-    const v = await prisma.venue.findUniqueOrThrow({ where: { id: nueva } })
+    // Las llaves de Google salen del omit global (hz:b82ca1b7:D1): se piden a propósito para comprobar que no se copian.
+    const v = await prisma.venue.findUniqueOrThrow({ where: { id: nueva }, omit: { googleAccessToken: false, googleRefreshToken: false } })
     expect(v).toMatchObject({
       googleBusinessProfileConnected: false,
       googlePlaceId: null,

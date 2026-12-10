@@ -180,6 +180,11 @@ async function avisarQueTarda(r: { id: string; venueId: string; confirmationCode
     'Stripe no ha confirmado la devolución. Avoqado la sigue intentando sola y la reserva dirá «Reembolsado» en cuanto quede; ' +
     'no la devuelvas por otro lado. Si en un par de días sigue igual, avísale a soporte.'
   const creadas = await prisma.$transaction(async tx => {
+    // hz:cf0cb7d8:D5 (Codex r1 #2 y r2 #2 de la bandeja): sólo si la reserva SIGUE «en proceso», leída con la misma fila que toma el
+    // «reembolsado»: si otra escritura ya confirmó la devolución, aquí no se abre un caso por un dinero ya devuelto ni se avisa.
+    const sigue = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Reservation" WHERE id = ${r.id} AND "refundStatus" = 'PENDING' AND "depositStatus" = 'PAID' FOR UPDATE`
+    if (sigue.length === 0) return []
     const marca = await tx.moneyAnomaly.createMany({
       data: [
         {

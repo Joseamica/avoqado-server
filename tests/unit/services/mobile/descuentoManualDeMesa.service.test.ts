@@ -120,7 +120,8 @@ function baseEnMemoria() {
   prismaMock.orderDiscount.findMany.mockImplementation(async ({ where }: any) => descuentos.filter(d => coincide(d, where)))
   prismaMock.orderDiscount.findFirst.mockImplementation(async ({ where }: any) => descuentos.find(d => coincide(d, where)) ?? null)
   prismaMock.orderDiscount.create.mockImplementation(async ({ data }: any) => {
-    const fila = { id: nuevoId('od'), appliedToItemIds: [], discountId: null, ...plano(data) }
+    // Como Postgres (`@default(now())`): la fila nueva nace con su fecha; la cascada de % ordena por ella (hz:feb65e93:D1).
+    const fila = { id: nuevoId('od'), appliedToItemIds: [], discountId: null, createdAt: new Date(), ...plano(data) }
     descuentos.push(fila)
     return fila
   })
@@ -537,8 +538,9 @@ describe('D1 · % de MESAS con un premio de sellos en la cuenta', () => {
       },
     )
     Object.assign(orden, { discountAmount: 110, total: 90 })
-    // 40 % = $80 de los $90 que quedan: antes de escribir «no regala»; tras el recálculo real, $100 + $20 + $80 = $200: la cuenta en $0.
-    await expect(applyOrderDiscount(VENUE, creada.id, manual({ value: 40 }), 'sesion-1')).rejects.toMatchObject({
+    // 44.5 % = $89 de los $90 que quedan: antes de escribir «no regala». Tras el recálculo real el 10 % sube a $20 y, en cascada
+    // (hz:feb65e93:D1), el 44.5 % va sobre los $180 que deja: $80.10. $100 + $20 + $80.10 ≥ $200: la cuenta en $0.
+    await expect(applyOrderDiscount(VENUE, creada.id, manual({ value: 44.5 }), 'sesion-1')).rejects.toMatchObject({
       code: 'PERMISSION_DENIED',
     })
     expect(db.descuentos.filter(d => d.orderId === creada.id).map(d => [d.id, Number(d.amount)])).toEqual([

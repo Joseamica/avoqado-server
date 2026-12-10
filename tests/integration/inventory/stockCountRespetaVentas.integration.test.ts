@@ -148,8 +148,11 @@ async function abrirConteo(opts: { productId?: string; rawMaterialId?: string })
 
 /** El PUT del conteo. `contadoHaceMs` es lo que manda una app nueva: hace cuánto contó, con su propio reloj. */
 // Como el ANDROID de hoy: manda la revisión que vio (sin ella, una línea ya aplicada no se reabre; Codex esperado r4, R2).
-async function contar(countId: string, lineaId: string, counted: number, contadoHaceMs?: number) {
+// Una función se mide justo antes del PUT, en el mismo instante en que el servidor toma su «llegada» (hz:545006c0:D4): medida
+// antes de leer la revisión, un runner cargado corría la hora de contar detrás de la venta de 25 ms después (GitHub, 9-dic).
+async function contar(countId: string, lineaId: string, counted: number, haceMs?: number | (() => number)) {
   const { revision } = await prisma.stockCount.findUniqueOrThrow({ where: { id: countId }, select: { revision: true } })
+  const contadoHaceMs = typeof haceMs === 'function' ? haceMs() : haceMs
   await updateStockCount(
     countId,
     venueId,
@@ -402,7 +405,7 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
       await pausa()
       // Al confirmar, ANDROID crea el cíclico, manda las líneas con su edad y confirma.
       const { countId, lineaId } = await abrirConteo({ productId: p.id })
-      await contar(countId, lineaId, 10, Date.now() - contadoEn)
+      await contar(countId, lineaId, 10, () => Date.now() - contadoEn)
 
       await confirmStockCount(countId, venueId, staffId)
 
@@ -420,7 +423,7 @@ describe('D10 · el conteo respeta lo que pasó después de contar', () => {
       await deductStockFIFO(venueId, harina.id, 200, RawMaterialMovementType.USAGE, { reason: 'Venta D10' })
       await pausa()
       const { countId, lineaId } = await abrirConteo({ rawMaterialId: harina.id })
-      await contar(countId, lineaId, 1000, Date.now() - contadoEn)
+      await contar(countId, lineaId, 1000, () => Date.now() - contadoEn)
 
       await confirmStockCount(countId, venueId, staffId)
 

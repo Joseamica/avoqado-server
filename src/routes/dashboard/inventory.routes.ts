@@ -80,6 +80,7 @@ import {
   RejectPurchaseOrderSchema,
   GetPurchaseOrdersQuerySchema,
   PurchaseOrderIdParamsSchema,
+  YaPedidoQuerySchema,
   UpdatePurchaseOrderFeesSchema,
   UpdatePurchaseOrderItemStatusSchema,
   ReceiveAllItemsSchema,
@@ -1012,6 +1013,13 @@ router.get(
 // para todo el mundo. Cualquier ruta ESTÁTICA de este grupo tiene que quedar arriba.
 router.get('/purchase-orders/stats', checkPermission('inventory:read'), purchaseOrderController.getPurchaseOrderStats)
 router.get('/purchase-orders/pending', checkPermission('inventory:read'), purchaseOrderController.getPendingPurchaseOrders)
+// D54: lo que ya viene de estos artículos en OTRAS órdenes abiertas (aviso del asistente; sólo lee). Estática: va aquí arriba.
+router.get(
+  '/purchase-orders/on-order',
+  checkPermission('inventory:read'),
+  validateRequest(YaPedidoQuerySchema),
+  purchaseOrderController.getYaPedido,
+)
 
 /**
  * @openapi

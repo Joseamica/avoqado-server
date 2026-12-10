@@ -32,6 +32,7 @@ import { listarMisDescuentos } from '@/services/public/customerPortal.public.ser
 import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { aplicarCargoConLlave } from '@/controllers/mobile/service-charge.mobile.controller'
 import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
+import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { addAreaTicketItems, openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
 import { buildAreaTicketCode } from '@/lib/areaTicketCode'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
@@ -975,7 +976,8 @@ describe('fresh decisions after waiting', () => {
     expect(publication.mock.calls).toHaveLength(publicationCallsBefore!)
     const stable = await resultOf(splitOrderItems(venueId, o.id, [o.items[1]], staffId))
     expect(stable.error).toBeInstanceOf(BadRequestError)
-    expect(stable.error).toMatchObject({ statusCode: 400, message: PAID_MESSAGE.split })
+    // hz:26a49023:D7: con un abono la cuenta todavía debe: no «ya pagada».
+    expect(stable.error).toMatchObject({ statusCode: 400, message: CUENTA_CON_COBRO_SIN_SEPARAR })
     expect(await state(o)).toEqual(partialState)
     expect(audit.mock.calls).toHaveLength(auditCallsBefore!)
     expect(publication.mock.calls).toHaveLength(publicationCallsBefore!)

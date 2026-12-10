@@ -152,9 +152,14 @@ jobs:
               -c "CREATE DATABASE avoqado_h1a_test_20260808_$w TEMPLATE avoqado_h1a_test_20260808"
           done
           PESADAS='tests/integration/exchanges/exchange(R7|Batch)\.integration\.test\.ts$'
+          # Los casos de dinero leen TODA la base (el vigilante y la bandeja del SUPERADMIN no se filtran por negocio) y sus
+          # pruebas la suponen vacía: en una copia por proceso veían lo que dejaron los archivos anteriores y fallaban con el
+          # producto sano (hz:19aedcbb:D4). Corren solas, primero, en la base limpia (la de arriba sólo la tocan las PESADAS).
+          SOLAS_LIMPIAS='tests/integration/(moneyCases/detectores|superadmin/moneyCases)\.integration\.test\.ts$'
           CI_DB_POR_PROCESO=1 npx jest --selectProjects=integration --maxWorkers=4 --detectOpenHandles=false --workerIdleMemoryLimit=2GB \
             --testPathIgnorePatterns='tests/integration/master-catalog/h1a-migration(?:-(?:lock-safety|replay))?\.integration\.test\.ts$' \
-            --testPathIgnorePatterns="$PESADAS"
+            --testPathIgnorePatterns="$PESADAS" --testPathIgnorePatterns="$SOLAS_LIMPIAS"
+          npx jest --selectProjects=integration --runInBand --detectOpenHandles=false --testPathPattern="$SOLAS_LIMPIAS"
           npx jest --selectProjects=integration --runInBand --detectOpenHandles=false "$PESADAS"
         env:
           ACCESS_TOKEN_SECRET: test-access-token-secret

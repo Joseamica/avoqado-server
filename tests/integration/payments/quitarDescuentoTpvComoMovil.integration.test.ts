@@ -194,8 +194,10 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
       cobro: (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { paymentStatus: true } })).paymentStatus,
     })
 
-    it('quitar el $1 re-derivaría los dos 40 % a $40 y la cuenta quedaría en $20 (< $30 cobrados) ⇒ se rechaza con la causa y nada se mueve', async () => {
+    it('filas de antes de la cascada: quitar el $1 re-derivaría los dos 40 % a $40 y la cuenta quedaría en $20 (< $30 cobrados) ⇒ se rechaza con la causa y nada se mueve', async () => {
       const orderId = await conAbono()
+      // Guardadas por un SERVIDOR anterior a la cascada (hz:feb65e93:D1): sin la marca, cada % se re-deriva sobre la cuenta llena.
+      await prisma.$executeRaw`UPDATE "OrderDiscount" SET reparto = reparto - 'sobreLoRebajado' WHERE "orderId" = ${orderId} AND type = 'PERCENTAGE'`
       const antes = await foto(orderId)
       expect(antes).toEqual({
         filas: [
@@ -214,6 +216,19 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
         message: expect.stringContaining('primero devuelve el pago'),
       })
       expect(await foto(orderId)).toEqual(antes)
+    })
+
+    it('en cascada (hz:feb65e93:D1): quitar el $1 deja el 40 % de B sobre lo que deja A ($24), la cuenta en $36 ≥ $30 cobrados, y pasa', async () => {
+      const orderId = await conAbono()
+      await quitar.tpv(orderId, (await fila(orderId, 'Uno')).id)
+      expect(await foto(orderId)).toEqual({
+        filas: [
+          ['Cuarenta A', '40.00'],
+          ['Cuarenta B', '24.00'],
+        ],
+        cabecera: { subtotal: '100.00', descuento: '64.00', total: '36.00', saldo: '6.00' },
+        cobro: 'PARTIAL',
+      })
     })
 
     it('control — con el abono, quitar un descuento que deja la cuenta arriba de lo cobrado sigue pasando en la TPV', async () => {

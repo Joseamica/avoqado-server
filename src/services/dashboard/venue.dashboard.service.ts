@@ -25,6 +25,7 @@
  * - Framework independent: Could switch from Express to Fastify without touching services
  */
 import prisma from '../../utils/prismaClient'
+import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { effectiveExchangesEnabled } from '../exchanges/exchangeRules'
 import { storeCreditAvailable } from '../storeCredit/storeCreditTender'
@@ -164,7 +165,7 @@ export async function listVenuesForOrganization(orgId: string, _queryOptions: an
 export async function getVenueById(
   orgId: string,
   venueId: string,
-  options?: { skipOrgCheck?: boolean },
+  options?: { skipOrgCheck?: boolean; conDocumentosKyc?: boolean },
 ): Promise<Venue & { exchangesEnabledEffective: boolean; storeCreditOnly: boolean; storeCreditAvailable: boolean }> {
   // SUPERADMIN can access venues across organizations (skipOrgCheck = true)
   // Other roles (including OWNER) are restricted to their own organization
@@ -175,6 +176,8 @@ export async function getVenueById(
 
   const venue = await prisma.venue.findFirst({
     where: whereClause,
+    // Las ligas del KYC sólo para quien puede verlas (hz:9ec1f8a5:D2); el controlador lo decide con puedeVerDocumentosKyc.
+    ...(options?.conDocumentosKyc ? { omit: CON_DOCUMENTOS_KYC } : {}),
     // 🔴 Aquí NUNCA se incluyen relaciones que crecen con cada venta (orders, payments,
     // transactions, shifts, reviews). Incidente 2026-09-01: con 33k órdenes + 33k pagos
     // de Testarudo, cada carga del dashboard materializaba ~66k filas → bloqueos del
@@ -258,7 +261,30 @@ export async function getVenueBySlug(orgId: string, venueSlug: string, options?:
   return venue as Venue
 }
 
-export async function updateVenue(orgId: string, venueId: string, updateData: any, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
+// hz:f32fb920:D6 — campos cuyo VALOR no va a la bitácora, sólo que cambiaron: los que por su nombre son llaves, contraseñas, tokens o
+// cuentas de cobro (también uno que se agregue después), y las imágenes, cuya liga de Firebase trae el token de descarga (Codex r1 #1).
+// Por nombre y no con una lista de comillas: GitGuardian tomaba la lista por contraseñas reales.
+const NOMBRE_SENSIBLE = /pass|key|token|secret|merchantid|account|image|logo/i
+const sinValorEnBitacora = (campo: string) => NOMBRE_SENSIBLE.test(campo)
+
+/** Lo que cambió en un guardado, campo por campo (antes → después), para la bitácora. Los campos sin cambio no se anotan. */
+function cambiosParaLaBitacora(antes: Record<string, unknown>, despues: Record<string, unknown>, campos: string[]) {
+  const cambios: Record<string, { antes: unknown; despues: unknown } | { cambio: true }> = {}
+  for (const campo of campos) {
+    const a = antes[campo] ?? null
+    const d = despues[campo] ?? null
+    if (JSON.stringify(a) === JSON.stringify(d)) continue
+    cambios[campo] = sinValorEnBitacora(campo) ? { cambio: true } : { antes: a, despues: d }
+  }
+  return cambios
+}
+
+export async function updateVenue(
+  orgId: string,
+  venueId: string,
+  updateData: any,
+  options?: { skipOrgCheck?: boolean; staffId?: string },
+): Promise<Venue> {
   // Verify that the venue belongs to the organization (unless SUPERADMIN)
   const whereClause: any = { id: venueId }
   if (!options?.skipOrgCheck) {
@@ -356,14 +382,19 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     }
   })
 
-  const escribir = (client: Prisma.TransactionClient) =>
-    client.venue.update({
+  // hz:f32fb920:D6 (Codex r2 #1): el «antes» de la bitácora es la fila releída con la sucursal tomada (la toma quien llama a `escribir`):
+  // con dos guardados casi a la vez, el segundo no se atribuye lo que ya cambió el primero, en ningún campo.
+  let antesDelGuardado: Record<string, unknown> = existingVenue
+  const escribir = async (client: Prisma.TransactionClient) => {
+    antesDelGuardado = (await client.venue.findUnique({ where: { id: venueId } })) ?? existingVenue
+    return client.venue.update({
       where: { id: venueId },
       data: venueUpdateData,
       include: {
         features: true,
       },
     })
+  }
   // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
   // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
   // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
@@ -376,7 +407,13 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
           }
           return escribir(tx)
         })
-      : await escribir(prisma)
+      : await prisma.$transaction(
+          async tx => {
+            await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+            return escribir(tx)
+          },
+          { timeout: 15_000 }, // Codex r4 #2: espera la fila como el UPDATE suelto de antes, no los 5 s de Prisma
+        )
 
   // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
@@ -429,12 +466,16 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     }
   }
 
-  logAction({
+  // hz:f32fb920:D6: quién guardó y qué cambió (antes → después). Antes iba sin autor y sólo con los nombres de los campos enviados.
+  void logAction({
+    staffId: options?.staffId ?? null,
     venueId,
     action: 'VENUE_UPDATED',
     entity: 'Venue',
     entityId: venueId,
-    data: { changes: Object.keys(venueUpdateData) },
+    data: {
+      changes: cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData)),
+    } as Prisma.InputJsonValue,
   })
 
   return updatedVenue

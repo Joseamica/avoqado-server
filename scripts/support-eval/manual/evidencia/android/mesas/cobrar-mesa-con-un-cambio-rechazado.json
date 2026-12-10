@@ -1,0 +1,93 @@
+{
+  "pagina": "android/mesas/cobrar-mesa-con-un-cambio-rechazado",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33",
+  "version": "2.25.78 · candidata; revisar contra la etiqueta de la app al publicar",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt",
+      "linea": 110,
+      "cita": "«Otras operaciones y revisiones anteriores» en Ventas › Pendientes abre las revisiones."
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
+      "linea": 445,
+      "cita": "«Marcar resuelta» sale en «Operaciones rechazadas» para quien puede resolver."
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1968,
+      "cita": "«Guardar» manda lo agregado a la cuenta."
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 1957,
+      "cita": "«Pagar» abre el cobro de la mesa."
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tables:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3079
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 158
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Mientras el cambio no tiene respuesta, el aviso dice que hay cambios sin sincronizar; al llegar el rechazo cambia solo.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 1602
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Aviso de cambio rechazado al tocar Pagar.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 17
+    },
+    {
+      "ruta": "Aviso de pre-cuenta con un cambio rechazado.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 19
+    },
+    {
+      "ruta": "Quién puede resolver una operación.",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 47
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Tablet Sunmi CPad (laboratorio)",
+    "version": "2.25.77-dev (73), build de QA del commit 1e6b669c0 de la rama fix/mesa-cambio-rechazado",
+    "apkSha256": "1c891a899937d6c11c7dd221688a4f0c8f274ab1e0e14fb8ff18e1168840ecda",
+    "fecha": "2026-12-09",
+    "fotos": [
+      "docs/audit/2026-12-09-d1-mesa-cambio-rechazado/full-testing/2-rechazado-cambia-solo.png (workspace)",
+      "docs/audit/2026-12-09-d1-mesa-cambio-rechazado/full-testing/3-pre-cuenta-plano.png (workspace)",
+      "docs/audit/2026-12-09-d1-mesa-cambio-rechazado/full-testing/5-operaciones-por-revisar.png (workspace)",
+      "docs/audit/2026-12-09-d1-mesa-cambio-rechazado/full-testing/6-cobrada-tras-resolver.png (workspace)",
+      "docs/audit/2026-12-09-d1-mesa-cambio-rechazado/full-testing/8-vuelve-la-conexion-cambia-solo.png (workspace)"
+    ],
+    "filasCreadas": [
+      "Base desechable: una cuenta de mesa con un renglón rechazado, resuelto y cobrado en efectivo ($30, un solo pago)"
+    ],
+    "nota": "Sin red, servidor colgado, respuesta perdida y red lenta."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

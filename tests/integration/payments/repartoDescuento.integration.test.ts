@@ -229,6 +229,7 @@ describe('recálculos', () => {
       conPromociones: false,
       espejo: false,
       renglones: { [cafe.id]: 1000, [pan.id]: 500 },
+      sobreLoRebajado: true,
     })
     expect(await cabecera(orderId)).toEqual({ subtotal: 150, descuento: 15, total: 135, saldo: 135 })
   })
@@ -289,6 +290,7 @@ describe('móvil', () => {
       conPromociones: true,
       espejo: false,
       renglones: { [cafe.id]: 667, [pan.id]: 333 },
+      sobreLoRebajado: true,
     })
     expect(await cabecera(creada.id)).toEqual({ subtotal: 90, descuento: 10, total: 80, saldo: 80 })
   })
@@ -320,6 +322,7 @@ describe('móvil', () => {
       conPromociones: true,
       espejo: false,
       renglones: { [cafe.id]: 643, [pan.id]: 357 },
+      sobreLoRebajado: true,
     })
     expect(await cabecera(creada.id)).toEqual({ subtotal: 150, descuento: 20, total: 130, saldo: 130 })
   })
@@ -357,6 +360,7 @@ describe('terminal', () => {
       base: [cafe.id],
       espejo: false,
       renglones: { [cafe.id]: 2000 },
+      sobreLoRebajado: true,
     })
     expect(await cabecera(o.id)).toEqual({ subtotal: 150, descuento: 70, total: 80, saldo: 80 })
   })
@@ -638,6 +642,7 @@ describe('cupón', () => {
       espejo: false,
       tope: 12,
       renglones: { [cafe.id]: 800, [pan.id]: 400 },
+      sobreLoRebajado: true,
     })
     expect(await cabecera(orderId)).toEqual({ subtotal: 150, descuento: 12, total: 138, saldo: 138 })
   })
@@ -677,7 +682,14 @@ describe('cartilla y cupón juntos', () => {
       regalo: true,
       renglones: { [cafe.id]: 10000 },
     })
-    expect(filaDiez.reparto).toEqual({ v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { [pan.id]: 1000 } })
+    expect(filaDiez.reparto).toEqual({
+      v: 1,
+      alcance: 'CUENTA',
+      conPromociones: true,
+      espejo: false,
+      renglones: { [pan.id]: 1000 },
+      sobreLoRebajado: true,
+    })
     expect(await cabecera(o.id)).toMatchObject({ descuento: 110, total: 40 })
   })
 })

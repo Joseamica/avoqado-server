@@ -607,8 +607,9 @@ export const UpdatePurchaseOrderSchema = z.object({
     .object({
       operationId: purchaseOrderOperationId,
       status: z.nativeEnum(PurchaseOrderStatus).optional(),
-      expectedDeliveryDate: z.string().datetime().optional(),
-      notes: z.string().optional(),
+      // D56: `null` borra el dato; omitirlo lo conserva (paneles anteriores).
+      expectedDeliveryDate: z.string().datetime().nullable().optional(),
+      notes: z.string().nullable().optional(),
       items: z
         .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').nullish() })))
         .min(1, 'La orden de compra necesita al menos un renglón')
@@ -659,6 +660,24 @@ export const GetPurchaseOrdersQuerySchema = z.object({
     pendingCountOnly: z.enum(['true', 'false'], { message: 'El indicador de sólo conteo debe ser verdadero o falso' }).optional(),
     pendingPage: z.string().optional(),
     search: z.string().optional(),
+  }),
+})
+
+// D54: ids separados por coma (un arreglo en la URL se rompe pasados 20 valores). Hasta 100 por lista; el servicio
+// vuelve a contar las dos juntas.
+const LISTA_DE_IDS = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(,[A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,99}$/
+const listaDeIds = () =>
+  z
+    .string({ message: 'La lista de artículos no es válida' })
+    .regex(LISTA_DE_IDS, { message: 'La lista de artículos no es válida (hasta 100, separados por coma)' })
+    .optional()
+
+export const YaPedidoQuerySchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    rawMaterialIds: listaDeIds(),
+    productIds: listaDeIds(),
+    excludeOrderId: existingId('La orden que se edita no es válida').optional(),
   }),
 })
 

@@ -183,7 +183,7 @@ describe('Candado de la oferta · la tablet sólo canjea exactamente lo que most
       ['otra caja gastó puntos', () => txFalso(cuenta(500), 400), config, 'Puntos insuficientes: el cliente tiene 400'],
       ['apagaron el programa', () => txFalso(cuenta(500)), { ...config, active: false }, 'El programa de lealtad no está activo'],
       ['la clienta ya no está en la cuenta', () => txFalso({ ...cuenta(500), customerId: 'beto' }), config, 'no está en esta cuenta'],
-      ['registraron un abono', () => txFalso({ ...cuenta(500), paymentStatus: 'PARTIAL' }), config, 'ya pagada'],
+      ['registraron un abono', () => txFalso({ ...cuenta(500), paymentStatus: 'PARTIAL' }), config, 'ya tiene un pago'],
       ['ya no queda nada que descontar', () => txFalso(cuenta(100, 100)), config, 'no genera descuento'],
       ['subieron el mínimo', () => txFalso(cuenta(500)), { ...config, minPointsRedeem: 1000 }, 'al menos'],
     ]

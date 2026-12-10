@@ -11,6 +11,10 @@ sourceRepo: avoqado-android
 sourceRef: d6c3f302cb00ce545e3b1f07923438ffef463b44
 deviceTested: 2026-11-20
 keywords:
+  - el descuento de la cuenta salió menos
+  - el porcentaje no es la mitad
+  - la cuenta quedó en cero con dos descuentos
+  - el segundo porcentaje salió menos
   - no sale el descuento
   - descuento de cupón
   - descuento
@@ -72,6 +76,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Un artículo de una promoción no se abre al tocarlo: no se le da cortesía suelta.
 - Un descuento con tope de usos (en el panel, *Usos Totales Máximos* o *Usos Máximos por Cliente*) no entra en una venta con vales. Si al emitir un vale aparece «El descuento «…» tiene tope de usos y no se puede poner en un vale: emite el vale sin ese descuento.», el vale no salió: quita ese producto del carrito, agrégalo sin ese descuento y emite el vale otra vez.
 - Si al cobrar una venta con vales aparece «El descuento «…» tiene tope de usos y no se puede usar en una venta con vales: quítalo de ese producto para cobrar.», la venta no se cobró: quita el producto suelto que lleva ese descuento, agrégalo sin él y vuelve a cobrar.
+- En una cuenta de *Mesas*, un descuento de toda la cuenta en porcentaje se calcula sobre lo que queda de cada producto después de sus propios descuentos (también un 2×1, una cortesía o un premio). Ejemplo: una pizza de $189 con 80 % y un café de $30, con 50 % de la cuenta, rebajan $151.20 y $33.90, y la cuenta queda en $33.90, en el orden en que los pongas. Dos descuentos de toda la cuenta en porcentaje van uno sobre lo que dejó el otro: 10 % y 20 % en una cuenta de $150 rebajan $15 y $27, y la cuenta queda en $108, en cualquier orden. Si la cuenta se abrió antes de este cambio, el porcentaje que ya tenía conserva su importe.
 - Si en una cuenta de *Mesas* un descuento dice «Fija: viene del cobro de vales» y su *Quitar* sale en gris, al tocarlo aparece «Esta rebaja quedó fija al cobrar los vales y no se quita desde la caja. Si hay que cambiarla, avisa a un encargado.»: esa rebaja no se quita desde la caja. En versiones anteriores a la 2.25.52, *Quitar* se ve activo y al tocarlo sale «Este descuento quedó fijo al cobrar los vales y no se quita desde la caja…».
 - Si al aplicar un descuento en una cuenta de *Mesas* aparece «Discount "…" has reached its usage limit», ese descuento ya usó todos sus usos (su tope): no se aplicó. Elige otro o deja la cuenta sin él. Cada cuenta de *Mesas* que lleva el descuento gasta un uso al aplicarlo; quitarlo de la cuenta, o anular la cuenta sin cobrar, regresa el uso (salvo la cortesía del catálogo, abajo).
 - En una cuenta de *Mesas*, un descuento de tipo cortesía sin monto máximo hace lo mismo que *Cortesía en la cuenta*: deja en $0.00 los productos que ya están en la cuenta, cada uno con «Cortesía · <nombre del descuento>», y no aparece en «Aplicados» ni tiene *Quitar*. Lo que agregues después se cobra. Pide el permiso de dar cortesías (o el PIN de un gerente), gasta un uso al aplicarla y ese uso no regresa aunque después anules productos o la cuenta. Si la cuenta ya tenía un descuento de toda la cuenta, ése sigue y cuenta para lo que agregues. Si sale «La cuenta no tiene artículos por dar de cortesía», no había productos que regalar. Un descuento de tipo cortesía con monto máximo es un descuento normal de hasta ese monto y sí queda en «Aplicados»; si sale «La cuenta ya no tiene nada por descontar», a los productos ya no les quedaba nada que descontar, o la cortesía tiene un monto máximo de $0 (pídele al dueño que lo corrija en el panel); no se aplicó ni se gastó el uso, y un cargo por servicio se sigue cobrando.

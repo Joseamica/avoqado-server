@@ -8,6 +8,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { esErrorTransitorio } from '@/services/shared/erroresTransitorios'
+import { CUENTA_CON_COBRO_SIN_DIVIDIR, CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { prismaMock } from '../../../__helpers__/setup'
 import {
   updateOrderDetails,
@@ -447,6 +448,32 @@ describe('locked mobile writers', () => {
     expect(logAction).not.toHaveBeenCalled()
   })
 
+  // hz:26a49023:D7: con un abono la cuenta todavía debe: no «ya pagada». Sin consulta nueva en el rechazo (Codex r1 #3: una consulta
+  // que se vence ahí volvía RETRY en la cola un rechazo definitivo).
+  it.each([
+    ['split', CUENTA_CON_COBRO_SIN_SEPARAR],
+    ['splitBySeat', CUENTA_CON_COBRO_SIN_DIVIDIR],
+  ] as const)('%s con un abono (PARTIAL) dice «ya tiene un cobro registrado», no consulta cobros y no escribe', async (name, texto) => {
+    tx.order.findFirst.mockResolvedValue({ ...ORDER, paymentStatus: 'PARTIAL', paidAmount: 20 })
+
+    const error = await writers[name]().catch((e: unknown) => e)
+    expect(error).toMatchObject({ statusCode: 400, message: texto })
+    expect((error as Error).message).not.toMatch(/ya pagada/)
+    expect(tx.payment.groupBy).not.toHaveBeenCalled()
+    expect(committed).toBe(false)
+    expect(txWrites()).toEqual([])
+  })
+
+  it.each([
+    ['split', CUENTA_CON_COBRO_SIN_SEPARAR],
+    ['splitBySeat', CUENTA_CON_COBRO_SIN_DIVIDIR],
+  ] as const)('%s con un cobro registrado y la cabecera en PENDING dice «ya tiene un cobro registrado»', async (name, texto) => {
+    tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 20, tipAmount: 0 } }])
+
+    await expect(writers[name]()).rejects.toMatchObject({ statusCode: 400, message: texto })
+    expect(txWrites()).toEqual([])
+  })
+
   it.each(ALL)('%s treats an Order the lock cannot see (missing/other venue) as not found and writes nothing', async name => {
     tx.$queryRaw.mockResolvedValue([])
 
@@ -779,9 +806,18 @@ describe('writer-specific fresh decisions', () => {
     tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
     tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
 
-    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toThrow(
-      'No se puede modificar una orden ya pagada',
-    )
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: 'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
+    // hz:26a49023:D1: con lo que la tablet enseñó, sigue siendo el 409 del candado (con su código), no el del abono.
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff', { monto: 10 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'LOYALTY_OFFER_CHANGED',
+      message:
+        'La cuenta cambió: Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
     expect(tx.customer.updateMany).not.toHaveBeenCalled()
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
   })
@@ -903,7 +939,7 @@ describe('writer-specific fresh decisions', () => {
     expect(tx.orderDiscount.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         loyaltyTransactionId: 'lt-new',
-        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {} },
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {}, sobreLoRebajado: true },
       }),
     })
   })
@@ -1162,7 +1198,16 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
       where: { id: 'od-1' },
-      data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { line: 1053, combo: 947 } } },
+      data: {
+        reparto: {
+          v: 1,
+          alcance: 'CUENTA',
+          conPromociones: true,
+          espejo: false,
+          renglones: { line: 1053, combo: 947 },
+          sobreLoRebajado: true,
+        },
+      },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
     // D6: el descuento de cuenta deja su rastro en la MISMA transacción, antes del commit.
