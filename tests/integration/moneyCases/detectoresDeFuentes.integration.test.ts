@@ -350,12 +350,24 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     expect(retenida).toEqual(expect.objectContaining({ venueId, owner: 'Avoqado' }))
     expect(retenida?.amount?.toFixed(2)).toBe('115.00')
     expect(retenida?.observedState).toEqual(
-      expect.objectContaining({ solicitud: ids.retenida, accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT' }),
+      expect.objectContaining({
+        solicitud: ids.retenida,
+        registrado: false,
+        accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+        senales: ['TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT', 'TERMINAL_PAYMENT_TERMINAL_CLAIM_AFTER_RELEASE'],
+      }),
     )
     // Retenida y después registrada: un solo caso, el del aprobado tardío.
     expect(await cuantos(`cobro-tras-liberar:${ids.retenidaLuegoRegistrada}`)).toBe(1)
     const registrada = await caso(`cobro-tras-liberar:${ids.retenidaLuegoRegistrada}`, 'CARD_APPROVED_LATE')
-    expect(registrada?.observedState).toEqual(expect.objectContaining({ registrado: true, paymentId: ids.registradoTrasRetener }))
+    expect(registrada?.observedState).toEqual(
+      expect.objectContaining({
+        registrado: true,
+        paymentId: ids.registradoTrasRetener,
+        // El mismo caso enseña que antes llegó una señal sin registrar (Codex r2 #2).
+        senales: ['TERMINAL_PAYMENT_UNBOUND_PAYMENT_AFTER_RELEASE', 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'],
+      }),
+    )
 
     await abrirCasosPorDetectores([])
     expect(await cuantos(`cobro-tras-liberar:${ids.retenida}`)).toBe(1)

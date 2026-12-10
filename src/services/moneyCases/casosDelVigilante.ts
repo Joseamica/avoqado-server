@@ -339,8 +339,8 @@ async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Prom
  *  - Sin registrar: llegó una señal de cobro que NO se pudo registrar (el banco aprobó otro importe, un cobro sin ligar, una
  *    referencia repetida, la terminal dijo que cobró, o evidencia que no acredita su terminal). Su bitácora va con la solicitud y
  *    se avisa por correo. Monto = el PEDIDO (cobro + propina de la solicitud; el del banco puede diferir).
- * El registrado corre primero, así que si las dos esperan caso en la misma corrida nace el que tiene el cobro. Si nació el de la
- * señal y el cobro se registra después, el caso sigue siendo uno: el motivo pide revisar en la solicitud. Ningún caso se escribe en
+ * Las dos se leen en la MISMA consulta y, por solicitud, gana el registrado. Si nació el de la señal y el cobro se registra
+ * después, el caso sigue siendo uno: el motivo pide revisar en la solicitud. Ningún caso se escribe en
  * la transacción del cobro (Codex r2 #1 de la bandeja): nacen aquí, desde la bitácora guardada.
  */
 export const ACCION_APROBADO_TARDIO = 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'
@@ -361,76 +361,65 @@ const MOTIVO_DEL_COBRO_TRAS_LIBERAR =
 
 export async function abrirCasosDeAprobadosTardios(): Promise<number> {
   return enTransaccionCorta(async db => {
+    // UNA sola consulta (una sola foto de la base) para las dos fuentes: por solicitud, la bitácora del cobro registrado si la
+    // hay, si no la primera señal sin registrar (Codex r2 #1 de hz:7bebcbb5:D1: con dos lecturas, un cobro registrado entre una y
+    // otra abría el caso como «no registrado»). `senales` lista TODAS las de la solicitud, así un segundo cargo de la misma
+    // solicitud (reintento de la Nexgo) queda a la vista en el mismo caso (Codex r2 #2).
     const sinCaso = await db.$queryRawUnsafe<
-      Array<{ solicitud: string; venue_id: string | null; monto: string | null; data: Record<string, unknown> }>
-    >(
-      `SELECT a."entityId" AS solicitud, a."venueId" AS venue_id,
-              (p.amount + COALESCE(p."tipAmount", 0))::text AS monto, a.data
-       FROM "ActivityLog" a
-       LEFT JOIN "Payment" p ON p.id = a.data->>'paymentId' AND p."venueId" = a."venueId"
-       WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
-         AND a.action = $2 AND a."entityId" IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || a."entityId" AND m.category = $4)
-       ORDER BY a."createdAt", a.id
-       LIMIT ${CASOS_POR_CORRIDA}`,
-      DIAS_DE_LOS_DETECTORES,
-      ACCION_APROBADO_TARDIO,
-      llaveDeCobroTrasLiberar(''),
-      CATEGORIA_APROBADO_TARDIO,
-    )
-    return abrirCasos(
-      db,
-      sinCaso.map(a => ({
-        category: CATEGORIA_APROBADO_TARDIO,
-        key: llaveDeCobroTrasLiberar(a.solicitud),
-        venueId: a.venue_id,
-        amount: a.monto,
-        expectedState: { orderId: (a.data.orderId as string | null) ?? null, motivo: MOTIVO_DEL_COBRO_TRAS_LIBERAR },
-        observedState: { ...a.data, solicitud: a.solicitud, registrado: true, monto: a.monto } as Prisma.InputJsonValue,
-      })),
-    )
-  })
-}
-
-export async function abrirCasosDeSenalesSinRegistrar(): Promise<number> {
-  return enTransaccionCorta(async db => {
-    const sinCaso = await db.$queryRawUnsafe<
-      Array<{ solicitud: string; venue_id: string | null; accion: string; monto: string | null; data: Record<string, unknown> }>
+      Array<{
+        solicitud: string
+        venue_id: string | null
+        accion: string
+        monto: string | null
+        senales: string[] | null
+        data: Record<string, unknown>
+      }>
     >(
       `SELECT * FROM (
          SELECT DISTINCT ON (a."entityId") a."entityId" AS solicitud, a."venueId" AS venue_id, a.action AS accion, a.data,
                 a."createdAt" AS creada, a.id AS bitacora,
-                ((s."amountCents" + COALESCE(s."tipCents", 0))::numeric / 100)::numeric(12, 2)::text AS monto
+                CASE WHEN a.action = $2 THEN (p.amount + COALESCE(p."tipAmount", 0))::text
+                     ELSE ((s."amountCents" + COALESCE(s."tipCents", 0))::numeric / 100)::numeric(12, 2)::text END AS monto,
+                (SELECT array_agg(l.action ORDER BY l."createdAt", l.id) FROM "ActivityLog" l
+                 WHERE l.entity = 'TerminalPaymentRequest' AND l."entityId" = a."entityId"
+                   AND (l.action = $2 OR l.action = ANY($3::text[]))) AS senales
          FROM "ActivityLog" a
+         LEFT JOIN "Payment" p ON a.action = $2 AND p.id = a.data->>'paymentId' AND p."venueId" = a."venueId"
          LEFT JOIN "TerminalPaymentRequest" s ON s.id = a."entityId" AND s."venueId" = a."venueId"
          WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
-           AND a.action = ANY($2::text[]) AND a."entityId" IS NOT NULL
-           AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || a."entityId" AND m.category = $4)
-         ORDER BY a."entityId", a."createdAt", a.id
+           AND (a.action = $2 OR a.action = ANY($3::text[])) AND a."entityId" IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $4 || a."entityId" AND m.category = $5)
+         -- El registrado gana; si no hay, la primera señal.
+         ORDER BY a."entityId", (a.action = $2) DESC, a."createdAt", a.id
        ) primera
        ORDER BY primera.creada, primera.bitacora
        LIMIT ${CASOS_POR_CORRIDA}`,
       DIAS_DE_LOS_DETECTORES,
+      ACCION_APROBADO_TARDIO,
       ACCIONES_DE_SENAL_SIN_REGISTRAR,
       llaveDeCobroTrasLiberar(''),
       CATEGORIA_APROBADO_TARDIO,
     )
     return abrirCasos(
       db,
-      sinCaso.map(r => ({
-        category: CATEGORIA_APROBADO_TARDIO,
-        key: llaveDeCobroTrasLiberar(r.solicitud),
-        venueId: r.venue_id,
-        amount: r.monto,
-        expectedState: { orderId: (r.data.orderId as string | null) ?? null, motivo: MOTIVO_DEL_COBRO_TRAS_LIBERAR },
-        observedState: {
-          ...r.data,
-          solicitud: r.solicitud,
-          registrado: false,
-          accion: r.accion,
-          montoPedido: r.monto,
-        } as Prisma.InputJsonValue,
-      })),
+      sinCaso.map(a => {
+        const registrado = a.accion === ACCION_APROBADO_TARDIO
+        return {
+          category: CATEGORIA_APROBADO_TARDIO,
+          key: llaveDeCobroTrasLiberar(a.solicitud),
+          venueId: a.venue_id,
+          amount: a.monto,
+          expectedState: { orderId: (a.data.orderId as string | null) ?? null, motivo: MOTIVO_DEL_COBRO_TRAS_LIBERAR },
+          observedState: {
+            ...a.data,
+            solicitud: a.solicitud,
+            registrado,
+            accion: a.accion,
+            senales: a.senales ?? [],
+            ...(registrado ? { monto: a.monto } : { montoPedido: a.monto }),
+          } as Prisma.InputJsonValue,
+        }
+      }),
     )
   })
 }
@@ -592,7 +581,6 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
 const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => Promise<number>]> = [
   ['tarjetasTardias', 'tarjetas tardías', abrirCasosDeTarjetasTardias],
   ['aprobadosTardios', 'aprobados tardíos', abrirCasosDeAprobadosTardios],
-  ['retenidas', 'señales de cobro sin registrar', abrirCasosDeSenalesSinRegistrar],
   ['blumonSinAviso', 'cobros de Blumon sin aviso', abrirCasosDeCobrosBlumonSinAviso],
   ['blumonHuerfanos', 'avisos de Blumon sin cobro', abrirCasosDeAvisosBlumonHuerfanos],
   // hz:cf0cb7d8:D5: la devolución de depósito que Stripe rechazó (su propia transacción corta, en depositosRechazados.ts).

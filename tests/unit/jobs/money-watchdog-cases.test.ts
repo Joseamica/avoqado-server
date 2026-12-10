@@ -41,7 +41,6 @@ const info = logger.info as jest.Mock
 const FUENTES_EN_CERO = {
   tarjetasTardias: 0,
   aprobadosTardios: 0,
-  retenidas: 0,
   blumonSinAviso: 0,
   blumonHuerfanos: 0,
   depositosRechazados: 0,
@@ -127,14 +126,11 @@ function responder(r: {
   sinAviso?: unknown
   huerfanos?: unknown
   depositos?: unknown
-  retenidas?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
-    // Marca propia de la consulta de señales sin registrar (no DISTINCT ON: la de D4 también lo usa).
-    if (sql.includes('JOIN "TerminalPaymentRequest" s')) return valor(r.retenidas)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -466,7 +462,6 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
       vigilante: 0,
       aprobadosTardios: 0,
-      retenidas: 0,
       blumonSinAviso: 0,
       blumonHuerfanos: 0,
       depositosRechazados: 0,
@@ -514,7 +509,6 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       vigilante: 0,
       tarjetasTardias: 0,
       aprobadosTardios: 0,
-      retenidas: 0,
       blumonSinAviso: 0,
       blumonHuerfanos: 0,
     })
@@ -541,6 +535,8 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
   const aprobado = {
     solicitud: 'tpr-tarde',
     venue_id: 'venue',
+    accion: 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',
+    senales: ['TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'],
     monto: '154.00',
     data: {
       requestId: 'req-1',
@@ -594,11 +590,12 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     expect(params).toEqual([
       casos.DIAS_DE_LOS_DETECTORES,
       'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',
+      casos.ACCIONES_DE_SENAL_SIN_REGISTRAR,
       'cobro-tras-liberar:',
       'CARD_APPROVED_LATE',
     ])
-    // La llave es la SOLICITUD: la misma que la de la señal sin registrar, así la base deja un solo caso (hz:7bebcbb5:D1, Codex r1).
-    expect(sql).toContain('m."stripeEventId" = $3 || a."entityId"')
+    // La llave es la SOLICITUD, para el registrado y para la señal sin registrar: la base deja un solo caso (hz:7bebcbb5:D1).
+    expect(sql).toContain('m."stripeEventId" = $4 || a."entityId"')
   })
 
   it('D3 · un cobro de Blumon sin aviso ⇒ abre BLUMON_PAYMENT_WITHOUT_WEBHOOK con monto = cobro + propina', async () => {
@@ -738,26 +735,21 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
 })
 
 describe('señal de cobro sobre una venta ya liberada que no quedó registrada (hz:7bebcbb5:D1)', () => {
-  const aprobado = {
-    solicitud: 'tpr-1',
-    venue_id: 'venue',
-    monto: '154.00',
-    data: { requestId: 'req-1', paymentId: 'pTarde', orderId: 'o-1', previousFailureCode: 'NO_EVIDENCE_AFTER_WINDOW' },
-  }
   const caso = (categoria: string) => db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === categoria)?.[0]
-  const retenida = {
+  const senal = {
     solicitud: 'tpr-1',
     venue_id: 'venue',
     accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
     monto: '115.00',
+    senales: ['TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT', 'TERMINAL_PAYMENT_TERMINAL_CLAIM_AFTER_RELEASE'],
     data: { requestId: 'req-1', orderId: 'o-1', amountCents: 10000, previousFailureCode: 'NO_EVIDENCE_AFTER_WINDOW', eventLogId: 'ev-1' },
   }
 
-  it('una señal sin caso ⇒ abre el caso de la SOLICITUD (misma llave y categoría que el aprobado tardío), con el monto pedido', async () => {
-    responder({ retenidas: [retenida] })
+  it('una señal sin registrar ⇒ el caso de la SOLICITUD (misma llave y categoría que el registrado), monto pedido y todas sus señales', async () => {
+    responder({ aprobados: [senal] })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
     const r = await casos.abrirCasosPorDetectores([])
-    expect(r.retenidas).toBe(1)
+    expect(r.aprobadosTardios).toBe(1)
     expect(caso('CARD_APPROVED_LATE')).toEqual({
       data: [
         expect.objectContaining({
@@ -770,6 +762,7 @@ describe('señal de cobro sobre una venta ya liberada que no quedó registrada (
             registrado: false,
             montoPedido: '115.00',
             accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+            senales: senal.senales,
             eventLogId: 'ev-1',
           }),
         }),
@@ -778,62 +771,28 @@ describe('señal de cobro sobre una venta ya liberada que no quedó registrada (
     })
   })
 
-  it('lee las 5 bitácoras de señales sin registrar (una por solicitud), sin caso y con tope', async () => {
+  it('UNA consulta para las dos fuentes: por solicitud gana el registrado, con todas las señales de la solicitud (Codex r2 #1 y #2)', async () => {
     responder({})
     await casos.abrirCasosPorDetectores([])
-    const [sql, ...params] = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('JOIN "TerminalPaymentRequest" s')) as [
-      string,
-      ...unknown[],
-    ]
+    const lecturas = db.$queryRawUnsafe.mock.calls.filter((c: unknown[]) => c.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'))
+    expect(lecturas).toHaveLength(1)
+    const [sql] = lecturas[0] as [string]
     expect(sql).toContain('DISTINCT ON (a."entityId")')
-    expect(sql).toContain('a.action = ANY($2::text[])')
-    expect(sql).toContain('make_interval(days => $1::int)')
-    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
+    expect(sql).toContain('(a.action = $2 OR a.action = ANY($3::text[]))')
+    expect(sql).toContain('ORDER BY a."entityId", (a.action = $2) DESC')
+    expect(sql).toContain('array_agg(l.action')
     expect(sql).toMatch(/LIMIT 1000/)
-    expect(params).toEqual([
-      casos.DIAS_DE_LOS_DETECTORES,
-      casos.ACCIONES_DE_SENAL_SIN_REGISTRAR,
-      'cobro-tras-liberar:',
-      'CARD_APPROVED_LATE',
-    ])
-  })
-
-  it('el aprobado tardío corre ANTES: si las dos fuentes esperan caso en la misma corrida, nace el que trae el cobro y la otra es la misma llave', async () => {
-    responder({ aprobados: [aprobado], retenidas: [{ ...retenida, solicitud: 'tpr-1' }] })
-    db.moneyAnomaly.createMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 })
-    const r = await casos.abrirCasosPorDetectores([])
-    const llamadas = db.moneyAnomaly.createMany.mock.calls.filter(([a]) => a.data[0]?.category === 'CARD_APPROVED_LATE')
-    expect(llamadas.map(([a]) => [a.data[0].stripeEventId, a.data[0].observedState.registrado])).toEqual([
-      ['cobro-tras-liberar:tpr-1', true],
-      ['cobro-tras-liberar:tpr-1', false],
-    ])
-    // skipDuplicates: la base deja el primero; el segundo no cuenta.
-    expect(llamadas.every(([a]) => a.skipDuplicates)).toBe(true)
-    expect(r).toEqual(expect.objectContaining({ aprobadosTardios: 1, retenidas: 0 }))
   })
 
   it('las acciones son EXACTAMENTE las 4 de la re-retención + la evidencia sin identidad del cobro (si cambian allá, esta prueba avisa)', () => {
     const fuente = readFileSync(join(__dirname, '../../../src/services/terminal-payment.service.ts'), 'utf8')
-    const bloque = fuente.slice(
-      fuente.indexOf('const MARCA_DE_LA_RETENCION'),
-      fuente.indexOf('}\n\n', fuente.indexOf('const MARCA_DE_LA_RETENCION')),
-    )
+    const inicio = fuente.indexOf('const MARCA_DE_LA_RETENCION')
+    const bloque = fuente.slice(inicio, fuente.indexOf('}\n\n', inicio))
     const acciones = [...bloque.matchAll(/accion: '([A-Z_]+)'/g)].map(m => m[1]).sort()
     expect(acciones).toHaveLength(4)
     expect(fuente).toContain(`const accion = 'TERMINAL_PAYMENT_EVIDENCE_NOT_ACCREDITED_AFTER_RELEASE'`)
     expect([...casos.ACCIONES_DE_SENAL_SIN_REGISTRAR].sort()).toEqual(
       [...acciones, 'TERMINAL_PAYMENT_EVIDENCE_NOT_ACCREDITED_AFTER_RELEASE'].sort(),
     )
-  })
-
-  it('si falla, se reporta y las demás fuentes siguen', async () => {
-    responder({ retenidas: new Error('bitácora lenta') })
-    const r = await casos.abrirCasosPorDetectores([])
-    expect(error).toHaveBeenCalledWith(
-      '❌ [Casos de dinero] señales de cobro sin registrar',
-      expect.objectContaining({ error: 'bitácora lenta' }),
-    )
-    expect(r).not.toHaveProperty('retenidas')
-    expect(r).toEqual(expect.objectContaining({ aprobadosTardios: 0, blumonSinAviso: 0 }))
   })
 })
