@@ -275,6 +275,9 @@ async function jobs(prisma: ClientePrisma): Promise<void> {
   const { deliveryWebhookReconciliationJob: reconciliacion } = await import('../src/jobs/delivery-webhook-reconciliation.job')
   const { deliveryLineActionReconcilerJob: lineas } = await import('../src/jobs/delivery-line-action-reconciler.job')
   const { deliveryMenuSyncJob: menu } = await import('../src/jobs/delivery-menu-sync.job')
+  const { fijarModoDesdeLaBase } = await import('../src/services/inventory/cargaDelEncendido')
+  // «Lotes con importe» (T11b, R32): este proceso no es el servidor; fija el modo con la base ANTES de los jobs (una cancelación regresa a los lotes) (nunca carga).
+  await fijarModoDesdeLaBase(prisma)
 
   // NO se arrancan los crons (`start()`): se llama la pasada única de cada job.
   const pasos: Paso[] = [

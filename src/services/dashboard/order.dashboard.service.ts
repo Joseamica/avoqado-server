@@ -1,5 +1,6 @@
 import { loadExchangeLinksForOrders } from '../exchanges/exchangeDetail'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { asegurarCambioDeClienteBajoCandado, esVentaYaCobrada, ventaYaCobradaBajoCandado } from '@/services/shared/ligaDeClienteEnVenta'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx } from '@/services/online-ordering/card/guards'
@@ -595,6 +596,11 @@ function fechaDelFormulario(v: unknown): Date {
     : new Date(v as string | Date)
 }
 
+/** Lo que devuelve el PUT de una cuenta: sus renglones con producto y modificadores (para descontar su inventario). */
+const INCLUIR_EN_LA_RESPUESTA = {
+  items: { include: { product: true, modifiers: { include: { modifier: true } } } },
+} satisfies Prisma.OrderInclude
+
 /**
  * Actualizar una orden.
  * SUPERADMIN puede actualizar más campos que usuarios normales.
@@ -650,6 +656,8 @@ export async function updateOrder(
   const topologyWrite = tableId !== undefined || status !== undefined
   // 🔴 R4-2: tocar el cliente se decide bajo el candado de la venta (como toda escritura de su atribución).
   const tocaCliente = customerId !== undefined
+  // hz:1b1ff063:D1: el módulo se carga ANTES de abrir la transacción (como los demás imports dinámicos de aquí).
+  const cambioDeClienta = tocaCliente ? await import('@/services/mobile/order.mobile.service') : null
   const update = async (client: TxConReintento) => {
     // Con topología, `lockTableOrderScope` ya toma ESTA venta `FOR UPDATE` (más fuerte que el candado de la liga). Sin ella,
     // toda edición de metadatos toma primero el modo débil de la liga, sin ampliar el conjunto topológico.
@@ -832,19 +840,7 @@ export async function updateOrder(
           // cancelada reabierta (regla S1: no vuelve a la cocina). Sólo al ANULAR: otra edición deja la marca de la ronda como estaba.
           ...(cancelando && { kitchenPendingAt: null }),
         },
-        include: {
-          items: {
-            include: {
-              product: true,
-              // ✅ FIX: Include modifiers so we can deduct their inventory
-              modifiers: {
-                include: {
-                  modifier: true,
-                },
-              },
-            },
-          },
-        },
+        include: INCLUIR_EN_LA_RESPUESTA,
       })
     if (cancelando) {
       // hz:e82938e1:D40: como el DELETE, `cancelOrderInTransaction` y «Regresar saldo y cancelar»: la cocina deja de ver la cuenta anulada.
@@ -870,10 +866,26 @@ export async function updateOrder(
     const updatedOrder = await escribir(client)
     // Spec § 5.1.8: cancelar una cuenta de tarjetas sin cobrar desactiva sus sobres PENDING en la misma transacción.
     if (cancelando) await desactivarSobresPendientesDeCuentaEnTx(client, { venueId, orderId, staffId: null })
-    return { updatedOrder, cancelando, valesSoltados }
+    // hz:1b1ff063:D1: la clienta nueva no se queda con lo que sólo era de la anterior (lo mismo que «Cambiar cliente» del POS).
+    const descuentosQuitados =
+      cambioDeClienta && !cancelando && camposEditados.customerId !== currentOrder.customerId
+        ? await cambioDeClienta.quitarDescuentosDeOtraClientaEnTx(
+            client,
+            venueId,
+            orderId,
+            currentOrder.customerId ?? null,
+            camposEditados.customerId ?? null,
+          )
+        : []
+    // Codex D1 r2 #4: si se quitó algo, la respuesta lleva el total ya recalculado, no el de antes del retiro.
+    const respuesta =
+      descuentosQuitados.length > 0
+        ? await client.order.findFirstOrThrow({ where: { id: orderId, venueId }, include: INCLUIR_EN_LA_RESPUESTA })
+        : updatedOrder
+    return { updatedOrder: respuesta, cancelando, valesSoltados, descuentosQuitados }
   }
   // S5b: siempre por withDeadlockRetry, también sin cambio de mesa, estado ni cliente (antes `update(prisma)`, una sola sentencia).
-  const { updatedOrder, cancelando, valesSoltados } = await withDeadlockRetry(update, {
+  const { updatedOrder, cancelando, valesSoltados, descuentosQuitados } = await withDeadlockRetry(update, {
     etiqueta: 'updateOrder',
     timeout: 15_000,
     maxWait: 5_000,
@@ -896,6 +908,10 @@ export async function updateOrder(
     entityId: updatedOrder.id,
     data: { status: updatedOrder.status },
   })
+  if (cambioDeClienta && descuentosQuitados.length > 0) {
+    cambioDeClienta.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, opciones.staffId)
+    avisarQueCambioLaCuenta(venueId, orderId)
+  }
 
   // Cancelada por aquí, igual que por el DELETE: los referidos PENDING se anulan. Después del commit (abre su propia
   // transacción con `Order FOR UPDATE`). Nunca lanza.

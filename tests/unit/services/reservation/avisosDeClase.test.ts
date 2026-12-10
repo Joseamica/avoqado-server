@@ -187,20 +187,29 @@ describe('avisarClaseMovida', () => {
   })
 
   // Codex r5 #5: los correos salen separados (Resend limita por segundo a toda la cuenta), también entre dos clases a la vez.
+  // Con reloj simulado (hz:545006c0:D3): con el reloj real, un runner cargado atrasa unos ms el primer envío y la distancia
+  // medida bajaba de 200 (GitHub, 9-dic: 193) aunque los turnos sí iban separados.
   it('deja al menos 200 ms entre un correo y el siguiente, también entre clases distintas', async () => {
-    P.reservation.findMany.mockResolvedValue(['r1', 'r2'].map(id => reserva({ id, guestEmail: `${id}@correo.mx` })) as any)
-    const horas: number[] = []
-    mockReagendada.mockImplementation(async () => {
-      horas.push(Date.now())
-      return true
-    })
-    await Promise.all([
-      avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA }),
-      avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA }),
-    ])
-    horas.sort((x, y) => x - y)
-    expect(horas).toHaveLength(4)
-    for (let i = 1; i < horas.length; i++) expect(horas[i] - horas[i - 1]).toBeGreaterThanOrEqual(195)
+    jest.useFakeTimers()
+    try {
+      P.reservation.findMany.mockResolvedValue(['r1', 'r2'].map(id => reserva({ id, guestEmail: `${id}@correo.mx` })) as any)
+      const horas: number[] = []
+      mockReagendada.mockImplementation(async () => {
+        horas.push(Date.now())
+        return true
+      })
+      const fin = Promise.all([
+        avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA }),
+        avisarClaseMovida({ venueId: 'v1', reservationIds: ['r1', 'r2'], antes: ANTES, nueva: AHORA, marca: MARCA }),
+      ])
+      await jest.advanceTimersByTimeAsync(1_000)
+      await fin
+      horas.sort((x, y) => x - y)
+      expect(horas).toHaveLength(4)
+      for (let i = 1; i < horas.length; i++) expect(horas[i] - horas[i - 1]).toBeGreaterThanOrEqual(200)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   // Codex r1 #3: a la socia de TotalPass o Wellhub le avisa su app (TotalPass reemplaza la reserva); nuestro aviso la contradiría.
