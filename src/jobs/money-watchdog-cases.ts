@@ -67,6 +67,9 @@ export interface CandidatoDelVigilante {
 /** La única regla cuyo monto es acumulado: el caso que sigue a uno cerrado lleva sólo lo que falta atender. */
 const CATEGORIA_SOBREPAGO = 'WATCHDOG_OVERPAYMENT'
 
+/** Las reglas que el vigilante apaga cuando la orden tiene una devolución (REFUND): SOBREPAGO y PROPINA NO CUADRA. */
+const EXCLUYEN_DEVOLUCIONES = new Set([CATEGORIA_SOBREPAGO, 'WATCHDOG_TIP_MISMATCH'])
+
 const literal = (s: string) => `'${s.replace(/'/g, "''")}'`
 
 /**
@@ -205,15 +208,19 @@ export async function abrirCasosDelVigilante(
   if (nuevos.length > 0) {
     // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
     // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
-    // Codex r5 #3: lo mismo si la orden ya tiene una devolución (REFUND): el vigilante deja fuera las órdenes reembolsadas.
+    // Codex r5 #3 / r6: en SOBREPAGO y PROPINA, también si la orden ya tiene una devolución (REFUND): el vigilante las deja fuera
+    // en esas dos reglas. Las demás reglas siguen valiendo con una devolución parcial.
     const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean }>>(
       `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
               EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada
        FROM unnest($1::text[]) AS o(id)`,
       [...new Set(nuevos.map(c => c.order_id))],
     )
-    const vigente = new Map(vigentes.filter(v => !v.reembolsada).map(v => [v.order_id, v.ultimo_cobro]))
-    nuevos = nuevos.filter(c => vigente.get(c.order_id) === c.ultimo_cobro)
+    const vigente = new Map(vigentes.map(v => [v.order_id, v]))
+    nuevos = nuevos.filter(c => {
+      const v = vigente.get(c.order_id)
+      return !!v && v.ultimo_cobro === c.ultimo_cobro && !(v.reembolsada && EXCLUYEN_DEVOLUCIONES.has(c.category))
+    })
   }
 
   const abiertos = await abrirCasos(

@@ -241,6 +241,25 @@ describe('abrirCasosPorDetectores', () => {
     expect(consultas().find(sql => sql.includes('unnest($1::text[])'))).toContain(`r.type = 'REFUND'`)
   })
 
+  // Codex r6: el vigilante sólo deja fuera las órdenes con devolución en SOBREPAGO y PROPINA NO CUADRA. Las demás reglas siguen
+  // valiendo con una devolución parcial (p. ej. la venta sin vale de inventario): su caso SÍ se abre.
+  it('a REFUND only makes the snapshot stale for SOBREPAGO and PROPINA NO CUADRA; other rules still open', async () => {
+    responder({
+      cobros: ['sobrepago', 'propina', 'sin-vale'].map(n => ({ order_id: `orden-${n}`, ultimo_cobro: 'p1', reembolsada: true })),
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await casos.abrirCasosPorDetectores([
+      candidato('sobrepago'),
+      candidato('propina', { check: 'PROPINA NO CUADRA', category: 'WATCHDOG_TIP_MISMATCH' }),
+      candidato('sin-vale', { check: 'ORDEN SIN VALE DE INVENTARIO', category: 'WATCHDOG_MISSING_INVENTORY_POSTING' }),
+    ])
+
+    expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-sin-vale:p1',
+    ])
+  })
+
   it('🔴 another run holds the lock → no case opened, no escalation, one info line', async () => {
     responder({ candado: false })
 

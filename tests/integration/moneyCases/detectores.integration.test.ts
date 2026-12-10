@@ -339,6 +339,44 @@ describe('De punta a punta: un sobrepago real', () => {
     expect(await leer(orderId)).toEqual([])
   })
 
+  // Codex r6: una venta sin vale de inventario con una devolución PARCIAL sigue siendo un caso (esa regla no excluye devoluciones).
+  it('🔴 a rule that does not exclude refunds (no inventory posting) still opens with a partial REFUND', async () => {
+    const orderId = await sobrepago()
+    const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId, type: 'REGULAR' }, select: { id: true } })
+    await prisma.payment.create({
+      data: {
+        venueId: sucursal,
+        orderId,
+        amount: -20,
+        method: 'CASH',
+        status: 'COMPLETED',
+        type: 'REFUND',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: -20,
+      },
+    })
+
+    const sinVale: CandidatoDelVigilante = {
+      check: 'ORDEN SIN VALE DE INVENTARIO',
+      category: 'WATCHDOG_MISSING_INVENTORY_POSTING',
+      venue: 'Sucursal e2e',
+      venue_id: sucursal,
+      order_id: orderId,
+      order_number: null,
+      detalle: 'via=TPV total=100',
+      monto: '100.00',
+      ultimo_cobro: cobro.id,
+      llave: `vigilante:${orderId}:${cobro.id}`,
+      caso_abierto: null,
+      llave_abierta: null,
+      monto_abierto: null,
+      ya_atendido: null,
+    }
+    await expect(abrirCasosDelVigilante([sinVale])).resolves.toEqual({ abiertos: 1, actualizados: 0 })
+    expect(await abiertosDe(orderId)).toBe(1)
+  })
+
   it('🔴 another run holds the lock → no case inserted, alerts still emitted; once free, the same finding opens', async () => {
     const orderId = await sobrepago()
     expect(await leer(orderId)).toHaveLength(1)
