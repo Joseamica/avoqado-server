@@ -2917,6 +2917,9 @@ model RawMaterial {
   // Costing
   costPerUnit    Decimal @db.Decimal(14, 8) // Current purchase price
   avgCostPerUnit Decimal @db.Decimal(14, 8) // Weighted average cost
+  /// IVA con que se COMPRA este insumo (hz:b269897f:D8). Aparte del IVA de venta de los productos. Sólo IVA_16, IVA_0 o EXENTO
+  /// (CHECK `RawMaterial_ivaCompra_ofrecido`, que Prisma no declara pero respeta: no lo quites).
+  ivaCompra IvaTratamiento @default(IVA_16)
 
   // Perishability
   perishable    Boolean @default(false)
@@ -3278,6 +3281,10 @@ model PurchaseOrderItem {
   productId     String?
   product       Product?     @relation(fields: [productId], references: [id], onDelete: Restrict)
 
+  /// Tasa de IVA que usó ESTE renglón (hz:b269897f:D8). NULL = renglón en modo cabecera: su IVA sale de `PurchaseOrder.taxRate`.
+  /// CHECK `PurchaseOrderItem_ivaCompra_ofrecido`: NULL, IVA_16, IVA_0 o EXENTO.
+  ivaCompra IvaTratamiento?
+
   // Quantities
   quantityOrdered  Decimal @db.Decimal(12, 3)
   quantityReceived Decimal @default(0) @db.Decimal(12, 3)
@@ -3302,6 +3309,10 @@ model PurchaseOrderItem {
   // Pricing
   unitPrice Decimal @db.Decimal(14, 8)
   total     Decimal @db.Decimal(12, 2)
+
+  // El renglón nació valuado con la tarifa de la línea (estado de ESE renglón, como el importe lo es del lote). NULL = renglón de hoy,
+  // sin marca (interruptor «lotes» apagado). El `omit` global de Prisma lo esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  valuedAtLineRate Boolean?
 
   notes String?
 
@@ -3554,6 +3565,14 @@ model RawMaterialMovement {
   // Cost impact
   costImpact Decimal? @db.Decimal(10, 4) // How this affected total cost
 
+  // Lo que acreditó un REGRESO (lo que un reembolso devuelve al inventario) de una venta nueva, aunque sea $0, en pesos y centavos; NULL en todo
+  // movimiento de hoy. `cogsCreditQuantity` es la cantidad que ese regreso tomó del fondo (`min(q, lo que quedaba)`: el fondo resta
+  // ésta y no la cantidad física) y `cogsCreditAfterReversal` dice si, al valuarse, su venta ya tenía la reversa aplicada. Las escriben
+  // sólo los escritores prendidos; el `omit` global de Prisma las esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  cogsCredit              Decimal? @db.Decimal(18, 2)
+  cogsCreditQuantity      Decimal? @db.Decimal(12, 3)
+  cogsCreditAfterReversal Boolean?
+
   // Batch tracking for FIFO
   batchId String?
   batch   StockBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
@@ -3735,6 +3754,11 @@ model StockBatch {
   // Costing (locked at time of receipt)
   costPerUnit Decimal @db.Decimal(14, 8) // Historical cost for FIFO accuracy
 
+  // Importe (en pesos y centavos) de lo que queda del lote. NULL = lote sin valuar: así están todos con el interruptor «lotes» apagado.
+  // Lo llena la carga del encendido y lo mueven sólo los escritores prendidos; el `omit` global de Prisma lo esconde de toda consulta
+  // de hoy (hz:77bc0e80:D41).
+  remainingValue Decimal? @db.Decimal(18, 2)
+
   // Dates
   receivedDate   DateTime // When this batch was received
   expirationDate DateTime? // Optional expiration date
@@ -3758,6 +3782,18 @@ model StockBatch {
   @@index([receivedDate]) // Critical for FIFO ordering (oldest first)
   @@index([expirationDate]) // For expiration tracking
   @@index([purchaseOrderItemId])
+}
+
+/// El interruptor y la marca de la carga de «lotes con importe» (hz:77bc0e80:D41): una fila por interruptor (`lotes`; la fila `deuda`
+/// llega en F4). `id` es el NOMBRE del interruptor (texto, no cuid). Las tres fechas son `timestamptz` a propósito: la carga las escribe
+/// con `clock_timestamp()` de la base, también desde `psql`, y una columna sin zona dependería de la zona de la sesión. Sin `createdAt`
+/// ni `updatedAt`. Todas nulas al nacer: `loadedAt` = la carga ya se hizo (desde ahí todo arranque es prendido), `boletoHasta` = hasta
+/// cuándo se puede cargar, `rescateEn` = cuándo lo borró el rescate. La migración inserta sólo la fila `lotes`.
+model ValuationSwitch {
+  id          String    @id
+  loadedAt    DateTime? @db.Timestamptz(3)
+  boletoHasta DateTime? @db.Timestamptz(3)
+  rescateEn   DateTime? @db.Timestamptz(3)
 }
 
 // ==========================================
@@ -3865,6 +3901,10 @@ model InterVenueTransferAllocation {
   sourceReceivedDate DateTime
   expirationDate     DateTime?
   allocationOrder    Int
+
+  // Importe que salió del lote de origen con lo despachado. NULL = traslado sin valuar (interruptor «lotes» apagado: hoy). Lo escribe
+  // sólo el despacho prendido; el `omit` global de Prisma lo esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  valueDispatched Decimal? @db.Decimal(18, 2)
 
   receiptLines InterVenueTransferReceiptLine[]
 
@@ -8107,20 +8147,36 @@ model ProcessedStripeEvent {
   @@index([account])
 }
 
+/// Un error de dinero que no se pudo bloquear: un caso con negocio, responsable y plazo hasta cerrarse con la devolución hecha
+/// o el movimiento explicado (regla de dinero del método, hz:38974bf4:D2). La llave «regla + objeto» es
+/// `(stripeEventId, category)`: `stripeEventId` es la llave genérica del objeto, no sólo de Stripe. El disparador
+/// `money_anomaly_fill_venue` llena `venueId` desde el estado guardado o la reserva; `dueAt` y `owner` salen de la base.
 model MoneyAnomaly {
-  id            String    @id @default(cuid())
-  detectedAt    DateTime  @default(now())
-  category      String
-  reservationId String?
-  stripeEventId String?
-  expectedState Json
-  observedState Json
-  resolution    String?
-  resolvedAt    DateTime?
-  resolvedBy    String?
+  id             String    @id @default(cuid())
+  detectedAt     DateTime  @default(now())
+  category       String
+  reservationId  String?
+  stripeEventId  String?
+  expectedState  Json
+  observedState  Json
+  resolution     String?
+  resolvedAt     DateTime?
+  /// Id de la persona que lo cerró, o 'SYSTEM' si lo cerró el sistema al confirmar la devolución.
+  resolvedBy     String?
+  /// 'DEVUELTO' | 'EXPLICADO'. Nulo en los cierres viejos que no eran una devolución confirmada.
+  resolutionKind String?
+  venueId        String?
+  /// Pesos. Nulo cuando la fuente no lo guarda en una forma conocida (se ve el detalle).
+  amount         Decimal?  @db.Decimal(12, 2)
+  owner          String    @default("Avoqado")
+  dueAt          DateTime? @default(dbgenerated("(timezone('utc'::text, now()) + '3 days'::interval)"))
+  /// Cuándo se avisó por la alarma que venció sin cerrarse. Una sola vez por caso.
+  escalatedAt    DateTime?
 
   @@unique([stripeEventId, category])
   @@index([category, resolvedAt])
+  @@index([resolvedAt, dueAt])
+  @@index([venueId])
 }
 
 // ==========================================

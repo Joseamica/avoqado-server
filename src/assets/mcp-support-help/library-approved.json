@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T21:25:49.444Z",
-  "approvedHash": "c1447417cf0b484ca988d0bccb90130465637fc80847b19cbd14d8a8247e9a1e",
+  "approvedAt": "2026-12-10T02:34:15.692Z",
+  "approvedHash": "96fb7cbe568ec078014052edeb380fcf737e6d57b2c4184fea5b92bc4afa4a8d",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -201,7 +201,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "63381975c63641c649fdab4f5b2aaf4954768a1968e99af2acbf6cdda37b10c1",
+      "sha256": "b8bea78698f577d0cd747dae4f4d23aa9cf1c0242854f501a5d7ae9198f4c6fd",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -763,7 +763,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "0043cbac5882de19ad1e7ff159a0e708c19f61b0687f710d5b07ce9cb62503fe",
+      "sha256": "ef2345a44996236c75453f687a6bdbe018f9cda50ef49766254bd0b3cd03bc6c",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -772,7 +772,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "d3fa9c90a7c66cb7d985892c0eb6f36af9e534956d2ac41909d244b13493128d",
+      "sha256": "1b1166e2f39bcb1801e6a2c2b9e4f7e08f7101be3b1ee200f4be9d9b4aeea8d0",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -799,7 +799,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "3fa8ef8aea2fe002042206a50363cc0e944add15b98776b8c580a68eebf22616",
+      "sha256": "fd3d33b007f4606b53f45f8616ee27c1570337b0f469c1545124bb6a76249271",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1396,7 +1396,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "253c746e0fedd809272f0c7ad74dc99e8081d1c6bee39c0de53e8fd63507d54e",
+      "sha256": "abfe86affe2bbc16e7ac419784642f86b694ebcc5c3927620a79432a0d7d2efd",
       "requiredPermissions": [
         "discounts:apply"
       ],

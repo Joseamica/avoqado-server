@@ -1,4 +1,11 @@
 import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import {
+  alBajarElTotalEnTx,
+  cabeceraConPago,
+  rechazarQuitarConAbonoEnTx,
+  tieneAbonoEnTx,
+  totalSinPropinaDeLaCabecera,
+} from '../shared/cuentaConAbono'
 /**
  * Mobile Comp-Item Service ("Dar de cortesía")
  *
@@ -67,10 +74,15 @@ export async function compOrderItemInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
 
-  // Never mutate the money of an order that was already paid (or partially).
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  // Never mutate the money of an order that was already paid (or partially). «Ya pagada» queda para la venta cerrada (devolver no la
+  // reabre) y para el pago anotado sólo en el resumen; con un abono registrado decide la puerta de abajo (hz:518a5782:D11).
+  if (order.paymentStatus === 'PAID' || (cabeceraConPago(order) && !(await tieneAbonoEnTx(tx, venueId, order)))) {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
+  // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
+  // en PENDING con pagos; y un abono devuelto deja PARTIAL con pagado $0, que vuelve a dejar como en la TPV), y la terminal cobrando
+  // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta.
+  await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const item = await tx.orderItem.findFirst({
     where: { id: itemId, orderId },
@@ -166,9 +178,15 @@ export async function compWholeOrderInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cortesías')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  // D3 (Codex r1 #2, r2 #4): deciden los cobros registrados, no la cabecera (vales V7 la escriben en otra transacción; cuentas viejas
+  // en PENDING con pagos; y un abono devuelto deja PARTIAL con pagado $0, que vuelve a dejar como en la TPV), y la terminal cobrando
+  // esta cuenta (POS → TPV), bajo el mismo candado de la cuenta. Con cobros registrados, «primero devuelve el pago» («D»); la cuenta
+  // pagada sólo en el resumen (cuenta vieja, o PAID sin filas) sigue con «orden ya pagada», y las dos ANTES de preguntar por la
+  // terminal (Codex r7 #3): un rechazo definitivo nunca sale como el 409 que deja la cola esperando.
+  if (cabeceraConPago(order) && !(await tieneAbonoEnTx(tx, venueId, order))) {
     throw new BadRequestError('No se puede dar cortesía en una orden ya pagada')
   }
+  await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
   const items = await tx.orderItem.findMany({
     where: { orderId, isCortesia: false },
@@ -244,6 +262,10 @@ export async function compWholeOrder(params: { venueId: string; orderId: string;
  *
  * `propinaYaCobrada`: sólo para una cuenta con abonos cuyo `paidAmount` ya trae propina (quitar un canje al regresar saldo, Codex r1).
  * El `Order.total` que escribe un cobro la incluye (`computeOrderBalance`); sin esto, el total perdería la propina y el saldo quedaría corto.
+ *
+ * `puerta` (D3 «D»): quien BAJA la cuenta (quitar un cargo o un descuento, comensales, separar) pasa por la puerta común antes de
+ * guardar (`alBajarElTotalEnTx`). «Antes» sale de la cabecera leída AL EMPEZAR, que todavía no refleja lo que el llamador movió en
+ * renglones o filas; quien ya tocó la cabecera (el impuesto al quitar un descuento) lo calcula antes y lo pasa.
  */
 export async function recalculateOrderTotals(
   orderId: string,
@@ -251,7 +273,24 @@ export async function recalculateOrderTotals(
   paidAmount: number,
   db: Prisma.TransactionClient,
   propinaYaCobrada = 0,
+  puerta?: { venueId: string; antesSinPropina?: Prisma.Decimal },
 ) {
+  const cabecera = puerta
+    ? await db.order.findUnique({
+        where: { id: orderId },
+        select: {
+          subtotal: true,
+          discountAmount: true,
+          serviceChargeAmount: true,
+          contratoDePrecio: true,
+          taxAmount: true,
+          status: true,
+          paymentStatus: true,
+          paidAmount: true,
+          tipAmount: true,
+        },
+      })
+    : null
   const items = await db.orderItem.findMany({ where: { orderId }, select: RENGLON_PARA_REPARTO_SELECT })
   const newSubtotal = items.reduce((sum, i) => sum + Number(i.total), 0)
   const orderDiscounts = await db.orderDiscount.findMany({ where: { orderId } })
@@ -303,6 +342,15 @@ export async function recalculateOrderTotals(
     .plus(propinaYaCobrada)
     .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
     .toNumber()
+  if (puerta && cabecera) {
+    await alBajarElTotalEnTx(db, {
+      venueId: puerta.venueId,
+      orderId,
+      cabecera,
+      antesSinPropina: puerta.antesSinPropina ?? totalSinPropinaDeLaCabecera(cabecera),
+      nuevoSinPropina: new Prisma.Decimal(newTotal).minus(propinaYaCobrada),
+    })
+  }
   const updated = await db.order.update({
     where: { id: orderId },
     data: {

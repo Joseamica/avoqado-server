@@ -66,7 +66,13 @@ import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
-import { CUENTA_CON_ABONO, CUENTA_CON_ABONO_REPETIDO } from '../shared/cuentaConAbono'
+import {
+  CARGO_CON_ABONO_REPETIDO,
+  CORTESIA_CON_ABONO_REPETIDA,
+  CUENTA_CON_ABONO,
+  CUENTA_CON_ABONO_REPETIDO,
+} from '../shared/cuentaConAbono'
+import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
 
 // ─── Contrato (espejo EXACTO por nombre en iOS/Android) ─────────────────────
 
@@ -228,7 +234,13 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
     // D1 (Codex r3 #7, r8 #1): el texto original no se guardó y hay dos (abono vivo, o pago ya devuelto que sigue aplicado): uno que
     // vale para los dos.
     case CUENTA_CON_ABONO:
-      return CUENTA_CON_ABONO_REPETIDO
+      // D3: la cortesía de toda la cuenta (COMP_ORDER) también llega aquí; su texto no habla de descuentos.
+      // Codex r2 #5: un cargo por servicio tampoco es un descuento.
+      if (tipo === 'COMP_ORDER') return CORTESIA_CON_ABONO_REPETIDA
+      return tipo === 'APPLY_SERVICE_CHARGE' ? CARGO_CON_ABONO_REPETIDO : CUENTA_CON_ABONO_REPETIDO
+    // hz:1b1ff063:D1 (Codex r2 #1): su texto es fijo, el mismo de la primera vez.
+    case CAMBIO_DE_CLIENTA_CON_ABONO:
+      return TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO
     // D1 (Codex r4 #5): la primera vez dijo que esperara al cobro de la terminal; al repetirse, lo mismo en llano.
     case 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE':
       return 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.'
@@ -1170,7 +1182,16 @@ async function applyIntent(ctx: {
  * ANDROID hasta que un gerente la resolvía. Tope: un RETRY pausa el carril entero del aparato, así que si la solicitud que frena
  * lleva 5 min o más (la alarma de «aprobado, por registrar»), cuarentena como antes. Si no se puede medir, también.
  */
-const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set(['APPLY_DISCOUNT', 'COMP_ORDER'])
+// D3 (Codex r5 #5): también la ronda, los comensales, separar y juntar, que desde D3 contestan el mismo 409 con la terminal cobrando.
+const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set([
+  'APPLY_DISCOUNT',
+  'COMP_ORDER',
+  'ADD_ITEMS',
+  'UPDATE_DETAILS',
+  'SPLIT_ORDER',
+  'SPLIT_BY_SEAT',
+  'MERGE_ORDERS',
+])
 const ESPERA_MAXIMA_A_LA_TERMINAL_MS = 5 * 60_000
 
 async function esperaAlCobroDeLaTerminal(tipo: string, venueId: string, error: unknown): Promise<boolean> {
@@ -1709,6 +1730,10 @@ async function applyAddItems(
     true,
     dejarHuella ? (tx, ronda) => dejarHuella(tx, ronda) : undefined,
     combos.length > 0 ? soldAt : undefined,
+    // D3 (Codex r10, hz:bfdfe409:D3): la cola NO sincroniza el cargo automático por comensales. La tablet, sin red, cobra sólo
+    // productos; agregarlo al reproducir dejaba «Por pagar» en una mesa ya cobrada (como Square: lo cobrado sin red manda). El
+    // cargo viejo que esto conserva en una ronda durante un cobro queda como en develop (deuda conocida del cargo automático).
+    // La réplica que no trae nada nuevo la reconoce el escritor, con la cuenta bloqueada (Codex r13).
     { desdeLaColaSinRed: true },
   )
   return {
