@@ -555,7 +555,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     it('🔴 del borrador al importe sellado: $216 se sella tal cual y el tope se revisa otra vez al sellar con el IVA de cada renglón', async () => {
       const n = await tortillaYDetergente()
       await correr(n.venueId, { enabled: true, dailyCapMxn: 216, minUrgency: 'LOW' }, reordenPremium)
-      const { id, reviewKey, review } = await ficha(n.venueId)
+      const { id, review } = await ficha(n.venueId)
       expect([review.subtotal, review.tax, review.total]).toEqual(['200.00', '16.00', '216.00'])
       const gerente = await crearGerente(n.venueId)
 
