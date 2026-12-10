@@ -196,7 +196,7 @@ export const updateStatus = async (req: Request, res: Response, next: NextFuncti
 /**
  * Mandar la orden al proveedor por correo, en el momento (hz:99a60f18:D1, founder «A»).
  * @route POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/email
- * Body: { confirmationKey: uuid, updatedAt: ISO, correo, marcaVista }. Contesta { estado: ENVIADO | NO_SALIO | EN_DUDA, correo, mensaje? }.
+ * Body: { confirmationKey: uuid, updatedAt: ISO, correo }. Contesta { estado: ENVIADO | NO_SALIO | EN_DUDA, correo, mensaje? }.
  */
 export const mandarPorCorreo = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -210,7 +210,6 @@ export const mandarPorCorreo = async (req: Request, res: Response, next: NextFun
       confirmationKey: parsed.data.confirmationKey,
       vista: parsed.data.updatedAt,
       correo: parsed.data.correo,
-      marcaVista: parsed.data.marcaVista,
       provenance: { source: 'MOBILE' },
     })
     return res.json({ success: true, data: result })

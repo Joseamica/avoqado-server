@@ -673,8 +673,9 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
     }
 
     // hz:99a60f18:D1: la ficha de la tablet y el MCP leen estas filas para avisar que al proveedor ya le llegó (o que no sabemos).
-    // Mismos nombres que `correoDeLaOrden.service.ts`. El «empezó» va ANTES de mandarlo (Codex r11 #1): una tablet que confirma
-    // mientras tanto lo ve y no sale otro. `logAction` no falla: si no se pudo guardar, el correo sale igual.
+    // Mismos nombres que `correoDeLaOrden.service.ts`. El «empezó» va ANTES de mandarlo (Codex r11 #1): una tablet que abre la ventana
+    // después ya avisa «podría recibirlo dos veces»; si las dos lo mandan a la vez, salen dos (founder, 10-dic: «B»). `logAction` no
+    // falla: si no se pudo guardar, el correo sale igual.
     const intento = { staffId: staffId ?? null, venueId, entity: 'PurchaseOrder', entityId: po.id }
     const to = po.supplier.email.trim()
     await logAction({ ...intento, action: 'PURCHASE_ORDER_EMAIL_REQUESTED', data: { confirmationKey, to, origen: 'PANEL' } })

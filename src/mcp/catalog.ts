@@ -85,6 +85,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   configure_kitchen_release: 'write',
   configure_loyalty: 'write',
   configure_receipt_layout: 'write',
+  costo_sugerido_de_compra: 'read',
   configure_service_courses: 'write',
   configure_referral: 'write',
   configure_reservations: 'write',

@@ -10,9 +10,9 @@
  * Como Square (founder, 10-dic: «A»): sin avisos de Resend después (rebote, entrega). La ficha enseña cómo terminó el ÚLTIMO intento y,
  * aparte, el que PUDO LLEGARLE al proveedor (el último que salió o, si ninguno, el último en duda; Codex r10 #4 y r11 #2). Cada llave es
  * un intento (Codex r8 #4): dentro de ella un «enviado» no lo tapa un reintento que falla y un pedido sin desenlace es «no sabemos». El
- * correo del alta del panel es un intento con su propia llave (`panel:…`). Al confirmar por primera vez, si mientras la ventana estaba
- * abierta cambió algún registro del correo (la `marca`), no sale (Codex r10 #3 y r11 #4). Una confirmación que ya empezó sólo se repite
- * IGUAL; si ya no se puede, «no se confirmó» (Codex r11 #3 y #6).
+ * correo del alta del panel es un intento con su propia llave (`panel:…`). Una confirmación que ya empezó sólo se repite IGUAL; si ya no
+ * se puede, «no se confirmó» (Codex r11 #3 y #6). Dos personas que lo mandan a la vez mandan dos correos, como Square (founder, 10-dic:
+ * «B», tras la ronda 12 de Codex): la ventana avisa lo que ya se veía al abrirla y no frena por lo que otra ventana hizo mientras tanto.
  */
 import { PurchaseOrderStatus, type Prisma } from '@prisma/client'
 import { ConflictError, NotFoundError } from '../../errors/AppError'
@@ -92,8 +92,6 @@ export interface CorreoDeLaOrden {
   motivo: string | null
   ultimo: Intento | null
   pudoLlegar: Intento | null
-  /** Cuántos registros del correo tiene la orden. La ventana la devuelve al confirmar: si cambió, alguien más lo intentó. */
-  marca: string
 }
 
 const ACCION_ENVIADO = 'PURCHASE_ORDER_EMAIL_SENT'
@@ -173,7 +171,7 @@ const CAMPOS_DE_LA_FILA = { id: true, action: true, createdAt: true, data: true 
 
 export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaOrden> {
   const donde = filtroDelCorreo(po.venueId, po.id)
-  const [motivo, filas, salio, cuantas] = await Promise.all([
+  const [motivo, filas, salio] = await Promise.all([
     motivoSinCorreo(prisma, po),
     // Índice (entity, entityId): una orden tiene pocos intentos; los 30 más nuevos alcanzan para el último.
     prisma.activityLog.findMany({ where: donde, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 30, select: CAMPOS_DE_LA_FILA }),
@@ -182,7 +180,6 @@ export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaO
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: CAMPOS_DE_LA_FILA,
     }),
-    prisma.activityLog.count({ where: donde }),
   ])
   // El fallo viejo del alta del panel no guardaba la dirección: se enseña la del proveedor.
   const conCorreo = (i: Intento | null) => (i && !i.correo ? { ...i, correo: po.supplier.email?.trim() ?? '' } : i)
@@ -192,7 +189,6 @@ export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaO
     motivo: motivo && textoSinCorreo[motivo],
     ultimo: conCorreo(ultimoIntento(filas)),
     pudoLlegar: conCorreo(pudoLlegar(filas, salio)),
-    marca: String(cuantas),
   }
 }
 
@@ -213,11 +209,6 @@ export async function mandarCorreoDeLaOrden(args: {
   vista: string
   /** La dirección que vio quien confirma (Codex r8 #1): si el proveedor cambió de correo, no sale a la nueva. */
   correo: string
-  /**
-   * La `marca` que vio la ventana al abrirse (Codex r10 #3 y r11 #4): si al confirmar por primera vez cambió (otra persona lo mandó o
-   * lo intentó mientras tanto), no sale. Un reintento de una confirmación que ya empezó no la revisa (Codex r11 #3).
-   */
-  marcaVista: string
   provenance?: Record<string, string>
 }): Promise<ResultadoDelCorreo> {
   const { venueId, purchaseOrderId: id, staffId, confirmationKey } = args
@@ -237,8 +228,8 @@ export async function mandarCorreoDeLaOrden(args: {
     const po = await tx.purchaseOrder.findFirstOrThrow({ where: { id, venueId }, include: incluirParaElCorreo })
     const motivo = await motivoSinCorreo(tx, po)
     // Esta confirmación ya empezó y su primer intento pudo salir (Codex r11 #6): sólo se repite IGUAL (misma petición y misma llave de
-    // Resend, que dice la verdad). Lo que ya revisó el primer toque (versión, correo, marca) no se vuelve a revisar: otro intento
-    // guardado mientras tanto no la frena (Codex r11 #3) y un cambio de la orden que no toca el correo tampoco.
+    // Resend, que dice la verdad). Lo que ya revisó el primer toque (versión y correo) no se vuelve a revisar: un cambio de la orden que
+    // no toca el correo no la frena.
     const intento = deEstaLlave.find(f => f.action === ACCION_PEDIDO)
     if (!intento) {
       if (po.updatedAt.getTime() !== new Date(args.vista).getTime()) {
@@ -249,15 +240,6 @@ export async function mandarCorreoDeLaOrden(args: {
         throw new ConflictError(
           'El correo del proveedor cambió desde que lo viste. Ábrela de nuevo antes de mandarla.',
           'PURCHASE_ORDER_CHANGED',
-        )
-      }
-      // Codex r10 #3 y r11 #4: dos ventanas abiertas (otra tablet, el MCP o el correo del alta del panel). Si cambió algún registro del
-      // correo desde que ésta se abrió, no sale: quien confirma vio otro aviso («ya se le mandó») del que hoy toca. Se cuenta, no se
-      // compara una hora: dos filas pueden tener el mismo milisegundo.
-      if (String(await tx.activityLog.count({ where: filtroDelCorreo(venueId, id) })) !== args.marcaVista) {
-        throw new ConflictError(
-          'Mientras tenías abierta esta ventana alguien más le mandó (o intentó mandarle) el correo. Ábrela de nuevo y revisa antes de mandarlo.',
-          'PURCHASE_ORDER_EMAIL_ATTEMPT_CHANGED',
         )
       }
     } else if (motivo) {

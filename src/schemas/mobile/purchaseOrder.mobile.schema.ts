@@ -59,11 +59,4 @@ export const MandarCorreoDeLaOrdenSchema = z.object({
     .string({ required_error: 'Falta el correo que confirmaste. Ábrela de nuevo.' })
     .trim()
     .min(1, 'Falta el correo que confirmaste.'),
-  /** La `marca` del correo que vio la ventana (Codex r10 #3 y r11 #4): si cambió, alguien más lo intentó mientras tanto. */
-  marcaVista: z
-    .string({
-      required_error: 'Falta lo que viste del último correo. Ábrela de nuevo.',
-      invalid_type_error: 'Lo que viste del último correo no es válido. Ábrela de nuevo.',
-    })
-    .regex(/^\d{1,9}$/, 'Lo que viste del último correo no es válido. Ábrela de nuevo.'),
 })
