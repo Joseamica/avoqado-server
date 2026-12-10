@@ -327,3 +327,60 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
     expect((await cabecera(enMovil)).descuento).toBe('5.01')
   })
 })
+
+/**
+ * hz:4f8ffa3a:D1: la propina que la cuenta trae anotada en su cabecera sin un cobro (el alta del POS la puede llenar antes de cobrar)
+ * no entra al total al poner o quitar un descuento en la TPV, igual que en el móvil desde D6: la propina del total es la de los cobros,
+ * la misma lectura que el saldo (`computeOrderBalance`).
+ */
+describe('hz:4f8ffa3a:D1: una propina anotada sin cobro no se suma al total', () => {
+  async function conPropinaSinCobro() {
+    const orderId = await cuenta([['Combo', 100]])
+    await prisma.order.update({ where: { id: orderId }, data: { tipAmount: new Prisma.Decimal(15) } })
+    return orderId
+  }
+
+  it('descuento manual en la TPV: $100 − $10 = $90, sin los $15 sin cobrar', async () => {
+    const orderId = await conPropinaSinCobro()
+    expect(await manual(orderId, 'FIXED_AMOUNT', 10, 'Diez')).toMatchObject({ success: true })
+    expect(await cabecera(orderId)).toEqual({ subtotal: '100.00', descuento: '10.00', total: '90.00', saldo: '90.00' })
+  })
+
+  it('descuento del catálogo en la TPV: $100 − $10 = $90, sin los $15 sin cobrar', async () => {
+    const orderId = await conPropinaSinCobro()
+    const d = await prisma.discount.create({ data: { venueId, name: 'D1 diez', type: 'FIXED_AMOUNT', value: 10, scope: 'ORDER' } })
+    expect(await applyDiscountToOrder(orderId, d.id, staffVenueId, undefined, venueId)).toMatchObject({ success: true })
+    expect(await cabecera(orderId)).toEqual({ subtotal: '100.00', descuento: '10.00', total: '90.00', saldo: '90.00' })
+  })
+
+  it.each(CAMINOS)('quitar el descuento: la cuenta vuelve a $100, sin los $15 sin cobrar (%s)', async camino => {
+    const orderId = await conPropinaSinCobro()
+    expect(await manual(orderId, 'FIXED_AMOUNT', 10, 'Diez')).toMatchObject({ success: true })
+    await quitar[camino](orderId, (await fila(orderId, 'Diez')).id)
+    expect(await cabecera(orderId)).toEqual({ subtotal: '100.00', descuento: '0.00', total: '100.00', saldo: '100.00' })
+  })
+
+  it('con un cobro de $30 + $5 de propina, quitar en la TPV conserva esa propina: $105 y faltan $70', async () => {
+    const orderId = await conPropinaSinCobro()
+    expect(await manual(orderId, 'FIXED_AMOUNT', 10, 'Diez')).toMatchObject({ success: true })
+    await prisma.payment.create({
+      data: {
+        venueId,
+        orderId,
+        amount: new Prisma.Decimal(30),
+        tipAmount: new Prisma.Decimal(5),
+        method: 'CASH',
+        status: 'COMPLETED',
+        feePercentage: new Prisma.Decimal(0),
+        feeAmount: new Prisma.Decimal(0),
+        netAmount: new Prisma.Decimal(35),
+      } as Prisma.PaymentUncheckedCreateInput,
+    })
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(35), tipAmount: new Prisma.Decimal(5) },
+    })
+    await quitar.tpv(orderId, (await fila(orderId, 'Diez')).id)
+    expect(await cabecera(orderId)).toEqual({ subtotal: '100.00', descuento: '0.00', total: '105.00', saldo: '70.00' })
+  })
+})

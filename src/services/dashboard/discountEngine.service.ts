@@ -57,6 +57,7 @@ import {
   alBajarElTotalEnTx,
   cobroDeTerminalEnCurso,
   rechazarSiHayCobroEnLaTerminal,
+  propinaCobradaEnTx,
   rechazarSiTieneAbonoEnTx,
   tieneAbonoEnTx,
   totalSinPropinaDeLaCabecera,
@@ -1492,7 +1493,8 @@ async function applyEvaluatedDiscount(
     taxAmount: newTaxAmount,
     status: order.status,
     serviceChargeAmount: newServiceChargeAmount,
-    tipAmount: order.tipAmount,
+    // hz:4f8ffa3a:D1: la propina del total es la de los cobros (la lectura del saldo), no la anotada en la cabecera sin cobrar.
+    tipAmount: await propinaCobradaEnTx(tx, order.venueId, order),
   }).toNumber()
 
   await tx.order.update({
@@ -1638,6 +1640,8 @@ export async function removeDiscountFromOrder(
         // con ella y el error va en la dirección contraria a los demás caminos: con el snapshot
         // congelado el total sale BAJO y el NEGOCIO cobra de menos. Confirmado por Codex.
         const newServiceChargeAmount = await recalcularCargosPorServicio(tx, orderId, baseDeCargos(order.subtotal, newDiscountAmount))
+        // hz:4f8ffa3a:D1: la propina del total es la de los cobros (la lectura del saldo), no la anotada en la cabecera sin cobrar.
+        const propina = await propinaCobradaEnTx(tx, order.venueId, order)
         const newTotal = computeStoredOrderTotal({
           subtotal: order.subtotal,
           discountAmount: newDiscountAmount,
@@ -1646,7 +1650,7 @@ export async function removeDiscountFromOrder(
           taxAmount: newTaxAmount,
           status: order.status,
           serviceChargeAmount: newServiceChargeAmount,
-          tipAmount: order.tipAmount,
+          tipAmount: propina,
         }).toNumber()
 
         // B (Codex r5 #1): re-derivar puede BAJAR la cuenta (dos % que nacieron sobre lo que quedaba vuelven a su % de la cuenta). La
@@ -1657,7 +1661,7 @@ export async function removeDiscountFromOrder(
           orderId,
           cabecera: order,
           antesSinPropina: totalSinPropinaDeLaCabecera(order),
-          nuevoSinPropina: new Prisma.Decimal(newTotal).minus(order.tipAmount ?? 0),
+          nuevoSinPropina: new Prisma.Decimal(newTotal).minus(propina),
         })
 
         await tx.order.update({
@@ -1990,7 +1994,8 @@ export async function applyManualDiscount(
       taxAmount: new Prisma.Decimal(order.taxAmount).plus(sincronizado.impuestoDevuelto),
       status: order.status,
       serviceChargeAmount: newServiceChargeAmount,
-      tipAmount: order.tipAmount,
+      // hz:4f8ffa3a:D1: la propina del total es la de los cobros (la lectura del saldo), no la anotada en la cabecera sin cobrar.
+      tipAmount: await propinaCobradaEnTx(tx, order.venueId, order),
     }).toNumber()
 
     await tx.order.update({

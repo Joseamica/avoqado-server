@@ -2229,7 +2229,7 @@ describe('Discount Engine — 🔴 acumulación sin tope (regresión del bug de 
     expect(Number(lastOrderUpdate().total)).toBe(0)
   })
 
-  it('propina e impuesto siguen entrando al total como antes (no cambiamos esa semántica)', async () => {
+  it('el impuesto sigue entrando al total; la propina sólo anotada, sin un cobro, no (hz:4f8ffa3a:D1)', async () => {
     prismaMock.order.findUnique.mockResolvedValue({
       ...orderAt(1000, 0),
       taxAmount: new Decimal(50),
@@ -2238,8 +2238,8 @@ describe('Discount Engine — 🔴 acumulación sin tope (regresión del bug de 
 
     await applyManualDiscount('order-neg', 'PERCENTAGE', 10, 'Promo', 'staff-1')
 
-    // 1000 − 100 + 50 + 80
-    expect(Number(lastOrderUpdate().total)).toBe(1030)
+    // 1000 − 100 + 50; los $80 de propina no tienen cobro (la propina del total es la de los cobros)
+    expect(Number(lastOrderUpdate().total)).toBe(950)
   })
 })
 

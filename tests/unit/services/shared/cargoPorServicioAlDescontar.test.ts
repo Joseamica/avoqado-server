@@ -386,7 +386,7 @@ describe('🔴 Un impuesto NEGATIVO nunca resta de la cuenta (regresión de esta
     expect(result.newOrderTotal).toBe(0)
   })
 
-  it('un impuesto negativo tampoco se come el cargo por servicio ni la propina', async () => {
+  it('un impuesto negativo tampoco se come el cargo por servicio (y la propina sin cobrar no entra)', async () => {
     prismaMock.discount.findMany.mockResolvedValue([cortesiaDeCatalogo()] as never)
     prismaMock.order.findUnique.mockResolvedValue(
       ordenConCargo({
@@ -420,8 +420,9 @@ describe('🔴 Un impuesto NEGATIVO nunca resta de la cuenta (regresión de esta
     ) // D1: con permiso de cortesía; aquí se prueba el impuesto
 
     expect(result.success).toBe(true)
-    // Mercancía 0 + impuesto 0 (no −40.48) + cargo 100 + propina 20
-    expect(totalGuardado()).toBe(120)
+    // Mercancía 0 + impuesto 0 (no −40.48) + cargo 100. Los $20 de propina están sólo anotados (sin un cobro), así que no entran
+    // al total (hz:4f8ffa3a:D1: la propina del total es la de los cobros).
+    expect(totalGuardado()).toBe(100)
   })
 
   it('una orden con el impuesto YA guardado en negativo tampoco produce un total negativo', async () => {
