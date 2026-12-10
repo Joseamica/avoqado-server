@@ -106,11 +106,13 @@ function responder(r: {
   vencidos?: unknown
   candado?: boolean
   cobros?: unknown
+  tardias?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
+    if (sql.includes('FROM "ActivityLog" a')) return valor(r.tardias)
     if (sql === SQL.casos) return valor(r.casos)
     if (sql === SQL.counts) return valor(r.counts)
     if (sql === SQL.details) return valor(r.details)
@@ -131,7 +133,7 @@ describe('abrirCasosPorDetectores', () => {
 
     const r = await casos.abrirCasosPorDetectores([candidato('a')])
 
-    expect(r).toEqual({})
+    expect(r).toEqual({ tarjetasTardias: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vigilante', expect.objectContaining({ error: 'base caída' }))
     // Cada detector va en su punto de guardado: el que falla se deshace solo y el escalado sí corre.
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('ROLLBACK TO SAVEPOINT'))
@@ -148,7 +150,7 @@ describe('abrirCasosPorDetectores', () => {
   it('a failing escalation is reported and does not erase what was opened', async () => {
     responder({ vencidos: new Error('candado') })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
-    await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({ vigilante: 1 })
+    await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({ vigilante: 1, tarjetasTardias: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vencidos', expect.objectContaining({ error: 'candado' }))
   })
 
@@ -365,7 +367,7 @@ describe('el vigilante con sus casos', () => {
 
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(info).toHaveBeenCalledWith('💰 [Casos de dinero] abiertos', { porDetector: { vigilante: 1 } })
+    expect(info).toHaveBeenCalledWith('💰 [Casos de dinero] abiertos', { porDetector: { vigilante: 1, tarjetasTardias: 0 } })
   })
 
   it('no info line when nothing opened', async () => {
@@ -380,6 +382,62 @@ describe('el vigilante con sus casos', () => {
     await expect(new MoneyIntegrityWatchdogJob().runNow(NOW)).resolves.toEqual({ total: 0, mostrados: 0, porTipo: {} })
 
     expect(error).toHaveBeenCalledWith('❌ [Money watchdog] La revisión falló', expect.anything())
+    expect(escalo()).toBe(true)
+  })
+})
+
+describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
+  const aviso = {
+    payment_id: 'pTarde',
+    venue_id: 'venue',
+    data: {
+      paymentId: 'pTarde',
+      orderId: 'oTarde',
+      terminalId: 't1',
+      amount: 100.5,
+      tipAmount: 10,
+      attemptStartedAt: '2026-12-09T17:50:00.000Z',
+      recordedAt: '2026-12-09T18:00:00.000Z',
+      minutesLate: 10,
+    },
+  }
+
+  it('un aviso LATE_CARD_RECORDED sin caso ⇒ abre su caso con la misma llave y monto que el aviso (tarjeta + propina)', async () => {
+    responder({ tardias: [aviso] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(r.tarjetasTardias).toBe(1)
+    const llamada = db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === 'LATE_CARD_RECORDED')
+    expect(llamada?.[0]).toEqual({
+      data: [
+        expect.objectContaining({
+          category: 'LATE_CARD_RECORDED',
+          stripeEventId: 'tarjeta-tardia:pTarde',
+          venueId: 'venue',
+          amount: '110.50',
+          expectedState: expect.objectContaining({ orderId: 'oTarde' }),
+          observedState: expect.objectContaining({ paymentId: 'pTarde', minutesLate: 10 }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('la consulta lee sólo los últimos días, sólo avisos sin caso y con tope', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const sql = consultas().find(q => q.includes('FROM "ActivityLog" a')) ?? ''
+    expect(sql).toContain('make_interval(days => $1)')
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
+    expect(sql).toMatch(/LIMIT 1000/)
+    const params = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('FROM "ActivityLog" a'))?.slice(1)
+    expect(params).toEqual([casos.DIAS_DE_TARJETAS_TARDIAS, 'LATE_CARD_RECORDED', 'tarjeta-tardia:'])
+  })
+
+  it('si el detector falla, se reporta aislado y el escalado de vencidos sigue', async () => {
+    responder({ tardias: new Error('bitácora lenta') })
+    await casos.abrirCasosPorDetectores([])
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
   })
 })

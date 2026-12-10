@@ -19,6 +19,7 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { processAngelPayWebhook } from '@/services/tpv/angelpay-webhook.service'
 import { recordFastPayment, recordOrderPayment } from '@/services/tpv/payment.tpv.service'
+import { abrirCasosPorDetectores } from '@/services/moneyCases/casosDelVigilante'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
 import { crearFixture, exigir, exigirBaseDesechable, type Fixture } from './webhookCheckpoint.fixture'
@@ -760,6 +761,21 @@ describe('D7 · la tarjeta ya cobrada que llega tarde nunca se pierde', () => {
       expect(await tardias(tarjeta.id)).toHaveLength(1)
       expect(await casos(tarjeta.id)).toHaveLength(1)
       expect(gritos('🚨 [Tarjeta tardía]')).toHaveLength(1)
+    })
+
+    it('el aviso quedó sin caso y la TPV ya no reintenta: el vigilante lo abre desde el aviso, UNO, aunque corra dos veces', async () => {
+      const tarjeta = await tarjetaRapida({ edadDelIntentoMs: 5 * 60_000 })
+      expect(await f.esperar(async () => (await casos(tarjeta.id)).length > 0)).toBe(true)
+      await prisma.moneyAnomaly.deleteMany({ where: { venueId: f.venueId } }) // «la bandeja falló y nadie reintentó»
+
+      await abrirCasosPorDetectores([])
+      await abrirCasosPorDetectores([])
+
+      const [caso, ...otros] = await casos(tarjeta.id)
+      expect(otros).toEqual([])
+      expect(caso).toMatchObject({ venueId: f.venueId, owner: 'Avoqado', resolvedAt: null })
+      expect(caso.amount?.toFixed(2)).toBe(new Prisma.Decimal(tarjeta.amount).plus(tarjeta.tipAmount ?? 0).toFixed(2))
+      expect(caso.expectedState).toMatchObject({ orderId: tarjeta.orderId })
     })
 
     it('el primer registro entró en vivo sin edad y la libreta lo reenvía con su llave trayendo la edad: UN aviso', async () => {
