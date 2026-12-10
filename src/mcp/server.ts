@@ -24,6 +24,7 @@ import { registerVoidedItemsTools } from './tools/voidedItems'
 import { registerTerminalTools } from './tools/terminals'
 import { registerReservationTools } from './tools/reservations'
 import { registerInventoryTools } from './tools/inventory'
+import { registerPurchaseIvaTools } from './tools/purchaseIva'
 import { registerRecipeTools } from './tools/recipes'
 import { registerSerializedTools } from './tools/serialized'
 import { registerProcurementTools } from './tools/procurement'
@@ -145,6 +146,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerTerminalTools(server, scope)
   registerReservationTools(server, scope)
   registerInventoryTools(server, scope)
+  registerPurchaseIvaTools(server, scope) // IVA de compra de un insumo (D8): sólo /mcp libre
   registerRecipeTools(server, scope)
   registerInterVenueTransferTools(server, scope)
   registerProcurementTools(server, scope)

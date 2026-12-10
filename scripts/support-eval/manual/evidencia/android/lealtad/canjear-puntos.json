@@ -242,7 +242,7 @@
     {
       "ruta": "Esta cuenta ya tiene un pago: su descuento ya no se puede quitar (quitar la recompensa con un abono)",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 4398
+      "linea": 4399
     },
     {
       "ruta": "En Cobrar (mostrador) el menú del carrito ya no trae «Canjear recompensa»",

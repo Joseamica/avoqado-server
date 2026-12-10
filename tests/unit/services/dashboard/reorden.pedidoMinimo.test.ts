@@ -18,6 +18,7 @@ type Renglon = Parameters<typeof proveedoresBajoElMinimo>[0][number]
 /** Un renglón sugerido: `cantidad` × `precio` sin IVA, al proveedor `proveedor`, que pide `minimo` (null = no pide). */
 const renglon = (id: string, proveedor: string, cantidad: number, precio: number, minimo: number | null = null) =>
   ({
+    ivaCompra: 'IVA_16',
     rawMaterial: { id, unit: 'KILOGRAM' },
     suggestion: {
       urgency: 'HIGH',
