@@ -60,14 +60,14 @@ it('renombra sólo los premios con el texto viejo, guarda de quién es en la des
       for (const s of SENTENCIAS) expect(await tx.$executeRawUnsafe(s)).toBe(0) // segunda corrida: nada
 
       const leer = (id: string) => tx.discount.findUniqueOrThrow({ where: { id }, select: { name: true, description: true } })
-      expect(await leer(cupon.id)).toEqual({ name: 'Premio de referidos 15 %', description: 'Premio de nivel 1 de Ana López' })
+      expect(await leer(cupon.id)).toEqual({ name: 'Premio de referidos 15 %', description: 'De Ana López · premio de nivel 1' })
       expect(await leer(permanente.id)).toEqual({
         name: 'Descuento permanente por referidos 7.5 %',
-        description: 'Premio de nivel 3 de María José Pérez — Ruiz',
+        description: 'De María José Pérez — Ruiz · premio de nivel 3',
       })
       expect(await leer(conNota.id)).toEqual({
         name: 'Premio de referidos 10 %',
-        description: 'Premio de nivel 2 de Beto Díaz · Campaña de diciembre',
+        description: 'De Beto Díaz · premio de nivel 2 · Campaña de diciembre',
       })
       expect(await leer(fijo.id)).toEqual({ name: 'Premio de referidos', description: null })
       expect(await leer(renombrado.id)).toEqual({ name: 'Gracias por recomendarnos', description: null })

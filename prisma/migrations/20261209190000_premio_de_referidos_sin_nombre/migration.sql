@@ -5,7 +5,7 @@ UPDATE "Discount"
 SET "name" = CASE WHEN "name" ~ '^Referral TIER_[0-9]+ permanent discount — ' THEN 'Descuento permanente por referidos' ELSE 'Premio de referidos' END
              || CASE WHEN "type" = 'PERCENTAGE' THEN ' ' || trim_scale("value")::text || ' %' ELSE '' END,
     "description" = NULLIF(concat_ws(' · ',
-      'Premio de nivel ' || substring("name" from '^Referral TIER_([0-9]+)') || ' de ' || NULLIF(substring("name" from ' — (.*)$'), 'customer'),
+      'De ' || NULLIF(substring("name" from ' — (.*)$'), 'customer') || ' · premio de nivel ' || substring("name" from '^Referral TIER_([0-9]+)'),
       NULLIF("description", '')), '')
 WHERE "source" = 'REFERRAL_TIER'
   AND "name" ~ '^Referral TIER_[0-9]+ (reward|permanent discount) — ';

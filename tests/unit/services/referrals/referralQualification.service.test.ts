@@ -131,7 +131,7 @@ describe('emitTierRewards', () => {
           source: 'REFERRAL_TIER',
           // hz:d8f737a3:D4: el nombre viaja a la bitácora y al ticket; la clienta va sólo en la descripción.
           name: 'Premio de referidos 15 %',
-          description: 'Premio de nivel 1 de Jose P',
+          description: 'De Jose P · premio de nivel 1',
         }),
       }),
     )
@@ -201,7 +201,7 @@ describe('emitTierRewards', () => {
           maxTotalUses: null,
           source: 'REFERRAL_TIER',
           name: 'Descuento permanente por referidos 5 %',
-          description: 'Premio de nivel 1 de Jose P',
+          description: 'De Jose P · premio de nivel 1',
         }),
       }),
     )

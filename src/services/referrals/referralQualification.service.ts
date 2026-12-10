@@ -97,7 +97,7 @@ async function resolveCodePrefix(tx: Prisma.TransactionClient, venueId: string, 
  */
 function textosDelPremio(titulo: string, percent: Prisma.Decimal, input: EmitTierRewardsInput) {
   const quien = [input.customer.firstName, input.customer.lastName].filter(Boolean).join(' ')
-  return { name: `${titulo} ${percent.toString()} %`, description: quien ? `Premio de nivel ${input.tierLevel} de ${quien}` : null }
+  return { name: `${titulo} ${percent.toString()} %`, description: quien ? `De ${quien} · premio de nivel ${input.tierLevel}` : null }
 }
 
 /**
