@@ -29,7 +29,7 @@ export const closeMoneyCaseSchema = z.object({
     /** El monto que la persona vio al decidir (null = el caso no tenía monto). Si cambió mientras tanto, no se cierra. */
     montoVisto: z
       .string({ required_error: 'Falta el monto que viste', invalid_type_error: 'El monto no es válido' })
-      .regex(/^\d{1,10}(\.\d{1,2})?$/, 'El monto no es válido')
+      .regex(/^-?\d{1,10}(\.\d{1,2})?$/, 'El monto no es válido')
       .nullable(),
   }),
 })

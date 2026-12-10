@@ -322,6 +322,13 @@ describe('SUPERADMIN · casos de dinero', () => {
     expect(res.body.message).toBe('El caso cambió: ahora no tiene monto. Revísalo antes de cerrarlo.')
   })
 
+  it('negative amount closes with a negative montoVisto', async () => {
+    const c = await sembrar({ amount: new Prisma.Decimal('-12.50') })
+    const res = await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Sin vale de inventario', montoVisto: '-12.50' })
+    expect(res.status).toBe(200)
+    expect(res.body.data.amount).toBe('-12.50')
+  })
+
   it('case without amount closes with montoVisto null; unknown id → 404', async () => {
     const c = await sembrar({ amount: null })
     expect((await cerrar(c.id, { tipo: 'EXPLICADO', texto: 'Sin monto conocido', montoVisto: null })).status).toBe(200)
@@ -336,8 +343,10 @@ describe('SUPERADMIN · casos de dinero', () => {
       log = await prisma.activityLog.findFirst({ where: { action: 'MONEY_CASE_CLOSED', entityId: c.id } })
       if (!log) await new Promise(r => setTimeout(r, 100))
     }
-    expect(log).toMatchObject({ entity: 'MoneyAnomaly', staffId: superId, venueId })
-    expect(log!.data).toMatchObject({ tipo: 'DEVUELTO', texto: 'Se devolvió completo', category: CATEGORY })
+    // A nivel de plataforma: sin venueId, para que la bitácora del DUEÑO no enseñe la nota interna ni al operador.
+    expect(log).toMatchObject({ entity: 'MoneyAnomaly', staffId: superId, venueId: null })
+    expect(log!.data).toMatchObject({ tipo: 'DEVUELTO', texto: 'Se devolvió completo', category: CATEGORY, casoVenueId: venueId })
+    expect(await prisma.activityLog.count({ where: { action: 'MONEY_CASE_CLOSED', venueId } })).toBe(0)
   })
 
   it('texto shorter than 5 → 400', async () => {

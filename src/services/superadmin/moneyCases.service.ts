@@ -186,8 +186,9 @@ export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; tex
     entity: 'MoneyAnomaly',
     entityId: id,
     staffId,
-    venueId: caso.venueId,
-    data: { tipo, texto, category: caso.category },
+    // A nivel de plataforma (sin venueId): la bitácora del DUEÑO lista por venueId y no debe enseñar la nota interna ni al operador.
+    venueId: null,
+    data: { tipo, texto, category: caso.category, casoVenueId: caso.venueId },
   })
   const [dto] = await armar([caso], new Date())
   return dto
