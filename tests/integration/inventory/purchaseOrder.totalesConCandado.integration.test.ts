@@ -1210,8 +1210,8 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       venueId: n.venueId,
       staffId: n.staffId,
       supplierName: 'Proveedor del POS',
-      items: dos.map(r => ({ rawMaterialId: r.rawMaterialId, quantity: 0.5, unit: 'KILOGRAM', unitPrice: 201 })),
-    } as never)
+      items: dos.map(r => ({ id: r.rawMaterialId, quantity: 0.5, unit: 'KILOGRAM', unitCostPesos: 2.01 })),
+    })
     expect((await importes((delPos as { id: string }).id)).renglones).toEqual(['1.01', '1.01'])
     expect((await importes((delPos as { id: string }).id)).partes[0]).toBe('2.02')
   })
@@ -1222,7 +1222,7 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
       venueId: n.venueId,
       staffId: n.staffId,
       supplierName: 'Proveedor del POS',
-      items: [{ rawMaterialId: n.rawMaterialId, quantity: 1.00049, unit: 'KILOGRAM', unitPrice: 50000 }] as never,
+      items: [{ id: n.rawMaterialId, quantity: 1.00049, unit: 'KILOGRAM', unitCostPesos: 500 }],
     })
     const o = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: (creada as { id: string }).id }, include: { items: true } })
     expect(new Decimal(o.items[0].total).toFixed(2)).toBe('500.00')
