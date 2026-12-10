@@ -8,6 +8,7 @@ import logger from '@/config/logger'
 import { MoneyIntegrityWatchdogJob, buildWatchdogSql, TRIAGED_AWAITING_THIRD_PARTY } from '@/jobs/money-integrity-watchdog.job'
 import * as casos from '@/services/moneyCases/casosDelVigilante'
 import { LEGACY_INVENTORY_NOTICE } from '@/jobs/money-integrity-watchdog-legacy'
+import { LIMITE_DE_DEPOSITOS_RECHAZADOS_MS } from '@/services/moneyCases/depositosRechazados'
 
 jest.mock('@/utils/prismaClient', () => {
   const db: Record<string, unknown> = {
@@ -34,8 +35,8 @@ const db = prisma as unknown as {
   moneyAnomaly: { createMany: jest.Mock }
 }
 const info = logger.info as jest.Mock
-/** Lo que devuelven los detectores de fuentes cuando no encuentran nada (hz:cf0cb7d8:D2, D1 y D3). */
-const FUENTES_EN_CERO = { tarjetasTardias: 0, aprobadosTardios: 0, blumonSinAviso: 0, blumonHuerfanos: 0 }
+/** Lo que devuelven los detectores de fuentes cuando no encuentran nada (hz:cf0cb7d8:D2, D1, D3 y D5). */
+const FUENTES_EN_CERO = { tarjetasTardias: 0, aprobadosTardios: 0, blumonSinAviso: 0, blumonHuerfanos: 0, depositosRechazados: 0 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
 
@@ -116,6 +117,7 @@ function responder(r: {
   aprobados?: unknown
   sinAviso?: unknown
   huerfanos?: unknown
+  depositos?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
@@ -125,6 +127,7 @@ function responder(r: {
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
     if (sql.includes('FROM "Payment" p') && sql.includes('blumonWebhookReceived')) return valor(r.sinAviso)
+    if (sql.includes('FROM "Reservation" r')) return valor(r.depositos)
     if (sql === SQL.casos) return valor(r.casos)
     if (sql === SQL.counts) return valor(r.counts)
     if (sql === SQL.details) return valor(r.details)
@@ -453,6 +456,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       aprobadosTardios: 0,
       blumonSinAviso: 0,
       blumonHuerfanos: 0,
+      depositosRechazados: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
@@ -463,6 +467,50 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     // El paso de casos y una transacción corta por cada detector de fuente.
     expect(db.$transaction).toHaveBeenCalledTimes(1 + Object.keys(FUENTES_EN_CERO).length)
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${casos.LIMITE_DE_LOS_DETECTORES_MS}`)
+  })
+
+  // hz:cf0cb7d8:D5: la devolución de depósito que Stripe rechazó, después de las tarjetas tardías y en su propia transacción corta.
+  it('un depósito rechazado sin caso ⇒ abre su caso con su llave, monto, negocio y reserva', async () => {
+    responder({
+      depositos: [{ id: 'res-1', venueId: 'venue', codigo: 'RES-1', monto: '250.50', motivo: 'Stripe rechazó la devolución', ref: null }],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    const r = await casos.abrirCasosPorDetectores([])
+
+    expect(r.depositosRechazados).toBe(1)
+    const llamada = db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === 'DEPOSIT_REFUND_FAILED')
+    expect(llamada?.[0]).toEqual({
+      data: [
+        expect.objectContaining({
+          stripeEventId: 'deposito-devolucion-fallida:res-1',
+          reservationId: 'res-1',
+          venueId: 'venue',
+          amount: '250.50',
+          expectedState: expect.objectContaining({ confirmationCode: 'RES-1', refundStatus: 'SUCCEEDED' }),
+          observedState: expect.objectContaining({ refundStatus: 'FAILED', motivo: 'Stripe rechazó la devolución' }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('el de depósitos va después de las tarjetas tardías, con su tope; si falla, se reporta y no borra lo demás', async () => {
+    responder({ depositos: new Error('reservas lentas') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
+      vigilante: 0,
+      tarjetasTardias: 0,
+      aprobadosTardios: 0,
+      blumonSinAviso: 0,
+      blumonHuerfanos: 0,
+    })
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] depósitos rechazados', expect.objectContaining({ error: 'reservas lentas' }))
+    const orden = consultas()
+    expect(orden.findIndex(q => q.includes('FROM "ActivityLog" a'))).toBeLessThan(orden.findIndex(q => q.includes('FROM "Reservation" r')))
+    const sql = orden.find(q => q.includes('FROM "Reservation" r')) ?? ''
+    expect(sql).toContain('"refundStatus" = \'FAILED\' AND r."depositStatus" = \'PAID\'')
+    expect(sql).toMatch(/LIMIT 500/)
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_DEPOSITOS_RECHAZADOS_MS}`)
   })
 
   it('otra corrida trae el candado ⇒ tampoco corre este detector', async () => {

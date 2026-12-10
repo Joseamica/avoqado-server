@@ -13,6 +13,7 @@ import {
   llaveDelCasoDeTarjetaTardia,
   type DatosDeTarjetaTardia,
 } from '../shared/avisoDeTarjetaTardia'
+import { abrirCasosDeDepositosRechazados } from './depositosRechazados'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -534,6 +535,8 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['aprobadosTardios', 'aprobados tardíos', abrirCasosDeAprobadosTardios],
   ['blumonSinAviso', 'cobros de Blumon sin aviso', abrirCasosDeCobrosBlumonSinAviso],
   ['blumonHuerfanos', 'avisos de Blumon sin cobro', abrirCasosDeAvisosBlumonHuerfanos],
+  // hz:cf0cb7d8:D5: la devolución de depósito que Stripe rechazó (su propia transacción corta, en depositosRechazados.ts).
+  ['depositosRechazados', 'depósitos rechazados', () => abrirCasosDeDepositosRechazados()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))
