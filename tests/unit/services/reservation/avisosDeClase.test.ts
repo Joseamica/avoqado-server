@@ -4,7 +4,8 @@
  *  - Mover: sólo a las reservas CONFIRMADAS que se movieron, por correo y WhatsApp, con la hora de antes y la nueva y su MISMA
  *    liga. Justo antes de cada envío se relee la reserva: si se canceló o la clase se volvió a mover (otra marca), ya no sale.
  *  - Le ofrece sólo lo que el negocio deja hacer en línea; la socia de un pase no recibe nada (su app le avisa).
- *  - Cancelar la clase: correo a cada reserva que se canceló por eso (no hay plantilla de WhatsApp de cancelación).
+ *  - Cancelar la clase o la reservación: correo Y WhatsApp (plantilla `reservation_cancelled`) a cada reserva que se canceló por eso,
+ *    cada uno si hay el dato (hz:cc60a312:D2); si uno falla el otro sale igual.
  *  - Un aviso que falla no detiene a los demás ni lanza.
  */
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -19,7 +20,11 @@ jest.mock('@/services/email.service', () => ({
   },
 }))
 const mockWhats = jest.fn()
-jest.mock('@/services/whatsapp.service', () => ({ sendReservationRescheduleWhatsApp: (...a: unknown[]) => mockWhats(...a) }))
+const mockWhatsCancelada = jest.fn()
+jest.mock('@/services/whatsapp.service', () => ({
+  sendReservationRescheduleWhatsApp: (...a: unknown[]) => mockWhats(...a),
+  sendReservationCancelledWhatsApp: (...a: unknown[]) => mockWhatsCancelada(...a),
+}))
 const mockAjustes = jest.fn()
 jest.mock('@/services/dashboard/reservationSettings.service', () => ({ getReservationSettings: (...a: unknown[]) => mockAjustes(...a) }))
 
@@ -54,6 +59,7 @@ beforeEach(() => {
   mockReagendada.mockResolvedValue(true)
   mockCancelada.mockResolvedValue(true)
   mockWhats.mockResolvedValue(true)
+  mockWhatsCancelada.mockResolvedValue(true)
   mockAjustes.mockResolvedValue(DEJA_TODO)
   P.reservation.findFirst.mockResolvedValue({ status: 'CONFIRMED', classTimeChangedAt: MARCA } as any)
   P.creditTransaction.findMany.mockResolvedValue([])
@@ -341,5 +347,72 @@ describe('avisarClaseCancelada', () => {
     P.reservation.findMany.mockResolvedValue([reserva({ status: 'CONFIRMED' })] as any)
     await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1'] })
     expect(mockCancelada).not.toHaveBeenCalled()
+  })
+
+  // hz:cc60a312:D2: la clienta SIN correo también se entera, por WhatsApp (plantilla reservation_cancelled).
+  it('manda el WhatsApp de cancelación a quien no tiene correo, con su nombre, negocio, día, hora y el slug para «Reservar otro horario»', async () => {
+    P.reservation.findMany.mockResolvedValue([reserva({ status: 'CANCELLED', startsAt: ANTES, guestEmail: null })] as any)
+
+    await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1'] })
+
+    expect(mockCancelada).not.toHaveBeenCalled()
+    expect(mockWhatsCancelada).toHaveBeenCalledTimes(1)
+    expect(mockWhatsCancelada).toHaveBeenCalledWith('+525511112222', {
+      customerName: 'Ana',
+      venueName: 'Estudio Uno',
+      venueSlug: 'estudio-uno',
+      date: 'Domingo 14 de diciembre',
+      time: '10:00',
+    })
+  })
+
+  it('manda correo y WhatsApp a quien tiene los dos, y el teléfono de su ficha manda sobre el de la reserva', async () => {
+    P.reservation.findMany.mockResolvedValue([reserva({ status: 'CANCELLED', customer: { email: null, phone: '+525599990000' } })] as any)
+
+    await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1'] })
+
+    expect(mockCancelada).toHaveBeenCalledTimes(1)
+    expect(mockWhatsCancelada).toHaveBeenCalledWith('+525599990000', expect.objectContaining({ customerName: 'Ana' }))
+  })
+
+  it('no manda nada a quien no tiene ni correo ni teléfono, y no avisa por WhatsApp a la socia de un pase', async () => {
+    P.reservation.findMany.mockResolvedValue([
+      reserva({ status: 'CANCELLED', guestEmail: null, guestPhone: null }),
+      reserva({ id: 'r2', status: 'CANCELLED', aggregatorBooking: { id: 'ab1' } }),
+    ] as any)
+
+    await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1', 'r2'] })
+
+    expect(mockCancelada).not.toHaveBeenCalled()
+    expect(mockWhatsCancelada).not.toHaveBeenCalled()
+  })
+
+  it('si Meta rechaza el WhatsApp (plantilla aún sin aprobar), el correo sale igual y nada lanza', async () => {
+    P.reservation.findMany.mockResolvedValue([reserva({ status: 'CANCELLED' })] as any)
+    mockWhatsCancelada.mockRejectedValue(new Error('132001 plantilla no existe'))
+
+    await expect(avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1'] })).resolves.toBeUndefined()
+
+    expect(mockCancelada).toHaveBeenCalledTimes(1)
+  })
+
+  it('si el correo falla, el WhatsApp sale igual', async () => {
+    P.reservation.findMany.mockResolvedValue([reserva({ status: 'CANCELLED' })] as any)
+    mockCancelada.mockRejectedValue(new Error('resend caído'))
+
+    await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1'] })
+
+    expect(mockWhatsCancelada).toHaveBeenCalledTimes(1)
+  })
+
+  it('una reserva suelta cancelada por el negocio dice «canceló tu reservación», no «la clase»', async () => {
+    P.reservation.findMany.mockResolvedValue([reserva({ status: 'CANCELLED' })] as any)
+
+    await avisarClaseCancelada({ venueId: 'v1', reservationIds: ['r1'], tipo: 'RESERVACION' })
+
+    expect(mockCancelada).toHaveBeenCalledWith(
+      'ana@correo.mx',
+      expect.objectContaining({ reason: 'Estudio Uno canceló tu reservación.', cancelledBy: 'STAFF' }),
+    )
   })
 })
