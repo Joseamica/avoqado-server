@@ -129,4 +129,59 @@ describe('🔴 hz:2a215c44:D6 — un fijo que llena su producto no pierde un cen
     expect(montosRederivados.get('c100')).toBe(0)
     expect(descuento).toBe(100.04)
   })
+
+  // Codex r1 #1 (D6): el exceso de toda la cuenta se medía con el importe viejo del fijo (que ya no cabía) y recortaba de más el % de
+  // cuenta; repetir el cálculo lo regresaba. Ahora el resultado es un punto fijo: el mismo al calcularlo otra vez.
+  it('Codex r1 #1: anular un plato no deja el % de cuenta recortado por un fijo que ya no cabe (y recalcular da lo mismo)', () => {
+    const plato = (id: string, cat: string) => rp(id, 100, `p${id}`, cat)
+    const [a, b, c, d] = [plato('A', 'X'), plato('B', 'Y'), plato('C', 'X'), plato('D', 'X')]
+    const en = (min: number) => new Date(`2026-12-09T10:0${min}:00Z`)
+    const fijoDe = (id: string, renglon: string, amount: number, min: number): FilaParaReparto => ({
+      id,
+      type: 'FIXED_AMOUNT',
+      value: 100,
+      amount,
+      appliedToItemIds: [],
+      reparto: nuevoRepartoDirigido(amount, { [renglon]: amount }, { espejo: false, guardaLoQueCabe: true }),
+      createdAt: en(min),
+    })
+    const filas: FilaParaReparto[] = [
+      fijoDe('fD', 'D', 100, 0),
+      {
+        id: 'p50',
+        type: 'PERCENTAGE',
+        value: 50,
+        amount: 150,
+        appliedToItemIds: [],
+        reparto: nuevoRepartoDirigido(
+          150,
+          { A: 100, C: 100 },
+          { espejo: false, ambito: { productos: [], categorias: ['X'] }, ambitoPorRenglon: { A: true, B: false, C: true, D: true } },
+        ),
+        createdAt: en(1),
+      },
+      fijoDe('fA', 'A', 25, 2),
+      {
+        id: 'c30',
+        type: 'PERCENTAGE',
+        value: 30,
+        amount: 120,
+        appliedToItemIds: [],
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: {} },
+        createdAt: en(3),
+      },
+    ]
+    // CAJERA · TPV SOLA → MESAS: con los cuatro platos la cuenta queda en $5.
+    expect(guardado([a, b, c, d], filas).descuento).toBe(395)
+    // Anula C: el 50 % pasa a cubrir A entera, el fijo de A no cabe ($0) y el 30 % de $300 ($90) cabe en B. Cuenta: $10 (no $25).
+    const anulado = guardado([a, b, d], filas)
+    expect(anulado.montosRederivados.get('fA')).toBe(0)
+    expect(anulado.montosRederivados.get('c30')).toBe(90)
+    expect(anulado.descuento).toBe(290)
+    for (const x of anulado.filas) expect(suma(x.reparto)).toBe(aCentavos(x.amount))
+    // Otra pasada con lo guardado (la siguiente ronda) da lo mismo.
+    const otra = guardado([a, b, d], anulado.filas)
+    expect(otra.descuento).toBe(290)
+    expect(otra.filas.map(f => aCentavos(f.amount))).toEqual(anulado.filas.map(f => aCentavos(f.amount)))
+  })
 })
