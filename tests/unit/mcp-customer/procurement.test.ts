@@ -9,6 +9,10 @@
  * All reads, venue-scoped, PREMIUM-gated (INVENTORY_TRACKING) — same gate as every other
  * inventory read tool (low_stock / stock_value / kardex). Money in PESOS, 1:1.
  */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { configureToolCatalog } from '../../../src/mcp/catalog'
 import { registerProcurementTools } from '../../../src/mcp/tools/procurement'
 import type { McpScope } from '../../../src/mcp/scope'
 import { prismaMock } from '../../__helpers__/setup'
@@ -46,13 +50,16 @@ jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...a: unknown[]) => mockP
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
     venueFilter: (v?: string) => {
-      if (v && !['v1', 'v2'].includes(v)) throw new Error('ScopeError: venue out of scope')
+      if (v && !['v1', 'v2', mockVenueCuid].includes(v)) throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: ['v1'] } }
     },
     requirePermission: (...a: unknown[]) => mockRequirePermission(...a),
   }),
 }))
 const mockRequirePermission = jest.fn()
+// El catálogo real valida el esquema: ahí los ids son cuid.
+const mockVenueCuid = 'cvenue0000000000000000001'
+const PO_CUID = 'cpurchase000000000000001'
 const mockCostos = jest.fn()
 jest.mock('@/services/shared/costoSugeridoDeCompra', () => ({
   MAX_ARTICULOS_POR_CONSULTA: 100,
@@ -461,7 +468,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       purchaseOrderId: 'po1',
       confirm: true,
       confirmationKey: preview.confirmationKey,
-      confirmationToken: preview.confirmationToken,
+      previewToken: preview.previewToken,
       orderVersion: preview.orderVersion,
       supplierEmail: preview.supplierEmail,
     }
@@ -501,7 +508,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         purchaseOrderId: 'po1',
         confirm: true,
         confirmationKey: preview.confirmationKey,
-        confirmationToken: preview.confirmationToken,
+        previewToken: preview.previewToken,
         orderVersion: preview.orderVersion,
         supplierEmail: preview.supplierEmail,
         ...otro,
@@ -517,7 +524,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
     expect(preview).not.toHaveProperty('lastAttemptSeen')
     mockMandarCorreo.mockResolvedValueOnce({ estado: 'ENVIADO', correo: puede.correo })
-    const { confirmationKey, confirmationToken, orderVersion, supplierEmail } = preview
+    const { confirmationKey, previewToken, orderVersion, supplierEmail } = preview
 
     const result = parse(
       await call('send_purchase_order_email', {
@@ -525,7 +532,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         purchaseOrderId: 'po1',
         confirm: true,
         confirmationKey,
-        confirmationToken,
+        previewToken,
         orderVersion,
         supplierEmail,
       }),
@@ -557,7 +564,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         purchaseOrderId: 'po1',
         confirm: true,
         confirmationKey: preview.confirmationKey,
-        confirmationToken: preview.confirmationToken,
+        previewToken: preview.previewToken,
         orderVersion: preview.orderVersion,
         supplierEmail: preview.supplierEmail,
       }),
@@ -569,5 +576,46 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     mockPlanGate.mockResolvedValueOnce('El control de inventario requiere PREMIUM')
     expect(parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' })).planRequired).toBe(true)
     expect(prismaMock.purchaseOrder.findFirst).not.toHaveBeenCalled()
+  })
+  it('Codex r14 #1: a través del catálogo real del MCP, confirmar sí manda el correo, una sola vez', async () => {
+    // El catálogo pone su propia confirmación a las herramientas con `confirm`; la de ésta firma llave, versión y destino y se
+    // llama `previewToken` para que el catálogo la deje pasar (como las que atan su vista previa en su servicio).
+    const conPermiso = { ...scope, allowedVenueIds: [mockVenueCuid], scopes: ['mcp:read', 'mcp:write'] } as McpScope
+    const server = new McpServer({ name: 'compras', version: '1' })
+    configureToolCatalog(server, conPermiso)
+    registerProcurementTools(server, conPermiso)
+    const client = new Client({ name: 'prueba', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([server.connect(a), client.connect(b)])
+    const llamar = async (args: Record<string, unknown>) =>
+      JSON.parse(
+        ((await client.callTool({ name: 'send_purchase_order_email', arguments: args })).content as Array<{ text: string }>)[0].text,
+      )
+    try {
+      prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce({ ...orden, id: PO_CUID, venueId: mockVenueCuid } as never)
+      mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
+      const preview = await llamar({ venueId: mockVenueCuid, purchaseOrderId: PO_CUID })
+      expect(preview).toMatchObject({ requiresConfirmation: true, previewToken: expect.any(String) })
+      mockMandarCorreo.mockResolvedValueOnce({ estado: 'ENVIADO', correo: puede.correo })
+
+      const hecho = await llamar({
+        venueId: mockVenueCuid,
+        purchaseOrderId: PO_CUID,
+        confirm: true,
+        confirmationKey: preview.confirmationKey,
+        previewToken: preview.previewToken,
+        orderVersion: preview.orderVersion,
+        supplierEmail: preview.supplierEmail,
+      })
+
+      expect(hecho).toMatchObject({ ok: true, estado: 'ENVIADO' })
+      expect(mockMandarCorreo).toHaveBeenCalledTimes(1)
+      expect(mockMandarCorreo).toHaveBeenCalledWith(
+        expect.objectContaining({ confirmationKey: preview.confirmationKey, correo: puede.correo }),
+      )
+    } finally {
+      await client.close()
+      await server.close()
+    }
   })
 })

@@ -457,17 +457,19 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
   // hz:99a60f18:D1 (founder «A», como Square): el correo al proveedor es un paso aparte, confirmado por quien lo manda.
   server.tool(
     'send_purchase_order_email',
-    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go and whether it was already emailed (or may have been). Send only after the operator approves, passing confirm:true with confirmationKey, confirmationToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain, repeat with the same arguments: the supplier never gets it twice for the same confirmation. Does not change the order.',
+    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go and whether it was already emailed (or may have been). Send only after the operator approves, passing confirm:true with confirmationKey, previewToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain, repeat with the same arguments: the supplier never gets it twice for the same confirmation. Does not change the order.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
       confirmationKey: z.string().uuid().optional(),
-      confirmationToken: z.string().optional(),
+      // `previewToken` y no `confirmationToken` (Codex r14 #1): con ese nombre el catálogo del MCP deja pasar la firma propia de esta
+      // herramienta (llave, versión y destino); con el otro la cambiaba por la suya, sin esos tres, y el correo nunca salía.
+      previewToken: z.string().optional(),
       orderVersion: z.string().optional(),
       supplierEmail: z.string().optional(),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, purchaseOrderId, confirmationKey, confirmationToken, orderVersion, supplierEmail, confirm }) => {
+    async ({ venueId, purchaseOrderId, confirmationKey, previewToken, orderVersion, supplierEmail, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
       guard.requirePermission('mcp:write', venueId)
@@ -475,10 +477,10 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const tool = 'send_purchase_order_email'
-      if (confirm && (confirmationKey || confirmationToken)) {
+      if (confirm && (confirmationKey || previewToken)) {
         // El correo va firmado (Codex r8 #1): la confirmación es de ESA dirección.
         const args = { venueId, purchaseOrderId, confirmationKey, orderVersion, supplierEmail }
-        if (!confirmationKey || !orderVersion || !supplierEmail || !validConfirmation(confirmationToken, scope, tool, args)) {
+        if (!confirmationKey || !orderVersion || !supplierEmail || !validConfirmation(previewToken, scope, tool, args)) {
           return text({ ok: false, error: 'La confirmación no corresponde a esta orden y sucursal o ya venció. Solicita la vista previa.' })
         }
         try {
@@ -531,7 +533,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         confirmationKey: key,
         orderVersion: version,
         supplierEmail: destino,
-        confirmationToken: issueConfirmation(scope, tool, firmados),
+        previewToken: issueConfirmation(scope, tool, firmados),
         preview: `${po.orderNumber} · ¿Mandar el pedido a ${po.supplier.name} por correo (${correo.correo})?${ultimo}`,
       })
     },
