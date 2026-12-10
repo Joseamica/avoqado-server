@@ -25,6 +25,7 @@ import {
   INTENTOS_ANTES_DE_AVISAR,
   reintentarDevolucionesPedidas,
 } from '@/services/payments/devolucionDelDeposito'
+import { resolverAlertaSiYaSeDevolvio } from '@/services/payments/cobroDelDeposito'
 import { BadRequestError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
@@ -98,7 +99,10 @@ describe('devolverDepositoPedido', () => {
     })
     // La alerta de dinero de un cobro sobre una reserva cancelada se cierra al quedar devuelto.
     expect(prismaMock.moneyAnomaly.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ reservationId: 'res-1', resolvedAt: null }) }),
+      expect.objectContaining({
+        where: expect.objectContaining({ reservationId: 'res-1', resolvedAt: null }),
+        data: expect.objectContaining({ resolution: 'Depósito devuelto solo', resolutionKind: 'DEVUELTO' }),
+      }),
     )
   })
 
@@ -376,6 +380,22 @@ describe('devolverDepositoPedido', () => {
         resolution: expect.stringContaining('No se pudo devolver'),
       }),
     })
+    // El rechazo definitivo no es una devolución confirmada: no se marca DEVUELTO.
+    const data = prismaMock.moneyAnomaly.updateMany.mock.calls[0][0].data as Record<string, unknown>
+    expect(data).not.toHaveProperty('resolutionKind')
+  })
+
+  it('hz:38974bf4:D2: devuelto solo al registrar el cobro cierra la alerta como DEVUELTO', async () => {
+    const db = {
+      reservation: { findFirst: jest.fn().mockResolvedValue({ depositStatus: 'REFUNDED' }) },
+      moneyAnomaly: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    }
+    await resolverAlertaSiYaSeDevolvio(db as never, { reservationId: 'res-1', venueId: VENUE, checkoutSessionId: 'cs_1' })
+    expect(db.moneyAnomaly.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ resolution: 'Devuelto solo al registrar el cobro', resolutionKind: 'DEVUELTO' }),
+      }),
+    )
   })
 
   it('🔴 al quedar «Reembolsado» también se resuelve la alerta de «tarda»', async () => {

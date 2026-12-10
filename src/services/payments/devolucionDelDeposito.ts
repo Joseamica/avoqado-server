@@ -117,7 +117,7 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
     if (fila.count === 1 && estado === 'SUCCEEDED') {
       await tx.moneyAnomaly.updateMany({
         where: { reservationId: r.id, category: { in: [CATEGORIA_COBRO_EN_CANCELADA, CATEGORIA_DEVOLUCION_TARDA] }, resolvedAt: null },
-        data: { resolvedAt: contestada, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
+        data: { resolvedAt: contestada, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo', resolutionKind: 'DEVUELTO' },
       })
     }
     // Codex r11 #8: un rechazo definitivo cierra el «está tardando» (ya no se sigue intentando) con lo que pasó; la ficha y el dueño
