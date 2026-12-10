@@ -315,6 +315,30 @@ describe('De punta a punta: un sobrepago real', () => {
     await expect(abrirCasosDelVigilante(await leer(orderId))).resolves.toEqual({ abiertos: 1, actualizados: 0 })
   })
 
+  // Codex r5 #3: el vigilante deja fuera las órdenes con una devolución (REFUND); si entró una después de la foto, la foto ya no vale.
+  it('🔴 a REFUND recorded after the snapshot makes it stale: no case is inserted', async () => {
+    const orderId = await sobrepago()
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null })])
+    await prisma.payment.create({
+      data: {
+        venueId: sucursal,
+        orderId,
+        amount: -50,
+        method: 'CASH',
+        status: 'COMPLETED',
+        type: 'REFUND',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: -50,
+      },
+    })
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    expect(await abiertosDe(orderId)).toBe(0)
+    expect(await leer(orderId)).toEqual([])
+  })
+
   it('🔴 another run holds the lock → no case inserted, alerts still emitted; once free, the same finding opens', async () => {
     const orderId = await sobrepago()
     expect(await leer(orderId)).toHaveLength(1)

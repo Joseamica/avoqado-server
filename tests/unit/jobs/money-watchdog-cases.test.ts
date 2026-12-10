@@ -117,7 +117,7 @@ function responder(r: {
     if (sql.includes('= ANY($2::text[])')) return valor(r.abiertos)
     // El último cobro vigente de cada orden, releído bajo el candado. Por omisión, el mismo que vio la foto ('p1').
     if (sql.includes('unnest($1::text[])'))
-      return valor(r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1' })))
+      return valor(r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1', reembolsada: false })))
     return Promise.reject(new Error(`consulta inesperada: ${sql.slice(0, 60)}`))
   })
 }
@@ -222,6 +222,23 @@ describe('abrirCasosPorDetectores', () => {
     // La relectura usa la MISMA definición de cobro que la consulta (completado y type <> 'REFUND').
     const relectura = consultas().find(sql => sql.includes('unnest($1::text[])'))!
     expect(relectura).toContain(`p.status = 'COMPLETED' AND p.type <> 'REFUND'`)
+  })
+
+  it('a new finding whose order now has a REFUND is not inserted (the watchdog excludes refunded orders)', async () => {
+    responder({
+      cobros: [
+        { order_id: 'orden-reembolsada', ultimo_cobro: 'p1', reembolsada: true },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reembolsada: false },
+      ],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await casos.abrirCasosPorDetectores([candidato('reembolsada'), candidato('vigente')])
+
+    expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-vigente:p1',
+    ])
+    expect(consultas().find(sql => sql.includes('unnest($1::text[])'))).toContain(`r.type = 'REFUND'`)
   })
 
   it('🔴 another run holds the lock → no case opened, no escalation, one info line', async () => {

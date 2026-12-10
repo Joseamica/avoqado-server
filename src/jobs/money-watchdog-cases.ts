@@ -205,12 +205,15 @@ export async function abrirCasosDelVigilante(
   if (nuevos.length > 0) {
     // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
     // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
-    const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string }>>(
-      `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro FROM unnest($1::text[]) AS o(id)`,
+    // Codex r5 #3: lo mismo si la orden ya tiene una devolución (REFUND): el vigilante deja fuera las órdenes reembolsadas.
+    const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean }>>(
+      `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
+              EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada
+       FROM unnest($1::text[]) AS o(id)`,
       [...new Set(nuevos.map(c => c.order_id))],
     )
-    const cobroVigente = new Map(vigentes.map(v => [v.order_id, v.ultimo_cobro]))
-    nuevos = nuevos.filter(c => cobroVigente.get(c.order_id) === c.ultimo_cobro)
+    const vigente = new Map(vigentes.filter(v => !v.reembolsada).map(v => [v.order_id, v.ultimo_cobro]))
+    nuevos = nuevos.filter(c => vigente.get(c.order_id) === c.ultimo_cobro)
   }
 
   const abiertos = await abrirCasos(

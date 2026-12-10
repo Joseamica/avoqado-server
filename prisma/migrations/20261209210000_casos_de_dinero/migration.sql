@@ -32,6 +32,7 @@ CREATE OR REPLACE FUNCTION money_anomaly_amount(category text, expected jsonb, o
     WHEN 'RESERVATION_CHECKOUT_STUCK' THEN money_anomaly_pesos(observed->>'depositAmount')
     WHEN 'ONLINE_ORDER_CARD_REFUND_REVERSED' THEN money_anomaly_pesos(observed->>'amount')
     WHEN 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO' THEN money_anomaly_pesos(observed->>'amount')
+    WHEN 'GIFT_CARD_REFUND_WITHOUT_CANCEL' THEN money_anomaly_pesos(observed->>'monto')
   END
 $$ LANGUAGE sql IMMUTABLE;
 
@@ -39,11 +40,12 @@ UPDATE "MoneyAnomaly" m
 SET amount = money_anomaly_amount(m.category, m."expectedState", m."observedState")
 WHERE m.amount IS NULL
   AND m.category IN ('ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', 'RESERVATION_CHECKOUT_STUCK', 'ONLINE_ORDER_CARD_REFUND_REVERSED',
-                     'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO');
+                     'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO', 'GIFT_CARD_REFUND_WITHOUT_CANCEL');
 
 -- 2c. El código viejo CERRABA «la devolución del depósito está tardando» cuando Stripe la rechazaba («No se pudo devolver: …»),
 --     aunque el depósito siguiera sin devolverse. Se reabren los que siguen así (devolución FALLIDA y depósito PAGADO), con el
---     motivo en lo observado. Va antes del paso 3, que les pone el plazo de lo abierto.
+--     motivo en lo observado. Va antes del paso 3, que les pone el plazo de lo abierto. Si la reserva ya tiene ABIERTO el caso del
+--     depósito cobrado sobre una reserva cancelada, ése ya lleva el dinero que se debe y éste no se reabre (no van dos veces).
 UPDATE "MoneyAnomaly" m
 SET "observedState" = m."observedState" || jsonb_build_object(
       'refundStatus', 'FAILED', 'motivo', regexp_replace(m.resolution, '^No se pudo devolver: ?', '')),
@@ -51,7 +53,11 @@ SET "observedState" = m."observedState" || jsonb_build_object(
 FROM "Reservation" r
 WHERE r.id = m."reservationId"
   AND m.category = 'DEPOSIT_REFUND_TAKING_LONG' AND m."resolvedBy" = 'SYSTEM' AND m.resolution LIKE 'No se pudo devolver:%'
-  AND r."refundStatus" = 'FAILED' AND r."depositStatus" = 'PAID';
+  AND r."refundStatus" = 'FAILED' AND r."depositStatus" = 'PAID'
+  AND NOT EXISTS (
+    SELECT 1 FROM "MoneyAnomaly" c
+    WHERE c."reservationId" = m."reservationId" AND c.category = 'DEPOSIT_PAID_ON_CANCELLED_RESERVATION' AND c."resolvedAt" IS NULL
+  );
 
 -- 3. El plazo de lo abierto empieza hoy (no vencen todos de golpe). Después, el default para lo nuevo. Hora UTC: la columna
 --    es `timestamp without time zone` en UTC y la base local corre en America/Mexico_City.

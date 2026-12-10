@@ -147,6 +147,9 @@ describe('El monto de los escritores que ya lo guardan', () => {
     ['devolución revertida: su monto', 'ONLINE_ORDER_CARD_REFUND_REVERSED', { observedState: { amount: '120.00' } }, '120.00'],
     ['devolución fuera de Avoqado: su monto', 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO', { observedState: { amount: '35.5' } }, '35.50'],
     ['un número JSON también vale', 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO', { observedState: { amount: 42.5 } }, '42.50'],
+    // Codex r5 #4: el reembolso de una venta con tarjetas de regalo sin cancelación (Decimal.toString, sin decimales fijos).
+    ['tarjetas de regalo sin cancelar: sin decimales', 'GIFT_CARD_REFUND_WITHOUT_CANCEL', { observedState: { monto: '150' } }, '150.00'],
+    ['tarjetas de regalo sin cancelar: un decimal', 'GIFT_CARD_REFUND_WITHOUT_CANCEL', { observedState: { monto: '150.5' } }, '150.50'],
   ])('%s', async (n, category, estados, esperado) => {
     const c = await nace(n, category, estados)
     expect(c.amount?.toFixed(2)).toBe(esperado)
@@ -159,6 +162,7 @@ describe('El monto de los escritores que ya lo guardan', () => {
     ['más de 10 enteros', 'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', { observedState: { amountReceived: '12345678901.00' } }],
     ['otra categoría con un campo parecido', 'PRUEBA_CASO_NACE', { observedState: { amountReceived: '10.00', depositAmount: '10.00' } }],
     ['devolución fuera de Avoqado sin monto de Stripe', 'ONLINE_ORDER_REFUND_OUTSIDE_AVOQADO', { observedState: { amount: null } }],
+    ['tarjetas de regalo sin cancelar con tres decimales', 'GIFT_CARD_REFUND_WITHOUT_CANCEL', { observedState: { monto: '150.005' } }],
   ])('se queda vacío: %s', async (n, category, estados) => {
     const c = await nace(`vacio-${n}`, category, estados)
     expect(c.amount).toBeNull()
@@ -193,13 +197,14 @@ describe('El monto de los escritores que ya lo guardan', () => {
  * pagado, con el motivo en lo observado; su plazo lo pone el paso siguiente de la misma migración (el de los abiertos).
  */
 describe('La migración reabre los rechazos de Stripe que el código viejo cerraba', () => {
+  let reservas = 0
   async function reserva(depositStatus: 'PAID' | 'REFUNDED', refundStatus: 'FAILED' | 'SUCCEEDED') {
     const inicio = new Date(Date.now() + 2 * 86_400_000)
     const fin = new Date(inicio.getTime() + 3_600_000)
     return prisma.reservation.create({
       data: {
         venueId,
-        confirmationCode: `${fixture.slice(-6)}${depositStatus[0]}${refundStatus[0]}`,
+        confirmationCode: `${fixture.slice(-6)}${depositStatus[0]}${refundStatus[0]}${++reservas}`,
         startsAt: inicio,
         endsAt: fin,
         duration: 60,
@@ -223,6 +228,33 @@ describe('La migración reabre los rechazos de Stripe que el código viejo cerra
         resolution: 'No se pudo devolver: charge_disputed',
       },
     })
+
+  const pasoDosC = () => {
+    const sql = readFileSync(join(__dirname, '../../../prisma/migrations/20261209210000_casos_de_dinero/migration.sql'), 'utf8')
+    const paso = sql.slice(sql.indexOf('-- 2c.'), sql.indexOf('-- 3.'))
+    return paso.slice(paso.indexOf('UPDATE "MoneyAnomaly"'), paso.indexOf(';', paso.indexOf('UPDATE "MoneyAnomaly"')))
+  }
+
+  // Codex r5 #2: si la reserva ya tiene ABIERTO el caso «depósito cobrado sobre una reserva cancelada», ése ya lleva el dinero que
+  // se debe: reabrir también el «tarda» presentaría la misma devolución dos veces.
+  it('does not reopen it when the same reservation has an OPEN cancelled-reservation case', async () => {
+    const rid = (await reserva('PAID', 'FAILED')).id
+    const cancelada = await prisma.moneyAnomaly.create({
+      data: {
+        category: 'DEPOSIT_PAID_ON_CANCELLED_RESERVATION',
+        stripeEventId: llave('reabrir-con-cancelada-abierta'),
+        reservationId: rid,
+        expectedState: { venueId },
+        observedState: {},
+      },
+    })
+    const tarda = await cerradoPorElSistema('con-cancelada', rid)
+
+    await prisma.$executeRawUnsafe(pasoDosC())
+
+    expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: tarda.id } })).resolvedAt).not.toBeNull()
+    expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: cancelada.id } })).resolvedAt).toBeNull()
+  })
 
   it('reopens it with the reason when the deposit is still owed; leaves alone one that was refunded after all', async () => {
     const debe = await cerradoPorElSistema('debe', (await reserva('PAID', 'FAILED')).id)
