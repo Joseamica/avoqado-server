@@ -45,6 +45,7 @@ import prisma from '../../../../src/utils/prismaClient'
 import { apagarVentasSoloSinEstrenar, exigirSucursalSinEstrenar, VENUE_ALREADY_SOLD } from '../../../../src/services/venueSalesGuard'
 import { deleteFileFromStorage } from '../../../../src/services/storage.service'
 import { ConflictError } from '../../../../src/errors/AppError'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 
 describe('Venue Dashboard Service', () => {
   const mockPrismaVenueFindFirst = prisma.venue.findFirst as jest.Mock
@@ -320,6 +321,72 @@ describe('Venue Dashboard Service', () => {
           expect.objectContaining({ data: expect.objectContaining({ timezone: 'America/Mexico_City' }) }),
         )
       })
+    })
+
+    it('la bitácora toma el «antes» de las ventas con la fila tomada, no de la lectura previa (dos guardados casi a la vez)', async () => {
+      // Lectura previa: prendidas. Con la fila tomada ya estaban apagadas (otro guardado ganó): este guardado no se atribuye el apagado.
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: true })
+      ;(apagarVentasSoloSinEstrenar as jest.Mock).mockImplementationOnce(
+        (_id: string, escribir: (tx: unknown, antes: unknown) => unknown) =>
+          escribir(prisma, { salesEnabled: false, operationalRole: 'STORE' }),
+      )
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: false })
+
+      await updateVenue(orgId, venueId, { salesEnabled: false }, { staffId: 'staff-b' })
+
+      expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: {} })
+    })
+
+    it('la liga de una imagen no se copia a la bitácora (trae el token de descarga)', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, logo: 'https://x/viejo.png?token=AAA' })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, logo: 'https://x/nuevo.png?token=BBB' })
+
+      await updateVenue(orgId, venueId, { logo: 'https://x/nuevo.png?token=BBB' }, { staffId: 'staff-9' })
+
+      expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: { logo: { cambio: true } } })
+    })
+
+    // hz:f32fb920:D6 — la bitácora dice quién guardó y qué cambió (antes → después), sin valores de secretos.
+    it('la bitácora guarda al autor y sólo lo que cambió, sin el valor de los secretos', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({
+        ...mockExistingVenue,
+        wifiPassword: 'vieja',
+        operationalRole: 'STORE',
+        salesEnabled: true,
+      })
+      mockPrismaVenueUpdate.mockResolvedValue({
+        ...mockExistingVenue,
+        name: 'Almacén Centro',
+        wifiPassword: 'nueva',
+        operationalRole: 'CEDIS',
+        salesEnabled: false,
+        type: 'OTHER',
+      })
+
+      await updateVenue(
+        orgId,
+        venueId,
+        { name: 'Almacén Centro', city: 'Original City', wifiPassword: 'nueva', operationalRole: 'CEDIS' },
+        { staffId: 'staff-9' },
+      )
+
+      expect(logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          staffId: 'staff-9',
+          organizationId: orgId,
+          action: 'VENUE_UPDATED',
+          data: {
+            changes: {
+              name: { antes: 'Original Venue', despues: 'Almacén Centro' },
+              operationalRole: { antes: 'STORE', despues: 'CEDIS' },
+              salesEnabled: { antes: true, despues: false },
+              type: { antes: null, despues: 'OTHER' },
+              wifiPassword: { cambio: true },
+            },
+          },
+        }),
+      )
+      expect(JSON.stringify((logAction as jest.Mock).mock.calls[0][0])).not.toMatch(/vieja|nueva/)
     })
   })
 })

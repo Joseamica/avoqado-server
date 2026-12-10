@@ -258,7 +258,39 @@ export async function getVenueBySlug(orgId: string, venueSlug: string, options?:
   return venue as Venue
 }
 
-export async function updateVenue(orgId: string, venueId: string, updateData: any, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
+// hz:f32fb920:D6 — campos cuyo VALOR no va a la bitácora (llaves, contraseñas, cuentas de cobro): sólo queda que cambiaron.
+// Las imágenes también: su liga de Firebase trae el token de descarga (Codex r1 #1).
+const SIN_VALOR_EN_BITACORA = new Set([
+  'wifiPassword',
+  'apiKeyA',
+  'apiKeyB',
+  'merchantIdA',
+  'merchantIdB',
+  'stripeAccountId',
+  'image',
+  'logo',
+  'logoFull',
+  'heroImageUrl',
+])
+
+/** Lo que cambió en un guardado, campo por campo (antes → después), para la bitácora. Los campos sin cambio no se anotan. */
+function cambiosParaLaBitacora(antes: Record<string, unknown>, despues: Record<string, unknown>, campos: string[]) {
+  const cambios: Record<string, { antes: unknown; despues: unknown } | { cambio: true }> = {}
+  for (const campo of campos) {
+    const a = antes[campo] ?? null
+    const d = despues[campo] ?? null
+    if (JSON.stringify(a) === JSON.stringify(d)) continue
+    cambios[campo] = SIN_VALOR_EN_BITACORA.has(campo) ? { cambio: true } : { antes: a, despues: d }
+  }
+  return cambios
+}
+
+export async function updateVenue(
+  orgId: string,
+  venueId: string,
+  updateData: any,
+  options?: { skipOrgCheck?: boolean; staffId?: string },
+): Promise<Venue> {
   // Verify that the venue belongs to the organization (unless SUPERADMIN)
   const whereClause: any = { id: venueId }
   if (!options?.skipOrgCheck) {
@@ -367,9 +399,13 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
   // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
   // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
   // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
+  // hz:f32fb920:D6 (Codex r1 #2): el «antes» de las ventas y el papel, para la bitácora, es el leído con la fila tomada; con dos guardados
+  // casi a la vez, el que llega segundo ya no se atribuye el apagado que hizo el primero.
+  let ventasAntes: { salesEnabled: boolean; operationalRole: string } | undefined
   const updatedVenue =
     venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
       ? await apagarVentasSoloSinEstrenar(venueId, (tx, antes) => {
+          ventasAntes = antes
           if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
             venueUpdateData.type = VenueType.OTHER
             venueUpdateData.salesEnabled = false
@@ -429,12 +465,17 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     }
   }
 
-  logAction({
+  // hz:f32fb920:D6: quién guardó y qué cambió (antes → después). Antes iba sin autor y sólo con los nombres de los campos enviados.
+  void logAction({
+    staffId: options?.staffId ?? null,
     venueId,
+    organizationId: existingVenue.organizationId,
     action: 'VENUE_UPDATED',
     entity: 'Venue',
     entityId: venueId,
-    data: { changes: Object.keys(venueUpdateData) },
+    data: {
+      changes: cambiosParaLaBitacora({ ...existingVenue, ...ventasAntes }, updatedVenue, Object.keys(venueUpdateData)),
+    } as Prisma.InputJsonValue,
   })
 
   return updatedVenue
