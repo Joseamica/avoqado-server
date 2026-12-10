@@ -258,6 +258,27 @@ describe('el aprobado manda: dinero que el banco ya cobró se registra y se avis
     expect((await avisos())[0].data).toMatchObject({ via: 'cobro-de-cuenta', orderId: venta.id, paymentId: cobro.id })
   })
 
+  // hz:cf0cb7d8:D4 (Codex r5 #3 de la bandeja): el aviso es de lo que vio la transacción del cobro. Si el dueño prende las ventas justo
+  // después del commit, antes de que el aviso vuelva a leer la sucursal, el aviso sale igual (antes se perdía y su caso también).
+  it('🔴 tarjeta sobre una cuenta: si el dueño prende las ventas justo después del cobro, el aviso sale igual', async () => {
+    const venta = await f.nuevaVenta(100)
+    await ventasApagadas()
+    const leer = prisma.venue.findUnique.bind(prisma.venue)
+    const espia = jest.spyOn(prisma.venue, 'findUnique').mockImplementation((async (args: any) => {
+      const soloElInterruptor = args?.where?.id === f.venueId && Object.keys(args?.select ?? {}).join() === 'salesEnabled'
+      if (soloElInterruptor) await ventasApagadasNo()
+      return leer(args)
+    }) as never)
+    try {
+      const cobro = await recordOrderPayment(f.venueId, venta.id, f.registroDeLaTerminal({ attemptId: randomUUID() }), f.staffId)
+
+      expect(cobro).toMatchObject({ status: 'COMPLETED', orderId: venta.id })
+      expect(await esperarAviso()).toBe(true)
+    } finally {
+      espia.mockRestore()
+    }
+  })
+
   it('en una tienda normal no hay aviso', async () => {
     await recordFastPayment(f.venueId, f.registroDeLaTerminal({ attemptId: randomUUID() }), f.staffId)
     await new Promise(r => setTimeout(r, 300))
