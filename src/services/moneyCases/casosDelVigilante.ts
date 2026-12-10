@@ -5,8 +5,8 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { abrirCasos, type CasoNuevo } from './abrirCasos'
-import { BLUMON_WEBHOOK_ERROR_REASONS, resolveBlumonScope } from '../tpv/blumon-webhook.service'
+import { abrirCasos } from './abrirCasos'
+import { BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
   casoDeTarjetaTardia,
@@ -445,11 +445,12 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
 /**
  * Aviso de Blumon TPV de un cargo aprobado sin cobro en Avoqado (hz:cf0cb7d8:D3): la conciliación lo marca `ERROR/ORPHANED` a las
  * 24 h (`markOrphaned`). Monto = el del aviso, en pesos (con propina); si no es un importe que quepa en la columna, sin monto (Codex
- * r1 #5: uno malo no debe tumbar el lote). Si el aviso no trae sucursal (serial virtual: no tiene terminal), se resuelve por la
- * afiliación con `resolveBlumonScope` (lo mismo que usa la conciliación del aviso) y se usa sólo si es UNA (Codex r2 #2 de la
- * bandeja). Si no, queda «sin negocio» con su serial y su comercio a la vista: una sucursal adivinada (p. ej. por la configuración
- * de la organización) puede ser la equivocada (Codex r2 #4 de D1/D3). No se guardan los datos de la tarjeta (últimos 4,
- * tarjetahabiente). Todo, lecturas y alta, dentro de la transacción con tope.
+ * r1 #5: uno malo no debe tumbar el lote).
+ * Sucursal: las mismas dos identidades del serial que usa la conciliación (`resolveBlumonScope`, regla de seriales virtuales):
+ * la terminal física `AVQD-<serial>` y las sucursales que configuran la afiliación con ese serial, por match EXACTO. Sólo si dan
+ * UNA sola sucursal; si dan varias (afiliación compartida) o ninguna, «sin negocio», con su serial y comercio a la vista: una
+ * sucursal adivinada puede ser la equivocada (Codex r2 #4 y r3 #1 de D1/D3). Se calcula en la MISMA consulta, sin un viaje por
+ * aviso, así un lote grande no agota la transacción (Codex r3 #5). No se guardan los datos de la tarjeta.
  */
 export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
 export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
@@ -460,56 +461,63 @@ export function montoDelAviso(valor: unknown): string | null {
   return /^\d{1,10}(\.\d{1,2})?$/.test(texto) ? texto : null
 }
 
-async function sucursalDelSerial(db: Prisma.TransactionClient, serial: string): Promise<string | null> {
-  const { venueIds } = await resolveBlumonScope(serial, db)
-  return venueIds.length === 1 ? venueIds[0] : null
-}
-
 export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
   return enTransaccionCorta(async db => {
     const sinCaso = await db.$queryRawUnsafe<
       Array<{ id: string; venue_id: string | null; recibido: Date; payload: Record<string, unknown> | null }>
     >(
-      `SELECT e.id, e."venueId" AS venue_id, e."createdAt" AS recibido, e.payload
-       FROM "ProviderEventLog" e
-       WHERE e.status = 'ERROR' AND e."errorReason" = $2 AND e."eventId" LIKE 'blumon-tpv-%'
-         AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
-         AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || e.id AND m.category = $4)
-       ORDER BY e."createdAt", e.id
-       LIMIT ${CASOS_POR_CORRIDA}`,
+      `WITH huerfanos AS (
+         SELECT e.id, e."createdAt" AS recibido, e.payload,
+                regexp_replace(btrim(COALESCE(e.payload->>'serialNumber', '')), '^AVQD-', '') AS serial
+         FROM "ProviderEventLog" e
+         WHERE e.status = 'ERROR' AND e."errorReason" = $2 AND e."eventId" LIKE 'blumon-tpv-%'
+           AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+           AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || e.id AND m.category = $4)
+         ORDER BY e."createdAt", e.id
+         LIMIT ${CASOS_POR_CORRIDA}
+       )
+       SELECT h.id, h.recibido, h.payload,
+              (SELECT CASE WHEN count(DISTINCT s.v) = 1 THEN min(s.v) END
+               FROM (SELECT t."venueId" AS v FROM "Terminal" t
+                     WHERE h.serial <> '' AND t."serialNumber" = 'AVQD-' || h.serial
+                     UNION ALL
+                     SELECT c."venueId" FROM "MerchantAccount" ma
+                     JOIN "VenuePaymentConfig" c ON ma.id IN (c."primaryAccountId", c."secondaryAccountId", c."tertiaryAccountId")
+                     WHERE h.serial <> '' AND ma."blumonSerialNumber" = h.serial) s) AS venue_id
+       FROM huerfanos h
+       ORDER BY h.recibido, h.id`,
       DIAS_DE_LOS_DETECTORES,
       BLUMON_WEBHOOK_ERROR_REASONS.ORPHANED,
       llaveDeBlumonHuerfano(''),
       CATEGORIA_BLUMON_HUERFANO,
     )
-    const casos: CasoNuevo[] = []
-    // En serie: casi nunca hay más de uno y así no se dispara una ráfaga de lecturas.
-    for (const e of sinCaso) {
-      const p = e.payload ?? {}
-      const serial = typeof p.serialNumber === 'string' ? p.serialNumber : null
-      const texto = (campo: string) => (typeof p[campo] === 'string' || typeof p[campo] === 'number' ? p[campo] : null)
-      casos.push({
-        category: CATEGORIA_BLUMON_HUERFANO,
-        key: llaveDeBlumonHuerfano(e.id),
-        venueId: e.venue_id ?? (serial ? await sucursalDelSerial(db, serial) : null),
-        amount: montoDelAviso(p.amount),
-        expectedState: {
-          motivo: 'Blumon avisó un cargo aprobado que no tiene cobro en Avoqado: buscar la venta y registrarla, o devolver el cargo',
-        },
-        observedState: {
-          eventLogId: e.id,
-          recibido: new Date(e.recibido).toISOString(),
-          amount: texto('amount'),
-          serialNumber: serial,
-          authorizationCode: texto('authorizationCode'),
-          reference: texto('reference'),
-          operationNumber: texto('operationNumber'),
-          dateTransaction: texto('dateTransaction'),
-          business: texto('business'),
-        } as Prisma.InputJsonValue,
-      })
-    }
-    return abrirCasos(db, casos)
+    return abrirCasos(
+      db,
+      sinCaso.map(e => {
+        const p = e.payload ?? {}
+        const texto = (campo: string) => (typeof p[campo] === 'string' || typeof p[campo] === 'number' ? p[campo] : null)
+        return {
+          category: CATEGORIA_BLUMON_HUERFANO,
+          key: llaveDeBlumonHuerfano(e.id),
+          venueId: e.venue_id,
+          amount: montoDelAviso(p.amount),
+          expectedState: {
+            motivo: 'Blumon avisó un cargo aprobado que no tiene cobro en Avoqado: buscar la venta y registrarla, o devolver el cargo',
+          },
+          observedState: {
+            eventLogId: e.id,
+            recibido: new Date(e.recibido).toISOString(),
+            amount: texto('amount'),
+            serialNumber: texto('serialNumber'),
+            authorizationCode: texto('authorizationCode'),
+            reference: texto('reference'),
+            operationNumber: texto('operationNumber'),
+            dateTransaction: texto('dateTransaction'),
+            business: texto('business'),
+          } as Prisma.InputJsonValue,
+        }
+      }),
+    )
   })
 }
 

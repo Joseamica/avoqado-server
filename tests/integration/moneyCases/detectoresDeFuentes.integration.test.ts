@@ -23,6 +23,7 @@ const serialNuevo = () => `9${randomUUID().replace(/\D/g, '').padEnd(10, '7').sl
 const serialDeUna = serialNuevo()
 const serialDeVarias = serialNuevo()
 const serialDeOrganizacion = serialNuevo()
+const serialDeTerminal = serialNuevo()
 const ids: Record<string, string> = {}
 
 async function cobro(nombre: string, datos: Partial<Prisma.PaymentUncheckedCreateInput>) {
@@ -180,13 +181,32 @@ beforeAll(async () => {
   ids.comercios += `,${sinSerial.id}`
   await cobro('selladoSinSerial', { merchantAccountId: sinSerial.id, processorData: sello })
 
+  // Terminales físicas: una de la sucursal A con el serial de la afiliación COMPARTIDA (A no la configura, B1 y B2 sí), y una de la
+  // sucursal única sin afiliación con su serial.
+  await prisma.terminal.create({ data: { venueId, name: 'PAX A', serialNumber: `AVQD-${serialDeVarias}`, type: 'TPV_ANDROID' } })
+  await prisma.terminal.create({
+    data: { venueId: sucursalUnica, name: 'PAX única', serialNumber: `AVQD-${serialDeTerminal}`, type: 'TPV_ANDROID' },
+  })
+
   // D3 · avisos huérfanos.
   await aviso('huerfanoDeUna', {
     status: 'ERROR',
     errorReason: 'ORPHANED',
     payload: { amount: '29150.00', serialNumber: serialDeUna, lastFour: '4242', authorizationCode: 'AUT1' },
   })
-  await aviso('huerfanoDeVarias', { status: 'ERROR', errorReason: 'ORPHANED', payload: { amount: '80.50', serialNumber: serialDeVarias } })
+  // El receptor estampó A (la terminal física), pero la afiliación es de B1 y B2: no se adivina (Codex r3 #1).
+  await aviso('huerfanoDeVarias', {
+    status: 'ERROR',
+    errorReason: 'ORPHANED',
+    venueId,
+    payload: { amount: '80.50', serialNumber: serialDeVarias },
+  })
+  // Sólo la terminal física (con el prefijo en el aviso): su sucursal.
+  await aviso('huerfanoDeTerminal', {
+    status: 'ERROR',
+    errorReason: 'ORPHANED',
+    payload: { amount: '15.00', serialNumber: `AVQD-${serialDeTerminal}` },
+  })
   await aviso('huerfanoDeOrganizacion', {
     status: 'ERROR',
     errorReason: 'ORPHANED',
@@ -218,6 +238,7 @@ afterAll(async () => {
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.venuePaymentConfig.deleteMany({ where: { venueId: { in: todas } } })
+  await prisma.terminal.deleteMany({ where: { venueId: { in: todas } } })
   await prisma.organizationPaymentConfig.deleteMany({ where: { organizationId: otraOrganizacion } })
   await prisma.merchantAccount.deleteMany({ where: { id: { in: (ids.comercios ?? '').split(',') } } })
   await prisma.venue.deleteMany({ where: { id: { in: todas } } })
@@ -260,6 +281,9 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     )
     const raro = await caso(`blumon-huerfano:${ids.huerfanoMontoRaro}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(raro).toEqual(expect.objectContaining({ venueId, amount: null }))
+    expect(await caso(`blumon-huerfano:${ids.huerfanoDeTerminal}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
+      expect.objectContaining({ venueId: sucursalUnica }),
+    )
     expect(await cuantos(`blumon-huerfano:${ids.huerfanoYaConCobro}`)).toBe(0)
 
     await abrirCasosPorDetectores([])

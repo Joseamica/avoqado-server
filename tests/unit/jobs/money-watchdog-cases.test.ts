@@ -20,7 +20,6 @@ jest.mock('@/utils/prismaClient', () => {
 })
 jest.mock('@/services/tpv/blumon-webhook.service', () => ({
   __esModule: true,
-  resolveBlumonScope: jest.fn(),
   BLUMON_WEBHOOK_ERROR_REASONS: { ORPHANED: 'ORPHANED' },
 }))
 jest.mock('@/config/logger', () => ({
@@ -35,7 +34,6 @@ const db = prisma as unknown as {
   moneyAnomaly: { createMany: jest.Mock }
 }
 const info = logger.info as jest.Mock
-const resolveBlumonScope = jest.requireMock('@/services/tpv/blumon-webhook.service').resolveBlumonScope as jest.Mock
 /** Lo que devuelven los detectores de fuentes cuando no encuentran nada (hz:cf0cb7d8:D2, D1 y D3). */
 const FUENTES_EN_CERO = { tarjetasTardias: 0, aprobadosTardios: 0, blumonSinAviso: 0, blumonHuerfanos: 0 }
 const error = logger.error as jest.Mock
@@ -71,7 +69,7 @@ const candidato = (n: string, extra: Partial<casos.CandidatoDelVigilante> = {}):
 
 beforeEach(() => {
   jest.restoreAllMocks()
-  for (const m of [db.$queryRawUnsafe, db.$executeRawUnsafe, db.moneyAnomaly.createMany, info, error, resolveBlumonScope]) m.mockReset()
+  for (const m of [db.$queryRawUnsafe, db.$executeRawUnsafe, db.moneyAnomaly.createMany, info, error]) m.mockReset()
   db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(db))
 })
 
@@ -606,25 +604,20 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
       }),
     )
     expect(JSON.stringify(fila.observedState)).not.toMatch(/4242|TARJETAHABIENTE/)
-    expect(resolveBlumonScope).not.toHaveBeenCalled()
   })
 
-  it('D3 · sin sucursal en el aviso: la del serial (virtual incluido) si es UNA; si son varias, sin negocio; lee dentro de la transacción', async () => {
-    responder({ huerfanos: [huerfano('evUna'), huerfano('evVarias', { payload: { amount: '80.50', serialNumber: 'S2' } })] })
-    resolveBlumonScope.mockImplementation(async (serial: string) =>
-      serial === '28407441672'
-        ? { venueIds: ['venueUnica'], merchantAccountId: 'ma1' }
-        : { venueIds: ['v1', 'v2'], merchantAccountId: 'ma2' },
-    )
+  it('D3 · la sucursal sale en la MISMA consulta (terminal física o afiliación por match exacto) y sólo si es UNA (Codex r3 #1 y #5)', async () => {
+    responder({ huerfanos: [huerfano('evUna', { venue_id: 'venueUnica' }), huerfano('evVarias')] })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
     await casos.abrirCasosPorDetectores([])
-    const filas = caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data
-    expect(filas.map((f: { venueId: string | null; amount: string | null }) => [f.venueId, f.amount])).toEqual([
-      ['venueUnica', '29150.00'],
-      [null, '80.50'],
-    ])
-    // Con el cliente de la transacción (su tope de 20 s cubre también estas lecturas: Codex r1 #6).
-    expect(resolveBlumonScope).toHaveBeenCalledWith('28407441672', db)
+    expect(caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data.map((f: { venueId: string | null }) => f.venueId)).toEqual(['venueUnica', null])
+    const [sql] = consulta('"errorReason"') as [string]
+    expect(sql).toContain(`t."serialNumber" = 'AVQD-' || h.serial`)
+    expect(sql).toContain('ma."blumonSerialNumber" = h.serial')
+    expect(sql).toContain('count(DISTINCT s.v) = 1')
+    expect(sql).not.toMatch(/LIKE '%|startsWith/) // nunca un match aproximado del serial
+    // Una sola consulta de lectura para todo el lote: ningún viaje por aviso.
+    expect(db.$queryRawUnsafe.mock.calls.filter(([q]) => String(q).includes('"Terminal"'))).toHaveLength(1)
   })
 
   it('D3 · un importe que no cabe o no es importe queda sin monto, sin tumbar a los demás (Codex r1 #5)', async () => {
