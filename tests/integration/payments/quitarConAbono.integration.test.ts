@@ -13,6 +13,7 @@ import { applyServiceCharge, removeServiceCharge, syncAutomaticServiceCharges } 
 import {
   mergeOrders,
   removeOrderDiscount,
+  removeOrderDiscountInTransaction,
   splitOrderBySeat,
   splitOrderItems,
   updateOrderDetails,
@@ -20,6 +21,7 @@ import {
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
+import type { TxConReintento } from '@/utils/serializableRetry'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -1419,16 +1421,13 @@ describe('D3 «A»: la pesada con abono', () => {
 
 /**
  * hz:26a49023:D1: con un abono, «usar puntos», «quitar descuento» y la cortesía de toda la cuenta dejan de decir «orden ya pagada».
- * Sólo cambia el aviso: lo que se rechazaba se rechaza y lo que entraba entra.
+ * Sólo cambia el aviso: lo que se rechazaba se rechaza y lo que entraba entra. Desde D6 (10-dic), quitar un descuento con abono entra.
  */
 describe('hz:26a49023:D1: puntos, quitar descuento y cortesía de la cuenta dicen la verdad', () => {
   const PUNTOS_CON_ABONO =
     'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.'
   const PUNTOS_DEVUELTO =
     'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden canjear puntos. Cobra lo que falta tal como está.'
-  const DESCUENTO_CON_ABONO = 'Esta cuenta ya tiene un pago: su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
-  const DESCUENTO_DEVUELTO =
-    'El pago de esta cuenta ya se devolvió, pero su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
   const YA_PAGADA = 'No se puede modificar una orden ya pagada'
   let clienteId: string
 
@@ -1490,30 +1489,51 @@ describe('hz:26a49023:D1: puntos, quitar descuento y cortesía de la cuenta dice
     await expect(canjear(o.id)).rejects.toMatchObject({ statusCode: 400, message: YA_PAGADA })
   })
 
-  it('quitar un descuento con abono dice que ya tiene un pago, y devolverlo no lo destraba', async () => {
-    const o = await conDescuento()
-    await abonar(o.id)
-    const antes = await foto(o.id)
-    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: DESCUENTO_CON_ABONO })
-    await devolver(o.id)
-    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: DESCUENTO_DEVUELTO })
-    expect(await foto(o.id)).toEqual(antes)
-    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
-  })
+  // hz:26a49023:D6 (founder, 10-dic, «B»): quitar un descuento SUBE la cuenta; con abono se deja, como en la TPV (D3: con abono, lo
+  // que sube la cuenta se deja). Lo cobrado se conserva y «Por pagar» sube.
+  const saldoDe = async (orderId: string) => Number((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).remainingBalance)
 
-  it('quitar un descuento con el pago devuelto que sigue aplicado lo dice', async () => {
+  it('D6: quitar un descuento con abono se deja y sube lo que falta', async () => {
     const o = await conDescuento()
     await abonar(o.id)
-    await devolver(o.id, 30, false)
-    await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO', message: DESCUENTO_DEVUELTO })
+    await expect(quitarDescuento(o)).resolves.toMatchObject({ total: 100 })
+    expect((await foto(o.id)).total).toBe(100)
+    expect(await saldoDe(o.id)).toBe(70)
+    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(0)
   })
 
   it.each([
-    ['pagada completa', { paymentStatus: 'PAID' as const }],
-    ['vieja con el pago sólo en el resumen', { paymentStatus: 'PARTIAL' as const, paidAmount: new Prisma.Decimal(70) }],
-  ])('quitar un descuento en una cuenta %s sigue diciendo «orden ya pagada»', async (_caso, cabecera) => {
+    ['devuelto y reabierto (D19)', true, 100],
+    ['devuelto que sigue aplicado a sus productos', false, 70],
+  ])('D6: quitar un descuento con el abono %s también se deja', async (_caso, reabrir, falta) => {
     const o = await conDescuento()
-    await prisma.order.update({ where: { id: o.id }, data: cabecera })
+    await abonar(o.id)
+    await devolver(o.id, 30, reabrir)
+    await expect(quitarDescuento(o)).resolves.toMatchObject({ total: 100 })
+    expect(await saldoDe(o.id)).toBe(falta)
+    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(0)
+  })
+
+  it('D6: una cuenta vieja con el pago sólo en el resumen también deja quitarlo (como la TPV)', async () => {
+    const o = await conDescuento()
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(70) } })
+    await expect(quitarDescuento(o)).resolves.toMatchObject({ total: 100 })
+    expect(await saldoDe(o.id)).toBe(30)
+  })
+
+  it('D6: una anulación sobre una cuenta con abono sigue rechazando (el rechazo se queda para `porAnulacion`)', async () => {
+    const o = await conDescuento()
+    await abonar(o.id)
+    const anular = prisma.$transaction(tx =>
+      removeOrderDiscountInTransaction(tx as unknown as TxConReintento, venueId, o.id, o.filaId, staffId, { porAnulacion: true }),
+    )
+    await expect(anular).rejects.toMatchObject({ statusCode: 400, code: 'CUENTA_CON_ABONO' })
+    expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
+  })
+
+  it('quitar un descuento en una cuenta pagada completa sigue diciendo «orden ya pagada»', async () => {
+    const o = await conDescuento()
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID' } })
     await expect(quitarDescuento(o)).rejects.toMatchObject({ statusCode: 400, message: YA_PAGADA })
     expect(await prisma.orderDiscount.count({ where: { id: o.filaId } })).toBe(1)
   })

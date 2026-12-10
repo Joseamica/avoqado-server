@@ -4369,7 +4369,7 @@ export async function removeOrderDiscountInTransaction(
    * `porAnulacion` (S9): lo pide quien anula (`devolverCanjesDeVentaAnuladaEnTx`); bloquea sin el rechazo de cuenta cancelada de
    * `bloquearCuentaParaEditar`.
    * `abonosDeSaldoSeRegresanEnEstaTx`: sólo «Regresar saldo y cancelar» (deuda P1, 31-oct): sus abonos de saldo se regresan en ESTA
-   * transacción, así que un canje de una cuenta `PARTIAL` sí se puede quitar. `PAID` sigue rechazada siempre.
+   * transacción, así que su anulación sí quita un canje de una cuenta `PARTIAL`. `PAID` sigue rechazada siempre.
    */
   opciones: { porAnulacion?: true; abonosDeSaldoSeRegresanEnEstaTx?: boolean } = {},
 ) {
@@ -4415,9 +4415,11 @@ export async function removeOrderDiscountInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de descuento')
   if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede modificar una orden ya pagada')
-  if (order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx) {
-    // hz:26a49023:D1: se rechaza igual que siempre; sólo el aviso depende de los cobros. La cuenta vieja con el pago sólo en el
-    // resumen sigue con «ya pagada». Sin abono y en $0, el pago se devolvió y la cuenta volvió a deber (D19).
+  // hz:26a49023:D6 (founder, 10-dic, «B»): con un abono, «Quitar» del POS sí se deja, como en la TPV: sube la cuenta y lo pagado se
+  // conserva (D3: con abono se agrega, no se baja). El rechazo se queda sólo para una ANULACIÓN, que no cambia con D6.
+  if (opciones.porAnulacion && order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx) {
+    // hz:26a49023:D1: sólo el aviso depende de los cobros. La cuenta vieja con el pago sólo en el resumen sigue con «ya pagada». Sin
+    // abono y en $0, el pago se devolvió y la cuenta volvió a deber (D19).
     const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
     if (!abono && cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
     const texto = abono === 'ABONO' ? CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO : CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO
@@ -4446,7 +4448,8 @@ export async function removeOrderDiscountInTransaction(
   const impuestoDevuelto = new Prisma.Decimal(row.taxReduction ?? 0)
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
-  const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx ? Number(order.tipAmount || 0) : 0
+  // D6: la propina que ya trajo un abono se queda en el total, como en la TPV (`computeStoredOrderTotal`); sin cobros es 0.
+  const propinaYaCobrada = Number(order.tipAmount || 0)
   // D3 «D»: si re-derivar los demás BAJA la cuenta, la puerta común decide (lo cobrado, la terminal). «Antes» es la cabecera leída arriba,
   // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }

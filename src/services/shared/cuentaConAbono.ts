@@ -161,7 +161,7 @@ export const CUENTA_CON_ABONO_SIN_PUNTOS =
   'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.'
 export const CUENTA_DEVUELTA_SIN_PUNTOS =
   'El pago de esta cuenta ya se devolvió, pero sigue aplicado a sus productos: ya no se le pueden canjear puntos. Cobra lo que falta tal como está.'
-/** hz:26a49023:D1: no piden devolver nada: en el POS, quitar un descuento sigue rechazado aunque el abono se devuelva. */
+/** hz:26a49023:D1: no piden devolver nada. Desde D6 (10-dic) sólo los dice una ANULACIÓN: «Quitar» del POS ya se deja con abono. */
 export const CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO =
   'Esta cuenta ya tiene un pago: su descuento ya no se puede quitar. Cobra lo que falta tal como está.'
 export const CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO =
