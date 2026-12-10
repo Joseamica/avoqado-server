@@ -175,14 +175,15 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
     expect(await casos()).toEqual([])
   })
 
-  it('a completed payment with type NULL counts as a payment (NULL-safe on type)', async () => {
+  it('a completed payment with type NULL is not a charge for the key either (same definition as SOBREPAGO)', async () => {
     await cuenta()
     await cobro('p1', 150)
     await caso({ id: 'm1', llave: 'vigilante:order:p1', monto: 50, cobro: 'p1', cerrado: true })
     await client.query(
       `INSERT INTO pg_temp."Payment" VALUES ('p2', 'order', 'venue', 30, 0, 'COMPLETED', NULL, 'AVOQADO', '2026-12-09 13:00:00')`,
     )
-    expect(await casos()).toEqual([expect.objectContaining({ llave: 'vigilante:order:p2', caso_abierto: null })])
+    // SOBREPAGO no suma ese cobro (`type <> 'REFUND'` deja fuera el NULL): el exceso sigue en 50 y no nace un caso igual.
+    expect(await casos()).toEqual([])
   })
 
   it('an order with only declined attempts is «sin-cobro»', async () => {

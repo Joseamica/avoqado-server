@@ -41,6 +41,9 @@ export const VENCIDOS_POR_CORRIDA = 30
  */
 export const CANDADO_DE_LOS_CASOS = 243_056_506_066
 
+/** Tope por consulta del paso de casos (`statement_timeout`, debajo del `timeout` de 60 s de su transacción). */
+export const LIMITE_DEL_PASO_DE_CASOS_MS = 55_000
+
 /** Una fila de la consulta de casos. `caso_abierto` = el caso que se pone al día; nulo = caso nuevo. */
 export interface CandidatoDelVigilante {
   check: string
@@ -73,9 +76,10 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
     c AS (
       SELECT w."check", ${categoria} AS category, w.venue, w.venue_id, w.order_id, w.detalle,
              ROUND(w.monto::numeric, 2) AS monto, o."orderNumber" AS order_number,
-             -- El último COBRO: completado y que no sea una devolución. Un intento rechazado o pendiente no es evidencia nueva.
+             -- El último COBRO, con la MISMA definición que SOBREPAGO y PROPINA (completado y type <> 'REFUND', que deja
+             -- fuera el tipo nulo): un intento rechazado, pendiente o sin tipo no es evidencia nueva.
              COALESCE((SELECT p.id FROM "Payment" p
-                       WHERE p."orderId" = w.order_id AND p.status = 'COMPLETED' AND p.type IS DISTINCT FROM 'REFUND'
+                       WHERE p."orderId" = w.order_id AND p.status = 'COMPLETED' AND p.type <> 'REFUND'
                        ORDER BY p."createdAt" DESC, p.id DESC LIMIT 1), 'sin-cobro') AS ultimo_cobro
       FROM w LEFT JOIN "Order" o ON o.id = w.order_id
       WHERE w."check" IN (${reglas.map(([check]) => literal(check)).join(', ')}) ${sinTriadas}
@@ -235,6 +239,7 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
   return prisma.$transaction(
     async tx => {
       const porDetector: Record<string, number> = {}
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMITE_DEL_PASO_DE_CASOS_MS}`)
       const [candado] = await tx.$queryRawUnsafe<Array<{ ok: boolean }>>(`SELECT pg_try_advisory_xact_lock(${CANDADO_DE_LOS_CASOS}) AS ok`)
       if (!candado?.ok) {
         logger.info('💰 [Casos de dinero] otra corrida los está abriendo; ésta no abre ni escala casos')

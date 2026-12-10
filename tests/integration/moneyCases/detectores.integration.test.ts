@@ -162,12 +162,15 @@ describe('El vigilante escribe sus casos', () => {
  */
 describe('De punta a punta: un sobrepago real', () => {
   const sucursal = `${fixture}-e2e`
-  let orderId = ''
 
-  const leer = async () =>
-    (await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)).filter(c => c.venue_id === sucursal)
+  /** Los casos que la consulta de producción propone para UNA orden (cada prueba siembra la suya). */
+  const leer = async (orderId: string) =>
+    (await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)).filter(c => c.order_id === orderId)
 
-  const cobrar = (monto: number, haceMin: number) =>
+  const abiertosDe = (orderId: string) =>
+    prisma.moneyAnomaly.count({ where: { venueId: sucursal, resolvedAt: null, expectedState: { path: ['orderId'], equals: orderId } } })
+
+  const cobrar = (orderId: string, monto: number, haceMin: number) =>
     prisma.payment.create({
       data: {
         venueId: sucursal,
@@ -183,6 +186,26 @@ describe('De punta a punta: un sobrepago real', () => {
       },
     })
 
+  /** Una cuenta de $100 cobrada con $150: sobrepago de $50, creada ahora (entra también a la alarma de 24 h). */
+  async function sobrepago(): Promise<string> {
+    const order = await prisma.order.create({
+      data: {
+        venueId: sucursal,
+        orderNumber: `E2E-${randomUUID()}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+        subtotal: 100,
+        taxAmount: 0,
+        total: 100,
+        paidAmount: 150,
+      },
+    })
+    await cobrar(order.id, 150, 120)
+    return order.id
+  }
+
   beforeAll(async () => {
     await prisma.organization.create({ data: { id: sucursal, name: sucursal, email: `${sucursal}@example.test`, phone: '5500000000' } })
     await prisma.venue.create({
@@ -195,22 +218,6 @@ describe('De punta a punta: un sobrepago real', () => {
         currency: 'MXN',
       },
     })
-    const order = await prisma.order.create({
-      data: {
-        venueId: sucursal,
-        orderNumber: `E2E-${Date.now()}`,
-        type: 'TAKEOUT',
-        source: 'TPV',
-        status: 'COMPLETED',
-        paymentStatus: 'PAID',
-        subtotal: 100,
-        taxAmount: 0,
-        total: 100,
-        paidAmount: 150,
-      },
-    })
-    orderId = order.id
-    await cobrar(150, 120)
   })
 
   afterAll(async () => {
@@ -223,37 +230,39 @@ describe('De punta a punta: un sobrepago real', () => {
   })
 
   it('opens 1, a second run keeps 1, the explained evidence stays closed and a NEW payment opens another', async () => {
-    const primera = await leer()
+    const orderId = await sobrepago()
+    const primera = await leer(orderId)
     expect(primera).toEqual([expect.objectContaining({ category: 'WATCHDOG_OVERPAYMENT', order_id: orderId, caso_abierto: null })])
     await expect(abrirCasosDelVigilante(primera)).resolves.toEqual({ abiertos: 1, actualizados: 0 })
     // Lo que se escribió es justo lo que la consulta compara: la segunda corrida no tiene nada que hacer.
-    expect(await leer()).toEqual([])
+    expect(await leer(orderId)).toEqual([])
 
-    const [caso] = await prisma.moneyAnomaly.findMany({ where: { venueId: sucursal }, take: 2 })
+    const [caso] = await prisma.moneyAnomaly.findMany({
+      where: { venueId: sucursal, expectedState: { path: ['orderId'], equals: orderId } },
+      take: 2,
+    })
     expect(caso.amount?.toFixed(2)).toBe('50.00')
     await prisma.moneyAnomaly.update({
       where: { id: caso.id },
       data: { resolvedAt: new Date(), resolution: 'Explicado', resolutionKind: 'EXPLICADO' },
     })
-    expect(await leer()).toEqual([])
+    expect(await leer(orderId)).toEqual([])
 
-    await cobrar(30, 60)
-    const segunda = await leer()
+    await cobrar(orderId, 30, 60)
+    const segunda = await leer(orderId)
     expect(segunda).toEqual([expect.objectContaining({ caso_abierto: null, monto: new Prisma.Decimal('80') })])
     await abrirCasosDelVigilante(segunda)
-    const abiertos = await prisma.moneyAnomaly.findMany({ where: { venueId: sucursal, resolvedAt: null }, take: 2 })
+    const abiertos = await prisma.moneyAnomaly.findMany({
+      where: { venueId: sucursal, resolvedAt: null, expectedState: { path: ['orderId'], equals: orderId } },
+      take: 2,
+    })
     expect(abiertos).toHaveLength(1)
     expect(abiertos[0].amount?.toFixed(2)).toBe('80.00')
   })
 
   it('🔴 another run holds the lock → no case inserted, alerts still emitted; once free, the same finding opens', async () => {
-    // Se explica el caso abierto y entra un cobro NUEVO: toca abrir otro.
-    await prisma.moneyAnomaly.updateMany({
-      where: { venueId: sucursal, resolvedAt: null },
-      data: { resolvedAt: new Date(), resolution: 'Explicado', resolutionKind: 'EXPLICADO' },
-    })
-    await cobrar(20, 30)
-    expect(await leer()).toHaveLength(1)
+    const orderId = await sobrepago()
+    expect(await leer(orderId)).toHaveLength(1)
 
     const otraCorrida = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000 })
     await otraCorrida.connect()
@@ -267,14 +276,52 @@ describe('De punta a punta: un sobrepago real', () => {
 
       expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] SOBREPAGO', expect.objectContaining({ orderId }))
       expect(info).toHaveBeenCalledWith(expect.stringContaining('otra corrida'))
-      expect(await prisma.moneyAnomaly.count({ where: { venueId: sucursal, resolvedAt: null } })).toBe(0)
+      expect(await abiertosDe(orderId)).toBe(0)
     } finally {
       await otraCorrida.query('ROLLBACK')
       await otraCorrida.end()
     }
 
-    await expect(abrirCasosPorDetectores(await leer())).resolves.toEqual({ vigilante: 1 })
-    expect(await prisma.moneyAnomaly.count({ where: { venueId: sucursal, resolvedAt: null } })).toBe(1)
+    await expect(abrirCasosPorDetectores(await leer(orderId))).resolves.toEqual({ vigilante: 1 })
+    expect(await abiertosDe(orderId)).toBe(1)
+  })
+
+  it('🔴 a case query slower than the statement limit is cancelled: the 🚨 alerts come from the fallback without waiting', async () => {
+    const orderId = await sobrepago()
+    // Otra conexión toma la tabla de casos: la consulta de casos se queda esperando (la «consulta lenta»); las de las alertas
+    // no la tocan. Se suelta 1.5 s después.
+    const lenta = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000 })
+    await lenta.connect()
+    let soltadaEn = 0
+    let alertaEn = 0
+    error.mockClear()
+    error.mockImplementation((mensaje: string, meta?: { orderId?: string }) => {
+      if (mensaje === '🚨 [Money watchdog] SOBREPAGO' && meta?.orderId === orderId && !alertaEn) alertaEn = Date.now()
+    })
+    try {
+      await lenta.query('BEGIN')
+      await lenta.query('LOCK TABLE "MoneyAnomaly" IN ACCESS EXCLUSIVE MODE')
+      const soltar = new Promise<void>(resolve =>
+        setTimeout(() => {
+          soltadaEn = Date.now()
+          void lenta.query('ROLLBACK').then(() => resolve())
+        }, 1_500),
+      )
+
+      await new MoneyIntegrityWatchdogJob({ limiteDeLaLecturaCompartidaMs: 300 }).runNow()
+      await soltar
+
+      expect(alertaEn).toBeGreaterThan(0)
+      expect(alertaEn).toBeLessThan(soltadaEn)
+      expect(error).toHaveBeenCalledWith(
+        '❌ [Casos de dinero] vigilante',
+        expect.objectContaining({ error: expect.stringMatching(/statement timeout/) }),
+      )
+      expect(await abiertosDe(orderId)).toBe(0)
+    } finally {
+      error.mockReset()
+      await lenta.end()
+    }
   })
 })
 

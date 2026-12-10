@@ -182,7 +182,7 @@ describe('abrirCasosPorDetectores', () => {
     await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({})
 
     expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
-    expect(db.$executeRawUnsafe).not.toHaveBeenCalled()
+    expect(db.$executeRawUnsafe.mock.calls.map(([sql]) => sql)).toEqual(['SET LOCAL statement_timeout = 55000'])
     expect(escalo()).toBe(false)
     expect(info).toHaveBeenCalledWith(expect.stringContaining('otra corrida'))
     expect(consultas()[0]).toContain(`pg_try_advisory_xact_lock(${casos.CANDADO_DE_LOS_CASOS})`)
@@ -204,6 +204,28 @@ describe('el vigilante con sus casos', () => {
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
     expect(db.$transaction.mock.calls[0][1]).toEqual({ isolationLevel: 'RepeatableRead', timeout: 120_000, maxWait: 10_000 })
     expect(consultas().slice(0, 3)).toEqual([SQL.counts, SQL.details, SQL.casos])
+    // 🔴 El tope de la transacción de Prisma no corta una consulta que ya corre: lo corta Postgres, y es lo primero.
+    expect(db.$executeRawUnsafe.mock.calls[0][0]).toBe('SET LOCAL statement_timeout = 110000')
+    expect(db.$executeRawUnsafe.mock.invocationCallOrder[0]).toBeLessThan(db.$queryRawUnsafe.mock.invocationCallOrder[0])
+  })
+
+  it('the case step also caps its statements first (55 s)', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    expect(db.$executeRawUnsafe.mock.calls[0][0]).toBe('SET LOCAL statement_timeout = 55000')
+    expect(db.$executeRawUnsafe.mock.invocationCallOrder[0]).toBeLessThan(db.$queryRawUnsafe.mock.invocationCallOrder[0])
+  })
+
+  it('if the fallback also fails, the original error of the shared read is logged too (one line)', async () => {
+    responder({ counts: new Error('connection lost') })
+    db.$transaction.mockImplementationOnce(() => Promise.reject(new Error('lectura compartida rota')))
+
+    await expect(new MoneyIntegrityWatchdogJob().runNow(NOW)).resolves.toEqual({ total: 0, mostrados: 0, porTipo: {} })
+
+    const primero = error.mock.calls.filter(([, meta]) => meta?.error === 'lectura compartida rota')
+    expect(primero).toHaveLength(1)
+    expect(primero[0][0]).toContain('[Money watchdog]')
+    expect(error).toHaveBeenCalledWith('❌ [Money watchdog] La revisión falló', expect.objectContaining({ error: 'connection lost' }))
   })
 
   it('cases step failing does not hide alerts (same WatchdogRun, 🚨 lines still logged)', async () => {

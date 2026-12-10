@@ -416,13 +416,21 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
   }
 }
 
+/**
+ * Tope por consulta (`statement_timeout`, lo corta Postgres) de la lectura compartida de alertas y casos. El `timeout` de la
+ * transacción de Prisma (120 s) NO cancela una consulta que ya corre: sólo rechaza cuando termina, y una consulta de casos lenta
+ * retrasaría las alertas toda su duración. Con este tope Postgres la corta y las alertas salen por el camino de respaldo.
+ */
+export const LIMITE_DE_LA_LECTURA_COMPARTIDA_MS = 110_000
+
 export class MoneyIntegrityWatchdogJob {
   private job: CronJob | null = null
 
   /** Cada 6 h, en el minuto 17 para no chocar con la estampida del :00 (ver cron-jobs.md). */
   private readonly CRON_PATTERN = '17 */6 * * *'
 
-  constructor() {
+  /** `limiteDeLaLecturaCompartidaMs` sólo lo cambian las pruebas (para provocar una consulta lenta sin esperar 110 s). */
+  constructor(private readonly opciones: { limiteDeLaLecturaCompartidaMs?: number } = {}) {
     this.job = scheduleJob('money-integrity-watchdog', this.CRON_PATTERN, this.run.bind(this), null, false, 'America/Mexico_City')
   }
 
@@ -560,6 +568,8 @@ export class MoneyIntegrityWatchdogJob {
     try {
       return await prisma.$transaction(
         async tx => {
+          const limite = Math.trunc(this.opciones.limiteDeLaLecturaCompartidaMs ?? LIMITE_DE_LA_LECTURA_COMPARTIDA_MS)
+          await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${limite}`)
           const counts = await tx.$queryRawUnsafe<FilaDeConteo[]>(sql.counts)
           const rows = await tx.$queryRawUnsafe<FilaDeDetalle[]>(sql.details)
           const casos = await tx.$queryRawUnsafe<CandidatoDelVigilante[]>(sql.casos)
@@ -570,12 +580,18 @@ export class MoneyIntegrityWatchdogJob {
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000, maxWait: 10_000 },
       )
     } catch (err) {
-      // Entry read con retry por la regla de cron-jobs.md (lecturas puras, seguras de reintentar): lo de siempre.
+      // Entry read con retry por la regla de cron-jobs.md (lecturas puras, seguras de reintentar): lo de siempre, sin el tope.
       const alertas = await retry(
         async () =>
           alertasDe(await prisma.$queryRawUnsafe<FilaDeConteo[]>(sql.counts), await prisma.$queryRawUnsafe<FilaDeDetalle[]>(sql.details)),
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'money-watchdog.check' },
-      )
+      ).catch((fallo: unknown) => {
+        // Si el respaldo también falla, la línea de «La revisión falló» sólo traería su error: se deja también el primero.
+        logger.error('❌ [Money watchdog] La lectura junto con los casos falló antes que la de respaldo', {
+          error: err instanceof Error ? err.message : err,
+        })
+        throw fallo
+      })
       return { ...alertas, casos: err instanceof Error ? err : new Error(String(err)) }
     }
   }
