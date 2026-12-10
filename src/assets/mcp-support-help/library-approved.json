@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T19:27:50.054Z",
-  "approvedHash": "c47bbc76bf7bcfcade4468e048b853aad8380f28e76e55ca44fbdbe14e88ad01",
+  "approvedAt": "2026-12-10T23:08:15.423Z",
+  "approvedHash": "80665cbaea327b0aa7f9e8ac52b1ce3c2267ad8be53c9fe552da12884f0dc4a5",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -25,7 +25,7 @@
       ]
     },
     "android/caja/llego-despues-del-corte": {
-      "sha256": "ca8f70b6304f62867df7db0f6cfb3777f54ed7b86f40449181ad40871d18c21c",
+      "sha256": "b61a62758298e99ad679573b933b7d4c9bdf1f8dcbea85eb2d07d8d3c1e3206f",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -94,7 +94,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "75b3f53bc9ef691df21f278a8836bbdea462dca2646b1e2e8d16e7f8ada54747",
+      "sha256": "9c28124fe9e3166e33a61cf75d26b18ad0351ee406f7dd9297c1b0e12ccf7942",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -849,7 +849,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "03eec321d960a8273c73d506f1ee37974a987f8ebd697cef5e426980d2da38d0",
+      "sha256": "59e19c63fc59b7e2ab8d81ca5b2876c0a455df342a16dffba46aa45021300af3",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1149,7 +1149,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "9f8e0ede14f699ed67458393dff41b14240369461dc5ca6466c7f9a4857592f6",
+      "sha256": "cfae6e41d89477fbb41bd105f23d5d8dd09c2d437e3019d9728125f83f6e3652",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1570,6 +1570,12 @@
         "payments:read"
       ]
     },
+    "windows/caja/llego-despues-del-corte": {
+      "sha256": "51adcec4ae07d3c84f90a096fe7e23cd2a6b0552521e32a069bc0936edb8e567",
+      "requiredPermissions": [
+        "payments:read"
+      ]
+    },
     "windows/caja/registrar-ingreso-de-efectivo": {
       "sha256": "1f0a617d5bd5c0e8e704b9fb1614f4fa170ab93097b0ec1814dda28873b5b071",
       "requiredPermissions": [
@@ -1628,7 +1634,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "8f0f5ec701cdeffd08deeab7dcb7e44ed5d41e758ce4ea4b55f21a10747f6048",
+      "sha256": "24109f9d03e8bd292fd9601a0e53e463f92dbdc4d0e63b6705b5e2f4dfbcbe24",
       "requiredPermissions": [
         "payments:create"
       ]

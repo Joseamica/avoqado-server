@@ -24,8 +24,11 @@ probar en hardware, con los tres lados leídos (servidor, terminal, POS).
   sellos que se comparan con esos plazos (`noResponseAt`, `cancelRequestedAt`) son del reloj del SERVIDOR (R3-11); «contestó
   ACTIVE» se decide con el sello guardado `probeActiveAt` contra sí mismo, y el CAS de entrada lo exige igual (R3-9).
 - **Aprobado tardío** ⇒ el cierre común reabre a `COMPLETED` con 🚨 y avisa al DUEÑO y a los gerentes (`avisarAprobadoTardio`).
-  Su caso en la bandeja de casos de dinero (`aprobado-tardio:<paymentId>`, cobro + propina; hz:cf0cb7d8:D1) NO se escribe en esa
+  Su caso en la bandeja de casos de dinero (`cobro-tras-liberar:<solicitud>`, cobro + propina; hz:cf0cb7d8:D1) NO se escribe en esa
   transacción: lo abre el vigilante cada 6 h desde la bitácora `TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW` (`abrirCasosDeAprobadosTardios`).
+  Si la señal de cobro llega y NO se puede registrar (re-retención: importe distinto, cobro sin ligar, referencia repetida, la
+  terminal dice que cobró; o evidencia sin identidad), el caso es el MISMO: misma llave por solicitud y misma categoría, con el
+  monto pedido (`abrirCasosDeSenalesSinRegistrar`, hz:7bebcbb5:D1). La llave única de la base deja uno solo por el mismo dinero.
 - **Ningún cierre negativo gana a un aprobado ya conocido** (`aprobacionBancariaConocida`, la afirmación de la terminal
   `claimedSuccess` —un `success` sin ids también lo es— y los vetos de `sinVetoDeDineroSql`): queda «aprobado, por registrar»
   (UNKNOWN, la cuenta cercada; el POS sigue esperando y el GET la proyecta en vuelo hasta la alarma: 🚨 a los 5 min sin `Payment`,

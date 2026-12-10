@@ -7,10 +7,11 @@ jest.mock('../../../../src/utils/prismaClient', () => ({ __esModule: true, defau
 
 import { Decimal } from '@prisma/client/runtime/library'
 import {
+  getReorderSuggestions,
   proveedoresBajoElMinimo,
   renglonesQueCabenEnElTope,
   renglonesQueSePiden,
-  vistaPreviaDelPedido,
+  seleccionDelReorden,
 } from '../../../../src/services/dashboard/autoReorder.service'
 
 type Renglon = Parameters<typeof proveedoresBajoElMinimo>[0][number]
@@ -214,22 +215,83 @@ describe('renglonesQueSePiden · tope y mínimo juntos (Codex r1 #1 y r2 #1, #2)
   })
 })
 
-describe('vistaPreviaDelPedido (panel «Esto se re-ordenaría hoy» y MCP)', () => {
-  it('🔴 lo de un proveedor corto no se enseña como pedido y dice de quién es el mínimo y cuánto falta; lo demás, igual que antes', () => {
-    const todos = [renglon('a', 'X', 10, 10, 500), renglon('b', 'Y', 10, 10)]
-    const pedido = vistaPreviaDelPedido(todos)
-    expect(pedido(todos[0])).toEqual({
-      estimatedCost: null,
-      supplier: null,
-      belowSupplierMinimum: { supplier: 'Proveedor X', minimumOrder: 500, orderTotal: 116, missing: 384 },
-    })
-    expect(pedido(todos[1])).toEqual({ estimatedCost: 100, supplier: 'Proveedor Y', belowSupplierMinimum: null })
+// hz:78a44aa6:D3: la lista «Esto se re-ordenaría hoy» enseñaba como pedido lo que la corrida salta (ya pedido, urgencia menor a la
+// elegida, tope del día). Panel, MCP y corrida usan UNA sola selección, y cada renglón que no se pide dice por qué.
+describe('seleccionDelReorden (la corrida, el panel «Esto se re-ordenaría hoy» y el MCP)', () => {
+  const SIN_AJUSTES = { dailyCapMxn: null, minUrgency: 'LOW' as const }
+  const conUrgencia = (s: Renglon, urgency: string) => ({ ...s, suggestion: { ...s.suggestion, urgency } }) as Renglon
+  const motivos = (r: ReturnType<typeof seleccionDelReorden>) => Object.fromEntries(r.motivos)
+
+  it('🔴 lo que ya está en una orden abierta, o la rechazaron hace poco, no se pide y dice cuál de las dos', () => {
+    const r = seleccionDelReorden(
+      [renglon('a', 'X', 10, 10), renglon('b', 'X', 10, 10), renglon('c', 'X', 10, 10)],
+      [
+        { rawMaterialId: 'a', rejected: false, open: true },
+        { rawMaterialId: 'b', rejected: true, open: false },
+      ],
+      SIN_AJUSTES,
+      null,
+    )
+    expect(r.caben).toEqual(['c'])
+    expect(motivos(r)).toEqual({ a: 'OPEN_ORDER', b: 'REJECTED_ORDER' })
+    expect(r.rechazadas).toBe(1)
   })
 
-  it('lo que la corrida no pediría por otra razón (sin cantidad) no cuenta para el mínimo ni se marca como corto', () => {
-    const todos = [renglon('a', 'X', 0, 10, 500), renglon('b', 'X', 50, 10, 500)]
-    const pedido = vistaPreviaDelPedido(todos)
-    expect(pedido(todos[0])).toEqual({ estimatedCost: null, supplier: null, belowSupplierMinimum: null })
-    expect(pedido(todos[1])).toEqual({ estimatedCost: 500, supplier: 'Proveedor X', belowSupplierMinimum: null })
+  it('con una orden abierta Y otra rechazada manda la abierta («ya está pedido»), y la corrida sigue contando el rechazo', () => {
+    const r = seleccionDelReorden([renglon('a', 'X', 10, 10)], [{ rawMaterialId: 'a', rejected: true, open: true }], SIN_AJUSTES, null)
+    expect(motivos(r)).toEqual({ a: 'OPEN_ORDER' })
+    expect(r.rechazadas).toBe(1)
+  })
+
+  it('los insumos se leen en un orden fijo: entre empates, la lista y la corrida escogen el mismo (Codex r1 #2)', async () => {
+    const findMany = jest.fn().mockResolvedValue([])
+    await getReorderSuggestions('v1', undefined, { rawMaterial: { findMany, fields: {} } } as any)
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { id: 'asc' } }))
+  })
+
+  it('🔴 lo menos urgente que la urgencia elegida no se pide', () => {
+    const r = seleccionDelReorden(
+      [conUrgencia(renglon('a', 'X', 10, 10), 'MEDIUM'), conUrgencia(renglon('b', 'X', 10, 10), 'CRITICAL')],
+      [],
+      { dailyCapMxn: null, minUrgency: 'HIGH' },
+      null,
+    )
+    expect(r.caben).toEqual(['b'])
+    expect(motivos(r)).toEqual({ a: 'LOW_URGENCY' })
+  })
+
+  it('🔴 lo que el tope del día deja fuera, contando lo ya gastado hoy, dice que es por el tope; entra lo más urgente', () => {
+    // $116 con IVA cada uno; tope $250 con $116 ya gastados: sólo cabe uno, el más urgente aunque venga después.
+    const r = seleccionDelReorden(
+      [conUrgencia(renglon('a', 'X', 10, 10), 'MEDIUM'), conUrgencia(renglon('b', 'Y', 10, 10), 'CRITICAL')],
+      [],
+      { dailyCapMxn: 250, minUrgency: 'LOW' },
+      new Decimal(116),
+    )
+    expect(r.caben).toEqual(['b'])
+    expect(motivos(r)).toEqual({ a: 'DAILY_CAP' })
+  })
+
+  it('lo de un proveedor corto dice que es por su mínimo, y el mínimo se mide SÓLO con lo que sí se podría pedir', () => {
+    // a ya está pedido: el pedido nuevo al proveedor X es sólo b ($116 de $200), aunque a + b sí juntaran.
+    const r = seleccionDelReorden(
+      [renglon('a', 'X', 10, 10, 200), renglon('b', 'X', 10, 10, 200)],
+      [{ rawMaterialId: 'a', rejected: false, open: true }],
+      SIN_AJUSTES,
+      null,
+    )
+    expect(r.caben).toEqual([])
+    expect(motivos(r)).toEqual({ a: 'OPEN_ORDER', b: 'BELOW_MINIMUM' })
+    expect(r.cortos.get('X')).toEqual({ supplier: 'Proveedor X', minimumOrder: 200, orderTotal: 116, missing: 84 })
+  })
+
+  it('sin proveedor, sin cantidad o con la tarifa en otra unidad: cada uno con su razón', () => {
+    const sinProveedor = renglon('a', 'X', 10, 10)
+    sinProveedor.suggestion.recommendedSupplier = null
+    const otraUnidad = renglon('c', 'X', 10, 10)
+    otraUnidad.suggestion.recommendedSupplier!.unit = 'LITER' as any
+    const r = seleccionDelReorden([sinProveedor, renglon('b', 'X', 0, 10), otraUnidad], [], SIN_AJUSTES, null)
+    expect(r.caben).toEqual([])
+    expect(motivos(r)).toEqual({ a: 'NO_SUPPLIER', b: 'NO_QUANTITY', c: 'UNUSABLE_PRICE' })
   })
 })
