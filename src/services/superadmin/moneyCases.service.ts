@@ -1,0 +1,188 @@
+// Casos de dinero (hz:38974bf4:D2): lista los casos con dueño y plazo y los cierra como «Devuelto» o «Explicado».
+import { Prisma } from '@prisma/client'
+import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import prisma from '../../utils/prismaClient'
+import { logAction } from '../dashboard/activity-log.service'
+
+export type CierreTipo = 'DEVUELTO' | 'EXPLICADO'
+
+export interface CasoDeDinero {
+  id: string
+  category: string
+  venueId: string | null
+  venueName: string | null
+  reservationId: string | null
+  amount: string | null
+  owner: string
+  detectedAt: string
+  dueAt: string | null
+  vencido: boolean
+  escalatedAt: string | null
+  expectedState: unknown
+  observedState: unknown
+  resolutionKind: string | null
+  resolution: string | null
+  resolvedAt: string | null
+  resolvedBy: string | null
+  resolvedByName: string | null
+}
+
+const PAGINA_MAX = 50
+
+type Fila = Prisma.MoneyAnomalyGetPayload<{ select: typeof SELECT }>
+const SELECT = {
+  id: true,
+  category: true,
+  venueId: true,
+  reservationId: true,
+  amount: true,
+  owner: true,
+  detectedAt: true,
+  dueAt: true,
+  escalatedAt: true,
+  expectedState: true,
+  observedState: true,
+  resolutionKind: true,
+  resolution: true,
+  resolvedAt: true,
+  resolvedBy: true,
+} satisfies Prisma.MoneyAnomalySelect
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null)
+
+// ── Cursor: base64 opaco de { k: dueAt|resolvedAt en ISO (o null), id } ─────────────────────────────────────────────────
+// Keyset sobre (fecha, id): un caso que se cierra o entra entre dos páginas no mueve a los demás.
+
+interface Cursor {
+  k: string | null
+  id: string
+}
+const codificar = (c: Cursor) => Buffer.from(JSON.stringify(c)).toString('base64url')
+function decodificar(raw: string): Cursor {
+  try {
+    const c = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
+    if (typeof c?.id !== 'string' || !(c.k === null || (typeof c.k === 'string' && !Number.isNaN(Date.parse(c.k)))))
+      throw new Error('forma')
+    return { k: c.k, id: c.id }
+  } catch {
+    throw new BadRequestError('El cursor no es válido')
+  }
+}
+
+const pesos = (d: Prisma.Decimal | null) => (d ? d.toFixed(2) : null)
+
+/** Arma el `CasoDeDinero` de cada fila con UNA consulta de negocios y UNA de quienes cerraron (nunca una por fila). */
+async function armar(filas: Fila[], ahora: Date): Promise<CasoDeDinero[]> {
+  const venueIds = [...new Set(filas.map(f => f.venueId).filter((v): v is string => !!v))]
+  const staffIds = [...new Set(filas.map(f => f.resolvedBy).filter((s): s is string => !!s && s !== 'SYSTEM'))]
+  // Una página trae a lo más PAGINA_MAX filas, o sea a lo más PAGINA_MAX negocios y personas distintas.
+  const [venues, staff] = await Promise.all([
+    venueIds.length
+      ? prisma.venue.findMany({ where: { id: { in: venueIds } }, select: { id: true, name: true }, take: PAGINA_MAX })
+      : Promise.resolve([]),
+    staffIds.length
+      ? prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, firstName: true, lastName: true }, take: PAGINA_MAX })
+      : Promise.resolve([]),
+  ])
+  const nombreVenue = new Map(venues.map(v => [v.id, v.name]))
+  const nombreStaff = new Map(staff.map(s => [s.id, `${s.firstName} ${s.lastName}`.trim()]))
+  return filas.map(f => ({
+    id: f.id,
+    category: f.category,
+    venueId: f.venueId,
+    venueName: f.venueId ? (nombreVenue.get(f.venueId) ?? null) : null,
+    reservationId: f.reservationId,
+    amount: pesos(f.amount),
+    owner: f.owner,
+    detectedAt: f.detectedAt.toISOString(),
+    dueAt: iso(f.dueAt),
+    vencido: f.resolvedAt === null && f.dueAt !== null && f.dueAt < ahora,
+    escalatedAt: iso(f.escalatedAt),
+    expectedState: f.expectedState,
+    observedState: f.observedState,
+    resolutionKind: f.resolutionKind,
+    resolution: f.resolution,
+    resolvedAt: iso(f.resolvedAt),
+    resolvedBy: f.resolvedBy,
+    resolvedByName: f.resolvedBy === 'SYSTEM' ? 'El sistema' : f.resolvedBy ? (nombreStaff.get(f.resolvedBy) ?? null) : null,
+  }))
+}
+
+export async function listMoneyCases(params: { estado: 'abiertos' | 'cerrados'; cursor?: string; limit: number }) {
+  const ahora = new Date()
+  const take = Math.min(Math.max(params.limit, 1), PAGINA_MAX)
+  const cursor = params.cursor ? decodificar(params.cursor) : null
+
+  let where: Prisma.MoneyAnomalyWhereInput
+  let orderBy: Prisma.MoneyAnomalyOrderByWithRelationInput[]
+  if (params.estado === 'abiertos') {
+    // dueAt asc con los NULL al final, desempate por id.
+    orderBy = [{ dueAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
+    const despues: Prisma.MoneyAnomalyWhereInput | null = !cursor
+      ? null
+      : cursor.k === null
+        ? { dueAt: null, id: { gt: cursor.id } }
+        : { OR: [{ dueAt: { gt: new Date(cursor.k) } }, { dueAt: new Date(cursor.k), id: { gt: cursor.id } }, { dueAt: null }] }
+    where = { resolvedAt: null, ...(despues ?? {}) }
+  } else {
+    orderBy = [{ resolvedAt: 'desc' }, { id: 'desc' }]
+    // resolvedAt IS NOT NULL ya queda implícito en `lt`; el cursor de cerrados siempre trae fecha.
+    where = cursor?.k
+      ? { OR: [{ resolvedAt: { lt: new Date(cursor.k) } }, { resolvedAt: new Date(cursor.k), id: { lt: cursor.id } }] }
+      : { resolvedAt: { not: null } }
+  }
+
+  const [filas, total, vencidos] = await Promise.all([
+    prisma.moneyAnomaly.findMany({ where, orderBy, take: take + 1, select: SELECT }),
+    prisma.moneyAnomaly.count({ where: { resolvedAt: null } }),
+    prisma.moneyAnomaly.count({ where: { resolvedAt: null, dueAt: { lt: ahora } } }),
+  ])
+  const hayMas = filas.length > take
+  const pagina = hayMas ? filas.slice(0, take) : filas
+  const ultima = pagina[pagina.length - 1]
+  const campo = params.estado === 'abiertos' ? 'dueAt' : 'resolvedAt'
+  return {
+    casos: await armar(pagina, ahora),
+    total,
+    vencidos,
+    nextCursor: hayMas && ultima ? codificar({ k: iso(ultima[campo]), id: ultima.id }) : null,
+  }
+}
+
+const fechaLarga = (d: Date) =>
+  d.toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric' })
+
+export async function closeMoneyCase(params: { id: string; tipo: CierreTipo; texto: string; montoVisto: string | null; staffId: string }) {
+  const { id, tipo, texto, montoVisto, staffId } = params
+  // Un solo UPDATE con candado: gana quien llega primero y sólo si el caso sigue abierto y con el monto que la persona vio.
+  const cambio = await prisma.moneyAnomaly.updateMany({
+    where: { id, resolvedAt: null, amount: montoVisto === null ? null : new Prisma.Decimal(montoVisto) },
+    data: { resolvedAt: new Date(), resolvedBy: staffId, resolution: texto, resolutionKind: tipo },
+  })
+
+  if (cambio.count === 0) {
+    const actual = await prisma.moneyAnomaly.findUnique({ where: { id }, select: SELECT })
+    if (!actual) throw new NotFoundError('No encontramos ese caso')
+    if (actual.resolvedAt) {
+      const [quien] = await armar([actual], new Date())
+      throw new ConflictError(`Este caso ya lo cerró ${quien.resolvedByName ?? 'otra persona'} el ${fechaLarga(actual.resolvedAt)}`)
+    }
+    // Sigue abierto: lo que cambió es el monto (el vigilante lo actualiza si el cliente vuelve a pagar).
+    throw new ConflictError(
+      `El caso cambió: ahora son $${actual.amount ? actual.amount.toFixed(2) : '—'}. Revísalo antes de cerrarlo.`,
+      'CASE_CHANGED',
+    )
+  }
+
+  const caso = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id }, select: SELECT })
+  void logAction({
+    action: 'MONEY_CASE_CLOSED',
+    entity: 'MoneyAnomaly',
+    entityId: id,
+    staffId,
+    venueId: caso.venueId,
+    data: { tipo, texto, category: caso.category },
+  })
+  const [dto] = await armar([caso], new Date())
+  return dto
+}
