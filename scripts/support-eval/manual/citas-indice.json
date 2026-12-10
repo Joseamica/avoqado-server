@@ -9652,7 +9652,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/loyalty.dashboard.service.ts": [
@@ -10232,7 +10232,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -10698,7 +10698,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -11360,13 +11360,19 @@
     "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx": [
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx": [
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Inventory/InterVenueTransfers/renglonesAMandar.ts": [
+      {
+        "pagina": "dashboard/inventario/recibir-traslado",
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InventoryHistory.tsx": [
@@ -12276,7 +12282,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -12398,7 +12404,7 @@
     "avoqado-web-dashboard:src/services/interVenueTransfer.service.ts": [
       {
         "pagina": "dashboard/inventario/recibir-traslado",
-        "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670"
+        "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297"
       }
     ],
     "avoqado-web-dashboard:src/services/inventory.service.ts": [
