@@ -20,7 +20,7 @@ import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStat
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { formatInTimeZone } from 'date-fns-tz'
-import { DEFAULT_TIMEZONE } from '../../utils/datetime'
+import { zonaValida } from '../../utils/datetime'
 
 // hz:0fa69c17:D8 · Qué cuenta en los conteos de TODO el panel de organización. Los importes no cambian (siguen netos de devoluciones).
 // Una cuenta cancelada o borrada no es una orden (la gráfica de tendencia repite esta regla en SQL).
@@ -728,7 +728,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       // el día UTC ya es mañana y saldría en $0 un día que no ha empezado.
       const fin = new Date(Math.min(periodo.to.getTime(), Date.now()))
       const ultimo = venues
-        .map(v => formatInTimeZone(fin, v.timezone || DEFAULT_TIMEZONE, 'yyyy-MM-dd'))
+        .map(v => formatInTimeZone(fin, zonaValida(v.timezone), 'yyyy-MM-dd'))
         .sort()
         .reverse()[0]
       // Un periodo de más de un año («Todo») empieza en la primera venta, no en 2020.

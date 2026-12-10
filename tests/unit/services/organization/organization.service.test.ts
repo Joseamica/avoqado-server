@@ -151,6 +151,16 @@ describe('Organization Service', () => {
         expect(fechas).toEqual(['2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08'])
       })
 
+      it('una sucursal con la zona horaria mal escrita no tumba la gráfica de toda la organización', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T18:00:00Z'))
+        conVentas([{ date: '2026-03-07', revenue: 100 }])
+        prismaMock.venue.findMany.mockResolvedValue([{ id: 'v-a', timezone: 'America/Mexico City' }])
+
+        const fechas = (await serie('7d')).dataPoints.map(p => p.date)
+
+        expect(fechas.slice(-2)).toEqual(['2026-03-07', '2026-03-08'])
+      })
+
       it('sin ninguna venta la serie sigue vacía (la gráfica dice que no hay datos)', async () => {
         conVentas([])
 
