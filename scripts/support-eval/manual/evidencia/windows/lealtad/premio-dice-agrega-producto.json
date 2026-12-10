@@ -1,43 +1,55 @@
 {
   "pagina": "windows/lealtad/premio-dice-agrega-producto",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17",
-  "version": "2.25.67-escritorio",
+  "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959",
+  "version": "2.25.74-escritorio (rama feat/sellos-combo, sin publicar; hz:ca384958:D3)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1129,
+      "linea": 1177,
       "cita": "Text(text = faltante"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
-      "linea": 173,
+      "linea": 189,
       "cita": "return \"Agrega $lista para usar el premio\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3531,
+      "cita": "if (menu != null && (categoria == null || categoria !in menu)) return null"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3454,
+      "cita": "text = \"Buscar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 419,
+      "linea": 437,
       "cita": "else -> \"Se calcula al cobrar\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt",
-      "linea": 168,
+      "linea": 257,
       "cita": "items.any { it.promotionInstanceId != null } -> 0"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1133,
+      "linea": 1154,
       "cita": "message = \"Revisa el premio\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2579,
+      "linea": 2639,
       "cita": "message = \"Revisa el premio\""
     },
     {
@@ -55,25 +67,31 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt",
-      "linea": 172,
+      "linea": 193,
       "cita": "DesenlaceDeCobro.Rechazado(TextosDeTarjetas.premioCambio(premioAhora)"
     },
     {
-      "paso": 5,
-      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 82,
-      "cita": "const val PAGAR_CON_SALDO = \"Pagar con saldo\""
-    },
-    {
-      "paso": 5,
+      "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4157,
+      "linea": 4590,
       "cita": "stampRewardExpectedZeroExplicit=true"
     },
     {
-      "paso": 6,
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 4477,
+      "cita": "fila.copy(habilitada = false, motivo = com.avoqado.pos.pos.data.model.COMBO_CON_PROMOCION_SIN_SALDO)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt",
+      "linea": 209,
+      "cita": "const val COMBO_CON_PROMOCION_SIN_SALDO = \"Con promoción y premio combo, cobra en efectivo o con tarjeta\""
+    },
+    {
+      "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1137,
+      "linea": 1188,
       "cita": "contentDescription = \"Quitar premio\""
     }
   ],
@@ -84,57 +102,57 @@
     {
       "ruta": "Si el renglón dice «Agrega … para usar el premio»",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
-      "linea": 173
+      "linea": 189
     },
     {
       "ruta": "Si quitas el producto que regala, el renglón vuelve a pedirlo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 376
+      "linea": 495
     },
     {
       "ruta": "Si falta el producto del premio, el premio no viaja y la venta se cobra completa",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 9423
+      "linea": 10207
     },
     {
       "ruta": "Si el renglón dice «Se calcula al cobrar» (la caja no puede calcular el descuento)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 419
+      "linea": 437
     },
     {
       "ruta": "Si sale «Revisa el premio» al cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1133
+      "linea": 1154
     },
     {
       "ruta": "Si sale «No se aplicó el premio: …»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 593
+      "linea": 623
     },
     {
       "ruta": "Si sale «… Se cobra el precio completo.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 563
+      "linea": 592
     },
     {
       "ruta": "Si sale «Premio aplicado: −$X.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 565
+      "linea": 594
     },
     {
       "ruta": "Si sale «El premio se aplicó por $X, no por $Y.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 567
+      "linea": 596
     },
     {
       "ruta": "Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 592
+      "linea": 621
     },
     {
       "ruta": "En efectivo, «El total es $T: faltan $F.» tras el aviso del premio",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 581
+      "linea": 610
     },
     {
       "ruta": "Con saldo de tarjeta de regalo: «El premio ahora descuenta $X. Revisa el total y vuelve a cobrar.»",
@@ -144,12 +162,62 @@
     {
       "ruta": "Si el aviso dice «Tiene un premio por cobrar, pero esta caja no lo puede leer. Avisa a soporte.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1858
+      "linea": 1901
     },
     {
       "ruta": "Antes de la 2.25.70 (o un premio sin producto elegido): «producto gratis» regala el artículo más caro de la venta",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt",
-      "linea": 169
+      "linea": 258
+    },
+    {
+      "ruta": "Combo: si sale «Actualiza la app para canjear este premio», no se gastó",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
+      "linea": 630
+    },
+    {
+      "ruta": "Combo: «Usar sin …» pregunta «¿El cliente quiere usar su premio sin …?»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3501
+    },
+    {
+      "ruta": "Combo: «Usar sin …» no sale con una promoción en la venta",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt",
+      "linea": 80
+    },
+    {
+      "ruta": "Combo: «El premio combo se cobra en un solo pago»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt",
+      "linea": 192
+    },
+    {
+      "ruta": "Combo: «Pagar después» dice «El premio combo se usa al cobrar…» y sigue sin el premio",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1476
+    },
+    {
+      "ruta": "Combo: «Usar puntos» dice «El premio combo se usa al cobrar…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/UsarPuntosModal.kt",
+      "linea": 108
+    },
+    {
+      "ruta": "Combo con tarjeta rechazada: «Reintentar» cobra la misma venta",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 7908
+    },
+    {
+      "ruta": "Combo con tarjeta rechazada: «Cancelar» cancela la venta y el premio vuelve a la tarjeta",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8575
+    },
+    {
+      "ruta": "Combo: si nadie la cobra, la venta se cancela sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt",
+      "linea": 195
+    },
+    {
+      "ruta": "Combo: «Salir» dice «El premio quedó en la venta sin confirmar…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8699
     }
   ],
   "aparato": {

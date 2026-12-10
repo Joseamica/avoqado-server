@@ -334,7 +334,7 @@ it('canje, devolución y removeOrderDiscount REAL sobre folio vivo ligado; rollb
   await expect(
     withDeadlockRetry(
       async tx => {
-        await canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id)
+        await canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id, { origen: { tipo: 'PANEL' } })
         expect(await tx.walletPassOutbox.count({ where: { venueId, customerId: s.c.id } })).toBe(1)
         throw new Error('simulación descartada')
       },
@@ -346,14 +346,16 @@ it('canje, devolución y removeOrderDiscount REAL sobre folio vivo ligado; rollb
   await withDeadlockRetry(
     async tx => {
       await tx.$executeRawUnsafe('SAVEPOINT cotizador_s5')
-      await canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id)
+      await canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id, { origen: { tipo: 'PANEL' } })
       expect(await tx.walletPassOutbox.count({ where: { venueId, customerId: s.c.id } })).toBe(1)
       await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT cotizador_s5')
       expect(await tx.walletPassOutbox.count({ where: { venueId, customerId: s.c.id } })).toBe(0)
     },
     { etiqueta: 'S5-savepoint' },
   )
-  await withDeadlockRetry(tx => canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id), { etiqueta: 'S5-canje' })
+  await withDeadlockRetry(tx => canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id, { origen: { tipo: 'PANEL' } }), {
+    etiqueta: 'S5-canje',
+  })
   expect((await filas(s.c.id)).map(x => x.motivo)).toEqual(['PREMIO_CANJEADO'])
   await prisma.walletPassOutbox.deleteMany({ where: { venueId, customerId: s.c.id } })
   const discountId = (await prisma.stampReward.findUniqueOrThrow({ where: { id: s.reward.id } })).orderDiscountId!
@@ -538,7 +540,7 @@ it('devolución directa del premio inserta una vez; repetir su no-op no inventa 
   const s = await premio()
   await withDeadlockRetry(
     async tx => {
-      await canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id)
+      await canjearPremioEnTx(tx, venueId, s.order.id, s.reward.id, { origen: { tipo: 'PANEL' } })
       const reward = await tx.stampReward.findUniqueOrThrow({ where: { id: s.reward.id } })
       expect(await refundStampRewardForOrderDiscount(tx, venueId, { id: reward.orderDiscountId! })).not.toBeNull()
       expect(await refundStampRewardForOrderDiscount(tx, venueId, { id: reward.orderDiscountId! })).toBeNull()

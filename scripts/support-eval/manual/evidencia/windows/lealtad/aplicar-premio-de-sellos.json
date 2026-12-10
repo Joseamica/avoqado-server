@@ -1,73 +1,73 @@
 {
   "pagina": "windows/lealtad/aplicar-premio-de-sellos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17",
-  "version": "2.25.67-escritorio",
+  "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959",
+  "version": "2.25.74-escritorio (rama feat/sellos-combo, sin publicar; hz:ca384958:D3)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1698,
-      "cita": "is ScannedBarcodeResult.CustomerCardFound -> if (cartViewModel.selectedCustomer.value?.id == clienteAlEscanear) {"
+      "linea": 1736,
+      "cita": "is ScannedBarcodeResult.CustomerCardFound -> if (tarjetaSigueVigente()) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1709,
+      "linea": 1747,
       "cita": "cartViewModel.setSelectedCustomer(c.id, nombre)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1835,
+      "linea": 1878,
       "cita": "val avance = \"${tarjeta.stampsEarned} de ${tarjeta.stampsRequired} sellos\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1856,
+      "linea": 1899,
       "cita": "Tiene un premio por cobrar: ${premio.rewardLabel}"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1879,
+      "linea": 1922,
       "cita": "text = \"Aplicar ${premio.rewardLabel}\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1124,
+      "linea": 1172,
       "cita": "text = \"Premio: $etiqueta\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 419,
+      "linea": 437,
       "cita": "else -> \"Se calcula al cobrar\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1875,
+      "linea": 1918,
       "cita": "// servidor lo aplica al crearla — por eso el total que se cobra ya"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1137,
+      "linea": 1188,
       "cita": "contentDescription = \"Quitar premio\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1129,
+      "linea": 1177,
       "cita": "Text(text = faltante"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
-      "linea": 173,
+      "linea": 189,
       "cita": "return \"Agrega $lista para usar el premio\""
     }
   ],
@@ -77,44 +77,64 @@
     {
       "afirmacion": "Sin red al cobrar con el beneficio aplicado: no se cobra",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 472
+      "linea": 501
     },
     {
       "afirmacion": "Sin red, escanear la tarjeta del cliente dice «Sin conexión» y manda a elegirlo desde el carrito; no ofrece crear producto",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
-      "linea": 120
+      "linea": 126
     }
   ],
   "rutas": [
     {
       "ruta": "No aplica a esta venta",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 417
+      "linea": 435
     },
     {
       "ruta": "Revisa el premio",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2579
+      "linea": 2639
     },
     {
       "ruta": "Tarjeta no encontrada",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
-      "linea": 123
+      "linea": 129
     },
     {
       "ruta": "No se pudo leer la tarjeta",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
-      "linea": 126
+      "linea": 132
     },
     {
       "ruta": "Si el renglón dice «Agrega … para usar el premio» (falta el producto del premio)",
       "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
-      "linea": 173
+      "linea": 189
     },
     {
       "ruta": "Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1860
+      "linea": 1903
+    },
+    {
+      "ruta": "Combo: un solo pago",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt",
+      "linea": 192
+    },
+    {
+      "ruta": "Combo con tarjeta rechazada: «Reintentar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 7908
+    },
+    {
+      "ruta": "Combo con tarjeta rechazada: «Cancelar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8575
+    },
+    {
+      "ruta": "Combo: con «Salir» el premio queda en la venta sin confirmar y regresa solo si no se cobró",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8699
     }
   ],
   "aparato": {

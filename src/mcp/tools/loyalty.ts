@@ -18,6 +18,7 @@ import {
 } from '@/services/dashboard/loyalty.dashboard.service'
 import { getCardDesign, saveCardDesign } from '@/services/wallet/cardDesign.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
+import { leerPartesDeConfig, type ParteDeConfig } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward, vistaPreviaDelCanje } from '@/services/wallet/redeemStampReward.service'
 import { OFERTA_DE_CANJE_CAMBIO, previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { planGateMessage } from '../planGate'
@@ -639,6 +640,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
             stampRewardValue: true,
             stampRewardProductId: true,
             stampRewardCategoryId: true,
+            stampRewardParts: true,
             stampRewardLabel: true,
             stampEarnProductIds: true,
             stampEarnCategoryIds: true,
@@ -647,8 +649,14 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
 
         // Las MISMAS reglas que al guardar (producto o categoría, no los dos; «Elige qué se regala»; ids de este negocio; tope de 200):
         // así la vista previa no ofrece confirmar algo que el guardado va a rechazar. Lee la configuración de arriba, nunca la crea.
+        let comboDespues: ParteDeConfig[] | null | undefined
         try {
-          await validarProgramaDeSellos(venueId, data, async () => (cur as unknown as ConfigDeSellosActual | null) ?? SELLOS_DE_FABRICA)
+          const revisado = await validarProgramaDeSellos(
+            venueId,
+            data,
+            async () => (cur as unknown as ConfigDeSellosActual | null) ?? SELLOS_DE_FABRICA,
+          )
+          comboDespues = revisado?.stampRewardParts
         } catch (err) {
           if (err instanceof BadRequestError) return text({ ok: false, error: rechazoParaElMcp(err) })
           throw err
@@ -675,15 +683,28 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // Lo que el dueño lee de un producto o una categoría es su NOMBRE, el de hoy y el nuevo (nunca el id suelto).
         const idsAntes = (k: string) =>
           Array.isArray(cur?.[k]) ? (cur![k] as string[]) : typeof cur?.[k] === 'string' ? [cur![k] as string] : []
+        // Fase 2: el combo guardado (si lo hay) y su suerte tras esta edición, que el MCP certificado no conoce: cambiar el premio a un
+        // producto o una categoría lo quita, y la vista previa lo dice.
+        const comboAntes = leerPartesDeConfig(cur?.stampRewardParts)
+        const idsDelCombo = (tipo: ParteDeConfig['tipo']) =>
+          (comboAntes ?? []).flatMap(p =>
+            p.tipo === 'PRODUCTO' && tipo === 'PRODUCTO'
+              ? [p.productId]
+              : p.tipo === 'CATEGORIA' && tipo === 'CATEGORIA'
+                ? [p.categoryId]
+                : [],
+          )
         const nombres = await nombresDe(
           venueId,
           [
+            ...idsDelCombo('PRODUCTO'),
             ...idsAntes('stampRewardProductId'),
             ...idsAntes('stampEarnProductIds'),
             ...(stampRewardProductId ? [stampRewardProductId] : []),
             ...(stampEarnProductIds ?? []),
           ],
           [
+            ...idsDelCombo('CATEGORIA'),
             ...idsAntes('stampRewardCategoryId'),
             ...idsAntes('stampEarnCategoryIds'),
             ...(stampRewardCategoryId ? [stampRewardCategoryId] : []),
@@ -703,6 +724,15 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
           from: cur ? comoSeLee(k, cur[k]) : null,
           to: comoSeLee(k, to),
         }))
+        if (comboDespues !== undefined && comboAntes) {
+          changes.push({
+            label: 'Combo del premio',
+            from: comboAntes
+              .map(p => (p.tipo === 'PRODUCTO' ? nombres.producto(p.productId) : nombres.categoria(p.categoryId)))
+              .join(' + '),
+            to: comboDespues ? 'combo nuevo' : 'ninguno',
+          })
+        }
         // D27 (Codex r7 #2): si al aplicar queda el programa activo con días de expiración, se dice en la vista previa aunque los días no
         // cambien: prender el programa también prende que los puntos venzan.
         const activoAlFinal = active ?? (cur?.active as boolean | undefined) ?? false
@@ -885,13 +915,14 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         orderBy: { createdAt: 'asc' },
       })
 
+      // S6 (hz:ca384958:D3): tool certificada, su salida no cambia; las partes de un combo se ven en la vista previa de redeem_stamp_reward.
       return text({ ok: true, ...estado, rewardsToClaim: pendientes })
     },
   )
 
   server.tool(
     'redeem_stamp_reward',
-    "Apply a customer's earned stamp-card reward to an OPEN bill, as a discount. This LOWERS what the customer pays, so by DEFAULT it only PREVIEWS what would happen: for a free-product reward it says WHICH item of the bill receives it and how much it takes off; call again with confirm:true to actually apply it. It refuses on a bill that is already paid or partly paid, on a reward that was already claimed or has expired, and on a bill with nothing left to discount. A percentage or fixed-amount reward applies to the whole bill. A free-product reward goes to the product (or the item of the category) the venue chose for it; if the bill does not have that item nothing is applied and it says what to add. Older rewards with no chosen item go to the item that gives the customer the most. Requires loyalty:redeem.",
+    "Apply a customer's earned stamp-card reward to an OPEN bill, as a discount. This LOWERS what the customer pays, so by DEFAULT it only PREVIEWS what would happen: for a free-product reward it says WHICH item of the bill receives it and how much it takes off; call again with confirm:true to actually apply it. It refuses on a bill that is already paid or partly paid, on a reward that was already claimed or has expired, and on a bill with nothing left to discount. A percentage or fixed-amount reward applies to the whole bill. A free-product reward goes to the product (or the item of the category) the venue chose for it; if the bill does not have that item nothing is applied and it says what to add. Older rewards with no chosen item go to the item that gives the customer the most. A combo reward (several items given together) is only redeemed at the register when the sale is charged: its preview lists the parts and offers nothing to confirm. Requires loyalty:redeem.",
     {
       venueId: z.string().describe('Venue where the bill is open (must be in your scope)'),
       orderId: z.string().describe('The open bill to apply the reward to'),
@@ -933,7 +964,8 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
         // D1 (dirección A, Codex r2 #8): el canje mismo, deshecho al final: la baja es la del recálculo real (con un % de cuenta, el
         // premio de $70 baja la cuenta $63 porque el % se recalcula sin la pieza regalada). Eso es lo que se enseña y se ata.
         const vista = await vistaPreviaDelCanje(venueId, orderId, rewardId)
-        if (!vista.ok) return text({ ok: false, error: vista.error })
+        // S6: un combo no se ofrece; se enseñan sus partes (sin nada que confirmar).
+        if (!vista.ok) return text({ ok: false, error: vista.error, ...(vista.partes ? { parts: vista.partes } : {}) })
         const { reward: premio, baja: discountAmount } = vista
         const pesos = (n: number) => `$${n.toFixed(2)}`
         let lands: { item: string; discount: number } | { wholeBill: true; type: string; value: number | null; discount: number }
@@ -985,6 +1017,7 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       try {
         const r = await redeemStampReward(venueId, orderId, rewardId, {
           staffId: scope.staffId,
+          origen: { tipo: 'MCP' },
           ...(expectedDiscount !== undefined ? { bajaEsperada: expectedDiscount } : {}),
           ...(resolvedOrderItemId !== undefined ? { renglonEsperado: resolvedOrderItemId } : {}),
           versionEsperada: new Date(expectedUpdatedAt),

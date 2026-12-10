@@ -25,7 +25,14 @@ import { terminalRegistry, normalizeTerminalId } from '../communication/sockets/
 import { PATRON_SQL_TRIM_COMO_JS } from '../utils/terminalSerial'
 import { estadoBancarioSql } from './tpv/estadoBancario'
 import { cobradoQueCubreEnTx } from './shared/saldoReabiertoAlReembolsar'
-import { candadoDeIntento, candadoDeSolicitud, llaveDeIntento, OPCIONES_DE_TRANSACCION_DEL_INTENTO } from './tpv/candadoDeIntento'
+import {
+  candadoDeIntento,
+  candadoDeSolicitud,
+  llaveDeIntento,
+  NS_CANDADO_INTENTO,
+  NS_CANDADO_SOLICITUD,
+  OPCIONES_DE_TRANSACCION_DEL_INTENTO,
+} from './tpv/candadoDeIntento'
 import { puertaDelDinero } from './tpv/avisosNoGuardados'
 import { solicitudDelRegistro } from './tpv/identidadDelCobro'
 import {
@@ -4479,6 +4486,11 @@ class TerminalPaymentService {
     // `VENTANA_RETIENE_LA_RANURA`, barrido y aquí): el sobre dice `status: 'timeout'` y `terminalResult.status` es una cadena.
     const tr = sobre?.status === 'timeout' ? (sobre.terminalResult as Record<string, unknown> | null | undefined) : null
     return !!tr && typeof tr === 'object' && typeof tr.status === 'string'
+  }
+
+  /** S3 (hz:ca384958:D3): el MISMO veto bancario, de sólo lectura, para la comprobación antes de cancelar (`aprobacionPorRegistrarDeLaOrdenEnTx`). */
+  aprobacionBancariaConocidaEnTx(db: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string, attemptIds: string[]) {
+    return this.aprobacionBancariaConocida(db, venueId, attemptIds)
   }
 
   /**
@@ -9080,3 +9092,130 @@ class TerminalPaymentService {
 
 // Singleton
 export const terminalPaymentService = new TerminalPaymentService()
+
+const PAGINA_DE_SOLICITUDES = 50
+const TOPE_DE_SOLICITUDES_POR_ORDEN = 1000
+
+/** S3 (hz:ca384958:D3): «esta fila de solicitud (`alias`) NO es una lápida de admisión» (FAILED con `PREFIJO_LAPIDA`, comparado literal). */
+export function noEsLapidaSql(alias: string): Prisma.Sql {
+  if (!/^[a-z][a-z0-9_]*$/.test(alias)) throw new Error(`Alias de tabla inválido: ${alias}`)
+  const col = (nombre: string) => Prisma.raw(`${alias}."${nombre}"`)
+  return Prisma.sql`NOT (${col('status')} = 'FAILED' AND ${col('failureCode')} IS NOT NULL
+    AND left(${col('failureCode')}, ${Prisma.raw(String(PREFIJO_LAPIDA.length))}) = ${PREFIJO_LAPIDA})`
+}
+
+/**
+ * S3 (hz:ca384958:D3): antes de cancelar una venta con combo sin pagar, ¿alguna solicitud de cobro de la orden NO es «no se cobró»?
+ * Devuelve la primera (en orden de creación) o null. SOLO LEE: no escribe nada y no espera candados.
+ *
+ * Por página de 50 (las lápidas de admisión ni se cuentan ni se toman): fija los ids sin candados; toma las filas con
+ * `FOR UPDATE SKIP LOCKED` y los candados de solicitud e intento con `pg_try_…` (la transacción sigue viva si alguno está ocupado:
+ * esa solicitud sale con `ocupada: true`); relee los vínculos bajo el candado; consulta el veto bancario una vez por página y los
+ * demás vetos de dinero en SQL. Una solicitud cuenta si su desenlace canónico no es NOT_CHARGED, si la terminal afirmó cobro, si hay
+ * una aprobación bancaria conocida o si la veta el juego único (`sinVetoDeDineroSql`). Más de 1000 solicitudes ⇒ 409 (no se decide).
+ */
+export async function aprobacionPorRegistrarDeLaOrdenEnTx(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  { venueId, orderId }: { venueId: string; orderId: string },
+): Promise<{ requestId: string; ocupada: boolean } | null> {
+  const noLapida = noEsLapidaSql('r')
+  const [{ n }] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM (
+      SELECT 1 FROM "TerminalPaymentRequest" r
+      WHERE r."venueId" = ${venueId} AND r."orderId" = ${orderId} AND ${noLapida}
+      LIMIT ${TOPE_DE_SOLICITUDES_POR_ORDEN + 1}) x`
+  if (n > TOPE_DE_SOLICITUDES_POR_ORDEN) {
+    logger.warn('🚧 [TerminalPayment] order has too many charge requests to check before cancelling', { venueId, orderId })
+    throw new ConflictError(
+      'Esta venta tiene demasiados intentos de cobro para revisarlos. Pide ayuda a soporte antes de cancelarla.',
+      'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+      { orderId },
+    )
+  }
+
+  let cursor: { createdAt: Date; id: string } | null = null
+  for (;;) {
+    const pagina: { id: string; requestId: string; terminalId: string; createdAt: Date }[] = await tx.$queryRaw`
+      SELECT r.id, r."requestId", r."terminalId", r."createdAt" FROM "TerminalPaymentRequest" r
+      WHERE r."venueId" = ${venueId} AND r."orderId" = ${orderId} AND ${noLapida}
+        ${cursor ? Prisma.sql`AND (r."createdAt", r.id) > (${utcTs(cursor.createdAt)}, ${cursor.id})` : Prisma.empty}
+      ORDER BY r."createdAt" ASC, r.id ASC
+      LIMIT ${PAGINA_DE_SOLICITUDES}`
+    if (pagina.length === 0) return null
+    const ids = pagina.map(f => f.id)
+    const requestIds = pagina.map(f => f.requestId)
+
+    // Filas y candados, sin esperar. Un id que falta (fila tomada) o un candado ocupado ⇒ esa solicitud está ocupada.
+    const tomadas = await tx.$queryRaw<{ id: string; tomada: boolean }[]>`
+      WITH filas AS (
+        SELECT r.id, r."requestId" FROM "TerminalPaymentRequest" r WHERE r.id IN (${Prisma.join(ids)}) FOR UPDATE SKIP LOCKED)
+      SELECT f.id, (pg_try_advisory_xact_lock(${NS_CANDADO_SOLICITUD}::int, hashtext(f."requestId")) AND coalesce((
+        SELECT bool_and(pg_try_advisory_xact_lock(${NS_CANDADO_INTENTO}::int, hashtext(v."attemptId"))) FROM (
+          SELECT btrim(l."attemptId") AS "attemptId" FROM "TerminalPaymentAttemptLink" l
+          WHERE l."requestId" = f."requestId" AND l."venueId" = ${venueId} AND btrim(l."attemptId") <> ''
+          ORDER BY l."attemptId" ASC LIMIT ${TOPE_DE_INTENTOS_POR_SOLICITUD}) v), true)) AS tomada
+      FROM filas f`
+    const tomada = new Map(tomadas.map(t => [t.id, t.tomada]))
+    const ocupada = pagina.find(f => tomada.get(f.id) !== true)
+    if (ocupada) return { requestId: ocupada.requestId, ocupada: true }
+
+    // Los vínculos, releídos bajo el candado de la solicitud (los candados consultivos son reentrantes).
+    const vinculos = await tx.$queryRaw<{ requestId: string; attemptId: string; tomado: boolean }[]>`
+      SELECT v."requestId", v."attemptId", pg_try_advisory_xact_lock(${NS_CANDADO_INTENTO}::int, hashtext(v."attemptId")) AS tomado
+      FROM (
+        SELECT l."requestId", btrim(l."attemptId") AS "attemptId",
+               row_number() OVER (PARTITION BY l."requestId" ORDER BY l."attemptId" ASC) AS n
+        FROM "TerminalPaymentAttemptLink" l
+        WHERE l."venueId" = ${venueId} AND l."requestId" IN (${Prisma.join(requestIds)}) AND btrim(l."attemptId") <> '') v
+      WHERE v.n <= ${TOPE_DE_INTENTOS_POR_SOLICITUD}`
+    const intentos = new Map<string, string[]>(requestIds.map(r => [r, []]))
+    for (const v of vinculos) {
+      if (!v.tomado) return { requestId: v.requestId, ocupada: true }
+      intentos.get(v.requestId)?.push(v.attemptId)
+    }
+
+    // El veto bancario, una vez por página; si aparece, se busca de qué solicitud es (camino raro).
+    const todos = [...new Set(vinculos.map(v => v.attemptId))].sort()
+    if (await terminalPaymentService.aprobacionBancariaConocidaEnTx(tx, venueId, todos)) {
+      for (const f of pagina) {
+        if (await terminalPaymentService.aprobacionBancariaConocidaEnTx(tx, venueId, intentos.get(f.requestId) ?? [])) {
+          return { requestId: f.requestId, ocupada: false }
+        }
+      }
+    }
+
+    const vetos = Prisma.join(
+      pagina.map(
+        f =>
+          Prisma.sql`WHEN ${f.id} THEN NOT (${sinVetoDeDineroSql({
+            requestId: f.requestId,
+            venueId,
+            attemptIds: intentos.get(f.requestId) ?? [],
+            terminalId: f.terminalId,
+          })})`,
+      ),
+      ' ',
+    )
+    const estados = await tx.$queryRaw<(FilaDeDesenlace & { requestId: string; vetoDeDinero: boolean | null })[]>`
+      SELECT r."requestId", r."status", r."failureCode", r."cancelDisposition", r."paymentId", r."resultJson", r."noResponseAt",
+             CASE r.id ${vetos} END AS "vetoDeDinero"
+      FROM "TerminalPaymentRequest" r WHERE r.id IN (${Prisma.join(ids)})`
+    const porSolicitud = new Map(estados.map(e => [e.requestId, e]))
+    for (const f of pagina) {
+      const e = porSolicitud.get(f.requestId)
+      // Sin fila (no debería pasar: la tenemos tomada) ⇒ no se acredita nada.
+      if (
+        !e ||
+        desenlaceCanonico(e).outcome !== 'NOT_CHARGED' ||
+        afirmacionDeLaTerminal(e.resultJson ?? null) ||
+        e.vetoDeDinero !== false
+      ) {
+        return { requestId: f.requestId, ocupada: false }
+      }
+    }
+
+    if (pagina.length < PAGINA_DE_SOLICITUDES) return null
+    const ultima = pagina[pagina.length - 1]
+    cursor = { createdAt: ultima.createdAt, id: ultima.id }
+  }
+}

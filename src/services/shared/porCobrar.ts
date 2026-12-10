@@ -22,6 +22,20 @@ export function payLaterDesdeMetodoDePago(paymentMethod: unknown): boolean | nul
   return paymentMethod.trim().toUpperCase() === 'PAY_LATER'
 }
 
+/**
+ * S4 (hz:ca384958:D3): el método de un cobro del momento, lista CERRADA. `CASH` y `CARD` (lo que manda la venta de ANDROID), sin
+ * importar mayúsculas ni espacios; cualquier otro texto, `PAY_LATER` o nada ⇒ null. El combo sólo se canjea con uno de estos.
+ */
+export function metodoNormalizado(paymentMethod: unknown): 'CASH' | 'CARD' | null {
+  if (typeof paymentMethod !== 'string') return null
+  const m = paymentMethod.trim().toUpperCase()
+  return m === 'CASH' || m === 'CARD' ? m : null
+}
+
+export function metodoDeCobroInmediato(paymentMethod: unknown): boolean {
+  return metodoNormalizado(paymentMethod) !== null
+}
+
 type VinculosDeLaCuenta = { customerId: string | null; orderCustomers: { customerId: string; isPrimary: boolean }[] }
 
 /**

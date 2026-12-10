@@ -21,6 +21,7 @@ import { Request, Response } from 'express'
 import * as loyaltyService from '@/services/dashboard/loyalty.dashboard.service'
 import * as cardDesignService from '@/services/wallet/cardDesign.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { fetchDecodedPng, readPngSize } from '@/services/wallet/remotePng'
@@ -395,7 +396,7 @@ export async function redeemStampRewardHandler(req: Request, res: Response) {
   const { orderId } = req.body
   const { userId } = (req as any).authContext
 
-  const result = await redeemStampReward(venueId, orderId, rewardId, { staffId: userId })
+  const result = await redeemStampReward(venueId, orderId, rewardId, { staffId: userId, origen: { tipo: 'PANEL' } })
 
   return res.status(200).json(result)
 }
@@ -416,7 +417,7 @@ export async function getStampCardHandler(req: Request, res: Response) {
     getStampCardStatus(venueId, customerId),
     prisma.stampReward.findMany({
       where: { venueId, customerId, status: 'PENDING' },
-      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, expiresAt: true, createdAt: true },
+      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, expiresAt: true, createdAt: true, parts: true },
       orderBy: { createdAt: 'asc' },
     }),
     prisma.loyaltyConfig.findUnique({ where: { venueId } }),
@@ -427,7 +428,11 @@ export async function getStampCardHandler(req: Request, res: Response) {
   // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
   const stampsEnabled = config?.stampsEnabled === true
 
-  return res.status(200).json({ ...estado, version, stampsEnabled, rewardsToClaim: pendientes })
+  // hz:ca384958:D3: un combo sólo se canjea en la caja al cobrar. El panel lo dice en vez de ofrecer un «Aplicar»
+  // que `redeemStampReward` va a rechazar (`STAMP_REWARD_ONLY_AT_CHECKOUT`). Campo nuevo y opcional.
+  const rewardsToClaim = pendientes.map(({ parts, ...premio }) => ({ ...premio, onlyAtCheckout: tieneVariasPartes(parts) }))
+
+  return res.status(200).json({ ...estado, version, stampsEnabled, rewardsToClaim })
 }
 
 /**

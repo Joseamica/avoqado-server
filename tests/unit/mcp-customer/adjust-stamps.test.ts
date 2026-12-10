@@ -60,6 +60,8 @@ beforeEach(() => {
   mockGate.mockResolvedValue(null)
   mockStatus.mockResolvedValue({ stampsEarned: 2, stampsRequired: 10, rewardLabel: 'Café gratis', pendingRewards: 0, stampCardId: 'k1' })
   mockVersion.mockResolvedValue(3)
+  // `resetAllMocks` deja `findMany` en undefined; Prisma siempre devuelve una lista.
+  jest.requireMock('@/utils/prismaClient').default.stampReward.findMany.mockResolvedValue([])
 })
 
 describe('adjust_stamps (critical write, confirm-gated)', () => {
@@ -269,5 +271,18 @@ describe('stamp_card_status (certificada): no filtra stampCardId', () => {
     expect(out.ok).toBe(true)
     expect(out.stampsEarned).toBe(2)
     expect('stampCardId' in out).toBe(false)
+  })
+
+  it('S6: tool certificada, un premio combo sale igual que antes (sin partes); las partes van en la vista previa de redeem_stamp_reward', async () => {
+    const prisma = jest.requireMock('@/utils/prismaClient').default
+    const premio = { id: 'rw-combo', rewardLabel: 'Pan y café', rewardType: 'FREE_PRODUCT', expiresAt: null }
+    prisma.stampReward.findMany.mockResolvedValue([premio])
+
+    const out = parse(await handlers.get('stamp_card_status')!({ venueId: 'v1', customerId: 'c1' }, {}))
+
+    expect(prisma.stampReward.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { id: true, rewardLabel: true, rewardType: true, expiresAt: true } }),
+    )
+    expect(out.rewardsToClaim).toEqual([premio])
   })
 })

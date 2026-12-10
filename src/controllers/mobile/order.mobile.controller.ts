@@ -42,7 +42,7 @@ import {
 import { membresiaDeQuienLlama } from '@/services/tpv/discount.tpv.service'
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
 import { cuerpoMesaAjena, MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
-import { payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
+import { metodoNormalizado, payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
 import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
 import { parseCourtesyReviewPublicInput, toCourtesyReviewPublicReply } from '@/services/mobile/cortesia-pendiente.public'
 import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pendiente-notice.mobile.service'
@@ -168,6 +168,44 @@ function descuentoDelClienteDelCuerpo(
 
 const TURNO_DE_LA_VENTA_INVALIDO = 'shiftIdDeLaVenta debe ser texto de hasta 64 caracteres'
 const CAJA_DE_LA_VENTA_INVALIDA = 'cashDrawerSessionId debe ser texto de hasta 64 caracteres'
+const EFECTIVO_DEL_COMBO_INVALIDO =
+  'stampRewardCash debe traer receivedCents y tipCents como centavos enteros (0 o más) y roundingMode OFF, DOWN, NEAREST o UP'
+
+/** S4: `stampRewardCash` del cuerpo. Ausente o null ⇒ sin valor; con forma ⇒ el valor; cualquier otra cosa ⇒ inválido. */
+function efectivoDelComboDelCuerpo(
+  crudo: unknown,
+): { valido: true; valor?: NonNullable<orderMobileService.CreateOrderInput['stampRewardCash']> } | { valido: false } {
+  if (crudo === undefined || crudo === null) return { valido: true }
+  if (typeof crudo !== 'object' || Array.isArray(crudo)) return { valido: false }
+  const { receivedCents, tipCents, roundingMode } = crudo as Record<string, unknown>
+  const centavos = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+  if (!centavos(receivedCents) || !centavos(tipCents)) return { valido: false }
+  if (roundingMode !== undefined && roundingMode !== null && !esModoDeRedondeo(roundingMode)) return { valido: false }
+  return { valido: true, valor: { receivedCents, tipCents, roundingMode: roundingMode ?? null } }
+}
+
+/**
+ * S5 (hz:ca384958:D3, «Usar sin …»): `stampRewardSkipParts` del cuerpo. Ausente, null o `[]` ⇒ sin valor (el combo completo). Un arreglo
+ * de 1 a 4 objetos con exactamente uno de `productId`/`categoryId` (texto no vacío) ⇒ el valor normalizado. Cualquier otra forma ⇒
+ * `'INVALIDA'`: NO tumba la venta; el canje no aplica el premio (`STAMP_REWARD_SKIP_INVALID`) y la venta sigue.
+ */
+export function partesSinUsarDelCuerpo(crudo: unknown): orderMobileService.CreateOrderInput['stampRewardSkipParts'] {
+  if (crudo === undefined || crudo === null) return undefined
+  if (!Array.isArray(crudo)) return 'INVALIDA'
+  if (crudo.length === 0) return undefined
+  if (crudo.length > 4) return 'INVALIDA'
+  const partes: Array<{ productId: string } | { categoryId: string }> = []
+  for (const e of crudo) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return 'INVALIDA'
+    const llaves = Object.keys(e)
+    const valor = (e as Record<string, unknown>)[llaves[0]]
+    if (llaves.length !== 1 || typeof valor !== 'string' || valor.trim() === '') return 'INVALIDA'
+    if (llaves[0] === 'productId') partes.push({ productId: valor })
+    else if (llaves[0] === 'categoryId') partes.push({ categoryId: valor })
+    else return 'INVALIDA'
+  }
+  return partes
+}
 
 /**
  * La validación y el armado de `CreateOrderInput` de una venta de mostrador (antes, el cuerpo de `createOrder`; extraído sin
@@ -199,6 +237,10 @@ export function leerVentaDeMostrador(
     stampRewardId,
     stampRewardAware,
     stampRewardPartsAware,
+    stampRewardComboAware,
+    stampRewardVersion,
+    stampRewardCash,
+    stampRewardSkipParts,
     stampRewardExpectedDiscount,
     stampRewardExpectedTotal,
     isOfflineReplay,
@@ -210,6 +252,17 @@ export function leerVentaDeMostrador(
   if (!turnoDeLaVenta.valido) return { error: TURNO_DE_LA_VENTA_INVALIDO }
   const cajaDeLaVenta = cajaDeLaVentaDelCuerpo(body)
   if (!cajaDeLaVenta.valido) return { error: CAJA_DE_LA_VENTA_INVALIDA }
+  // S4 (hz:ca384958:D3): con un combo en efectivo, lo que recibió la caja. Uno mal formado es 400 sin crear la venta.
+  const efectivoDelCombo = efectivoDelComboDelCuerpo(stampRewardCash)
+  const partesSinUsar = partesSinUsarDelCuerpo(stampRewardSkipParts)
+  if (!efectivoDelCombo.valido) return { error: EFECTIVO_DEL_COMBO_INVALIDO }
+  if (
+    stampRewardVersion !== undefined &&
+    stampRewardVersion !== null &&
+    (typeof stampRewardVersion !== 'string' || stampRewardVersion.length > 64)
+  ) {
+    return { error: 'stampRewardVersion debe ser texto de hasta 64 caracteres' }
+  }
 
   // Validate required fields
   if (!items || !Array.isArray(items) || items.length === 0) {
@@ -393,8 +446,9 @@ export function leerVentaDeMostrador(
       // les ignora: cobran completo, pero el premio no se gasta.
       stampRewardId: typeof stampRewardId === 'string' && stampRewardAware === true ? stampRewardId : null,
       // Cuánto descontó la caja al cobrar (centavos): si el servidor no lo confirma igual, queda rastro.
+      // Codex r1 #2: un negativo no es un importe confirmado; llega como ausente (un combo con saldo lo rechaza con «un solo pago»).
       stampRewardExpectedDiscount:
-        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount)
+        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount) && stampRewardExpectedDiscount >= 0
           ? stampRewardExpectedDiscount
           : null,
       // D7 B (hz:ca384958:D7): el total que vio el cliente (centavos, sin propina). Con premio, el SERVIDOR revisa antes de crear.
@@ -402,6 +456,13 @@ export function leerVentaDeMostrador(
         Number.isInteger(stampRewardExpectedTotal) && stampRewardExpectedTotal >= 0 ? (stampRewardExpectedTotal as number) : null,
       // Tarjeta de sellos fase 1: la caja nueva estima el premio con su PARTE; sin la marca, el canje calcula como hoy. Sólo el `true`.
       stampRewardPartsAware: stampRewardPartsAware === true,
+      // S4: la caja sabe canjear un combo (sólo el `true`), la generación que escaneó, el método del momento y su efectivo.
+      ...(stampRewardComboAware === true ? { stampRewardComboAware: true } : {}),
+      ...(typeof stampRewardVersion === 'string' && stampRewardVersion !== '' ? { stampRewardVersion } : {}),
+      metodoDePago: metodoNormalizado(paymentMethod),
+      ...(efectivoDelCombo.valor ? { stampRewardCash: efectivoDelCombo.valor } : {}),
+      // S5: la elección «Usar sin …», sólo cuando viene (la huella de un cuerpo viejo no cambia).
+      ...(partesSinUsar !== undefined ? { stampRewardSkipParts: partesSinUsar } : {}),
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
       // cambiado. Sólo el `true` literal cuenta. La hora de captura la interpreta el servicio; los campos de línea, también.
       isOfflineReplay: isOfflineReplay === true,

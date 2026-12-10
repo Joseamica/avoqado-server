@@ -35,6 +35,8 @@ jest.mock('@/communication/sockets/managers/socketManager', () => {
 })
 jest.mock('@/communication/rabbitmq/publisher', () => ({ publishCommand: jest.fn() }))
 
+// S4: el origen de la caja vieja (sin marcas), como lo manda `createOrderWithItems` a una venta que no cobra al momento.
+const CAJA_VIEJA = { tipo: 'CAJA', partesAware: false, comboAware: false, replica: false, cobroDelMomento: false } as const
 const venueId = `itest-canjes-${randomUUID()}`
 let staffId: string
 let productId: string
@@ -113,7 +115,7 @@ async function newReward(customerId: string) {
 /** Un premio canjeado de verdad (la misma función que usa el POS al crear la venta con premio). */
 async function withStampReward(orderId: string, customerId: string) {
   const r = await newReward(customerId)
-  await redeemStampReward(venueId, orderId, r.rewardId, { staffId })
+  await redeemStampReward(venueId, orderId, r.rewardId, { origen: { tipo: 'PANEL' }, staffId })
   return r
 }
 
@@ -202,7 +204,7 @@ describe('Anular una venta sin cobrar le devuelve al cliente sus canjes', () => 
     const { rewardId } = await withStampReward(orderId, customerId)
     await cancelOrder(venueId, orderId, 'FULLTEST', staffId)
 
-    const intento = await applyStampRewardToNewOrder(venueId, orderId, rewardId, staffId)
+    const intento = await applyStampRewardToNewOrder(venueId, orderId, rewardId, staffId, undefined, CAJA_VIEJA)
 
     expect(intento.applied).toBe(false)
     expect(await reward(rewardId)).toMatchObject({ status: 'PENDING', orderDiscountId: null })
@@ -497,7 +499,7 @@ describe('Anular una venta sin cobrar le devuelve al cliente sus canjes', () => 
     expect((await orderOf(orderId)).status).toBe('CANCELLED')
     expect(await reward(rewardId)).toMatchObject({ status: 'PENDING', orderDiscountId: null })
     // El ayudante del reintento, directo: tampoco lo quema.
-    expect((await ensureStampRewardOnExistingOrder(venueId, orderId, rewardId, staffId)).applied).toBe(false)
+    expect((await ensureStampRewardOnExistingOrder(venueId, orderId, rewardId, staffId, undefined, CAJA_VIEJA)).applied).toBe(false)
   })
 
   // Regresión: lo de siempre sigue igual.

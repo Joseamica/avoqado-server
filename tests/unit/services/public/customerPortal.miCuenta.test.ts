@@ -67,6 +67,7 @@ type Respuestas = {
   totalDescuentos?: number
   saldo?: any[]
   ficha?: any[]
+  premio?: any[]
 }
 /** Despacha cada consulta cruda por lo que dice su SQL. Las páginas se entregan en orden (primera llamada, segunda…). */
 function crudas(r: Respuestas) {
@@ -80,6 +81,7 @@ function crudas(r: Respuestas) {
     if (sql.includes('"OnlineOrder"')) {
       return sql.includes('count(*)') ? [{ total: r.totalPedidos ?? 0 }] : (colas.pedidos.shift() ?? [])
     }
+    if (sql.includes('"StampReward" sr')) return r.premio ?? []
     if (sql.includes('g.status IN')) return r.saldo ?? []
     if (sql.includes('"GiftCard" g')) {
       return sql.includes('count(*)') ? [{ total: r.totalTarjetas ?? 0 }] : (colas.tarjetas.shift() ?? [])
@@ -356,27 +358,28 @@ describe('S13 · el portal', () => {
     expect(((await getCustomerPortal(VENUE, ELLA, SIN_CONTACTO)) as any).puntos).toBeNull()
   })
 
-  it('premio disponible sólo con lealtad y sellos prendidos: el PENDING vigente más viejo', async () => {
+  it('premio disponible sólo con lealtad y sellos prendidos: el PENDING vigente más viejo que no es combo', async () => {
     armar({ active: true, stampsEnabled: true, redemptionRate: new Prisma.Decimal('0.05') })
-    crudas({})
-    prismaMock.stampReward.findFirst.mockResolvedValue({ id: 'cpremio', rewardLabel: 'Un café gratis' } as any)
+    crudas({ premio: [{ id: 'cpremio', rewardLabel: 'Un café gratis' }] })
     const r: any = await getCustomerPortal(VENUE, ELLA, SIN_CONTACTO)
     expect(r.premioDisponible).toEqual({ id: 'cpremio', etiqueta: 'Un café gratis' })
-    const q = prismaMock.stampReward.findFirst.mock.calls[0][0]
-    expect(q.where).toMatchObject({ venueId: VENUE, customerId: ELLA, status: 'PENDING' })
-    expect(q.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
+    const q = hechas().find(c => c.sql.includes('"StampReward" sr'))!
+    expect(q.values).toEqual(expect.arrayContaining([VENUE, ELLA]))
+    expect(q.sql).toContain("sr.status = 'PENDING'")
+    expect(q.sql).toContain('ORDER BY sr."createdAt" ASC, sr.id ASC')
+    // Codex r1 #4: la tienda no ofrece combos (S4), así que «Mi cuenta» tampoco los anuncia ni deja que tapen a uno de una parte.
+    expect(q.sql).toContain('NOT (CASE WHEN jsonb_typeof(sr.parts)')
 
     armar({ active: true, stampsEnabled: false, redemptionRate: new Prisma.Decimal('0.05') })
     crudas({})
     expect(((await getCustomerPortal(VENUE, ELLA, SIN_CONTACTO)) as any).premioDisponible).toBeNull()
-    expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
+    expect(hechas().some(c => c.sql.includes('"StampReward" sr'))).toBe(false)
   })
 
   // hz:be99f328:D42: el interruptor de PUNTOS (`active`) ya no esconde el premio de sellos.
   it('D42: con los puntos apagados y los sellos prendidos el premio sí sale (y los puntos no)', async () => {
     armar({ active: false, stampsEnabled: true, redemptionRate: new Prisma.Decimal('0.05') })
-    crudas({})
-    prismaMock.stampReward.findFirst.mockResolvedValue({ id: 'cpremio', rewardLabel: 'Un café gratis' } as any)
+    crudas({ premio: [{ id: 'cpremio', rewardLabel: 'Un café gratis' }] })
     const r: any = await getCustomerPortal(VENUE, ELLA, SIN_CONTACTO)
     expect(r.premioDisponible).toEqual({ id: 'cpremio', etiqueta: 'Un café gratis' })
     expect(r.puntos).toBeNull()

@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.70
 sourceRepo: avoqado-android
-sourceRef: cbb8e3620ece246979440e4ddff1691358fb2e17
+sourceRef: 7df5ea3daa28f5a8ff18c1fa72e2bd873becf959
 deviceTested: 2026-12-04
 keywords:
   - me regaló otra cosa
@@ -25,6 +25,12 @@ keywords:
   - revisa el premio
   - no se aplicó el premio
   - premio de sellos con saldo de tarjeta de regalo
+  - premio combo
+  - usar sin
+  - el premio combo se usa al cobrar
+  - el premio combo se cobra en un solo pago
+  - tarjeta rechazada con premio combo
+  - actualiza la app para canjear este premio
 ---
 
 ## Antes de empezar
@@ -34,16 +40,18 @@ Es en *Cobrar*, con un premio de sellos ya aplicado (ver «Aplicar el premio de 
 ## Pasos
 
 1. Si el renglón «Premio: …» dice «Agrega … para usar el premio», agrega ese producto a la venta: el descuento aparece solo.
-2. Si dice «Se calcula al cobrar», la caja no puede calcular el descuento (por ejemplo, la venta lleva una promoción): el sistema lo confirma al cobrar.
+2. Si dice «Se calcula al cobrar» (la venta lleva una promoción, por ejemplo), el sistema confirma el descuento al cobrar.
 3. Cobra la venta como siempre. Si al cobrar sale «Revisa el premio», lee lo que dice y revisa el total antes de entregar.
-4. Con saldo de tarjeta de regalo (*Pagar con saldo*) y «Se calcula al cobrar», el primer toque no cobra: sale «El premio ahora descuenta $X. Revisa el total y vuelve a cobrar.» y la venta regresa con ese monto.
-5. Toca *Pagar con saldo* otra vez: ahí sí cobra el monto nuevo.
-6. Para no usar el premio en esta venta, toca la X de su renglón (*Quitar premio*).
+4. Premio de una parte, *Pagar con saldo* y «Se calcula al cobrar»: el primer toque no cobra, sale «El premio ahora descuenta $X. Revisa el total y vuelve a cobrar.»; tócalo otra vez para cobrar el monto nuevo.
+5. Para no usar el premio en esta venta, toca la X de su renglón (*Quitar premio*).
 
 ## Problemas frecuentes
 
-- Si cobras sin agregar el producto, la venta sale a precio completo y al cobrar sale «Revisa el premio» con «No se aplicó el premio: Agrega … para usar el premio. Se cobra el precio completo.»; el premio sigue en la tarjeta del cliente. Si quitas del carrito el producto que regala, el renglón vuelve a pedirlo.
-- En «Revisa el premio», «Premio aplicado: −$X.» o «El premio se aplicó por $X, no por $Y.» dicen cuánto descontó al final el sistema.
-- Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.», el sistema calculó otro monto y el premio no se gastó: con tarjeta se cobra el precio completo; en efectivo la caja vuelve a *Cómo paga* con el total real («El total es $T: faltan $F.»).
-- Si el aviso de la tarjeta dice «…pero esta caja no lo puede leer. Avisa a soporte.», ese premio no se puede aplicar desde esta caja: toca *Listo* y cobra sin él; no se gasta.
-- En versiones anteriores a la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el artículo más caro de la venta, aunque no sea el que el negocio eligió («me regaló otra cosa»); lo mismo pasa con un «producto gratis» que el negocio no ligó a un producto. Si el negocio quiere que sólo regale su producto, hay que actualizar la app.
+- Si cobras sin agregar el producto, la venta sale a precio completo y al cobrar sale «Revisa el premio» con «No se aplicó el premio: Agrega … para usar el premio. Se cobra el precio completo.»; el premio sigue en la tarjeta. Si quitas del carrito el producto que regala, el renglón vuelve a pedirlo.
+- En «Revisa el premio», «Premio aplicado: −$X.» o «El premio se aplicó por $X, no por $Y.» dicen cuánto descontó al final.
+- Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.», el sistema calculó otro monto y el premio no se gastó: con tarjeta se cobra el precio completo; en efectivo vuelve a *Cómo paga* con el total real («El total es $T: faltan $F.»).
+- Si el aviso de la tarjeta dice «…pero esta caja no lo puede leer. Avisa a soporte.», esta caja no puede aplicarlo: toca *Listo* y cobra sin él; no se gasta.
+- Antes de la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el artículo más caro, aunque no sea el que el negocio eligió («me regaló otra cosa»); igual con un «producto gratis» sin producto ligado. Para que regale sólo su producto, actualiza la app.
+- Premio combo (varias partes), sólo en la app más nueva (las anteriores no lo enseñan). Si falta una parte, sale «Agrega … para usar el premio»: si es un producto del menú de esta caja, toca *Agregar …* (si no sale, búscalo con *Buscar*); o, sólo si la venta ya trae al menos una parte del premio y no lleva promoción, *Usar sin …* («¿El cliente quiere usar su premio sin …?») regala lo que está y gasta el premio (si cambias la venta, vuelve a preguntar). Sin ninguna parte en la venta, o si falta 1 de una categoría de más de 500 productos, no sale: agrégala. «Actualiza la app para canjear este premio»: no se gastó.
+- Un solo pago: *Dividir cuenta* sale en gris con «El premio combo se cobra en un solo pago». Con «Se calcula al cobrar», *Pagar con saldo* sale apagado: «Con promoción y premio combo, cobra en efectivo o con tarjeta». Con *Pagar después* o *Usar puntos*, «El premio combo se usa al cobrar: cóbralo ahora o guárdalo para otra visita» y sigue sin el premio.
+- Tarjeta rechazada: *Reintentar* con otra cobra la misma venta; para efectivo, *Cancelar* y escanea la tarjeta otra vez (si nadie la cobra, se cancela sola). *Salir*: «El premio quedó en la venta sin confirmar: si no se cobró, regresa solo a la tarjeta del cliente.»

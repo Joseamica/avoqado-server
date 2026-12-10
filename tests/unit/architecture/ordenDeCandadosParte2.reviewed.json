@@ -808,6 +808,10 @@
       "etiqueta": "anularVentaDeCobrarAbandonada",
       "cantidad": 1
     },
+    "src/jobs/abandoned-orders-cleanup.job.ts#liberarComboNoCobrado": {
+      "etiqueta": "liberarComboNoCobrado",
+      "cantidad": 1
+    },
     "src/services/dashboard/order.dashboard.service.ts#deleteOrder": {
       "etiqueta": "deleteOrder",
       "cantidad": 1,
@@ -1036,6 +1040,11 @@
     "src/services/mobile/order.mobile.service.ts#removeOrderDiscount": {
       "etiqueta": "removeOrderDiscount",
       "cantidad": 1
+    },
+    "src/services/mobile/order.mobile.service.ts#respuestaGuardadaDelCombo": {
+      "etiqueta": "respuestaGuardadaDelCombo",
+      "cantidad": 1,
+      "nota": "S5 (hz:ca384958:D3): el reintento de una venta con combo lee su petición guardada bajo el candado de la venta (Venue → Order, lockExistingOrderForPayment) y sólo LEE (orden, cobros, resultado del premio): no escribe ni canjea."
     },
     "src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder": {
       "etiqueta": "returnGiftBalanceAndCancelOrder",

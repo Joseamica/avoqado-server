@@ -67,6 +67,19 @@ export const UpdateLoyaltyConfigSchema = z.object({
     stampEarnProductIds: z.array(z.string()).max(200, 'Pueden dar sello hasta 200 productos').optional(),
     stampEarnCategoryIds: z.array(z.string()).max(200, 'Pueden dar sello hasta 200 categorías').optional(),
     stampRewardCategoryId: z.string().min(1, 'La categoría del premio no es válida').nullable().optional(),
+    // Fase 2 (premio combo): 2 a 5 partes. El largo y que sean de este negocio se deciden en `updateLoyaltyConfig`; aquí sólo la forma.
+    // `null` = quitar el combo.
+    stampRewardParts: z
+      .array(
+        z.discriminatedUnion('tipo', [
+          z.object({ tipo: z.literal('PRODUCTO'), productId: z.string().min(1, 'La parte del combo no es válida') }),
+          z.object({ tipo: z.literal('CATEGORIA'), categoryId: z.string().min(1, 'La parte del combo no es válida') }),
+        ]),
+      )
+      .min(2, 'Un combo lleva de 2 a 5 partes')
+      .max(5, 'Un combo lleva de 2 a 5 partes')
+      .nullable()
+      .optional(),
     stampRewardLabel: z.string().min(1).max(60, 'La etiqueta del premio no cabe en la tarjeta').optional(),
   }),
 })

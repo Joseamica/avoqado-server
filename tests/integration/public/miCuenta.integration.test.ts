@@ -189,6 +189,37 @@ function recuperador(orderId: string) {
 const sinContacto = { contactos: [], tipo: 'SESION' as const }
 
 describe('«Mi cuenta» se relee después de pagar en caja', () => {
+  // Codex r1 #4 (hz:ca384958:D3): la tienda no ofrece combos (S4); «Mi cuenta» no lo anuncia ni deja que tape a uno de una parte.
+  it('un combo pendiente más viejo no sale como «Premio disponible»: sale el de una parte', async () => {
+    const eva = await clienta('Eva Combo')
+    const [c1, c2] = await Promise.all(
+      [1, 2].map(cycle =>
+        prisma.stampCard.create({
+          data: { customerId: eva.id, venueId, cycle, stampsRequired: 3, stampsEarned: 3, completedAt: new Date() },
+        }),
+      ),
+    )
+    await prisma.stampReward.create({
+      data: {
+        stampCardId: c1.id,
+        customerId: eva.id,
+        venueId,
+        rewardType: 'FREE_PRODUCT',
+        rewardLabel: 'Pan y café',
+        parts: [
+          { tipo: 'PRODUCTO', productId: cuid(), nombre: 'Pan' },
+          { tipo: 'PRODUCTO', productId: cuid(), nombre: 'Café' },
+        ],
+        createdAt: new Date(Date.now() - 60_000),
+      },
+    })
+    const simple = await prisma.stampReward.create({
+      data: { stampCardId: c2.id, customerId: eva.id, venueId, rewardType: 'FIXED_AMOUNT', rewardValue: 30, rewardLabel: 'Café gratis' },
+    })
+    const r: any = await getCustomerPortal(venueId, eva.id, sinContacto)
+    expect(r.premioDisponible).toEqual({ id: simple.id, etiqueta: 'Café gratis' })
+  })
+
   it('paga en caja y al releer «Mi cuenta» ve su sello nuevo y el premio gastado', async () => {
     const ana = await clienta('Ana Caja')
     const cartilla = await prisma.stampCard.create({
@@ -210,7 +241,7 @@ describe('«Mi cuenta» se relee después de pagar en caja', () => {
     expect(antes.puntos).toEqual({ saldo: 0, valor: 0 })
 
     const orden = await folio(ana.id, { online: false })
-    await redeemStampReward(venueId, orden.id, premio.id, { staffId })
+    await redeemStampReward(venueId, orden.id, premio.id, { origen: { tipo: 'PANEL' }, staffId })
     const porCobrar = (await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).remainingBalance
     expect(porCobrar.toFixed(2)).toBe('70.00')
     await payCashOrder(venueId, orden.id, { amount: 7000, tip: 0, staffId, idempotencyKey: cuid() })

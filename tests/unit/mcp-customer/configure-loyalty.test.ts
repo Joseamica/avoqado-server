@@ -292,6 +292,38 @@ describe('configure_loyalty · tarjeta de sellos (qué da sello y qué se regala
     })
   })
 
+  it('🔴 combo (hz:ca384958:D3): cambiar el premio a un café gratis quita el combo y la vista previa lo enseña', async () => {
+    mockFindFirst.mockResolvedValueOnce({
+      ...SELLOS,
+      stampRewardProductId: null,
+      stampRewardParts: [
+        { tipo: 'PRODUCTO', productId: 'p-pan' },
+        { tipo: 'CATEGORIA', categoryId: 'c-cafes' },
+      ],
+    })
+    mockValidar.mockResolvedValueOnce({ stampRewardParts: null }) // el validador real decide que reemplazar el premio quita el combo
+    nombres()
+
+    const previa = parse(await call({ venueId: 'v1', stampRewardProductId: 'p-cafe' }))
+
+    expect(previa.changes).toContainEqual({ label: 'Combo del premio', from: 'Pan dulce + Cafés', to: 'ninguno' })
+    expect(mockFindFirst.mock.calls[0][0].select.stampRewardParts).toBe(true)
+  })
+
+  it('una edición que no toca el premio no menciona el combo en la vista previa', async () => {
+    mockFindFirst.mockResolvedValueOnce({
+      ...SELLOS,
+      stampRewardParts: [
+        { tipo: 'PRODUCTO', productId: 'p-pan' },
+        { tipo: 'PRODUCTO', productId: 'p-moka' },
+      ],
+    })
+    mockValidar.mockResolvedValueOnce({ stampRewardParts: undefined })
+    nombres()
+    const previa = parse(await call({ venueId: 'v1', stampRewardLabel: 'Otro texto' }))
+    expect(previa.changes.map((c: { label: string }) => c.label)).not.toContain('Combo del premio')
+  })
+
   it('🔴 la vista previa usa la MISMA validación que el guardado y nunca crea el programa: lee o usa los valores de fábrica', async () => {
     mockFindFirst.mockResolvedValueOnce(null) // el negocio no tiene programa
     mockValidar.mockRejectedValueOnce(new BadRequestError('Elige qué se regala'))

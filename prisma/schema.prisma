@@ -4685,6 +4685,8 @@ model Order {
   // `Terminal` por (venueId, deviceUid). Lo escribe sola la extensión `extensionAparatoDelPos`; NO es `terminalId` (ése dice «se cobró
   // en una terminal» y lo leen el efectivo duplicado, los reembolsos y el origen de la venta). Campo nuevo y opcional en las respuestas.
   createdByDeviceUid String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): lo que pidió la caja nueva para el combo de esta venta y cómo terminó su canje (S5).
+  stampRewardRequest Json?
 
   // Relations
   tableId      String?
@@ -9322,6 +9324,9 @@ model LoyaltyConfig {
   /// Tarjeta de sellos fase 1: con "Un producto gratis", el premio puede ser UNA categoría en vez de un producto
   /// (nunca los dos). Sin FK a propósito: la categoría se puede archivar y el premio ya ganado conserva la suya congelada.
   stampRewardCategoryId String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): el premio combo. 2-5 partes `{tipo:'PRODUCTO',productId}|{tipo:'CATEGORIA',categoryId}`;
+  /// null = sin combo; excluyente con `stampRewardProductId`/`stampRewardCategoryId`. Sin FK: igual que la categoría del premio.
+  stampRewardParts Json?
   /// Lo que lee el cliente en su tarjeta.
   stampRewardLabel     String          @default("Un producto gratis")
 

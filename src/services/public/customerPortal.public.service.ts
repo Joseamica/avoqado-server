@@ -10,13 +10,14 @@
 
 import bcrypt from 'bcryptjs'
 import { formatInTimeZone } from 'date-fns-tz'
-import { CreditPurchaseStatus, OnlineOrderPaymentMode, Prisma, StampRewardStatus } from '@prisma/client'
+import { CreditPurchaseStatus, OnlineOrderPaymentMode, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { utcTs } from '@/utils/sqlDates'
 import { getStampCardStatus } from '@/services/wallet/stampLedger.service'
+import { premioEsComboSql } from '@/services/wallet/ventaConCombo'
 import AppError, { BadRequestError, ConflictError, UnauthorizedError } from '@/errors/AppError'
 import { decryptGiftCardCode, formatGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
@@ -295,19 +296,18 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
       }
     : null
   // hz:be99f328:D42: el premio de sellos sólo depende de la tarjeta de sellos, no del interruptor de PUNTOS.
+  // Codex r1 #4 (hz:ca384958:D3): como el carrito de la tienda (S4), un combo no se anuncia ni tapa a uno de una parte.
   const premio = config?.stampsEnabled
-    ? await seccion('premio', venueId, () =>
-        prisma.stampReward.findFirst({
-          where: {
-            venueId,
-            customerId: customer.id,
-            status: StampRewardStatus.PENDING,
-            OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
-          },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { id: true, rewardLabel: true },
-        }),
-      )
+    ? await seccion('premio', venueId, async () => {
+        const filas = await prisma.$queryRaw<Array<{ id: string; rewardLabel: string }>>`
+          SELECT sr.id, sr."rewardLabel" FROM "StampReward" sr
+          WHERE sr."venueId" = ${venueId} AND sr."customerId" = ${customer.id} AND sr.status = 'PENDING'
+            AND (sr."expiresAt" IS NULL OR sr."expiresAt" > ${utcTs(ahora)})
+            AND NOT (${premioEsComboSql('sr')})
+          ORDER BY sr."createdAt" ASC, sr.id ASC
+          LIMIT 1`
+        return filas[0] ?? null
+      })
     : null
   const descuentos = await seccion('descuentos', venueId, () => listarMisDescuentos(venueId, customer.id, {}))
   const zona = (await seccion('zona del negocio', venueId, () => zonaDelNegocio(venueId))) ?? DEFAULT_TIMEZONE

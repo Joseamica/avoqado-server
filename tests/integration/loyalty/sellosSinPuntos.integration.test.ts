@@ -176,7 +176,7 @@ describe('D42 · los sellos no dependen del interruptor de puntos (Postgres real
         orderCustomers: { create: { customerId, isPrimary: true } },
       },
     })
-    await redeemStampReward(venueId, otra.id, premio.id)
+    await redeemStampReward(venueId, otra.id, premio.id, { origen: { tipo: 'PANEL' } })
 
     expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: premio.id } })).status).toBe('REDEEMED')
     expect(await puntosDe(customerId)).toEqual({ saldo: 0, movimientos: 0 })

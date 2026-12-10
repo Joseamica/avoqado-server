@@ -2,13 +2,75 @@
  * Tarjeta de sellos, fase 1: la parte congelada del premio (`StampReward.parts`) y la pieza que se regala.
  * Módulo puro: sin base de datos, sin reloj.
  */
+import { readFileSync } from 'fs'
+import { join } from 'path'
+
 import {
   elegirPiezas,
+  esCombo,
   leerPartes,
+  leerPartesDeConfig,
+  quitarPartes,
   textoDeFaltantes,
   type ParteDelPremio,
+  type PiezaDelPremio,
   type RenglonParaPartes,
 } from '../../../../src/services/wallet/partesDelPremio'
+
+interface CasoDorado {
+  nombre: string
+  partes: ParteDelPremio[]
+  renglones: RenglonParaPartes[]
+  esperado: { faltantes: number[]; totalCents: number; piezas?: PiezaDelPremio[] }
+}
+
+/** Casos dorados del combo (hz:ca384958:D3): ANDROID copia este JSON tal cual. */
+const { casos } = JSON.parse(readFileSync(join(__dirname, 'partesDelPremio.casos.json'), 'utf8')) as { casos: CasoDorado[] }
+
+/** Los mismos renglones con los ids en orden inverso (el menor pasa a ser el mayor) y en el otro orden en el arreglo. */
+const conIdsAlReves = (renglones: RenglonParaPartes[]): RenglonParaPartes[] => {
+  const ids = renglones.map(r => r.id).sort()
+  const nuevo = new Map(ids.map((id, i) => [id, ids[ids.length - 1 - i]]))
+  return renglones.map(r => ({ ...r, id: nuevo.get(r.id)! })).reverse()
+}
+
+describe('elegirPiezas · casos dorados (los mismos en la caja de ANDROID)', () => {
+  it('trae todos los casos del plan', () => {
+    expect(casos.map(c => c.nombre)).toEqual(
+      expect.arrayContaining([
+        'una_parte_igual_que_hoy',
+        'combo_completo',
+        'combo_falta_una',
+        'encimadas',
+        'empate_de_ids',
+        'empate_cambia_faltantes',
+        'una_unidad_con_extras',
+        'dos_de_la_misma_en_un_renglon',
+        'dos_en_un_renglon_2x1',
+        'dos_con_descuento_de_linea',
+        'dos_con_descuento_de_linea_partes_invertidas',
+        'parcial_cubre_mas_partes',
+        'primera_unidad_en_cero_no_cuenta',
+        'cortesia_y_peso_no_cuentan',
+      ]),
+    )
+  })
+
+  it.each(casos.map(c => [c.nombre, c] as const))('%s', (_nombre, caso) => {
+    const r = elegirPiezas(caso.partes, caso.renglones)
+    expect(r.faltantes).toEqual(caso.esperado.faltantes)
+    expect(r.totalCents).toBe(caso.esperado.totalCents)
+    if (caso.esperado.piezas) expect(r.piezas).toEqual(caso.esperado.piezas)
+    // Las piezas y las faltantes se reparten las partes, y el total es la suma de las piezas.
+    expect([...r.piezas.map(p => p.parte), ...r.faltantes].sort()).toEqual(caso.partes.map((_, i) => i))
+    expect(r.piezas.reduce((s, p) => s + p.centavos, 0)).toBe(r.totalCents)
+
+    // El desempate no depende de los ids: mismas faltantes y mismo total con los ids al revés.
+    const alReves = elegirPiezas(caso.partes, conIdsAlReves(caso.renglones))
+    expect(alReves.faltantes).toEqual(caso.esperado.faltantes)
+    expect(alReves.totalCents).toBe(caso.esperado.totalCents)
+  })
+})
 
 const renglon = (o: Partial<RenglonParaPartes> & { id: string }): RenglonParaPartes => ({
   productId: null,
@@ -143,6 +205,60 @@ describe('elegirPiezas', () => {
   })
 })
 
+describe('elegirPiezas · combo con `cobraCents` (sólo el SERVIDOR; la caja no lo tiene)', () => {
+  const cafesC: ParteDelPremio = { tipo: 'CATEGORIA', categoryId: 'c-cafes', nombre: 'Cafés', productIds: ['p-latte', 'p-americano'] }
+  const especiales: ParteDelPremio = {
+    tipo: 'CATEGORIA',
+    categoryId: 'c-especiales',
+    nombre: 'Especiales',
+    productIds: ['p-latte', 'p-mocha'],
+  }
+
+  it('entre dos repartos completos gana el que más BAJA la cuenta, no el de mayor total', () => {
+    // El latte ya va cubierto por un 100 % de artículo (no baja nada). Americano + latte suma 10000 pero baja 4000;
+    // americano + mocha suma 7000 y baja 7000: gana éste.
+    const r = elegirPiezas(
+      [cafesC, especiales],
+      [
+        renglon({ id: 'r1', productId: 'p-latte', categoryIdActual: 'c-cafes', unitPriceCents: 6000, cobraCents: 0 }),
+        renglon({ id: 'r2', productId: 'p-americano', categoryIdActual: 'c-cafes', unitPriceCents: 4000 }),
+        renglon({ id: 'r3', productId: 'p-mocha', categoryIdActual: 'c-especiales', unitPriceCents: 3000 }),
+      ],
+    )
+    expect(r.faltantes).toEqual([])
+    expect(r.piezas).toEqual([
+      { parte: 0, renglonId: 'r2', centavos: 4000 },
+      { parte: 1, renglonId: 'r3', centavos: 3000 },
+    ])
+    expect(r.totalCents).toBe(7000)
+  })
+
+  it('lo que baja una 2.ª unidad nunca cuenta negativo', () => {
+    // r1: 2 lattes de $45 que hoy sólo cobran $20. La 2.ª unidad baja min(4500, 2000 − 4500) → 0, no −2500: con el negativo, latte +
+    // americano (baja 2000, total 5500) le ganaría a latte + latte (baja 2000, total 9000).
+    const r = elegirPiezas(
+      [cafesC, cafesC],
+      [
+        renglon({
+          id: 'r1',
+          productId: 'p-latte',
+          categoryIdActual: 'c-cafes',
+          unitPriceCents: 4500,
+          cantidad: 2,
+          capacidadCents: 9000,
+          cobraCents: 2000,
+        }),
+        renglon({ id: 'r2', productId: 'p-americano', categoryIdActual: 'c-cafes', unitPriceCents: 1000, cobraCents: 0 }),
+      ],
+    )
+    expect(r.piezas).toEqual([
+      { parte: 0, renglonId: 'r1', centavos: 4500 },
+      { parte: 1, renglonId: 'r1', centavos: 4500 },
+    ])
+    expect(r.totalCents).toBe(9000)
+  })
+})
+
 describe('leerPartes', () => {
   it('lee un producto y una categoría bien formados', () => {
     expect(leerPartes([cafe])).toEqual([cafe])
@@ -181,5 +297,69 @@ describe('textoDeFaltantes', () => {
     const partes: ParteDelPremio[] = [cafe, cafes]
     expect(textoDeFaltantes(partes, [0, 1])).toBe('Agrega Café y Cafés para usar el premio')
     expect(textoDeFaltantes(partes, [])).toBe('')
+  })
+})
+
+describe('combo (hz:ca384958:D3): partes de configuración', () => {
+  const prod = { tipo: 'PRODUCTO', productId: 'p1' }
+  const cat = { tipo: 'CATEGORIA', categoryId: 'c1' }
+
+  it('leerPartesDeConfig acepta 2 a 5 partes y rechaza 1, 6, un tipo desconocido o un id vacío', () => {
+    expect(leerPartesDeConfig([prod, cat])).toEqual([prod, cat])
+    expect(leerPartesDeConfig([prod, prod, prod, prod, prod])).toHaveLength(5)
+    expect(leerPartesDeConfig([prod])).toBeNull()
+    expect(leerPartesDeConfig([prod, prod, prod, prod, prod, prod])).toBeNull()
+    expect(leerPartesDeConfig([prod, { tipo: 'OTRO', productId: 'p2' }])).toBeNull()
+    expect(leerPartesDeConfig([prod, { tipo: 'PRODUCTO', productId: '' }])).toBeNull()
+    expect(leerPartesDeConfig([prod, { tipo: 'CATEGORIA' }])).toBeNull()
+    expect(leerPartesDeConfig(null)).toBeNull()
+    expect(leerPartesDeConfig('x')).toBeNull()
+  })
+
+  it('leerPartesDeConfig copia sólo los campos conocidos', () => {
+    expect(
+      leerPartesDeConfig([
+        { ...prod, extra: 1 },
+        { ...cat, nombre: 'x' },
+      ]),
+    ).toEqual([prod, cat])
+  })
+
+  it('leerPartes rechaza un premio de 6 partes', () => {
+    const parte = { tipo: 'PRODUCTO', productId: 'p', nombre: 'N' }
+    expect(leerPartes([parte, parte, parte, parte, parte])).toHaveLength(5)
+    expect(leerPartes([parte, parte, parte, parte, parte, parte])).toBeNull()
+  })
+
+  it('esCombo: una parte no; dos sí', () => {
+    expect(esCombo(null)).toBe(false)
+    expect(esCombo([cafe])).toBe(false)
+    expect(esCombo([cafe, cafes])).toBe(true)
+  })
+})
+
+/** S5 (hz:ca384958:D3, «Usar sin …»): las partes que quedan cuando la clienta deja unas. */
+describe('S5 · quitarPartes', () => {
+  const gel: ParteDelPremio = { tipo: 'PRODUCTO', productId: 'p-gel', nombre: 'Gel' }
+  const limonada: ParteDelPremio = { tipo: 'PRODUCTO', productId: 'p-limonada', nombre: 'Limonada' }
+  const cafes: ParteDelPremio = { tipo: 'CATEGORIA', categoryId: 'c-cafes', nombre: 'Cafés', productIds: ['p-latte'] }
+
+  it('quitarPartes quita por identidad', () => {
+    expect(quitarPartes([gel, limonada], [{ productId: 'p-limonada' }])).toEqual({ restantes: [0] })
+    expect(quitarPartes([gel, cafes], [{ categoryId: 'c-cafes' }])).toEqual({ restantes: [0] })
+    // Un productId no quita una parte de categoría aunque el producto esté en su foto.
+    expect(quitarPartes([gel, cafes], [{ productId: 'p-latte' }])).toEqual({ cambio: true })
+    expect(quitarPartes([gel, limonada], [])).toEqual({ restantes: [0, 1] })
+  })
+
+  it('con dos partes iguales quita una por entrada', () => {
+    expect(quitarPartes([cafes, gel, cafes], [{ categoryId: 'c-cafes' }])).toEqual({ restantes: [1, 2] })
+    expect(quitarPartes([cafes, gel, cafes], [{ categoryId: 'c-cafes' }, { categoryId: 'c-cafes' }])).toEqual({ restantes: [1] })
+  })
+
+  it('una entrada que sobra o una parte que ya no está da cambio', () => {
+    expect(quitarPartes([gel, limonada], [{ productId: 'p-limonada' }, { productId: 'p-limonada' }])).toEqual({ cambio: true })
+    expect(quitarPartes([gel, limonada], [{ productId: 'p-pan' }])).toEqual({ cambio: true })
+    expect(quitarPartes([gel, limonada], [{ categoryId: 'p-gel' }])).toEqual({ cambio: true })
   })
 })

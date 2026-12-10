@@ -151,6 +151,32 @@ describe('redeem_stamp_reward', () => {
     expect(mockRedeem).not.toHaveBeenCalled()
   })
 
+  it('🔴 S6: la vista previa de un combo enseña sus partes y no ofrece confirmar', async () => {
+    mockVista.mockResolvedValue({ ok: false, error: 'Este premio se canjea en la caja al cobrar', partes: ['Pan', 'Café'] })
+
+    const out = parse(await call(ARGS))
+
+    expect(out).toEqual({ ok: false, error: 'Este premio se canjea en la caja al cobrar', parts: ['Pan', 'Café'] })
+    expect(mockRenglon).not.toHaveBeenCalled()
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('🔴 S6: confirmar un combo se rechaza con «Este premio se canjea en la caja al cobrar» (lo decide el canje)', async () => {
+    mockRedeem.mockRejectedValue(
+      Object.assign(new Error('Este premio se canjea en la caja al cobrar'), { code: 'STAMP_REWARD_ONLY_AT_CHECKOUT' }),
+    )
+
+    const out = parse(await call({ ...ARGS, confirm: true, expectedDiscount: 45, expectedUpdatedAt: VERSION }))
+
+    expect(out).toEqual({ ok: false, error: 'Este premio se canjea en la caja al cobrar' })
+    expect(mockRedeem.mock.calls[0][3]).toMatchObject({ origen: { tipo: 'MCP' } })
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('la descripción dice que un combo sólo se canjea en la caja al cobrar (S6)', () => {
+    expect(descriptions.get('redeem_stamp_reward')!).toMatch(/combo/i)
+  })
+
   it('con confirm:true canjea con quién lo hizo y el monto que se VIO, y deja su rastro', async () => {
     mockRedeem.mockResolvedValue({ discountAmount: 45, rewardLabel: 'Un café gratis' })
 
@@ -158,6 +184,7 @@ describe('redeem_stamp_reward', () => {
 
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 45,
       versionEsperada: new Date(VERSION),
     })
@@ -172,6 +199,7 @@ describe('redeem_stamp_reward', () => {
 
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 45,
       renglonEsperado: 'oi-pan',
       versionEsperada: new Date(VERSION),
@@ -265,6 +293,7 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
     expect(mockRedeem).toHaveBeenCalledTimes(1)
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 45,
       renglonEsperado: 'oi-pan',
       versionEsperada: new Date(VERSION),
@@ -303,9 +332,28 @@ describe('redeem_stamp_reward por el catálogo: el monto que se VIO viaja atado 
     await c.call('redeem_stamp_reward', { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
     expect(mockRedeem).toHaveBeenCalledWith('v1', 'o1', 'rw1', {
       staffId: 's1',
+      origen: { tipo: 'MCP' },
       bajaEsperada: 40,
       versionEsperada: new Date(VERSION),
     })
+  })
+
+  it('🔴 S6: la vista previa de un combo no trae confirmationArguments ni token: no hay qué confirmar', async () => {
+    mockVista.mockResolvedValue({ ok: false, error: 'Este premio se canjea en la caja al cobrar', partes: ['Pan', 'Café'] })
+    const vista = await c.call('redeem_stamp_reward', ARGS)
+    expect(vista).toMatchObject({ ok: false, parts: ['Pan', 'Café'] })
+    expect(vista.confirmationArguments).toBeUndefined()
+    expect(vista.confirmationToken).toBeUndefined()
+  })
+
+  it('S6 · una pieza sigue confirmando con resolvedOrderItemId (regresión)', async () => {
+    mockRenglon.mockResolvedValue({ productName: 'Café' })
+    mockVista.mockResolvedValue(vistaOk({ renglonPremiadoId: 'oi-cafe' }))
+    mockRedeem.mockResolvedValue({ discountAmount: 45, rewardLabel: 'Un café gratis' })
+    const vista = await c.call('redeem_stamp_reward', ARGS)
+    expect(vista.confirmationArguments.resolvedOrderItemId).toBe('oi-cafe')
+    await c.call('redeem_stamp_reward', { ...vista.confirmationArguments, confirm: true, confirmationToken: vista.confirmationToken })
+    expect(mockRedeem.mock.calls[0][3]).toMatchObject({ renglonEsperado: 'oi-cafe', origen: { tipo: 'MCP' } })
   })
 
   it('control: con otro monto el token no vale y no canjea', async () => {

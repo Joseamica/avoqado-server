@@ -924,6 +924,7 @@ router.get('/venues/:venueId/orders/:orderId', authenticateTokenMiddleware, chec
 /**
  * POST /api/v1/mobile/venues/:venueId/orders/by-external-id/:externalId/release
  * D9: el POS cierra la llave de una «Pagar después» rechazada al reenviarse, antes de devolver la venta a «Carritos guardados».
+ * hz:ca384958:D3: también la llave del alta (uuid) de un cobro en efectivo con premio combo que la cajera canceló sin respuesta.
  * `orders:read`, como leer la cuenta: un empleado al que le quitaron `orders:create` también recupera su venta.
  */
 router.post(

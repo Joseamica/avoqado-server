@@ -22,10 +22,14 @@ export async function scanWalletPassHandler(req: Request, res: Response) {
 
   if (!qrToken) return res.status(400).json({ message: 'Falta el código escaneado.' })
 
+  // S4 (hz:ca384958:D3): sólo la caja que sabe canjear un combo lo ve. Sin la marca (iOS, la TPV, ANDROID 2.25.70), los combos no viajan.
   // hz:9520ac8a:D4 · B: la ficha (su descuento) sólo para quien puede ver clientes, como en «Clientes». Codex B r4 #2: es una lectura
   // secundaria: si falla o tarda, el escaneo sale igual (nombre, sellos y premios), sin ficha.
   const conFicha = await conPlazo(tienePermisoEnElVenue(req, venueId, 'customers:read'), PLAZO_DEL_PERMISO_MS).catch(() => false)
-  const result = await scanWalletPass(venueId, qrToken, { conFicha })
+  const result = await scanWalletPass(venueId, qrToken, {
+    conFicha,
+    aceptaCombos: (req.body ?? {}).acceptsComboRewards === true,
+  })
 
   return res.status(200).json(result)
 }

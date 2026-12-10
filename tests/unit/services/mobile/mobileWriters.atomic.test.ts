@@ -165,7 +165,9 @@ const writers = {
   applyPromotion: () => promotionService.applyPromotionToOrder(promoParams),
   removePromotion: () => promotionService.removePromotionFromOrder({ venueId: 'venue', orderId: 'order', orderPromotionId: 'op' }),
   redeemPoints: () => redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff'),
-  redeemStamp: () => (filasVivas(), stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })),
+  redeemStamp: () => (
+    filasVivas(), stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
+  ),
 }
 
 /**
@@ -845,7 +847,7 @@ describe('writer-specific fresh decisions', () => {
     tx.stampReward.findFirst.mockResolvedValue({ ...REWARD, rewardType: 'FREE_PRODUCT', rewardValue: null })
     filasVivas()
 
-    const result = await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
+    const result = await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
 
     // Locked lines are 100 and 50; the base is 150 − 20 = 130, so the whole 100 is given.
     expect(result.discountAmount).toBe(100)
@@ -893,7 +895,9 @@ describe('writer-specific fresh decisions', () => {
   it('redeemStamp losing the reward CAS creates no discount and no totals', async () => {
     tx.stampReward.updateMany.mockResolvedValue({ count: 0 })
 
-    await expect(stampService.redeemStampReward('venue', 'order', 'rw')).rejects.toThrow('Este premio ya fue canjeado.')
+    await expect(stampService.redeemStampReward('venue', 'order', 'rw', { origen: { tipo: 'PANEL' } })).rejects.toThrow(
+      'Este premio ya fue canjeado.',
+    )
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
     expect(tx.order.update).not.toHaveBeenCalled()
   })
@@ -911,7 +915,7 @@ describe('writer-specific fresh decisions', () => {
     cuentaSana()
     filasVivas()
     tx.stampReward.findFirst.mockResolvedValue({ ...REWARD, rewardType: 'FREE_PRODUCT', rewardValue: null })
-    await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
+    await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
     expect(tx.orderDiscount.create.mock.calls[0][0].data.reparto).toEqual({
       v: 1,
       alcance: 'DIRIGIDO',
@@ -928,7 +932,9 @@ describe('writer-specific fresh decisions', () => {
       { id: 'zz', total: 50, discountAmount: 0, orderPromotionId: null, unitPrice: 50 },
       { id: 'aa', total: 50, discountAmount: 0, orderPromotionId: null, unitPrice: 50 },
     ])
-    expect((await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })).discountAmount).toBe(50)
+    expect(
+      (await stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })).discountAmount,
+    ).toBe(50)
     expect(tx.orderDiscount.create.mock.calls[0][0].data.reparto).toMatchObject({ alcance: 'DIRIGIDO', renglones: { aa: 5000 } })
   })
 })
@@ -1015,7 +1021,7 @@ describe('P11 — el premio «producto gratis» regala UNA pieza del artículo q
     createdAt: new Date(0),
     reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones },
   })
-  const canjear = () => stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff' })
+  const canjear = () => stampService.redeemStampReward('venue', 'order', 'rw', { staffId: 'staff', origen: { tipo: 'PANEL' } })
   const cabeceraEscrita = () => tx.order.update.mock.calls.at(-1)[0].data
 
   it('🔴 P11 antes/después: cortesía del móvil de $200 + $100 + $50 ⇒ premio $100, cuenta $50 (hoy $150 y la cuenta en $0)', async () => {
@@ -1216,8 +1222,11 @@ describe('createOrderWithItems writes the sale money inside its creation transac
 
     const result = await createOrderWithItems('venue', { descuentoConPermisoPropio: true, ...input, stampRewardId: 'rw' })
 
-    // Tarjeta de sellos fase 1: sin la marca `stampRewardPartsAware`, el canje calcula como hoy (`COMO_HOY`).
-    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', { staffId: 'staff', calculo: 'COMO_HOY' })
+    // Sin la marca `stampRewardPartsAware`, la caja vieja (calcula como hoy); S4: sin método inmediato, nunca combo.
+    expect(redeem).toHaveBeenCalledWith('venue', 'order-new', 'rw', {
+      staffId: 'staff',
+      origen: { tipo: 'CAJA', partesAware: false, comboAware: false, replica: false, cobroDelMomento: false },
+    })
     expect(committedAtRedeem).toEqual([true])
     expect(result.stampReward).toEqual({ applied: true, discountAmount: 10, rewardLabel: 'Café' })
     redeem.mockRestore()
