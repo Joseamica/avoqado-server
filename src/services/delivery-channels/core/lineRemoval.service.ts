@@ -15,6 +15,8 @@ import { DeliveryProvider, Prisma } from '@prisma/client'
 
 import logger from '@/config/logger'
 
+import { subirVersionDeLaCuenta } from '@/services/shared/versionDeLaCuenta'
+
 import { contexto } from './respondToDeliveryOrder.service'
 
 export const PREFIJO_RETIRADO = 'RETIRADO · '
@@ -50,7 +52,12 @@ export async function applyLineRemoval(
   const venueId = item.order.venueId
 
   const primeraVez = item.removedAt === null
-  if (primeraVez) await tx.orderItem.updateMany({ where: { id: item.id, removedAt: null }, data: { removedAt: new Date() } })
+  if (primeraVez) {
+    // hz:e313e873:D1: lo que ve el mesero cambió ⇒ la cuenta cambia de versión, una vez. Va ANTES que el renglón para tomar
+    // la fila de la cuenta primero, como el resto de las escrituras del pedido (los dos llamadores ya la apartaron).
+    await subirVersionDeLaCuenta(tx, { venueId, orderId: p.orderId })
+    await tx.orderItem.updateMany({ where: { id: item.id, removedAt: null }, data: { removedAt: new Date() } })
+  }
 
   // Reparadora: corre aunque el renglón ya estuviera retirado, para marcar comandas nacidas después.
   await marcarRetirosEnComandas(tx, p.orderId, venueId)

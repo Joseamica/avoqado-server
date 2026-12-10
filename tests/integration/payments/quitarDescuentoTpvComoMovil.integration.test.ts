@@ -207,10 +207,11 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
         cobro: 'PARTIAL',
       })
 
+      // D3 «D» (hz:bfdfe409:D3): la puerta común de todo lo que baja el total, con su código y su texto.
       await expect(quitar.tpv(orderId, (await fila(orderId, 'Uno')).id)).rejects.toMatchObject({
         statusCode: 400,
-        code: 'QUITAR_DESCUENTO_BAJO_LO_COBRADO',
-        message: expect.stringContaining('Primero reembolsa lo cobrado'),
+        code: 'CUENTA_CON_ABONO',
+        message: expect.stringContaining('primero devuelve el pago'),
       })
       expect(await foto(orderId)).toEqual(antes)
     })

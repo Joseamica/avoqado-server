@@ -9,6 +9,40 @@ import { deliverPosCommand } from '../../communication/rabbitmq/commandListener'
 import { logAction } from '../dashboard/activity-log.service'
 import { AUTO_CLOSED_BY_NAME, businessDayStart } from './cashDrawerAutoClose'
 import { lockShiftLifecycleForVenue } from './shiftLifecycleLock'
+import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from './cajaDelAparato'
+import { adoptarAntesDeFirmar, adoptarLoDeAntesDeAbrir } from './cashDrawerPosting'
+import { olvidarCajasAbiertas } from './cajasAbiertasEnMemoria'
+import { subirVersionDeCajas } from './versionDeCajas'
+import { DEL_CORTE, eventosDelCorte } from './eventosDelCorte'
+import { aparatoDeLaPeticion } from '../../utils/aparatoDelPos'
+import { guardarFotoDelDesglose } from './desgloseAlFirmar'
+
+/** La caja de siempre (`cashRegisterId = null`). */
+const CAJA_PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
+
+/**
+ * La caja que dice una fila (turno, gaveta o pago): su `cashRegisterId`, sólo si es una caja de ESTA sucursal; si no (o si es nula),
+ * la principal. Sólo consulta cuando la fila trae una caja extra.
+ */
+export async function cajaDeLaFila(
+  db: Pick<Prisma.TransactionClient, 'cashRegister'>,
+  venueId: string,
+  cashRegisterId: string | null | undefined,
+): Promise<Caja> {
+  if (!cashRegisterId) return CAJA_PRINCIPAL
+  const fila = await db.cashRegister.findFirst({ where: { id: cashRegisterId, venueId }, select: { id: true } })
+  return fila ? { tipo: 'EXTRA', id: fila.id } : CAJA_PRINCIPAL
+}
+
+/** La caja del turno `shiftId` de esta sucursal (la principal si no se encuentra). */
+async function cajaDelTurno(
+  venueId: string,
+  shiftId: string,
+  db: Pick<Prisma.TransactionClient, 'shift' | 'cashRegister'> = prisma,
+): Promise<Caja> {
+  const turno = await db.shift.findFirst({ where: { id: shiftId, venueId }, select: { cashRegisterId: true } })
+  return cajaDeLaFila(db, venueId, turno?.cashRegisterId)
+}
 
 /** Acepta el cliente de Prisma o un `tx`: los sitios que atan dinero llaman desde ambos. */
 export type ShiftReader = Pick<PrismaClient, 'shift'> | Pick<Prisma.TransactionClient, 'shift'>
@@ -42,11 +76,11 @@ export type ShiftReader = Pick<PrismaClient, 'shift'> | Pick<Prisma.TransactionC
  * helper devuelve `null` y un cobro en esa ventana de milisegundos cae sin turno — límite
  * conocido y aceptado (decisión del controlador, 2-sep-2026); lo rediseña la Fase 2.
  */
-export async function turnoAbiertoDelNegocio(db: ShiftReader, venueId: string): Promise<{ id: string } | null> {
+export async function turnoAbiertoDeLaCaja(db: ShiftReader, venueId: string, caja: Caja): Promise<{ id: string } | null> {
   const shift = await db.shift.findFirst({
     // Parte del MISMO «vivo» que la apertura y lo estrecha a OPEN: un CLOSING no puede recibir
     // dinero (ver el comentario de `turnoVivoWhere`).
-    where: { ...turnoVivoWhere(venueId), status: ShiftStatus.OPEN },
+    where: { ...turnoVivoWhere(venueId, caja), status: ShiftStatus.OPEN },
     orderBy: { startTime: 'desc' },
     select: { id: true },
   })
@@ -54,15 +88,20 @@ export async function turnoAbiertoDelNegocio(db: ShiftReader, venueId: string): 
 }
 
 /**
- * Máquina de efectivo (R3#8, Codex r1 #13): el mismo turno que `turnoAbiertoDelNegocio`, con su inicio, para la PC sin gaveta que lo
+ * Máquina de efectivo (R3#8, Codex r1 #13): el mismo turno que `turnoAbiertoDeLaCaja`, con su inicio, para la PC sin gaveta que lo
  * guarda y lo manda con la venta (el servidor compara la hora del comprobante contra inicio y fin). `null` = no hay turno abierto.
  */
-export async function turnoDelNegocioAhora(venueId: string): Promise<{ shiftId: string; startTime: Date } | null> {
-  // El turno vivo sale del ÚNICO lector (`turnoAbiertoDelNegocio`); el inicio no cambia nunca, así que leerlo después es seguro.
-  const vivo = await turnoAbiertoDelNegocio(prisma, venueId)
+export async function turnoDelNegocioAhora(venueId: string, caja: Caja): Promise<{ shiftId: string; startTime: Date } | null> {
+  // El turno vivo sale del ÚNICO lector (`turnoAbiertoDeLaCaja`); el inicio no cambia nunca, así que leerlo después es seguro.
+  const vivo = await turnoAbiertoDeLaCaja(prisma, venueId, caja)
   if (!vivo) return null
   const shift = await prisma.shift.findFirst({ where: { id: vivo.id, venueId }, select: { startTime: true } })
   return shift ? { shiftId: vivo.id, startTime: shift.startTime } : null
+}
+
+/** `GET …/shifts/business-current`: el turno de la caja del aparato que pregunta (la principal sin aparato o con su app vieja). */
+export async function turnoDeLaCajaDelAparatoAhora(venueId: string): Promise<{ shiftId: string; startTime: Date } | null> {
+  return turnoDelNegocioAhora(venueId, await cajaDeLaPeticion(prisma, venueId))
 }
 
 /**
@@ -78,7 +117,7 @@ export const ESTADOS_DE_TURNO_VIVO = [ShiftStatus.OPEN, ShiftStatus.CLOSING] as 
  * auditoría del 4-sep-2026): `abrirTurnoDeCaja` buscaba `{ venueId, endTime: null }` a secas, sin
  * filtrar por estado, así que un turno **CERRADO con `endTime` nulo** —lo que produce una
  * corrección a mano en Postgres, o el P1.1 antes de cerrarse— se REUSABA como el turno abierto del
- * negocio: la app decía «ya hay turno» y `turnoAbiertoDelNegocio` seguía devolviendo `null`, así
+ * negocio: la app decía «ya hay turno» y el lector del turno abierto seguía devolviendo `null`, así
  * que cada cobro del día nacía sin turno, sin un solo error.
  *
  * Las dos piezas del predicado, y por qué ninguna sobra:
@@ -90,11 +129,13 @@ export const ESTADOS_DE_TURNO_VIVO = [ShiftStatus.OPEN, ShiftStatus.CLOSING] as 
  *   · **`status IN (OPEN, CLOSING)`** — lo que faltaba. Un `CLOSED` con `endTime` nulo no es un
  *     turno vivo: es una ANOMALÍA DE DATOS, y se trata como tal (`sanarTurnosCerradosSinCierre`).
  *
- * `turnoAbiertoDelNegocio` parte de aquí y **estrecha** a `OPEN` porque un CLOSING no puede recibir
+ * `turnoAbiertoDeLaCaja` parte de aquí y **estrecha** a `OPEN` porque un CLOSING no puede recibir
  * dinero. Es un estrechamiento visible, no un segundo predicado.
  */
-export function turnoVivoWhere(venueId: string): Prisma.ShiftWhereInput {
-  return { venueId, endTime: null, status: { in: [...ESTADOS_DE_TURNO_VIVO] } }
+export function turnoVivoWhere(venueId: string, caja: Caja): Prisma.ShiftWhereInput {
+  // Varias cajas (hz:de3ca3e4:D1): cada caja tiene su turno. La principal es `cashRegisterId = null`; NINGUNA también (su efectivo no
+  // va a un cajón, pero su venta sí cuenta en el turno de la principal). Nadie busca «el de la principal» sin decirlo.
+  return { venueId, cashRegisterId: cajaKey(caja), endTime: null, status: { in: [...ESTADOS_DE_TURNO_VIVO] } }
 }
 
 /** Tope de anomalías que una sola apertura sana. Con una ya es raro; veinte es un incidente. */
@@ -287,6 +328,12 @@ export interface AbrirTurnoDeCajaParams {
   openedAt?: Date | null
   /** Sólo TPV: identidad autenticada y correspondencia durable, incluidas aperturas adoptadas. */
   tpvOperation?: TpvOpeningOperation
+  /**
+   * Varias cajas (hz:de3ca3e4:D1, Task 6): la caja que se abre. Su turno y su gaveta se buscan, se relevan y se crean SÓLO en esa
+   * caja: abrir «Barra» nunca se liga a la principal ni hereda su fondo. «Ninguna» no tiene caja que abrir (400).
+   * Ausente = la principal: la TPV, el panel y las apps viejas abren la principal como siempre.
+   */
+  caja?: Caja
 }
 
 export interface AbrirTurnoDeCajaResult {
@@ -326,8 +373,28 @@ export interface AbrirTurnoDeCajaResult {
    * el turno de ENTONCES, sin relevo y sin bitácora nueva. La ruta móvil contesta 200 en vez de 201.
    */
   reintento: boolean
+  /**
+   * `true` = esta apertura NO es la dueña de la caja que se devuelve: se LIGÓ a la que ya estaba abierta en esa caja (o es el
+   * reintento de una apertura que se ligó). Es `!cajaCreada`, dicho con el nombre del plan.
+   */
+  ligada: boolean
   openingDisposition?: 'OWN' | 'ADOPTED'
+  /**
+   * hz:de3ca3e4:D1 (v4, r3 #2): el número de las cajas que dejó ESTA llamada, de su propia transacción (texto decimal). El POS mide
+   * contra él su «confirmada»: sólo una foto con ese número o mayor la reemplaza. NO va en el reintento (Codex a-plan r4): su
+   * resultado es de entonces y el número sería de ahora; el reintento se confirma con la foto de hoy.
+   */
+  versionDeLaOperacion?: string
 }
+
+/**
+ * D-M17 · Apertura ligada con memoria. Cuando una apertura con llave se LIGA a la gaveta ya abierta de una caja extra, su llave no
+ * queda en ningún evento `OPEN` (la gaveta conserva el de quien la abrió). Sin memoria, su reintento —con esa caja ya cerrada—
+ * abriría OTRA sesión (Codex r1 #6). La memoria es un renglón de la bitácora: `entity` es la apertura y `entityId` su llave, para
+ * que el reintento la encuentre por el índice `(entity, entityId)` y no recorriendo la bitácora del negocio.
+ */
+export const ACCION_APERTURA_LIGADA = 'CASH_DRAWER_OPEN_LINKED'
+export const ENTIDAD_APERTURA_LIGADA = 'CashDrawerOpening'
 
 const openingContractMismatch = () =>
   new ConflictError('La llave de apertura ya corresponde a otra operación o a otros datos.', 'SHIFT_OPERATION_CONTRACT_MISMATCH')
@@ -352,9 +419,16 @@ export interface UnicoParcial {
   columnas: string[]
 }
 
-/** Los dos índices únicos PARCIALES que garantizan «uno abierto por negocio». Se crean en SQL. */
+/** Los dos índices únicos PARCIALES que garantizan «uno abierto» en la «Caja principal» del negocio. Se crean en SQL. */
 export const UNICO_TURNO_ABIERTO: UnicoParcial = { indice: 'Shift_venueId_open_key', columnas: ['venueId'] }
 export const UNICO_CAJA_ABIERTA: UnicoParcial = { indice: 'CashDrawerSession_venueId_open_key', columnas: ['venueId'] }
+
+/**
+ * Varias cajas (D-M3): los dos de arriba sólo cubren la «Caja principal» (`cashRegisterId IS NULL`); estos dan UNA abierta por caja
+ * EXTRA. Su lista de columnas (`['cashRegisterId']`) no se cruza con la de la principal (`['venueId']`).
+ */
+export const UNICO_CAJA_ABIERTA_EXTRA: UnicoParcial = { indice: 'CashDrawerSession_cashRegisterId_open_key', columnas: ['cashRegisterId'] }
+export const UNICO_TURNO_ABIERTO_EXTRA: UnicoParcial = { indice: 'Shift_cashRegisterId_open_key', columnas: ['cashRegisterId'] }
 
 /**
  * El único de la LLAVE de los eventos (`CashDrawerEvent @@unique([venueId, localId])`). No es parcial
@@ -498,13 +572,64 @@ export function nombreDelCajero(dado: string | null | undefined, staff: { firstN
  * La regla de qué nombre gana es la de `nombreDelCajero` —una sola, no una copia—; lo que añade es
  * la consulta, y sólo cuando hace falta: con un nombre real ya dado no toca la base.
  */
-async function nombreDeQuienCierra(staffId: string | null, dado?: string | null): Promise<string> {
+async function nombreDeQuienCierra(
+  staffId: string | null,
+  dado?: string | null,
+  db: Pick<Prisma.TransactionClient, 'staff'> = prisma,
+): Promise<string> {
   const limpio = (dado || '').trim()
   if (limpio && limpio !== 'Staff') return limpio
   // Sin persona no se inventa una: es un script, y decirlo es más honesto que un 'Staff' anónimo.
   if (!staffId) return NOMBRE_DEL_SISTEMA
-  const staff = await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } }).catch(() => null)
+  const staff = await db.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } }).catch(() => null)
   return nombreDelCajero(dado, staff ?? {})
+}
+
+/**
+ * Varias cajas (hz:de3ca3e4:D1, I1 de la revisión de la Task 10): la ficha «Ninguna» se decide al dar de alta el aparato, cuando la
+ * sucursal quizá aún no abre caja. Si después ESE POS abre la principal, usa caja: su ficha pasa a la principal, en la misma
+ * transacción de la apertura (si la apertura falla, no cambia nada). Sólo una app vieja llega aquí con ficha «Ninguna» (la nueva no
+ * tiene «Abrir caja»). Pero desde la Task 11 el DUEÑO también puede ELEGIR «Ninguna» para una app vieja (`setCajaDelAparato`, aplica
+ * cuando actualice): esa no se toca. Se distingue por el último `TERMINAL_CASH_REGISTER_CHANGED` del aparato: si lo escribió el
+ * escritor único (`motivo: 'ELEGIDA'`) y lo dejó en «Ninguna», la ficha se queda (I1 de la revisión de la Task 11). El CAS lo vuelve
+ * idempotente: un reintento o una apertura ligada ya no encuentra la ficha en «Ninguna» y no escribe otro renglón. La caché de cajas
+ * abiertas se olvida tras el commit.
+ */
+async function fichaALaPrincipalAlAbrir(tx: Prisma.TransactionClient, venueId: string, staffId: string): Promise<void> {
+  const deviceUid = aparatoDeLaPeticion()
+  if (!deviceUid) return
+  const ficha = await tx.terminal.findFirst({
+    where: { venueId, deviceUid, sinCaja: true, cashRegisterId: null },
+    select: { id: true, name: true },
+  })
+  if (!ficha) return
+  const ultimo = await tx.activityLog.findFirst({
+    where: { venueId, entity: 'Terminal', entityId: ficha.id, action: 'TERMINAL_CASH_REGISTER_CHANGED' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { data: true },
+  })
+  const dato = ultimo?.data as { motivo?: unknown; despues?: { sinCaja?: unknown } } | null | undefined
+  if (dato?.motivo === 'ELEGIDA' && dato.despues?.sinCaja === true) return // el DUEÑO la eligió: no se deshace
+  const { count } = await tx.terminal.updateMany({
+    where: { id: ficha.id, venueId, sinCaja: true, cashRegisterId: null },
+    data: { cashRegisterId: null, sinCaja: false },
+  })
+  if (count !== 1) return
+  await tx.activityLog.create({
+    data: {
+      staffId,
+      venueId,
+      action: 'TERMINAL_CASH_REGISTER_CHANGED',
+      entity: 'Terminal',
+      entityId: ficha.id,
+      data: {
+        motivo: 'ABRIO_LA_CAJA_PRINCIPAL',
+        aparato: ficha.name,
+        antes: { cashRegisterId: null, sinCaja: true },
+        despues: { cashRegisterId: null, sinCaja: false },
+      },
+    },
+  })
 }
 
 /**
@@ -539,6 +664,14 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
   if (!Number.isFinite(startingCash) || startingCash < 0) {
     throw new BadRequestError('El fondo inicial no puede ser negativo')
   }
+  const caja = parametros.caja ?? CAJA_PRINCIPAL
+  if (caja.tipo === 'NINGUNA') {
+    throw new BadRequestError('Este aparato no maneja efectivo: no tiene caja que abrir', 'CAJA_NINGUNA_SIN_CAJA')
+  }
+  // La memoria de la apertura ligada (D-M17) vale para toda caja, también la principal (Codex vc-codigo-r1 #4): sin ella, el reintento
+  // de una apertura ligada después del cierre abría otra sesión con el fondo viejo. Cuesta una lectura por índice en cada apertura
+  // con llave y una fila de bitácora sólo cuando la apertura se liga; la respuesta conserva sus campos.
+  const conMemoriaDeLigada = localId != null && !parametros.tpvOperation
 
   const tpvOperation = parametros.tpvOperation
   if (tpvOperation) {
@@ -597,12 +730,17 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     : undefined
   const requestHash = operationRequest ? createHash('sha256').update(JSON.stringify(operationRequest)).digest('hex') : undefined
 
-  const resultadoConOutbox = await prisma.$transaction<
-    AbrirTurnoDeCajaResult & { posCommandId?: string; anomaliasSanadas?: string[]; turnosAbiertosSanados?: string[] }
-  >(async tx => {
+  type ResultadoConOutbox = AbrirTurnoDeCajaResult & {
+    posCommandId?: string
+    anomaliasSanadas?: string[]
+    turnosAbiertosSanados?: string[]
+  }
+  const abrirEnTx = async (tx: Prisma.TransactionClient): Promise<ResultadoConOutbox> => {
     // Orden global: advisory del venue → fila Shift → gaveta. Quien cierra o recupera un Shift
     // usa la misma autoridad; nadie puede observar ausencia y crear mientras otro queda CLOSING.
     await lockShiftLifecycleForVenue(tx, venueId)
+    // La TPV siempre va en la principal: sólo el POS (por su `deviceUid`) puede tener ficha «Ninguna».
+    if (caja.tipo === 'PRINCIPAL' && !tpvOperation) await fichaALaPrincipalAlAbrir(tx, venueId, staffId)
 
     if (tpvOperation) {
       const previous = await tx.tpvShiftOperation.findFirst({ where: { id: tpvOperation.operationId, venueId } })
@@ -613,7 +751,8 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         if (previous.state !== 'APPLIED' || !previous.resultJson) {
           throw new ConflictError('La apertura sigue pendiente de confirmar. Vuelve a intentar.', 'SHIFT_HANDOVER_RETRY')
         }
-        return { ...(previous.resultJson as unknown as AbrirTurnoDeCajaResult), reintento: true }
+        const previo = previous.resultJson as unknown as AbrirTurnoDeCajaResult
+        return { ...previo, reintento: true, ligada: !previo.cajaCreada }
       }
     }
 
@@ -684,13 +823,17 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     //
     // Va bajo el candado y ANTES de sanar nada: un reintento no toca el estado del negocio.
     if (localId) {
+      // ve-posteriores: búsqueda por llave de la apertura
       const previa = await tx.cashDrawerEvent.findFirst({
         where: { venueId, localId, type: 'OPEN' },
-        select: { sessionId: true, session: { select: { id: true, shiftId: true, startingAmount: true } } },
+        select: { sessionId: true, session: { select: { id: true, shiftId: true, startingAmount: true, cashRegisterId: true } } },
       })
       if (previa) {
         if (tpvOperation && !previa.session.shiftId) throw openingPairConflict()
-        const shiftDeLaCaja = previa.session.shiftId ?? (await turnoAbiertoDelNegocio(tx, venueId))?.id
+        // Varias cajas: el turno de la caja de ESA gaveta, no el de la caja que dice esta petición.
+        const shiftDeLaCaja =
+          previa.session.shiftId ??
+          (await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaFila(tx, venueId, previa.session.cashRegisterId)))?.id
         if (!shiftDeLaCaja) {
           // Prácticamente inalcanzable (la apertura siempre liga, o el negocio tiene turno vivo), pero
           // inventar un turno aquí sería peor: crear una SEGUNDA caja para la misma apertura. El 409
@@ -713,11 +856,51 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
           shiftCreado: false,
           // Sin resultado de operación no se conoce el serial que abrió: el contrato nuevo adopta.
           cajaCreada: !tpvOperation,
+          ligada: !!tpvOperation,
           reintento: true,
           localId,
           staffName,
           fondoAplicado: new Prisma.Decimal(previa.session.startingAmount).toString(),
         })
+      }
+    }
+
+    // ── El reintento de una apertura que se LIGÓ (D-M17) ──────────────────────────────────
+    //
+    // Bajo el MISMO candado y antes de sanar o relevar: si esta llave ya se ligó a una gaveta, se devuelve ESA (abierta o ya
+    // cerrada) y su turno, sin crear nada. Sin esto, con la gaveta ya cerrada, el reintento abriría otra sesión en la caja.
+    if (conMemoriaDeLigada) {
+      const memoria = await tx.activityLog.findFirst({
+        where: { entity: ENTIDAD_APERTURA_LIGADA, entityId: localId, venueId, action: ACCION_APERTURA_LIGADA },
+        select: { data: true },
+      })
+      const ligadaA = (memoria?.data ?? null) as { cashDrawerSessionId?: string; shiftId?: string | null } | null
+      const gavetaLigada = ligadaA?.cashDrawerSessionId
+        ? await tx.cashDrawerSession.findFirst({
+            where: { id: ligadaA.cashDrawerSessionId, venueId, cashRegisterId: cajaKey(caja) },
+            select: { id: true, shiftId: true, startingAmount: true },
+          })
+        : null
+      const turnoLigado = ligadaA?.shiftId ?? gavetaLigada?.shiftId
+      if (gavetaLigada && turnoLigado) {
+        logger.info('[TURNO DE CAJA] Apertura ligada ya registrada (reintento) — se devuelve la gaveta ligada, no se abre otra', {
+          venueId,
+          source,
+          localId,
+          cashDrawerSessionId: gavetaLigada.id,
+          shiftId: turnoLigado,
+        })
+        return {
+          shiftId: turnoLigado,
+          cashDrawerSessionId: gavetaLigada.id,
+          shiftCreado: false,
+          cajaCreada: false,
+          ligada: true,
+          reintento: true,
+          localId: null,
+          staffName,
+          fondoAplicado: new Prisma.Decimal(gavetaLigada.startingAmount).toString(),
+        }
       }
     }
 
@@ -735,7 +918,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     // dinero: por qué `endTime: null` y por qué además `status IN (OPEN, CLOSING)` está explicado
     // ahí, junto con el defecto que produjo tenerlos divergentes.
     const turno = await tx.shift.findFirst({
-      where: turnoVivoWhere(venueId),
+      where: turnoVivoWhere(venueId, caja),
       orderBy: { startTime: 'desc' },
       // `startingCash` se lee porque es EL FONDO cuando este gesto sólo crea la caja: ver
       // `fondoEfectivo` más abajo.
@@ -799,13 +982,14 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     // temporizador y la necesita para no arrancarle la caja a un local que sigue vendiendo a las
     // 04:05. Aquí hay una PERSONA en el mostrador pidiendo abrir, que es la señal más fuerte que
     // existe de que la sesión anterior terminó.
+    // Varias cajas: la gaveta abierta de ESTA caja, nunca la de otra (Task 6).
     const cajaAbierta = await tx.cashDrawerSession.findFirst({
-      where: { venueId, status: 'OPEN' },
+      where: sesionAbiertaWhere(venueId, caja),
       select: { id: true, shiftId: true, openedAt: true, startingAmount: true },
     })
 
     let cajaCerradaId: string | undefined
-    let caja = cajaAbierta
+    let gavetaAbierta = cajaAbierta
 
     if (cajaAbierta && cajaAbierta.openedAt < corteDelDiaDeNegocio) {
       // Misma forma exacta que `cashDrawerAutoClose`: sin `actualAmount`, sin `overShort`, sin
@@ -824,7 +1008,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       // Perder el CAS otra vez es benigno: alguien la cerró primero, que es lo que queríamos.
       if (cerrada.count === 1) cajaCerradaId = cajaAbierta.id
       else logger.info('[TURNO DE CAJA] Otro aparato ya había cerrado la caja del día anterior', { venueId, cajaId: cajaAbierta.id })
-      caja = null
+      gavetaAbierta = null
     }
 
     // ── EL FONDO: uno solo por caja física ────────────────────────────────────────────────
@@ -876,10 +1060,10 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         ? new Prisma.Decimal(turnoAReusar.startingCash)
         : null
 
-    const fondoDeLaGavetaAbierta = caja != null ? new Prisma.Decimal(caja.startingAmount) : null
+    const fondoDeLaGavetaAbierta = gavetaAbierta != null ? new Prisma.Decimal(gavetaAbierta.startingAmount) : null
     const fondoEfectivo = fondoDeLaGavetaAbierta ?? fondoDelTurnoSinGaveta ?? fondo
 
-    if (tpvOperation && caja?.shiftId && caja.shiftId !== turnoAReusar?.id) throw openingPairConflict()
+    if (tpvOperation && gavetaAbierta?.shiftId && gavetaAbierta.shiftId !== turnoAReusar?.id) throw openingPairConflict()
 
     // Un fondo tecleado que se descarta es la ÚNICA huella de que dos personas dijeron cosas
     // distintas del mismo dinero. Sin esto, la divergencia entre lo que se ve en pantalla y lo que
@@ -890,7 +1074,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         source,
         fondoTecleado: fondo.toString(),
         fondoAplicado: fondoEfectivo.toString(),
-        origen: caja ? 'gaveta abierta' : 'turno sin gaveta',
+        origen: gavetaAbierta ? 'gaveta abierta' : 'turno sin gaveta',
       })
     }
 
@@ -923,13 +1107,17 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
             notes: null,
             externalId: shiftExternalId,
             posRawData: stationId ? { stationId } : undefined,
+            // Varias cajas: sólo una caja extra lleva su id; la principal nace byte a byte como antes.
+            ...(caja.tipo === 'EXTRA' ? { cashRegisterId: caja.id } : {}),
           },
           select: { id: true },
         })
         .catch((error: unknown) => {
           // SÓLO el índice único parcial `Shift(venueId) WHERE status='OPEN'`: otra terminal ganó.
           // Un choque de `venueId_externalId` (venues integrados) sube tal cual, no se disfraza.
-          if (esChoqueDelUnico(error, UNICO_TURNO_ABIERTO)) throw conflictoDeApertura()
+          if (esChoqueDelUnico(error, UNICO_TURNO_ABIERTO) || esChoqueDelUnico(error, UNICO_TURNO_ABIERTO_EXTRA)) {
+            throw conflictoDeApertura()
+          }
           throw error
         })
       shiftId = nuevo.id
@@ -939,9 +1127,9 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
     let cashDrawerSessionId: string
     let cajaCreada = false
     let cajaYaLigadaA: string | null | undefined
-    if (caja) {
-      cashDrawerSessionId = caja.id
-      cajaYaLigadaA = caja.shiftId
+    if (gavetaAbierta) {
+      cashDrawerSessionId = gavetaAbierta.id
+      cajaYaLigadaA = gavetaAbierta.shiftId
     } else {
       const nueva = await tx.cashDrawerSession
         .create({
@@ -953,6 +1141,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
             startingAmount: fondoEfectivo,
             deviceName: deviceName || null,
             status: 'OPEN',
+            ...(caja.tipo === 'EXTRA' ? { cashRegisterId: caja.id } : {}),
             events: {
               create: {
                 venueId,
@@ -974,7 +1163,9 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
         .catch((error: unknown) => {
           // SÓLO el índice de cajas abiertas se traduce a «ya hay una caja abierta». Un choque de
           // `CashDrawerSession_shiftId_key` sube tal cual.
-          if (esChoqueDelUnico(error, UNICO_CAJA_ABIERTA)) throw conflictoDeApertura()
+          if (esChoqueDelUnico(error, UNICO_CAJA_ABIERTA) || esChoqueDelUnico(error, UNICO_CAJA_ABIERTA_EXTRA)) {
+            throw conflictoDeApertura()
+          }
           // 🔴 La LLAVE de la apertura ya la usó otro movimiento (un PAY_IN, un PAY_OUT): defecto del
           // cliente, y se le dice con un 400 legible. Un 500 lo dejaría reintentando para siempre.
           if (esChoqueDelUnico(error, UNICO_LLAVE_DEL_EVENTO)) {
@@ -985,6 +1176,9 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       cashDrawerSessionId = nueva.id
       cajaCreada = true
       cajaYaLigadaA = null
+      // Task 7 (regla 2): lo cobrado en ESTA caja antes de abrir, el mismo día de negocio, se suma a esta apertura con su nota. En la
+      // MISMA transacción: si la apertura no se guarda, tampoco lo adoptado; el reintento no duplica (llave del movimiento).
+      await adoptarLoDeAntesDeAbrir(tx, { id: nueva.id, venueId, cashRegisterId: cajaKey(caja), openedAt: momentoDeApertura })
     }
 
     // ── La liga ───────────────────────────────────────────────────────────────────────────
@@ -1106,16 +1300,34 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
 
     const actualOpening =
       tpvOperation && !cajaCreada
-        ? await tx.cashDrawerEvent.findFirst({
+        ? // ve-posteriores: búsqueda por llave de la apertura
+          await tx.cashDrawerEvent.findFirst({
             where: { venueId, sessionId: cashDrawerSessionId, type: 'OPEN' },
             select: { localId: true },
           })
         : null
+    // D-M17: la apertura que se LIGA a la gaveta abierta de su caja deja su llave en la bitácora, dentro de esta transacción,
+    // para que su reintento —aunque esa gaveta ya se haya cerrado— regrese la misma y no abra otra.
+    if (conMemoriaDeLigada && !cajaCreada) {
+      await tx.activityLog.create({
+        data: {
+          staffId: quienAbrio,
+          venueId,
+          action: ACCION_APERTURA_LIGADA,
+          entity: ENTIDAD_APERTURA_LIGADA,
+          entityId: localId,
+          data: { localId, cashDrawerSessionId, shiftId, cajaId: cajaKey(caja), source },
+        },
+        select: { id: true },
+      })
+    }
+
     const result = await persistOpening({
       shiftId,
       cashDrawerSessionId,
       shiftCreado,
       cajaCreada,
+      ligada: !cajaCreada,
       reintento: false,
       // La llave sólo queda guardada si la caja NACIÓ aquí: una caja ligada conserva la suya.
       localId: cajaCreada ? localId : (actualOpening?.localId ?? null),
@@ -1129,10 +1341,22 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
       ...(posCommandId ? { posCommandId } : {}),
       ...(anomaliasSanadas.length > 0 ? { anomaliasSanadas } : {}),
       ...(turnosAbiertosSanados.length > 0 ? { turnosAbiertosSanados } : {}),
-    } as AbrirTurnoDeCajaResult & { posCommandId?: string; anomaliasSanadas?: string[]; turnosAbiertosSanados?: string[] }
+    } as ResultadoConOutbox
+  }
+  // hz:de3ca3e4:D1 (salida A, S1): el número de las cajas sube al FINAL de la transacción y en TODA salida: la apertura, el relevo
+  // que cierra la de ayer, la ficha a la principal (que escribe antes de la salida del reintento) y el reintento mismo (subir sin
+  // cambio no daña: la foto sale igual, con un número mayor).
+  const resultadoConOutbox = await prisma.$transaction(async tx => {
+    const resultado = await abrirEnTx(tx)
+    const version = await subirVersionDeCajas(tx, venueId)
+    // Codex a-plan r4 (extremadamente raro): un reintento devuelve la apertura de ENTONCES con un número de AHORA; si lo llevara, el
+    // POS podría dar por vigente esa apertura vieja sobre una gaveta posterior. Sin número, el reintento se confirma con la foto.
+    return resultado.reintento ? resultado : { ...resultado, versionDeLaOperacion: version.toString() }
   })
 
   const { posCommandId, anomaliasSanadas, turnosAbiertosSanados, ...resultado } = resultadoConOutbox
+  // Ya commiteó: la apertura (y el relevo que cerró la de ayer) se ve en el siguiente sondeo de la sucursal.
+  olvidarCajasAbiertas(venueId)
 
   // Un reintento no abrió nada: ni outbox del POS ni bitácora — todo eso ya pasó la primera vez.
   if (resultado.reintento) return resultado
@@ -1363,15 +1587,19 @@ export interface CerrarTurnoDeCajaParams {
    *   · desde `CAJA_MOVIL` lo calculó la gaveta al cerrarse; sin él, el turno recalcularía su
    *     esperado contra un `Shift.startingCash` congelado en la apertura, ciego a los retiros y al
    *     refondeo;
-   *   · desde `TURNO_TPV` lo calculó el turno al reclamar. 🔴 Entre ese instante y esta escritura
-   *     pasan SEGUNDOS (consulta de pagos, armado del reporte, transacción, publicación al POS,
-   *     broadcast), y una venta en efectivo en esa ventana postea su `CASH_SALE` a la gaveta
-   *     abierta: releer los eventos aquí haría que la gaveta firmara `overShort = −venta` mientras
-   *     el turno firma `0`. La foto es una sola; las firmas, dos.
+   *   · desde `TURNO_TPV` lo leyó `esperadoDelCajonAbierto` con el candado de la gaveta, en la MISMA transacción (`tx`) que firma
+   *     el turno y la cierra aquí (Codex vc-r3-final #9): nada puede entrar entre la lectura y las dos firmas;
+   *   · desde el barrido de parejas, el esperado que ya firmó la mitad cerrada.
    *
    * Ausente ⇒ se calcula de los eventos de la gaveta (el camino de siempre).
    */
   esperadoDelCajon?: Prisma.Decimal | null
+  /**
+   * Codex vc-r3-final #9 y #10: la transacción del cierre del turno de la TPV. Con ella la gaveta se cierra DENTRO de esa transacción
+   * (un solo commit para el turno, la gaveta, la respuesta guardada con la llave y la bitácora) y quien llama olvida la caché de cajas
+   * abiertas tras su commit. Sin ella, la gaveta se cierra en su propia transacción, como siempre.
+   */
+  tx?: Prisma.TransactionClient
   /**
    * A qué turno pertenece la gaveta que se acaba de cerrar (sólo desde `CAJA_MOVIL`).
    *
@@ -1415,9 +1643,15 @@ export const NOTA_DEL_CIERRE_SIN_CONTEO =
   '[Sistema] Cerrada al cerrar el turno de caja desde la terminal. SIN CONTEO FÍSICO: no hay monto real ni diferencia.'
 
 export async function cerrarTurnoDeCaja(parametros: CerrarTurnoDeCajaParams): Promise<CerrarTurnoDeCajaResult> {
-  return 'shiftId' in parametros.yaCerrado
-    ? cerrarLaGavetaDelTurno(parametros, parametros.yaCerrado.shiftId)
-    : cerrarElTurnoDeLaGaveta(parametros, parametros.yaCerrado.cashDrawerSessionId)
+  try {
+    return 'shiftId' in parametros.yaCerrado
+      ? await cerrarLaGavetaDelTurno(parametros, parametros.yaCerrado.shiftId)
+      : await cerrarElTurnoDeLaGaveta(parametros, parametros.yaCerrado.cashDrawerSessionId)
+  } finally {
+    // Tras su transacción (o su fallo, que no cambia nada): el siguiente sondeo de la sucursal vuelve a leer qué caja está abierta.
+    // Dentro de la transacción de otro, todavía no hay commit: olvidar aquí dejaría que un sondeo volviera a guardar la caja abierta.
+    if (!parametros.tx) olvidarCajasAbiertas(parametros.venueId)
+  }
 }
 
 /**
@@ -1428,8 +1662,9 @@ export async function cerrarTurnoDeCaja(parametros: CerrarTurnoDeCajaParams): Pr
  * milisegundo después del cierre (el relevo de la tarde) se cerraría sola; sin el `OR` sobre
  * `shiftId` se le arrancaría la gaveta a un turno ajeno.
  */
-function gavetaCerrable(venueId: string, shiftId: string, momento: Date) {
-  return { venueId, status: 'OPEN' as const, openedAt: { lte: momento }, OR: [{ shiftId }, { shiftId: null }] }
+function gavetaCerrable(venueId: string, caja: Caja, shiftId: string, momento: Date) {
+  // Varias cajas (vc-r2 #5): sólo la gaveta de la MISMA caja que el turno; la de otra caja tiene su propio turno.
+  return { ...sesionAbiertaWhere(venueId, caja), openedAt: { lte: momento }, OR: [{ shiftId }, { shiftId: null }] }
 }
 
 /**
@@ -1449,31 +1684,89 @@ function gavetaCerrable(venueId: string, shiftId: string, momento: Date) {
  *
  * Devolver `null` no es un fallo: es el venue que no usa el módulo de caja, y ahí el cierre se
  * queda con la fórmula de siempre, byte a byte.
+ *
+ * 🔴 Codex vc-r3-final #9: con `tx` (el cierre del turno de la TPV) la lectura es LA firma. `adoptarAntesDeFirmar` toma el candado de
+ * la gaveta abierta (`FOR UPDATE`) y anota lo cobrado antes de abrir; los movimientos se leen DESPUÉS, bajo ese candado, y el mismo
+ * `tx` firma el turno y cierra la gaveta. Ningún movimiento (venta, reembolso, lo que repone el conciliador) puede entrar entre esta
+ * lectura y las dos firmas: espera al commit y llega a una gaveta ya cerrada. Sin `tx` abre su propia transacción, con el mismo orden.
+ *
+ * 🔴 Ronda 6: si la gaveta de este turno ya la firmó con su conteo otro cierre, no devuelve ninguna cifra: lanza `GavetaYaFirmada`.
  */
 export async function esperadoDelCajonAbierto(
   venueId: string,
   shiftId: string,
   momento: Date,
+  tx?: Prisma.TransactionClient,
 ): Promise<{ sessionId: string; esperado: Prisma.Decimal } | null> {
-  const gaveta = await prisma.cashDrawerSession.findFirst({
-    where: gavetaCerrable(venueId, shiftId, momento),
-    select: { id: true, startingAmount: true, events: { select: { type: true, amount: true } } },
+  if (!tx) return prisma.$transaction(t => esperadoDelCajonAbierto(venueId, shiftId, momento, t))
+  const gaveta = await tx.cashDrawerSession.findFirst({
+    where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId, tx), shiftId, momento),
+    select: { id: true },
     orderBy: { openedAt: 'desc' },
   })
-  if (!gaveta) return null
+  if (gaveta) {
+    await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
+    const bajoCandado = await tx.cashDrawerSession.findFirst({
+      where: { id: gaveta.id, venueId },
+      select: { status: true, actualAmount: true, startingAmount: true, events: eventosDelCorte({ select: { type: true, amount: true } }) },
+    })
+    if (!bajoCandado) return null
+    if (bajoCandado.status === 'OPEN') {
+      const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
+      const esperado = calculateExpectedAmount(bajoCandado)
+      return { sessionId: gaveta.id, esperado: new Prisma.Decimal(esperado.toFixed(2)) }
+    }
+    // La cerró otro (el POS) entre la búsqueda y el candado.
+    if (bajoCandado.actualAmount != null) throw new GavetaYaFirmada(gaveta.id)
+    return null
+  }
+  // 🔴 Ronda 6 (dirección B, «sólo firma el primero que empezó a cerrar»): la gaveta de ESTE turno ya la firmó con su conteo otro
+  // cierre (el POS, antes de que esta TPV reclamara el turno). El que llega segundo no firma: ver `GavetaYaFirmada`.
+  const firmada = await tx.cashDrawerSession.findFirst({
+    where: { venueId, shiftId, status: 'CLOSED', actualAmount: { not: null } },
+    select: { id: true },
+  })
+  if (firmada) throw new GavetaYaFirmada(firmada.id)
+  return null
+}
 
-  const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
-  const esperado = calculateExpectedAmount({ startingAmount: gaveta.startingAmount, events: gaveta.events })
-  return { sessionId: gaveta.id, esperado: new Prisma.Decimal(esperado.toFixed(2)) }
+/**
+ * 🔴 Ronda 6 (founder, dirección B: «un solo dueño en cada cruce»). La gaveta del turno ya la cerró CON CONTEO otro aparato (el POS)
+ * antes de que esta TPV firmara. La TPV no firma ni copia esa firma: su cierre recibe CONFLICT (`recordCloseConflict`, su conteo sin
+ * aplicar) y el turno lo cierra la otra mitad del gesto de quien SÍ firmó, con su nombre (`entregarElTurnoALaGaveta`). Una gaveta
+ * cerrada SIN conteo (el cierre automático) no es una firma: ahí el turno sigue con la fórmula de siempre.
+ */
+export class GavetaYaFirmada extends Error {
+  readonly name = 'GavetaYaFirmada'
+  constructor(readonly sessionId: string) {
+    super('La gaveta de este turno ya la cerró con su conteo otro aparato')
+  }
+}
+
+/**
+ * El esperado con que quedó firmada una gaveta CERRADA con conteo (contado − diferencia), leído bajo su candado (`FOR UPDATE`, sin
+ * importar su estado) dentro de la transacción que firma el turno; `null` si sigue abierta o se cerró sin conteo.
+ *
+ * 🔴 Codex vc-codigo-r5 #1: el esperado que trae quien cierra el turno desde la gaveta es la foto de SU cierre. Si después entró un
+ * movimiento que faltaba (el conciliador repone un cobro de $80 en la gaveta ya cerrada: diferencia +$80 → $0) y el turno todavía no
+ * cerraba, la reposición no le llega al turno (`SHIFT_NOT_CLOSED`) y el turno firmaría la foto: «sobrante $80» con la gaveta cuadrada.
+ * Con el candado, la reposición o entró antes (y aquí se lee) o espera a que el turno cierre y la lleva ella (`cashDrawerPosting`).
+ */
+export async function esperadoDeLaGavetaFirmada(tx: Prisma.TransactionClient, venueId: string, sessionId: string) {
+  const [g] = await tx.$queryRaw<Array<{ status: string; actualAmount: Prisma.Decimal | null; overShort: Prisma.Decimal | null }>>`
+    SELECT status, "actualAmount", "overShort" FROM "CashDrawerSession" WHERE id = ${sessionId} AND "venueId" = ${venueId} FOR UPDATE`
+  if (g?.status !== 'CLOSED' || g.actualAmount == null || g.overShort == null) return null
+  return new Prisma.Decimal(g.actualAmount).sub(new Prisma.Decimal(g.overShort))
 }
 
 async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: string): Promise<CerrarTurnoDeCajaResult> {
   const { venueId, staffId, source, conteo } = p
   const ahora = (p.now ?? (() => new Date()))()
-  const staffName = await nombreDeQuienCierra(staffId, p.staffName)
+  const db = p.tx ?? prisma
+  const staffName = await nombreDeQuienCierra(staffId, p.staffName, db)
 
-  const gaveta = await prisma.cashDrawerSession.findFirst({
-    where: gavetaCerrable(venueId, shiftId, ahora),
+  const gaveta = await db.cashDrawerSession.findFirst({
+    where: gavetaCerrable(venueId, await cajaDelTurno(venueId, shiftId, db), shiftId, ahora),
     select: { id: true, startingAmount: true },
     orderBy: { openedAt: 'desc' },
   })
@@ -1487,15 +1780,23 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
   // `mobile → shared → mobile`, igual que hace `shared/cashDrawerPosting.ts`.
   const { calculateExpectedAmount } = await import('../mobile/cash-drawer.mobile.service')
 
-  const resultado = await prisma.$transaction(async tx => {
-    // 🔴 El CAS va PRIMERO y toma el candado de la fila: un cobro que quiera sumar al cajón espera
+  const cerrar = async (tx: Prisma.TransactionClient) => {
+    // Task 7: `FOR UPDATE` de la gaveta abierta → lo cobrado antes de abrir → CAS. Si el CAS pierde, la transacción entera (barrido
+    // incluido) se descarta. Con el esperado ya dado no se barre: la TPV lo leyó con este mismo candado y en esta misma transacción
+    // (Codex vc-r3-final #9), y el barrido de parejas firma lo que ya firmó la otra mitad; lo que falte lo repone el conciliador en la
+    // gaveta cerrada, con su registro.
+    if (p.esperadoDelCajon == null) await adoptarAntesDeFirmar(tx, venueId, gaveta.id)
+    // Desde la TPV la hora de cierre es la de la lectura (este momento, ya bajo el candado), no la del inicio del trámite: lo que se
+    // cobró en esos segundos ya está en el esperado firmado, y lo que llegue después cae fuera de la ventana de la gaveta.
+    const cerradaEn = p.tx ? new Date(Math.max(ahora.getTime(), Date.now())) : ahora
+    // 🔴 El CAS toma (o ya tiene) el candado de la fila: un cobro que quiera sumar al cajón espera
     // y al re-evaluar ya no encuentra la caja abierta. Lo que se lee bajo el candado es lo que se
     // firma. Es exactamente el orden de `closeSession`.
     const gano = await tx.cashDrawerSession.updateMany({
       where: { id: gaveta.id, venueId, status: 'OPEN' },
       data: {
         status: 'CLOSED',
-        closedAt: ahora,
+        closedAt: cerradaEn,
         // Sí hubo una persona: fue quien cerró el turno. `actualAmount` en NULL sigue siendo la
         // señal de «nadie contó» que ya leen el dashboard (`counted`) y las apps.
         closedByStaffId: staffId,
@@ -1508,22 +1809,19 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
 
     if (conteo == null) return { esperado: null as number | null, overShort: null as number | null }
 
-    // 🔴 El esperado que firmó el turno MANDA cuando viene dado. Recalcularlo aquí sería una
-    // SEGUNDA foto, tomada segundos después: una venta en efectivo en esa ventana la cambia y las
-    // dos mitades firmarían números distintos del mismo billete. Cuando no viene, se calcula de los
-    // eventos con la MISMA fórmula que ve el cajero en la tablet (`calculateExpectedAmount`).
+    // 🔴 El esperado que firmó el turno MANDA cuando viene dado: es la MISMA lectura (desde la TPV, bajo este candado). Cuando no
+    // viene, se calcula de los eventos con la MISMA fórmula que ve el cajero en la tablet (`calculateExpectedAmount`).
     //
-    // La garantía también se conserva DESPUÉS del cierre: una reposición tardía recalcula el
-    // `overShort` y, si esta gaveta trae su `shiftId` explícito hacia el mismo conteo cerrado,
-    // `cashDrawerPosting` actualiza el `cashDifference` con la misma Decimal dentro de la misma
-    // transacción. Una liga ausente, ambigua o que cambió concurrentemente queda visible como
-    // reconciliación pendiente en la bitácora; nunca se adivina un turno por reloj.
+    // Una reposición tardía (después de este commit) recalcula el `overShort` y, si esta gaveta trae su `shiftId` explícito hacia el
+    // mismo conteo cerrado, `cashDrawerPosting` actualiza el `cashDifference` con la misma Decimal dentro de la misma transacción.
+    // Una liga ausente, ambigua o que cambió concurrentemente queda visible como reconciliación pendiente en la bitácora; nunca se
+    // adivina un turno por reloj.
     const esperado =
       p.esperadoDelCajon != null
-        ? Number(p.esperadoDelCajon)
+        ? Number(Number(p.esperadoDelCajon).toFixed(2))
         : calculateExpectedAmount({
             startingAmount: gaveta.startingAmount,
-            events: await tx.cashDrawerEvent.findMany({ where: { sessionId: gaveta.id }, orderBy: { createdAt: 'asc' } }),
+            events: await tx.cashDrawerEvent.findMany({ where: { sessionId: gaveta.id, ...DEL_CORTE }, orderBy: { createdAt: 'asc' } }),
           })
     // ⚠️ EXCEPCIÓN CONSCIENTE a «dinero nunca en float»: `calculateExpectedAmount` devuelve `number`
     // y `closeSession` calcula su `overShort` así desde siempre. Hacerlo aquí con `Decimal` podría
@@ -1532,6 +1830,8 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     // centavos antes de persistir, y la columna sigue siendo `Decimal`.
     const overShort = Number((Number(Number(conteo).toFixed(2)) - esperado).toFixed(2))
     await tx.cashDrawerSession.update({ where: { id: gaveta.id }, data: { overShort: new Prisma.Decimal(overShort.toFixed(2)) } })
+    // hz:de3ca3e4:D1 (plan v12 §6, B8): la foto de «Métodos de pago», en la transacción que firma (también la de la reparación).
+    await guardarFotoDelDesglose(tx, venueId, gaveta.id, cerradaEn)
     await tx.cashDrawerEvent.create({
       data: {
         sessionId: gaveta.id,
@@ -1545,7 +1845,17 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
       },
     })
     return { esperado, overShort }
-  })
+  }
+
+  // hz:de3ca3e4:D1 (salida A, S1): en su propia transacción el número de las cajas sube aquí, al final; dentro de la de otro lo sube
+  // su dueño como última escritura (`closeShiftUsingRequest` de la TPV).
+  const resultado = p.tx
+    ? await cerrar(p.tx)
+    : await prisma.$transaction(async tx => {
+        const cerrado = await cerrar(tx)
+        if (cerrado) await subirVersionDeCajas(tx, venueId)
+        return cerrado
+      })
 
   if (!resultado) {
     // Benigno: alguien la cerró primero, que es el estado que queríamos.
@@ -1553,7 +1863,7 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
     return { conConteo: false, motivo: 'YA_CERRADO' }
   }
 
-  void logAction({
+  const asiento = {
     staffId,
     venueId,
     action: 'CASH_DRAWER_CLOSED',
@@ -1567,7 +1877,10 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
       shiftId,
       source,
     },
-  })
+  }
+  // Dentro de la transacción del turno el asiento va en ella: si el cierre se deshace, el asiento también (nunca uno sin el otro).
+  if (p.tx) await p.tx.activityLog.create({ data: asiento })
+  else void logAction(asiento)
 
   logger.info('[TURNO DE CAJA] Cierre resuelto: la gaveta se cerró con el turno', {
     venueId,
@@ -1583,7 +1896,12 @@ async function cerrarLaGavetaDelTurno(p: CerrarTurnoDeCajaParams, shiftId: strin
 async function cerrarElTurnoDeLaGaveta(p: CerrarTurnoDeCajaParams, cashDrawerSessionId: string): Promise<CerrarTurnoDeCajaResult> {
   const { venueId, staffId, source, conteo } = p
 
-  const turno = await turnoAbiertoDelNegocio(prisma, venueId)
+  // Varias cajas (vc-r2 #5): el turno de la caja de ESTA gaveta, no el del aparato que cierra (pudo cambiar de caja).
+  const deLaGaveta = await prisma.cashDrawerSession.findFirst({
+    where: { id: cashDrawerSessionId, venueId },
+    select: { cashRegisterId: true },
+  })
+  const turno = await turnoAbiertoDeLaCaja(prisma, venueId, await cajaDeLaFila(prisma, venueId, deLaGaveta?.cashRegisterId))
   if (!turno) {
     logger.info('[TURNO DE CAJA] La gaveta se cerró sin turno abierto que cerrar', { venueId, cashDrawerSessionId, source })
     return { conConteo: false, motivo: 'SIN_PAREJA' }

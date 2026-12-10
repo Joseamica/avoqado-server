@@ -30,7 +30,9 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
       { permiso },
     ),
 }))
-jest.mock('@/middlewares/validation', () => ({ validateRequest: () => (_req: any, _res: any, next: any) => next() }))
+jest.mock('@/middlewares/validation', () => ({
+  validateRequest: () => Object.assign((_req: any, _res: any, next: any) => next(), { esValidacion: true }),
+}))
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/services/dashboard/notification.service', () => ({ sendNotification: jest.fn() }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn().mockResolvedValue(undefined) }))
@@ -41,7 +43,8 @@ import mobileRouter from '@/routes/mobile.routes'
 import tpvRouter from '@/routes/tpv.routes'
 import { sendNotification } from '@/services/dashboard/notification.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { avisarSiLaVentaDeLaColaFalla, avisarVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
+import { avisarSiLaVentaDeLaColaFalla, avisarVentaSinRed, cierreDeLaVentaApartada } from '@/services/mobile/avisoDeVentaSinRed'
+import { cajaDelCobroDelCuerpo } from '@/services/shared/cajaDelCobro'
 import { prismaMock } from '../../../__helpers__/setup'
 
 process.env.TOUCH_HEARTBEAT_ENABLED = 'false'
@@ -284,6 +287,83 @@ describe('cableado — el aviso va ANTES del permiso en las cuatro puertas de la
     expect(i).toBeGreaterThan(0)
     expect(handlers[i + 1].permiso).toBe(permiso)
   })
+
+  // Varias cajas: `cajaDelCobro` se valida DESPUÉS del aviso (su 400 también avisa) y ANTES de `validateRequest` (que lo borraría).
+  it.each([
+    ['/venues/:venueId/orders/:orderId/pay', mobileRouter],
+    ['/venues/:venueId/fast', tpvRouter],
+    ['/venues/:venueId/orders/:orderId', tpvRouter],
+  ])('cajaDelCobro en %s: tras el aviso y antes de validar el cuerpo', (ruta, router) => {
+    const handlers = pila(router, 'post', ruta)
+    const caja = handlers.indexOf(cajaDelCobroDelCuerpo)
+    const validar = handlers.findIndex((h: any) => h.esValidacion)
+    expect(caja).toBeGreaterThan(handlers.indexOf(avisarSiLaVentaDeLaColaFalla))
+    if (ruta !== '/venues/:venueId/orders/:orderId/pay') expect(caja).toBeLessThan(validar) // `/pay` no valida el cuerpo con zod
+  })
+})
+
+describe('cierreDeLaVentaApartada — lo que consta cerrado al mandar el aviso (Codex a-plan r4 #5)', () => {
+  const pago = (posRawData: unknown) => (prismaMock.payment.findFirst as jest.Mock).mockResolvedValue({ posRawData })
+  const gaveta = (g: unknown) => (prismaMock.cashDrawerSession.findFirst as jest.Mock).mockResolvedValue(g)
+  const turno = (status: string) => (prismaMock.shift.findFirst as jest.Mock).mockResolvedValue({ status })
+  const cerradaPorPersona = {
+    status: 'CLOSED',
+    closedAt: new Date('2026-12-05T22:05:00.000Z'),
+    actualAmount: '500.00',
+    closedByStaffId: 'c-1',
+  }
+
+  it('turno CLOSED con su caja (marca cajaDeLaVenta) ⇒ TURNO con la caja, su nombre y si la contaron', async () => {
+    pago({ ventaDeTurnoCerrado: 'turno-1', cajaDeLaVenta: 'gaveta-1' })
+    turno('CLOSED')
+    gaveta({ ...cerradaPorPersona, cashRegister: { name: 'Barra' } })
+    expect(await cierreDeLaVentaApartada(VENUE, 'pay-1')).toEqual({
+      tipo: 'TURNO',
+      caja: { nombre: 'Barra', cerradaA: '2026-12-05T22:05:00.000Z', contada: true },
+    })
+  })
+
+  it('🔴 turno que volvió a OPEN (su cierre falló) y sin caja cerrada ⇒ NINGUNO: nunca dice «se cerró su turno»', async () => {
+    pago({ ventaDeTurnoCerrado: 'turno-1' })
+    turno('OPEN')
+    expect(await cierreDeLaVentaApartada(VENUE, 'pay-1')).toEqual({ tipo: 'NINGUNO' })
+  })
+
+  it('caja cerrada sin turno ⇒ CAJA con su nombre (la principal sin caja extra); cerrada por el sistema, sin contar', async () => {
+    pago({ cajaDeLaVentaCerrada: 'gaveta-1' })
+    gaveta({
+      status: 'CLOSED',
+      closedAt: new Date('2026-12-05T22:05:00.000Z'),
+      actualAmount: null,
+      closedByStaffId: null,
+      cashRegister: null,
+    })
+    expect(await cierreDeLaVentaApartada(VENUE, 'pay-1')).toEqual({
+      tipo: 'CAJA',
+      nombre: 'Caja principal',
+      cerradaA: '2026-12-05T22:05:00.000Z',
+      contada: false,
+    })
+    expect(prismaMock.cashDrawerSession.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'gaveta-1', venueId: VENUE } }),
+    )
+  })
+
+  // 🔴 Codex a-codigo-r1 #3: una persona cerró el turno (TPV) sin registrar conteo. Quién cerró NO es un conteo: sin importe contado no
+  // hay corte que conciliar (un $0 contado sí cuenta).
+  it('caja cerrada por una persona SIN importe contado ⇒ contada false; con $0 contado ⇒ contada true', async () => {
+    pago({ ventaDeTurnoCerrado: 'turno-1', cajaDeLaVenta: 'gaveta-1' })
+    turno('CLOSED')
+    gaveta({ ...cerradaPorPersona, actualAmount: null, cashRegister: null })
+    expect(await cierreDeLaVentaApartada(VENUE, 'pay-1')).toMatchObject({ tipo: 'TURNO', caja: { contada: false } })
+    gaveta({ ...cerradaPorPersona, actualAmount: '0.00', cashRegister: null })
+    expect(await cierreDeLaVentaApartada(VENUE, 'pay-1')).toMatchObject({ tipo: 'TURNO', caja: { contada: true } })
+  })
+
+  it('sin marcas o sin pago ⇒ NINGUNO', async () => {
+    pago(null)
+    expect(await cierreDeLaVentaApartada(VENUE, 'pay-1')).toEqual({ tipo: 'NINGUNO' })
+  })
 })
 
 describe('avisarVentaSinRed', () => {
@@ -334,6 +414,46 @@ describe('avisarVentaSinRed', () => {
     const sinAjuste = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}-2`)
     expect(conAjuste.message).toContain('$40.00 en efectivo, incluye redondeo +$0.08')
     expect(sinAjuste.message).not.toContain('redondeo')
+  })
+
+  // hz:de3ca3e4:D1 (Codex a-plan r3 #5 y r4 #5): el texto nombra lo que consta cerrado AL MANDARLO.
+  it('TURNO_CERRADO nombra lo que consta: caja cerrada, turno cerrado o nada; sólo concilia si una persona contó', async () => {
+    const cerradaA = '2026-12-05T22:05:00.000Z'
+    await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', {
+      externalId: LLAVE,
+      montoCents: 5000,
+      cierre: { tipo: 'CAJA', nombre: 'Barra', cerradaA, contada: true },
+    })
+    await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', { externalId: `${LLAVE}-2`, montoCents: 5000, cierre: { tipo: 'NINGUNO' } })
+    await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', {
+      externalId: `${LLAVE}-3`,
+      montoCents: 5000,
+      cierre: { tipo: 'TURNO', caja: { nombre: 'Caja principal', cerradaA, contada: false } },
+    })
+    // Codex a-plan r5 #4: un turno relevado sin conteo, sin caja que conste, tampoco manda a buscar un corte.
+    await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', { externalId: `${LLAVE}-4`, montoCents: 5000, cierre: { tipo: 'TURNO' } })
+    await avisarVentaSinRed(VENUE, 'TURNO_CERRADO', {
+      externalId: `${LLAVE}-5`,
+      montoCents: 5000,
+      cierre: { tipo: 'TURNO', caja: { nombre: 'Caja principal', cerradaA, contada: true } },
+    })
+    const caja = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}`)
+    const ninguno = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}-2`)
+    const turno = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}-3`)
+    expect(caja.message).toMatch(/se cerró la caja «Barra», cerrada el 5 dic, 0?4:05\s?p\.\s?m\./) // ICU varía el espacio
+    expect(caja.message).toContain('Concíliala contra el corte de esa caja.')
+    expect(caja.message).not.toContain('turno')
+    expect(ninguno.message).toContain('quedó aparte')
+    expect(ninguno.message).not.toMatch(/se cerró|Concíliala/)
+    expect(turno.message).toContain('se cerró su turno (caja «Caja principal»')
+    // La cerró el sistema sin conteo: no hay corte que buscar (r2 #6).
+    expect(turno.message).not.toContain('Concíliala')
+    const sinCaja = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}-4`)
+    const contada = notificaciones().find(n => n.entityId === `TURNO_CERRADO:${LLAVE}-5`)
+    expect(sinCaja.message).toContain('se cerró su turno.')
+    expect(sinCaja.message).not.toContain('Concíliala')
+    expect(contada.message).toContain('Concíliala contra el corte de su turno.')
+    for (const m of [caja, ninguno, turno, sinCaja, contada]) expect(m.message).not.toContain('sin conexión')
   })
 
   it('DESCUENTO_SIN_APROBACION (D22) dice qué descuento, cuánto, quién la subió, las horas en la zona del negocio y que entró sin aprobación', async () => {

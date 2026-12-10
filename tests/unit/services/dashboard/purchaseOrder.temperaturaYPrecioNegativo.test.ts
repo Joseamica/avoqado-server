@@ -133,6 +133,9 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     jest.clearAllMocks()
     prismaMock.supplier.findFirst.mockResolvedValue({ id: SUPPLIER, name: 'Proveedor' })
     prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM })
+    // D8: el alta del móvil lee el IVA de compra del insumo de cada renglón.
+    prismaMock.rawMaterial.findMany.mockImplementation((async (args: any) =>
+      args.where.id.in.map((id: string) => ({ id, ivaCompra: 'IVA_16' }))) as never)
     prismaMock.purchaseOrder.create.mockResolvedValue({
       id: 'po-1',
       orderNumber: 'PO-1',
@@ -167,7 +170,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
   })
 
   it('regresión: un renglón en °C de un insumo viejo en °C se crea como antes (no hay conversión)', async () => {
-    prismaMock.rawMaterial.findFirst.mockResolvedValue({ unit: 'CELSIUS' })
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'CELSIUS' })
     await crearMovil({ unit: 'CELSIUS' })
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
   })
@@ -212,7 +215,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
 
   // Codex t0b-r6 #2 (REGRESIÓN de r5): «1.00049999999999999» kg se guardaba en develop como 1.000 (la base guarda 3 decimales);
   // leerlo con JavaScript lo volvía 1.0005 → 1.001.
-  it('regresión: una cantidad en texto con más decimales de los que guarda la base llega a Prisma tal cual, como en develop', async () => {
+  it('regresión: una cantidad en texto con más decimales de los que guarda la base queda como la guarda la base (3 decimales), igual que en develop', async () => {
     const next = jest.fn()
     const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn() }
     await createPurchaseOrderMovilHttp(
@@ -229,7 +232,8 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     )
     expect(next).not.toHaveBeenCalled()
     const renglon = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
-    expect(renglon.quantityOrdered.toString()).toBe('1.00049999999999999')
+    // D51 (Codex r3 #2): el alta calcula con la cantidad como la guarda su columna; la base guardaba 1.000 también en develop.
+    expect(new Decimal(renglon.quantityOrdered).toFixed(3)).toBe('1.000')
   })
 
   it('regresión: la cantidad 0 del móvil sigue entrando como antes', async () => {
@@ -326,7 +330,10 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
       statusCode: 400,
       message: expect.stringContaining('de esta sucursal'),
     })
-    expect(prismaMock.rawMaterial.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
+    // D8: un insumo borrado tampoco cuenta (cae al 400 antes de escribir nada).
+    expect(prismaMock.rawMaterial.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: RM, venueId: VENUE, deletedAt: null } }),
+    )
     expect(prismaMock.product.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: RM, venueId: VENUE } }))
     expect(prismaMock.supplier.create).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
@@ -338,7 +345,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
     prismaMock.rawMaterial.findFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: 'clrmdelsku0000000000000001', unit: 'CELSIUS' })
-    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Hielo', sku: 'HIELO' })
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Hielo', sku: 'HIELO', ivaTratamiento: 'IVA_16' })
     await crearMovil({ unit: 'CELSIUS' })
     expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
     const renglon = prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0]
@@ -348,7 +355,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
   it('un producto sin insumo todavía (nacería en piezas) no se compra en °C: 400 y no crea nada', async () => {
     prismaMock.supplier.findFirst.mockResolvedValue(null)
     prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
-    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Hielo', sku: 'HIELO' })
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Hielo', sku: 'HIELO', ivaTratamiento: 'IVA_16' })
     await expect(crearMovil({ unit: 'CELSIUS' })).rejects.toMatchObject({ statusCode: 400, message: TEMPERATURA_NO_ES_CANTIDAD })
     expect(prismaMock.supplier.create).not.toHaveBeenCalled()
     expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
@@ -372,17 +379,18 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
       .mockResolvedValueOnce(null) // ¿es id de insumo?
       .mockResolvedValueOnce(null) // insumo por SKU al revisar
       .mockResolvedValueOnce({ id: 'clrmrecien0000000000000001' }) // insumo por SKU justo antes de crearlo
-    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF' })
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF', ivaTratamiento: 'IVA_16' })
     await crearMovil({ unit: 'PIECE' })
     expect(prismaMock.rawMaterial.create).not.toHaveBeenCalled()
     expect(prismaMock.purchaseOrder.create.mock.calls[0][0].data.items.create[0].rawMaterialId).toBe('clrmrecien0000000000000001')
   })
 
-  // Codex t0b-r8 #3 (REGRESIÓN de r7): una transacción alrededor del alta vencía a los 5 s con la base lenta; develop no la usaba.
-  it('regresión: el alta del móvil no abre una transacción, como en develop', async () => {
+  it('el alta del móvil usa una sola transacción para apartar el folio y guardar la orden', async () => {
     await crearMovil({})
-    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$executeRaw).toHaveBeenCalledWith(expect.objectContaining({ values: [`purchase-order-number:${VENUE}`] }))
     expect(prismaMock.purchaseOrder.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.purchaseOrder.create.mock.invocationCallOrder[0])
   })
 
   // Codex t0b-r8 #1 (REGRESIÓN de r7): si otra orden crea el mismo insumo o el mismo proveedor en ese instante, el alta choca con
@@ -397,7 +405,7 @@ describe('creación del móvil (no pasa por el esquema del panel)', () => {
       .mockResolvedValueOnce(null) // insumo por SKU justo antes de crearlo
       .mockResolvedValueOnce({ id: 'clrmotra000000000000000001' }) // el que creó la otra orden
     prismaMock.rawMaterial.create.mockRejectedValueOnce(choque)
-    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF' })
+    prismaMock.product.findFirst.mockResolvedValue({ id: RM, name: 'Refresco', sku: 'REF', ivaTratamiento: 'IVA_16' })
     await crearMovil({ unit: 'PIECE' })
     const orden = prismaMock.purchaseOrder.create.mock.calls[0][0].data
     expect(orden.supplierId).toBe('clsupotro00000000000000001')

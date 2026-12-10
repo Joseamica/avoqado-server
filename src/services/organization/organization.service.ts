@@ -16,7 +16,8 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { NotFoundError } from '../../errors/AppError'
 import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.schema'
-import { Prisma, VenueStatus, TransactionStatus } from '@prisma/client'
+import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole } from '@prisma/client'
+import { SIN_ALMACENES } from '../venueSalesGuard'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 
 // Types for organization overview
@@ -59,6 +60,10 @@ export interface OrganizationVenue {
   city: string | null
   state: string | null
   status: VenueStatus
+  /** CEDIS = almacén: el DASHBOARD lo deja en la lista pero no lo cuenta como tienda (hz:ddfcd1d0:D5). */
+  operationalRole: VenueOperationalRole
+  /** Ventas apagadas: el DASHBOARD no la cuenta como tienda activa (hz:f32fb920:D8). Campo aditivo. */
+  salesEnabled: boolean
   createdAt: Date
   metrics: {
     revenue: number
@@ -311,7 +316,7 @@ export async function getOrganizationOverview(orgId: string, filter?: DateRangeF
 
   // Get all venues for the organization
   const venues = await prisma.venue.findMany({
-    where: { organizationId: orgId },
+    where: { organizationId: orgId, ...SIN_ALMACENES }, // hz:ddfcd1d0:D5: el almacén no compite en ventas
     select: {
       id: true,
       name: true,
@@ -422,7 +427,7 @@ export async function getEnhancedOrganizationOverview(orgId: string, filter?: Da
 
   // Get all venues for the organization
   const venues = await prisma.venue.findMany({
-    where: { organizationId: orgId },
+    where: { organizationId: orgId, ...SIN_ALMACENES }, // hz:ddfcd1d0:D5: el almacén no compite en ventas
     select: {
       id: true,
       name: true,
@@ -865,7 +870,7 @@ export async function getVenueBenchmarks(orgId: string, filter?: DateRangeFilter
 
   // Get all venues with their metrics
   const venues = await prisma.venue.findMany({
-    where: { organizationId: orgId },
+    where: { organizationId: orgId, ...SIN_ALMACENES }, // hz:ddfcd1d0:D5: el almacén no compite en ventas
     select: {
       id: true,
       name: true,
@@ -983,6 +988,9 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       city: true,
       state: true,
       status: true,
+      // CEDIS (Codex r3 #5): el almacén se queda en la lista para navegar a él; el DASHBOARD lo excluye de «Tiendas Activas» y del Top 5.
+      operationalRole: true,
+      salesEnabled: true,
       createdAt: true,
     },
     orderBy: { name: 'asc' },
@@ -1034,6 +1042,8 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       city: venue.city,
       state: venue.state,
       status: venue.status,
+      operationalRole: venue.operationalRole, // campo nuevo, aditivo (CEDIS, Codex r3 #5)
+      salesEnabled: venue.salesEnabled, // aditivo (hz:f32fb920:D8)
       createdAt: venue.createdAt,
       metrics: {
         revenue: currentRevenue,

@@ -193,6 +193,17 @@ describe('payGiftCardBalanceOnOrder', () => {
     })
   })
 
+  it('hz:ddfcd1d0:D5 (Codex r6 #2): en una sucursal que no vende, un cobro NUEVO con saldo se niega con el 403 de siempre, sin descontar', async () => {
+    const guardia = jest.requireMock('@/services/venueSalesGuard').assertVenueSalesEnabled as jest.Mock
+    const no = Object.assign(new Error('Esta sucursal no vende'), { statusCode: 403, code: 'VENUE_SALES_DISABLED' })
+    guardia.mockRejectedValueOnce(no)
+    await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).rejects.toBe(no)
+    expect(guardia).toHaveBeenCalledWith('venue-1')
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(canjearMock).not.toHaveBeenCalled()
+    expect(prismaMock.payment.create).not.toHaveBeenCalled()
+  })
+
   it('🔴 r1 (A-1): el gerente reemplazó el código mientras el cobro esperaba el candado: la huella vigente ya no es la presentada → 404 y nada se cobra', async () => {
     lockGiftCardsMock.mockResolvedValue([sobreBloqueado({ codeHash: 'huella-del-codigo-nuevo' })])
     await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).rejects.toMatchObject({
@@ -328,6 +339,18 @@ describe('payGiftCardBalanceOnOrder', () => {
       })
       expect(prismaMock.$transaction).not.toHaveBeenCalled()
       expect(canjearMock).not.toHaveBeenCalled()
+    })
+
+    it('hz:ddfcd1d0:D5 (Codex r6 #2): el reintento de un cobro con saldo YA guardado sale con él aunque la sucursal ya no venda', async () => {
+      const guardia = jest.requireMock('@/services/venueSalesGuard').assertVenueSalesEnabled as jest.Mock
+      guardia.mockRejectedValue(Object.assign(new Error('Esta sucursal no vende'), { statusCode: 403, code: 'VENUE_SALES_DISABLED' }))
+      try {
+        prismaMock.payment.findUnique.mockResolvedValueOnce({ id: 'payment-1' }).mockResolvedValueOnce(pagoGuardado())
+        await expect(payGiftCardBalanceOnOrder('venue-1', 'order-1', cobro())).resolves.toMatchObject({ paymentId: 'payment-1', replay: true })
+        expect(guardia).not.toHaveBeenCalled()
+      } finally {
+        guardia.mockReset()
+      }
     })
 
     // r1 (A-2): las dos peticiones pasan la consulta rápida (1.ª llamada a `payment.findUnique`: null); la perdedora falla

@@ -324,7 +324,8 @@ describe('new serialized discount behavior', () => {
       }
       expect((await writer!).error).toBeUndefined()
       const after = await snapshot(o.id)
-      expect(after.discount).toBe(['manual', 'coupon'].includes(name) ? 65 : 70)
+      // hz:9520ac8a:D2: el cupón recalcula como el motor (D5), así que mide igual que el predefinido y el automático.
+      expect(after.discount).toBe(name === 'manual' ? 65 : 70)
       expect(after.version).toBe(o.version)
     },
   )
@@ -402,8 +403,13 @@ describe('new serialized discount behavior', () => {
   })
   it('coupon revalidates the minimum against the fresh subtotal', async () => {
     await prisma.couponCode.update({ where: { id: couponId }, data: { minPurchaseAmount: 80 } })
+    // hz:b269897f:D16: el mínimo se mide con los renglones (como Mesas), así que el cambio que llega mientras el cupón espera baja
+    // el renglón y la cabecera juntos, como lo haría otra cajera al cambiar el producto.
     const o = await newOrder(),
-      fiscal = holdFiscal(o.id, tx => tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } }))
+      fiscal = holdFiscal(o.id, async tx => {
+        await tx.orderItem.updateMany({ where: { orderId: o.id }, data: { unitPrice: 40, total: 40 } })
+        await tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } })
+      })
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
@@ -414,7 +420,7 @@ describe('new serialized discount behavior', () => {
       await fiscal.done
       await writer
     }
-    expect((await writer!).value).toMatchObject({ success: false, error: 'Minimum purchase of 80 required' })
+    expect((await writer!).value).toMatchObject({ success: false, error: 'Este cupón pide una compra mínima de $80.00.' })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
   it('coupon revalidates the changed customer and their paid redemption', async () => {
@@ -433,7 +439,7 @@ describe('new serialized discount behavior', () => {
       await fiscal.done
       await writer
     }
-    expect((await writer!).value).toMatchObject({ success: false, error: 'You have already used this coupon 1 time(s)' })
+    expect((await writer!).value).toMatchObject({ success: false, error: 'Este cliente ya usó este cupón 1 vez.' })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
   // Item-specific bases: ITEM reads the fresh targeted line (not the subtotal), BOGO the fresh quantity.
@@ -542,8 +548,8 @@ describe('new serialized discount behavior', () => {
     discount: (tx: Prisma.TransactionClient) => tx.discount.update({ where: { id: discountId }, data: { active: false } }),
   }
   it.each([
-    ['coupon', 'Coupon code is inactive'],
-    ['discount', 'Discount associated with this coupon is inactive'],
+    ['coupon', 'Este cupón está inactivo.'],
+    ['discount', 'Este cupón está inactivo.'],
   ] as const)('coupon rereads a %s deactivated while it waited', async (which, error) => {
     await prenderCupon()
     const o = await newOrder(),
@@ -874,7 +880,7 @@ describe('existing discount policies', () => {
     const o = await newOrder()
     expect(await conCupon(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este cupón pide la aprobación de un gerente y todavía no se puede usar en caja.',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })

@@ -1,0 +1,50 @@
+---
+title: Ver lo que llegó después de cerrar la caja en el POS Android
+description: Un cobro que llega después del corte firmado no lo cambia; se ve aparte, en Llegó después, con su total y cómo quedaría la caja.
+product: android
+category: caja
+task: llego-despues-del-corte
+requiredPermissions:
+  - payments:read
+money: true
+versionMin: 2.25.77
+sourceRepo: avoqado-android
+sourceRef: 04025ff8e47276be7d5e455a30075f3bf047865a
+deviceTested: 2026-12-09
+keywords:
+  - mi corte no cuadra
+  - me llegó una venta después de cerrar
+  - la tablet estaba sin internet
+  - no veo lo que llegó tarde
+  - llegó después
+  - el corte cambió
+  - cobro sin internet después del corte
+  - última actividad
+  - me dice que lo vea en el panel
+  - corte viejo
+---
+
+## Antes de empezar
+
+*Caja* en *Más* es para cajero, gerente, administrador y dueño, y no sale si el aparato tiene la caja «Ninguna» en el panel. Si una tablet cobra en efectivo sin internet y la caja se cierra antes de que ese cobro llegue, el corte firmado no se toca: el cobro sale aparte, en *Llegó después*.
+
+## Pasos
+
+1. En *Más*, toca *Caja* y luego *Historial*.
+2. Toca el turno para abrir su *Corte de caja*. Si ya lo firmó el servidor, dice «Este corte ya no cambia, aunque después lleguen cobros hechos sin internet.»
+3. Baja a *Llegó después*: cada renglón dice qué fue (*Venta en efectivo*, *Ingreso*, *Retiro* o *Devolución en efectivo*), el importe, la hora y el aparato.
+4. Si sale *Ver más*, tócalo para ver los siguientes renglones.
+5. Abajo salen el *Total* y «Con lo que llegó después: sobrante $…», «faltante $…» o «sin diferencia»: así quedaría la caja sumando eso.
+6. Toca *Imprimir corte*: el papel trae el bloque «LLEGÓ DESPUÉS»; si hay más renglones, dice «Hay más: velos en la pantalla.»
+
+## Problemas frecuentes
+
+- Si el corte no cuadra y luego llegó efectivo cobrado sin internet, el *Sobrante* o *Faltante* firmado no se corrige solo: revisa la línea «Con lo que llegó después: …», que dice cómo quedaría con ese dinero.
+- Al cerrar la caja, si otra tablet de la sucursal lleva más de un minuto sin conectarse, la hoja dice «Última actividad de …» con el nombre de esa tablet y la hora: lo que esa tablet cobró sin internet puede llegar después del corte.
+- La tablet trae *Llegó después* sólo de los cortes más recientes del *Historial* (unos 20). En un corte firmado más viejo, debajo de la frase del corte sale «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»: lo que le llegue tarde ya no baja a la tablet. Ábrelo en el panel, en *Ventas* › *Turnos de caja*, sección *Caja física*. En los cortes abiertos, parciales o recientes esa línea no sale.
+- Los cortes de antes de la actualización: si un corte se firmó antes de que llegara *Llegó después* y en la primera semana tras la actualización llega tarde un cobro de ese corte, su *Desglose por método de pago* puede cambiar. El *Efectivo esperado*, el *Conteo real* y la diferencia firmados no cambian.
+- El efectivo que no entró a ninguna caja (por ejemplo, de un aparato con la caja «Ninguna») no sale en ningún corte: en *Más* › *Cierre del día*, la tabla *Cajas* lo suma en la fila «Sin caja».
+
+## Sin internet
+
+Si cierras la caja sin conexión, el corte dice «Diferencia por confirmar» en vez de *Sobrante* o *Faltante*, y *Llegó después* no se actualiza: lo nuevo aparece al volver la conexión. *Ver más* también necesita conexión.

@@ -11,6 +11,9 @@
  * y al re-evaluar no hay fila → no se inserta y el helper devuelve `DRAWER_CLOSED` (fail-open:
  * el cobro ya ocurrió; la caja no lo bloquea). Con `targetSessionId` (barrido de la fase 3
  * reparando una ventana cerrada) el candado NO exige OPEN.
+ *
+ * hz:de3ca3e4:D1 (plan v12 §3): ya no se pierde. Si el cierre ganó la carrera, la fila se toma sin exigir OPEN y el movimiento nace
+ * «llegó después» (`posteriorAlCierre`): el corte firmado no cambia y el dinero se ve debajo. Sólo una sesión que no existe no inserta.
  */
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -23,6 +26,7 @@ const VENUE = 'venue-1'
 const venta = (over: Record<string, unknown> = {}) => ({
   venueId: VENUE,
   paymentId: 'p-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   method: 'CASH',
   status: 'COMPLETED',
   type: 'REGULAR',
@@ -44,10 +48,11 @@ describe('candado de sesión al sumar al cajón (P1 venta tardía)', () => {
     ;(prismaMock as any).cashDrawerSession = {
       update: jest.fn().mockResolvedValue({}),
       findFirst: jest.fn().mockResolvedValue({ id: 's-1' }),
+      findMany: jest.fn().mockResolvedValue([]),
       updateMany,
       findUnique: jest.fn().mockResolvedValue(null),
     }
-    ;(prismaMock as any).cashDrawerEvent = { createMany, findMany }
+    ;(prismaMock as any).cashDrawerEvent = { createMany, findMany, findFirst: jest.fn().mockResolvedValue(null) }
     ;(prismaMock as any).$transaction = jest.fn((fn: any) => fn(prismaMock))
   })
 
@@ -59,17 +64,20 @@ describe('candado de sesión al sumar al cajón (P1 venta tardía)', () => {
     expect(updateMany.mock.invocationCallOrder[0]).toBeLessThan(createMany.mock.invocationCallOrder[0])
   })
 
-  it('🔴 si el cierre ganó la carrera (la fila ya no está OPEN) NO inserta nada y devuelve DRAWER_CLOSED', async () => {
-    updateMany.mockResolvedValue({ count: 0 })
+  const cerroAntes = () => updateMany.mockImplementation(async ({ where }: any) => ({ count: where.status === 'OPEN' ? 0 : 1 }))
+
+  it('🔴 v12 §3: si el cierre ganó la carrera, entra a ESA caja como «llegó después» (no se pierde, no va a otra)', async () => {
+    cerroAntes()
     const out = await postCashSaleToDrawer(venta())
-    expect(out).toBe('DRAWER_CLOSED')
-    expect(createMany).not.toHaveBeenCalled()
+    expect(out).toBe('POSTED')
+    expect(updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: 's-1', venueId: VENUE } }))
+    expect(createMany.mock.calls[0][0].data[0]).toMatchObject({ sessionId: 's-1', posteriorAlCierre: true })
   })
 
-  it('el barrido que repara una ventana CERRADA (targetSessionId) no exige OPEN', async () => {
-    const out = await postCashSaleToDrawer(venta({ targetSessionId: 's-cerrada' }))
-    expect(out).toBe('POSTED')
-    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 's-1', venueId: VENUE } }))
+  it('una sesión que no existe (ni abierta ni cerrada) no inserta: DRAWER_CLOSED', async () => {
+    updateMany.mockResolvedValue({ count: 0 })
+    expect(await postCashSaleToDrawer(venta())).toBe('DRAWER_CLOSED')
+    expect(createMany).not.toHaveBeenCalled()
   })
 
   it('Rappi 2b (Codex código de apps r3): la venta y lo cobrado por cuenta de Rappi entran en UNA transacción, o ninguno', async () => {
@@ -103,18 +111,21 @@ describe('candado de sesión al sumar al cajón (P1 venta tardía)', () => {
     expect(findMany).not.toHaveBeenCalled()
   })
 
-  it('Rappi 2b: si la caja se cerró, no entra ni la venta ni lo de Rappi', async () => {
-    updateMany.mockResolvedValue({ count: 0 })
+  it('Rappi 2b: si la caja se cerró, la venta y lo de Rappi entran JUNTAS como «llegó después»', async () => {
+    cerroAntes()
     const out = await postCashSaleToDrawer(venta({ amount: 175, tipAmount: 20, thirdPartyCashAmount: 10, orderNumber: '881655210' }))
-    expect(out).toBe('DRAWER_CLOSED')
-    expect(createMany).not.toHaveBeenCalled()
+    expect(out).toBe('POSTED')
+    expect(createMany).toHaveBeenCalledTimes(1)
+    expect(createMany.mock.calls[0][0].data.map((f: any) => f.posteriorAlCierre)).toEqual([true, true])
   })
 
   it('el reembolso (PAY_OUT) usa el mismo candado', async () => {
     updateMany.mockResolvedValue({ count: 0 })
+    ;(prismaMock as any).payment = { findFirst: jest.fn().mockResolvedValue(null) }
     const out = await postCashRefundToDrawer({
       venueId: VENUE,
       refundPaymentId: 'r-1',
+      caja: { tipo: 'PRINCIPAL' as const },
       method: 'CASH',
       status: 'COMPLETED',
       type: 'REFUND',

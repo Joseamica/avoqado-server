@@ -60,6 +60,7 @@ import type {
   VerifiedWebhookEvent,
 } from '@/services/payments/providers/provider.interface'
 import { postPayOutInTx } from '@/services/shared/cashDrawerPosting'
+import { cajaDelCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { ajustarRepartoAComponentesRestantes } from '@/services/shared/devueltoDeUnCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '@/services/storeCredit/primerSobreLock'
@@ -1443,6 +1444,8 @@ export async function resolveReversedCardRefund(i: {
       i.method === 'CASH'
         ? await postPayOutInTx(tx, {
             venueId: i.venueId,
+            // Varias cajas (D-M15): de la caja del aparato que paga; sin aparato (el panel), de la principal.
+            caja: await cajaDelCobroDeLaPeticion(tx, i.venueId),
             amount: fromStripeAmount(row.amountCents),
             reason: PAYOUT_REASON,
             idempotencyKey: `oocr-payout:${row.id}`,

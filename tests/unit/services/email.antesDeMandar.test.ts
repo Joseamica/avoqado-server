@@ -40,6 +40,7 @@ it('si antesDeMandar devuelve un código, no se llama a Resend y vuelve como fal
     ok: false,
     transient: true,
     errorCode: 'cupo_en_pausa',
+    notSent: true,
   })
   expect(mockSend).not.toHaveBeenCalled()
 })

@@ -43,6 +43,7 @@ import {
 } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
+import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -278,12 +279,106 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
   // tenía guardada pasa: altas viejas traen «GMT-6» y la pantalla de Ajustes la reenvía en cada guardado.
   const zona = safeUpdateData.timezone
   if (zona != null && zona !== existingVenue.timezone && !isValidIANATimezone(zona)) throw new BadRequestError('Zona horaria inválida')
+  // hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal llegan del formulario de Editar; antes se
+  // descartaban al armar el UPDATE y el panel decía «actualizado» con la sucursal vendiendo igual.
+  if (safeUpdateData.salesEnabled !== undefined && typeof safeUpdateData.salesEnabled !== 'boolean')
+    throw new BadRequestError('salesEnabled debe ser booleano.')
+  if (
+    safeUpdateData.operationalRole !== undefined &&
+    !Object.values(VenueOperationalRole).includes(safeUpdateData.operationalRole as VenueOperationalRole)
+  )
+    throw new BadRequestError('Papel de la sucursal inválido.')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
   if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
   }
 
+  // Prepare the update data
+  const venueUpdateData: any = {
+    name: safeUpdateData.name,
+    address: safeUpdateData.address,
+    city: safeUpdateData.city,
+    state: safeUpdateData.state,
+    country: safeUpdateData.country,
+    zipCode: safeUpdateData.zipCode,
+    latitude: safeUpdateData.latitude !== undefined ? safeUpdateData.latitude : undefined,
+    longitude: safeUpdateData.longitude !== undefined ? safeUpdateData.longitude : undefined,
+    phone: safeUpdateData.phone,
+    email: safeUpdateData.email,
+    website: safeUpdateData.website,
+    instagram: safeUpdateData.instagram,
+    image: safeUpdateData.image,
+    logo: safeUpdateData.logo,
+    logoFull: safeUpdateData.logoFull,
+    heroImageUrl: safeUpdateData.heroImageUrl,
+    primaryColor: safeUpdateData.primaryColor,
+    secondaryColor: safeUpdateData.secondaryColor,
+    cuisine: safeUpdateData.cuisine,
+    type: safeUpdateData.type,
+    timezone: safeUpdateData.timezone,
+    utc: safeUpdateData.utc,
+    language: safeUpdateData.language,
+    dynamicMenu: safeUpdateData.dynamicMenu,
+    wifiName: safeUpdateData.wifiName,
+    wifiPassword: safeUpdateData.wifiPassword,
+    posName: safeUpdateData.posName,
+    posUniqueId: safeUpdateData.posUniqueId,
+    softRestaurantVenueId: safeUpdateData.softRestaurantVenueId,
+    tipPercentage1: safeUpdateData.tipPercentage1,
+    tipPercentage2: safeUpdateData.tipPercentage2,
+    tipPercentage3: safeUpdateData.tipPercentage3,
+    tipPercentages: safeUpdateData.tipPercentages,
+    askNameOrdering: safeUpdateData.askNameOrdering,
+    googleBusinessId: safeUpdateData.googleBusinessId,
+    stripeAccountId: safeUpdateData.stripeAccountId,
+    specialPayment: safeUpdateData.specialPayment,
+    specialPaymentRef: safeUpdateData.specialPaymentRef,
+    operationalRole: safeUpdateData.operationalRole,
+    salesEnabled: safeUpdateData.salesEnabled,
+  }
+
+  // Handle feature updates if provided
+  if (safeUpdateData.feature) {
+    venueUpdateData.feature = safeUpdateData.feature
+  }
+
+  // Handle menta updates if provided (simplified for now)
+  if (safeUpdateData.merchantIdA !== undefined) venueUpdateData.merchantIdA = safeUpdateData.merchantIdA
+  if (safeUpdateData.merchantIdB !== undefined) venueUpdateData.merchantIdB = safeUpdateData.merchantIdB
+  if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
+  if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
+
+  // Remove null/undefined values
+  Object.keys(venueUpdateData).forEach(key => {
+    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
+      delete venueUpdateData[key]
+    }
+  })
+
+  const escribir = (client: Prisma.TransactionClient) =>
+    client.venue.update({
+      where: { id: venueId },
+      data: venueUpdateData,
+      include: {
+        features: true,
+      },
+    })
+  // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
+  // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
+  // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
+  const updatedVenue =
+    venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
+      ? await apagarVentasSoloSinEstrenar(venueId, (tx, antes) => {
+          if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
+            venueUpdateData.type = VenueType.OTHER
+            venueUpdateData.salesEnabled = false
+          }
+          return escribir(tx)
+        })
+      : await escribir(prisma)
+
+  // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
   if (safeUpdateData.logo !== undefined) {
     // Logo field is being updated
@@ -333,74 +428,6 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
       })
     }
   }
-
-  // Prepare the update data
-  const venueUpdateData: any = {
-    name: safeUpdateData.name,
-    address: safeUpdateData.address,
-    city: safeUpdateData.city,
-    state: safeUpdateData.state,
-    country: safeUpdateData.country,
-    zipCode: safeUpdateData.zipCode,
-    latitude: safeUpdateData.latitude !== undefined ? safeUpdateData.latitude : undefined,
-    longitude: safeUpdateData.longitude !== undefined ? safeUpdateData.longitude : undefined,
-    phone: safeUpdateData.phone,
-    email: safeUpdateData.email,
-    website: safeUpdateData.website,
-    instagram: safeUpdateData.instagram,
-    image: safeUpdateData.image,
-    logo: safeUpdateData.logo,
-    logoFull: safeUpdateData.logoFull,
-    heroImageUrl: safeUpdateData.heroImageUrl,
-    primaryColor: safeUpdateData.primaryColor,
-    secondaryColor: safeUpdateData.secondaryColor,
-    cuisine: safeUpdateData.cuisine,
-    type: safeUpdateData.type,
-    timezone: safeUpdateData.timezone,
-    utc: safeUpdateData.utc,
-    language: safeUpdateData.language,
-    dynamicMenu: safeUpdateData.dynamicMenu,
-    wifiName: safeUpdateData.wifiName,
-    wifiPassword: safeUpdateData.wifiPassword,
-    posName: safeUpdateData.posName,
-    posUniqueId: safeUpdateData.posUniqueId,
-    softRestaurantVenueId: safeUpdateData.softRestaurantVenueId,
-    tipPercentage1: safeUpdateData.tipPercentage1,
-    tipPercentage2: safeUpdateData.tipPercentage2,
-    tipPercentage3: safeUpdateData.tipPercentage3,
-    tipPercentages: safeUpdateData.tipPercentages,
-    askNameOrdering: safeUpdateData.askNameOrdering,
-    googleBusinessId: safeUpdateData.googleBusinessId,
-    stripeAccountId: safeUpdateData.stripeAccountId,
-    specialPayment: safeUpdateData.specialPayment,
-    specialPaymentRef: safeUpdateData.specialPaymentRef,
-  }
-
-  // Handle feature updates if provided
-  if (safeUpdateData.feature) {
-    venueUpdateData.feature = safeUpdateData.feature
-  }
-
-  // Handle menta updates if provided (simplified for now)
-  if (safeUpdateData.merchantIdA !== undefined) venueUpdateData.merchantIdA = safeUpdateData.merchantIdA
-  if (safeUpdateData.merchantIdB !== undefined) venueUpdateData.merchantIdB = safeUpdateData.merchantIdB
-  if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
-  if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
-
-  // Remove null/undefined values
-  Object.keys(venueUpdateData).forEach(key => {
-    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
-      delete venueUpdateData[key]
-    }
-  })
-
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: venueUpdateData,
-    include: {
-      features: true,
-    },
-  })
 
   logAction({
     venueId,
@@ -698,6 +725,30 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
         where: { venueId },
       })
       logger.info(`  ✓ Deleted ${deletedTerminals.count} Terminals`)
+
+      // La caja, en el orden de liveDemoCleanup: eventos → sesiones → turnos. Sesión y turno apuntan al venue con RESTRICT
+      // (una sucursal de prueba con un turno no se podía borrar) y a su caja extra también (hz:de3ca3e4:D1).
+      const deletedCashDrawerEvents = await tx.cashDrawerEvent.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerEvents.count} CashDrawerEvents`)
+
+      const deletedCashDrawerSessions = await tx.cashDrawerSession.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerSessions.count} CashDrawerSessions`)
+
+      const deletedShifts = await tx.shift.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedShifts.count} Shifts`)
+
+      // Varias cajas (hz:de3ca3e4:D1): la caja extra apunta al venue con RESTRICT; se va después de las terminales, sesiones,
+      // turnos y pagos que la referencian, y antes del venue.
+      const deletedCashRegisters = await tx.cashRegister.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashRegisters.count} CashRegisters`)
 
       // 15. Delete Reviews (not linked to payments, which cascade delete automatically)
       const deletedReviews = await tx.review.deleteMany({

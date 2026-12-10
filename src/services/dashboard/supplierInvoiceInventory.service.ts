@@ -5,7 +5,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
-import { applyItemReceiveStatusInTx } from './purchaseOrder.service'
+import { applyItemReceiveStatusInTx, apartarFolio } from './purchaseOrder.service'
 import { costosDeLaEntrada } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
@@ -326,6 +326,7 @@ export async function confirmSupplierInvoiceInventory(
       })
       if (claim.count !== 1) throw new ConflictError('Otra persona ya procesó esta factura. Actualiza la pantalla para ver su estado.')
       if (review.action === 'PREPARE') {
+        await apartarFolio(tx, venueId)
         let supplierId = review.supplierId
         let createdSupplier: Awaited<ReturnType<typeof createSupplierInTx>> | null = null
         if (!supplierId) {

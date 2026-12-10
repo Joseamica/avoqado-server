@@ -231,6 +231,8 @@ describe('processPosShiftEvent closed — Payment canónico + CAS observado', ()
           { shiftId: TURNO },
           {
             shiftId: null,
+            // Varias cajas (vc-r3 #5): el cobro sin turno sólo lo firma el turno de SU caja (aquí, la principal).
+            cashRegisterId: null,
             createdAt: { gte: START, lte: CLAIMED_AT },
             order: { venueId: VENUE, shiftId: TURNO },
             // D4 y S3: una venta apartada (turno o caja ya cerrados) nunca se adopta por su orden (`COBRO_SIN_MARCA_DE_TURNO_CERRADO`).
@@ -252,6 +254,8 @@ describe('processPosShiftEvent closed — Payment canónico + CAS observado', ()
         fundsFlow: true,
         tenderTypeId: true,
         tenderCountsAsCash: true,
+        // Varias cajas (vc-r2 #9): el efectivo de un aparato sin caja no entra al cajón.
+        sinCaja: true,
         // Tarjetas de regalo (R3, B5): la marca de cuenta de tarjetas, para no sumarla a `totalSales` ni a las órdenes del cierre.
         order: { select: { items: { where: { giftCardId: { not: null } }, select: { id: true }, take: 1 } } },
         orderId: true,
