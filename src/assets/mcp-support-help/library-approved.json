@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T20:21:13.338Z",
-  "approvedHash": "be3b3f75448f9fd44390a768087df2b2016ab1a3f381db2e3649814722952836",
+  "approvedAt": "2026-12-10T21:15:15.725Z",
+  "approvedHash": "48b84a58dd97dca1450e532981f1799102008bd0e55f0640f3d9914ebd7fce54",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1109,7 +1109,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "9f8e0ede14f699ed67458393dff41b14240369461dc5ca6466c7f9a4857592f6",
+      "sha256": "cfae6e41d89477fbb41bd105f23d5d8dd09c2d437e3019d9728125f83f6e3652",
       "requiredPermissions": [
         "reservations:update"
       ],

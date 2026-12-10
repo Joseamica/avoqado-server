@@ -16,9 +16,31 @@ import prisma from '../../utils/prismaClient'
 import { logAction } from '../dashboard/activity-log.service'
 import { NotFoundError } from '../../errors/AppError'
 import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.schema'
-import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole } from '@prisma/client'
+import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStatus, PaymentType, StaffRole } from '@prisma/client'
 import { SIN_ALMACENES } from '../venueSalesGuard'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
+
+// hz:0fa69c17:D8 · Qué cuenta en los conteos de TODO el panel de organización. Los importes no cambian (siguen netos de devoluciones).
+// Una cuenta cancelada o borrada no es una orden (la gráfica de tendencia repite esta regla en SQL).
+const ORDENES_QUE_CUENTAN = { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } }
+// Una devolución no es una transacción (misma regla que el resumen de ventas). Un cobro viejo sin tipo sí cuenta.
+const SOLO_COBROS = { OR: [{ type: null }, { type: { not: PaymentType.REFUND } }] }
+// «Personal» es quien sigue activo y no es de Avoqado (SUPERADMIN).
+const FICHA_VIGENTE = { active: true, role: { not: StaffRole.SUPERADMIN }, staff: { active: true } }
+
+/** Personas distintas de la organización: quien trabaja en dos sucursales cuenta una vez. */
+const contarPersonal = (organizationId: string) =>
+  prisma.staff.count({
+    where: { active: true, venues: { some: { active: true, role: { not: StaffRole.SUPERADMIN }, venue: { organizationId } } } },
+  })
+
+/** Transacciones por sucursal. */
+async function cobrosPorSucursal(where: Prisma.PaymentWhereInput) {
+  const filas = await prisma.payment.groupBy({ by: ['venueId'], where, _count: true })
+  return new Map(filas.map(f => [f.venueId, f._count]))
+}
+
+const sumar = (porSucursal: Map<string, number>) => [...porSucursal.values()].reduce((a, b) => a + b, 0)
 
 // Types for organization overview
 export interface VenueMetrics {
@@ -329,15 +351,15 @@ export async function getOrganizationOverview(orgId: string, filter?: DateRangeF
 
   const venueIds = venues.map(v => v.id)
   const orderScope = { venueId: { in: venueIds } }
-  const ordersInPeriod = dondeHoraRealEntre(orderScope, from, to)
+  const ordersInPeriod = dondeHoraRealEntre({ ...orderScope, ...ORDENES_QUE_CUENTAN }, from, to)
   const paymentScope = { ...orderScope, status: TransactionStatus.COMPLETED }
   const paymentsInPeriod = dondeHoraRealEntre(paymentScope, from, to)
+  const cobrosInPeriod = dondeHoraRealEntre({ ...paymentScope, ...SOLO_COBROS }, from, to)
 
   // Aggregate payments for all venues
   const paymentsAgg = await prisma.payment.aggregate({
     where: paymentsInPeriod,
     _sum: { amount: true },
-    _count: true,
   })
 
   // Aggregate orders for all venues
@@ -346,18 +368,14 @@ export async function getOrganizationOverview(orgId: string, filter?: DateRangeF
     _count: true,
   })
 
-  // Count total staff
-  const staffCount = await prisma.staff.count({
-    where: { organizations: { some: { organizationId: orgId } } },
-  })
+  const staffCount = await contarPersonal(orgId)
 
   // Get metrics per venue using bulk groupBy queries (avoids N+1)
-  const [paymentsByVenue, ordersByVenue, staffByVenue] = await Promise.all([
+  const [paymentsByVenue, ordersByVenue, staffByVenue, cobros] = await Promise.all([
     prisma.payment.groupBy({
       by: ['venueId'],
       where: paymentsInPeriod,
       _sum: { amount: true },
-      _count: true,
     }),
     prisma.order.groupBy({
       by: ['venueId'],
@@ -366,9 +384,10 @@ export async function getOrganizationOverview(orgId: string, filter?: DateRangeF
     }),
     prisma.staffVenue.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: venueIds } },
+      where: { venueId: { in: venueIds }, ...FICHA_VIGENTE },
       _count: true,
     }),
+    cobrosPorSucursal(cobrosInPeriod),
   ])
 
   const paymentsMap = new Map(paymentsByVenue.map(p => [p.venueId, p]))
@@ -384,7 +403,7 @@ export async function getOrganizationOverview(orgId: string, filter?: DateRangeF
     status: venue.status,
     revenue: paymentsMap.get(venue.id)?._sum.amount?.toNumber() || 0,
     orderCount: ordersMap.get(venue.id)?._count || 0,
-    paymentCount: paymentsMap.get(venue.id)?._count || 0,
+    paymentCount: cobros.get(venue.id) ?? 0,
     staffCount: staffMap.get(venue.id)?._count || 0,
   }))
 
@@ -395,7 +414,7 @@ export async function getOrganizationOverview(orgId: string, filter?: DateRangeF
     phone: organization.phone,
     totalRevenue: paymentsAgg._sum.amount?.toNumber() || 0,
     totalOrders: ordersAgg._count,
-    totalPayments: paymentsAgg._count,
+    totalPayments: sumar(cobros),
     totalStaff: staffCount,
     venueCount: venues.length,
     venues: venueMetrics,
@@ -440,60 +459,56 @@ export async function getEnhancedOrganizationOverview(orgId: string, filter?: Da
 
   const venueIds = venues.map(v => v.id)
   const orderScope = { venueId: { in: venueIds } }
-  const ordersInPeriod = dondeHoraRealEntre(orderScope, from, to)
+  const ordersInPeriod = dondeHoraRealEntre({ ...orderScope, ...ORDENES_QUE_CUENTAN }, from, to)
   const paymentScope = { ...orderScope, status: TransactionStatus.COMPLETED }
   const paymentsInPeriod = dondeHoraRealEntre(paymentScope, from, to)
+  const cobrosInPeriod = dondeHoraRealEntre({ ...paymentScope, ...SOLO_COBROS }, from, to)
   const previousPaymentsInPeriod = dondeHoraRealEntre(paymentScope, previousPeriodDates.from, previousPeriodDates.to)
+  const previousCobros = dondeHoraRealEntre({ ...paymentScope, ...SOLO_COBROS }, previousPeriodDates.from, previousPeriodDates.to)
 
   // Current period aggregations
   const [currentPayments, currentOrders, staffCount] = await Promise.all([
     prisma.payment.aggregate({
       where: paymentsInPeriod,
       _sum: { amount: true },
-      _count: true,
     }),
     prisma.order.aggregate({
       where: ordersInPeriod,
       _count: true,
     }),
-    prisma.staff.count({
-      where: { organizations: { some: { organizationId: orgId } } },
-    }),
+    contarPersonal(orgId),
   ])
 
   // Previous period aggregations
-  const [previousPayments, previousOrders] = await Promise.all([
+  const [previousPayments, previousOrders, prevPayments] = await Promise.all([
     prisma.payment.aggregate({
       where: previousPaymentsInPeriod,
       _sum: { amount: true },
-      _count: true,
     }),
     prisma.order.aggregate({
-      where: dondeHoraRealEntre(orderScope, previousPeriodDates.from, previousPeriodDates.to),
+      where: dondeHoraRealEntre({ ...orderScope, ...ORDENES_QUE_CUENTAN }, previousPeriodDates.from, previousPeriodDates.to),
       _count: true,
     }),
+    prisma.payment.count({ where: previousCobros }),
   ])
 
   // Calculate current period metrics
   const totalRevenue = currentPayments._sum.amount?.toNumber() || 0
   const totalOrders = currentOrders._count
-  const totalPayments = currentPayments._count
   const averageTicketSize = totalOrders > 0 ? totalRevenue / totalOrders : 0
 
   // Calculate previous period metrics
   const prevRevenue = previousPayments._sum.amount?.toNumber() || 0
   const prevOrders = previousOrders._count
-  const prevPayments = previousPayments._count
   const prevAverageTicketSize = prevOrders > 0 ? prevRevenue / prevOrders : 0
 
   // Get metrics per venue using groupBy (optimized: 4 queries instead of N×4)
-  const [currentPaymentsByVenue, currentOrdersByVenue, previousPaymentsByVenue, staffByVenue] = await Promise.all([
+  const [currentPaymentsByVenue, currentOrdersByVenue, previousPaymentsByVenue, staffByVenue, cobros] = await Promise.all([
     // Current period payments grouped by venue
     prisma.payment.groupBy({
       by: ['venueId'],
       where: paymentsInPeriod,
       _sum: { amount: true },
-      _count: true,
     }),
     // Current period orders grouped by venue
     prisma.order.groupBy({
@@ -510,10 +525,12 @@ export async function getEnhancedOrganizationOverview(orgId: string, filter?: Da
     // Staff count grouped by venue
     prisma.staffVenue.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: venueIds } },
+      where: { venueId: { in: venueIds }, ...FICHA_VIGENTE },
       _count: true,
     }),
+    cobrosPorSucursal(cobrosInPeriod),
   ])
+  const totalPayments = sumar(cobros)
 
   // Create lookup maps for O(1) access
   const currentPaymentsMap = new Map(currentPaymentsByVenue.map(p => [p.venueId, p]))
@@ -533,7 +550,7 @@ export async function getEnhancedOrganizationOverview(orgId: string, filter?: Da
       currentRevenue: currentPayments?._sum.amount?.toNumber() || 0,
       previousRevenue: previousPayments?._sum.amount?.toNumber() || 0,
       orderCount: currentOrders?._count || 0,
-      paymentCount: currentPayments?._count || 0,
+      paymentCount: cobros.get(venue.id) ?? 0,
       staffCount: staff?._count || 0,
     }
   })
@@ -664,6 +681,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
              COUNT(*) as count
       FROM "Order" o
       WHERE o."venueId" = ANY(${venueIds})
+        AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlRangoHoraRealSql('o', from, to)}
       GROUP BY 1`,
     prisma.$queryRaw<Array<{ date: string; revenue: number }>>`
@@ -680,6 +698,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
              COUNT(*) as count
       FROM "Order" o
       WHERE o."venueId" = ANY(${venueIds})
+        AND o.status NOT IN ('CANCELLED', 'DELETED')
         AND ${sqlRangoHoraRealSql('o', previousPeriodDates.from, previousPeriodDates.to)}
       GROUP BY 1`,
   ])
@@ -780,7 +799,7 @@ export async function getTopItems(orgId: string, filter?: DateRangeFilter, limit
   })
   const venueIds = venues.map(v => v.id)
   const orderScope = { venueId: { in: venueIds } }
-  const ordersInPeriod = dondeHoraRealEntre(orderScope, from, to)
+  const ordersInPeriod = dondeHoraRealEntre({ ...orderScope, ...ORDENES_QUE_CUENTAN }, from, to)
 
   // Get order items with product info grouped by product
   const orderItems = await prisma.orderItem.groupBy({
@@ -882,18 +901,18 @@ export async function getVenueBenchmarks(orgId: string, filter?: DateRangeFilter
   // Get metrics for all venues using bulk groupBy queries (avoids N+1)
   const venueIds = venues.map(v => v.id)
 
-  const [paymentsByVenue, ordersByVenue] = await Promise.all([
+  const [paymentsByVenue, ordersByVenue, cobros] = await Promise.all([
     prisma.payment.groupBy({
       by: ['venueId'],
       where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED }, from, to),
       _sum: { amount: true },
-      _count: true,
     }),
     prisma.order.groupBy({
       by: ['venueId'],
-      where: dondeHoraRealEntre({ venueId: { in: venueIds } }, from, to),
+      where: dondeHoraRealEntre({ venueId: { in: venueIds }, ...ORDENES_QUE_CUENTAN }, from, to),
       _count: true,
     }),
+    cobrosPorSucursal(dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SOLO_COBROS }, from, to)),
   ])
 
   const paymentsMap = new Map(paymentsByVenue.map(p => [p.venueId, p]))
@@ -908,7 +927,7 @@ export async function getVenueBenchmarks(orgId: string, filter?: DateRangeFilter
       venue,
       revenue,
       orders,
-      payments: paymentsMap.get(venue.id)?._count || 0,
+      payments: cobros.get(venue.id) ?? 0,
       averageTicketSize,
     }
   })
@@ -999,16 +1018,15 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
   // Bulk queries for all venues (avoids 4N queries → 4 queries)
   const venueIds = venues.map(v => v.id)
 
-  const [currentPaymentsByVenue, currentOrdersByVenue, previousPaymentsByVenue, staffByVenue] = await Promise.all([
+  const [currentPaymentsByVenue, currentOrdersByVenue, previousPaymentsByVenue, staffByVenue, cobros] = await Promise.all([
     prisma.payment.groupBy({
       by: ['venueId'],
       where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED }, from, to),
       _sum: { amount: true },
-      _count: true,
     }),
     prisma.order.groupBy({
       by: ['venueId'],
-      where: dondeHoraRealEntre({ venueId: { in: venueIds } }, from, to),
+      where: dondeHoraRealEntre({ venueId: { in: venueIds }, ...ORDENES_QUE_CUENTAN }, from, to),
       _count: true,
     }),
     prisma.payment.groupBy({
@@ -1018,9 +1036,10 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
     }),
     prisma.staffVenue.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: venueIds } },
+      where: { venueId: { in: venueIds }, ...FICHA_VIGENTE },
       _count: true,
     }),
+    cobrosPorSucursal(dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SOLO_COBROS }, from, to)),
   ])
 
   const currentPaymentsMap = new Map(currentPaymentsByVenue.map(p => [p.venueId, p]))
@@ -1048,7 +1067,7 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       metrics: {
         revenue: currentRevenue,
         orderCount: currentOrdersMap.get(venue.id)?._count || 0,
-        paymentCount: currentPaymentsMap.get(venue.id)?._count || 0,
+        paymentCount: cobros.get(venue.id) ?? 0,
         staffCount: staffCountMap.get(venue.id)?._count || 0,
         growth: Math.round(growth * 100) / 100,
       },
@@ -1172,7 +1191,7 @@ export async function updateOrganization(
 export async function getOrganizationStats(orgId: string) {
   const [venueCount, staffCount, organization] = await Promise.all([
     prisma.venue.count({ where: { organizationId: orgId } }),
-    prisma.staff.count({ where: { organizations: { some: { organizationId: orgId } } } }),
+    contarPersonal(orgId),
     prisma.organization.findUnique({
       where: { id: orgId },
       select: { id: true, name: true },
