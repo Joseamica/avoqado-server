@@ -97,6 +97,22 @@ describe('🔴 Codex windows-arreglos r1 #2: «Salida» puede traer el `timeEntr
     }
   })
 
+  it('🔴 Codex windows-arreglos r2 #2: el 409 TURNO_YA_CERRADO lleva `clockOutTime` arriba (y en `details`), con su código', async () => {
+    const { ConflictError } = jest.requireActual('@/errors/AppError')
+    svc.clockOut.mockRejectedValueOnce(
+      new ConflictError('Ese turno ya se cerró.', 'TURNO_YA_CERRADO', { clockOutTime: '2026-12-09T20:00:00.000Z' }),
+    )
+    const { res, next } = await call(clockOut as any, { pin: '1234', timeEntryId: TURNO })
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith({
+      message: 'Ese turno ya se cerró.',
+      code: 'TURNO_YA_CERRADO',
+      clockOutTime: '2026-12-09T20:00:00.000Z',
+      details: { clockOutTime: '2026-12-09T20:00:00.000Z' },
+    })
+  })
+
   it.each([
     ['un número', 7],
     ['un objeto (filtro de Prisma)', { not: null }],

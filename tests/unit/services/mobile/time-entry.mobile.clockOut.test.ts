@@ -216,6 +216,28 @@ describe('🔴 Codex windows-arreglos r1 #2: la salida con `timeEntryId` cierra 
     expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
   })
 
+  it('🔴 Codex windows-arreglos r2 #2: la evidencia sólo se busca en ESE turno, y el 409 dice a qué hora se cerró', async () => {
+    const SALIO = new Date(TOQUE.getTime() - 10 * 60_000)
+    // Sin turno abierto; la lectura del turno pedido (por id, de esta persona y sucursal) dice su salida.
+    prismaMock.timeEntry.findFirst.mockImplementation((async (a: any) => (a.where.id === TURNO ? { clockOutTime: SALIO } : null)) as any)
+    await expect(clockOut({ venueId: 'venue-1', pin: '1234', timeEntryId: TURNO })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'TURNO_YA_CERRADO',
+      details: { clockOutTime: SALIO.toISOString() },
+    })
+    expect(anotar).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'staff-1', timeEntryId: TURNO }))
+    expect(prismaMock.timeEntry.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: TURNO, staffId: 'staff-1', venueId: 'venue-1' } }),
+    )
+  })
+
+  it('el 409 sin hora si el turno pedido no se encuentra (o no tiene salida): el campo no va', async () => {
+    prismaMock.timeEntry.findFirst.mockResolvedValue(null)
+    const error = await clockOut({ venueId: 'venue-1', pin: '1234', timeEntryId: TURNO }).catch(e => e)
+    expect(error).toMatchObject({ statusCode: 409, code: 'TURNO_YA_CERRADO' })
+    expect(error.details).toBeUndefined()
+  })
+
   it('el cierre automático ganó entre la lectura y la escritura: 409 TURNO_YA_CERRADO, con la evidencia anotada como hoy', async () => {
     abierto(TURNO)
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 0 })

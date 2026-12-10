@@ -384,9 +384,17 @@ export async function clockOut(params: ClockOutParams) {
     const yaOlvidada =
       'otroTurno' in cierre
         ? null
-        : await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', checkOutPhotoUrl, latitude, longitude, accuracy })
-    // La caja que mandó el turno relee y enseña lo que pasó con él (Codex windows-arreglos r1 #2).
-    if (timeEntryId) throw new ConflictError('Ese turno ya se cerró.', 'TURNO_YA_CERRADO')
+        : await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', timeEntryId, checkOutPhotoUrl, latitude, longitude, accuracy })
+    // La caja que mandó el turno relee y enseña lo que pasó con él (Codex windows-arreglos r1 #2), con la hora en que se cerró
+    // ESE turno si se conoce (r2 #2): así no depende de que `identify` lo devuelva como `lastEntry`.
+    if (timeEntryId) {
+      const pedido = await prisma.timeEntry.findFirst({ where: { id: timeEntryId, staffId, venueId }, select: { clockOutTime: true } })
+      throw new ConflictError(
+        'Ese turno ya se cerró.',
+        'TURNO_YA_CERRADO',
+        pedido?.clockOutTime ? { clockOutTime: pedido.clockOutTime.toISOString() } : undefined,
+      )
+    }
     throw new BadRequestError(yaOlvidada ?? 'No tienes entrada registrada', yaOlvidada ? 'SALIDA_OLVIDADA' : undefined)
   }
   const updatedEntry = await prisma.timeEntry.findUniqueOrThrow({

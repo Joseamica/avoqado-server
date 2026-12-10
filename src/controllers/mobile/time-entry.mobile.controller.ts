@@ -132,6 +132,16 @@ export const clockOut = async (req: Request, res: Response, next: NextFunction) 
   } catch (error) {
     // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
     marcarSiElPinAcerto(res, error)
+    // «Ese turno ya se cerró» (Codex windows-arreglos r2 #2): la hora del cierre va también ARRIBA, junto a `code`, para que la caja
+    // la lea sin depender de `lastEntry`. Campo nuevo y opcional: sin hora conocida, no va.
+    if (error instanceof AppError && error.code === 'TURNO_YA_CERRADO') {
+      const details = error.details as { clockOutTime?: string } | undefined
+      return res.status(409).json({
+        message: error.message,
+        code: error.code,
+        ...(details?.clockOutTime ? { clockOutTime: details.clockOutTime, details } : {}),
+      })
+    }
     // Un AppError operacional (403 apagado, 401 PIN, 400 ya adentro) ya lo registra el handler
     // global como warn; duplicarlo aquí a nivel error llenaba las alertas de falsos incendios (Codex #6).
     if (!(error instanceof AppError)) logger.error('Error in clockOut controller:', error)
