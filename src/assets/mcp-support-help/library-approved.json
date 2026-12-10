@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T01:56:49.137Z",
-  "approvedHash": "7b30763de6db3494ab27bb5a514f4021afe3a97fb4d9412863402d9ad373e948",
+  "approvedAt": "2026-12-10T01:59:55.085Z",
+  "approvedHash": "8f2b8314f1b3283f744e147dbf2a76623e8d71debd562f5aefe1a850ee5552f0",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -675,7 +675,7 @@
       ]
     },
     "dashboard/configuracion/sucursal-almacen": {
-      "sha256": "bcb4f10ef9f3f8a13d339af9db28706b00d2d276fc72b250036a6b6cad04a8d9",
+      "sha256": "9166f28d6b1ea2cf6674b95dfc3d540fa6c74d817ff100b44ac49295ba73780d",
       "requiredPermissions": [
         "venues:update"
       ]

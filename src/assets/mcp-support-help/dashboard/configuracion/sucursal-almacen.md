@@ -66,6 +66,8 @@ Si el negocio también vende en mostrador desde ese lugar, no elijas CEDIS: déj
 2. Prende **Ventas habilitadas**: no se prende solo.
 3. Elige otra vez tu **Tipo de Local** (quedó en **Otro**) y toca **Guardar**.
 
+Ojo: en cuanto esa sucursal venda algo, ya no podrás regresarla a almacén desde el panel.
+
 ## Problemas frecuentes
 
 - **«Esta sucursal ya ha vendido. Para convertirla en almacén, escribe a soporte de Avoqado.»** La sucursal ya tiene alguna
