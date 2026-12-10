@@ -455,7 +455,7 @@ describe('validation and historical amounts', () => {
       data: expect.objectContaining({
         amount: 10,
         appliedToItemIds: ['line'],
-        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, base: ['line'], espejo: false, renglones: {} },
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, base: ['line'], espejo: false, renglones: {}, sobreLoRebajado: true },
       }),
     })
   })

@@ -99,7 +99,15 @@ it('cortesía (espejo), artículo (espejo) y orden (CUENTA con base): repartos e
   const [comp, articulo, orden] = creadas
   expect(comp.reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-2': 5000 } })
   expect(articulo.reparto).toEqual({ v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: true, renglones: { 'oi-1': 1000 } })
-  expect(orden.reparto).toEqual({ v: 1, alcance: 'CUENTA', conPromociones: false, base: ['oi-1', 'oi-3'], espejo: false, renglones: {} })
+  expect(orden.reparto).toEqual({
+    v: 1,
+    alcance: 'CUENTA',
+    conPromociones: false,
+    base: ['oi-1', 'oi-3'],
+    espejo: false,
+    renglones: {},
+    sobreLoRebajado: true,
+  })
   // 2 000 centavos sobre lo que aportan café (9 000) y jugo (5 000): 1 286 y 714.
   expect(tx.orderDiscount.update).toHaveBeenCalledWith({
     where: { id: 'od-3' },
