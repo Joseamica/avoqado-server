@@ -1,0 +1,259 @@
+import express, { type NextFunction, type Request, type Response } from 'express'
+import request from 'supertest'
+
+import { prismaMock } from '@tests/__helpers__/setup'
+
+/**
+ * 🔴 «Registro de actividad» de la ORGANIZACIÓN — quién lo puede leer (hz:7dcf398f:D1).
+ *
+ * `GET .../activity-log` y `.../activity-log/actions` sólo pedían `checkOrgAccess` (ser MIEMBRO activo de la
+ * organización): una cajera de UNA sucursal, con su token, leía por la API quién hizo qué en TODAS las
+ * sucursales, con los datos de cada renglón. La pantalla del DASHBOARD sólo la abren el dueño y el superadmin
+ * (`OwnerProtectedRoute`), y la bitácora de una sucursal es del dueño (`activity:read`, sólo OWNER).
+ *
+ * Ahora las dos piden al DUEÑO de la organización con la regla con la que ya hereda OWNER en todas sus
+ * sucursales (`esDuenoDeLaOrganizacion`: fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de
+ * una sucursal suya), o al superadmin de verdad.
+ *
+ * La autorización es la REAL; sólo se simulan la autenticación, la capa de datos y el servicio que lee.
+ */
+
+jest.mock('@/middlewares/authenticateToken.middleware', () => ({
+  authenticateTokenMiddleware: (req: Request, res: Response, next: NextFunction) => {
+    const raw = req.headers['x-test-auth-context']
+    const value = Array.isArray(raw) ? raw[0] : raw
+    if (!value) {
+      res.status(401).json({ message: 'No autorizado' })
+      return
+    }
+    ;(req as any).authContext = JSON.parse(value)
+    next()
+  },
+}))
+
+// El servicio está simulado en `tests/__helpers__/setup.ts` sólo con `logAction`: aquí se le suman las dos lecturas.
+jest.mock('@/services/dashboard/activity-log.service', () => ({
+  logAction: jest.fn(),
+  queryActivityLogs: jest.fn(),
+  getDistinctActions: jest.fn(),
+}))
+
+import organizationDashboardRoutes from '@/routes/dashboard/organizationDashboard.routes'
+import * as activityLogService from '@/services/dashboard/activity-log.service'
+
+const ORG = 'org-a'
+const VENUE_A = 'venue-a'
+
+/** Filas `StaffVenue`. */
+const SUCURSAL: Array<{ staffId: string; venueId: string; organizationId: string; role: string }> = [
+  { staffId: 'cajero', venueId: VENUE_A, organizationId: ORG, role: 'CASHIER' },
+  { staffId: 'promotor', venueId: VENUE_A, organizationId: ORG, role: 'WAITER' },
+  { staffId: 'gerente', venueId: VENUE_A, organizationId: ORG, role: 'MANAGER' },
+  { staffId: 'admin-sucursal', venueId: VENUE_A, organizationId: ORG, role: 'ADMIN' },
+  { staffId: 'duena-vieja', venueId: VENUE_A, organizationId: ORG, role: 'OWNER' }, // cuenta vieja: OWNER de sucursal, MEMBER de la org
+  { staffId: 'super-1', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' },
+]
+/** Filas `StaffOrganization`. */
+const ORGANIZACION: Array<{ staffId: string; organizationId: string; role: string; isActive: boolean }> = [
+  { staffId: 'cajero', organizationId: ORG, role: 'MEMBER', isActive: true },
+  { staffId: 'promotor', organizationId: ORG, role: 'MEMBER', isActive: true },
+  { staffId: 'gerente', organizationId: ORG, role: 'MEMBER', isActive: true },
+  { staffId: 'admin-sucursal', organizationId: ORG, role: 'MEMBER', isActive: true },
+  { staffId: 'miembro-org', organizationId: ORG, role: 'MEMBER', isActive: true }, // sólo fila de la org, sin sucursal
+  { staffId: 'admin-org', organizationId: ORG, role: 'ADMIN', isActive: true },
+  { staffId: 'duena-vieja', organizationId: ORG, role: 'MEMBER', isActive: true },
+  { staffId: 'dueno-org', organizationId: ORG, role: 'OWNER', isActive: true },
+]
+
+function coincideRol(filtro: unknown, rol: string): boolean {
+  if (filtro === undefined) return true
+  if (typeof filtro === 'string') return filtro === rol
+  return ((filtro as { in?: string[] }).in ?? []).includes(rol)
+}
+
+function makeApp() {
+  const app = express()
+  app.use(express.json())
+  app.use('/dashboard/organizations', organizationDashboardRoutes)
+  app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(error.statusCode ?? 500).json({ message: error.message, code: error.code })
+  })
+  return app
+}
+
+function como(userId: string, tokenRole: string) {
+  const venueId = SUCURSAL.find(f => f.staffId === userId)?.venueId ?? VENUE_A
+  return { 'x-test-auth-context': JSON.stringify({ userId, orgId: ORG, venueId, role: tokenRole }) }
+}
+
+const BASE = `/dashboard/organizations/${ORG}`
+
+/** Repite la petición de la puerta con una sesión armada a mano (para «Ver como»). */
+function pedirComo(pedir: (u: string, r: string) => request.Test, sesion: Record<string, unknown>) {
+  return pedir('x', 'x').set('x-test-auth-context', JSON.stringify(sesion))
+}
+
+const queryActivityLogs = activityLogService.queryActivityLogs as jest.Mock
+const getDistinctActions = activityLogService.getDistinctActions as jest.Mock
+
+const PUERTAS: Array<[string, (u: string, r: string) => request.Test, () => jest.Mock]> = [
+  [
+    'GET .../activity-log',
+    (u, r) => request(makeApp()).get(`${BASE}/activity-log?venueId=${VENUE_A}&page=2`).set(como(u, r)),
+    () => queryActivityLogs,
+  ],
+  [
+    'GET .../activity-log/actions',
+    (u, r) => request(makeApp()).get(`${BASE}/activity-log/actions`).set(como(u, r)),
+    () => getDistinctActions,
+  ],
+]
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  queryActivityLogs.mockResolvedValue({ logs: [], total: 0, page: 1, pageSize: 25, totalPages: 0 })
+  getDistinctActions.mockResolvedValue(['PAYMENT_COMPLETED'])
+
+  prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
+
+  prismaMock.staffVenue.findFirst.mockImplementation((({ where }: any) => {
+    const fila = SUCURSAL.find(
+      f =>
+        f.staffId === where?.staffId &&
+        coincideRol(where?.role, f.role) &&
+        (!where?.venue?.organizationId || where.venue.organizationId === f.organizationId),
+    )
+    return Promise.resolve(fila ? { id: `sv-${fila.staffId}` } : null)
+  }) as any)
+  prismaMock.staffOrganization.findFirst.mockImplementation((({ where }: any) => {
+    const fila = ORGANIZACION.find(
+      f =>
+        f.staffId === where?.staffId &&
+        f.organizationId === where?.organizationId &&
+        (where?.isActive !== true || f.isActive) &&
+        coincideRol(where?.role, f.role),
+    )
+    return Promise.resolve(fila ? { id: `so-${fila.staffId}` } : null)
+  }) as any)
+  // `esDuenoDeLaOrganizacion` lee la membresía por su llave compuesta.
+  prismaMock.staffOrganization.findUnique.mockImplementation((({ where }: any) => {
+    const llave = where?.staffId_organizationId
+    const fila = ORGANIZACION.find(f => f.staffId === llave?.staffId && f.organizationId === llave?.organizationId)
+    return Promise.resolve(fila ? { isActive: fila.isActive, role: fila.role } : null)
+  }) as any)
+})
+
+describe.each(PUERTAS)('%s', (_label, pedir, servicio) => {
+  it.each([
+    ['una cajera', 'cajero', 'CASHIER'],
+    ['un promotor', 'promotor', 'WAITER'],
+    ['el gerente de una sucursal', 'gerente', 'MANAGER'],
+    ['el administrador de una sucursal', 'admin-sucursal', 'ADMIN'],
+    ['un miembro de la org sin sucursal', 'miembro-org', 'VIEWER'],
+    ['el administrador de la org (no dueño)', 'admin-org', 'ADMIN'],
+  ])('🔴 %s → 403 en español y no se lee nada', async (_l, userId, rol) => {
+    const res = await pedir(userId, rol)
+
+    expect(res.status).toBe(403)
+    expect(res.body).toMatchObject({ success: false, error: 'owner_required' })
+    expect(res.body.message).toMatch(/dueño de la organización/)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['el dueño de la organización', 'dueno-org', 'OWNER'],
+    ['la dueña de cuenta vieja (OWNER de su sucursal)', 'duena-vieja', 'OWNER'],
+    ['el superadmin de verdad', 'super-1', 'SUPERADMIN'],
+  ])('%s sí puede leerla', async (_l, userId, rol) => {
+    const res = await pedir(userId, rol)
+
+    expect(res.status).toBe(200)
+    expect(res.body.success).toBe(true)
+    expect(servicio()).toHaveBeenCalledTimes(1)
+  })
+
+  it('un token que dice SUPERADMIN de quien ya no lo es → 403', async () => {
+    const res = await pedir('cajero', 'SUPERADMIN')
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it('el superadmin en «Ver como» DUEÑO (rol) sí la ve', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'super-1',
+      realUserId: 'super-1',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'OWNER',
+      isImpersonating: true,
+      impersonation: { mode: 'role' },
+    })
+
+    expect(res.status).toBe(200)
+    expect(servicio()).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 el superadmin en «Ver como» CAJERA (rol) → 403, como la cajera', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'super-1',
+      realUserId: 'super-1',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'CASHIER',
+      isImpersonating: true,
+      impersonation: { mode: 'role' },
+    })
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it('🔴 «Ver como» DUEÑO de alguien que ya no es superadmin → 403', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'cajero',
+      realUserId: 'cajero',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'OWNER',
+      isImpersonating: true,
+      impersonation: { mode: 'role' },
+    })
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it('sin token → 401', async () => {
+    const res = await request(makeApp()).get(`${BASE}/activity-log`)
+    expect(res.status).toBe(401)
+  })
+})
+
+describe('regresión: lo que lee el dueño no cambia', () => {
+  it('la bitácora pasa los filtros y la organización de la ruta tal cual', async () => {
+    const res = await request(makeApp())
+      .get(`${BASE}/activity-log?venueId=${VENUE_A}&action=PAYMENT_COMPLETED&page=2&pageSize=10`)
+      .set(como('dueno-org', 'OWNER'))
+
+    expect(res.status).toBe(200)
+    expect(queryActivityLogs).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: ORG, venueId: VENUE_A, action: 'PAYMENT_COMPLETED', page: 2, pageSize: 10 }),
+    )
+  })
+
+  it('las acciones se piden para la organización de la ruta', async () => {
+    const res = await request(makeApp()).get(`${BASE}/activity-log/actions`).set(como('dueno-org', 'OWNER'))
+
+    expect(res.status).toBe(200)
+    expect(res.body.data).toEqual(['PAYMENT_COMPLETED'])
+    expect(getDistinctActions).toHaveBeenCalledWith(ORG)
+  })
+
+  it('el dueño de OTRA organización sigue sin entrar (checkOrgAccess)', async () => {
+    const res = await request(makeApp()).get(`/dashboard/organizations/org-b/activity-log`).set(como('dueno-org', 'OWNER'))
+
+    expect(res.status).toBe(403)
+    expect(queryActivityLogs).not.toHaveBeenCalled()
+  })
+})

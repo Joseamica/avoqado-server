@@ -6,6 +6,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
 import { esDuenoDeEstaOrganizacionOSuperadmin } from '@/services/access/duenoDeEstaOrganizacion'
+import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '@/services/access/supervisorDeLaOrganizacion'
 import { z } from 'zod'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
@@ -150,6 +151,45 @@ async function requireOrgManager(req: Request, res: Response, next: NextFunction
     }
 
     next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Middleware: sólo el DUEÑO de la organización (o el superadmin de verdad) lee su «Registro de actividad»
+ * (hz:7dcf398f:D1). Con `checkOrgAccess` solo, una cajera de UNA sucursal leía por la API quién hizo qué en
+ * TODAS las sucursales.
+ *
+ * Es la regla con la que el dueño ya hereda OWNER en cada sucursal de su organización
+ * (`esDuenoDeLaOrganizacion`: fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal
+ * suya), así que no le abre nada que no viera ya sucursal por sucursal (`activity:read`, sólo OWNER). Es
+ * también quien abre esa pantalla en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que
+ * `requireOrgOwner`: ésa deja fuera a la cuenta vieja, que hoy sí la usa.
+ */
+async function requireDuenoDeLaOrganizacion(req: Request, res: Response, next: NextFunction) {
+  try {
+    const sesion = (req as any).authContext
+    const orgId = req.params.orgId
+    if ((await esSuperadminDeLaSesion(sesion)) || (!!sesion?.userId && (await esDuenoDeLaOrganizacion(sesion.userId, orgId)))) {
+      return next()
+    }
+    // «Ver como» el puesto de DUEÑO (impersonación de rol): el `userId` es el del superadmin, sin membresía propia. Ve lo
+    // que vería el dueño, sólo en la organización del token y si quien actúa sigue siendo superadmin (como `checkOrgAccess`).
+    if (
+      sesion?.isImpersonating &&
+      sesion.impersonation?.mode === 'role' &&
+      sesion.role === 'OWNER' &&
+      sesion.orgId === orgId &&
+      (await esSuperadminReal(sesion.realUserId ?? sesion.userId))
+    ) {
+      return next()
+    }
+    return res.status(403).json({
+      success: false,
+      error: 'owner_required',
+      message: 'Sólo el dueño de la organización puede ver el registro de actividad.',
+    })
   } catch (error) {
     next(error)
   }
@@ -1632,32 +1672,38 @@ router.post(
  * GET /dashboard/organizations/:orgId/activity-log
  * Query activity logs with filters and pagination
  */
-router.get('/:orgId/activity-log', authenticateTokenMiddleware, checkOrgAccess, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { orgId } = req.params
-    const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query
+router.get(
+  '/:orgId/activity-log',
+  authenticateTokenMiddleware,
+  checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { orgId } = req.params
+      const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query
 
-    const result = await activityLogService.queryActivityLogs({
-      organizationId: orgId,
-      venueId: venueId as string | undefined,
-      staffId: staffId as string | undefined,
-      action: action as string | undefined,
-      entity: entity as string | undefined,
-      search: search as string | undefined,
-      startDate: startDate as string | undefined,
-      endDate: endDate as string | undefined,
-      page: page ? parseInt(page as string, 10) : undefined,
-      pageSize: pageSize ? parseInt(pageSize as string, 10) : undefined,
-    })
+      const result = await activityLogService.queryActivityLogs({
+        organizationId: orgId,
+        venueId: venueId as string | undefined,
+        staffId: staffId as string | undefined,
+        action: action as string | undefined,
+        entity: entity as string | undefined,
+        search: search as string | undefined,
+        startDate: startDate as string | undefined,
+        endDate: endDate as string | undefined,
+        page: page ? parseInt(page as string, 10) : undefined,
+        pageSize: pageSize ? parseInt(pageSize as string, 10) : undefined,
+      })
 
-    res.json({
-      success: true,
-      data: result,
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+      res.json({
+        success: true,
+        data: result,
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 /**
  * GET /dashboard/organizations/:orgId/activity-log/actions
@@ -1667,6 +1713,7 @@ router.get(
   '/:orgId/activity-log/actions',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
