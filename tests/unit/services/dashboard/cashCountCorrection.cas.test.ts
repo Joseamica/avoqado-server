@@ -128,3 +128,25 @@ describe('deleteShift — el candado del ciclo antes del borrado', () => {
     expect(prismaMock.shift.deleteMany).not.toHaveBeenCalled()
   })
 })
+
+/**
+ * hz:de3ca3e4:D1 (plan v11 C): «Corregir conteo» sólo cambia lo CONTADO. El esperado es el que se firmó (`actualAmount − overShort`),
+ * nunca uno recalculado con los movimientos: si después llegó una venta de $500 (marcada «llegó después»), el esperado sigue en $2,000.
+ */
+describe('correctCashCount — el esperado firmado no se mueve', () => {
+  it('🔴 con una venta tardía de $500 en la caja: $20,000 → $2,000 contra el esperado firmado de $2,000 ⇒ diferencia $0', async () => {
+    prismaMock.cashDrawerSession.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.cashDrawerSession.findFirst.mockResolvedValue({
+      id: CAJA,
+      status: 'CLOSED',
+      actualAmount: new Prisma.Decimal('20000'),
+      overShort: new Prisma.Decimal('18000'),
+      startingAmount: new Prisma.Decimal('2000'),
+      // Si el esperado saliera de los movimientos, la venta tardía lo subiría a $2,500.
+      events: [{ type: 'CASH_SALE', amount: new Prisma.Decimal('500') }],
+    })
+
+    await expect(correctCashCount(entrada)).resolves.toMatchObject({ expectedAmount: 2000, countedAfter: 2000, differenceAfter: 0 })
+    expect(prismaMock.cashDrawerSession.findFirst.mock.calls.some(([a]: any[]) => a?.select?.events)).toBe(false)
+  })
+})

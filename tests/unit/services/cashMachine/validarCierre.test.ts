@@ -162,6 +162,7 @@ describe('snapshotDeLaMaquina', () => {
       postCashSaleToDrawer({
         venueId: 'venue-1',
         paymentId: 'payment-1',
+        caja: { tipo: 'PRINCIPAL' as const },
         status: 'COMPLETED',
         type: 'REGULAR',
         method: pago.method,

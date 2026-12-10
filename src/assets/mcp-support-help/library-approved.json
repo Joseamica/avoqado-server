@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T18:53:32.044Z",
-  "approvedHash": "5823c583f436188e707fe517a5abfc8a7fb185a4b93eab9c64200ae443f2dbf9",
+  "approvedAt": "2026-12-10T00:30:17.335Z",
+  "approvedHash": "d7482d9d5593aab476fceb5baec6510e3c0bf256dc21eb8f62057ca31fcf976b",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -17,6 +17,12 @@
     },
     "android/caja/faltante-o-sobrante-del-corte": {
       "sha256": "970f8d14c82f68c1b7950a418430b5f2d54660e926f61b88bd3cd4eb04fd04fd",
+      "requiredPermissions": [
+        "payments:read"
+      ]
+    },
+    "android/caja/llego-despues-del-corte": {
+      "sha256": "ca8f70b6304f62867df7db0f6cfb3777f54ed7b86f40449181ad40871d18c21c",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -78,10 +84,16 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "170682b713a008ec90d17096000413820e4cd3fc05f293dbff762c8e679b5bcd",
+      "sha256": "43b466481be4ef383004b8a6288158087ff6beb99ca9ad25313a640d07f39051",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
+      ]
+    },
+    "android/cobro/caja-cerrada-al-cobrar": {
+      "sha256": "a633c78767942a7067dcbb7f2bc8a6d4bd6234e9a66425361a9bbc43a91dd0fd",
+      "requiredPermissions": [
+        "payments:create"
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
@@ -109,7 +121,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "39fbc12b330a5eac160386dab61ebe68c3547b033e39178b135240f2d9118c39",
+      "sha256": "fbb2c769505dccfdd50555644bf10ac951032ff6c976215cdba40a3724e13c87",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -433,6 +445,19 @@
         "shifts:update"
       ]
     },
+    "dashboard/caja/efectivo-sin-corte": {
+      "sha256": "2f91bfcac8305e9135ffbd2d5ad840c5e2fd66e2730cfe69bc46310d818c05c2",
+      "requiredPermissions": [
+        "shifts:read",
+        "payments:read"
+      ]
+    },
+    "dashboard/caja/llego-despues-de-cerrar": {
+      "sha256": "43cb5188ba9d52936d5ef75113b6055d949a2284fe4b8339f60c75e5c2801c21",
+      "requiredPermissions": [
+        "shifts:read"
+      ]
+    },
     "dashboard/caja/redondeo-de-efectivo": {
       "sha256": "d0b4908f32115358a7cc5d7f14f09c3baa21dde0b44ea8c6405a8221ec3a029c",
       "requiredPermissions": [
@@ -606,7 +631,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "9077d6d2a654787479f30037eb227ff65c23adc48de721a87b00c8e42e662230",
+      "sha256": "98799076d2cf55b994ba35268ec0c2541043897594ae74ae8754a4848719e739",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -685,7 +710,7 @@
       ]
     },
     "dashboard/equipo/gestionar-turnos": {
-      "sha256": "d299d91c61983a4ea9cee0db845af42a698aea8f856189fb0ffb96c73bdf6f2d",
+      "sha256": "fe7515cb914c0b9d245a06a10262fe848832985f1433e451adee20cfa485ae25",
       "requiredPermissions": [
         "shifts:read"
       ]
@@ -738,7 +763,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "0043cbac5882de19ad1e7ff159a0e708c19f61b0687f710d5b07ce9cb62503fe",
+      "sha256": "ef2345a44996236c75453f687a6bdbe018f9cda50ef49766254bd0b3cd03bc6c",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -747,7 +772,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "d3fa9c90a7c66cb7d985892c0eb6f36af9e534956d2ac41909d244b13493128d",
+      "sha256": "1b1166e2f39bcb1801e6a2c2b9e4f7e08f7101be3b1ee200f4be9d9b4aeea8d0",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -774,7 +799,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "3fa8ef8aea2fe002042206a50363cc0e944add15b98776b8c580a68eebf22616",
+      "sha256": "fd3d33b007f4606b53f45f8616ee27c1570337b0f469c1545124bb6a76249271",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1113,6 +1138,12 @@
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
+      ]
+    },
+    "dashboard/terminales/elegir-caja-de-un-aparato": {
+      "sha256": "49c065590879ee8d0663c97366cd619e299a2cfad0b62c2a579a412565f40fd0",
+      "requiredPermissions": [
+        "tpv:read"
       ]
     },
     "dashboard/terminales/gestionar-terminales": {
@@ -1526,7 +1557,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "6d47ae61a234c37f9fd681be4ddd5a53df0011358d7dff32783e7b2b36e7fffa",
+      "sha256": "71c4094e08aae1bd6886eab51b91a97c032834b497d8c349146c164572306867",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1557,7 +1588,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "fc4141d40598200a9eec88201f2af3ea38257d64d3a6050fda6b89fde3f27100",
+      "sha256": "e12bbb22c6ee48e887c4c3b7bb94a8585c9b2642ab8bd4b4b64f4e3f5be90424",
       "requiredPermissions": [
         "discounts:apply"
       ]

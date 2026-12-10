@@ -36,7 +36,8 @@ describe('getTenderBreakdown — agrega en SQL y acota el rango', () => {
     expect((prismaMock as any).payment.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         by: ['method'],
-        where: { venueId: VENUE, status: 'COMPLETED', createdAt: { gte: DESDE, lte: HASTA } },
+        // Varias cajas (D-M17d): sin aparato = la principal (con una sola caja y nadie en «Ninguna», los mismos pagos de antes).
+        where: { venueId: VENUE, status: 'COMPLETED', cashRegisterId: null, sinCaja: false, createdAt: { gte: DESDE, lte: HASTA } },
         _sum: { amount: true, tipAmount: true },
       }),
     )
@@ -96,5 +97,45 @@ describe('getTenderBreakdown — agrega en SQL y acota el rango', () => {
   it('rechaza un rango invertido (`to` antes de `from`)', async () => {
     await expect(getTenderBreakdown(VENUE, HASTA, DESDE)).rejects.toThrow(/anterior/)
     expect((prismaMock as any).payment.groupBy).not.toHaveBeenCalled()
+  })
+
+  // hz:de3ca3e4:D1 (plan v12 §6, B8): el corte firmado con foto se lee de ella; sin foto, la consulta de siempre.
+  it('🔴 B8: la sesión cerrada con su foto se lee de la foto y no consulta los pagos', async () => {
+    const foto = {
+      version: 1,
+      firmadoEn: '2026-12-08T22:00:00.000Z',
+      metodos: [
+        { method: 'CASH', destino: 'GAVETA', total: 320, tips: 20 },
+        { method: 'CARD', destino: 'OTRO', total: 550.5, tips: 50 },
+      ],
+    }
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockResolvedValueOnce({
+      desgloseAlFirmar: foto,
+      openedAt: new Date('2026-12-08T14:00:00Z'),
+      closedAt: new Date('2026-12-08T22:00:00Z'),
+    })
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect((prismaMock as any).cashDrawerSession.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 's1', venueId: VENUE, status: 'CLOSED' } }),
+    )
+    expect(r.tenderBreakdown).toEqual([
+      { method: 'CARD', total: 550.5, tips: 50 },
+      { method: 'CASH', total: 320, tips: 20 },
+    ])
+    expect(r.totalTips).toBe(70)
+    expect(r.desgloseAlFirmar).toEqual(foto)
+    expect((prismaMock as any).payment.groupBy).not.toHaveBeenCalled()
+  })
+
+  it('B8: un corte de antes de la foto (sin ella) se lee con la consulta de siempre', async () => {
+    ;(prismaMock as any).cashDrawerSession.findFirst
+      .mockResolvedValueOnce({ desgloseAlFirmar: null, openedAt: DESDE, closedAt: HASTA })
+      .mockResolvedValueOnce({ id: 's1', cashRegisterId: null, openedAt: DESDE, closedAt: HASTA })
+    ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
+    ;(prismaMock as any).payment.groupBy.mockResolvedValue([grupo('CASH', 100, 0)])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect((prismaMock as any).payment.groupBy).toHaveBeenCalled()
+    expect(r.tenderBreakdown).toEqual([{ method: 'CASH', total: 100, tips: 0 }])
+    expect(r).not.toHaveProperty('desgloseAlFirmar')
   })
 })

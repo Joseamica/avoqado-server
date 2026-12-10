@@ -188,7 +188,7 @@ import {
   bulkConfirmIncidentSchema,
 } from '../schemas/dashboard/settlementIncident.schema'
 import { createCloseoutSchema, closeoutHistoryQuerySchema } from '../schemas/dashboard/cashCloseout.schema'
-import { updateTerminalTpvSettingsSchema, updateTpvSchema } from '../schemas/dashboard/tpv.schema'
+import { setCajaDelAparatoSchema, updateTerminalTpvSettingsSchema, updateTpvSchema } from '../schemas/dashboard/tpv.schema'
 import { ListDeviceMenuOptionsSchema, ListDeviceMenusSchema, SetTerminalMenusSchema } from '../schemas/dashboard/deviceMenus.schema'
 import {
   loginSchema,
@@ -5139,6 +5139,40 @@ router.put(
 
 /**
  * @openapi
+ * /api/v1/dashboard/venues/{venueId}/tpv/{tpvId}/caja:
+ *   put:
+ *     tags: [Terminals]
+ *     summary: Elegir la caja de un aparato (varias cajas). Aplica desde el siguiente cobro; lo ya cobrado no se mueve.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: venueId, required: true, schema: { type: string } }
+ *       - { in: path, name: tpvId, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [id]
+ *             properties:
+ *               id: { type: string, nullable: true, description: 'null = «Caja principal»' }
+ *               ninguna: { type: boolean, description: '«Ninguna»: el aparato no maneja efectivo (nunca en una TPV)' }
+ *     responses:
+ *       200: { description: '{ caja: { id, nombre, ninguna, efectiva }, cambio, efectivoHoyEnLaAnterior: { cents, cajaNombre } | null }' }
+ *       400: { description: 'APP_VIEJA_PARA_OTRA_CAJA · CAJA_NINGUNA_NO_EN_TPV · CAJA_DE_OTRA_SUCURSAL · CAJA_ARCHIVADA' }
+ *       403: { description: 'Sin cash-registers:manage («Administrar cajas»)' }
+ *       409: { description: 'TERMINAL_MOVED: el aparato ya no es de esta sucursal' }
+ */
+router.put(
+  '/venues/:venueId/tpv/:tpvId/caja',
+  authenticateTokenMiddleware,
+  checkPermission('cash-registers:manage'),
+  validateRequest(setCajaDelAparatoSchema),
+  tpvController.setCajaDelAparatoHandler,
+)
+
+/**
+ * @openapi
  * /api/v1/dashboard/venues/{venueId}/tpv/{tpvId}/menus:
  *   put:
  *     tags: [Terminals]
@@ -9102,6 +9136,13 @@ router.get(
   checkPermission('shifts:read'),
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerController.getDrawerSessions,
+)
+// hz:de3ca3e4:D1 (plan v12 §4): «Efectivo sin corte», la misma lista que el POS. Son cobros, no el esperado de una caja: `payments:read`.
+router.get(
+  '/venues/:venueId/cash-without-drawer',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  cashDrawerController.getEfectivoSinCorte,
 )
 
 // ── Máquina de efectivo · «Cobros de la máquina en duda» (fase 1a, R4-4) ────────────────────────────────────────────

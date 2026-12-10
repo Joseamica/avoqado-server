@@ -128,7 +128,7 @@ describe('D16: la TPV mide el mínimo contra lo que queda de la cuenta', () => {
       // (el cupón no se mide contra sí mismo), y sigue puesto una sola vez.
       expect(await applyCouponCode(venueId, limpia.id, codigo, staffVenueId)).toMatchObject({
         success: false,
-        error: 'This coupon has already been applied to this order',
+        error: 'Este cupón ya está en la cuenta.',
       })
       expect(await prisma.orderDiscount.count({ where: { orderId: limpia.id, discountId: ids.CUPON_500 } })).toBe(1)
       // Codex r2 #4: entre los dos toques OTRA CAJERA puso $25 (la cuenta ya no llega a $500 sin el cupón): el aviso sigue siendo
@@ -138,9 +138,16 @@ describe('D16: la TPV mide el mínimo contra lo que queda de la cuenta', () => {
       })
       expect(await applyCouponCode(venueId, limpia.id, codigo, staffVenueId)).toMatchObject({
         success: false,
-        error: 'This coupon has already been applied to this order',
+        error: 'Este cupón ya está en la cuenta.',
       })
       expect(await prisma.orderDiscount.count({ where: { orderId: limpia.id, discountId: ids.CUPON_500 } })).toBe(1)
+      // hz:9520ac8a:D2 (Codex r1 #9): entre los dos toques la cuenta quedó pagada: el segundo toque sigue diciendo que el cupón ya
+      // entró (antes decía «ya está pagada», y el MESERO creía que su cupón no se había puesto).
+      await prisma.order.update({ where: { id: limpia.id }, data: { paymentStatus: 'PAID' } })
+      expect(await applyCouponCode(venueId, limpia.id, codigo, staffVenueId)).toMatchObject({
+        success: false,
+        error: 'Este cupón ya está en la cuenta.',
+      })
     } finally {
       await prisma.discount.update({ where: { id: ids.CUPON_500 }, data: { active: false } })
     }

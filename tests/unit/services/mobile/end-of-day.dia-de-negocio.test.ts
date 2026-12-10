@@ -116,7 +116,22 @@ describe('getEndOfDaySummary · día de negocio de 4:00 a 4:00', () => {
 
     const r: any = await conMarca(new Date('2026-12-05T07:30:00.000Z'))
 
-    expect(Object.keys(r).sort()).toEqual(['clockedInStaff', 'from', 'openChecks', 'openDrawers', 'readyToClose', 'sales', 'to'])
+    // Varias cajas (Task 8) suma campos ADITIVOS; los de siempre siguen todos.
+    expect(Object.keys(r).sort()).toEqual(
+      [
+        'clockedInStaff',
+        'from',
+        'openChecks',
+        'openDrawers',
+        'readyToClose',
+        'sales',
+        'to',
+        'listoParaCerrar',
+        'porCaja',
+        'porCajaTotal',
+        'sinCajaCents',
+      ].sort(),
+    )
     expect(r.sales).toEqual({
       totalCents: 11000,
       tipsCents: 1000,

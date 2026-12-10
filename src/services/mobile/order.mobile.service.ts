@@ -1,4 +1,5 @@
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
@@ -49,7 +50,7 @@ import { validateStaffVenue } from '../../utils/staff-venue.util'
 import { anotarVendedorDeBajaEnTx, validarVendedor, type VendedorDeBaja } from '../shared/vendedorDadoDeBaja'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { generateAndStoreReceipt } from '../dashboard/receipt.dashboard.service'
-import { DESCUENTO_SOLO_CON_CODIGO, getCustomerDiscounts } from '../dashboard/discountEngine.service'
+import { DESCUENTO_SOLO_CON_CODIGO, PREMIO_DE_OTRO_CLIENTE, getCustomerDiscounts } from '../dashboard/discountEngine.service'
 import {
   resolveTenderForCharge,
   computeTenderCommission,
@@ -122,7 +123,7 @@ import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { assertVenueSalesEnabledInTx } from '../../utils/ventasApagadas'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '../shared/tenderSemantics'
-import { esChoqueDelUnico, turnoAbiertoDelNegocio, type UnicoParcial } from '../shared/turnoDeCaja'
+import { esChoqueDelUnico, turnoAbiertoDeLaCaja, type UnicoParcial } from '../shared/turnoDeCaja'
 import {
   clienteYaLigadoALaVenta,
   esChoqueDeUnico,
@@ -170,6 +171,8 @@ import {
   ORDER_LOCK_WAIT_BUDGET,
   claimShiftForCapturedPayment,
   marcaDeCajaDeLaVenta,
+  guardarLaCajaDelCobroEnTx,
+  marcasDeLaVenta,
   marcasDeVentaApartada,
   turnoDeLaOrdenQueNace,
   ventaDeLaColaEnTx,
@@ -261,12 +264,16 @@ import {
   type CambioDePrecio,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   abonoDeLaCuentaEnTx,
+  alBajarElTotalEnTx,
   rechazarSiHayCobroEnLaTerminal,
   textoDeCuentaConAbono,
+  totalSinPropinaDeLaCabecera,
 } from '../shared/cuentaConAbono'
 
 /**
@@ -2560,7 +2567,6 @@ export async function crearVentaDeMostradorEnTx(
   // (`../shared/turnoDeCaja.ts`), resuelto con el MISMO cliente de la transacción — pasar
   // `prisma` aquí se saldría de ella. Desde la fase 1, `getActiveShifts` cuenta las órdenes
   // del turno agrupando por `Order.shiftId`. Opcional: sin turno abierto la venta ocurre igual.
-  const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
   // «Cobrar sin red» (D4): una venta tardía de un turno que ya no es el vivo no entra al nuevo (su pago tampoco: `registrarAbonoEnTx`).
   // Codex servidor r1 #1: sólo si es un turno REAL de este negocio; uno inventado o ajeno se ignora (el vivo, como hoy).
   // S3: también la caja que el POS capturó al vender (su turno ligado, o «caja cerrada sin turno» ⇒ aparte). Una sola regla con el
@@ -2571,6 +2577,13 @@ export async function crearVentaDeMostradorEnTx(
     porConciliar: input.turnoPorConciliar === true,
     turnoDelServidor: input.turnoDelServidor === true,
   })
+  // Varias cajas: el turno vivo es el de la caja en que se VENDIÓ (la caja capturada o su turno; si no, lo que dijo el cobro o el
+  // aparato), la misma que el claim le da a su pago: la orden y su cobro quedan en el mismo turno.
+  const cajaDeLaVenta = await cajaDelCobroDeLaPeticion(tx, venueId, {
+    sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
+    turnoCapturadoId: ventaDeLaCola.expectedShiftId,
+  })
+  const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, cajaDeLaVenta)
   const turnoDeLaOrden = await turnoDeLaOrdenQueNace(tx, venueId, ventaDeLaCola, turnoVivo)
 
   const createdOrder = await tx.order.create({
@@ -4010,12 +4023,6 @@ export async function applyOrderDiscountInTransaction(
     include: { _count: { select: { couponCodes: { where: { active: true } } } } },
   })
   if (!discount) throw new NotFoundError('Descuento no encontrado')
-  // hz:3f9045b4:D2: el que tiene cupón activo sólo se da con su código (la regla de la TPV, D4: `conCuponActivo`), salvo el asignado que
-  // la clienta de la cuenta puede usar hoy. La cola sin red lo aplica igual: la mesa ya lo dio y un rechazo la mandaría a cuarentena.
-  if (!opciones.enLaCola && (discount._count?.couponCodes ?? 0) > 0) {
-    const suyos = order.customerId ? await getCustomerDiscounts(venueId, order.customerId, Number(order.subtotal), tx) : []
-    if (!suyos.some(d => d.id === discountId)) throw new BadRequestError(DESCUENTO_SOLO_CON_CODIGO, 'DESCUENTO_SOLO_CON_CODIGO')
-  }
   // D16 (hz:a3cf9914:D16): la «Compra mínima» del catálogo vale en Mesas para todo tipo (cortesía incluida). Parada de Codex r4, rumbo A:
   // se compara con la cuenta que el SERVIDOR acaba de guardar, no con una calculada aparte. La base es lo que queda de los productos
   // sin ESTE descuento (su importe ya re-derivado): el combo a su precio, menos los descuentos ya puestos (de cuenta, dirigidos, el
@@ -4069,6 +4076,20 @@ export async function applyOrderDiscountInTransaction(
   // D16 (Codex r2 #3): en línea, un descuento DE CUENTA ya puesto dice «ya está aplicado» antes que la vigencia y el tope: si esta mesa
   // gastó el último uso, tocarlo otra vez decía «agotado». Uno de producto o categoría sigue con el alcance primero (D3, abajo).
   if (opciones.enLaCola || discount.scope === 'ORDER') await rechazarSiYaAplicado(discountId)
+  // hz:3f9045b4:D2: el que tiene cupón activo sólo se da con su código (la regla de la TPV, D4: `conCuponActivo`), salvo el asignado que
+  // la clienta de la cuenta puede usar hoy. hz:9520ac8a:D4: el premio de referidos (el permanente no tiene cupón) es de UNA clienta, con
+  // la misma excepción (la lista del POS ya no lo trae). La cola sin red lo aplica igual: la mesa ya lo dio y un rechazo la mandaría a
+  // cuarentena. Va después de «ya está aplicado» (Codex D4 r1 #3): el reenvío de uno ya puesto en una cuenta que luego cambió de
+  // clienta dice eso, no que elija a otra.
+  const premioDeReferidos = discount.source === 'REFERRAL_TIER'
+  if (!opciones.enLaCola && (premioDeReferidos || (discount._count?.couponCodes ?? 0) > 0)) {
+    const suyos = order.customerId ? await getCustomerDiscounts(venueId, order.customerId, Number(order.subtotal), tx) : []
+    if (!suyos.some(d => d.id === discountId)) {
+      throw premioDeReferidos
+        ? new BadRequestError(PREMIO_DE_OTRO_CLIENTE, 'PREMIO_DE_OTRO_CLIENTE')
+        : new BadRequestError(DESCUENTO_SOLO_CON_CODIGO, 'DESCUENTO_SOLO_CON_CODIGO')
+    }
+  }
   // D17 (hz:a3cf9914:D17): lo que la mesa dio sin red se mide a la hora del toque; vencer mientras subía ya no lo rechaza.
   // D17 + Codex r2 #2: de la cola entra si estaba vigente al TOCARLO o si lo está ahora (lo que hoy entra sigue entrando). Si no estaba
   // vigente al tocarlo (empezó después o ya había vencido), se mide todo a la hora de proceso, como siempre.
@@ -4371,7 +4392,19 @@ export async function removeOrderDiscountInTransaction(
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, paymentStatus: true, paidAmount: true, tipAmount: true, discountAmount: true, originSystem: true },
+    select: {
+      id: true,
+      paymentStatus: true,
+      paidAmount: true,
+      tipAmount: true,
+      discountAmount: true,
+      originSystem: true,
+      subtotal: true,
+      serviceChargeAmount: true,
+      contratoDePrecio: true,
+      taxAmount: true,
+      status: true,
+    },
   })
   if (!order) throw new NotFoundError('Order not found')
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
@@ -4405,7 +4438,10 @@ export async function removeOrderDiscountInTransaction(
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
   const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx ? Number(order.tipAmount || 0) : 0
-  const t = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, propinaYaCobrada)
+  // D3 «D»: si re-derivar los demás BAJA la cuenta, la puerta común decide (lo cobrado, la terminal). «Antes» es la cabecera leída arriba,
+  // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
+  const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
+  const t = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, propinaYaCobrada, puerta)
   return { row, refund: refunded, stampRefund: stamp, totals: t }
 }
 
@@ -4664,7 +4700,8 @@ export async function splitOrderItemsInTransaction(
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(source.status)) {
     throw new BadRequestError('La cuenta ya está cerrada')
   }
-  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL') {
+  // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
+  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
     throw new BadRequestError('No se puede separar una cuenta ya pagada')
   }
   // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
@@ -4767,7 +4804,9 @@ export async function splitOrderItemsInTransaction(
     })
   }
 
-  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx)
+  // D3 «D» (Codex r5 #1, r6 #5): con la terminal cobrando, separar dejaría el origen debajo de lo que va a cobrar; lo decide la puerta
+  // común, DESPUÉS de los rechazos definitivos de arriba (si fuera antes, la cola esperaría por algo que ya no va a pasar).
+  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx, 0, { venueId })
   const dst = await recalculateOrderTotals(created.id, 0, 0, tx)
   return {
     source,
@@ -4875,7 +4914,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(source.status)) {
     throw new BadRequestError('La cuenta ya está cerrada')
   }
-  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL') {
+  // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja.
+  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
     throw new BadRequestError('No se puede dividir una cuenta ya pagada')
   }
   // 🔴 R14-1: una cuenta con vales de mostrador no se divide por puesto (mismo guarda que separar).
@@ -4960,7 +5000,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
 
   // 🔴 Recalcular DENTRO de la tx (auditoría): un crash después del commit y
   // antes del recálculo dejaría el origen sobre-cobrando los asientos movidos.
-  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx)
+  // D3 «D»: igual que separar, la puerta común en el origen y después de los rechazos definitivos.
+  const src = await recalculateOrderTotals(source.id, 0, Number(source.paidAmount || 0), tx, 0, { venueId })
   const totalsPerSeat = []
   for (const r of results) {
     const t = await recalculateOrderTotals(r.id, 0, 0, tx)
@@ -5071,7 +5112,22 @@ export async function mergeOrdersInTransaction(
   const [target, source] = await Promise.all([
     tx.order.findFirst({
       where: { id: targetOrderId, venueId },
-      select: { id: true, orderNumber: true, status: true, paymentStatus: true, paidAmount: true, tableId: true, ...valesDeLaCuenta },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        paymentStatus: true,
+        paidAmount: true,
+        tipAmount: true,
+        tableId: true,
+        // D3 (Codex r7 #1): el total del destino ANTES de juntar, para la puerta.
+        subtotal: true,
+        discountAmount: true,
+        serviceChargeAmount: true,
+        contratoDePrecio: true,
+        taxAmount: true,
+        ...valesDeLaCuenta,
+      },
     }),
     tx.order.findFirst({
       where: { id: sourceOrderId, venueId },
@@ -5102,7 +5158,8 @@ export async function mergeOrdersInTransaction(
     if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(order.status)) {
       throw new BadRequestError(`La cuenta ${label} ya está cerrada`)
     }
-    if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+    // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (las dos, bajo el candado de arriba).
+    if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, order))) {
       throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar`)
     }
   }
@@ -5355,7 +5412,16 @@ export async function mergeOrdersInTransaction(
   const totals = await recalculateOrderTotals(target.id, 0, Number(freshTarget.paidAmount || 0), tx)
   const { syncAutomaticServiceChargesInTransaction } = await import('./service-charge.mobile.service')
   const chargeCapture: AutomaticServiceChargeCapture = { createdIds: [], deletedIds: [], recalculatedIds: [] }
-  const finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture)) ?? totals
+  const finalTotals = (await syncAutomaticServiceChargesInTransaction(tx, venueId, target.id, chargeCapture, false)) ?? totals
+  // D3 «D» (Codex r7 #1): UNA comparación del total FINAL del destino contra el de antes de juntar (sin propina), no contra el
+  // intermedio: si baja con la terminal cobrándolo, espera; si sube (un cargo automático viejo que se va), entra.
+  await alBajarElTotalEnTx(tx, {
+    venueId,
+    orderId: target.id,
+    cabecera: target,
+    antesSinPropina: totalSinPropinaDeLaCabecera(target),
+    nuevoSinPropina: finalTotals.total,
+  })
   const currentTargetCharges = await targetChargeAmounts()
   for (const [id, amount] of currentTargetCharges) {
     const prior = priorTargetCharges.get(id)
@@ -5978,6 +6044,11 @@ export interface AbonoEnTxEntrada {
   shiftIdDeLaVenta?: string
   /** S3: `CashPaymentInput.cashDrawerSessionId`. */
   cashDrawerSessionId?: string
+  /**
+   * hz:de3ca3e4:D1 (v12.3 B1): el abono `COLLECT` de un «Cambio»: la gaveta que eligió el aparato (`settlement.cashDrawerSessionId`). Va
+   * a ESA gaveta (normal si sigue abierta; «llegó después» si ya la firmaron), nunca a otra abierta después. No toca el turno de la venta.
+   */
+  cajaDelCambio?: string | null
   /** S3: el serial de la terminal del TOKEN (para el texto del aviso de venta apartada); el POS no lo tiene. */
   terminalSerial?: string | null
   /** S6: la terminal del token, ya resuelta en este negocio. Con ella el pago lleva su `terminalId` y la fuente `TPV`. */
@@ -5997,6 +6068,8 @@ export interface AbonoEnTx {
   cajaAlCobrarId: string | null
   /** S3 (Codex r6 código #1): es la caja que el POS capturó al cobrar sin red; vale también si la cerró el sistema sin conteo. */
   cajaAlCobrarEsDeLaVenta: boolean
+  /** Task 7: la apertura de esa caja. Un cobro de la cola hecho ANTES de ella se decide con `cajonQueAdoptaElCobro`. */
+  cajaAlCobrarAbrio?: Date | null
   newPayment: any
   /** El `paymentStatus` que se GUARDÓ (una venta cerrada conserva el suyo: REFUNDED sigue REFUNDED). */
   paymentStatus: 'PAID' | 'PARTIAL' | 'REFUNDED'
@@ -6119,6 +6192,8 @@ export async function registrarAbonoEnTx(
     // rechazo en vivo y a repetírselo a la cola (hz:52819893:D6, nunca publicado): con la respuesta perdida, la cajera ya tenía el
     // efectivo y quedaba en el cajón fuera de Avoqado, con la mesa trabada en esa caja. Ni Toast ni Square rechazan dinero ya cobrado.
   }
+  // hz:e313e873:D1: ya resuelta la llave y antes de reabrir, que ya escribe la cuenta: este abono compara la versión y la sube él mismo.
+  await declararVersionPropia(tx, orderId)
   if (ctx.rechazoDelPersonal) throw ctx.rechazoDelPersonal
   // Pedidos en línea fase 2: un pedido pagado con tarjeta en línea no se cobra en caja (efectivo, registro manual, saldo, ni la cola
   // sin red: su 409 la deja REJECTED). Bajo el candado de la Order, antes de escribir nada. Pagar al recoger no cambia.
@@ -6523,7 +6598,9 @@ export async function registrarAbonoEnTx(
   const shiftTip = new Prisma.Decimal(tipDecimal)
   const ventaDeLaCola = await ventaDeLaColaEnTx(tx, venueId, {
     shiftIdDeLaVenta: entrada.shiftIdDeLaVenta,
-    cashDrawerSessionId: entrada.isOfflineReplay === true ? entrada.cashDrawerSessionId : null,
+    // vc-r7 #2: también en línea. El cobro hecho con la caja A abierta va a A (o aparte con aviso si ya la firmaron), nunca a la que se
+    // abrió después de su toque. Sólo `/pay` la pasa (y la cola); sin ella, como siempre.
+    cashDrawerSessionId: entrada.cashDrawerSessionId,
     porConciliar: entrada.turnoPorConciliar === true,
     turnoDelServidor: entrada.turnoDelServidor === true,
   })
@@ -6565,6 +6642,23 @@ export async function registrarAbonoEnTx(
     logger.warn(`payCash: la copia del ticket no cuadra con lo cobrado o no cabe; no se guarda (orden ${orderId})`)
   }
 
+  const horaDelAparatoDelCobro = entrada.createdAt
+    ? null
+    : horaRealDelAparato(
+        {
+          isOfflineReplay: entrada.isOfflineReplay,
+          createdAtLocal: entrada.horaDelAparato !== undefined ? entrada.horaDelAparato : entrada.createdAtLocal,
+        },
+        llegadaDeLaPeticion(entrada.llegada),
+      )
+  // Varias cajas (D-M4): la caja en que se hizo el cobro (la sesión o el turno que capturó la venta de la cola, si no lo que dijo el
+  // cobro o el aparato); la extensión la pone en este create.
+  const cajaDelCobroPreparada = await prepararCajaDelCobro(tx, venueId, {
+    sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
+    turnoCapturadoId: entrada.turnoDelServidor === true ? null : (entrada.shiftIdDeLaVenta ?? null),
+    clientCreatedAt: horaDelAparatoDelCobro,
+  })
+
   const newPayment = await tx.payment.create({
     data: {
       venueId,
@@ -6574,15 +6668,7 @@ export async function registrarAbonoEnTx(
       // Con una fecha contable explícita (operación compuesta, nunca de la cola) no se escribe: su `createdAt` ya es la que vale.
       // La cota de 24 h se mide contra la LLEGADA de la petición (Codex D93 r2 #2), no contra el momento de escribir.
       // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
-      clientCreatedAt: entrada.createdAt
-        ? null
-        : horaRealDelAparato(
-            {
-              isOfflineReplay: entrada.isOfflineReplay,
-              createdAtLocal: entrada.horaDelAparato !== undefined ? entrada.horaDelAparato : entrada.createdAtLocal,
-            },
-            llegadaDeLaPeticion(entrada.llegada),
-          ),
+      clientCreatedAt: horaDelAparatoDelCobro,
       processorData: copiaDelTicket ? ({ lineasDelTicket: copiaDelTicket } as unknown as Prisma.InputJsonValue) : undefined,
       amount: amountDecimal,
       tipAmount: tipDecimal,
@@ -6600,10 +6686,12 @@ export async function registrarAbonoEnTx(
       shiftId: shiftClaim.shiftId,
       // D4: su efectivo ya lo contó el cajón de SU turno (cerrado); la marca le dice al barrido del cajón que no lo adopte.
       // S3: la venta apartada por su caja cerrada sin turno lleva su propia marca (mismo trato: ni cajón de hoy ni corte por su orden).
-      // Codex r6 código #1: la no apartada lleva su caja capturada, para que el barrido la reponga ahí y no por la hora del cobro.
-      posRawData:
-        marcasDeVentaApartada({ saleShiftId: shiftClaim.saleShiftId, saleDrawerId: shiftClaim.saleDrawerId }) ??
+      // Codex r6 código #1: lleva su caja capturada, para que el barrido la reponga ahí y no por la hora del cobro. hz:de3ca3e4:D1 (#3):
+      // también la apartada, para que el barrido la reponga en ESA caja si la cerró el sistema sin conteo.
+      posRawData: marcasDeLaVenta(
+        marcasDeVentaApartada({ saleShiftId: shiftClaim.saleShiftId, saleDrawerId: shiftClaim.saleDrawerId }),
         marcaDeCajaDeLaVenta(ventaDeLaCola.cajaId),
+      ),
       // 🛡️ Llave de idempotencia: el índice único [venueId, idempotencyKey]
       // hace que un reintento del cliente choque (P2002) o se atrape arriba,
       // nunca cree un segundo pago.
@@ -6776,31 +6864,40 @@ export async function registrarAbonoEnTx(
       payload: { expectsSettlement: true },
     })
   }
-  // La caja ABIERTA al cobrar se fija aquí: el movimiento de efectivo va a ESA sesión y sólo si sigue abierta. Una caja
-  // abierta DESPUÉS del cobro (cierre + apertura a media transacción) no se lo queda: lo repone el conciliador.
-  // D4: el efectivo de una venta tardía ya lo contó el cajón de SU turno (cerrado): no entra a la caja abierta de hoy. S3: lo mismo si
-  // quedó aparte por su caja cerrada sin turno (veto de la rama TPV, que se conserva aunque la caja de la venta esté abierta).
-  // Codex r5 código #3: el replay con su caja capturada sólo anota en ESA caja; nunca en la que se abrió después. Codex r6 código #1: vale
-  // abierta o cerrada SOLA por el sistema (sin conteo: el billete está ahí y nadie firmó); contada, la repone el barrido en su ventana.
-  // Un cobro en línea, como antes.
+  // hz:de3ca3e4:D1 (plan v12 §3): la caja ABIERTA al cobrar se lee aquí y es la captura del cobro en línea (va a ESA gaveta: normal, o
+  // «llegó después» si la firman antes de anotarlo). Una gaveta abierta DESPUÉS del cobro no se lo queda. La venta de un turno o caja ya
+  // cerrados (D4/S3) y la de la cola con su caja ya traen su captura en las marcas del pago.
+  // Varias cajas (Task 5): la abierta de la caja DEL COBRO (la que `prepararCajaDelCobro` le puso al pago); «Ninguna», ninguna.
   const cajaAlCobrar =
     shiftClaim.saleShiftId || shiftClaim.saleDrawerId
       ? null
-      : await tx.cashDrawerSession.findFirst({
-          where: ventaDeLaCola.cajaId
-            ? {
-                id: ventaDeLaCola.cajaId,
-                venueId,
-                OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }],
-              }
-            : { venueId, status: 'OPEN', openedAt: { lte: newPayment.createdAt } },
-          select: { id: true },
-        })
+      : ventaDeLaCola.cajaId
+        ? await tx.cashDrawerSession.findFirst({
+            where: {
+              id: ventaDeLaCola.cajaId,
+              venueId,
+              OR: [{ status: 'OPEN' }, { status: 'CLOSED', actualAmount: null, closedByStaffId: null }],
+            },
+            select: { id: true, openedAt: true },
+          })
+        : // Codex v12 r1 #1 / v12.3 B1: esa caja se GUARDA en el pago (la marca `cajaDeLaVenta`), en esta misma transacción, por el ayudante
+          // común de todos los escritores de efectivo. Así, si alguien firma antes de que se anote el movimiento, el barrido de la firma lo
+          // encuentra y entra NORMAL a ese corte. Lo cobrado, según el aparato, antes de que abriera no se guarda (lo decide la regla de hoy).
+          await guardarLaCajaDelCobroEnTx(tx, {
+            venueId,
+            paymentId: newPayment.id,
+            caja: cajaDelCobroPreparada,
+            llegada: newPayment.createdAt,
+            horaDelCobro: newPayment.horaDelCobro ?? null,
+            efectivo: countsAsDrawerCash,
+            pedida: entrada.cajaDelCambio ?? null,
+          })
   await input.dentroDeLaTx?.(tx, { orderId, paymentId: newPayment.id })
 
   return {
     cajaAlCobrarId: cajaAlCobrar?.id ?? null,
     cajaAlCobrarEsDeLaVenta: Boolean(ventaDeLaCola.cajaId),
+    cajaAlCobrarAbrio: cajaAlCobrar?.openedAt ?? null,
     newPayment,
     paymentStatus: cobro.paymentStatus,
     isFullyPaid: efectosDeSaldar,
@@ -7399,16 +7496,29 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   //
   // Los retornos idempotentes de arriba (llave repetida, ganador de la carrera P2002)
   // NO llaman aquí a propósito: el movimiento lo creó la llamada que sí cobró.
-  // Sin caja abierta al cobrar no hay movimiento: como el conciliador, una venta sin caja no entra a la que se abra después.
-  if (paymentResult.cajaAlCobrarId)
+  // hz:de3ca3e4:D1 (plan v12 §3): la caja la decide `destinoDelEfectivo` dentro de `postCashSaleToDrawer`, igual que en el conciliador:
+  // con captura → esa, normal o «llegó después» (nunca otra). Captura: las marcas del pago (la caja que traía la cola, `cajaDeLaVenta`;
+  // la de un turno o caja ya cerrados) o la gaveta ABIERTA leída dentro de la transacción del cobro. Si el aparato dice que cobró antes
+  // de que esa gaveta abriera, no es captura: la hora del aparato sólo aparta y decide la regla de hoy. Sin destino → «sin corte».
+  {
+    const horaDelAparato: Date | null = paymentResult.newPayment?.horaDelCobro ?? null
+    const capturaDeLaTx =
+      paymentResult.cajaAlCobrarId &&
+      !paymentResult.cajaAlCobrarEsDeLaVenta &&
+      !(horaDelAparato && paymentResult.cajaAlCobrarAbrio && horaDelAparato < paymentResult.cajaAlCobrarAbrio)
+        ? paymentResult.cajaAlCobrarId
+        : null
     try {
       const { postCashSaleToDrawer } = await import('@/services/shared/cashDrawerPosting')
       await postCashSaleToDrawer({
         venueId,
         paymentId: payment.id,
-        targetSessionId: paymentResult.cajaAlCobrarId,
-        exigirAbierta: true,
-        admiteCerradaSinConteo: paymentResult.cajaAlCobrarEsDeLaVenta,
+        caja: cajaDelPago(paymentResult.newPayment),
+        ...(capturaDeLaTx ? { targetSessionId: capturaDeLaTx } : {}),
+        posRawData: paymentResult.newPayment.posRawData ?? null,
+        shiftId: paymentResult.newPayment.shiftId ?? null,
+        llegada: paymentResult.newPayment.createdAt,
+        horaDelCobro: paymentResult.newPayment.horaDelCobro ?? null,
         // El método REAL: un cobro declarado a mano (terminal ajena, transferencia)
         // o con un tender del catálogo viaja por este mismo servicio y NUNCA entró al
         // cajón — salvo que el tender diga explícitamente que sí (vale de despensa).
@@ -7434,6 +7544,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
         error: err instanceof Error ? err.message : String(err),
       })
     }
+  }
 
   // Inventory deduction on full payment (platform rule: stock deducts ONLY when
   // fully paid). This path historically skipped deduction entirely — cash sales

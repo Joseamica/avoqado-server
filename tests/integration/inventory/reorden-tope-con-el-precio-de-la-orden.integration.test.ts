@@ -107,6 +107,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     insumos = 1,
     consumo = 72,
     distintasUnidades = false,
+    ivasCompra = [] as Array<'IVA_16' | 'IVA_0' | 'EXENTO'>,
   } = {}) {
     const sufijo = `${Date.now()}-${Math.random().toString(36).slice(2)}`
     const org = await prisma.organization.create({
@@ -144,6 +145,8 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
           reorderPoint: new Decimal(10),
           costPerUnit: new Decimal(100),
           avgCostPerUnit: new Decimal(100),
+          // D8: el IVA de compra de cada insumo (sin decirlo, el de siempre: IVA_16).
+          ...(ivasCompra[k] && { ivaCompra: ivasCompra[k] }),
         },
       })
       await prisma.supplierPricing.create({
@@ -493,6 +496,82 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     expect(res.ordersCreated).toBe(1)
     const orden = await prisma.purchaseOrder.findFirstOrThrow({ where: { venueId: n.venueId } })
     expect(orden.total.toNumber()).toBeLessThanOrEqual(tope)
+  })
+
+  // D8 (hz:b269897f:D8): el tope, el pedido mínimo y la orden cuentan el IVA de compra de CADA insumo, no un 16 % fijo.
+  describe('D8 · IVA de compra por insumo en el reorden', () => {
+    /** Dos insumos de $100 sin IVA de por medio (2 × $50): tortilla IVA_0 y detergente IVA_16. Con IVA: $100 + $116 = $216. */
+    const tortillaYDetergente = () =>
+      negocioConDescuentoPorVolumen({ precio: '50', descuento: '0', insumos: 2, consumo: 4, ivasCompra: ['IVA_0', 'IVA_16'] })
+
+    const items = (ordenId: string) => prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: ordenId }, orderBy: { total: 'asc' } })
+
+    it('🔴 con tope $216 entran los dos; la orden guarda cada renglón con su IVA, $200 + $16 = $216, y la tasa efectiva', async () => {
+      const n = await tortillaYDetergente()
+      const res = await correr(n.venueId, { enabled: true, dailyCapMxn: 216, minUrgency: 'LOW' }, reordenPremium)
+      expect(res).toMatchObject({ ordersCreated: 1, itemsOrdered: 2, skippedCap: 0 })
+
+      const orden = await prisma.purchaseOrder.findFirstOrThrow({ where: { venueId: n.venueId } })
+      expect([orden.subtotal, orden.taxAmount, orden.total].map(v => v.toFixed(2))).toEqual(['200.00', '16.00', '216.00'])
+      expect(orden.taxRate.toString()).toBe('0.08')
+      const renglones = await items(orden.id)
+      const porInsumo = new Map(renglones.map(r => [r.rawMaterialId, r.ivaCompra]))
+      expect(porInsumo.get(n.rawMaterialIds[0])).toBe('IVA_0')
+      expect(porInsumo.get(n.rawMaterialIds[1])).toBe('IVA_16')
+    })
+
+    it('🔴 con tope $215.99 sólo entra uno: lo que cabe, según la regla de D42', async () => {
+      const n = await tortillaYDetergente()
+      const res = await correr(n.venueId, { enabled: true, dailyCapMxn: 215.99, minUrgency: 'LOW' }, reordenPremium)
+      expect(res).toMatchObject({ ordersCreated: 1, itemsOrdered: 1, skippedCap: 1 })
+      const orden = await prisma.purchaseOrder.findFirstOrThrow({ where: { venueId: n.venueId } })
+      expect(orden.total.toNumber()).toBeLessThanOrEqual(215.99)
+      const [renglon] = await items(orden.id)
+      // Una orden de un renglón: su total es $100 si es la tortilla (IVA_0) o $116 si es el detergente (IVA_16).
+      expect(orden.total.toFixed(2)).toBe(renglon.ivaCompra === 'IVA_0' ? '100.00' : '116.00')
+    })
+
+    it('🔴 el medio centavo: dos renglones de $1.005 IVA_16 dan $2.34 en el tope, en la orden y en el importe sellado al enviar', async () => {
+      const n = await negocioConDescuentoPorVolumen({ precio: '1.005', descuento: '0', insumos: 2, consumo: 1 })
+      expect(n.cantidad).toBe(1)
+      const res = await correr(n.venueId, { enabled: true, dailyCapMxn: 2.34, minUrgency: 'LOW' }, reordenPremium)
+      expect(res).toMatchObject({ ordersCreated: 1, itemsOrdered: 2, skippedCap: 0 })
+      const orden = await prisma.purchaseOrder.findFirstOrThrow({ where: { venueId: n.venueId } })
+      expect([orden.subtotal, orden.taxAmount, orden.total].map(v => v.toFixed(2))).toEqual(['2.02', '0.32', '2.34'])
+
+      const { id, reviewKey } = await ficha(n.venueId)
+      await confirmAutoReorder(n.venueId, id, await crearGerente(n.venueId), reviewKey)
+      await esperarEnviado(n.venueId, id)
+      const sellado = await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })
+      expect(sellado.amount.toFixed(2)).toBe('2.34')
+    })
+
+    it('con tope $2.33 los dos renglones de $1.005 ya no caben juntos', async () => {
+      const n = await negocioConDescuentoPorVolumen({ precio: '1.005', descuento: '0', insumos: 2, consumo: 1 })
+      const res = await correr(n.venueId, { enabled: true, dailyCapMxn: 2.33, minUrgency: 'LOW' }, reordenPremium)
+      expect(res).toMatchObject({ ordersCreated: 1, itemsOrdered: 1, skippedCap: 1 })
+    })
+
+    it('🔴 del borrador al importe sellado: $216 se sella tal cual y el tope se revisa otra vez al sellar con el IVA de cada renglón', async () => {
+      const n = await tortillaYDetergente()
+      await correr(n.venueId, { enabled: true, dailyCapMxn: 216, minUrgency: 'LOW' }, reordenPremium)
+      const { id, reviewKey, review } = await ficha(n.venueId)
+      expect([review.subtotal, review.tax, review.total]).toEqual(['200.00', '16.00', '216.00'])
+      const gerente = await crearGerente(n.venueId)
+
+      // Con $215.99 el sellado se niega: la orden guardada vale $216.
+      await setAutoReorderConfig(n.venueId, { enabled: true, dailyCapMxn: 215.99, minUrgency: 'LOW' })
+      await expect(confirmAutoReorder(n.venueId, id, gerente, (await ficha(n.venueId)).reviewKey)).rejects.toThrow('tope de gasto')
+      expect(await prisma.purchaseOrderDispatch.count({ where: { purchaseOrderId: id } })).toBe(0)
+
+      // Con $216 se sella, con ese importe, y el gasto del día ya lo cuenta completo.
+      await setAutoReorderConfig(n.venueId, { enabled: true, dailyCapMxn: 216, minUrgency: 'LOW' })
+      await confirmAutoReorder(n.venueId, id, gerente, (await ficha(n.venueId)).reviewKey)
+      await esperarEnviado(n.venueId, id)
+      const sellado = await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where: { purchaseOrderId: id } })
+      expect(sellado.amount.toFixed(2)).toBe('216.00')
+      expect((await gastoAutomaticoDeHoy(prisma, n.venueId, new Date(Date.now() - 60_000))).toFixed(2)).toBe('216.00')
+    })
   })
 
   /** Una orden automática de hoy (o de ayer) que ya existía, cancelada con parte recibida. */
@@ -2250,7 +2329,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       expect(options).toEqual({ idempotencyKey: key })
       expect(otherOptions).toEqual({ idempotencyKey: otherKey })
       expect(mail).toEqual(otherMail)
-      expect(mail).toMatchObject({ to: 'nuevo@example.invalid', text: expect.stringContaining('Total: $1740.00 MXN') })
+      expect(mail).toMatchObject({ to: 'nuevo@example.invalid', text: expect.stringContaining('Total: $1,740.00 MXN') })
       expect(mail.subject).toContain(orderBefore.orderNumber)
       expect(await prisma.purchaseOrder.findUniqueOrThrow({ where: { id, venueId: n.venueId } })).toEqual(orderBefore)
       expect(await prisma.purchaseOrderDispatch.findUniqueOrThrow({ where })).toEqual(original)
