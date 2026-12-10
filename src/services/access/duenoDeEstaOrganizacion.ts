@@ -47,7 +47,7 @@ export type SesionDelPanel = {
  * Sólo el DASHBOARD de la propia persona: ni «Ver como», ni la ayuda por WhatsApp, ni una sesión de aparato abierta por
  * PIN (POS, firmada con `origen: 'POS'`; TPV, con `terminalSerialNumber`), que es de UNA sucursal (Codex r1, D1).
  */
-function esSesionDelPanel(sesion: SesionDelPanel): boolean {
+export function esSesionDelPanel(sesion: SesionDelPanel): boolean {
   return !sesion.isImpersonating && sesion.venueId !== 'support-personal' && !sesion.origen && !sesion.terminalSerialNumber
 }
 

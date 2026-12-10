@@ -270,6 +270,8 @@ import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO,
+  CUENTA_CON_COBRO_SIN_DIVIDIR,
+  CUENTA_CON_COBRO_SIN_SEPARAR,
   CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO,
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
@@ -4711,7 +4713,8 @@ export async function splitOrderItemsInTransaction(
   }
   // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
   if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
-    throw new BadRequestError('No se puede separar una cuenta ya pagada')
+    // hz:26a49023:D7: con un abono la cuenta todavía debe; sólo PAID dice «ya pagada». Lo que se rechaza no cambia.
+    throw new BadRequestError(source.paymentStatus === 'PAID' ? 'No se puede separar una cuenta ya pagada' : CUENTA_CON_COBRO_SIN_SEPARAR)
   }
   // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
   rechazarSiLaCuentaTieneVales(source)
@@ -4925,7 +4928,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   }
   // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja.
   if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
-    throw new BadRequestError('No se puede dividir una cuenta ya pagada')
+    // hz:26a49023:D7: con un abono la cuenta todavía debe; sólo PAID dice «ya pagada». Lo que se rechaza no cambia.
+    throw new BadRequestError(source.paymentStatus === 'PAID' ? 'No se puede dividir una cuenta ya pagada' : CUENTA_CON_COBRO_SIN_DIVIDIR)
   }
   // 🔴 R14-1: una cuenta con vales de mostrador no se divide por puesto (mismo guarda que separar).
   rechazarSiLaCuentaTieneVales(source)
