@@ -162,11 +162,12 @@ async function requireOrgManager(req: Request, res: Response, next: NextFunction
  *
  * - «Ver como»: cuenta lo que vería la persona o el puesto simulado, nunca quién opera, y sólo si quien opera sigue
  *   siendo superadmin en la base (modo persona: esa persona es dueña; modo puesto: el puesto es OWNER en la org del token).
- * - Superadmin de verdad (en la base, aunque su token diga otro puesto).
- * - El dueño, con la regla con la que ya hereda OWNER en cada sucursal de su organización (`esDuenoDeLaOrganizacion`:
- *   fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal suya), así que no le abre nada que
- *   no viera sucursal por sucursal (`activity:read`, sólo OWNER). Sólo desde su propio panel: una sesión de aparato
- *   abierta por PIN (TPV, POS) o la de la ayuda por WhatsApp es de UNA sucursal (`esSesionDelPanel`).
+ * - Fuera de «Ver como», sólo desde el propio panel: una sesión de aparato abierta por PIN (TPV, POS) o la de la ayuda
+ *   por WhatsApp es de UNA sucursal (`esSesionDelPanel`), aunque la cuenta tenga otro puesto en otro lado. Y ahí:
+ *   - superadmin de verdad (en la base, aunque su token diga otro puesto);
+ *   - el dueño, con la regla con la que ya hereda OWNER en cada sucursal de su organización (`esDuenoDeLaOrganizacion`:
+ *     fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal suya), así que no le abre nada que
+ *     no viera sucursal por sucursal (`activity:read`, sólo OWNER).
  *
  * Es quien abre esa pantalla en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que `requireOrgOwner`:
  * ésa deja fuera a la cuenta vieja, que hoy sí la usa.
@@ -178,8 +179,9 @@ async function puedeLeerLaBitacoraDeLaOrg(sesion: any, orgId: string): Promise<b
     if (sesion.impersonation?.mode === 'role') return sesion.role === 'OWNER' && sesion.orgId === orgId
     return esDuenoDeLaOrganizacion(sesion.userId, orgId)
   }
+  if (!esSesionDelPanel(sesion)) return false
   if (await esSuperadminReal(sesion.userId)) return true
-  return esSesionDelPanel(sesion) && esDuenoDeLaOrganizacion(sesion.userId, orgId)
+  return esDuenoDeLaOrganizacion(sesion.userId, orgId)
 }
 
 async function requireDuenoDeLaOrganizacion(req: Request, res: Response, next: NextFunction) {

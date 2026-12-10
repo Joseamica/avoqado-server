@@ -53,6 +53,9 @@ const SUCURSAL: Array<{ staffId: string; venueId: string; organizationId: string
   { staffId: 'duena-vieja', venueId: VENUE_A, organizationId: ORG, role: 'OWNER' }, // cuenta vieja: OWNER de sucursal, MEMBER de la org
   { staffId: 'super-1', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' },
   { staffId: 'super-dueno', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' }, // superadmin Y dueño de ORG
+  { staffId: 'dueno-org', venueId: VENUE_A, organizationId: ORG, role: 'OWNER' },
+  { staffId: 'cajero-super', venueId: VENUE_A, organizationId: ORG, role: 'CASHIER' }, // cajera aquí…
+  { staffId: 'cajero-super', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' }, // …superadmin allá
   { staffId: 'admin-ascendido', venueId: VENUE_A, organizationId: ORG, role: 'ADMIN' }, // ADMIN de sucursal…
   { staffId: 'admin-ascendido', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' }, // …recién hecho superadmin
 ]
@@ -68,6 +71,7 @@ const ORGANIZACION: Array<{ staffId: string; organizationId: string; role: strin
   { staffId: 'dueno-org', organizationId: ORG, role: 'OWNER', isActive: true },
   { staffId: 'super-dueno', organizationId: ORG, role: 'OWNER', isActive: true },
   { staffId: 'admin-ascendido', organizationId: ORG, role: 'MEMBER', isActive: true },
+  { staffId: 'cajero-super', organizationId: ORG, role: 'MEMBER', isActive: true },
 ]
 
 function coincideRol(filtro: unknown, rol: string): boolean {
@@ -195,6 +199,26 @@ describe.each(PUERTAS)('%s', (_label, pedir, servicio) => {
     expect(servicio()).not.toHaveBeenCalled()
   })
 
+  it('🔴 la TPV de una cajera que es superadmin en OTRO lado → 403: su sesión de aparato es de UNA sucursal', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'cajero-super',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'CASHIER',
+      terminalSerialNumber: 'AVQD-123',
+    })
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it('el dueño con su sesión del panel en OTRA sucursal de la org (cambió de sucursal) sí la ve', async () => {
+    const res = await pedirComo(pedir, { userId: 'dueno-org', orgId: ORG, venueId: 'venue-b', role: 'OWNER' })
+
+    expect(res.status).toBe(200)
+    expect(servicio()).toHaveBeenCalledTimes(1)
+  })
+
   it('un superadmin recién ascendido cuyo token aún dice ADMIN sí la ve (manda la base)', async () => {
     const res = await pedir('admin-ascendido', 'ADMIN')
 
@@ -308,8 +332,9 @@ describe.each(PUERTAS)('%s', (_label, pedir, servicio) => {
   })
 
   it('sin token → 401', async () => {
-    const res = await request(makeApp()).get(`${BASE}/activity-log`)
+    const res = await pedir('x', 'x').unset('x-test-auth-context')
     expect(res.status).toBe(401)
+    expect(servicio()).not.toHaveBeenCalled()
   })
 })
 
