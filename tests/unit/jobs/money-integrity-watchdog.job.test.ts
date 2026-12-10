@@ -40,8 +40,8 @@ jest.mock('@/utils/prismaClient', () => {
   return { __esModule: true, default: db }
 })
 // Los casos de dinero tienen su propia prueba (money-watchdog-cases.test.ts); aquí sólo las alertas.
-jest.mock('@/jobs/money-watchdog-cases', () => ({
-  ...jest.requireActual('@/jobs/money-watchdog-cases'),
+jest.mock('@/services/moneyCases/casosDelVigilante', () => ({
+  ...jest.requireActual('@/services/moneyCases/casosDelVigilante'),
   abrirCasosPorDetectores: jest.fn().mockResolvedValue({}),
 }))
 jest.mock('@/config/logger', () => ({

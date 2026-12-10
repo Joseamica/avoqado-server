@@ -1,9 +1,11 @@
-// jobs/money-watchdog-cases.ts
+// services/moneyCases/casosDelVigilante.ts
+// No es un job: lo llama el vigilante (`jobs/money-integrity-watchdog.job.ts`) después de su lectura con reintento, y sus
+// escrituras van en transacciones, que la regla de los crons dice NO envolver en reintento.
 
 import { Prisma } from '@prisma/client'
-import prisma from '../utils/prismaClient'
-import logger from '../config/logger'
-import { abrirCasos } from '../services/moneyCases/abrirCasos'
+import prisma from '../../utils/prismaClient'
+import logger from '../../config/logger'
+import { abrirCasos } from './abrirCasos'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por

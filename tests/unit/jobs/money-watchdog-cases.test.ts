@@ -6,7 +6,7 @@
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { MoneyIntegrityWatchdogJob, buildWatchdogSql, TRIAGED_AWAITING_THIRD_PARTY } from '@/jobs/money-integrity-watchdog.job'
-import * as casos from '@/jobs/money-watchdog-cases'
+import * as casos from '@/services/moneyCases/casosDelVigilante'
 import { LEGACY_INVENTORY_NOTICE } from '@/jobs/money-integrity-watchdog-legacy'
 
 jest.mock('@/utils/prismaClient', () => {

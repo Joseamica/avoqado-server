@@ -15,7 +15,7 @@ import {
   escalarCasosVencidos,
   CANDADO_DE_LOS_CASOS,
   type CandidatoDelVigilante,
-} from '@/jobs/money-watchdog-cases'
+} from '@/services/moneyCases/casosDelVigilante'
 import { buildWatchdogSql, MoneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { exigirBaseDesechable } from '../payments/webhookCheckpoint.fixture'

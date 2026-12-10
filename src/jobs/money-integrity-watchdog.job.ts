@@ -15,7 +15,7 @@ import {
 } from '../services/shared/pagadaPeroAbierta'
 import { ordenDescuentaInventarioSql } from '../services/inventory/inventoryPosting.service'
 import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-integrity-watchdog-legacy'
-import { abrirCasosPorDetectores, buildAbrirCasosSql, type CandidatoDelVigilante } from './money-watchdog-cases'
+import { abrirCasosPorDetectores, buildAbrirCasosSql, type CandidatoDelVigilante } from '../services/moneyCases/casosDelVigilante'
 
 /**
  * Vigilante de integridad del dinero — PERMANENTE.
