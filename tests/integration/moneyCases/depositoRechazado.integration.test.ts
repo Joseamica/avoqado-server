@@ -138,7 +138,22 @@ describe('D5 · la devolución de depósito que Stripe rechaza abre su caso', ()
     })
     expect(casos[0].dueAt!.getTime()).toBeGreaterThan(Date.now() + 2 * 24 * HORA)
     expect(casos[0].expectedState).toMatchObject({ venueId: f.venueId, confirmationCode: r.confirmationCode, refundStatus: 'SUCCEEDED' })
-    expect(casos[0].observedState).toMatchObject({ refundStatus: 'FAILED', motivo: 'Stripe rechazó la devolución' })
+    expect(casos[0].observedState).toMatchObject({
+      refundStatus: 'FAILED',
+      motivo: 'Stripe rechazó la devolución',
+      depositProcessorRef: 'pi_cdr',
+    })
+    expect(casos[0].observedState).not.toHaveProperty('codigoAnterior')
+  })
+
+  it('🔴 un rechazo que escribió la versión anterior abre su caso, pero pide confirmar en Stripe (Codex r3 #1)', async () => {
+    const r = await rechazada({ refundRequestedAt: new Date('2026-12-01T12:00:00Z') })
+
+    await abrirCasosDeDepositosRechazados()
+
+    const [caso] = await casosDe(r.id, CATEGORIA_DEVOLUCION_RECHAZADA)
+    expect(caso.observedState).toMatchObject({ codigoAnterior: expect.stringContaining('puede que Stripe sí lo haya devuelto') })
+    expect(caso.expectedState).toMatchObject({ motivo: expect.stringContaining('confírmalo en Stripe') })
   })
 
   it('🔴 de punta a punta: el primer intento sin cuenta de Stripe queda «No se pudo devolver» y la corrida abre su caso', async () => {
@@ -200,8 +215,10 @@ describe('D5 · la devolución de depósito que Stripe rechaza abre su caso', ()
 
   it('🔴 un «está tardando» cerrado «Explicado» («va en camino», antes del rechazo) no cubre el dinero que no regresó (Codex r1 #1)', async () => {
     const r = await rechazada({ refundRetryCount: 9 })
+    // El cruce exacto (Codex r3 #3): el intento empezó hace 1 h, alguien explicó «va en camino» hace 30 min (DESPUÉS del inicio del
+    // intento) y luego Stripe rechazó. La regla vieja (cierre posterior al inicio = atendido) lo daba por atendido.
     await otroCaso(r.id, CATEGORIA_DEVOLUCION_TARDA, {
-      resolvedAt: new Date(Date.now() - 2 * HORA),
+      resolvedAt: new Date(Date.now() - HORA / 2),
       resolvedBy: 'staff-1',
       resolution: 'Stripe tarda, es normal',
       resolutionKind: 'EXPLICADO',

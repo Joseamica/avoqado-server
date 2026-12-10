@@ -15,9 +15,16 @@ import { CATEGORIA_DEVOLUCION_TARDA } from '../payments/devolucionDelDeposito'
  * rechazo («va en camino») y el dinero no regresó (Codex r1 #1); tampoco el cierre viejo sin tipo (el código anterior cerraba el
  * «está tardando» solo al fallar). Lo peor que pasa así es un caso de más, que se cierra «Explicado». Su propia llave, abierta o
  * cerrada, nunca se repite ni se reabre. Desde el piso de los detectores de la bandeja (9-nov).
+ *
+ * Un caso pide CONFIRMAR en Stripe antes de devolver por otra vía (Codex r3 #1): la versión anterior del servidor (hasta su
+ * publicación del 7-dic, 20:42 CDMX) marcaba «No se pudo devolver» ante CUALQUIER error, también uno pasajero o un fallo al guardar
+ * una devolución que Stripe sí hizo. Esos casos lo dicen en su evidencia (`codigoAnterior`).
  */
 export const CATEGORIA_DEVOLUCION_RECHAZADA = 'DEPOSIT_REFUND_FAILED'
 export const llaveDeDevolucionRechazada = (reservationId: string) => `deposito-devolucion-fallida:${reservationId}`
+
+/** Desde aquí (UTC) el rechazo lo escribe el código de hoy, que sólo marca FAILED ante un «no» definitivo de Stripe. */
+const ESCRITOR_NUEVO_DESDE = '2026-12-08 03:00:00'
 
 /** Tope por corrida: lo que no cabe entra en la siguiente (cada 6 h). */
 export const DEPOSITOS_POR_CORRIDA = 500
@@ -37,10 +44,20 @@ export async function abrirCasosDeDepositosRechazados(): Promise<number> {
 
 export async function abrirCasosDeDepositosRechazadosEn(db: Pick<Prisma.TransactionClient, '$queryRawUnsafe' | 'moneyAnomaly'>) {
   const filas = await db.$queryRawUnsafe<
-    Array<{ id: string; venueId: string; codigo: string; monto: Prisma.Decimal | null; motivo: string | null; ref: string | null }>
+    Array<{
+      id: string
+      venueId: string
+      codigo: string
+      monto: Prisma.Decimal | null
+      motivo: string | null
+      ref: string | null
+      cobro: string | null
+      anterior: boolean
+    }>
   >(
     `SELECT r.id, r."venueId", r."confirmationCode" AS codigo, r."depositAmount" AS monto, r."refundFailedReason" AS motivo,
-            r."refundProcessorRef" AS ref
+            r."refundProcessorRef" AS ref, r."depositProcessorRef" AS cobro,
+            r."refundRequestedAt" < TIMESTAMP '${ESCRITOR_NUEVO_DESDE}' AS anterior
      FROM "Reservation" r
      WHERE r."refundStatus" = 'FAILED' AND r."depositStatus" = 'PAID'
        AND r."refundRequestedAt" >= TIMESTAMP '2026-11-09 00:00:00'
@@ -68,8 +85,24 @@ export async function abrirCasosDeDepositosRechazadosEn(db: Pick<Prisma.Transact
         venueId: r.venueId,
         amount: r.monto,
         reservationId: r.id,
-        expectedState: { venueId: r.venueId, confirmationCode: r.codigo, refundStatus: 'SUCCEEDED' },
-        observedState: { refundStatus: 'FAILED', motivo: r.motivo, refundProcessorRef: r.ref },
+        expectedState: {
+          venueId: r.venueId,
+          confirmationCode: r.codigo,
+          refundStatus: 'SUCCEEDED',
+          motivo: 'Stripe no devolvió el depósito: confírmalo en Stripe con su cobro y devuélvelo por otra vía, o explica por qué no',
+        },
+        observedState: {
+          refundStatus: 'FAILED',
+          motivo: r.motivo,
+          depositProcessorRef: r.cobro,
+          refundProcessorRef: r.ref,
+          ...(r.anterior
+            ? {
+                codigoAnterior:
+                  'Lo marcó la versión anterior, que decía «No se pudo devolver» ante cualquier error: puede que Stripe sí lo haya devuelto',
+              }
+            : {}),
+        },
       }),
     ),
   )
