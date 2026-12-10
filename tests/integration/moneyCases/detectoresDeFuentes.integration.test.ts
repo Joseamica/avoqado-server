@@ -1,8 +1,8 @@
 /**
  * Bandeja de casos de dinero · fuentes que antes sólo gritaban en el log (hz:cf0cb7d8:D1, D3), contra Postgres de verdad:
  *  - D1: la bitácora del aprobado tardío (rama ganadora del cobro POS → TPV) abre su caso con el monto del cobro + propina;
- *  - D3: un cobro de Blumon TPV sin aviso (de un comercio que sí manda avisos) y un aviso de Blumon huérfano abren su caso;
- *    el huérfano sin sucursal la toma del serial cuando la afiliación es de UNA sola, y si es de varias queda sin negocio.
+ *  - D3: un cobro de Blumon TPV que la alarma selló «sin aviso» y un aviso de Blumon huérfano abren su caso; el huérfano sin
+ *    sucursal la toma del serial cuando la afiliación es de UNA sola sucursal; si no, queda sin negocio (no se adivina).
  * Una segunda corrida no duplica nada. Lo de otras suites en la misma base no cuenta: se mira sólo por las llaves de aquí.
  */
 import { randomUUID } from 'crypto'
@@ -22,7 +22,6 @@ const hace = (min: number) => new Date(Date.now() - min * 60_000)
 const serialNuevo = () => `9${randomUUID().replace(/\D/g, '').padEnd(10, '7').slice(0, 10)}`
 const serialDeUna = serialNuevo()
 const serialDeVarias = serialNuevo()
-const serialSinAvisos = serialNuevo()
 const serialDeOrganizacion = serialNuevo()
 const ids: Record<string, string> = {}
 
@@ -99,9 +98,8 @@ beforeAll(async () => {
     })
   const deUna = await comercio(serialDeUna)
   const deVarias = await comercio(serialDeVarias)
-  const sinAvisos = await comercio(serialSinAvisos)
   const deOrganizacion = await comercio(serialDeOrganizacion)
-  ids.comercios = [deUna.id, deVarias.id, sinAvisos.id, deOrganizacion.id].join(',')
+  ids.comercios = [deUna.id, deVarias.id, deOrganizacion.id].join(',')
   await prisma.organizationPaymentConfig.create({ data: { organizationId: otraOrganizacion, primaryAccountId: deOrganizacion.id } })
   // Serial virtual: sin fila en Terminal; la afiliación de UNA sucursal y la de DOS.
   await prisma.venuePaymentConfig.create({ data: { venueId, primaryAccountId: deUna.id } })
@@ -157,24 +155,30 @@ beforeAll(async () => {
   })
 
   // D3 · cobros de Blumon TPV.
-  await cobro('sinAviso', { merchantAccountId: deUna.id, amount: new Prisma.Decimal(200), tipAmount: new Prisma.Decimal(30) })
-  await cobro('conAviso', { merchantAccountId: deUna.id, processorData: { blumonWebhookReceived: true } })
-  await cobro('reciente', { merchantAccountId: deUna.id, createdAt: hace(5) })
-  await cobro('comercioSinAvisos', { merchantAccountId: sinAvisos.id })
+  // La alarma de 10 min es la autoridad: sólo lo que ELLA selló es caso.
+  const sello = { webhookAuditAlertedAt: hace(90).toISOString() }
+  await cobro('sinAviso', {
+    merchantAccountId: deUna.id,
+    amount: new Prisma.Decimal(200),
+    tipAmount: new Prisma.Decimal(30),
+    processorData: sello,
+  })
+  // Sin sello (aunque no tenga aviso): la alarma no lo denunció, no es caso.
+  await cobro('sinSello', { merchantAccountId: deUna.id })
+  // Sellado y después llegó el aviso de Blumon: el cargo quedó confirmado, no es caso.
+  await cobro('selladoYLuegoAviso', { merchantAccountId: deUna.id, processorData: { ...sello, blumonWebhookReceived: true } })
+  // Fuera de la ventana de 48 h de la alarma pero sellado: sí es caso.
   await cobro('selladoViejo', {
     merchantAccountId: deUna.id,
     createdAt: hace(60 * 24 * 5),
     processorData: { webhookAuditAlertedAt: hace(60 * 24 * 5).toISOString() },
   })
-
-  // Cobrado ANTES de que su comercio empezara a mandar avisos, y sin sello: no es caso (Codex r1 #2).
-  await cobro('antesDelPrimerAviso', { merchantAccountId: deUna.id, createdAt: hace(60 * 24 * 3) })
-  // La alarma ya lo selló aunque su comercio no tenga avisos recientes: sí es caso (Codex r1 #3).
-  await cobro('selladoSinAvisos', {
-    merchantAccountId: sinAvisos.id,
-    createdAt: hace(60 * 24 * 2),
-    processorData: { webhookAuditAlertedAt: hace(60 * 24 * 2).toISOString() },
+  // Sellado y después le borraron el serial a la afiliación (sigue siendo de Blumon): sí es caso (Codex r2 #3).
+  const sinSerial = await prisma.merchantAccount.create({
+    data: { providerId: provider.id, externalMerchantId: `${fixture}-sin-serial`, credentialsEncrypted: {} },
   })
+  ids.comercios += `,${sinSerial.id}`
+  await cobro('selladoSinSerial', { merchantAccountId: sinSerial.id, processorData: sello })
 
   // D3 · avisos huérfanos.
   await aviso('huerfanoDeUna', {
@@ -236,10 +240,9 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     expect(sinAviso?.amount?.toFixed(2)).toBe('230.00')
     // Lo que salió de la ventana de 48 h de la alarma (ya sellado) también entra.
     expect(await caso(`blumon-sin-aviso:${ids.selladoViejo}`, 'BLUMON_PAYMENT_WITHOUT_WEBHOOK')).not.toBeNull()
-    expect(await caso(`blumon-sin-aviso:${ids.selladoSinAvisos}`, 'BLUMON_PAYMENT_WITHOUT_WEBHOOK')).not.toBeNull()
-    // Con aviso, demasiado reciente, de un comercio que nunca manda avisos, o anterior a su primer aviso: no es caso.
-    for (const n of ['conAviso', 'reciente', 'comercioSinAvisos', 'antesDelPrimerAviso', 'tarde'])
-      expect(await cuantos(`blumon-sin-aviso:${ids[n]}`)).toBe(0)
+    expect(await caso(`blumon-sin-aviso:${ids.selladoSinSerial}`, 'BLUMON_PAYMENT_WITHOUT_WEBHOOK')).not.toBeNull()
+    // Sin sello de la alarma, o con el aviso ya llegado: no es caso.
+    for (const n of ['sinSello', 'selladoYLuegoAviso', 'tarde']) expect(await cuantos(`blumon-sin-aviso:${ids[n]}`)).toBe(0)
 
     const tarjeta = await caso(`tarjeta-tardia:${ids.tarjetaTardia}`, 'LATE_CARD_RECORDED')
     expect(tarjeta?.amount?.toFixed(2)).toBe('55.00')
@@ -251,8 +254,9 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     const deVarias = await caso(`blumon-huerfano:${ids.huerfanoDeVarias}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(deVarias).toEqual(expect.objectContaining({ venueId: null }))
     expect(deVarias?.amount?.toFixed(2)).toBe('80.50')
+    // La afiliación sólo está en la configuración de la organización: no se adivina la sucursal (Codex r2 #4).
     expect(await caso(`blumon-huerfano:${ids.huerfanoDeOrganizacion}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
-      expect.objectContaining({ venueId: sucursalUnica }),
+      expect.objectContaining({ venueId: null }),
     )
     const raro = await caso(`blumon-huerfano:${ids.huerfanoMontoRaro}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(raro).toEqual(expect.objectContaining({ venueId, amount: null }))
@@ -263,6 +267,7 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
       `aprobado-tardio:${ids.tarde}`,
       `blumon-sin-aviso:${ids.sinAviso}`,
       `blumon-sin-aviso:${ids.selladoViejo}`,
+      `blumon-sin-aviso:${ids.selladoSinSerial}`,
       `blumon-huerfano:${ids.huerfanoDeUna}`,
       `blumon-huerfano:${ids.huerfanoDeVarias}`,
     ])

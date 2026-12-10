@@ -376,12 +376,12 @@ export async function abrirCasosDeAprobadosTardios(): Promise<number> {
 }
 
 /**
- * Cobro con tarjeta de Blumon TPV sin el aviso de Blumon (hz:cf0cb7d8:D3). `BlumonPaymentAuditJob.runOnce` lo grita cada 10 min y
- * lo sella para no repetir. Este detector abre el caso de:
- *  - todo cobro que la alarma ya selló (aunque su comercio ya no mande avisos: Codex r1 #3 de D1/D3), y
- *  - todo cobro sin aviso de un comercio que YA mandaba avisos cuando se cobró (desde su primer aviso de los últimos 30 días), sin
- *    esperar el sello: un caso que no nació o que salió de la ventana de 48 h de la alarma nace en la siguiente corrida (Codex r1 #6
- *    y r2 #6 de la bandeja). Lo cobrado ANTES de que el comercio empezara a mandar avisos no es anomalía (Codex r1 #2 de D1/D3).
+ * Cobro con tarjeta de Blumon TPV sin el aviso de Blumon (hz:cf0cb7d8:D3). Quien decide si es anomalía es UNA sola autoridad: la
+ * alarma de 10 min (`BlumonPaymentAuditJob.runOnce`), que lo grita y lo SELLA (`webhookAuditAlertedAt`). El sello es el dato
+ * guardado de donde nace el caso, como la bitácora en las otras fuentes: si el caso no nace (caída, base lenta), nace en la
+ * siguiente corrida; si el sello falla, la alarma lo repite cada 10 min hasta sellarlo. Re-adivinar aquí «¿el comercio manda
+ * avisos?» abría casos que la alarma nunca daría o perdía los que sí (Codex r1 #2-#3 y r2 #2-#3 de D1/D3). Si después llegó el
+ * aviso de Blumon (el cargo quedó confirmado), ya no abre caso.
  */
 export const CATEGORIA_BLUMON_SIN_AVISO = 'BLUMON_PAYMENT_WITHOUT_WEBHOOK'
 export const llaveDeBlumonSinAviso = (paymentId: string) => `blumon-sin-aviso:${paymentId}`
@@ -396,27 +396,20 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
         order_id: string | null
         autorizacion: string | null
         registrado: Date
-        serial: string
+        alarma: string
       }>
     >(
-      `WITH con_avisos AS (
-         SELECT e.payload->>'serialNumber' AS serial, min(e."createdAt") AS desde
-         FROM "ProviderEventLog" e
-         WHERE e."eventId" LIKE 'blumon-tpv-%' AND e."createdAt" > (now() AT TIME ZONE 'utc') - interval '30 days'
-         GROUP BY 1
-       )
-       SELECT p.id AS payment_id, p."venueId" AS venue_id, (p.amount + COALESCE(p."tipAmount", 0))::text AS monto,
+      `SELECT p.id AS payment_id, p."venueId" AS venue_id, (p.amount + COALESCE(p."tipAmount", 0))::text AS monto,
               p."orderId" AS order_id, p."authorizationNumber" AS autorizacion, p."createdAt" AS registrado,
-              ma."blumonSerialNumber" AS serial
+              p."processorData"->>'webhookAuditAlertedAt' AS alarma
        FROM "Payment" p
-       JOIN "MerchantAccount" ma ON ma.id = p."merchantAccountId"
-       LEFT JOIN con_avisos s ON s.serial = ma."blumonSerialNumber"
-       WHERE p.method IN ('CREDIT_CARD', 'DEBIT_CARD') AND p.status = 'COMPLETED' AND p.source = 'TPV'
-         AND ma."blumonSerialNumber" IS NOT NULL
-         AND (p."createdAt" >= s.desde OR (p."processorData"->>'webhookAuditAlertedAt') IS NOT NULL)
-         AND (p.type IS NULL OR p.type <> 'REFUND')
+       -- Sólo comercios de Blumon (por proveedor, aunque después le borren el serial: Codex r2 #3), por el índice (comercio, fecha).
+       WHERE p."merchantAccountId" IN (
+               SELECT ma.id FROM "MerchantAccount" ma JOIN "PaymentProvider" pp ON pp.id = ma."providerId"
+               WHERE pp.code = 'BLUMON' OR ma."blumonSerialNumber" IS NOT NULL)
          AND p."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
-         AND p."createdAt" < (now() AT TIME ZONE 'utc') - interval '30 minutes'
+         AND p.source = 'TPV' AND p.method IN ('CREDIT_CARD', 'DEBIT_CARD')
+         AND (p."processorData"->>'webhookAuditAlertedAt') IS NOT NULL
          AND (p."processorData"->>'blumonWebhookReceived') IS NULL
          AND (p."processorData"->>'blumonDiscrepancy') IS NULL
          AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $2 || p.id AND m.category = $3)
@@ -442,7 +435,7 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
           monto: p.monto,
           autorizacion: p.autorizacion,
           registrado: new Date(p.registrado).toISOString(),
-          serial: p.serial,
+          alarma: p.alarma,
         },
       })),
     )
@@ -453,16 +446,13 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
  * Aviso de Blumon TPV de un cargo aprobado sin cobro en Avoqado (hz:cf0cb7d8:D3): la conciliación lo marca `ERROR/ORPHANED` a las
  * 24 h (`markOrphaned`). Monto = el del aviso, en pesos (con propina); si no es un importe que quepa en la columna, sin monto (Codex
  * r1 #5: uno malo no debe tumbar el lote). Si el aviso no trae sucursal (serial virtual: no tiene terminal), se resuelve por la
- * afiliación con `resolveBlumonScope` y se usa sólo si es UNA (Codex r2 #2 de la bandeja); si la afiliación sólo está en la
- * configuración de la ORGANIZACIÓN (la TPV la hereda) y ésta tiene una sola sucursal, ésa (Codex r1 #4). Si no, queda sin negocio.
- * No se guardan los datos de la tarjeta (últimos 4, tarjetahabiente). Todo, lecturas y alta, dentro de la transacción con tope.
+ * afiliación con `resolveBlumonScope` (lo mismo que usa la conciliación del aviso) y se usa sólo si es UNA (Codex r2 #2 de la
+ * bandeja). Si no, queda «sin negocio» con su serial y su comercio a la vista: una sucursal adivinada (p. ej. por la configuración
+ * de la organización) puede ser la equivocada (Codex r2 #4 de D1/D3). No se guardan los datos de la tarjeta (últimos 4,
+ * tarjetahabiente). Todo, lecturas y alta, dentro de la transacción con tope.
  */
 export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
 export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
-
-// ponytail: tope de 100 por corrida (no 1,000) porque cada uno puede leer su sucursal dentro de la transacción de 25 s; hoy hay
-// 0 en 90 días (medido el 10-dic). Si algún día se juntan más, salen en las corridas siguientes.
-export const HUERFANOS_POR_CORRIDA = 100
 
 /** Importe del aviso en pesos, si cabe en `Decimal(12,2)`; si no (texto raro, lista, notación científica), nulo. */
 export function montoDelAviso(valor: unknown): string | null {
@@ -471,24 +461,8 @@ export function montoDelAviso(valor: unknown): string | null {
 }
 
 async function sucursalDelSerial(db: Prisma.TransactionClient, serial: string): Promise<string | null> {
-  const { venueIds, merchantAccountId } = await resolveBlumonScope(serial, db)
-  if (venueIds.length > 0 || !merchantAccountId) return venueIds.length === 1 ? venueIds[0] : null
-  const deLaOrganizacion = await db.venue.findMany({
-    where: {
-      organization: {
-        organizationPaymentConfig: {
-          OR: [
-            { primaryAccountId: merchantAccountId },
-            { secondaryAccountId: merchantAccountId },
-            { tertiaryAccountId: merchantAccountId },
-          ],
-        },
-      },
-    },
-    select: { id: true },
-    take: 2,
-  })
-  return deLaOrganizacion.length === 1 ? deLaOrganizacion[0].id : null
+  const { venueIds } = await resolveBlumonScope(serial, db)
+  return venueIds.length === 1 ? venueIds[0] : null
 }
 
 export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
@@ -502,7 +476,7 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
          AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
          AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || e.id AND m.category = $4)
        ORDER BY e."createdAt", e.id
-       LIMIT ${HUERFANOS_POR_CORRIDA}`,
+       LIMIT ${CASOS_POR_CORRIDA}`,
       DIAS_DE_LOS_DETECTORES,
       BLUMON_WEBHOOK_ERROR_REASONS.ORPHANED,
       llaveDeBlumonHuerfano(''),
