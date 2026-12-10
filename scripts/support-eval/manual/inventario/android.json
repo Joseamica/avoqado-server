@@ -1383,7 +1383,7 @@
       "nombre": "Marcar resuelta",
       "origen": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt:394",
       "quienLaVe": "el aviso «Operaciones por revisar» sale en cualquier pestaña (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:526-537) y desde «Otras operaciones y revisiones anteriores» en Ventas (app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt:109); resolver pide rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canResolveQuarantine, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:315-316; app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt:206, 248, 273).",
-      "paginas": []
+      "paginas": ["android/mesas/cobrar-mesa-con-un-cambio-rechazado"]
     },
     {
       "id": "accion:nav:MainTab.TRANSACTIONS.route/conservar-cobro-para-revision",
