@@ -24,8 +24,8 @@ import { logAction } from '../dashboard/activity-log.service'
  */
 export async function getPendingKycVenues() {
   const venues = await prisma.venue.findMany({
+    omit: CON_DOCUMENTOS_KYC, // las ligas del KYC (hz:9ec1f8a5:D2)
     where: {
-      omit: CON_DOCUMENTOS_KYC, // las ligas del KYC (hz:9ec1f8a5:D2)
       kycStatus: {
         in: ['PENDING_REVIEW', 'IN_REVIEW'],
       },
