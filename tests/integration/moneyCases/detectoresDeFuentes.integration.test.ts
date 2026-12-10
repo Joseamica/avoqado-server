@@ -304,7 +304,7 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
   it('cada fuente abre UNA vez su caso, con negocio, monto (con propina), responsable y plazo; otra corrida no duplica', async () => {
     await abrirCasosPorDetectores([])
 
-    const tarde = await caso(`aprobado-tardio:${ids.tarde}`, 'CARD_APPROVED_LATE')
+    const tarde = await caso(`cobro-tras-liberar:${fixture}-solicitud`, 'CARD_APPROVED_LATE')
     expect(tarde).toEqual(expect.objectContaining({ venueId, owner: 'Avoqado', resolvedAt: null }))
     expect(tarde?.amount?.toFixed(2)).toBe('154.00')
     expect(tarde?.dueAt).not.toBeNull()
@@ -346,20 +346,21 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     )
     expect(await cuantos(`blumon-huerfano:${ids.huerfanoYaConCobro}`)).toBe(0)
 
-    const retenida = await caso(`retenida:${ids.retenida}`, 'CHARGE_SIGNAL_AFTER_RELEASE')
+    const retenida = await caso(`cobro-tras-liberar:${ids.retenida}`, 'CARD_APPROVED_LATE')
     expect(retenida).toEqual(expect.objectContaining({ venueId, owner: 'Avoqado' }))
     expect(retenida?.amount?.toFixed(2)).toBe('115.00')
     expect(retenida?.observedState).toEqual(
       expect.objectContaining({ solicitud: ids.retenida, accion: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT' }),
     )
     // Retenida y después registrada: un solo caso, el del aprobado tardío.
-    expect(await cuantos(`retenida:${ids.retenidaLuegoRegistrada}`)).toBe(0)
-    expect(await caso(`aprobado-tardio:${ids.registradoTrasRetener}`, 'CARD_APPROVED_LATE')).not.toBeNull()
+    expect(await cuantos(`cobro-tras-liberar:${ids.retenidaLuegoRegistrada}`)).toBe(1)
+    const registrada = await caso(`cobro-tras-liberar:${ids.retenidaLuegoRegistrada}`, 'CARD_APPROVED_LATE')
+    expect(registrada?.observedState).toEqual(expect.objectContaining({ registrado: true, paymentId: ids.registradoTrasRetener }))
 
     await abrirCasosPorDetectores([])
-    expect(await cuantos(`retenida:${ids.retenida}`)).toBe(1)
+    expect(await cuantos(`cobro-tras-liberar:${ids.retenida}`)).toBe(1)
     for (const llave of [
-      `aprobado-tardio:${ids.tarde}`,
+      `cobro-tras-liberar:${fixture}-solicitud`,
       `blumon-sin-aviso:${ids.sinAviso}`,
       `blumon-sin-aviso:${ids.selladoViejo}`,
       `blumon-sin-aviso:${ids.selladoSinSerial}`,
@@ -371,7 +372,7 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
 
   it('un caso ya cerrado no se reabre en la siguiente corrida (la llave es la misma)', async () => {
     await prisma.moneyAnomaly.updateMany({
-      where: { stripeEventId: `aprobado-tardio:${ids.tarde}` },
+      where: { stripeEventId: `cobro-tras-liberar:${fixture}-solicitud` },
       data: {
         resolvedAt: new Date(),
         resolution: 'Explicado: el cliente no pagó otra vez',
@@ -380,13 +381,13 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
       },
     })
     await abrirCasosPorDetectores([])
-    expect(await cuantos(`aprobado-tardio:${ids.tarde}`)).toBe(1)
-    expect((await caso(`aprobado-tardio:${ids.tarde}`, 'CARD_APPROVED_LATE'))?.resolvedAt).not.toBeNull()
+    expect(await cuantos(`cobro-tras-liberar:${fixture}-solicitud`)).toBe(1)
+    expect((await caso(`cobro-tras-liberar:${fixture}-solicitud`, 'CARD_APPROVED_LATE'))?.resolvedAt).not.toBeNull()
   })
 
-  it('hz:7bebcbb5:D1 · si el cobro de una venta re-retenida se registra DESPUÉS de abrir su caso, el aprobado tardío no abre otro', async () => {
+  it('hz:7bebcbb5:D1 · si el cobro de una venta re-retenida se registra DESPUÉS de abrir su caso, no nace otro (misma llave)', async () => {
     await abrirCasosPorDetectores([])
-    expect(await cuantos(`retenida:${ids.retenidaPrimero}`)).toBe(1)
+    expect(await cuantos(`cobro-tras-liberar:${ids.retenidaPrimero}`)).toBe(1)
     const tarde = await cobro('registradoDespues', { processorData: { blumonWebhookReceived: true } })
     await prisma.activityLog.create({
       data: {
@@ -399,7 +400,8 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
       },
     })
     await abrirCasosPorDetectores([])
-    expect(await cuantos(`aprobado-tardio:${tarde.id}`)).toBe(0)
-    expect(await cuantos(`retenida:${ids.retenidaPrimero}`)).toBe(1)
+    // La misma llave (la solicitud): la base no deja un segundo caso por el mismo dinero.
+    expect(await cuantos(`cobro-tras-liberar:${ids.retenidaPrimero}`)).toBe(1)
+    expect(await prisma.moneyAnomaly.count({ where: { observedState: { path: ['paymentId'], equals: tarde.id } } })).toBe(0)
   })
 })
