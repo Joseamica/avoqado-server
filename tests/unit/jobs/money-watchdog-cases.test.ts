@@ -427,17 +427,29 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     responder({})
     await casos.abrirCasosPorDetectores([])
     const sql = consultas().find(q => q.includes('FROM "ActivityLog" a')) ?? ''
-    expect(sql).toContain('make_interval(days => $1)')
+    expect(sql).toContain('make_interval(days => $1::int)')
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
     expect(sql).toMatch(/LIMIT 1000/)
     const params = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('FROM "ActivityLog" a'))?.slice(1)
     expect(params).toEqual([casos.DIAS_DE_TARJETAS_TARDIAS, 'LATE_CARD_RECORDED', 'tarjeta-tardia:'])
   })
 
-  it('si el detector falla, se reporta aislado y el escalado de vencidos sigue', async () => {
+  it('va DESPUÉS de los vencidos y en su propia transacción con tope: nunca los retrasa ni los revierte (Codex r5 #3)', async () => {
     responder({ tardias: new Error('bitácora lenta') })
-    await casos.abrirCasosPorDetectores([])
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
+    const orden = consultas()
+    expect(orden.findIndex(q => q.includes('FOR UPDATE OF m SKIP LOCKED'))).toBeLessThan(
+      orden.findIndex(q => q.includes('FROM "ActivityLog" a')),
+    )
+    expect(db.$transaction).toHaveBeenCalledTimes(2)
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${casos.LIMITE_DE_TARJETAS_TARDIAS_MS}`)
+  })
+
+  it('otra corrida trae el candado ⇒ tampoco corre este detector', async () => {
+    responder({ candado: false, tardias: [aviso] })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({})
+    expect(consultas().some(q => q.includes('FROM "ActivityLog" a'))).toBe(false)
   })
 })
