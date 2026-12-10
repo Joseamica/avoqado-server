@@ -135,6 +135,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_raw_material: 'write',
   create_recipe: 'write',
   create_supplier: 'write',
+  update_supplier: 'write',
   enable_recipe_inventory: 'write',
   update_raw_material: 'write',
   set_raw_material_purchase_iva: 'write',

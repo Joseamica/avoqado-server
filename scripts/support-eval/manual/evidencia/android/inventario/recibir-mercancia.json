@@ -1,87 +1,93 @@
 {
   "pagina": "android/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd",
-  "version": "2.25.76",
+  "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17",
+  "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 341,
+      "linea": 348,
       "cita": "text = \"Inventario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 75,
+      "linea": 79,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 245,
+      "linea": 246,
       "cita": "text = \"Recibir mercancía\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 33,
+      "linea": 48,
       "cita": "get() = status in setOf(\"SENT\", \"CONFIRMED\", \"SHIPPED\", \"PARTIAL\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 183,
+      "linea": 189,
       "cita": "text = \"Recibir mercancia\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 222,
+      "linea": 228,
       "cita": "text = \"Recibir\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
+      "linea": 308,
+      "cita": "text = if (renglonConDecimales(item)) \"Recíbelo desde el panel\" else \"Por recibir: $maxReceivable\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
       "linea": 302,
-      "cita": "text = \"Por recibir: $maxReceivable\","
+      "cita": "text = \"Ya recibidos: ${cantidadLegible(item.receivedQuantity)}\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 296,
-      "cita": "text = \"Ya recibidos: ${item.receivedQuantity}\","
-    },
-    {
-      "paso": 3,
-      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 53,
+      "linea": 59,
       "cita": "val qty = (cantidades[item.id]?.toIntOrNull() ?: 0).coerceAtMost(falta)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 249,
+      "linea": 255,
       "cita": "text = if (isSaving) \"Enviando...\" else \"Confirmar recepcion\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 571,
+      "linea": 603,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Stock recibido!\", proveedor?.takeIf { it.isNotBlank() })"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 296,
-      "cita": "text = \"Ya recibidos: ${item.receivedQuantity}\","
+      "linea": 302,
+      "cita": "text = \"Ya recibidos: ${cantidadLegible(item.receivedQuantity)}\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
+      "linea": 327,
+      "cita": "enabled = enabled && !renglonConDecimales(item),"
     }
   ],
   "permisos": [
     {
       "permiso": "inventory:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 86
+      "linea": 99
     },
     {
       "permiso": "inventory:update",
@@ -93,66 +99,81 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 139
+      "linea": 143
     },
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 596
+      "linea": 603
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin red no queda en cola: cualquier fallo contesta «No supimos si se guardó la recepción» y relee la orden",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1162
+      "linea": 1287
     },
     {
       "afirmacion": "«No supimos si se guardó la recepción. Así quedó la orden: revisa «Ya recibidos»…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 106
+      "linea": 113
     },
     {
       "afirmacion": "«No se pudo cargar cómo quedó: cuando vuelva la conexión, desliza la lista hacia abajo…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 94
+      "linea": 101
     },
     {
       "afirmacion": "Respuesta sin éxito del servidor, 5xx, 408 o 429: se trata como «no supimos»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1162
+      "linea": 1287
+    },
+    {
+      "afirmacion": "Sin conexión con órdenes guardadas: «No se pudo actualizar: estas son las órdenes guardadas en este aparato.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt",
+      "linea": 115
+    },
+    {
+      "afirmacion": "Sin nada guardado: «No se pudieron cargar las órdenes de compra» con «Reintentar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt",
+      "linea": 130
+    },
+    {
+      "afirmacion": "«Reintentar» vuelve a pedir las órdenes",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt",
+      "linea": 142
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: sólo ofrece «Recibir mercancía» con la orden ya enviada, confirmada, en camino o parcial",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 33
+      "linea": 48
     },
     {
       "ruta": "«La orden debe estar enviada antes de recibir mercancía»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 252
+      "linea": 258
     },
     {
       "ruta": "«¿Son otras?» con «Sí, llegaron otras» y «Volver» (nada entró)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 136
+      "linea": 142
     },
     {
       "ruta": "«Sí, llegaron otras»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 143
+      "linea": 149
     },
     {
       "ruta": "«Si son las mismas, toca «Volver» y pon ese renglón en 0.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 44
+      "linea": 46
     },
     {
       "ruta": "«¿Son otras?» llega del servidor como 409 RECEIVE_LOOKS_REPEATED",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1171
+      "linea": 1296
     },
     {
       "ruta": "Ventana de «hace menos de 10 minutos» (servidor)",
@@ -162,32 +183,32 @@
     {
       "ruta": "«No se registró la entrega» si «¿Son otras?» llega con la hoja ya cerrada",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 68
+      "linea": 69
     },
     {
       "ruta": "«Si son otras, abre «Recibir mercancía» y captúralas de nuevo.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 47
+      "linea": 49
     },
     {
       "ruta": "«Alguien más cambió esta orden mientras capturabas: se borró tu captura…» (409 RECEIVE_ORDER_CHANGED)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 90
+      "linea": 97
     },
     {
       "ruta": "RECEIVE_ORDER_CHANGED",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 1165
+      "linea": 1290
     },
     {
       "ruta": "Volver a capturar lo perdido no se suma dos veces: cada renglón manda lo que vio («Ya recibidos»)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 55
+      "linea": 61
     },
     {
       "ruta": "Cualquier otro rechazo (p. ej. sin permiso): «No se pudo completar» con el motivo del servidor",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt",
-      "linea": 170
+      "linea": 176
     },
     {
       "ruta": "El servidor pide inventory:update para recibir",
