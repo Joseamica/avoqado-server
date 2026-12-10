@@ -1,9 +1,12 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T15:20:42.472Z",
-  "approvedHash": "c1390f247ea7cc2ad5a9e04c2aafd14d5453ce53e9ac2ef164e8770a5f06f15a",
-  "retired": {},
+  "approvedAt": "2026-12-10T17:33:48.112Z",
+  "approvedHash": "e5651857820231d2e3973e56554c6fdca527aad4871cf542963130e42ead5076",
+  "retired": {
+    "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
+    "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
+  },
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
       "sha256": "f434941305f824772e4a91f2e37b91f73321b9e27dadf2fd1ba01c559cd1ad2e",
@@ -88,12 +91,6 @@
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
-      ]
-    },
-    "android/cobro/caja-cerrada-al-cobrar": {
-      "sha256": "a633c78767942a7067dcbb7f2bc8a6d4bd6234e9a66425361a9bbc43a91dd0fd",
-      "requiredPermissions": [
-        "payments:create"
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
@@ -201,7 +198,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "278c35e70c1575999707f6e760642b9e7f04926e059435825696d5f78af817ac",
+      "sha256": "38edde67ab2d171efa54c99824af9fd460642cc20cd0ecdd8812180ee2433087",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -1152,12 +1149,6 @@
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
-      ]
-    },
-    "dashboard/terminales/elegir-caja-de-un-aparato": {
-      "sha256": "49c065590879ee8d0663c97366cd619e299a2cfad0b62c2a579a412565f40fd0",
-      "requiredPermissions": [
-        "tpv:read"
       ]
     },
     "dashboard/terminales/gestionar-terminales": {

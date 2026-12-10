@@ -8,6 +8,7 @@ import logger from '@/config/logger'
 import { MoneyIntegrityWatchdogJob, buildWatchdogSql, TRIAGED_AWAITING_THIRD_PARTY } from '@/jobs/money-integrity-watchdog.job'
 import * as casos from '@/services/moneyCases/casosDelVigilante'
 import { LEGACY_INVENTORY_NOTICE } from '@/jobs/money-integrity-watchdog-legacy'
+import { LIMITE_DE_DEPOSITOS_RECHAZADOS_MS } from '@/services/moneyCases/depositosRechazados'
 
 jest.mock('@/utils/prismaClient', () => {
   const db: Record<string, unknown> = {
@@ -18,6 +19,10 @@ jest.mock('@/utils/prismaClient', () => {
   db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db))
   return { __esModule: true, default: db }
 })
+jest.mock('@/services/tpv/blumon-webhook.service', () => ({
+  __esModule: true,
+  BLUMON_WEBHOOK_ERROR_REASONS: { ORPHANED: 'ORPHANED' },
+}))
 jest.mock('@/config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -30,6 +35,8 @@ const db = prisma as unknown as {
   moneyAnomaly: { createMany: jest.Mock }
 }
 const info = logger.info as jest.Mock
+/** Lo que devuelven los detectores de fuentes cuando no encuentran nada (hz:cf0cb7d8:D2, D1, D3 y D5). */
+const FUENTES_EN_CERO = { tarjetasTardias: 0, aprobadosTardios: 0, blumonSinAviso: 0, blumonHuerfanos: 0, depositosRechazados: 0 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
 
@@ -107,12 +114,20 @@ function responder(r: {
   candado?: boolean
   cobros?: unknown
   tardias?: unknown
+  aprobados?: unknown
+  sinAviso?: unknown
+  huerfanos?: unknown
+  depositos?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
-    if (sql.includes('FROM "ActivityLog" a')) return valor(r.tardias)
+    if (sql.includes('FROM "ActivityLog" a'))
+      return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
+    if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
+    if (sql.includes('FROM "Payment" p') && sql.includes('blumonWebhookReceived')) return valor(r.sinAviso)
+    if (sql.includes('FROM "Reservation" r')) return valor(r.depositos)
     if (sql === SQL.casos) return valor(r.casos)
     if (sql === SQL.counts) return valor(r.counts)
     if (sql === SQL.details) return valor(r.details)
@@ -133,7 +148,7 @@ describe('abrirCasosPorDetectores', () => {
 
     const r = await casos.abrirCasosPorDetectores([candidato('a')])
 
-    expect(r).toEqual({ tarjetasTardias: 0 })
+    expect(r).toEqual(FUENTES_EN_CERO)
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vigilante', expect.objectContaining({ error: 'base caída' }))
     // Cada detector va en su punto de guardado: el que falla se deshace solo y el escalado sí corre.
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('ROLLBACK TO SAVEPOINT'))
@@ -150,7 +165,7 @@ describe('abrirCasosPorDetectores', () => {
   it('a failing escalation is reported and does not erase what was opened', async () => {
     responder({ vencidos: new Error('candado') })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
-    await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({ vigilante: 1, tarjetasTardias: 0 })
+    await expect(casos.abrirCasosPorDetectores([candidato('a')])).resolves.toEqual({ vigilante: 1, ...FUENTES_EN_CERO })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vencidos', expect.objectContaining({ error: 'candado' }))
   })
 
@@ -367,7 +382,7 @@ describe('el vigilante con sus casos', () => {
 
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
-    expect(info).toHaveBeenCalledWith('💰 [Casos de dinero] abiertos', { porDetector: { vigilante: 1, tarjetasTardias: 0 } })
+    expect(info).toHaveBeenCalledWith('💰 [Casos de dinero] abiertos', { porDetector: { vigilante: 1, ...FUENTES_EN_CERO } })
   })
 
   it('no info line when nothing opened', async () => {
@@ -431,25 +446,271 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
     expect(sql).toMatch(/LIMIT 1000/)
     const params = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes('FROM "ActivityLog" a'))?.slice(1)
-    expect(params).toEqual([casos.DIAS_DE_TARJETAS_TARDIAS, 'LATE_CARD_RECORDED', 'tarjeta-tardia:'])
+    expect(params).toEqual([casos.DIAS_DE_LOS_DETECTORES, 'LATE_CARD_RECORDED', 'tarjeta-tardia:'])
   })
 
   it('va DESPUÉS de los vencidos y en su propia transacción con tope: nunca los retrasa ni los revierte (Codex r5 #3)', async () => {
     responder({ tardias: new Error('bitácora lenta') })
-    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0 })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
+      vigilante: 0,
+      aprobadosTardios: 0,
+      blumonSinAviso: 0,
+      blumonHuerfanos: 0,
+      depositosRechazados: 0,
+    })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
     const orden = consultas()
     expect(orden.findIndex(q => q.includes('FOR UPDATE OF m SKIP LOCKED'))).toBeLessThan(
       orden.findIndex(q => q.includes('FROM "ActivityLog" a')),
     )
-    expect(db.$transaction).toHaveBeenCalledTimes(2)
-    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${casos.LIMITE_DE_TARJETAS_TARDIAS_MS}`)
+    // El paso de casos y una transacción corta por cada detector de fuente.
+    expect(db.$transaction).toHaveBeenCalledTimes(1 + Object.keys(FUENTES_EN_CERO).length)
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${casos.LIMITE_DE_LOS_DETECTORES_MS}`)
+  })
+
+  // hz:cf0cb7d8:D5: la devolución de depósito que Stripe rechazó, después de las tarjetas tardías y en su propia transacción corta.
+  it('un depósito rechazado sin caso ⇒ abre su caso con su llave, monto, negocio y reserva', async () => {
+    responder({
+      depositos: [{ id: 'res-1', venueId: 'venue', codigo: 'RES-1', monto: '250.50', motivo: 'Stripe rechazó la devolución', ref: null }],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    const r = await casos.abrirCasosPorDetectores([])
+
+    expect(r.depositosRechazados).toBe(1)
+    const llamada = db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === 'DEPOSIT_REFUND_FAILED')
+    expect(llamada?.[0]).toEqual({
+      data: [
+        expect.objectContaining({
+          stripeEventId: 'deposito-devolucion-fallida:res-1',
+          reservationId: 'res-1',
+          venueId: 'venue',
+          amount: '250.50',
+          expectedState: expect.objectContaining({ confirmationCode: 'RES-1', refundStatus: 'SUCCEEDED' }),
+          observedState: expect.objectContaining({ refundStatus: 'FAILED', motivo: 'Stripe rechazó la devolución' }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('el de depósitos va después de las tarjetas tardías, con su tope; si falla, se reporta y no borra lo demás', async () => {
+    responder({ depositos: new Error('reservas lentas') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({
+      vigilante: 0,
+      tarjetasTardias: 0,
+      aprobadosTardios: 0,
+      blumonSinAviso: 0,
+      blumonHuerfanos: 0,
+    })
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] depósitos rechazados', expect.objectContaining({ error: 'reservas lentas' }))
+    const orden = consultas()
+    expect(orden.findIndex(q => q.includes('FROM "ActivityLog" a'))).toBeLessThan(orden.findIndex(q => q.includes('FROM "Reservation" r')))
+    const sql = orden.find(q => q.includes('FROM "Reservation" r')) ?? ''
+    expect(sql).toContain('"refundStatus" = \'FAILED\' AND r."depositStatus" = \'PAID\'')
+    expect(sql).toMatch(/LIMIT 500/)
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_DEPOSITOS_RECHAZADOS_MS}`)
   })
 
   it('otra corrida trae el candado ⇒ tampoco corre este detector', async () => {
     responder({ candado: false, tardias: [aviso] })
     await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({})
     expect(consultas().some(q => q.includes('FROM "ActivityLog" a'))).toBe(false)
+  })
+})
+
+describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)', () => {
+  const caso = (categoria: string) => db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === categoria)?.[0]
+  const consulta = (pedazo: string) => db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes(pedazo)) ?? []
+
+  const aprobado = {
+    payment_id: 'pTarde',
+    venue_id: 'venue',
+    monto: '154.00',
+    data: {
+      requestId: 'req-1',
+      paymentId: 'pTarde',
+      orderId: 'oTarde',
+      terminalId: 't1',
+      otherCardPaymentsOnOrderAfterRelease: 0,
+      previousFailureCode: 'NO_EVIDENCE_AFTER_WINDOW',
+      releasedAt: '2026-11-27T16:40:00.000Z',
+      closedVia: 'webhook',
+    },
+  }
+
+  it('D1 · un aprobado tardío sin caso ⇒ abre CARD_APPROVED_LATE con la llave del cobro y monto = cobro + propina', async () => {
+    responder({ aprobados: [aprobado] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(r.aprobadosTardios).toBe(1)
+    expect(caso('CARD_APPROVED_LATE')).toEqual({
+      data: [
+        expect.objectContaining({
+          category: 'CARD_APPROVED_LATE',
+          stripeEventId: 'aprobado-tardio:pTarde',
+          venueId: 'venue',
+          amount: '154.00',
+          expectedState: expect.objectContaining({ orderId: 'oTarde' }),
+          observedState: expect.objectContaining({ requestId: 'req-1', previousFailureCode: 'NO_EVIDENCE_AFTER_WINDOW' }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('D1 · lee la bitácora de la rama ganadora (sólo los últimos días, sólo sin caso, con tope) y el cobro de ESE negocio', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const [sql, ...params] = db.$queryRawUnsafe.mock.calls.find((c: unknown[]) =>
+      c.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'),
+    ) as [string, ...unknown[]]
+    expect(sql).not.toContain('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') // la acción viaja como parámetro
+    expect(sql).toContain('make_interval(days => $1::int)')
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
+    expect(sql).toMatch(/p\."venueId" = a\."venueId"/)
+    expect(sql).toMatch(/LIMIT 1000/)
+    expect(params).toEqual([
+      casos.DIAS_DE_LOS_DETECTORES,
+      'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW',
+      'aprobado-tardio:',
+      'CARD_APPROVED_LATE',
+    ])
+  })
+
+  it('D3 · un cobro de Blumon sin aviso ⇒ abre BLUMON_PAYMENT_WITHOUT_WEBHOOK con monto = cobro + propina', async () => {
+    responder({
+      sinAviso: [
+        {
+          payment_id: 'pSin',
+          venue_id: 'venue',
+          monto: '230.00',
+          order_id: 'oSin',
+          autorizacion: 'A1',
+          registrado: new Date('2026-12-09T10:00:00Z'),
+          alarma: '2026-12-09T10:40:00.000Z',
+        },
+      ],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(r.blumonSinAviso).toBe(1)
+    expect(caso('BLUMON_PAYMENT_WITHOUT_WEBHOOK')?.data[0]).toEqual(
+      expect.objectContaining({
+        stripeEventId: 'blumon-sin-aviso:pSin',
+        venueId: 'venue',
+        amount: '230.00',
+        expectedState: expect.objectContaining({ orderId: 'oSin' }),
+        observedState: expect.objectContaining({ paymentId: 'pSin', alarma: '2026-12-09T10:40:00.000Z', autorizacion: 'A1' }),
+      }),
+    )
+  })
+
+  it('D3 · la autoridad es la alarma: abre lo que ELLA selló (sin re-adivinar si el comercio manda avisos), sólo de comercios de Blumon', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const [sql, ...params] = consulta('blumonWebhookReceived') as [string, ...unknown[]]
+    expect(sql).toContain(`(p."processorData"->>'webhookAuditAlertedAt') IS NOT NULL`)
+    expect(sql).toContain(`(p."processorData"->>'blumonWebhookReceived') IS NULL`)
+    expect(sql).toContain(`(p."processorData"->>'blumonDiscrepancy') IS NULL`)
+    expect(sql).toContain(`pp.code = 'BLUMON' OR ma."blumonSerialNumber" IS NOT NULL`)
+    expect(sql).not.toContain('ProviderEventLog')
+    expect(sql).toContain('make_interval(days => $1::int)')
+    expect(sql).toMatch(/LIMIT 1000/)
+    expect(params).toEqual([casos.DIAS_DE_LOS_DETECTORES, 'blumon-sin-aviso:', 'BLUMON_PAYMENT_WITHOUT_WEBHOOK'])
+  })
+
+  const huerfano = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    venue_id: null,
+    recibido: new Date('2026-12-08T10:00:00Z'),
+    payload: {
+      amount: '29150.00',
+      serialNumber: '28407441672',
+      authorizationCode: 'AUT',
+      reference: 'REF',
+      operationNumber: 77,
+      lastFour: '4242',
+      cardHolder: 'NOMBRE DEL TARJETAHABIENTE',
+    },
+    ...extra,
+  })
+
+  it('D3 · un aviso de Blumon huérfano con sucursal ⇒ abre BLUMON_CHARGE_WITHOUT_PAYMENT con el monto del aviso, sin datos de la tarjeta', async () => {
+    responder({ huerfanos: [huerfano('ev1', { venue_id: 'venueDelAviso' })] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(r.blumonHuerfanos).toBe(1)
+    const fila = caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data[0]
+    expect(fila).toEqual(
+      expect.objectContaining({
+        stripeEventId: 'blumon-huerfano:ev1',
+        venueId: 'venueDelAviso',
+        amount: '29150.00',
+        observedState: expect.objectContaining({ eventLogId: 'ev1', serialNumber: '28407441672', authorizationCode: 'AUT' }),
+      }),
+    )
+    expect(JSON.stringify(fila.observedState)).not.toMatch(/4242|TARJETAHABIENTE/)
+  })
+
+  it('D3 · la sucursal sale en la MISMA consulta (terminal física o afiliación por match exacto) y sólo si es UNA (Codex r3 #1 y #5)', async () => {
+    responder({ huerfanos: [huerfano('evUna', { venue_id: 'venueUnica' }), huerfano('evVarias')] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
+    await casos.abrirCasosPorDetectores([])
+    expect(caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data.map((f: { venueId: string | null }) => f.venueId)).toEqual(['venueUnica', null])
+    const [sql] = consulta('"errorReason"') as [string]
+    expect(sql).toContain(`t."serialNumber" = 'AVQD-' || h.serial`)
+    expect(sql).toContain('ma."blumonSerialNumber" = h.serial')
+    expect(sql).toContain('count(DISTINCT s.v) = 1')
+    // El serial se recorta como el receptor (también tabuladores) y la terminal vale por la sucursal estampada al llegar (Codex r4).
+    expect(sql).toContain(String.raw`'^\s+|\s+$', '', 'g'`)
+    expect(sql).toContain('COALESCE(h.estampada,')
+    expect(sql).not.toMatch(/LIKE '%|startsWith/) // nunca un match aproximado del serial
+    // Una sola consulta de lectura para todo el lote: ningún viaje por aviso.
+    expect(db.$queryRawUnsafe.mock.calls.filter(([q]) => String(q).includes('"Terminal"'))).toHaveLength(1)
+  })
+
+  it('D3 · un importe que no cabe o no es importe queda sin monto, sin tumbar a los demás (Codex r1 #5)', async () => {
+    expect(casos.montoDelAviso('29150.00')).toBe('29150.00')
+    expect(casos.montoDelAviso(' 154.5 ')).toBe('154.5')
+    expect(casos.montoDelAviso(154)).toBe('154')
+    expect(casos.montoDelAviso('99999999999999.00')).toBeNull()
+    expect(casos.montoDelAviso([154])).toBeNull()
+    expect(casos.montoDelAviso(1e21)).toBeNull()
+    expect(casos.montoDelAviso('1,500.00')).toBeNull()
+    expect(casos.montoDelAviso(undefined)).toBeNull()
+    responder({
+      huerfanos: [huerfano('evMalo', { venue_id: 'v', payload: { amount: '99999999999999.00' } }), huerfano('evBueno', { venue_id: 'v' })],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
+    await casos.abrirCasosPorDetectores([])
+    expect(caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data.map((f: { amount: string | null }) => f.amount)).toEqual([null, '29150.00'])
+  })
+
+  it('D3 · la consulta lee sólo ERROR/ORPHANED de Blumon TPV de los últimos días, sin caso y con tope', async () => {
+    responder({})
+    await casos.abrirCasosPorDetectores([])
+    const [sql, ...params] = consulta('"errorReason"') as [string, ...unknown[]]
+    expect(sql).toContain(`e.status = 'ERROR'`)
+    expect(sql).toContain(`LIKE 'blumon-tpv-%'`)
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
+    expect(sql).toMatch(/LIMIT 1000/)
+    expect(params).toEqual([casos.DIAS_DE_LOS_DETECTORES, 'ORPHANED', 'blumon-huerfano:', 'BLUMON_CHARGE_WITHOUT_PAYMENT'])
+  })
+
+  it('una fuente que falla se reporta y las demás abren igual (cada una en su transacción corta)', async () => {
+    responder({ aprobados: new Error('bitácora lenta'), huerfanos: [huerfano('ev1', { venue_id: 'v' })] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    const r = await casos.abrirCasosPorDetectores([])
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] aprobados tardíos', expect.objectContaining({ error: 'bitácora lenta' }))
+    expect(r).toEqual(expect.objectContaining({ blumonHuerfanos: 1, blumonSinAviso: 0, tarjetasTardias: 0 }))
+    expect(r).not.toHaveProperty('aprobadosTardios')
+  })
+
+  it('otra corrida trae el candado ⇒ ninguna fuente corre', async () => {
+    responder({ candado: false, aprobados: [aprobado], huerfanos: [huerfano('ev1')] })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({})
+    expect(db.moneyAnomaly.createMany).not.toHaveBeenCalled()
   })
 })

@@ -240,9 +240,9 @@
       "linea": 2151
     },
     {
-      "ruta": "Esta cuenta ya tiene un pago: su descuento ya no se puede quitar (quitar la recompensa con un abono)",
+      "ruta": "Quitar la recompensa con un abono sí se deja: los puntos regresan y la cuenta sube (hz:26a49023:D6)",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 4423
+      "linea": 4427
     },
     {
       "ruta": "En Cobrar (mostrador) el menú del carrito ya no trae «Canjear recompensa»",
