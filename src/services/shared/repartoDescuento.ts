@@ -506,47 +506,39 @@ export function importesDeLasFilas(
       descuento -= (cents - cabe) / 100
     }
   }
-  // D6 (hz:2a215c44): un fijo con `guardaLoQueCabe` que ya no reparte todo su importe baja a lo que reparte, medido con los % ya
-  // topados y recortados por el exceso (como D1 mide lo que le cabe: con los demás como quedan). Y el exceso se mide con lo que el fijo
-  // de verdad guarda (Codex r1 #1 de D6: con su importe viejo recortaba de más un % de cuenta y la siguiente pasada se lo regresaba).
-  // Se repite hasta que ningún fijo baje: así recalcular otra vez da lo mismo. Termina: cada vuelta baja al menos un centavo de un fijo.
-  // ponytail: vueltas ≤ centavos que bajan los fijos (en la práctica 1-2); un solo cálculo para todos es hz:2a215c44:D5.
+  // D6 (hz:2a215c44): un fijo con `guardaLoQueCabe` que ya no reparte todo su importe baja a lo que reparte, medido con los % ya topados
+  // a su ámbito. Va ANTES del exceso (Codex r1 #1 de D6): medido con su importe viejo, el exceso recortaba de más un % de cuenta y la
+  // siguiente pasada se lo regresaba. Una sola pasada (Codex r2 #2: repetirla hasta un punto fijo podía dar decenas de miles de
+  // vueltas). Lo que esto no cierra (un centavo que se mueve entre un % topado y un fijo en una cuenta llena) es el límite aceptado de
+  // D1 (founder, 9-dic); el cálculo único para todos es hz:2a215c44:D5.
   const fijos = filas.filter(f => !montosRederivados.has(f.id) && leerReparto(f.reparto)?.guardaLoQueCabe === true)
-  const fijoBajado = new Map<string, number>()
-  const derivados = new Map(montosRederivados)
-  const descuentoAntesDelExceso = descuento
-  for (;;) {
-    montosRederivados.clear()
-    for (const [id, monto] of derivados) montosRederivados.set(id, monto)
-    descuento = descuentoAntesDelExceso
-    for (const [id, cents] of fijoBajado) descuento -= (aCentavos(filas.find(f => f.id === id)!.amount) - cents) / 100
-    const importe = (f: FilaParaReparto) =>
-      fijoBajado.has(f.id) ? fijoBajado.get(f.id)! : aCentavos(montosRederivados.get(f.id) ?? f.amount)
-    let exceso = filas.reduce((s, f) => s + importe(f), 0) - renglones.reduce((s, x) => s + aCentavos(x.total), 0)
-    for (const fila of filas.filter(f => montosRederivados.has(f.id)).sort((a, b) => cronologico(b, a))) {
-      if (exceso <= 0) break
-      const cents = aCentavos(montosRederivados.get(fila.id))
-      const quita = Math.min(Math.max(0, cents), exceso)
-      montosRederivados.set(fila.id, (cents - quita) / 100)
-      descuento -= quita / 100
-      exceso -= quita
-    }
-    if (fijos.length === 0) break
+  if (fijos.length > 0) {
     const { finales } = calcular(
       renglones,
-      filas.map(f => ({ ...f, amount: importe(f) / 100 })),
+      filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f)),
       { rederivadas: new Set(montosRederivados.keys()) },
     )
-    let bajo = false
     for (const fila of fijos) {
       const reparte = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-      if (reparte >= importe(fila)) continue
-      fijoBajado.set(fila.id, reparte)
-      bajo = true
+      const cents = aCentavos(fila.amount)
+      if (reparte >= cents) continue
+      montosRederivados.set(fila.id, reparte / 100)
+      descuento -= (cents - reparte) / 100
     }
-    if (!bajo) break
   }
-  for (const [id, cents] of fijoBajado) montosRederivados.set(id, cents / 100)
+  const bajados = new Set(fijos.filter(f => montosRederivados.has(f.id)).map(f => f.id))
+  let exceso =
+    filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
+    renglones.reduce((s, x) => s + aCentavos(x.total), 0)
+  // El exceso sale sólo de lo que se re-deriva, nunca de un fijo (aunque D6 lo haya bajado).
+  for (const fila of filas.filter(f => montosRederivados.has(f.id) && !bajados.has(f.id)).sort((a, b) => cronologico(b, a))) {
+    if (exceso <= 0) break
+    const cents = aCentavos(montosRederivados.get(fila.id))
+    const quita = Math.min(Math.max(0, cents), exceso)
+    montosRederivados.set(fila.id, (cents - quita) / 100)
+    descuento -= quita / 100
+    exceso -= quita
+  }
   return { montosRederivados, descuento: aPesosRedondeados(descuento) }
 }
 
