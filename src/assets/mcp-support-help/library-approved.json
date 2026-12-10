@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-09T13:18:27.554Z",
-  "approvedHash": "c30d06c73e8e1760f63edc41648e2132091c0a6e8d565b12f582f17a745beef8",
+  "approvedAt": "2026-12-09T14:39:30.864Z",
+  "approvedHash": "f6ec93e79c48cc8fefa619298a4a81a889684a8cba2f1607467e8815f0c96f41",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -109,7 +109,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "39fbc12b330a5eac160386dab61ebe68c3547b033e39178b135240f2d9118c39",
+      "sha256": "c15d681948e6391ecb3322477eabd921315d4a6f90ad5c545176b5916f20176a",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1347,7 +1347,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "253c746e0fedd809272f0c7ad74dc99e8081d1c6bee39c0de53e8fd63507d54e",
+      "sha256": "bda2d4d17d6636c1910eaf8aaf28c12248da5e5fd02a3d5e22f129ab4b4fce76",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1539,7 +1539,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "fc4141d40598200a9eec88201f2af3ea38257d64d3a6050fda6b89fde3f27100",
+      "sha256": "2b6dd5024f21f4568b14520ad6558deecc2114d4f3593e67380a17eae7efaf36",
       "requiredPermissions": [
         "discounts:apply"
       ]

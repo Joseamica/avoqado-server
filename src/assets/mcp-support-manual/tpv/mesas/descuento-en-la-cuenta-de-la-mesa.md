@@ -14,6 +14,9 @@ sourceRepo: avoqado-tpv
 sourceRef: f8d33b15dde30aa7cbe6c0728dd5f7e5cdf2127e
 deviceTested: 2026-12-08
 keywords:
+  - el descuento de la cuenta salió menos
+  - el porcentaje no es la mitad
+  - la cuenta quedó en cero con dos descuentos
   - descuento en la mesa
   - descuento a la cuenta
   - quitar descuento de la mesa
@@ -52,6 +55,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen d
 - Si al tocar un descuento sale «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».», ese descuento no se puso: es de un cupón y la lista estaba vieja (por ejemplo, le quitaron el cliente a la cuenta). En la cuenta de una mesa todavía no se teclea un cupón: cóbrala sin él.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
 - Si al tocar un descuento sale «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó ni gastó un uso: otro descuento ya cubre lo que quedaba de esos productos (por ejemplo, el producto ya está gratis). La cuenta se queda como estaba.
+- Un descuento de toda la cuenta en porcentaje se calcula sobre lo que queda de cada producto después de sus propios descuentos (también un 2×1, una cortesía o un premio). Ejemplo: una pizza de $189 con 80 % y un café de $30, con 50 % de la cuenta, rebajan $151.20 y $33.90, y la cuenta queda en $33.90, en el orden en que los pongas. Si la cuenta se abrió antes de este cambio, el porcentaje que ya tenía conserva su importe.
 - Un cargo por servicio automático (el que se pone solo por los comensales) no trae el botón −: no se quita desde la terminal.
 - Si el descuento sale sólo como un total «Descuentos», sin botón −, o el botón sale apagado (por ejemplo, una rebaja fijada al cobrar vales), no se quita desde la terminal: avisa a un encargado.
 
