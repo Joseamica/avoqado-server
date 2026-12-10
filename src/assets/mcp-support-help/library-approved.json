@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T09:33:45.927Z",
-  "approvedHash": "59420fb4220e5f87940ed8884079cab86db2fbcf648b25cab8a0cf100cbae89b",
+  "approvedAt": "2026-12-10T18:13:17.057Z",
+  "approvedHash": "4ecb43f9c92d8fe90e7b505198f06323c14b9e2501b45cb64748d03d5017d9dc",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -201,7 +201,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "278c35e70c1575999707f6e760642b9e7f04926e059435825696d5f78af817ac",
+      "sha256": "38edde67ab2d171efa54c99824af9fd460642cc20cd0ecdd8812180ee2433087",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -680,6 +680,12 @@
       "sha256": "aa5c156c3eba4e33aac3a086f3d45a9e8de9d35ee3fcaccd9660b3626e694aaf",
       "requiredPermissions": [
         "billing:read"
+      ]
+    },
+    "dashboard/configuracion/sucursal-almacen": {
+      "sha256": "ce3b90ec258f8b266e9d7a56b3aeaef9d803856a2735e7adb3be3d686bbd69a4",
+      "requiredPermissions": [
+        "venues:update"
       ]
     },
     "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar": {
