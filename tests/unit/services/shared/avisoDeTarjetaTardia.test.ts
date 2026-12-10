@@ -70,7 +70,7 @@ describe('revisarTarjetaTardia', () => {
     expect(buscarPagos).not.toHaveBeenCalled()
   })
 
-  it('tarjeta tardía ⇒ abre UN caso en la bandeja (llave por cobro, monto = tarjeta + propina), después del aviso', async () => {
+  it('tarjeta tardía ⇒ abre UN caso en la bandeja (llave por cobro, monto = tarjeta + propina) en la transacción del aviso', async () => {
     await revisarTarjetaTardia(TARJETA)
     expect(abrirCaso).toHaveBeenCalledTimes(1)
     const [{ data, skipDuplicates }] = abrirCaso.mock.calls[0]
@@ -85,15 +85,18 @@ describe('revisarTarjetaTardia', () => {
         observedState: expect.objectContaining({ paymentId: 'pTarjeta', terminalId: 't1', minutesLate: 10 }),
       }),
     ])
+    // Una sola transacción con el aviso y el caso (un reinicio a la mitad deshace los dos, Codex r3); el 🚨 sale después del commit.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1)
     expect(escribir.mock.invocationCallOrder[0]).toBeLessThan(abrirCaso.mock.invocationCallOrder[0])
-    // El 🚨 sale ANTES de esperar a la bandeja: si la bandeja se cuelga o el proceso muere ahí, la alarma ya salió (Codex r2 #1).
-    expect((logger.error as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(abrirCaso.mock.invocationCallOrder[0])
+    expect(abrirCaso.mock.invocationCallOrder[0]).toBeLessThan((logger.error as jest.Mock).mock.invocationCallOrder[0])
   })
 
-  it('la bandeja falla ⇒ el aviso y el 🚨 de siempre se quedan, y no lanza (Codex r1 #1)', async () => {
+  it('el caso no se puede abrir ⇒ se deja SÓLO el aviso de siempre, con su 🚨, y no lanza (Codex r1 #1)', async () => {
     abrirCaso.mockRejectedValueOnce(new Error('bandeja rota'))
     await expect(revisarTarjetaTardia(TARJETA)).resolves.toBeUndefined()
-    expect(escribir).toHaveBeenCalledTimes(1)
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2)
+    expect(abrirCaso).toHaveBeenCalledTimes(1) // el segundo intento ya no toca la bandeja
+    expect(escribir).toHaveBeenCalledTimes(2) // el del primer intento se deshizo con su transacción
     expect(gritos()).toHaveLength(1)
     expect(logger.warn).toHaveBeenCalledTimes(1)
   })
@@ -132,12 +135,15 @@ describe('revisarTarjetaTardia', () => {
     expect(escribir.mock.calls[0][0].data.data.attemptStartedAt).toBe(new Date(INTENTO).toISOString())
   })
 
-  it('nunca lanza: ni con la consulta rota ni con la bitácora rota', async () => {
-    buscarRastro.mockRejectedValueOnce(new Error('base caída'))
+  it('nunca lanza: ni con la consulta rota ni con la bitácora rota (y sin el aviso, no hay 🚨)', async () => {
+    buscarRastro.mockRejectedValue(new Error('base caída'))
     await expect(revisarTarjetaTardia(TARJETA)).resolves.toBeUndefined()
-    escribir.mockRejectedValueOnce(new Error('bitácora rota'))
+    buscarRastro.mockResolvedValue(null)
+    escribir.mockRejectedValue(new Error('bitácora rota'))
     await expect(revisarTarjetaTardia(TARJETA)).resolves.toBeUndefined()
-    expect(logger.warn).toHaveBeenCalledTimes(2)
+    escribir.mockReset()
+    expect(gritos()).toEqual([])
+    expect(logger.warn).toHaveBeenCalledTimes(4) // por llamada: falló con el caso, y falló el aviso solo
   })
 })
 

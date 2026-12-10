@@ -76,9 +76,9 @@ Invariantes de este lado que SIGUEN (no los debilites):
   `posRawData.splitTypeDeLaTerminal`), y salta el sobrepago. Un cruce entre divisiones de una cuenta ABIERTA sigue con el 400. En
   **Pago rápido** no hay cuenta con qué chocar: toda tarjeta que llega aprobada ≥ 1 min después de su intento (la TPV manda
   `edadDelIntentoMs`, una duración con su propio reloj; se guarda `processorData.intentoAbiertoEn` en el reloj del servidor) deja
-  UNA fila `LATE_CARD_RECORDED` para que el dueño revise si se cobró de otra forma (`avisoDeTarjetaTardia.ts`), y abre su caso en
-  la bandeja de casos de dinero (`tarjeta-tardia:<paymentId>`, monto = tarjeta + propina; hz:cf0cb7d8:D2), aparte del aviso: si la
-  bandeja falla, el aviso se queda, y cada reintento vuelve a intentar el caso. A propósito NO se
+  UNA fila `LATE_CARD_RECORDED` para que el dueño revise si se cobró de otra forma (`avisoDeTarjetaTardia.ts`), y en la misma
+  transacción abre su caso en la bandeja de casos de dinero (`tarjeta-tardia:<paymentId>`, monto = tarjeta + propina;
+  hz:cf0cb7d8:D2). Si sólo falla el caso, se deja el aviso solo; cada reintento vuelve a intentar el caso. A propósito NO se
   empareja con un efectivo (Codex r1 y r2: siempre quedan huecos). Nunca bloquea. Es de MEJOR ESFUERZO: sus límites conocidos están
   en la cabecera de `avisoDeTarjetaTardia.ts` (Codex r5).
 Evidencia y clases de evidencia (A/B/C): `docs/investigations/testarudo-relevo-2026-09-10/README.md` §2-ter.
