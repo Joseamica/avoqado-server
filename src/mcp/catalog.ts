@@ -270,6 +270,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_print_stations: 'read',
   list_printers: 'read',
   list_promotions: 'read',
+  items_on_order: 'read',
   list_purchase_orders: 'read',
   list_raw_materials: 'read',
   list_product_recipes: 'read',

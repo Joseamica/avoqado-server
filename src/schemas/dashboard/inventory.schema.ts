@@ -662,6 +662,24 @@ export const GetPurchaseOrdersQuerySchema = z.object({
   }),
 })
 
+// D54: ids separados por coma (un arreglo en la URL se rompe pasados 20 valores). Hasta 100 por lista; el servicio
+// vuelve a contar las dos juntas.
+const LISTA_DE_IDS = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(,[A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,99}$/
+const listaDeIds = () =>
+  z
+    .string({ message: 'La lista de artículos no es válida' })
+    .regex(LISTA_DE_IDS, { message: 'La lista de artículos no es válida (hasta 100, separados por coma)' })
+    .optional()
+
+export const YaPedidoQuerySchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    rawMaterialIds: listaDeIds(),
+    productIds: listaDeIds(),
+    excludeOrderId: existingId('La orden que se edita no es válida').optional(),
+  }),
+})
+
 export const SubmitForApprovalSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
