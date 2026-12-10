@@ -9,6 +9,13 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ recalculateOrde
 
 import { splitOrderBySeatInTransaction, splitOrderItemsInTransaction } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+// D3 (hz:bfdfe409:D3): separar, dividir y fusionar leen los cobros registrados y pasan el origen por la puerta de lo que baja el
+// total; aquí no hay cobros ni terminal (lo prueban las de integración, `quitarConAbono`).
+jest.mock('@/services/shared/cuentaConAbono', () => ({
+  ...jest.requireActual('@/services/shared/cuentaConAbono'),
+  abonoDeLaCuentaEnTx: jest.fn(),
+  alBajarElTotalEnTx: jest.fn(),
+}))
 
 const V = 'venue-1'
 

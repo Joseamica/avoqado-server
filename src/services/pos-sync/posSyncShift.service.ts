@@ -63,7 +63,8 @@ async function findActiveShiftForVenue(db: ShiftLifecycleDb, venueId: string): P
   // La definición de «turno vivo» vive UNA vez (`turnoVivoWhere`); aquí antes había una copia
   // literal que el guard de `turnoDeCaja.guard.test.ts` no veía (sólo lee ese archivo).
   return db.shift.findFirst({
-    where: turnoVivoWhere(venueId),
+    // SoftRestaurant no conoce las varias cajas: su turno es siempre el de la principal.
+    where: turnoVivoWhere(venueId, { tipo: 'PRINCIPAL' }),
     orderBy: { startTime: 'desc' },
     select: { id: true, status: true },
   })
@@ -415,7 +416,8 @@ export async function processPosShiftEvent(
   const { shift: claimedShift, claimedAt } = prepared
   try {
     logger.info(`[PosSyncService] El turno ${externalId} fue reclamado. Calculando totales canónicos de Payment...`)
-    const payments = await readShiftPaymentsForClose(venueId, claimedShift.id, claimedShift.startTime, claimedAt)
+    // SoftRestaurant vive en la caja PRINCIPAL (null).
+    const payments = await readShiftPaymentsForClose(venueId, claimedShift.id, claimedShift.startTime, claimedAt, null)
     const totals = aggregateShiftPayments(payments)
     const totalOrders = contarOrdenesCobradas(payments)
 

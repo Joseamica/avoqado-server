@@ -11,6 +11,9 @@ import { correctCashCount, previewCashCountCorrection } from '@/services/dashboa
 import { describeDifference, normalizeCorrectionInput } from '@/services/dashboard/cashCountCorrection.rules'
 import { getExpectedCashAmount, getCloseoutHistory } from '@/services/dashboard/cashCloseout.dashboard.service'
 import { getDrawerStatus, getDrawerSessions } from '@/services/dashboard/cashDrawer.dashboard.service'
+import { porCajaDeHoy } from '@/services/mobile/end-of-day.mobile.service'
+import { listarEfectivoSinCorte } from '@/services/shared/efectivoSinCorte'
+import logger from '@/config/logger'
 import { ventasSinTarjetasPorTurno } from '@/services/shared/ventasDelTurno'
 
 const money = (d: { toString(): string } | null): number | null => (d == null ? null : Number(d))
@@ -110,20 +113,29 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'list_cash_drawer_sessions',
-    'History of PHYSICAL cash drawer sessions (arqueos de caja) for a venue you can access, newest first, open and closed alike. Each session: who opened/closed it and when, device, starting cash, cash sales, pay-ins, pay-outs, the expected cash (open drawers: only with `cash-drawer:view-expected`), whether the cashier actually COUNTED at close (`counted`), the counted amount and the over/short (positive = sobrante, negative = faltante). A session with counted=false was closed WITHOUT counting — never treat it as reconciled. `shiftId` links the drawer to its shift (turno de caja) when both were opened by the same gesture; null for older sessions. Answers "¿hubo faltante ayer? ¿quién cerró la caja el martes? ¿cuántas veces cerraron sin contar?". Pass venueId. Read-only.',
+    'History of PHYSICAL cash drawer sessions (arqueos de caja) for a venue you can access, newest first, open and closed alike. Each session: who opened/closed it and when, device, starting cash, cash sales, pay-ins, pay-outs, the expected cash (open drawers: only with `cash-drawer:view-expected`), whether the cashier actually COUNTED at close (`counted`), the counted amount and the over/short (positive = sobrante, negative = faltante). Cash that arrived AFTER a session was signed is listed apart in `llegoDespues` (never inside the signed figures), with its exact total `totalLlegoDespues`; when `llegoDespuesSiguiente` is not null, call again with sessionId and llegoDespuesCursor for the next page. A session with counted=false was closed WITHOUT counting — never treat it as reconciled. `shiftId` links the drawer to its shift (turno de caja) when both were opened by the same gesture; null for older sessions. Answers "¿hubo faltante ayer? ¿quién cerró la caja el martes? ¿cuántas veces cerraron sin contar?". Pass venueId. Read-only.',
     {
       venueId: z.string().describe('Venue whose drawer sessions to read (must be in your scope)'),
       page: z.number().int().positive().optional().describe('Page (default 1)'),
       pageSize: z.number().int().positive().max(50).optional().describe('Sessions per page (default 20, max 50)'),
+      sessionId: z.string().optional().describe('Only this session (required with llegoDespuesCursor)'),
+      llegoDespuesCursor: z
+        .string()
+        .optional()
+        .describe("Next page of that session's «llegó después» list: pass its `llegoDespuesSiguiente` value, with sessionId"),
     },
-    async ({ venueId, page, pageSize }) => {
+    async ({ venueId, page, pageSize, sessionId, llegoDespuesCursor }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('shifts:read', venueId)
       const puedeVerEsperado = guard.tienePermiso('cash-drawer:view-expected', venueId)
-      return text({
-        venueId,
-        ...(await getDrawerSessions(venueId, { page: page ?? 1, pageSize: pageSize ?? 20 }, puedeVerEsperado)),
-      })
+      // Codex v12 r1 #7: la página siguiente de «Llegó después» de UNA sesión, con el mismo cursor que el DASHBOARD.
+      const pagina = {
+        page: page ?? 1,
+        pageSize: pageSize ?? 20,
+        ...(sessionId ? { sesionId: sessionId } : {}),
+        ...(llegoDespuesCursor ? { llegoDespuesCursor } : {}),
+      }
+      return text({ venueId, ...(await getDrawerSessions(venueId, pagina, puedeVerEsperado)) })
     },
   )
 
@@ -137,7 +149,17 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
     async ({ venueId, limit }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('settlements:read', venueId) // same gate as the dashboard cash-closeouts endpoints
-      const [expected, history] = await Promise.all([getExpectedCashAmount(venueId), getCloseoutHistory(venueId, 1, limit ?? 10)])
+      const [expected, history, cajas] = await Promise.all([
+        getExpectedCashAmount(venueId),
+        getCloseoutHistory(venueId, 1, limit ?? 10),
+        // Varias cajas (aditivo, Task 11): el corte de HOY por caja, en pesos, con el mismo conteo ciego que el cierre del día. Si falla,
+        // el corte viaja como antes, sin él (ausente = «sin dato»).
+        (async () => porCajaDeHoy(venueId, guard.tienePermiso('cash-drawer:view-expected', venueId)))().catch((error: unknown) => {
+          logger.error('[cash_closeout] no se pudo leer el corte por caja; viaja sin él', { venueId, error })
+          return null
+        }),
+      ])
+      const pesosOrNull = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : cents / 100)
       return text({
         venueId,
         // What SHOULD be in the drawer now, before the next cut.
@@ -163,6 +185,66 @@ export function registerShiftTools(server: McpServer, scope: McpScope) {
           notes: c.notes ?? null,
           at: c.createdAt.toISOString(),
         })),
+        ...(cajas
+          ? {
+              // Hoy (día de negocio), una fila por caja. «debeHaber», «diferencia» y «enCurso» van null sin cash-drawer:view-expected.
+              porCaja: cajas.porCaja.map(f => ({
+                cajaId: f.cajaId,
+                nombre: f.nombre,
+                abierta: f.abierta,
+                debeHaber: pesosOrNull(f.debeHaberCents),
+                contado: pesosOrNull(f.contadoCents),
+                diferencia: pesosOrNull(f.diferenciaCents),
+                enCurso: pesosOrNull(f.enCursoCents),
+              })),
+              // El efectivo de hoy que no entró a ninguna caja (aparatos en «Ninguna», cobrado sin caja abierta), con signo.
+              ...(cajas.sinCajaCents !== undefined ? { sinCaja: cajas.sinCajaCents / 100 } : {}),
+            }
+          : {}),
+      })
+    },
+  )
+
+  server.tool(
+    'list_cash_without_drawer',
+    'Cash collected (or refunded) on one business day of a venue you can access that did NOT land in any cash drawer ("efectivo sin corte"): devices set to no drawer, cash taken with no drawer open, a terminal shift with no drawer linked. Each row: whether it is a sale or a refund, the signed amount in pesos (refunds negative), the time it was charged (device time when it sent one) and when it reached the server, the order, the device, who charged it, its component key (`llave`) and whether it is cash held for a third party such as a delivery app (`porCuentaDeTercero`). `total` and `count` are the exact totals for the whole day even when the list is paged. Answers "¿qué efectivo no entró a ninguna caja hoy?", "¿por qué no cuadra el cierre del día?". Pass venueId; `date` (YYYY-MM-DD, 4:00 to 4:00 in the venue time zone) defaults to today; page with `cursor` from `next`. Read-only.',
+    {
+      venueId: z.string().describe('Venue to read (must be in your scope)'),
+      date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional()
+        .describe('Business day YYYY-MM-DD (default: today)'),
+      cursor: z.string().optional().describe('`next` from the previous page'),
+      limit: z.number().int().positive().max(100).optional().describe('Rows per page (default 50, max 100)'),
+    },
+    async ({ venueId, date, cursor, limit }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('payments:read', venueId) // same gate as the POS and dashboard lists
+      const r = await listarEfectivoSinCorte(venueId, { fecha: date, cursor, limite: limit })
+      return text({
+        venueId,
+        date: r.fecha,
+        // hz:de3ca3e4:D1 (v12.3, aditivo): el día de negocio aplicado, con el mismo nombre que la lista del POS y del DASHBOARD.
+        fecha: r.fecha,
+        from: r.desde,
+        to: r.hasta,
+        total: r.totalCents / 100,
+        count: r.cuenta,
+        rows: r.renglones.map(f => ({
+          paymentId: f.paymentId,
+          kind: f.tipo === 'DEVOLUCION' ? 'refund' : 'sale',
+          amount: f.montoCents / 100,
+          chargedAt: f.hora,
+          receivedAt: f.horaDeRegistro,
+          orderId: f.orderId,
+          device: f.aparato,
+          chargedBy: f.cobradoPor,
+          // v12.3 B12: la llave del componente (venta, devolución o la parte de un tercero) y si es efectivo por cuenta de un tercero.
+          llave: f.llave,
+          porCuentaDeTercero: f.porCuentaDeTercero ?? false,
+        })),
+        next: r.siguiente,
       })
     },
   )

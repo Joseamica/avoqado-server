@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cajaDelCobroSchema } from '../../services/shared/cajaDelCobro'
 
 const textSchema = z.string({ required_error: 'Este dato es requerido.', invalid_type_error: 'Debe ser texto.' })
 const id = textSchema.cuid('El identificador no es válido.')
@@ -63,6 +64,8 @@ export const createExchangeSchema = z.object({
         deviceId: textSchema.min(1, 'El aparato es requerido.').max(128, 'El identificador del aparato no puede exceder 128 caracteres.'),
         createdAtLocal: dateTimeSchema,
         isOfflineReplay: booleanSchema.optional(),
+        // Varias cajas (D-M4): la caja en que se hizo el cambio («PRINCIPAL», «NINGUNA» o el id). Sin él, la del aparato.
+        cajaDelCobro: cajaDelCobroSchema.optional(),
         settlement: z.object(
           {
             kind: z.enum(['EVEN', 'COLLECT', 'PAYOUT'], enumOptions),

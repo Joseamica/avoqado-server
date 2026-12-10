@@ -40,15 +40,42 @@ const REDACTED_KEYS = new Set([
 const OMITTED_OUTPUT: Record<string, readonly string[]> = {
   // Tarjeta de sellos fase 1: la tarjeta completa nace sólo en el MCP libre.
   loyalty_status: ['stamps'],
+  // Varias cajas (Task 11): el corte por caja de hoy nace sólo en el MCP libre.
+  cash_closeout: ['porCaja', 'sinCaja'],
+}
+
+/**
+ * hz:de3ca3e4:D1 (v12.3 B11): lo que «Caja que no falla» agregó a cada sesión (lo que llegó después de firmar, sus totales y su cursor, la
+ * foto de «Métodos de pago» al firmar y el id de cada movimiento) nace sólo en el MCP libre.
+ */
+const LLAVES_DE_D1 = [
+  'llegoDespues',
+  'llegoDespuesSiguiente',
+  'totalLlegoDespues',
+  'diferenciaConLoQueLlego',
+  'desgloseAlFirmar',
+  'eventoId',
+] as const
+
+/**
+ * Igual que `OMITTED_OUTPUT`, pero a CUALQUIER profundidad (la llave nueva vive dentro de cada sesión, no en el primer nivel). Sólo para
+ * llaves que nacieron después de la revisión de ESA herramienta.
+ */
+const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
+  // Varias cajas (Task 11): la caja de cada gaveta nace sólo en el MCP libre.
+  get_cash_drawer_status: new Set(['cajaId', 'cajaNombre', ...LLAVES_DE_D1]),
+  list_cash_drawer_sessions: new Set(['cajaId', 'cajaNombre', ...LLAVES_DE_D1]),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g
 
-function scrub(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(scrub)
+function scrub(value: unknown, fuera?: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map(v => scrub(v, fuera))
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (!REDACTED_KEYS.has(k)) out[k] = scrub(v)
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (!REDACTED_KEYS.has(k) && !fuera?.has(k)) out[k] = scrub(v, fuera)
+    }
     return out
   }
   if (typeof value === 'string') return value.replace(UPSELL, '')
@@ -64,7 +91,7 @@ export function redactDirectoryResult<T extends ToolResult>(result: T, tool?: st
   const content = result.content.map(item => {
     if (item.type !== 'text' || typeof item.text !== 'string') return item
     try {
-      const limpio = scrub(JSON.parse(item.text)) as unknown
+      const limpio = scrub(JSON.parse(item.text), tool ? OMITTED_OUTPUT_DEEP[tool] : undefined) as unknown
       if (omitidas.length && limpio && typeof limpio === 'object' && !Array.isArray(limpio)) {
         for (const llave of omitidas) delete (limpio as Record<string, unknown>)[llave]
       }

@@ -10,6 +10,8 @@ import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppE
 import { MovementType, Prisma, RawMaterialMovementType, StockCountStatus } from '@prisma/client'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { crearLoteEnTx, deductStockFIFOInTx } from '../dashboard/fifoBatch.service'
+import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
+import { rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { logAction } from '../dashboard/activity-log.service'
 import { computeInventoryAvailability } from '../dashboard/product.dashboard.service'
@@ -532,6 +534,10 @@ export async function updateStockCount(
   if (negativo) {
     throw new BadRequestError('La cantidad contada no puede ser negativa')
   }
+  // T10 (hz:77bc0e80:D41), prendido: lo contado con más de 3 decimales se rechaza antes de escribir (su columna guarda 3 y el ajuste
+  // del conteo valdría una cantidad que no entró). Apagado, lo de hoy.
+  const { prendido } = interruptorDeLotes()
+  for (const item of items) rechazarSiExcedeLaPrecision(prendido, item.counted)
 
   return prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)
@@ -735,6 +741,8 @@ export async function confirmStockCount(
   opciones: { loContadoManda?: boolean } = {},
 ) {
   validateExpectedRevision(expectedRevision)
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para todo el conteo (lotes y movimientos de cada línea).
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const claimResult = await prisma.$transaction(async tx => {
     const locked = await lockStockCount(tx, countId, venueId)
     if (!locked) throw new NotFoundError('Conteo no encontrado o ya completado')
@@ -975,6 +983,8 @@ export async function confirmStockCount(
               // delta > 0: el excedente contado entra como lote nuevo (misma
               // mecánica que adjustStock) para conservar currentStock == Σ lotes.
               // Sin bitácora dentro del cuerpo que se repite: STOCK_BATCH_CREATED va después del commit (hz:7dc9092c:D16).
+              // E17 (definitivo): el excedente contado vale lo que hoy dice su movimiento, a centavos.
+              const importe = lotesConImporte ? centavos(new Prisma.Decimal(String(fresh.costPerUnit ?? 0)).mul(delta)) : undefined
               const created = await crearLoteEnTx(
                 venueId,
                 rawMaterialId,
@@ -985,6 +995,8 @@ export async function confirmStockCount(
                   receivedDate: new Date(),
                   expirationDate:
                     fresh.perishable && fresh.shelfLifeDays ? new Date(Date.now() + fresh.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
+                  prendido: lotesConImporte,
+                  importe,
                 },
                 tx,
               )
@@ -1004,7 +1016,8 @@ export async function confirmStockCount(
                   unit: fresh.unit as any,
                   previousStock: current,
                   newStock: objetivo,
-                  costImpact: Number(fresh.costPerUnit ?? 0) * delta,
+                  // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+                  costImpact: importe ?? Number(fresh.costPerUnit ?? 0) * delta,
                   reason,
                   createdBy: userId,
                 },

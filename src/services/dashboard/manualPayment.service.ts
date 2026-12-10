@@ -16,11 +16,14 @@ import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
+import { cajaDelPago } from '@/services/shared/cajaDelAparato'
+import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import {
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '@/services/shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
@@ -481,6 +484,17 @@ export async function createManualPayment(
         reconciliationEnabled,
       })
 
+      // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+      // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+      await guardarLaCajaDelCobroEnTx(tx, {
+        venueId,
+        paymentId: payment.id,
+        caja: cajaDelPago(payment),
+        llegada: payment.createdAt,
+        horaDelCobro: payment.horaDelCobro ?? null,
+        efectivo: paymentCountsAsDrawerCash(payment),
+      })
+
       // Mirror the TPV recordFastPayment side effects so financial reports stay
       // aligned. These three writes used to be skipped for manual payments,
       // causing settlement / shift / payment-allocation reports to under-count
@@ -684,6 +698,7 @@ export async function createManualPayment(
   await postCashSaleToDrawer({
     venueId,
     paymentId: result.id,
+    caja: cajaDelPago(result),
     method: result.method,
     fundsFlow: result.fundsFlow,
     tenderTypeId: result.tenderTypeId,

@@ -16,6 +16,7 @@ const EMISOR_A = {
   legalName: 'CAFE A SA',
   rfc: 'CAA010101AAA',
   lugarExpedicion: '06600',
+  regimenFiscal: '601',
   merchantConfigs: [{ merchantAccountId: 'maA' }],
 }
 const EMISOR_B = {
@@ -23,6 +24,7 @@ const EMISOR_B = {
   legalName: 'CAFE B SA',
   rfc: 'CBB020202BBB',
   lugarExpedicion: '06700',
+  regimenFiscal: '999',
   merchantConfigs: [{ merchantAccountId: 'maB' }, { merchantAccountId: null }],
 }
 const venue = (over: Partial<Record<string, unknown>> = {}) => ({
@@ -49,6 +51,19 @@ describe('buildReceiptInfo — ADITIVO', () => {
     expect(Object.keys(r)).toEqual(
       expect.arrayContaining(['name', 'logoUrl', 'phone', 'address', 'city', 'state', 'zipCode', 'legalName', 'rfc', 'lugarExpedicion']),
     )
+  })
+
+  it('D3 el régimen viaja listo para imprimir: clave + nombre del catálogo, por emisor y el del principal arriba', () => {
+    const r = buildReceiptInfo(venue() as never)
+    expect(r.regimenFiscal).toBe('601 General de Ley Personas Morales')
+    expect(r.fiscalEmisors[0].regimenFiscal).toBe('601 General de Ley Personas Morales')
+    // Codex D3 r1 #4: una clave fuera del catálogo del SAT no viaja (el aparato no imprime «Régimen:»).
+    expect(r.fiscalEmisors[1].regimenFiscal).toBeNull()
+  })
+
+  it('D3 P1 sin emisor (RFC legacy del negocio) no hay régimen', () => {
+    const r = buildReceiptInfo(venue({ fiscalEmisors: [], rfc: 'VIE900101AAA', legalName: 'VIEJO SA' }) as never)
+    expect(r.regimenFiscal).toBeNull()
   })
 
   it('🔴 ahora viajan TODOS los emisores con sus cuentas, para elegir por venta', () => {
