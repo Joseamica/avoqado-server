@@ -20,6 +20,7 @@ import {
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
 import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
+import { CUENTA_CON_COBRO_SIN_DIVIDIR, CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
@@ -807,7 +808,7 @@ describe('D3 (Codex r4): separar, fusionar y comensales', () => {
     const antes = await foto(o.id)
     await expect(splitOrderItems(venueId, o.id, [o.itemIds[0]], staffId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'No se puede separar una cuenta ya pagada',
+      message: CUENTA_CON_COBRO_SIN_SEPARAR, // hz:26a49023:D7: la cuenta todavía debe
     })
     expect(await foto(o.id)).toEqual(antes)
   })
@@ -817,7 +818,7 @@ describe('D3 (Codex r4): separar, fusionar y comensales', () => {
     await cobroSinCabecera(o.id)
     await expect(splitOrderBySeat(venueId, o.id, staffId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'No se puede dividir una cuenta ya pagada',
+      message: CUENTA_CON_COBRO_SIN_DIVIDIR,
     })
   })
 
