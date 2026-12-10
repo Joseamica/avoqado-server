@@ -1,7 +1,8 @@
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { abrirCasos } from '../moneyCases/abrirCasos'
 
 /** Una tarjeta que llega a registrarse menos de esto después de su intento no es «tardía»: es el registro normal. */
 export const TARDIA_DESDE_MS = 60_000
@@ -105,6 +106,30 @@ export async function revisarTarjetaTardia(
       })
       return true
     })
+    // Bandeja de casos de dinero (hz:cf0cb7d8:D2): la tarjeta tardía abre su caso. Va APARTE del aviso (Codex r1): si la bandeja
+    // falla, el aviso y el 🚨 de siempre se quedan. Y se intenta en CADA revisión de una tarjeta tardía, también si el aviso ya
+    // estaba (de antes de la bandeja, o de una revisión cuyo caso falló): la llave es la tarjeta, así que nunca nacen dos.
+    try {
+      await abrirCasos(prisma, [
+        {
+          category: ACCION_TARJETA_CONFIRMADA_TARDE,
+          key: `tarjeta-tardia:${paymentId}`,
+          venueId,
+          amount: new Prisma.Decimal(tarjeta.amount).plus(tarjeta.tipAmount ?? 0).toFixed(2),
+          expectedState: {
+            orderId: tarjeta.orderId,
+            motivo: 'El banco aprobó tarde esta tarjeta de Pago rápido: revisar si esa venta ya se había cobrado de otra forma (efectivo)',
+          },
+          observedState: datos,
+        },
+      ])
+    } catch (error) {
+      logger.warn('⚠️ [Tarjeta tardía] no se pudo abrir el caso en la bandeja; el aviso y el cobro ya quedaron', {
+        venueId,
+        paymentId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
     // Better Stack vigila «🚨 [Tarjeta tardía]».
     if (escrito) {
       logger.error('🚨 [Tarjeta tardía] Llegó aprobada tarde una tarjeta de Pago rápido: revisar si esa venta se cobró de otra forma', {

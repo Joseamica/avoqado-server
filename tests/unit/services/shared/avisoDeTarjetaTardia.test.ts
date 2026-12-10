@@ -16,6 +16,7 @@ const buscarRastro = prisma.activityLog.findFirst as jest.Mock
 const buscarPagos = prisma.payment.findMany as jest.Mock
 const escribir = prisma.activityLog.create as jest.Mock
 const candado = prisma.$queryRaw as jest.Mock
+const abrirCaso = prisma.moneyAnomaly.createMany as jest.Mock
 const LLEGADA = new Date('2026-11-22T18:00:00.000Z')
 const MIN = 60_000
 const INTENTO = LLEGADA.getTime() - 10 * MIN
@@ -37,6 +38,7 @@ const gritos = () => (logger.error as jest.Mock).mock.calls.filter(c => String(c
 beforeEach(() => {
   jest.clearAllMocks()
   buscarRastro.mockResolvedValue(null)
+  abrirCaso.mockResolvedValue({ count: 1 })
 })
 
 describe('revisarTarjetaTardia', () => {
@@ -68,10 +70,39 @@ describe('revisarTarjetaTardia', () => {
     expect(buscarPagos).not.toHaveBeenCalled()
   })
 
+  it('tarjeta tardía ⇒ abre UN caso en la bandeja (llave por cobro, monto = tarjeta + propina), después del aviso', async () => {
+    await revisarTarjetaTardia(TARJETA)
+    expect(abrirCaso).toHaveBeenCalledTimes(1)
+    const [{ data, skipDuplicates }] = abrirCaso.mock.calls[0]
+    expect(skipDuplicates).toBe(true)
+    expect(data).toEqual([
+      expect.objectContaining({
+        category: 'LATE_CARD_RECORDED',
+        stripeEventId: 'tarjeta-tardia:pTarjeta',
+        venueId: 'v1',
+        amount: '110.00',
+        expectedState: expect.objectContaining({ orderId: 'oTarjeta', motivo: expect.stringContaining('otra forma') }),
+        observedState: expect.objectContaining({ paymentId: 'pTarjeta', terminalId: 't1', minutesLate: 10 }),
+      }),
+    ])
+    expect(escribir.mock.invocationCallOrder[0]).toBeLessThan(abrirCaso.mock.invocationCallOrder[0])
+  })
+
+  it('la bandeja falla ⇒ el aviso y el 🚨 de siempre se quedan, y no lanza (Codex r1 #1)', async () => {
+    abrirCaso.mockRejectedValueOnce(new Error('bandeja rota'))
+    await expect(revisarTarjetaTardia(TARJETA)).resolves.toBeUndefined()
+    expect(escribir).toHaveBeenCalledTimes(1)
+    expect(gritos()).toHaveLength(1)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+  })
+
   it('ya hay rastro de esta tarjeta (reintento con su llave, o dos a la vez: el candado las forma) ⇒ no se repite', async () => {
     buscarRastro.mockResolvedValue({ id: 'ya' })
     await revisarTarjetaTardia(TARJETA)
     expect(escribir).not.toHaveBeenCalled()
+    // El caso sí se intenta (aviso de antes de la bandeja, o caso que falló): la llave única no deja que nazcan dos (Codex r1 #2).
+    expect(abrirCaso).toHaveBeenCalledTimes(1)
+    expect(abrirCaso.mock.calls[0][0].skipDuplicates).toBe(true)
     expect(gritos()).toEqual([])
   })
 
@@ -86,6 +117,7 @@ describe('revisarTarjetaTardia', () => {
     await revisarTarjetaTardia({ ...TARJETA, ...cambio })
     expect(buscarRastro).not.toHaveBeenCalled()
     expect(escribir).not.toHaveBeenCalled()
+    expect(abrirCaso).not.toHaveBeenCalled()
   })
 
   it('la guardada no tiene la hora y el reintento con la llave sí la trae ⇒ cuenta la del reintento; la guardada manda si hay las dos', async () => {
