@@ -174,21 +174,100 @@ export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Dec
   return { caben, fuera: alcanzan.length - caben.length, bajoElMinimo }
 }
 
+/** Por qué la corrida de hoy no pediría un insumo que está bajo. Lo enseñan el panel y el MCP. */
+export type MotivoDeNoPedir =
+  | 'NO_SUPPLIER'
+  | 'NO_QUANTITY'
+  | 'UNUSABLE_PRICE'
+  | 'OPEN_ORDER'
+  | 'REJECTED_ORDER'
+  | 'LOW_URGENCY'
+  | 'BELOW_MINIMUM'
+  | 'DAILY_CAP'
+
 /**
- * Lo que las vistas previas del panel y del MCP enseñan de cada renglón: a quién se le pediría y cuánto costaría, o nada si la corrida no
- * lo pediría. D46: si es porque el pedido a su proveedor queda bajo su mínimo, dice de quién es el mínimo y cuánto falta.
+ * LA selección del reorden: la usan la corrida y las vistas previas, así que la lista no promete lo que la corrida salta
+ * (hz:78a44aa6:D3: enseñaba como pedido lo ya pedido, lo de urgencia menor y lo que no cabe en el tope). `gasto` es lo que el
+ * reorden ya ordenó hoy (null sin tope). `rechazadas` cuenta aparte porque un insumo puede tener una orden abierta y otra rechazada.
  */
-export function vistaPreviaDelPedido(sugerencias: SugerenciaDeReorden[]) {
-  const cortos = proveedoresBajoElMinimo(sugerencias.filter(seOrdenariaSola))
-  return (s: SugerenciaDeReorden) => {
-    const corto = seOrdenariaSola(s) ? (cortos.get(s.suggestion.recommendedSupplier!.id) ?? null) : null
-    const sePide = seOrdenariaSola(s) && !corto
-    return {
-      estimatedCost: sePide ? s.suggestion.estimatedCost : null,
-      supplier: sePide ? s.suggestion.recommendedSupplier!.name : null,
-      belowSupplierMinimum: corto,
-    }
+export function seleccionDelReorden(
+  sugerencias: SugerenciaDeReorden[],
+  bloqueos: Array<{ rawMaterialId: string; rejected: boolean; open: boolean }>,
+  ajustes: Pick<AutoReorderConfig, 'dailyCapMxn' | 'minUrgency'>,
+  gasto: Decimal | null,
+) {
+  const bloqueoDe = new Map(bloqueos.map(b => [b.rawMaterialId, b]))
+  const motivos = new Map<string, MotivoDeNoPedir>()
+  let rechazadas = 0
+  const motivoDe = (s: SugerenciaDeReorden): MotivoDeNoPedir | null => {
+    if (!s.suggestion.recommendedSupplier) return 'NO_SUPPLIER'
+    if (s.suggestion.suggestedQuantity <= 0) return 'NO_QUANTITY'
+    if (!tarifaUsable(s)) return 'UNUSABLE_PRICE'
+    const bloqueo = bloqueoDe.get(s.rawMaterial.id)
+    if (bloqueo?.rejected) rechazadas++
+    if (bloqueo) return bloqueo.open ? 'OPEN_ORDER' : 'REJECTED_ORDER'
+    return URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[ajustes.minUrgency] ? 'LOW_URGENCY' : null
   }
+  const candidatos = sugerencias.filter(s => {
+    const motivo = motivoDe(s)
+    if (motivo) motivos.set(s.rawMaterial.id, motivo)
+    return !motivo
+  })
+  candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
+  const cortos = proveedoresBajoElMinimo(candidatos)
+  const { caben } = renglonesQueSePiden(candidatos, ajustes.dailyCapMxn === null ? null : new Decimal(ajustes.dailyCapMxn), gasto)
+  const piden = new Set(caben)
+  for (const s of candidatos) {
+    if (piden.has(s.rawMaterial.id)) continue
+    motivos.set(s.rawMaterial.id, cortos.has(s.suggestion.recommendedSupplier!.id) ? 'BELOW_MINIMUM' : 'DAILY_CAP')
+  }
+  return { candidatos, caben, cortos, motivos, rechazadas }
+}
+
+/** La selección con lo que hoy dice la base: las órdenes que frenan cada insumo y lo que el reorden ya gastó del tope. */
+async function seleccionDeHoy(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  sugerencias: SugerenciaDeReorden[],
+  ajustes: Pick<AutoReorderConfig, 'dailyCapMxn' | 'minUrgency'>,
+  timezone: string | null | undefined,
+  ahora: Date,
+  gastoDeHoy = gastoAutomaticoDeHoy,
+) {
+  const solas = sugerencias.filter(seOrdenariaSola).map(s => s.rawMaterial.id)
+  const gasto =
+    ajustes.dailyCapMxn === null || !solas.length ? null : await gastoDeHoy(db, venueId, venueStartOfDay(zonaDelCalculo(timezone), ahora))
+  const bloqueos = solas.length ? await findReorderBlockers(db, venueId, solas, ahora) : []
+  return seleccionDelReorden(sugerencias, bloqueos, ajustes, gasto)
+}
+
+/**
+ * La lista «Esto se re-ordenaría hoy» del panel y `reorder_suggestions` del MCP: primero lo que se pediría (para que el tope de 50
+ * renglones no lo esconda) y lo demás con su razón, sin proveedor ni costo.
+ */
+export async function vistaPreviaDelReorden(venueId: string) {
+  const ahora = new Date()
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { autoReorderConfig: true, timezone: true } })
+  const config = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
+  const { suggestions, totalSuggestions, criticalCount } = await getReorderSuggestions(venueId, undefined, prisma, ahora)
+  const { caben, cortos, motivos } = await seleccionDeHoy(prisma, venueId, suggestions, config, venue?.timezone, ahora)
+  const piden = new Set(caben)
+  const enOrden = [...suggestions].sort((a, b) => Number(piden.has(b.rawMaterial.id)) - Number(piden.has(a.rawMaterial.id)))
+  const items = enOrden.slice(0, 50).map(s => {
+    const motivo = motivos.get(s.rawMaterial.id) ?? null
+    return {
+      name: s.rawMaterial.name,
+      currentStock: s.rawMaterial.currentStock,
+      reorderPoint: s.rawMaterial.reorderPoint,
+      urgency: s.suggestion.urgency,
+      suggestedQuantity: s.suggestion.suggestedQuantity,
+      estimatedCost: motivo ? null : s.suggestion.estimatedCost,
+      supplier: motivo ? null : s.suggestion.recommendedSupplier!.name,
+      belowSupplierMinimum: motivo === 'BELOW_MINIMUM' ? cortos.get(s.suggestion.recommendedSupplier!.id)! : null,
+      skippedReason: motivo,
+    }
+  })
+  return { totalSuggestions, criticalCount, items }
 }
 
 function sqlGastoAutomaticoDeHoy(venueId: string, desde: Date, mode: 'prepare' | 'confirm') {
@@ -315,8 +394,8 @@ export function findReorderBlockers(
   excludeOrderId?: string,
 ) {
   const cortePorRechazo = new Date(now.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
-  return db.$queryRaw<{ rawMaterialId: string; rejected: boolean }[]>`
-    SELECT i."rawMaterialId", BOOL_OR(po.status = 'REJECTED') AS rejected
+  return db.$queryRaw<{ rawMaterialId: string; rejected: boolean; open: boolean }[]>`
+    SELECT i."rawMaterialId", BOOL_OR(po.status = 'REJECTED') AS rejected, BOOL_OR(po.status <> 'REJECTED') AS "open"
     FROM "PurchaseOrderItem" i
     JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
     WHERE po."venueId" = ${venueId} AND i."rawMaterialId" = ANY(${materialIds}::text[])
@@ -786,50 +865,23 @@ export async function correrReordenDeLaSucursal(
                 result.reason = 'nothing_low'
                 return { result, finalIds: [], creadas: null }
               }
-              let candidatos = suggestions.filter(s => {
-                if (!s.suggestion.recommendedSupplier) {
-                  result.skippedNoSupplier++
-                  return false
-                }
-                if (s.suggestion.suggestedQuantity <= 0) return false
-                if (tarifaUsable(s)) return true
-                result.skippedTarifaNoUsable++
-                return false
-              })
-              if (candidatos.length === 0) return { result, finalIds: [], creadas: null }
-
-              const gasto =
-                vigente.dailyCapMxn === null
-                  ? null
-                  : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(zonaDelCalculo(venue?.timezone), ahora))
-              const openItems = await findReorderBlockers(
+              const { candidatos, caben, motivos, rechazadas } = await seleccionDeHoy(
                 foto,
                 venueId,
-                candidatos.map(s => s.rawMaterial.id),
+                suggestions,
+                vigente,
+                venue?.timezone,
                 ahora,
+                d.gastoAutomaticoDeHoy,
               )
-              const abiertas = new Set(openItems.map(i => i.rawMaterialId))
-              result.skippedRejectedPo = openItems.filter(i => i.rejected).length
-              candidatos = candidatos.filter(s => {
-                if (abiertas.has(s.rawMaterial.id)) {
-                  result.skippedOpenPo++
-                  return false
-                }
-                if (URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[vigente.minUrgency]) {
-                  result.skippedLowUrgency++
-                  return false
-                }
-                return true
-              })
-              candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
-
-              const { caben, fuera, bajoElMinimo } = renglonesQueSePiden(
-                candidatos,
-                vigente.dailyCapMxn === null ? null : new Decimal(vigente.dailyCapMxn),
-                gasto,
-              )
-              result.skippedCap = fuera
-              result.skippedBajoElMinimo = bajoElMinimo
+              const cuantos = (motivo: MotivoDeNoPedir) => [...motivos.values()].filter(m => m === motivo).length
+              result.skippedNoSupplier = cuantos('NO_SUPPLIER')
+              result.skippedTarifaNoUsable = cuantos('UNUSABLE_PRICE')
+              result.skippedRejectedPo = rechazadas
+              result.skippedOpenPo = cuantos('OPEN_ORDER') + cuantos('REJECTED_ORDER')
+              result.skippedLowUrgency = cuantos('LOW_URGENCY')
+              result.skippedBajoElMinimo = cuantos('BELOW_MINIMUM')
+              result.skippedCap = cuantos('DAILY_CAP')
               const finalIds = caben
               const creadas = finalIds.length
                 ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {

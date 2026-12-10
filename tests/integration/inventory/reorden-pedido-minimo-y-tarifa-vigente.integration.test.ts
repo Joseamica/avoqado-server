@@ -1,6 +1,11 @@
 import prisma from '@/utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
-import { getReorderSuggestions, runAutoReorderForVenue, type AutoReorderConfig } from '@/services/dashboard/autoReorder.service'
+import {
+  getReorderSuggestions,
+  runAutoReorderForVenue,
+  vistaPreviaDelReorden,
+  type AutoReorderConfig,
+} from '@/services/dashboard/autoReorder.service'
 import { createSupplierPricing, getSupplierRecommendations, getSuppliers } from '@/services/dashboard/supplier.service'
 import emailService from '@/services/email.service'
 
@@ -189,5 +194,41 @@ describe('D46 · pedido mínimo del proveedor y tarifa vigente en el reorden', (
 
     const activas = await prisma.supplierPricing.findMany({ where: { rawMaterialId, active: true } })
     expect(activas.map(t => t.pricePerUnit.toString())).toEqual(['12'])
+  })
+
+  // hz:78a44aa6:D3: «Esto se re-ordenaría hoy» seguía listando lo recién pedido. Contra la base: la lista y la corrida usan la misma regla.
+  it('🔴 la vista previa dice lo que la corrida va a pedir y, después de pedir, que ya está pedido; con el porqué de lo demás', async () => {
+    const n = await sucursal({ insumos: 3 })
+    // Tope $400: de los tres de $348 sólo cabe uno.
+    const config: AutoReorderConfig = { enabled: true, dailyCapMxn: 400, minUrgency: 'LOW' }
+    const ajustar = (c: AutoReorderConfig) => prisma.venue.update({ where: { id: n.venueId }, data: { autoReorderConfig: c as any } })
+    await ajustar(config)
+    const porInsumo = async () => (await vistaPreviaDelReorden(n.venueId)).items.map(i => [i.name.slice(-1), i.skippedReason])
+
+    const antes = (await vistaPreviaDelReorden(n.venueId)).items
+    expect(antes.map(i => i.skippedReason)).toEqual([null, 'DAILY_CAP', 'DAILY_CAP'])
+    expect(antes[0]).toMatchObject({ estimatedCost: 300, supplier: expect.stringContaining('Proveedor D46') })
+    expect(antes[1]).toMatchObject({ estimatedCost: null, supplier: null })
+
+    const corrida = await runAutoReorderForVenue(n.venueId, config, reordenPremium)
+    expect(corrida).toMatchObject({ ordersCreated: 1, itemsOrdered: 1, skippedCap: 2 })
+    const [orden] = await ordenes(n.venueId)
+    const pedido = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: orden.items[0].rawMaterialId } })
+    expect(pedido.name).toBe(antes[0].name)
+
+    const despues = await porInsumo()
+    expect(despues).toContainEqual([pedido.name.slice(-1), 'OPEN_ORDER'])
+    expect(despues.filter(([, motivo]) => motivo === 'DAILY_CAP')).toHaveLength(2)
+
+    // Rechazada: ya no gasta el tope (no se aprobó) pero frena ese insumo; sale primero uno de los otros dos.
+    await prisma.purchaseOrder.update({ where: { id: orden.id }, data: { status: 'REJECTED', rejectedAt: new Date() } })
+    await ajustar({ ...config, dailyCapMxn: null })
+    expect(await porInsumo()).toEqual(expect.arrayContaining([[pedido.name.slice(-1), 'REJECTED_ORDER']]))
+
+    // Uno apenas bajo su punto de reorden, con «urgencia mínima: Alta».
+    const otro = n.rawMaterialIds.find(id => id !== pedido.id)!
+    const { name } = await prisma.rawMaterial.update({ where: { id: otro }, data: { currentStock: new Decimal(9) } })
+    await ajustar({ ...config, dailyCapMxn: null, minUrgency: 'HIGH' })
+    expect(await porInsumo()).toContainEqual([name.slice(-1), 'LOW_URGENCY'])
   })
 })
