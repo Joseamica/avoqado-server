@@ -1,0 +1,134 @@
+{
+  "pagina": "dashboard/inventario/pedir-traslado",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 456,
+      "cita": "title: t('inventory:interVenueTransfers.title', { defaultValue: 'Traslados entre sucursales' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1482,
+      "cita": "\"create\": \"Nuevo traslado\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1505,
+      "cita": "\"PULL\": \"Solicitud del destino\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1506,
+      "cita": "\"PUSH\": \"Envío del origen\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/CreateTransferDialog.tsx",
+      "linea": 168,
+      "cita": "const counterpartLabel = mode === 'PULL' ? t('interVenueTransfers.form.sourceVenue') : t('interVenueTransfers.form.destinationVenue')"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1528,
+      "cita": "\"sourceMaterial\": \"Insumo de origen\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1532,
+      "cita": "\"addItem\": \"Agregar insumo\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1536,
+      "cita": "\"submit\": \"Crear traslado\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1608,
+      "cita": "\"created\": \"Traslado creado.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1009
+    },
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1030
+    },
+    {
+      "permiso": "inventory-transfers:request",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
+      "linea": 130
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
+      "linea": 123
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Sólo sucursales activas de la misma organización",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/CreateTransferDialog.tsx",
+      "linea": 93
+    },
+    {
+      "ruta": "Envío del origen nace aprobado",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 279
+    },
+    {
+      "ruta": "«Los insumos deben usar la misma unidad base.»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1538
+    },
+    {
+      "ruta": "«No se puede repetir el mismo insumo…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 275
+    },
+    {
+      "ruta": "«No se pudo crear el traslado.»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1609
+    },
+    {
+      "ruta": "Crear no lleva llave: reenviar crea otro",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1904
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

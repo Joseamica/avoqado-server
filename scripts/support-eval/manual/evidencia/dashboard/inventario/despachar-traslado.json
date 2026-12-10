@@ -1,0 +1,137 @@
+{
+  "pagina": "dashboard/inventario/despachar-traslado",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "82c13670f9a2ed00e0a51df13d947ab81ea72ce5",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 456,
+      "cita": "title: t('inventory:interVenueTransfers.title', { defaultValue: 'Traslados entre sucursales' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1494,
+      "cita": "\"requiresAction\": \"Requieren mi acción\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 392,
+      "cita": "<Button onClick={() => actionMutation.mutate({ kind: 'approve' })} disabled={actionMutation.isPending}>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 402,
+      "cita": "<Button onClick={() => setOperation('dispatch')}><Send className=\"mr-2 h-4 w-4\" />{t('interVenueTransfers.actions.dispatch')}</Button>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 156,
+      "cita": "return transfer.items.map(item => ({ itemId: item.id, quantity: Number(item.quantityRequested), shortfallReason: '' }))"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1539,
+      "cita": "\"shortfallReason\": \"Motivo de la cantidad no despachada\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1560,
+      "cita": "\"dispatch\": \"Esta acción descontará inventario FIFO del origen y no se puede deshacer desde este flujo.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1009
+    },
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1030
+    },
+    {
+      "permiso": "inventory-transfers:approve",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 391
+    },
+    {
+      "permiso": "inventory-transfers:dispatch",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 401
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
+      "linea": 123
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "«Cerrar diferencia» de lo no despachado",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 167
+    },
+    {
+      "ruta": "La cantidad no acepta 0",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 46
+    },
+    {
+      "ruta": "«Cancelar» sólo en «Solicitado» o «Aprobado»",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 357
+    },
+    {
+      "ruta": "Permiso de cancelar según la sucursal",
+      "archivo": "avoqado-server/src/middlewares/interVenueTransferCancelPermission.middleware.ts",
+      "linea": 25
+    },
+    {
+      "ruta": "Motivo de mínimo 3 caracteres",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 38
+    },
+    {
+      "ruta": "«Existencia insuficiente para despachar…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 532
+    },
+    {
+      "ruta": "«Stock insuficiente para el traslado»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 138
+    },
+    {
+      "ruta": "«No se pudo actualizar el traslado.»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1613
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
