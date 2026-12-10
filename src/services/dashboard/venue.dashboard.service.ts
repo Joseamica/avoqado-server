@@ -473,7 +473,7 @@ export async function updateVenue(
   void logAction({
     staffId: options?.staffId ?? null,
     venueId,
-    organizationId: existingVenue.organizationId,
+    organizationId: updatedVenue.organizationId, // la de la fila escrita (Codex r3 #3: un traslado a la vez no la desvía)
     action: 'VENUE_UPDATED',
     entity: 'Venue',
     entityId: venueId,

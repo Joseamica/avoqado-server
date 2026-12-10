@@ -362,6 +362,15 @@ describe('Venue Dashboard Service', () => {
       expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: { logo: { cambio: true } } })
     })
 
+    it('la bitácora va a la organización de la fila escrita, no a la de la lectura previa (traslado a la vez)', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, organizationId: 'org-nueva', name: 'Nuevo' })
+
+      await updateVenue(orgId, venueId, { name: 'Nuevo' }, { staffId: 'staff-9' })
+
+      expect((logAction as jest.Mock).mock.calls[0][0].organizationId).toBe('org-nueva')
+    })
+
     // hz:f32fb920:D6 — la bitácora dice quién guardó y qué cambió (antes → después), sin valores de secretos.
     it('la bitácora guarda al autor y sólo lo que cambió, sin el valor de los secretos', async () => {
       mockPrismaVenueFindFirst.mockResolvedValue({
