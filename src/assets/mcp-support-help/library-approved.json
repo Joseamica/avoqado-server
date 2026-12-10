@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T20:38:42.660Z",
-  "approvedHash": "ef681d3871896db89aa7f9bf4825c8f709b311ff4063b5d6e5f9b4c5ed5564b6",
+  "approvedAt": "2026-12-10T23:20:25.776Z",
+  "approvedHash": "bee64558c5e38b1575d359d08fc5879703ff5e8b13eec3f30294a3fffc29d032",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -94,7 +94,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "75b3f53bc9ef691df21f278a8836bbdea462dca2646b1e2e8d16e7f8ada54747",
+      "sha256": "9c28124fe9e3166e33a61cf75d26b18ad0351ee406f7dd9297c1b0e12ccf7942",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -160,6 +160,25 @@
         "inventory:create",
         "inventory:update",
         "inventory:adjust"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "android/inventario/despachar-traslado": {
+      "sha256": "e79ca4b066292ff4ef33de90c123bc9f868c96d721041fcfadb25d28d9dd2681",
+      "requiredPermissions": [
+        "inventory-transfers:read",
+        "inventory-transfers:approve",
+        "inventory-transfers:dispatch"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "android/inventario/pedir-traslado": {
+      "sha256": "21e6e231d5a2345fd4093373d2015e1a4647252fc5ce33adfe6e3876e97d28cd",
+      "requiredPermissions": [
+        "inventory-transfers:read",
+        "inventory-transfers:request"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -810,6 +829,17 @@
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
     },
+    "dashboard/inventario/despachar-traslado": {
+      "sha256": "c030780399a012d4571eafc8155d9ec4edbe864bf14e63836c9882a963a408b6",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory-transfers:read",
+        "inventory-transfers:approve",
+        "inventory-transfers:dispatch"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "dashboard/inventario/gestionar-inventario": {
       "sha256": "4a6917a82ec85ce35da530da3d42fd3efdbc1e63b0232859058243fc207913f6",
       "requiredPermissions": [
@@ -819,9 +849,19 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "03eec321d960a8273c73d506f1ee37974a987f8ebd697cef5e426980d2da38d0",
+      "sha256": "59e19c63fc59b7e2ab8d81ca5b2876c0a455df342a16dffba46aa45021300af3",
       "requiredPermissions": [
         "inventory:update"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/inventario/pedir-traslado": {
+      "sha256": "821f3a0c32e99ed56d95a9618531137c42fdbc0480f80b04934e5675dbca3e5a",
+      "requiredPermissions": [
+        "inventory:read",
+        "inventory-transfers:read",
+        "inventory-transfers:request"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
@@ -1109,7 +1149,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "9f8e0ede14f699ed67458393dff41b14240369461dc5ca6466c7f9a4857592f6",
+      "sha256": "cfae6e41d89477fbb41bd105f23d5d8dd09c2d437e3019d9728125f83f6e3652",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1594,7 +1634,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "8f0f5ec701cdeffd08deeab7dcb7e44ed5d41e758ce4ea4b55f21a10747f6048",
+      "sha256": "24109f9d03e8bd292fd9601a0e53e463f92dbdc4d0e63b6705b5e2f4dfbcbe24",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1660,6 +1700,25 @@
         "inventory:create",
         "inventory:update",
         "inventory:adjust"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "windows/inventario/despachar-traslado": {
+      "sha256": "80720039bb5c3de191ebccb79617eb52ec965519c50f276feabb8d9ed9952239",
+      "requiredPermissions": [
+        "inventory-transfers:read",
+        "inventory-transfers:approve",
+        "inventory-transfers:dispatch"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
+    "windows/inventario/pedir-traslado": {
+      "sha256": "4a1f52b35e29479d3f6e6255385d51e574c19b2174e7598eaf8fec29992adc35",
+      "requiredPermissions": [
+        "inventory-transfers:read",
+        "inventory-transfers:request"
       ],
       "featureCode": "INVENTORY_TRACKING",
       "gateKind": "FEATURE"
