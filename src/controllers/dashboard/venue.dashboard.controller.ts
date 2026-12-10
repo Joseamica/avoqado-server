@@ -129,7 +129,10 @@ export async function updateVenue(req: Request<{ venueId: string }, any, any>, r
 
     // SUPERADMIN can update any venue across organizations
     const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const updatedVenue = await venueDashboardService.updateVenue(orgId, venueId, updateData, { skipOrgCheck })
+    const updatedVenue = await venueDashboardService.updateVenue(orgId, venueId, updateData, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId, // hz:f32fb920:D6: la bitácora dice quién guardó
+    })
 
     res.status(200).json({
       success: true,
