@@ -835,9 +835,11 @@ describe('Orden de compra: los totales cuadran con sus tasas aunque dos personas
         message: 'Esta captura ya se guardó con otros datos. Ábrela de nuevo.',
       })
       const accion = modo === 'editar' ? 'PURCHASE_ORDER_UPDATED' : 'PURCHASE_ORDER_FEES_UPDATED'
-      expect(await prisma.activityLog.count({ where: { venueId: n.venueId, entityId: original.id, action: accion } })).toBe(
-        modo === 'editar' ? 2 : 1,
-      )
+      const esperados = modo === 'editar' ? 2 : 1
+      const contar = () => prisma.activityLog.count({ where: { venueId: n.venueId, entityId: original.id, action: accion } })
+      // El «Cambio posterior» va sin llave y asienta sin esperar (`void logAction`): con la base cargada llega tarde. Hasta 5 s.
+      for (let i = 0; i < 50 && (await contar()) < esperados; i++) await esperar(100)
+      expect(await contar()).toBe(esperados)
     },
   )
 

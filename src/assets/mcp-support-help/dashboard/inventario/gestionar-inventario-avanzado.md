@@ -49,6 +49,11 @@ keywords:
   - no se pudo guardar la configuración del re-orden automático
   - no puedo cambiar el proveedor de una orden de compra
   - no sé si se guardó el proveedor
+  - ya pedido
+  - ya está en otra orden
+  - ya viene en camino
+  - pedí dos veces lo mismo
+  - me sale ya pedido al crear la orden
   - el IVA sale mal en la orden de compra
   - el IVA de la orden de compra es de más
   - ¿dónde pongo el IVA del insumo?
@@ -192,6 +197,20 @@ cuando tengas conexión. Si falta tu cambio, hazlo otra vez y toca **Guardar**.
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
 proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Pedidos** de la misma sucursal antes de
 volver a capturar la compra.
+
+Al crear, editar o duplicar una orden, debajo de un artículo puede aparecer **Ya pedido**, por ejemplo «Ya pedido: 30 kg en la orden OC-12
+· Enviada». Quiere decir que ese artículo ya está en otra orden abierta de la misma sucursal: la cantidad es lo que falta por recibir de
+esa orden, y al final va su estado (Borrador, Pendiente Aprobación, Aprobada, Enviada, Confirmada, Por recibir o Recibida Parcialmente). El
+estado es el que tiene guardado la orden; no confirma que el proveedor ya la surtió. «Por recibir» es una orden marcada En Camino. Toca **Ver orden** para abrirla en otra pestaña. Es
+sólo un aviso: puedes guardar la orden igual. Se enseñan hasta tres órdenes por artículo y, si hay más, «y … órdenes abiertas más». Si la
+otra orden está en cajas y ésta en kilos, cada una sale con su propia unidad; no se suman. El mismo aviso aparece en el detalle de una
+orden en Borrador, Pendiente Aprobación, Aprobada, Enviada o Rechazada. El aviso se consulta al agregar el artículo, al abrir la orden y
+al regresar a la pestaña; no cambia solo mientras la pantalla sigue abierta, así que si la dejaste abierta un rato y alguien recibió o
+canceló la otra orden, cambia de pestaña y regresa (o vuelve a abrir la orden) para verlo al día. El aviso puede tardar
+unos segundos en salir después de elegir el artículo, sobre todo con internet lento; no hace falta esperarlo para seguir capturando. Si ya
+pasó ese momento y no aparece, es por una de tres cosas: no hay otra orden abierta con ese artículo; sí la hay, pero de ese artículo ya no falta nada por recibir (ya llegó completo, o su
+renglón se marcó **Dañado** o **No se tramitará**); o no se pudo consultar en ese momento. En los tres casos la orden se guarda normal.
+Las órdenes recibidas completas, rechazadas o canceladas no cuentan.
 
 Al tocar **Crear Orden**, puedes ver **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**. El panel
 encontró una orden de esa sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades,
