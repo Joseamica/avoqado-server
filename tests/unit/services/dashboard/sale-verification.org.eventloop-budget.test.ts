@@ -156,7 +156,22 @@ describe('presupuesto de event loop — ninguna agregación retiene el hilo', ()
 
     const reportes: Array<() => Promise<unknown>> = [() => getSalesBySupervisor(ORG_ID, {}), () => getSalesByPromoterWeekly(ORG_ID, {})]
     for (const fn of reportes) {
-      const { maxBlockMs } = await measureEventLoopBlock(fn)
+      // D7 (9-dic): el cronómetro solo daba 55–61 ms en GitHub y pasaba en máquinas rápidas. Con tantos grupos el reporte
+      // TIENE que soltar el hilo a ratos, y esto lo comprueba igual en cualquier máquina.
+      let turnos = 0
+      let midiendo = true
+      const contar = () => {
+        turnos++
+        if (midiendo) setImmediate(contar)
+      }
+      setImmediate(contar)
+
+      const { result, maxBlockMs } = await measureEventLoopBlock(fn)
+      midiendo = false
+
+      // Soltar el hilo a media cuenta no puede saltarse ni repetir un grupo.
+      expect((result as Array<{ total: number }>).reduce((a, r) => a + r.total, 0)).toBe(50_000)
+      expect(turnos).toBeGreaterThanOrEqual(9)
       expect(maxBlockMs).toBeLessThan(EVENT_LOOP_BUDGET_MS)
     }
   })
