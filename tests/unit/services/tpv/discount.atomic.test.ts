@@ -464,6 +464,19 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     const repartido = Object.values(reparto.renglones as Record<string, number>).reduce((s, c) => s + c, 0)
     expect(Math.round(Number(importe) * 100)).toBe(repartido)
     expect(res.amount * 100).toBeCloseTo(repartido, 6)
+    // hz:2a215c44:D6: la regla única ya baja el fijo marcado a lo que reparte; la cabecera es Σ filas, sin restar dos veces ese centavo.
+    const ultimo = (f: { id: string; amount: unknown }) =>
+      [
+        f.amount,
+        ...tx.orderDiscount.update.mock.calls
+          .map((c: any) => c[0])
+          .filter((c: any) => c.where.id === f.id)
+          .map((c: any) => c.data.amount),
+      ]
+        .filter(x => x !== undefined)
+        .pop()
+    const filasFinales = [cuenta444, sesentaX, nueva].reduce((s, f) => s + Math.round(Number(ultimo(f)) * 100), 0)
+    expect(Math.round(Number(tx.order.update.mock.calls.at(-1)[0].data.discountAmount) * 100)).toBe(filasFinales)
   })
 
   // Codex r6 #2: en el lote, si tras la sincronización el fijo nuevo no repartió nada (el redondeo de un % con tope le quitó el centavo que
