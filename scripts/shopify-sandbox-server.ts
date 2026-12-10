@@ -625,6 +625,9 @@ async function arrancar(modo: 'probar' | 'servir', sandbox: string, esperado: No
   }
   const { default: prisma } = await import('../src/utils/prismaClient')
   exigirEntorno(esperado, 'Al cargar el cliente de Prisma')
+  const { fijarModoDesdeLaBase } = await import('../src/services/inventory/cargaDelEncendido')
+  // «Lotes con importe» (T11b, R32): esta app no arranca por server.ts; fija el modo con la base ANTES de servir (nunca carga).
+  await fijarModoDesdeLaBase(prisma)
   console.log('Revisando que ninguna cuenta entre con una contraseña conocida del seed (unos segundos)…')
   const quedan = await staffConClaveDelSeed(leerStaff(prisma), clavesDelSeed(await slugsDeSucursales(prisma)), await comparadorRapido())
   if (quedan) {

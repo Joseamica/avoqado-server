@@ -1,11 +1,14 @@
 import { PrismaClient, InventoryMethod } from '@prisma/client'
 import { deductInventoryForProduct } from '../src/services/dashboard/productInventoryIntegration.service'
+import { fijarModoDesdeLaBase } from '../src/services/inventory/cargaDelEncendido'
 import { Decimal } from '@prisma/client/runtime/library'
 
 const prisma = new PrismaClient()
 
 async function main() {
   console.log('🧪 Starting Inventory Fixes Test...')
+  // «Lotes con importe» (T11b, R32): este proceso no es el servidor; fija el modo con la base ANTES de tocar inventario (nunca carga).
+  await fijarModoDesdeLaBase(prisma)
 
   const VENUE_ID = 'test-venue-id' // We might need to fetch a real one or mock it
   // Actually, let's find a real venue first
