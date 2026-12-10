@@ -382,8 +382,8 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       // antes con su importe de develop, igual que aquí).
       const sinTope = new Map<string, number>()
       let yaRebajado = 0
-      const porFecha = (a: (typeof filas)[number], b: (typeof filas)[number]) =>
-        a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      const ms = (f: (typeof filas)[number]) => (f.createdAt ? new Date(f.createdAt).getTime() : 0)
+      const porFecha = (a: (typeof filas)[number], b: (typeof filas)[number]) => ms(a) - ms(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
       for (const f of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(porFecha)) {
         if (!leerReparto(f.reparto)?.sobreLoRebajado) {
           yaRebajado += aCentavos(exacto.montosRederivados.get(f.id)!)
