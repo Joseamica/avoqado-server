@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T20:07:18.690Z",
-  "approvedHash": "fffe4bd44c808eb8a258ba11996737851ee09352705fbec5b532ea3685539c47",
+  "approvedAt": "2026-12-10T21:15:15.725Z",
+  "approvedHash": "48b84a58dd97dca1450e532981f1799102008bd0e55f0640f3d9914ebd7fce54",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -819,7 +819,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "03eec321d960a8273c73d506f1ee37974a987f8ebd697cef5e426980d2da38d0",
+      "sha256": "59e19c63fc59b7e2ab8d81ca5b2876c0a455df342a16dffba46aa45021300af3",
       "requiredPermissions": [
         "inventory:update"
       ],
