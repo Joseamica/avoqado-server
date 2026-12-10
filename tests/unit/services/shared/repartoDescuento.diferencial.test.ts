@@ -7,7 +7,7 @@
  * - `importesDeLasFilas`: sin exceso (Σ filas re-derivadas ≤ Σ renglones) da lo mismo que develop, centavo a centavo, salvo un %
  *   dirigido que no cabe en SU ámbito (D1, Codex r3 #1): ése guarda sólo lo que de verdad se le reparte; y un % de CUENTA, que desde
  *   hz:feb65e93:D1 va sobre lo que les queda a los renglones sin promoción después de su descuento propio y de todo lo dirigido (sólo
- *   las filas con la marca `sobreLoRebajado`: las de antes siguen centavo a centavo como develop).
+ *   las filas con la marca `sobreLoRebajado`: las de antes siguen centavo a centavo como develop), en cascada por fecha (founder, 9-dic).
  *
  * Las dos funciones de develop están copiadas TAL CUAL como oráculo (sólo cambian sus nombres); las piezas que usan no cambiaron.
  */
@@ -378,15 +378,26 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
         .reduce((s, x) => s + aportacionCents(x) - dirigidas.reduce((d, f) => d + (finalesNuevos.get(f.id)?.renglones[x.id] ?? 0), 0), 0)
       // Codex r1 #2 y r2 #1/#2: cada marcado, el % de esa base (con su tope), pero nunca más de lo que de verdad le cabe en SUS
       // destinos en el reparto canónico (en su turno, después de lo dirigido y de las filas de cuenta más viejas).
+      // En cascada (founder, 9-dic): por fecha, cada marcado va sobre la base menos lo que guardaron los % de cuenta anteriores (las de
+      // antes con su importe de develop, igual que aquí).
       const sinTope = new Map<string, number>()
-      for (const f of filas.filter(f => seRecalculaComoPorcentajeDeCuenta(f) && leerReparto(f.reparto)?.sobreLoRebajado)) {
+      let yaRebajado = 0
+      const porFecha = (a: (typeof filas)[number], b: (typeof filas)[number]) =>
+        a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      for (const f of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(porFecha)) {
+        if (!leerReparto(f.reparto)?.sobreLoRebajado) {
+          yaRebajado += aCentavos(exacto.montosRederivados.get(f.id)!)
+          continue
+        }
         const tope = leerReparto(f.reparto)?.tope ?? null
-        const pct = new Prisma.Decimal(Math.max(0, baseDeCuenta))
+        const pct = new Prisma.Decimal(Math.max(0, baseDeCuenta - yaRebajado))
           .mul(String(f.value))
           .div(100)
           .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
           .toNumber()
-        sinTope.set(f.id, tope === null ? pct : Math.min(pct, aCentavos(tope)))
+        const monto = tope === null ? pct : Math.min(pct, aCentavos(tope))
+        sinTope.set(f.id, monto)
+        yaRebajado += monto
       }
       const montosSinTope = new Map(nuevo.montosRederivados)
       for (const [id, cents] of sinTope) montosSinTope.set(id, cents / 100)

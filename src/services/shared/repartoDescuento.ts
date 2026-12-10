@@ -518,19 +518,25 @@ export function importesDeLasFilas(
   const { montos: montosRederivados, capacidad, fuera } = servirLoDirigido(renglones, filas)
   // hz:feb65e93:D1: un % de cuenta, sobre lo que lo dirigido les deja a los renglones sin promoción (80 % de la pizza de $189 + café
   // $30 ⇒ el 50 % de la cuenta va sobre $67.80; antes sobre $219, que el tope de abajo recortaba a lo que quedaba y la cuenta salía en $0).
-  // Una fila de antes (sin la marca) conserva su base: los renglones sin promoción, sin lo regalado (R8).
+  // Y EN CASCADA (founder, 9-dic, «lo que recomiendes»; Square visto en el iPad): cada % nuevo va sobre lo que dejaron los % de cuenta
+  // anteriores, por fecha (10 % y 20 % de $150 ⇒ $15 y $27, cobra $108 en cualquier orden; 90 % + 50 % nunca pasa del 100 %). El fijo de
+  // cuenta no baja la base de un %. Una fila de antes (sin la marca) conserva su base (los renglones sin promoción, sin lo regalado, R8),
+  // pero lo que guarda sí cuenta para los % nuevos que vienen después.
   const sinPromocion = renglones.filter(x => !x.orderPromotionId)
   const baseRebajada = sinPromocion.reduce((s, x) => s + (capacidad.get(x.id) ?? 0), 0)
   const baseDeAntes = sinPromocion.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
   const marcadas = new Set<string>()
-  for (const fila of filas.filter(seRecalculaComoPorcentajeDeCuenta)) {
+  let yaRebajado = 0
+  for (const fila of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(cronologico)) {
     const marcada = !!leerReparto(fila.reparto)?.sobreLoRebajado
     if (marcada) marcadas.add(fila.id)
-    montosRederivados.set(fila.id, porcentajeConTope(marcada ? baseRebajada : baseDeAntes, fila))
+    const monto = porcentajeConTope(marcada ? Math.max(0, baseRebajada - yaRebajado) : baseDeAntes, fila)
+    montosRederivados.set(fila.id, monto)
+    yaRebajado += aCentavos(monto)
   }
   // Codex r1 #2 y r2 #2: un % nuevo guarda sólo lo que de verdad le cabe en sus destinos al repartirse en su turno (lo dirigido
-  // primero, luego las de cuenta por fecha): dos 70 % guardaban $140 sobre $100 y agregar otro descuento SUBÍA lo que se debía; una
-  // fila de antes ocupa su lugar. Sin filas nuevas, nada cambia.
+  // primero, luego las de cuenta por fecha): una fila de antes o un fijo de cuenta anterior ocupan su lugar, y si guardara más de lo
+  // que coloca, agregar otro descuento SUBIRÍA lo que se debe. Sin filas nuevas, nada cambia.
   if (marcadas.size > 0) {
     const conMontos = filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f))
     const { finales } = calcular(renglones, conMontos, { rederivadas: new Set(montosRederivados.keys()) })
