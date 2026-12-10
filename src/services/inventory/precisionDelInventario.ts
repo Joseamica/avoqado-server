@@ -33,6 +33,11 @@ function paraDecidir(cantidad: unknown): Decimal | null {
   }
 }
 
+/** ¿Se puede leer como cantidad (número finito, texto numérico o Decimal)? Sin depender del interruptor (hz:3c1c30f5:D1). */
+export function esCantidad(cantidad: unknown): boolean {
+  return paraDecidir(cantidad) !== null
+}
+
 /**
  * Prendido: lo que no es un número finito, 400 «debe ser un número» (un DecimalError salía 500); más de 3 decimales, 400 antes de
  * escribir nada. Apagado, nada: lo de hoy.
