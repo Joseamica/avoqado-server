@@ -2308,8 +2308,18 @@ async function applyProductItemReceiveStatusInTx(
   // en vez de en la consulta que hace la escritura.
   // hz:7dc9092c:D13: un producto que pasó a receta conserva su fila (su historial), pero no es su existencia: recibir
   // mercancía de él se rechaza como cuando la fila se borraba.
+  // hz:db2bd45c:D1 (Codex r3 #7): la fila se toma ANTES de leer el saldo. Sin el candado, dos recepciones a la vez leían el mismo
+  // saldo y los dos movimientos decían «0 → 5» (el UPDATE suma bien, el kardex mentía).
+  await tx.$queryRaw`SELECT id FROM "Inventory" WHERE "productId" = ${producto.id} AND "venueId" = ${venueId} FOR UPDATE`
+  // Codex r4 #6: el mismo criterio que el alta (`metodoDeInventarioEfectivo`): sin método guardado y con receta, se prepara.
   const inventario = await tx.inventory.findFirst({
-    where: { productId: producto.id, venueId, product: { OR: [{ inventoryMethod: null }, { inventoryMethod: { not: 'RECIPE' } }] } },
+    where: {
+      productId: producto.id,
+      venueId,
+      product: {
+        OR: [{ inventoryMethod: { not: 'RECIPE' } }, { inventoryMethod: null, OR: [{ trackInventory: false }, { recipe: null }] }],
+      },
+    },
     select: { id: true, currentStock: true },
   })
   if (!inventario) {
