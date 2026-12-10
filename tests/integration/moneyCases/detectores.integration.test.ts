@@ -26,8 +26,6 @@ const venueId = fixture
 const TRES_DIAS = 3 * 24 * 3_600_000
 const error = logger.error as jest.Mock
 const info = logger.info as jest.Mock
-/** La línea 🚨 del total del vigilante: sale siempre que hay algo (el detalle por orden se corta a DETAIL_LIMIT_POR_CHECK). */
-const ALERTA_DEL_TOTAL = /^🚨 \[Money watchdog\] \d+ problema\(s\) de dinero detectado\(s\)$/
 
 beforeAll(() => {
   exigirBaseDesechable()
@@ -200,6 +198,7 @@ describe('El vigilante escribe sus casos', () => {
  */
 describe('De punta a punta: un sobrepago real', () => {
   const sucursal = `${fixture}-e2e`
+  const SUCURSAL_E2E = '000 Sucursal e2e'
 
   /**
    * Los casos que la consulta de producción propone para UNA orden (cada prueba siembra la suya). Sin su tope por corrida: en el CI
@@ -258,7 +257,9 @@ describe('De punta a punta: un sobrepago real', () => {
       data: {
         id: sucursal,
         organizationId: sucursal,
-        name: 'Sucursal e2e',
+        // Empieza con «000»: el detalle de alertas se corta a DETAIL_LIMIT_POR_CHECK por check, ordenado por nombre de sucursal;
+        // así la orden de la prueba entra en él aunque otros archivos hayan dejado sobrepagos en la base (D4).
+        name: SUCURSAL_E2E,
         slug: sucursal,
         timezone: 'America/Mexico_City',
         currency: 'MXN',
@@ -371,7 +372,7 @@ describe('De punta a punta: un sobrepago real', () => {
     const sinVale: CandidatoDelVigilante = {
       check: 'ORDEN SIN VALE DE INVENTARIO',
       category: 'WATCHDOG_MISSING_INVENTORY_POSTING',
-      venue: 'Sucursal e2e',
+      venue: SUCURSAL_E2E,
       venue_id: sucursal,
       order_id: orderId,
       order_number: null,
@@ -402,9 +403,7 @@ describe('De punta a punta: un sobrepago real', () => {
 
       await new MoneyIntegrityWatchdogJob().runNow()
 
-      // La línea del total y no la de esta orden: el detalle se corta a DETAIL_LIMIT_POR_CHECK por regla, y con lo que otros
-      // archivos dejan en la base la orden de la prueba puede quedar fuera del detalle (sigue contada en el total).
-      expect(error).toHaveBeenCalledWith(expect.stringMatching(ALERTA_DEL_TOTAL), expect.anything())
+      expect(error).toHaveBeenCalledWith('🚨 [Money watchdog] SOBREPAGO', expect.objectContaining({ orderId }))
       expect(info).toHaveBeenCalledWith(expect.stringContaining('otra corrida'))
       expect(await abiertosDe(orderId)).toBe(0)
     } finally {
@@ -420,11 +419,15 @@ describe('De punta a punta: un sobrepago real', () => {
   it('🔴 a case query slower than the statement limit is cancelled: the 🚨 alerts come from the fallback without waiting', async () => {
     const orderId = await sobrepago()
     // Otra conexión toma la tabla de casos: la consulta de casos se queda esperando (la «consulta lenta»); las de las alertas
-    // no la tocan. El candado se suelta en cuanto sale la alerta, o a los 25 s si nunca sale: así la prueba mide «la alerta no
-    // esperó al candado» y no cuánto tardan las alertas en una base grande y una máquina cargada (antes: 1.5 s fijos; D4).
+    // no la tocan. El candado se suelta en cuanto sale la alerta de esta orden, o a los 25 s si nunca sale: la prueba mide
+    // «la alerta no esperó al candado» y no cuánto tardan las alertas en una base grande (antes: 1.5 s fijos; D4).
+    // Límite de 2 s por sentencia: el conteo y el detalle caben; la que se cancela es la de casos, y se comprueba que de
+    // verdad llegó a esperar el candado (pg_locks), no que otra sentencia se pasó del límite.
     const lenta = new Client({ connectionString: process.env.TEST_DATABASE_URL, connectionTimeoutMillis: 5000 })
     await lenta.connect()
+    await lenta.query("SET lock_timeout = '10s'") // un candado ajeno olvidado no cuelga la prueba
     let conCandado = false
+    let casosEsperaron = false
     let alertaConCandado: boolean | null = null
     let soltada: Promise<unknown> = Promise.resolve()
     const soltar = () => {
@@ -433,22 +436,36 @@ describe('De punta a punta: un sobrepago real', () => {
       soltada = lenta.query('ROLLBACK')
     }
     error.mockClear()
-    error.mockImplementation((mensaje: string) => {
-      if (alertaConCandado === null && ALERTA_DEL_TOTAL.test(mensaje)) {
+    error.mockImplementation((mensaje: string, meta?: { orderId?: string }) => {
+      if (alertaConCandado === null && mensaje === '🚨 [Money watchdog] SOBREPAGO' && meta?.orderId === orderId) {
         alertaConCandado = conCandado
         soltar()
       }
     })
     let reserva: NodeJS.Timeout | undefined
+    let espia: NodeJS.Timeout | undefined
     try {
       await lenta.query('BEGIN')
       await lenta.query('LOCK TABLE "MoneyAnomaly" IN ACCESS EXCLUSIVE MODE')
       conCandado = true
       reserva = setTimeout(soltar, 25_000)
+      espia = setInterval(() => {
+        if (!conCandado || casosEsperaron) return
+        void lenta
+          .query(
+            `SELECT COUNT(*)::int AS n FROM pg_locks WHERE NOT granted AND relation = '"MoneyAnomaly"'::regclass
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+          )
+          .then(r => {
+            if (r.rows[0].n > 0) casosEsperaron = true
+          })
+          .catch(() => undefined)
+      }, 50)
 
-      await new MoneyIntegrityWatchdogJob({ limiteDeLaLecturaCompartidaMs: 300 }).runNow()
+      await new MoneyIntegrityWatchdogJob({ limiteDeLaLecturaCompartidaMs: 2_000 }).runNow()
       await soltada
 
+      expect(casosEsperaron).toBe(true)
       expect(alertaConCandado).toBe(true)
       expect(error).toHaveBeenCalledWith(
         '❌ [Casos de dinero] vigilante',
@@ -457,6 +474,7 @@ describe('De punta a punta: un sobrepago real', () => {
       expect(await abiertosDe(orderId)).toBe(0)
     } finally {
       clearTimeout(reserva)
+      clearInterval(espia)
       error.mockReset()
       soltar()
       await soltada.catch(() => undefined)

@@ -60,7 +60,7 @@ const mios = (casos: any[]) => casos.filter(c => c.category === CATEGORY)
 async function todas(qs: string, limit: number): Promise<any[]> {
   const casos: any[] = []
   let cursor: string | null = null
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 5_000; i++) {
     const res: any = await get(`?${qs}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)
     expect(res.status).toBe(200)
     casos.push(...res.body.data.casos)
@@ -152,19 +152,12 @@ describe('SUPERADMIN · casos de dinero', () => {
   })
 
   it('cursor crosses a dueAt tie without repeats', async () => {
-    // El plazo más viejo de la base: el empate llena las primeras páginas aunque otros archivos hayan dejado casos abiertos (D4).
-    const empate = new Date('1970-06-01T00:00:00Z')
+    const empate = new Date(Date.now() + 40 * DIA)
     const a = await sembrar({ dueAt: empate })
     const b = await sembrar({ dueAt: empate })
     const c = await sembrar({ dueAt: empate })
     const sinPlazo = await sembrar({ dueAt: null })
-    // Páginas de 2: la primera trae dos del empate y la segunda empieza con el tercero (el cursor cruza el empate).
-    const [x, y, z] = [a.id, b.id, c.id].sort()
-    const p1 = (await get('?estado=abiertos&limit=2')).body.data
-    const p2 = (await get(`?estado=abiertos&limit=2&cursor=${encodeURIComponent(p1.nextCursor)}`)).body.data
-    expect(p1.casos.map((f: any) => f.id)).toEqual([x, y])
-    expect(p2.casos[0].id).toBe(z)
-    const ids = (await todas('estado=abiertos', 50)).map(f => f.id)
+    const ids = (await todas('estado=abiertos', 2)).map(f => f.id)
     expect(new Set(ids).size).toBe(ids.length) // ningún repetido
     const orden = ids.filter(id => [a.id, b.id, c.id, sinPlazo.id].includes(id))
     // Empate de plazo → por id ascendente; sin plazo al final.
