@@ -269,8 +269,11 @@ import { cajaDelPago } from '../shared/cajaDelAparato'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
+  CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO,
+  CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO,
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
+  cabeceraConPago,
   rechazarSiHayCobroEnLaTerminal,
   textoDeCuentaConAbono,
   totalSinPropinaDeLaCabecera,
@@ -4411,8 +4414,14 @@ export async function removeOrderDiscountInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de descuento')
-  if (order.paymentStatus === 'PAID' || (order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx)) {
-    throw new BadRequestError('No se puede modificar una orden ya pagada')
+  if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede modificar una orden ya pagada')
+  if (order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx) {
+    // hz:26a49023:D1: se rechaza igual que siempre; sólo el aviso depende de los cobros. La cuenta vieja con el pago sólo en el
+    // resumen sigue con «ya pagada». Sin abono y en $0, el pago se devolvió y la cuenta volvió a deber (D19).
+    const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
+    if (!abono && cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
+    const texto = abono === 'ABONO' ? CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO : CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO
+    throw new BadRequestError(texto, CUENTA_CON_ABONO)
   }
 
   const row = await tx.orderDiscount.findFirst({ where: { id: orderDiscountId, orderId } })
