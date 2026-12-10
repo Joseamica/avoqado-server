@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T04:36:08.363Z",
-  "approvedHash": "0931f50ff867f7628a90c897e1e8f8f96648e0e406be5ab10e8c23236fe151b3",
+  "approvedAt": "2026-12-10T06:45:24.724Z",
+  "approvedHash": "09fea0756e2c2d6289b13cd4e1797d48e915a7bc79b5af02ed18851caa502ea6",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -254,6 +254,14 @@
       "sha256": "2c3cf995d4a4440aa687436ffa79bb65265115a2101511615609499a2023af13",
       "requiredPermissions": [
         "orders:update"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
+    "android/mesas/cobrar-mesa-con-un-cambio-rechazado": {
+      "sha256": "e7e26839a02b8f1939ff1098f883604fd7817f260bc3a4e463bb1f8ebf71eab3",
+      "requiredPermissions": [
+        "tables:read"
       ],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
