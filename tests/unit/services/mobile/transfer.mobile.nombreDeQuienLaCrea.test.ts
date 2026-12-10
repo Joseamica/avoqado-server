@@ -80,7 +80,7 @@ describe('transferencias del POS: quién la creó', () => {
 
   it('si la consulta del nombre falla, el cambio ya guardado se contesta bien', async () => {
     db.inventoryTransfer.findFirst.mockResolvedValue(fila())
-    db.inventoryTransfer.update.mockResolvedValue(fila({ status: 'IN_TRANSIT' }))
+    db.inventoryTransfer.updateManyAndReturn.mockResolvedValue([fila({ status: 'IN_TRANSIT' })])
     db.staff.findMany.mockRejectedValue(new Error('sin base'))
 
     await expect(updateStatus('t1', 'v1', 'IN_TRANSIT', 's1')).resolves.toMatchObject({ status: 'IN_TRANSIT', createdByName: 'Staff' })
