@@ -1253,7 +1253,7 @@ export async function applyDiscountToOrder(
             where: { id: discountId, venueId: order.venueId, active: true },
             select: { id: true },
           })
-          if (!catalog) throw new NotFoundError('Discount not found or inactive')
+          if (!catalog) throw new NotFoundError('Este descuento ya no está disponible')
           // D4: con cupón activo, sólo si es el asignado que esta clienta puede usar hoy (la misma regla que su lista).
           if ((await conCuponActivo(tx, [discountId])).size > 0) {
             const suyos = order.customerId ? await getCustomerDiscounts(order.venueId, order.customerId, Number(order.subtotal), tx) : []
@@ -1262,14 +1262,14 @@ export async function applyDiscountToOrder(
             }
           }
         } else if (order.orderDiscounts.some(od => od.discountId === discountId && !esFilaDeValeV7(od.reparto))) {
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Discount already applied to this order' }
+          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento ya está en la cuenta' }
         }
 
         // `forceDiscountId`: a hand-picked rule is not automatic; every other eligibility and stacking rule still runs.
         const fresh = (await evaluateOrderDiscounts(order, discountId, tx)).find(d => d.discountId === discountId)
         if (!fresh) {
-          if (picked) throw new BadRequestError('This discount cannot be applied to this order')
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'This discount cannot be applied to this order' }
+          if (picked) throw new BadRequestError('Este descuento no aplica a esta cuenta')
+          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento no aplica a esta cuenta' }
         }
 
         // D1 (hz:f34960c5:D1): el tipo se lee aquí, bajo el candado; regalar la cuenta pide el permiso de cortesía, como D14 y `/comp`.
@@ -1277,7 +1277,12 @@ export async function applyDiscountToOrder(
         // D2 (hz:f34960c5:D2): «requiere aprobación» sólo lo cumple una cortesía, aprobada con `orders:comp`. Para otro tipo no hay
         // todavía permiso que apruebe: se rechaza aunque llegue un autorizador (antes valía cualquier id que mandara la app).
         if (fresh.requiresApproval && fresh.type !== 'COMP') {
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'This discount requires manager approval' }
+          return {
+            success: false,
+            amount: 0,
+            newOrderTotal: Number(order.total),
+            error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
+          }
         }
         // Aquí una COMP ya trae `orders:comp` verificado: ésa ES la aprobación, aunque no quede autorizador registrado (dueño de la
         // organización sin membresía en la sucursal, como la cortesía manual).
@@ -1330,7 +1335,7 @@ async function applyEvaluatedDiscount(
       success: false,
       amount: 0,
       newOrderTotal: Number(order.total),
-      error: 'Discount already applied to this order',
+      error: 'Este descuento ya está en la cuenta',
     }
   }
 
@@ -1340,7 +1345,7 @@ async function applyEvaluatedDiscount(
       success: false,
       amount: 0,
       newOrderTotal: Number(order.total),
-      error: 'This discount requires manager approval',
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
     }
   }
 
@@ -1563,7 +1568,7 @@ export async function removeDiscountFromOrder(
         })
 
         if (!orderDiscount) {
-          return { success: false, amount: 0, newOrderTotal: 0, error: 'Discount not found on this order' }
+          return { success: false, amount: 0, newOrderTotal: 0, error: 'Ese descuento ya no está en la cuenta' }
         }
         // Tarjeta na24531d: la fila que nació al cobrar vales V7 (marcada) no se quita desde la caja (cancelar y volver a armar).
         rechazarSiQuitaUnDescuentoDeVale(orderDiscount)
@@ -1879,7 +1884,7 @@ export async function applyManualDiscount(
     switch (type) {
       case 'PERCENTAGE':
         if (value < 0 || value > 100) {
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Percentage must be 0-100' }
+          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'El porcentaje debe estar entre 0 y 100' }
         }
         // D2: en centavos enteros, mitad hacia arriba (antes $2.13 por 10 % de $21.35).
         amount = porcentajeEnCentavos(aCentavos(remainingDiscountable), value) / 100
