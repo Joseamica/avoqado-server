@@ -4062,6 +4062,9 @@ export async function recordOrderPayment(
   // Codex r5 #3: el aviso se decide DESPUÉS del commit (`avisarDineroEnSucursalSinVentas` lee la sucursal ya registrado el cobro).
   const dineroCapturadoEnLaCuenta = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
   if (!dineroCapturadoEnLaCuenta) await assertVenueSalesEnabled(venueId)
+  // hz:cf0cb7d8:D4 (Codex r5 #3 de la bandeja): lo que la transacción vio de la sucursal. Si la vio apagada, el aviso sale aunque el
+  // dueño las prenda antes de avisar; si la vio prendida, el aviso vuelve a leerla (un apagado confirmado en medio también avisa).
+  let sinVentasVista = false
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
   const totalAmount = paymentData.amount / 100
@@ -4401,7 +4404,7 @@ export async function recordOrderPayment(
         })
         // hz:ddfcd1d0:D5 (B del cobro): la base niega un cobro nuevo en una sucursal con las ventas apagadas. La tarjeta que el banco
         // YA cobró se registra igual (el aprobado manda): se declara ESTA cuenta, sólo en esta transacción.
-        if (dineroCapturadoEnLaCuenta) await declararSinVentaNuevaEnTx(tx, venueId, activeOrder.id, 'dinero-capturado')
+        if (dineroCapturadoEnLaCuenta) sinVentasVista = await declararSinVentaNuevaEnTx(tx, venueId, activeOrder.id, 'dinero-capturado')
 
         // Create the payment record
         const newPayment = await tx.payment.create({
@@ -5369,7 +5372,7 @@ export async function recordOrderPayment(
         amount: String(payment.amount),
         terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
       },
-      false,
+      sinVentasVista,
     )
   }
 
@@ -5530,7 +5533,21 @@ export async function recordFastPayment(
   llegada: Date = new Date(),
 ) {
   const timing = paymentStepTimer(venueId, paymentData.terminalPaymentRequestId)
-  logger.info('Recording fast payment', { venueId, amount: paymentData.amount, paymentData })
+  // hz:e3330e43:D18: campo por campo, nunca `paymentData` entero: trae los dígitos, la marca y la autorización de la tarjeta.
+  logger.info('Recording fast payment', {
+    venueId,
+    amount: paymentData.amount,
+    tip: paymentData.tip,
+    status: paymentData.status,
+    method: paymentData.method,
+    source: paymentData.source,
+    referenceNumber: paymentData.referenceNumber,
+    idempotencyKey: paymentData.idempotencyKey,
+    terminalPaymentRequestId: paymentData.terminalPaymentRequestId,
+    deviceSerialNumber: paymentData.deviceSerialNumber,
+    isOfflineReplay: paymentData.isOfflineReplay,
+    traeTarjeta: Boolean(paymentData.maskedPan || paymentData.last4 || paymentData.cardBrand),
+  })
 
   // 🔴 EL CLIENTE EFECTIVO de esta venta. Por defecto, el que mandó quien registra el
   // cobro; si no vino y la solicitud de arbitraje trae uno sembrado por el POS, ése.

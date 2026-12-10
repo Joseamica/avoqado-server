@@ -1,0 +1,143 @@
+{
+  "pagina": "dashboard/inventario/recibir-traslado",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 456,
+      "cita": "title: t('inventory:interVenueTransfers.title', { defaultValue: 'Traslados entre sucursales' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1484,
+      "cita": "\"requiresAction\": \"Requieren mi acción\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 407,
+      "cita": "<Button onClick={() => setOperation('receive')}><PackageCheck className=\"mr-2 h-4 w-4\" />{t('interVenueTransfers.actions.receive')}</Button>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 405,
+      "cita": "{isDestination && (transfer.status === 'IN_TRANSIT' || transfer.status === 'PARTIALLY_RECEIVED') && canReceive && ("
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 161,
+      "cita": ".map(item => ({ itemId: item.id, quantity: receiptAvailable(transfer, item) }))"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 259,
+      "cita": "<Label htmlFor={`${kind}-notes`}>{t('interVenueTransfers.form.notes')}</Label>"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1543,
+      "cita": "\"confirm\": \"Confirmar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1602,
+      "cita": "\"actionSuccess\": \"El traslado se actualizó correctamente.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 458
+    },
+    {
+      "permiso": "inventory-transfers:receive",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 406
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1009
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 371
+    },
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
+      "linea": 123
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "La cantidad no acepta 0",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 46
+    },
+    {
+      "ruta": "«Cerrar diferencia»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1540
+    },
+    {
+      "ruta": "«Rechazar» sólo en el origen y en «Solicitado»",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 390
+    },
+    {
+      "ruta": "«Cancelar» sólo en «Solicitado» o «Aprobado»",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 357
+    },
+    {
+      "ruta": "«No se pudo actualizar el traslado.»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1603
+    },
+    {
+      "ruta": "Cada intento manda una llave nueva",
+      "archivo": "src/services/interVenueTransfer.service.ts",
+      "linea": 138
+    },
+    {
+      "ruta": "«La recepción supera la cantidad pendiente del traslado»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 171
+    },
+    {
+      "ruta": "Sin lo recibido ni lo cerrado, queda en recepción parcial",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 107
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

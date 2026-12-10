@@ -3,9 +3,8 @@ import { z } from 'zod'
 import {
   getAutoReorderConfig,
   setAutoReorderConfig,
-  getReorderSuggestions,
   runAutoReorderForVenue,
-  vistaPreviaDelPedido,
+  vistaPreviaDelReorden,
   venueHasDeliveryAddress,
   type AutoReorderConfig,
 } from '../../services/dashboard/autoReorder.service'
@@ -31,26 +30,8 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     const { venueId } = req.params
     const config = await getAutoReorderConfig(venueId)
     const hasDeliveryAddress = await venueHasDeliveryAddress(venueId)
-    const { suggestions, totalSuggestions, criticalCount } = await getReorderSuggestions(venueId)
-    const pedido = vistaPreviaDelPedido(suggestions)
-    res.json({
-      config,
-      hasDeliveryAddress,
-      preview: {
-        totalSuggestions,
-        criticalCount,
-        items: suggestions.slice(0, 50).map(s => ({
-          name: s.rawMaterial.name,
-          currentStock: s.rawMaterial.currentStock,
-          reorderPoint: s.rawMaterial.reorderPoint,
-          urgency: s.suggestion.urgency,
-          suggestedQuantity: s.suggestion.suggestedQuantity,
-          // D42 (Codex r2 #7 y r3): lo que la corrida no pediría (sin cantidad, tarifa en otra unidad o en $0) no se enseña como pedido.
-          // D46: tampoco lo de un proveedor cuyo pedido queda bajo su mínimo; ahí `belowSupplierMinimum` dice cuánto falta.
-          ...pedido(s),
-        })),
-      },
-    })
+    // La misma selección que la corrida: lo que no se pediría va sin proveedor ni costo y con su razón (`skippedReason`).
+    res.json({ config, hasDeliveryAddress, preview: await vistaPreviaDelReorden(venueId) })
   } catch (error) {
     next(error)
   }

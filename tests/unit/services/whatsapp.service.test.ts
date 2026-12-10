@@ -3,6 +3,7 @@ import {
   sendGiftCardDeliveryWhatsApp,
   sendPurchaseConfirmationWhatsApp,
   sendReceiptWhatsApp,
+  sendReservationCancelledWhatsApp,
   sendReservationConfirmationWhatsApp,
   sendReservationReminderWhatsApp,
   sendServiceMessage,
@@ -414,5 +415,89 @@ describe('tarjetas de regalo (1b S3)', () => {
     expect(whatsappConfigurado()).toBe(true)
     delete process.env.WHATSAPP_ACCESS_TOKEN
     expect(whatsappConfigurado()).toBe(false)
+  })
+})
+
+describe('aviso de cancelación del negocio (hz:cc60a312:D2)', () => {
+  const D = { customerName: 'Ana', venueName: 'Estudio Sol', date: 'martes 9 de diciembre', time: '18:00', venueSlug: 'estudio-sol' }
+  const plantillaOriginal = process.env.WHATSAPP_TEMPLATE_RESERVATION_CANCELLED
+
+  beforeEach(() => {
+    process.env.WHATSAPP_PHONE_NUMBER_ID = 'test-phone-id'
+    process.env.WHATSAPP_ACCESS_TOKEN = 'test-token'
+    delete process.env.WHATSAPP_TEMPLATE_RESERVATION_CANCELLED
+  })
+  afterAll(() => {
+    if (plantillaOriginal === undefined) delete process.env.WHATSAPP_TEMPLATE_RESERVATION_CANCELLED
+    else process.env.WHATSAPP_TEMPLATE_RESERVATION_CANCELLED = plantillaOriginal
+  })
+
+  function capturar() {
+    const enviado: { body?: any } = {}
+    global.fetch = jest.fn().mockImplementation(async (_url, opts: any) => {
+      enviado.body = JSON.parse(opts.body)
+      return { ok: true, json: async () => ({ messages: [{ id: 'wamid.CAN' }] }) }
+    }) as unknown as typeof global.fetch
+    return enviado
+  }
+
+  it('usa reservation_cancelled es_MX con 4 parámetros y el botón con el slug del negocio', async () => {
+    const enviado = capturar()
+
+    const r = await sendReservationCancelledWhatsApp('5512345678', D)
+
+    expect(r).toBe(true)
+    expect(enviado.body.template.name).toBe('reservation_cancelled')
+    expect(enviado.body.template.language).toEqual({ code: 'es_MX' })
+    expect(enviado.body.template.components).toEqual([
+      {
+        type: 'body',
+        parameters: [
+          { type: 'text', text: 'Ana' },
+          { type: 'text', text: 'Estudio Sol' },
+          { type: 'text', text: 'martes 9 de diciembre' },
+          { type: 'text', text: '18:00' },
+        ],
+      },
+      { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'estudio-sol' }] },
+    ])
+  })
+
+  it('el nombre sale de WHATSAPP_TEMPLATE_RESERVATION_CANCELLED', async () => {
+    process.env.WHATSAPP_TEMPLATE_RESERVATION_CANCELLED = 'reservation_cancelled_v2'
+    const enviado = capturar()
+
+    await sendReservationCancelledWhatsApp('5512345678', D)
+
+    expect(enviado.body.template.name).toBe('reservation_cancelled_v2')
+  })
+
+  it('el nombre y el negocio salen sin saltos de línea y a 60 (Meta rechaza los parámetros con saltos)', async () => {
+    const enviado = capturar()
+
+    await sendReservationCancelledWhatsApp('5512345678', {
+      ...D,
+      customerName: 'Ana\nLuz ' + 'x'.repeat(80),
+      venueName: 'Sol\n' + 'y'.repeat(80),
+    })
+
+    const [nombre, negocio] = enviado.body.template.components[0].parameters.map((p: any) => p.text)
+    expect(nombre).not.toMatch(/\n/)
+    expect(negocio).not.toMatch(/\n/)
+    expect(nombre.length).toBeLessThanOrEqual(60)
+    expect(negocio.length).toBeLessThanOrEqual(60)
+  })
+
+  it('si Meta rechaza la plantilla (aún PENDING: 132001) lanza WhatsappCloudApiError y quien llama decide', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: { code: 132001, message: 'Template name does not exist in the translation' } }),
+    }) as unknown as typeof global.fetch
+
+    const caught = await sendReservationCancelledWhatsApp('5512345678', D).catch((e: unknown) => e)
+
+    expect(caught).toBeInstanceOf(WhatsappCloudApiError)
+    expect((caught as WhatsappCloudApiError).cloudApiErrorCode).toBe(132001)
   })
 })
