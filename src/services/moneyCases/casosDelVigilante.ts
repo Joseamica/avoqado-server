@@ -5,7 +5,8 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { abrirCasos } from './abrirCasos'
+import { abrirCasos, type CasoNuevo } from './abrirCasos'
+import { BLUMON_WEBHOOK_ERROR_REASONS, resolveBlumonScope } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
   casoDeTarjetaTardia,
@@ -277,13 +278,26 @@ export async function escalarCasosVencidos(tx?: Prisma.TransactionClient): Promi
 }
 
 /**
- * Cuántos días atrás mira el detector de tarjetas tardías. La corrida es cada 6 h: 14 días cubren un vigilante caído casi dos
- * semanas (Codex r5 #2) y la lectura sigue acotada por el índice de fecha de la bitácora.
+ * Cuántos días atrás miran los detectores que abren un caso desde un dato ya guardado (tarjetas tardías, aprobados tardíos y
+ * Blumon). La corrida es cada 6 h: un mes cubre un vigilante caído semanas (Codex r5 #2 de hz:cf0cb7d8:D2) y lo que existía antes
+ * de estrenar cada fuente (el único aprobado tardío real es del 27-nov). Cada lectura va por un índice de fecha (~73 mil filas de
+ * bitácora en 30 días, medido el 10-dic).
  */
-export const DIAS_DE_TARJETAS_TARDIAS = 14
+export const DIAS_DE_LOS_DETECTORES = 30
 
-/** Tope de su consulta: corre en su propia transacción corta, aparte del paso de casos (Codex r5 #3). */
-export const LIMITE_DE_TARJETAS_TARDIAS_MS = 20_000
+/** Tope de cada consulta: cada detector corre en su propia transacción corta, aparte del paso de casos (Codex r5 #3). */
+export const LIMITE_DE_LOS_DETECTORES_MS = 20_000
+
+/** Una transacción corta con tope por consulta: un detector lento nunca alarga ni revierte el paso de casos ni a otro detector. */
+export function enTransaccionCorta<T>(paso: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(
+    async db => {
+      await db.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMITE_DE_LOS_DETECTORES_MS}`)
+      return paso(db)
+    },
+    { timeout: LIMITE_DE_LOS_DETECTORES_MS + 5_000, maxWait: 10_000 },
+  )
+}
 
 /**
  * Detector de tarjetas tardías (hz:cf0cb7d8:D2, Codex r3-r4): el aviso `LATE_CARD_RECORDED` de Pago rápido intenta abrir su caso al
@@ -292,13 +306,7 @@ export const LIMITE_DE_TARJETAS_TARDIAS_MS = 20_000
  * No toma el candado de los casos: la llave única basta, y así no alarga la transacción del vigilante ni de los vencidos.
  */
 export async function abrirCasosDeTarjetasTardias(): Promise<number> {
-  return prisma.$transaction(
-    async db => {
-      await db.$executeRawUnsafe(`SET LOCAL statement_timeout = ${LIMITE_DE_TARJETAS_TARDIAS_MS}`)
-      return abrirCasosDeTarjetasTardiasEn(db)
-    },
-    { timeout: LIMITE_DE_TARJETAS_TARDIAS_MS + 5_000, maxWait: 10_000 },
-  )
+  return enTransaccionCorta(abrirCasosDeTarjetasTardiasEn)
 }
 
 async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Promise<number> {
@@ -310,7 +318,7 @@ async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Prom
        AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || a."entityId" AND m.category = $2)
      ORDER BY a."createdAt", a.id
      LIMIT ${CASOS_POR_CORRIDA}`,
-    DIAS_DE_TARJETAS_TARDIAS,
+    DIAS_DE_LOS_DETECTORES,
     ACCION_TARJETA_CONFIRMADA_TARDE,
     llaveDelCasoDeTarjetaTardia(''),
   )
@@ -319,6 +327,195 @@ async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Prom
     sinCaso.map(a => casoDeTarjetaTardia(a.payment_id, a.venue_id, { ...a.data, paymentId: a.payment_id })),
   )
 }
+
+/**
+ * Aprobado tardío de la terminal (hz:cf0cb7d8:D1): el banco aprobó un cobro POS → TPV que ya se había dado por no cobrado. La rama
+ * ganadora de `closeRowFromPaymentTx` (terminal-payment.service.ts) deja UNA bitácora por reapertura, dentro de la transacción del
+ * cobro, y el dueño recibe su aviso al momento (`avisarAprobadoTardio`). El caso NO se escribe en esa transacción (Codex r2 #1 de la
+ * bandeja: si fallara, desharía el registro de un cobro que el banco ya hizo): nace aquí, desde la bitácora guardada.
+ */
+export const ACCION_APROBADO_TARDIO = 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'
+export const CATEGORIA_APROBADO_TARDIO = 'CARD_APPROVED_LATE'
+export const llaveDelAprobadoTardio = (paymentId: string) => `aprobado-tardio:${paymentId}`
+
+export async function abrirCasosDeAprobadosTardios(): Promise<number> {
+  return enTransaccionCorta(async db => {
+    const sinCaso = await db.$queryRawUnsafe<
+      Array<{ payment_id: string; venue_id: string | null; monto: string | null; data: Record<string, unknown> }>
+    >(
+      `SELECT a.data->>'paymentId' AS payment_id, a."venueId" AS venue_id,
+              (p.amount + COALESCE(p."tipAmount", 0))::text AS monto, a.data
+       FROM "ActivityLog" a
+       LEFT JOIN "Payment" p ON p.id = a.data->>'paymentId' AND p."venueId" = a."venueId"
+       WHERE a."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+         AND a.action = $2 AND a.data->>'paymentId' IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || (a.data->>'paymentId') AND m.category = $4)
+       ORDER BY a."createdAt", a.id
+       LIMIT ${CASOS_POR_CORRIDA}`,
+      DIAS_DE_LOS_DETECTORES,
+      ACCION_APROBADO_TARDIO,
+      llaveDelAprobadoTardio(''),
+      CATEGORIA_APROBADO_TARDIO,
+    )
+    return abrirCasos(
+      db,
+      sinCaso.map(a => ({
+        category: CATEGORIA_APROBADO_TARDIO,
+        key: llaveDelAprobadoTardio(a.payment_id),
+        venueId: a.venue_id,
+        amount: a.monto,
+        expectedState: {
+          orderId: (a.data.orderId as string | null) ?? null,
+          motivo:
+            'El banco aprobó tarde un cobro que se había dado por no cobrado: revisar si el cliente pagó otra vez y, si sí, devolverle uno',
+        },
+        observedState: { ...a.data, monto: a.monto } as Prisma.InputJsonValue,
+      })),
+    )
+  })
+}
+
+/**
+ * Cobro con tarjeta de Blumon TPV sin el aviso de Blumon (hz:cf0cb7d8:D3). `BlumonPaymentAuditJob.runOnce` lo grita cada 10 min y
+ * lo sella para no repetir; este detector NO depende de ese sello (Codex r1 #6 / r2 #6 de la bandeja): relee la misma condición en
+ * los últimos días, así que un caso que no nació (o que salió de la ventana de 48 h de la alarma) nace en la siguiente corrida.
+ * Sólo comercios que SÍ mandan avisos (alguno en 30 días), como la alarma: los que nunca los mandan no son anomalía.
+ */
+export const CATEGORIA_BLUMON_SIN_AVISO = 'BLUMON_PAYMENT_WITHOUT_WEBHOOK'
+export const llaveDeBlumonSinAviso = (paymentId: string) => `blumon-sin-aviso:${paymentId}`
+
+export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
+  return enTransaccionCorta(async db => {
+    const sinCaso = await db.$queryRawUnsafe<
+      Array<{
+        payment_id: string
+        venue_id: string
+        monto: string
+        order_id: string | null
+        autorizacion: string | null
+        registrado: Date
+        serial: string
+      }>
+    >(
+      `WITH con_avisos AS (
+         SELECT DISTINCT e.payload->>'serialNumber' AS serial
+         FROM "ProviderEventLog" e
+         WHERE e."eventId" LIKE 'blumon-tpv-%' AND e."createdAt" > (now() AT TIME ZONE 'utc') - interval '30 days'
+       )
+       SELECT p.id AS payment_id, p."venueId" AS venue_id, (p.amount + COALESCE(p."tipAmount", 0))::text AS monto,
+              p."orderId" AS order_id, p."authorizationNumber" AS autorizacion, p."createdAt" AS registrado,
+              ma."blumonSerialNumber" AS serial
+       FROM "Payment" p
+       JOIN "MerchantAccount" ma ON ma.id = p."merchantAccountId"
+       JOIN con_avisos s ON s.serial = ma."blumonSerialNumber"
+       WHERE p.method IN ('CREDIT_CARD', 'DEBIT_CARD') AND p.status = 'COMPLETED' AND p.source = 'TPV'
+         AND (p.type IS NULL OR p.type <> 'REFUND')
+         AND p."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+         AND p."createdAt" < (now() AT TIME ZONE 'utc') - interval '30 minutes'
+         AND (p."processorData"->>'blumonWebhookReceived') IS NULL
+         AND (p."processorData"->>'blumonDiscrepancy') IS NULL
+         AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $2 || p.id AND m.category = $3)
+       ORDER BY p."createdAt", p.id
+       LIMIT ${CASOS_POR_CORRIDA}`,
+      DIAS_DE_LOS_DETECTORES,
+      llaveDeBlumonSinAviso(''),
+      CATEGORIA_BLUMON_SIN_AVISO,
+    )
+    return abrirCasos(
+      db,
+      sinCaso.map(p => ({
+        category: CATEGORIA_BLUMON_SIN_AVISO,
+        key: llaveDeBlumonSinAviso(p.payment_id),
+        venueId: p.venue_id,
+        amount: p.monto,
+        expectedState: {
+          orderId: p.order_id,
+          motivo: 'Cobro con tarjeta registrado sin el aviso de Blumon: confirmar en el portal de Blumon que el cargo existe',
+        },
+        observedState: {
+          paymentId: p.payment_id,
+          monto: p.monto,
+          autorizacion: p.autorizacion,
+          registrado: new Date(p.registrado).toISOString(),
+          serial: p.serial,
+        },
+      })),
+    )
+  })
+}
+
+/**
+ * Aviso de Blumon TPV de un cargo aprobado sin cobro en Avoqado (hz:cf0cb7d8:D3): la conciliación lo marca `ERROR/ORPHANED` a las
+ * 24 h (`markOrphaned`). Monto = el del aviso, en pesos (con propina). Si el aviso no trae sucursal (serial virtual: no tiene
+ * terminal), se resuelve por la afiliación con `resolveBlumonScope` y se usa sólo si es UNA (Codex r2 #2 de la bandeja); si no,
+ * queda sin negocio. No se guardan los datos de la tarjeta (últimos 4, tarjetahabiente).
+ */
+export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
+export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
+
+const MONTO_EN_PESOS = /^\d+(\.\d{1,2})?$/
+
+export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
+  const sinCaso = await enTransaccionCorta(db =>
+    db.$queryRawUnsafe<Array<{ id: string; venue_id: string | null; recibido: Date; payload: Record<string, unknown> | null }>>(
+      `SELECT e.id, e."venueId" AS venue_id, e."createdAt" AS recibido, e.payload
+       FROM "ProviderEventLog" e
+       WHERE e.status = 'ERROR' AND e."errorReason" = $2 AND e."eventId" LIKE 'blumon-tpv-%'
+         AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+         AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || e.id AND m.category = $4)
+       ORDER BY e."createdAt", e.id
+       LIMIT ${CASOS_POR_CORRIDA}`,
+      DIAS_DE_LOS_DETECTORES,
+      BLUMON_WEBHOOK_ERROR_REASONS.ORPHANED,
+      llaveDeBlumonHuerfano(''),
+      CATEGORIA_BLUMON_HUERFANO,
+    ),
+  )
+  const casos: CasoNuevo[] = []
+  // En serie: casi nunca hay más de uno (0 en 90 días, medido el 10-dic) y así no se dispara una ráfaga de lecturas.
+  for (const e of sinCaso) {
+    const p = e.payload ?? {}
+    const serial = typeof p.serialNumber === 'string' ? p.serialNumber : null
+    const monto = String(p.amount ?? '').trim()
+    let venueId = e.venue_id
+    if (!venueId && serial) {
+      const { venueIds } = await resolveBlumonScope(serial)
+      venueId = venueIds.length === 1 ? venueIds[0] : null
+    }
+    casos.push({
+      category: CATEGORIA_BLUMON_HUERFANO,
+      key: llaveDeBlumonHuerfano(e.id),
+      venueId,
+      amount: MONTO_EN_PESOS.test(monto) ? monto : null,
+      expectedState: {
+        motivo: 'Blumon avisó un cargo aprobado que no tiene cobro en Avoqado: buscar la venta y registrarla, o devolver el cargo',
+      },
+      observedState: {
+        eventLogId: e.id,
+        recibido: new Date(e.recibido).toISOString(),
+        amount: (p.amount as string | undefined) ?? null,
+        serialNumber: serial,
+        authorizationCode: (p.authorizationCode as string | undefined) ?? null,
+        reference: (p.reference as string | undefined) ?? null,
+        operationNumber: (p.operationNumber as number | undefined) ?? null,
+        dateTransaction: (p.dateTransaction as string | undefined) ?? null,
+        business: (p.business as string | undefined) ?? null,
+      },
+    })
+  }
+  return abrirCasos(prisma, casos)
+}
+
+/**
+ * Los detectores que abren un caso desde un dato ya guardado. Corren DESPUÉS del paso de casos, cada uno en su transacción corta y
+ * en su propio try: uno que falla se reporta (`❌ [Casos de dinero] <nombre>`) y los demás siguen.
+ */
+const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => Promise<number>]> = [
+  ['tarjetasTardias', 'tarjetas tardías', abrirCasosDeTarjetasTardias],
+  ['aprobadosTardios', 'aprobados tardíos', abrirCasosDeAprobadosTardios],
+  ['blumonSinAviso', 'cobros de Blumon sin aviso', abrirCasosDeCobrosBlumonSinAviso],
+  ['blumonHuerfanos', 'avisos de Blumon sin cobro', abrirCasosDeAvisosBlumonHuerfanos],
+]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -369,12 +566,14 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
     },
     { timeout: 60_000, maxWait: 10_000 },
   )
-  // Las tarjetas tardías van DESPUÉS y en su propia transacción corta: nunca retrasan ni revierten lo de arriba (Codex r5 #3).
+  // Las fuentes van DESPUÉS y cada una en su transacción corta: nunca retrasan ni revierten lo de arriba (Codex r5 #3).
   if (conCandado) {
-    try {
-      porDetector.tarjetasTardias = await abrirCasosDeTarjetasTardias()
-    } catch (err) {
-      logger.error('❌ [Casos de dinero] tarjetas tardías', { error: mensaje(err) })
+    for (const [clave, nombre, abrir] of DETECTORES_DE_FUENTES) {
+      try {
+        porDetector[clave] = await abrir()
+      } catch (err) {
+        logger.error(`❌ [Casos de dinero] ${nombre}`, { error: mensaje(err) })
+      }
     }
   }
   return porDetector
