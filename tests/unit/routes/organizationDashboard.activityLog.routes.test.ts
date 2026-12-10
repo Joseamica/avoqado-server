@@ -387,11 +387,20 @@ describe('el tamaño de página lo pone el servidor (hz:b18b3ed3:D5)', () => {
     'startDate=2026-12-01T00:00:00%2B24:00',
     'endDate=2026-12-01T00:00:00-99:99',
     'search=caja%00x',
+    'venueId=v%00',
+    'staffId=s%00',
+    'action=A%00',
+    'entity=E%00',
   ])('%s → 400 en español, sin llegar a la base', async query => {
     const res = await pedir(query)
     expect(res.status).toBe(400)
     expect(res.body.message).toMatch(/^Error de validación/)
     expect(queryActivityLogs).not.toHaveBeenCalled()
+  })
+
+  it('una búsqueda larga (texto pegado) sigue pasando', async () => {
+    const res = await pedir(`search=${'a'.repeat(500)}`)
+    expect(res.status).toBe(200)
   })
 
   it('el máximo, 100, sí pasa', async () => {

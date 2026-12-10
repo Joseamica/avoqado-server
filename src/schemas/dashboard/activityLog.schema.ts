@@ -22,10 +22,7 @@ const fechaValida = z
   .refine(v => !Number.isNaN(Date.parse(v)), { message: 'La fecha no es válida (usa AAAA-MM-DD o una fecha ISO)' })
 
 /** Texto de filtro: PostgreSQL rechaza el carácter nulo con un 500; aquí sale 400. */
-const textoDeFiltro = z
-  .string()
-  .max(200)
-  .refine(v => !v.includes('\u0000'), { message: 'El texto trae un carácter no permitido' })
+const textoDeFiltro = z.string().refine(v => !v.includes('\u0000'), { message: 'El texto trae un carácter no permitido' })
 
 /** Sólo dígitos: un `page[x]=1` (objeto) o `1e308` se rechazan con 400, nunca tumban la conversión con un 500. */
 const enteroEntre = (min: number, max: number) =>
@@ -44,10 +41,10 @@ export const orgActivityLogQuerySchema = z.object({
   query: z.object({
     page: enteroEntre(1, 100_000).optional(),
     pageSize: enteroEntre(1, 100).optional(),
-    venueId: z.string().optional(),
-    staffId: z.string().optional(),
-    action: z.string().optional(),
-    entity: z.string().optional(),
+    venueId: textoDeFiltro.optional(),
+    staffId: textoDeFiltro.optional(),
+    action: textoDeFiltro.optional(),
+    entity: textoDeFiltro.optional(),
     search: textoDeFiltro.optional(),
     startDate: fechaValida.optional(),
     endDate: fechaValida.optional(),
