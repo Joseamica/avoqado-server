@@ -142,6 +142,11 @@ const ESTADO_EN_PANTALLA: Record<string, string> = {
   CANCELLED: 'Cancelado',
 }
 
+const yaEsta = (actual: string, pedido: string) =>
+  new BadRequestError(
+    `La transferencia ya está «${ESTADO_EN_PANTALLA[actual] ?? actual}»: no se puede pasar a «${ESTADO_EN_PANTALLA[pedido] ?? pedido}».`,
+  )
+
 /**
  * Update the status of an inventory transfer.
  */
@@ -155,16 +160,18 @@ export async function updateStatus(transferId: string, venueId: string, newStatu
   }
 
   const allowed = VALID_TRANSITIONS[transfer.status] || []
-  if (!allowed.includes(newStatus)) {
-    const actual = ESTADO_EN_PANTALLA[transfer.status] ?? transfer.status
-    const pedido = ESTADO_EN_PANTALLA[newStatus] ?? newStatus
-    throw new BadRequestError(`La transferencia ya está «${actual}»: no se puede pasar a «${pedido}».`)
-  }
+  if (!allowed.includes(newStatus)) throw yaEsta(transfer.status, newStatus)
 
-  const updated = await prisma.inventoryTransfer.update({
-    where: { id: transferId },
+  // Sólo guarda si sigue como la leímos: si otra tablet la cambió en medio, a ésta no le sale «listo» (hz:a96be2f0:D2)
+  const [updated] = await prisma.inventoryTransfer.updateManyAndReturn({
+    where: { id: transferId, venueId, status: transfer.status },
     data: { status: newStatus as any },
   })
+  if (!updated) {
+    const ahora = await prisma.inventoryTransfer.findFirst({ where: { id: transferId, venueId }, select: { status: true } })
+    if (!ahora) throw new NotFoundError('Transferencia no encontrada')
+    throw yaEsta(ahora.status, newStatus)
+  }
 
   // If completing the transfer, create inventory movements
   if (newStatus === 'COMPLETED' && transfer.itemsJson) {
