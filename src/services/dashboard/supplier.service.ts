@@ -189,7 +189,8 @@ export async function updateSupplier(
   venueId: string,
   supplierId: string,
   data: UpdateSupplierDto,
-  actor?: { staffId?: string },
+  // `expectedUpdatedAt`: sólo escribe sobre la versión que quien confirma vio. `log`: datos extra para SU renglón de bitácora.
+  actor?: { staffId?: string; expectedUpdatedAt?: Date; log?: Record<string, unknown> },
 ): Promise<Supplier> {
   const existing = await prisma.supplier.findFirst({
     // `deletedAt: null` is NOT cosmetic: without it a deleted supplier — one that no longer
@@ -203,7 +204,7 @@ export async function updateSupplier(
   }
 
   const supplier = await prisma.supplier.update({
-    where: { id: supplierId },
+    where: { id: supplierId, updatedAt: actor?.expectedUpdatedAt }, // sin versión (panel), Prisma ignora el filtro
     data,
   })
 
@@ -217,7 +218,7 @@ export async function updateSupplier(
     staffId: actor?.staffId,
     entity: 'Supplier',
     entityId: supplier.id,
-    data: { name: supplier.name, ...(antes !== ahora ? { minimumOrder: { antes, ahora } } : {}) },
+    data: { name: supplier.name, ...(antes !== ahora ? { minimumOrder: { antes, ahora } } : {}), ...actor?.log },
   })
 
   return supplier
