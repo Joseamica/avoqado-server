@@ -5,7 +5,7 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tpv.service'
-import { getAvailableDiscounts } from '@/services/tpv/discount.tpv.service'
+import { applyAutomaticDiscounts, getAvailableDiscounts } from '@/services/tpv/discount.tpv.service'
 import { applyDiscountToOrder } from '@/services/dashboard/discountEngine.service'
 import { applyOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
@@ -175,6 +175,33 @@ describe('🔴 D3: la lista «Descuentos» dice lo que va a rebajar', () => {
       expect(Number(viejo.amount)).toBe(100)
     } finally {
       await prisma.discount.updateMany({ where: { id: { in: [mitadA, diez] } }, data: { active: false } })
+    }
+  })
+
+  // Codex r3 #1 (hz:feb65e93:D1): el lote de automáticos guarda la cascada; su respuesta dice lo guardado, no lo evaluado antes de aplicar.
+  it('🔴 Codex r3 #1: automáticos de 50 % y 20 % de la cuenta ⇒ responde que ahorró $120 (lo guardado), no $140', async () => {
+    const orderId = await cuenta([]) // la cuenta nace antes que los automáticos: todavía no los trae puestos
+    const cincuenta = await descuento('Auto 50', { type: 'PERCENTAGE', value: 50, scope: 'ORDER', isAutomatic: true, priority: 20 })
+    const veinte = await descuento('Auto 20', { type: 'PERCENTAGE', value: 20, scope: 'ORDER', isAutomatic: true, priority: 10 })
+    try {
+      const r = await applyAutomaticDiscounts(venueId, orderId, staffVenueId)
+      const desglose = r.discounts.reduce((s, d) => s + d.amount, 0)
+      const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { discountAmount: true, total: true } })
+      expect({
+        aplicados: r.applied,
+        dice: r.totalSavings,
+        desglose,
+        guardado: Number(orden.discountAmount),
+        total: Number(orden.total),
+      }).toEqual({
+        aplicados: 2,
+        dice: 120,
+        desglose: 120,
+        guardado: 120,
+        total: 80,
+      })
+    } finally {
+      await prisma.discount.updateMany({ where: { id: { in: [cincuenta.id, veinte.id] } }, data: { active: false } })
     }
   })
 

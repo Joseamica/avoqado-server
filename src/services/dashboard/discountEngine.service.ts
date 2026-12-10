@@ -1783,6 +1783,7 @@ export async function aplicarDescuentosDelMotorEnTx(
   const seSalta = esOrdenImportada(order) || esPedidoDePlataforma(order) || tieneRenglonDeTarjeta(order.items)
   const discounts = seSalta ? [] : await evaluateOrderDiscounts(order, undefined, tx)
   const usedDiscountIds: string[] = []
+  const filaDeCadaUno: (string | undefined)[] = [] // la fila que creó cada uno de `applied`, en el mismo orden
 
   for (const discount of discounts) {
     // Skip discounts requiring approval in automatic mode
@@ -1807,7 +1808,22 @@ export async function aplicarDescuentosDelMotorEnTx(
 
     if (outcome.success) {
       applied.push(discount)
+      filaDeCadaUno.push(outcome.orderDiscountId)
     }
+  }
+  // hz:feb65e93:D1 (Codex r3 #1): cada uno informa lo que su fila guardó al terminar el lote, no lo evaluado antes de aplicarlo: en
+  // cascada, el segundo % va sobre lo que dejó el primero (50 % y 20 % de $100 guardan $50 y $10, no $50 y $20), y uno dirigido que entra
+  // después baja la base de un % de cuenta anterior.
+  if (applied.length > 0) {
+    const guardadas = await tx.order.findUnique({
+      where: { id: orderId, venueId },
+      select: { orderDiscounts: { select: { id: true, amount: true } } },
+    })
+    const importe = new Map(guardadas?.orderDiscounts.map(f => [f.id, Number(f.amount)]))
+    applied.forEach((d, i) => {
+      const guardado = importe.get(filaDeCadaUno[i] ?? '')
+      if (guardado !== undefined) applied[i] = { ...d, amount: guardado }
+    })
   }
 
   // Usage counters go LAST and in ascending id order, so two batches never lock the same Discount rows in opposite

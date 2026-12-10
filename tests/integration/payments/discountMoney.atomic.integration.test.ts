@@ -994,13 +994,13 @@ describe('existing discount policies', () => {
     expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 0, totalSavings: 0 })
     expect(await snapshot(o.id)).toEqual(antes)
   })
-  // Characterization (settled ruling): the response still adds each rule's requested amount while
-  // persistence caps the stacked rule against the remaining base. Passes before and after Task 3.
-  it('auto keeps the uncapped response aggregation while persisting capped stacked amounts', async () => {
+  // hz:feb65e93:D1 (Codex r4): la respuesta dice lo que cada fila guardó, no lo pedido. Antes sumaba lo pedido ($10 + $95 = $105) aunque
+  // el fijo apilado sólo cupo en lo que quedaba ($90); ningún cliente pinta `totalSavings`, pero no debe decir más de lo que se rebajó.
+  it('auto responde lo guardado: el fijo apilado se recorta a lo que queda y el total dice $100, no $105', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { priority: 10 } })
     await prisma.discount.update({ where: { id: secondDiscountId }, data: { active: true, value: 95, priority: 5 } })
     const o = await newOrder()
-    expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 2, totalSavings: 105 })
+    expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 2, totalSavings: 100 })
     const after = await snapshot(o.id)
     expect(after.discounts.map(d => d.amount).sort((a, b) => a - b)).toEqual([10, 90])
     expect(after.discount).toBe(100)
