@@ -4457,13 +4457,11 @@ export async function removeOrderDiscountInTransaction(
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
   // D6: la propina que ya trajeron los cobros se queda en el total, con la lectura del saldo (Codex r1 #3: no la de la cabecera, que el
-  // alta puede anotar antes de cobrar). Sólo la cuenta con abono la lee; sin cobros es 0, como antes. «Regresar saldo» sigue con la
-  // cabecera: sus abonos se regresan aquí mismo.
+  // alta puede anotar antes de cobrar). Se lee siempre: un cobro ya guardado puede tener la cabecera todavía en PENDING (vales, Codex
+  // r3 #1); sin cobros es 0. «Regresar saldo» sigue con la cabecera: sus abonos se regresan aquí mismo.
   const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx
     ? Number(order.tipAmount || 0)
-    : order.paymentStatus === 'PARTIAL'
-      ? (await propinaCobradaEnTx(tx, venueId, order)).toNumber()
-      : 0
+    : (await propinaCobradaEnTx(tx, venueId, order)).toNumber()
   // D3 «D»: si re-derivar los demás BAJA la cuenta, la puerta común decide (lo cobrado, la terminal). «Antes» es la cabecera leída arriba,
   // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }

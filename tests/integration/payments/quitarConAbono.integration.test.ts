@@ -1572,6 +1572,13 @@ describe('hz:26a49023:D1: puntos, quitar descuento y cortesía de la cuenta dice
     expect((await foto(o.id)).total).toBe(100)
   })
 
+  it('D6 (Codex r3 #1): con la cabecera todavía en PENDING y un cobro con propina guardado, quitar el descuento conserva la propina', async () => {
+    const o = await conDescuento()
+    await abonar(o.id, 30, { tipAmount: new Prisma.Decimal(5) })
+    await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PENDING', paidAmount: new Prisma.Decimal(0) } })
+    await expect(quitarDescuento(o)).resolves.toMatchObject({ total: 105 })
+  })
+
   it('«Cortesía en la cuenta» sobre una cuenta pagada completa dice «orden ya pagada», no que devuelvan', async () => {
     const o = await cuenta()
     await abonar(o.id, 100)
