@@ -1,0 +1,55 @@
+---
+title: Aprobar, despachar o cancelar un traslado en el panel
+description: Aprueba lo que otra sucursal te pidió, envíalo completo o incompleto, o cancela un traslado desde el panel.
+product: dashboard
+category: inventario
+task: despachar-traslado
+requiredPermissions:
+  - inventory:read
+  - inventory-transfers:read
+  - inventory-transfers:approve
+  - inventory-transfers:dispatch
+featureCode: INVENTORY_TRACKING
+gateKind: FEATURE
+sourceRepo: avoqado-web-dashboard
+sourceRef: 82c13670f9a2ed00e0a51df13d947ab81ea72ce5
+keywords:
+  - aprobar traslado
+  - despachar traslado
+  - cancelar traslado
+  - enviar mercancía a otra sucursal
+  - mandar menos de lo que pidieron
+  - no me sale el botón Despachar
+  - no me sale el botón Aprobar
+  - existencia insuficiente para despachar
+  - despaché de más
+---
+
+## Antes de empezar
+
+Para aprobar y despachar, elige arriba la sucursal **a la que le piden** la mercancía (la de origen).
+
+## Pasos
+
+1. En *Inventario* › *Traslados entre sucursales*, abre el traslado. Con *Requieren mi acción* ves los que te toca atender.
+2. Si está en *Solicitado*, toca *Aprobar*. Todavía no se mueve inventario.
+3. Toca *Despachar*. En *Cantidad* viene lo solicitado de cada insumo.
+4. Si vas a mandar menos, baja la cantidad y escribe *Motivo de la cantidad no despachada*.
+5. Toca *Confirmar*. Queda *En tránsito* y los insumos salen de tu inventario. No se puede deshacer.
+
+## Si mandaste menos o de más
+
+- Lo que no mandaste queda pendiente: la sucursal que recibe lo cierra con *Cerrar diferencia*, tipo *No despachado*.
+- Un insumo no puede ir en 0. Si de uno no tienes nada, cancela el traslado y creen otro sin él.
+- Si mandaste de más, la otra sucursal lo recibe y te lo regresa con un traslado nuevo.
+
+## Cancelar
+
+- *Cancelar* sale sólo antes del envío (*Solicitado* o *Aprobado*): tócalo, escribe el *Motivo* (mínimo 3 caracteres) y toca *Confirmar*. No se mueve inventario.
+- En la sucursal de origen pide el permiso de aprobar traspasos; en la de destino, el de solicitar.
+
+## Problemas frecuentes
+
+- Si no salen *Aprobar* o *Despachar*, revisa la sucursal elegida, el estado del traslado y tus permisos.
+- Si sale «Existencia insuficiente para despachar el insumo…» o «Stock insuficiente para el traslado», no hay suficiente de algún insumo (el primer mensaje trae un código, no el nombre). Cuenta los insumos o baja la cantidad.
+- Si sale «No se pudo actualizar el traslado.» o se cortó el internet, recarga la página y mira el estado antes de repetir.
