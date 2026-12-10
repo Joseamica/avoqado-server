@@ -14,6 +14,7 @@ jest.mock('@/utils/prismaClient', () => {
     $queryRawUnsafe: jest.fn(),
     $executeRawUnsafe: jest.fn(),
     moneyAnomaly: { createMany: jest.fn() },
+    venue: { findMany: jest.fn() },
   }
   db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db))
   return { __esModule: true, default: db }
@@ -33,6 +34,7 @@ const db = prisma as unknown as {
   $executeRawUnsafe: jest.Mock
   $transaction: jest.Mock
   moneyAnomaly: { createMany: jest.Mock }
+  venue: { findMany: jest.Mock }
 }
 const info = logger.info as jest.Mock
 const resolveBlumonScope = jest.requireMock('@/services/tpv/blumon-webhook.service').resolveBlumonScope as jest.Mock
@@ -71,7 +73,16 @@ const candidato = (n: string, extra: Partial<casos.CandidatoDelVigilante> = {}):
 
 beforeEach(() => {
   jest.restoreAllMocks()
-  for (const m of [db.$queryRawUnsafe, db.$executeRawUnsafe, db.moneyAnomaly.createMany, info, error, resolveBlumonScope]) m.mockReset()
+  for (const m of [
+    db.$queryRawUnsafe,
+    db.$executeRawUnsafe,
+    db.moneyAnomaly.createMany,
+    info,
+    error,
+    resolveBlumonScope,
+    db.venue.findMany,
+  ])
+    m.mockReset()
   db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(db))
 })
 
@@ -561,12 +572,14 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     )
   })
 
-  it('D3 · la consulta NO depende del sello antispam (recupera lo que salió de la ventana de 48 h) y sólo mira comercios que sí mandan avisos', async () => {
+  it('D3 · abre lo que la alarma selló y lo cobrado después del primer aviso del comercio, sin esperar el sello (Codex r1 #2 y #3)', async () => {
     responder({})
     await casos.abrirCasosPorDetectores([])
     const [sql, ...params] = consulta('blumonWebhookReceived') as [string, ...unknown[]]
-    expect(sql).not.toContain('webhookAuditAlertedAt')
+    expect(sql).toContain('min(e."createdAt") AS desde')
     expect(sql).toContain(`LIKE 'blumon-tpv-%'`)
+    expect(sql).toContain('LEFT JOIN con_avisos s')
+    expect(sql).toContain(`(p."createdAt" >= s.desde OR (p."processorData"->>'webhookAuditAlertedAt') IS NOT NULL)`)
     expect(sql).toContain(`interval '30 minutes'`)
     expect(sql).toContain('make_interval(days => $1::int)')
     expect(sql).toMatch(/p\.type IS NULL OR/)
@@ -608,8 +621,8 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     expect(resolveBlumonScope).not.toHaveBeenCalled()
   })
 
-  it('D3 · sin sucursal en el aviso: la resuelve el serial (virtual incluido) si es UNA; si son varias o ninguna, queda sin negocio', async () => {
-    responder({ huerfanos: [huerfano('evUna'), huerfano('evVarias', { payload: { amount: 'raro', serialNumber: 'S2' } })] })
+  it('D3 · sin sucursal en el aviso: la del serial (virtual incluido) si es UNA; si son varias, sin negocio; lee dentro de la transacción', async () => {
+    responder({ huerfanos: [huerfano('evUna'), huerfano('evVarias', { payload: { amount: '80.50', serialNumber: 'S2' } })] })
     resolveBlumonScope.mockImplementation(async (serial: string) =>
       serial === '28407441672'
         ? { venueIds: ['venueUnica'], merchantAccountId: 'ma1' }
@@ -620,8 +633,43 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     const filas = caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data
     expect(filas.map((f: { venueId: string | null; amount: string | null }) => [f.venueId, f.amount])).toEqual([
       ['venueUnica', '29150.00'],
-      [null, null],
+      [null, '80.50'],
     ])
+    // Con el cliente de la transacción (su tope de 20 s cubre también estas lecturas: Codex r1 #6).
+    expect(resolveBlumonScope).toHaveBeenCalledWith('28407441672', db)
+    expect(db.venue.findMany).not.toHaveBeenCalled()
+  })
+
+  it('D3 · afiliación sólo en la configuración de la ORGANIZACIÓN: la sucursal si la organización tiene una sola (Codex r1 #4)', async () => {
+    responder({ huerfanos: [huerfano('evOrg'), huerfano('evOrgVarias', { payload: { amount: '1.00', serialNumber: 'S3' } })] })
+    resolveBlumonScope.mockImplementation(async (serial: string) => ({
+      venueIds: [],
+      merchantAccountId: serial === 'S3' ? 'maVarias' : 'maOrg',
+    }))
+    db.venue.findMany.mockImplementation(async (args: { where: { organization: { organizationPaymentConfig: { OR: unknown[] } } } }) =>
+      JSON.stringify(args.where).includes('maOrg') ? [{ id: 'venueDeLaOrg' }] : [{ id: 'a' }, { id: 'b' }],
+    )
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
+    await casos.abrirCasosPorDetectores([])
+    expect(caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data.map((f: { venueId: string | null }) => f.venueId)).toEqual(['venueDeLaOrg', null])
+    expect(db.venue.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 2 }))
+  })
+
+  it('D3 · un importe que no cabe o no es importe queda sin monto, sin tumbar a los demás (Codex r1 #5)', async () => {
+    expect(casos.montoDelAviso('29150.00')).toBe('29150.00')
+    expect(casos.montoDelAviso(' 154.5 ')).toBe('154.5')
+    expect(casos.montoDelAviso(154)).toBe('154')
+    expect(casos.montoDelAviso('99999999999999.00')).toBeNull()
+    expect(casos.montoDelAviso([154])).toBeNull()
+    expect(casos.montoDelAviso(1e21)).toBeNull()
+    expect(casos.montoDelAviso('1,500.00')).toBeNull()
+    expect(casos.montoDelAviso(undefined)).toBeNull()
+    responder({
+      huerfanos: [huerfano('evMalo', { venue_id: 'v', payload: { amount: '99999999999999.00' } }), huerfano('evBueno', { venue_id: 'v' })],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
+    await casos.abrirCasosPorDetectores([])
+    expect(caso('BLUMON_CHARGE_WITHOUT_PAYMENT')?.data.map((f: { amount: string | null }) => f.amount)).toEqual([null, '29150.00'])
   })
 
   it('D3 · la consulta lee sólo ERROR/ORPHANED de Blumon TPV de los últimos días, sin caso y con tope', async () => {
@@ -631,7 +679,7 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     expect(sql).toContain(`e.status = 'ERROR'`)
     expect(sql).toContain(`LIKE 'blumon-tpv-%'`)
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
-    expect(sql).toMatch(/LIMIT 1000/)
+    expect(sql).toMatch(new RegExp(`LIMIT ${casos.HUERFANOS_POR_CORRIDA}\\b`))
     expect(params).toEqual([casos.DIAS_DE_LOS_DETECTORES, 'ORPHANED', 'blumon-huerfano:', 'BLUMON_CHARGE_WITHOUT_PAYMENT'])
   })
 

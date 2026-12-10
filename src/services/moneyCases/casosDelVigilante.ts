@@ -377,9 +377,11 @@ export async function abrirCasosDeAprobadosTardios(): Promise<number> {
 
 /**
  * Cobro con tarjeta de Blumon TPV sin el aviso de Blumon (hz:cf0cb7d8:D3). `BlumonPaymentAuditJob.runOnce` lo grita cada 10 min y
- * lo sella para no repetir; este detector NO depende de ese sello (Codex r1 #6 / r2 #6 de la bandeja): relee la misma condición en
- * los últimos días, así que un caso que no nació (o que salió de la ventana de 48 h de la alarma) nace en la siguiente corrida.
- * Sólo comercios que SÍ mandan avisos (alguno en 30 días), como la alarma: los que nunca los mandan no son anomalía.
+ * lo sella para no repetir. Este detector abre el caso de:
+ *  - todo cobro que la alarma ya selló (aunque su comercio ya no mande avisos: Codex r1 #3 de D1/D3), y
+ *  - todo cobro sin aviso de un comercio que YA mandaba avisos cuando se cobró (desde su primer aviso de los últimos 30 días), sin
+ *    esperar el sello: un caso que no nació o que salió de la ventana de 48 h de la alarma nace en la siguiente corrida (Codex r1 #6
+ *    y r2 #6 de la bandeja). Lo cobrado ANTES de que el comercio empezara a mandar avisos no es anomalía (Codex r1 #2 de D1/D3).
  */
 export const CATEGORIA_BLUMON_SIN_AVISO = 'BLUMON_PAYMENT_WITHOUT_WEBHOOK'
 export const llaveDeBlumonSinAviso = (paymentId: string) => `blumon-sin-aviso:${paymentId}`
@@ -398,17 +400,20 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
       }>
     >(
       `WITH con_avisos AS (
-         SELECT DISTINCT e.payload->>'serialNumber' AS serial
+         SELECT e.payload->>'serialNumber' AS serial, min(e."createdAt") AS desde
          FROM "ProviderEventLog" e
          WHERE e."eventId" LIKE 'blumon-tpv-%' AND e."createdAt" > (now() AT TIME ZONE 'utc') - interval '30 days'
+         GROUP BY 1
        )
        SELECT p.id AS payment_id, p."venueId" AS venue_id, (p.amount + COALESCE(p."tipAmount", 0))::text AS monto,
               p."orderId" AS order_id, p."authorizationNumber" AS autorizacion, p."createdAt" AS registrado,
               ma."blumonSerialNumber" AS serial
        FROM "Payment" p
        JOIN "MerchantAccount" ma ON ma.id = p."merchantAccountId"
-       JOIN con_avisos s ON s.serial = ma."blumonSerialNumber"
+       LEFT JOIN con_avisos s ON s.serial = ma."blumonSerialNumber"
        WHERE p.method IN ('CREDIT_CARD', 'DEBIT_CARD') AND p.status = 'COMPLETED' AND p.source = 'TPV'
+         AND ma."blumonSerialNumber" IS NOT NULL
+         AND (p."createdAt" >= s.desde OR (p."processorData"->>'webhookAuditAlertedAt') IS NOT NULL)
          AND (p.type IS NULL OR p.type <> 'REFUND')
          AND p."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
          AND p."createdAt" < (now() AT TIME ZONE 'utc') - interval '30 minutes'
@@ -446,64 +451,92 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
 
 /**
  * Aviso de Blumon TPV de un cargo aprobado sin cobro en Avoqado (hz:cf0cb7d8:D3): la conciliación lo marca `ERROR/ORPHANED` a las
- * 24 h (`markOrphaned`). Monto = el del aviso, en pesos (con propina). Si el aviso no trae sucursal (serial virtual: no tiene
- * terminal), se resuelve por la afiliación con `resolveBlumonScope` y se usa sólo si es UNA (Codex r2 #2 de la bandeja); si no,
- * queda sin negocio. No se guardan los datos de la tarjeta (últimos 4, tarjetahabiente).
+ * 24 h (`markOrphaned`). Monto = el del aviso, en pesos (con propina); si no es un importe que quepa en la columna, sin monto (Codex
+ * r1 #5: uno malo no debe tumbar el lote). Si el aviso no trae sucursal (serial virtual: no tiene terminal), se resuelve por la
+ * afiliación con `resolveBlumonScope` y se usa sólo si es UNA (Codex r2 #2 de la bandeja); si la afiliación sólo está en la
+ * configuración de la ORGANIZACIÓN (la TPV la hereda) y ésta tiene una sola sucursal, ésa (Codex r1 #4). Si no, queda sin negocio.
+ * No se guardan los datos de la tarjeta (últimos 4, tarjetahabiente). Todo, lecturas y alta, dentro de la transacción con tope.
  */
 export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
 export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
 
-const MONTO_EN_PESOS = /^\d+(\.\d{1,2})?$/
+// ponytail: tope de 100 por corrida (no 1,000) porque cada uno puede leer su sucursal dentro de la transacción de 25 s; hoy hay
+// 0 en 90 días (medido el 10-dic). Si algún día se juntan más, salen en las corridas siguientes.
+export const HUERFANOS_POR_CORRIDA = 100
+
+/** Importe del aviso en pesos, si cabe en `Decimal(12,2)`; si no (texto raro, lista, notación científica), nulo. */
+export function montoDelAviso(valor: unknown): string | null {
+  const texto = typeof valor === 'string' ? valor.trim() : typeof valor === 'number' ? String(valor) : ''
+  return /^\d{1,10}(\.\d{1,2})?$/.test(texto) ? texto : null
+}
+
+async function sucursalDelSerial(db: Prisma.TransactionClient, serial: string): Promise<string | null> {
+  const { venueIds, merchantAccountId } = await resolveBlumonScope(serial, db)
+  if (venueIds.length > 0 || !merchantAccountId) return venueIds.length === 1 ? venueIds[0] : null
+  const deLaOrganizacion = await db.venue.findMany({
+    where: {
+      organization: {
+        organizationPaymentConfig: {
+          OR: [
+            { primaryAccountId: merchantAccountId },
+            { secondaryAccountId: merchantAccountId },
+            { tertiaryAccountId: merchantAccountId },
+          ],
+        },
+      },
+    },
+    select: { id: true },
+    take: 2,
+  })
+  return deLaOrganizacion.length === 1 ? deLaOrganizacion[0].id : null
+}
 
 export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
-  const sinCaso = await enTransaccionCorta(db =>
-    db.$queryRawUnsafe<Array<{ id: string; venue_id: string | null; recibido: Date; payload: Record<string, unknown> | null }>>(
+  return enTransaccionCorta(async db => {
+    const sinCaso = await db.$queryRawUnsafe<
+      Array<{ id: string; venue_id: string | null; recibido: Date; payload: Record<string, unknown> | null }>
+    >(
       `SELECT e.id, e."venueId" AS venue_id, e."createdAt" AS recibido, e.payload
        FROM "ProviderEventLog" e
        WHERE e.status = 'ERROR' AND e."errorReason" = $2 AND e."eventId" LIKE 'blumon-tpv-%'
          AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
          AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || e.id AND m.category = $4)
        ORDER BY e."createdAt", e.id
-       LIMIT ${CASOS_POR_CORRIDA}`,
+       LIMIT ${HUERFANOS_POR_CORRIDA}`,
       DIAS_DE_LOS_DETECTORES,
       BLUMON_WEBHOOK_ERROR_REASONS.ORPHANED,
       llaveDeBlumonHuerfano(''),
       CATEGORIA_BLUMON_HUERFANO,
-    ),
-  )
-  const casos: CasoNuevo[] = []
-  // En serie: casi nunca hay más de uno (0 en 90 días, medido el 10-dic) y así no se dispara una ráfaga de lecturas.
-  for (const e of sinCaso) {
-    const p = e.payload ?? {}
-    const serial = typeof p.serialNumber === 'string' ? p.serialNumber : null
-    const monto = String(p.amount ?? '').trim()
-    let venueId = e.venue_id
-    if (!venueId && serial) {
-      const { venueIds } = await resolveBlumonScope(serial)
-      venueId = venueIds.length === 1 ? venueIds[0] : null
+    )
+    const casos: CasoNuevo[] = []
+    // En serie: casi nunca hay más de uno y así no se dispara una ráfaga de lecturas.
+    for (const e of sinCaso) {
+      const p = e.payload ?? {}
+      const serial = typeof p.serialNumber === 'string' ? p.serialNumber : null
+      const texto = (campo: string) => (typeof p[campo] === 'string' || typeof p[campo] === 'number' ? p[campo] : null)
+      casos.push({
+        category: CATEGORIA_BLUMON_HUERFANO,
+        key: llaveDeBlumonHuerfano(e.id),
+        venueId: e.venue_id ?? (serial ? await sucursalDelSerial(db, serial) : null),
+        amount: montoDelAviso(p.amount),
+        expectedState: {
+          motivo: 'Blumon avisó un cargo aprobado que no tiene cobro en Avoqado: buscar la venta y registrarla, o devolver el cargo',
+        },
+        observedState: {
+          eventLogId: e.id,
+          recibido: new Date(e.recibido).toISOString(),
+          amount: texto('amount'),
+          serialNumber: serial,
+          authorizationCode: texto('authorizationCode'),
+          reference: texto('reference'),
+          operationNumber: texto('operationNumber'),
+          dateTransaction: texto('dateTransaction'),
+          business: texto('business'),
+        } as Prisma.InputJsonValue,
+      })
     }
-    casos.push({
-      category: CATEGORIA_BLUMON_HUERFANO,
-      key: llaveDeBlumonHuerfano(e.id),
-      venueId,
-      amount: MONTO_EN_PESOS.test(monto) ? monto : null,
-      expectedState: {
-        motivo: 'Blumon avisó un cargo aprobado que no tiene cobro en Avoqado: buscar la venta y registrarla, o devolver el cargo',
-      },
-      observedState: {
-        eventLogId: e.id,
-        recibido: new Date(e.recibido).toISOString(),
-        amount: (p.amount as string | undefined) ?? null,
-        serialNumber: serial,
-        authorizationCode: (p.authorizationCode as string | undefined) ?? null,
-        reference: (p.reference as string | undefined) ?? null,
-        operationNumber: (p.operationNumber as number | undefined) ?? null,
-        dateTransaction: (p.dateTransaction as string | undefined) ?? null,
-        business: (p.business as string | undefined) ?? null,
-      },
-    })
-  }
-  return abrirCasos(prisma, casos)
+    return abrirCasos(db, casos)
+  })
 }
 
 /**

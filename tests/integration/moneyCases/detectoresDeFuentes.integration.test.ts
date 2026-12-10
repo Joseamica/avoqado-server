@@ -14,11 +14,16 @@ import { exigirBaseDesechable } from '../payments/webhookCheckpoint.fixture'
 const fixture = `fuentes-${randomUUID()}`
 const venueId = fixture
 const otras = [`${fixture}-b1`, `${fixture}-b2`]
+/** Otra organización, de UNA sola sucursal, con la afiliación sólo en su configuración de organización (Codex r1 #4). */
+const otraOrganizacion = `${fixture}-org`
+const sucursalUnica = `${fixture}-unica`
+const todas = [venueId, ...otras, sucursalUnica]
 const hace = (min: number) => new Date(Date.now() - min * 60_000)
 const serialNuevo = () => `9${randomUUID().replace(/\D/g, '').padEnd(10, '7').slice(0, 10)}`
 const serialDeUna = serialNuevo()
 const serialDeVarias = serialNuevo()
 const serialSinAvisos = serialNuevo()
+const serialDeOrganizacion = serialNuevo()
 const ids: Record<string, string> = {}
 
 async function cobro(nombre: string, datos: Partial<Prisma.PaymentUncheckedCreateInput>) {
@@ -70,6 +75,19 @@ beforeAll(async () => {
       data: { id, organizationId: fixture, name: id, slug: id, timezone: 'America/Mexico_City', currency: 'MXN' },
     })
   }
+  await prisma.organization.create({
+    data: { id: otraOrganizacion, name: otraOrganizacion, email: `${otraOrganizacion}@example.test`, phone: '5500000000' },
+  })
+  await prisma.venue.create({
+    data: {
+      id: sucursalUnica,
+      organizationId: otraOrganizacion,
+      name: sucursalUnica,
+      slug: sucursalUnica,
+      timezone: 'America/Mexico_City',
+      currency: 'MXN',
+    },
+  })
   const provider = await prisma.paymentProvider.upsert({
     where: { code: 'BLUMON' },
     update: {},
@@ -82,7 +100,9 @@ beforeAll(async () => {
   const deUna = await comercio(serialDeUna)
   const deVarias = await comercio(serialDeVarias)
   const sinAvisos = await comercio(serialSinAvisos)
-  ids.comercios = [deUna.id, deVarias.id, sinAvisos.id].join(',')
+  const deOrganizacion = await comercio(serialDeOrganizacion)
+  ids.comercios = [deUna.id, deVarias.id, sinAvisos.id, deOrganizacion.id].join(',')
+  await prisma.organizationPaymentConfig.create({ data: { organizationId: otraOrganizacion, primaryAccountId: deOrganizacion.id } })
   // Serial virtual: sin fila en Terminal; la afiliación de UNA sucursal y la de DOS.
   await prisma.venuePaymentConfig.create({ data: { venueId, primaryAccountId: deUna.id } })
   for (const id of otras) await prisma.venuePaymentConfig.create({ data: { venueId: id, primaryAccountId: deVarias.id } })
@@ -102,13 +122,36 @@ beforeAll(async () => {
       entity: 'TerminalPaymentRequest',
       entityId: `${fixture}-solicitud`,
       venueId,
-      createdAt: hace(60 * 24 * 13),
+      // Más vieja que los 14 días de antes: prueba la ventana de 30.
+      createdAt: hace(60 * 24 * 20),
       data: {
         requestId: `${fixture}-req`,
         paymentId: tarde.id,
         orderId: tarde.orderId,
         previousFailureCode: 'NO_EVIDENCE_AFTER_WINDOW',
         otherCardPaymentsOnOrderAfterRelease: 0,
+      },
+    },
+  })
+
+  // La ventana de 30 días también vale para la tarjeta tardía de Pago rápido (hz:cf0cb7d8:D2).
+  const tarjetaTardia = await cobro('tarjetaTardia', { processorData: { blumonWebhookReceived: true } })
+  await prisma.activityLog.create({
+    data: {
+      action: 'LATE_CARD_RECORDED',
+      entity: 'Payment',
+      entityId: tarjetaTardia.id,
+      venueId,
+      createdAt: hace(60 * 24 * 20),
+      data: {
+        paymentId: tarjetaTardia.id,
+        orderId: tarjetaTardia.orderId,
+        terminalId: null,
+        amount: 50,
+        tipAmount: 5,
+        attemptStartedAt: hace(60 * 24 * 20 + 3).toISOString(),
+        recordedAt: hace(60 * 24 * 20).toISOString(),
+        minutesLate: 3,
       },
     },
   })
@@ -124,6 +167,15 @@ beforeAll(async () => {
     processorData: { webhookAuditAlertedAt: hace(60 * 24 * 5).toISOString() },
   })
 
+  // Cobrado ANTES de que su comercio empezara a mandar avisos, y sin sello: no es caso (Codex r1 #2).
+  await cobro('antesDelPrimerAviso', { merchantAccountId: deUna.id, createdAt: hace(60 * 24 * 3) })
+  // La alarma ya lo selló aunque su comercio no tenga avisos recientes: sí es caso (Codex r1 #3).
+  await cobro('selladoSinAvisos', {
+    merchantAccountId: sinAvisos.id,
+    createdAt: hace(60 * 24 * 2),
+    processorData: { webhookAuditAlertedAt: hace(60 * 24 * 2).toISOString() },
+  })
+
   // D3 · avisos huérfanos.
   await aviso('huerfanoDeUna', {
     status: 'ERROR',
@@ -131,6 +183,17 @@ beforeAll(async () => {
     payload: { amount: '29150.00', serialNumber: serialDeUna, lastFour: '4242', authorizationCode: 'AUT1' },
   })
   await aviso('huerfanoDeVarias', { status: 'ERROR', errorReason: 'ORPHANED', payload: { amount: '80.50', serialNumber: serialDeVarias } })
+  await aviso('huerfanoDeOrganizacion', {
+    status: 'ERROR',
+    errorReason: 'ORPHANED',
+    payload: { amount: '12.00', serialNumber: serialDeOrganizacion },
+  })
+  // Un importe que no cabe en la columna no tumba a los demás del lote (Codex r1 #5).
+  await aviso('huerfanoMontoRaro', {
+    status: 'ERROR',
+    errorReason: 'ORPHANED',
+    payload: { amount: '99999999999999.00', serialNumber: serialDeUna },
+  })
   await aviso('huerfanoYaConCobro', {
     status: 'PROCESSED',
     errorReason: 'ORPHANED',
@@ -143,17 +206,18 @@ afterAll(async () => {
   // El huérfano de varias sucursales queda sin negocio: se borra por su llave.
   await prisma.moneyAnomaly.deleteMany({
     where: {
-      OR: [{ venueId: { in: [venueId, ...otras] } }, { stripeEventId: { in: Object.values(ids).map(id => `blumon-huerfano:${id}`) } }],
+      OR: [{ venueId: { in: todas } }, { stripeEventId: { in: Object.values(ids).map(id => `blumon-huerfano:${id}`) } }],
     },
   })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.providerEventLog.deleteMany({ where: { eventId: { startsWith: `blumon-tpv-${fixture}` } } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
-  await prisma.venuePaymentConfig.deleteMany({ where: { venueId: { in: [venueId, ...otras] } } })
+  await prisma.venuePaymentConfig.deleteMany({ where: { venueId: { in: todas } } })
+  await prisma.organizationPaymentConfig.deleteMany({ where: { organizationId: otraOrganizacion } })
   await prisma.merchantAccount.deleteMany({ where: { id: { in: (ids.comercios ?? '').split(',') } } })
-  await prisma.venue.deleteMany({ where: { id: { in: [venueId, ...otras] } } })
-  await prisma.organization.deleteMany({ where: { id: fixture } })
+  await prisma.venue.deleteMany({ where: { id: { in: todas } } })
+  await prisma.organization.deleteMany({ where: { id: { in: [fixture, otraOrganizacion] } } })
   await prisma.$disconnect()
 })
 
@@ -172,8 +236,13 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     expect(sinAviso?.amount?.toFixed(2)).toBe('230.00')
     // Lo que salió de la ventana de 48 h de la alarma (ya sellado) también entra.
     expect(await caso(`blumon-sin-aviso:${ids.selladoViejo}`, 'BLUMON_PAYMENT_WITHOUT_WEBHOOK')).not.toBeNull()
-    // Con aviso, demasiado reciente, o de un comercio que nunca manda avisos: no es caso.
-    for (const n of ['conAviso', 'reciente', 'comercioSinAvisos', 'tarde']) expect(await cuantos(`blumon-sin-aviso:${ids[n]}`)).toBe(0)
+    expect(await caso(`blumon-sin-aviso:${ids.selladoSinAvisos}`, 'BLUMON_PAYMENT_WITHOUT_WEBHOOK')).not.toBeNull()
+    // Con aviso, demasiado reciente, de un comercio que nunca manda avisos, o anterior a su primer aviso: no es caso.
+    for (const n of ['conAviso', 'reciente', 'comercioSinAvisos', 'antesDelPrimerAviso', 'tarde'])
+      expect(await cuantos(`blumon-sin-aviso:${ids[n]}`)).toBe(0)
+
+    const tarjeta = await caso(`tarjeta-tardia:${ids.tarjetaTardia}`, 'LATE_CARD_RECORDED')
+    expect(tarjeta?.amount?.toFixed(2)).toBe('55.00')
 
     const deUna = await caso(`blumon-huerfano:${ids.huerfanoDeUna}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(deUna).toEqual(expect.objectContaining({ venueId, owner: 'Avoqado' }))
@@ -182,6 +251,11 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     const deVarias = await caso(`blumon-huerfano:${ids.huerfanoDeVarias}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(deVarias).toEqual(expect.objectContaining({ venueId: null }))
     expect(deVarias?.amount?.toFixed(2)).toBe('80.50')
+    expect(await caso(`blumon-huerfano:${ids.huerfanoDeOrganizacion}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
+      expect.objectContaining({ venueId: sucursalUnica }),
+    )
+    const raro = await caso(`blumon-huerfano:${ids.huerfanoMontoRaro}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
+    expect(raro).toEqual(expect.objectContaining({ venueId, amount: null }))
     expect(await cuantos(`blumon-huerfano:${ids.huerfanoYaConCobro}`)).toBe(0)
 
     await abrirCasosPorDetectores([])

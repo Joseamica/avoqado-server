@@ -158,17 +158,19 @@ export async function resolveScopeVenueIdsFromBlumonSerial(rawSerial: string | u
  */
 export async function resolveBlumonScope(
   rawSerial: string | undefined | null,
+  /** Para leer dentro de una transacción con tope (la bandeja de casos de dinero, hz:cf0cb7d8:D3). Por omisión, la conexión de siempre. */
+  db: Pick<Prisma.TransactionClient, 'terminal' | 'merchantAccount' | 'venuePaymentConfig'> = prisma,
 ): Promise<{ venueIds: string[]; merchantAccountId: string | null }> {
   if (!rawSerial) return { venueIds: [], merchantAccountId: null }
   const canonical = canonicalizeBlumonSerial(rawSerial)
   const rawTrimmed = rawSerial.trim().replace(/^AVQD-/, '')
 
   const [terminal, merchantAccount] = await Promise.all([
-    prisma.terminal.findUnique({
+    db.terminal.findUnique({
       where: { serialNumber: canonical },
       select: { venueId: true },
     }),
-    prisma.merchantAccount.findFirst({
+    db.merchantAccount.findFirst({
       where: { blumonSerialNumber: rawTrimmed },
       select: { id: true },
     }),
@@ -178,7 +180,7 @@ export async function resolveBlumonScope(
   if (terminal?.venueId) venueIds.add(terminal.venueId)
 
   if (merchantAccount?.id) {
-    const configs = await prisma.venuePaymentConfig.findMany({
+    const configs = await db.venuePaymentConfig.findMany({
       where: {
         OR: [
           { primaryAccountId: merchantAccount.id },
