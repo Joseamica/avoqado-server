@@ -4762,7 +4762,7 @@
       "nombre": "Recibir",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:407",
       "quienLaVe": "Permiso inventory-transfers:receive (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:406); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": []
+      "paginas": ["dashboard/inventario/recibir-traslado"]
     },
     {
       "id": "ruta:venue/inventory/modifier-analytics",
