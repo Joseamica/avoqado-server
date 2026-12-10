@@ -779,9 +779,18 @@ describe('writer-specific fresh decisions', () => {
     tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
     tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
 
-    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toThrow(
-      'No se puede modificar una orden ya pagada',
-    )
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: 'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
+    // hz:26a49023:D1: con lo que la tablet enseñó, sigue siendo el 409 del candado (con su código), no el del abono.
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff', { monto: 10 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'LOYALTY_OFFER_CHANGED',
+      message:
+        'La cuenta cambió: Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
     expect(tx.customer.updateMany).not.toHaveBeenCalled()
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
   })
