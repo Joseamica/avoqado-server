@@ -23,6 +23,8 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(jest.requireMock('../../../../src/utils/prismaClient').default)),
   },
 }))
 
@@ -323,18 +325,32 @@ describe('Venue Dashboard Service', () => {
       })
     })
 
-    it('la bitácora toma el «antes» de las ventas con la fila tomada, no de la lectura previa (dos guardados casi a la vez)', async () => {
-      // Lectura previa: prendidas. Con la fila tomada ya estaban apagadas (otro guardado ganó): este guardado no se atribuye el apagado.
+    it('la bitácora toma el «antes» de la fila releída con la sucursal tomada, no de la lectura previa (dos guardados casi a la vez)', async () => {
+      // Lectura previa: prendidas y otro nombre. Con la fila tomada, otro guardado ya las apagó y ya puso el nombre: no se atribuye nada.
       mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: true })
-      ;(apagarVentasSoloSinEstrenar as jest.Mock).mockImplementationOnce(
-        (_id: string, escribir: (tx: unknown, antes: unknown) => unknown) =>
-          escribir(prisma, { salesEnabled: false, operationalRole: 'STORE' }),
-      )
-      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: false })
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({
+        ...mockExistingVenue,
+        name: 'Almacén',
+        operationalRole: 'STORE',
+        salesEnabled: false,
+      })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, name: 'Almacén', operationalRole: 'STORE', salesEnabled: false })
 
-      await updateVenue(orgId, venueId, { salesEnabled: false }, { staffId: 'staff-b' })
+      await updateVenue(orgId, venueId, { salesEnabled: false, name: 'Almacén' }, { staffId: 'staff-b' })
 
       expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: {} })
+    })
+
+    it('un guardado sin ventas también toma la fila antes de leer el «antes» (el mismo candado que un UPDATE)', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue })
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({ ...mockExistingVenue, name: 'Ya cambiado' })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, name: 'Nuevo' })
+
+      await updateVenue(orgId, venueId, { name: 'Nuevo' }, { staffId: 'staff-9' })
+
+      expect(prisma.$transaction).toHaveBeenCalled()
+      expect(String((prisma.$queryRaw as jest.Mock).mock.calls[0][0].join('?'))).toContain('FOR NO KEY UPDATE')
+      expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: { name: { antes: 'Ya cambiado', despues: 'Nuevo' } } })
     })
 
     it('la liga de una imagen no se copia a la bitácora (trae el token de descarga)', async () => {

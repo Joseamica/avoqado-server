@@ -388,31 +388,35 @@ export async function updateVenue(
     }
   })
 
-  const escribir = (client: Prisma.TransactionClient) =>
-    client.venue.update({
+  // hz:f32fb920:D6 (Codex r2 #1): el «antes» de la bitácora es la fila releída con la sucursal tomada (la toma quien llama a `escribir`):
+  // con dos guardados casi a la vez, el segundo no se atribuye lo que ya cambió el primero, en ningún campo.
+  let antesDelGuardado: Record<string, unknown> = existingVenue
+  const escribir = async (client: Prisma.TransactionClient) => {
+    antesDelGuardado = (await client.venue.findUnique({ where: { id: venueId } })) ?? existingVenue
+    return client.venue.update({
       where: { id: venueId },
       data: venueUpdateData,
       include: {
         features: true,
       },
     })
+  }
   // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
   // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
   // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
-  // hz:f32fb920:D6 (Codex r1 #2): el «antes» de las ventas y el papel, para la bitácora, es el leído con la fila tomada; con dos guardados
-  // casi a la vez, el que llega segundo ya no se atribuye el apagado que hizo el primero.
-  let ventasAntes: { salesEnabled: boolean; operationalRole: string } | undefined
   const updatedVenue =
     venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
       ? await apagarVentasSoloSinEstrenar(venueId, (tx, antes) => {
-          ventasAntes = antes
           if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
             venueUpdateData.type = VenueType.OTHER
             venueUpdateData.salesEnabled = false
           }
           return escribir(tx)
         })
-      : await escribir(prisma)
+      : await prisma.$transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+          return escribir(tx)
+        })
 
   // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
@@ -474,7 +478,7 @@ export async function updateVenue(
     entity: 'Venue',
     entityId: venueId,
     data: {
-      changes: cambiosParaLaBitacora({ ...existingVenue, ...ventasAntes }, updatedVenue, Object.keys(venueUpdateData)),
+      changes: cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData)),
     } as Prisma.InputJsonValue,
   })
 
