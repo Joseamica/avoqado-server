@@ -2470,6 +2470,29 @@ describe('reservation availability controller boundaries', () => {
       expect(next).toHaveBeenCalledWith(apartadoInvalido)
     })
 
+    // hz:58b8415a:D2: «Requiere crédito para reservar» en una cita de UN servicio.
+    it('D2: servicio «sólo con créditos» sin saldo → 400 CREDIT_REQUIRED_FOR_BOOKING, sin abrir liga ni crear cita', async () => {
+      prismaMock.product.findFirst.mockResolvedValue({ type: 'APPOINTMENTS_SERVICE', requireCreditForBooking: true } as any)
+      prismaMock.product.findMany.mockResolvedValue([servicio({ requireCreditForBooking: true })] as any)
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido(), responseMock(), next)
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, code: 'CREDIT_REQUIRED_FOR_BOOKING' }))
+      expect(abrir).not.toHaveBeenCalled()
+      expect(createSpy).not.toHaveBeenCalled()
+    })
+
+    it('D2 (regresión): la cita de VARIOS servicios con uno «sólo con créditos» sigue como antes (no se rechaza aquí)', async () => {
+      prismaMock.product.findFirst.mockResolvedValue({ type: 'APPOINTMENTS_SERVICE', requireCreditForBooking: true } as any)
+      prismaMock.product.findMany.mockResolvedValue([servicio({ requireCreditForBooking: true }), servicio({ id: 'cons' })] as any)
+      const next = jest.fn()
+
+      await publicController.createReservation(pedido({ productIds: ['trat', 'cons'] }), responseMock(), next)
+
+      expect(next).not.toHaveBeenCalledWith(expect.objectContaining({ code: 'CREDIT_REQUIRED_FOR_BOOKING' }))
+    })
+
     it('A11: un servicio de otro tipo con cobro en línea → el alta de hoy', async () => {
       prismaMock.product.findFirst.mockResolvedValue({ type: 'REGULAR' } as any)
       prismaMock.product.findMany.mockResolvedValue([servicio({ type: 'REGULAR' })] as any)
