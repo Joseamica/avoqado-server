@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T00:29:27.458Z",
-  "approvedHash": "116a7ba734edcd8e243d19ee8dedcc534378255dc7fe77f1b9895298c9a78927",
+  "approvedAt": "2026-12-10T02:18:50.800Z",
+  "approvedHash": "43bebb5fe11014969ecf55ac9be32f2eaa2f5b4357980b864cc2d3fa4b0ade71",
   "retired": {},
   "guides": {
     "android/ayuda/ver-version-de-la-app": {
@@ -201,7 +201,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "52af8458292deef8a7d1ee6d8ee9e2681189aa37be5e0f9726f98caaa9a36d2d",
+      "sha256": "278c35e70c1575999707f6e760642b9e7f04926e059435825696d5f78af817ac",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
