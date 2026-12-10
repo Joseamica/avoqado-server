@@ -1,0 +1,183 @@
+{
+  "pagina": "android/cobro/caja-cerrada-al-cobrar",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a",
+  "version": "rama d1-ronda4 en 04025ff8e (árbol 2.25.76, sin publicar; sale en 2.25.77 o después)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 29,
+      "cita": "label = \"Cobrar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 488,
+      "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 3574,
+      "cita": "text = \"Ver carrito\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 29,
+      "cita": "fun tituloAbrir(nombre: String) = \"Abrir caja «$nombre»\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 366,
+      "cita": "* 🔴 LA PUERTA, antes de crear orden o pago (Task 16). La llama la pantalla justo antes de [startPaymentFlow] (su ÚNICO llamador"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 40,
+      "cita": "caja.ninguna -> DecisionDeCaja.Pasa"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 40,
+      "cita": "etiquetaDelCampo: String = \"Monto inicial ($)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
+      "linea": 132,
+      "cita": "text = if (revisando) \"Revisando…\" else \"Abrir caja\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 359,
+      "cita": "/** Sube cada vez que la cajera abre la caja desde la hoja: la pantalla vuelve a arrancar el cobro con el mismo carrito. */"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 381,
+      "cita": "/** Cerrar la hoja o el aviso sin abrir: el cobro no empieza (la pantalla sale y el carrito queda igual). */"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PuertaDeLaCajaUi.kt",
+      "linea": 12,
+      "cita": "* no empieza y el carrito se queda como estaba."
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3514
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La puerta nunca espera a la red; los cobros que van por la cola (Cobrar, Vender tarjeta) siguen sin esperar a la apertura",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 31
+    },
+    {
+      "afirmacion": "En un «Cambio» el cobro va directo al SERVIDOR: sin confirmación de la apertura sale «La caja aún no llega al servidor» y no cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 235
+    },
+    {
+      "afirmacion": "El «Cambio» usa la hoja con directoAlServidor",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangePaymentViewModel.kt",
+      "linea": 85
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Abrir la caja: sólo con canManageCashDrawer (puesto que opera el cajón; la misma regla que enseña «Caja» en Más)",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 42
+    },
+    {
+      "ruta": "Sin poder abrir: «Caja cerrada» con el texto del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 31
+    },
+    {
+      "ruta": "Título del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 57
+    },
+    {
+      "ruta": "Botón del aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PuertaDeLaCajaUi.kt",
+      "linea": 35
+    },
+    {
+      "ruta": "Lo cobrado antes de abrir",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 80
+    },
+    {
+      "ruta": "Campo del fondo con lo cobrado antes",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/domain/PuertaDeLaCaja.kt",
+      "linea": 85
+    },
+    {
+      "ruta": "Error al abrir",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/HojaDeAbrirCaja.kt",
+      "linea": 179
+    },
+    {
+      "ruta": "Mesa: el turno cambió mientras se preparaba el pago; no se cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5843
+    },
+    {
+      "ruta": "Mesa: el intento conserva la caja del toque y nunca se registra en la nueva",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3048
+    },
+    {
+      "ruta": "Vender tarjeta de regalo usa la misma puerta",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 53
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 del laboratorio del Alien (tableta)",
+    "version": "2.25.76-dev (73), copia de QA com.avoqado.pos.cajaft compilada de 172d8dc48 (rama d1-ronda4; el sourceRef 04025ff8e es ese commit más develop #499 y #500, que no tocan la caja), contra un SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor 952627dec) con Toxiproxy delante y base desechable",
+    "apkSha256": "8dffc16b9b4a1f005a9e94cd5f3a42cf44249063aded77ab3132eceb535879a4",
+    "fecha": "2026-12-09",
+    "fotos": [
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-5-0-pide-abrir-caja.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-1-0-mesas.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-1-1-preparado-400-600.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-1-2-aviso-cambio-el-turno.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-1-3-tras-el-aviso.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/vuelta2/fotos/V2-1-4-segundo-toque.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/A-01-fondo-500.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/A-02-tras-abrir.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/A-03-venta-100.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/C-01-abrir-caja-al-cobrar.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/C-01-cobrar-metodo.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/C-02-tras-cerrar-hoja.png",
+      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/fotos/C-03-mesero-caja-cerrada.png"
+    ],
+    "filasCreadas": [
+      "Payment cmxgi1xii00c3gto1de1vajnk ($400) y Payment cmxgi1y0h00cegto1i4qsazf4 ($600), de una mesa en Mesas, cobrados tras «Cambió el turno de caja»: un CASH_SALE cada uno, en la caja nueva cmxgi0reh00blgto1kvs69oj5",
+      "Vuelta 1: el cobro de $50 hecho antes de abrir quedó como CASH_SALE de la sesión nueva con la nota «Antes de abrir la caja · 11:00»; el mesero sin permiso de abrir no creó ningún Payment"
+    ],
+    "nota": "Tableta en una sucursal de prueba de una base desechable, sólo efectivo; la versión mínima de «varias cajas» del SERVIDOR de prueba estaba en 73 (como queda la app actualizada). Vuelta 1 (APK de f960bda53, sha256 38e287f27db71f1fa189989a1a26f438556c1d73e47d62e1f6283742d8b4494f): con la caja cerrada, el GERENTE toca «Cobrar» y sale «Abrir caja «Caja principal»» con «Hoy ya se cobraron $50.00 en efectivo en esta caja antes de abrir (desde las 11:00). Se suman solos: cuenta el fondo sin esos $50.00.» y el campo «Fondo (sin los $50.00)»; el MESERO ve «Caja cerrada» · «La caja «Caja principal» está cerrada. Pide a un gerente o a la cajera que la abra.» · «Entendido», sin cobro. Abrir con $500 desde la hoja y vender $100 (A-01 a A-03). Vuelta 2 (APK de 172d8dc48): la hoja vuelve a salir al cobrar sin caja abierta, y en Mesas, con la caja cerrada y abierta otra vez por la API justo antes del toque y la respuesta lenta, sale «Cambió el turno de caja. Revisa la preparación.» (2 de 2) sin ningún POST de cobro; el tercer toque registra una sola vez en la caja nueva. El paso 5 (cerrar la hoja sin abrir) no está narrado en el reporte de la tableta: sólo la foto C-02-tras-cerrar-hoja enseña el carrito igual con «Cobrar $100.00»; en WINDOWS (W-B) sí se midió 0 Payment. NO PROBADO en la tableta: la hoja al vender una tarjeta de regalo y en un *Cambio* (con «La caja aún no llega al servidor»), y «No se pudo abrir la caja. Intenta de nuevo.». Sin red se abrió la caja desde *Caja* (E, WiFi apagado) y con el SERVIDOR colgado o la respuesta perdida (F), no desde la hoja del cobro."
+  },
+  "codex": {
+    "lote": 17,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -52,7 +52,14 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDelDescuentoEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
-import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import {
+  alBajarElTotalEnTx,
+  cobroDeTerminalEnCurso,
+  rechazarSiHayCobroEnLaTerminal,
+  rechazarSiTieneAbonoEnTx,
+  tieneAbonoEnTx,
+  totalSinPropinaDeLaCabecera,
+} from '../shared/cuentaConAbono'
 import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 
 // ==========================================
@@ -377,6 +384,10 @@ export async function getEligibleDiscounts(
 
 /** hz:2a215c44:D4: lo que lee la cajera al tocar un descuento que sólo se da con su código. */
 export const DESCUENTO_SOLO_CON_CODIGO = 'Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».'
+
+/** hz:9520ac8a:D4: lo que lee la cajera al poner en la cuenta de otra persona el premio de referidos de un cliente. */
+export const PREMIO_DE_OTRO_CLIENTE =
+  'Este descuento es el premio de referidos de un cliente: elige a ese cliente en la cuenta para aplicarlo.'
 
 /**
  * hz:2a215c44:D4 (founder, 8-dic: «a», como Toast): un descuento con algún cupón activo sólo se da tecleando su código; la caja no
@@ -1619,16 +1630,15 @@ export async function removeDiscountFromOrder(
         }).toNumber()
 
         // B (Codex r5 #1): re-derivar puede BAJAR la cuenta (dos % que nacieron sobre lo que quedaba vuelven a su % de la cuenta). La
-        // TPV, a diferencia del móvil, deja quitar con un abono: si la cuenta quedara abajo de lo ya cobrado, se cobró de más sin
-        // devolución registrada. Se rechaza ANTES de guardar (la transacción revierte devoluciones y borrado) y se dice qué hacer.
-        const cobrado = Number(order.paidAmount ?? 0)
-        if (cobrado > 0 && newTotal < cobrado) {
-          throw new BadRequestError(
-            `Al quitar este descuento los demás se vuelven a calcular y la cuenta quedaría en $${newTotal.toFixed(2)}, menos de los $${cobrado.toFixed(2)} que ya se cobraron. Primero reembolsa lo cobrado y luego quita el descuento.`,
-            'QUITAR_DESCUENTO_BAJO_LO_COBRADO',
-            { totalNuevo: newTotal, cobrado },
-          )
-        }
+        // TPV, a diferencia del móvil, deja quitar con un abono. D3 «D»: la puerta de todo lo que baja el total, con lo cobrado de los
+        // cobros registrados (no sólo la cabecera, Codex r6 #1) y sin propina. Antes de guardar: la transacción revierte todo.
+        await alBajarElTotalEnTx(tx, {
+          venueId: order.venueId,
+          orderId,
+          cabecera: order,
+          antesSinPropina: totalSinPropinaDeLaCabecera(order),
+          nuevoSinPropina: new Prisma.Decimal(newTotal).minus(order.tipAmount ?? 0),
+        })
 
         await tx.order.update({
           where: { id: orderId },

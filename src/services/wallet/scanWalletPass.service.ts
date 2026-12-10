@@ -4,6 +4,7 @@ import { conPlazo } from '../../utils/conPlazo'
 import { leerPrograma, topeDelDiaAlcanzado } from '../shared/loyaltyOnLateCustomer'
 import { getStampCardStatus } from './stampLedger.service'
 import { leerPartes } from './partesDelPremio'
+import { descuentosDeLosClientes, type DescuentoDelCliente } from '../shared/descuentoDelCliente.service'
 
 /**
  * Resuelve el QR de la tarjeta de un cliente, escaneado desde la terminal.
@@ -27,6 +28,12 @@ export interface ScanWalletPassResult {
    * que la terminal pinte "undefined undefined" delante de la persona.
    */
   customer?: { id: string; firstName: string | null; lastName: string | null }
+  /**
+   * hz:9520ac8a:D4 · B: lo de su ficha que la caja necesita al escanear, como al elegirla en «Clientes» (misma regla). `ficha` sólo
+   * viaja si se pudo leer: `descuentoDelCliente: null` = ya no tiene (la caja lo quita); sin `ficha` (servidor viejo o la lectura
+   * falló), la caja conserva lo que ya sabía de ESA clienta (Codex B r1 #6).
+   */
+  ficha?: { descuentoDelCliente: DescuentoDelCliente | null }
   stampsEarned?: number
   stampsRequired?: number
   rewardLabel?: string
@@ -116,7 +123,15 @@ function reglaParaLaCaja(
   return { productIds, categoryIds, categoryProductIds: foto(config?.stampEarnCategoryProductIds ?? []) }
 }
 
-export async function scanWalletPass(venueId: string, qrToken: string): Promise<ScanWalletPassResult> {
+/**
+ * @param opciones.conFicha hz:9520ac8a:D4 · B (Codex B r3 #3): sólo quien puede ver clientes (`customers:read`) recibe la `ficha`, como
+ * en «Clientes». Sin él, el escaneo es el de siempre (nombre, sellos y premios de sellos).
+ */
+export async function scanWalletPass(
+  venueId: string,
+  qrToken: string,
+  opciones: { conFicha?: boolean } = {},
+): Promise<ScanWalletPassResult> {
   const pass = await prisma.walletPass.findFirst({
     where: { qrToken, venueId, active: true },
     select: { customerId: true },
@@ -125,7 +140,7 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
   // distingue entre ellos ni en la respuesta ni en el mensaje.
   if (!pass) return { found: false }
 
-  const [customer, estado, premios, regla, stampThisSale] = await Promise.all([
+  const [customer, estado, premios, regla, stampThisSale, descuentos] = await Promise.all([
     prisma.customer.findFirst({
       where: { id: pass.customerId, venueId },
       // 🔴 Sólo el nombre. Ver la nota de privacidad arriba.
@@ -152,6 +167,10 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
     ).catch(() => undefined), // `undefined` = no se pudo comprobar (distinto de `null`: «sin regla, toda venta suma»)
     // Si el pronóstico falla o tarda, el escaneo sale igual, con `UNCHECKED` (la app ni promete ni niega): nunca lo tumba ni lo atrasa.
     conPlazo(pronosticoDelSello(venueId, pass.customerId), PLAZO_DEL_PRONOSTICO_MS).catch(() => SIN_COMPROBAR),
+    // D4 · B: lectura secundaria, como la regla: si falla o tarda, el escaneo identifica a la clienta igual y el campo no viaja.
+    opciones.conFicha
+      ? conPlazo(descuentosDeLosClientes(venueId, [pass.customerId]), PLAZO_DEL_PRONOSTICO_MS).catch(() => undefined)
+      : undefined,
   ])
 
   if (!customer) return { found: false }
@@ -164,6 +183,7 @@ export async function scanWalletPass(venueId: string, qrToken: string): Promise<
     // teléfono ahí, se filtraría por aquí sin que nada avise. Dos candados: la
     // consulta y el mapeo.
     customer: { id: customer.id, firstName: customer.firstName, lastName: customer.lastName },
+    ...(descuentos === undefined ? {} : { ficha: { descuentoDelCliente: descuentos.get(customer.id) ?? null } }),
     stampsEarned: estado.stampsEarned,
     stampsRequired: estado.stampsRequired,
     rewardLabel: estado.rewardLabel,

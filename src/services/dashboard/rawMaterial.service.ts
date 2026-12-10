@@ -16,6 +16,7 @@ import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
+import { tarifaVigente } from './supplier.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, esUnidadDeTemperatura } from '../shared/renglonDeCompra'
 import {
@@ -214,9 +215,8 @@ export async function getRawMaterial(venueId: string, rawMaterialId: string): Pr
         take: 20,
       },
       supplierPricing: {
-        where: {
-          active: true,
-        },
+        // D46: sólo la tarifa vigente. Con una programada también activa, el editor enseñaba al proveedor dos veces (Codex r1 #4).
+        where: tarifaVigente(new Date()),
         include: {
           supplier: true,
         },
@@ -337,7 +337,8 @@ export async function createRawMaterial(
     staffId: actor?.staffId,
     entity: 'RawMaterial',
     entityId: rawMaterial.id,
-    data: { name: rawMaterial.name, ...(actor?.source ? { source: actor.source } : {}) },
+    // El IVA de compra con que nació (D8): sin él, la bitácora no dice de dónde salió el IVA de sus compras.
+    data: { name: rawMaterial.name, ivaCompra: rawMaterial.ivaCompra, ...(actor?.source ? { source: actor.source } : {}) },
   })
 
   return rawMaterial
@@ -386,9 +387,10 @@ export async function updateRawMaterial(
         candidates.map(recipe => recipe.id),
         rawMaterialId,
       )
-    } else if (data.producedInHouse !== undefined) {
+    } else if (data.producedInHouse !== undefined || data.ivaCompra !== undefined) {
       // Codex código r1 #7 (hz:ddfcd1d0:D4): quitar «Lo hacemos aquí» decide con el costo guardado; sin el candado de la fila, un
       // $0 que otra edición escribía al mismo tiempo pasaba con la casilla ya apagada. Con él, las dos se ordenan en la misma fila.
+      // D8 (S3): el IVA de compra también: la versión que pide el MCP y el «antes» de la bitácora se leen con la fila tomada.
       await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
     }
 
@@ -424,9 +426,19 @@ export async function updateRawMaterial(
       recomputedRecipes = await recomputeRecipesUsingRawMaterial(tx, venueId, rawMaterialId, lockedRecipeIds)
     }
 
-    return { rawMaterial: updated, costChanging, oldCost: existing.costPerUnit, recomputedRecipes }
+    // D8: el IVA de compra sólo cuenta como cambio si el valor es otro; las órdenes ya guardadas no se tocan (cada renglón
+    // guarda el suyo).
+    const ivaCompraChanging = data.ivaCompra !== undefined && data.ivaCompra !== existing.ivaCompra
+    return {
+      rawMaterial: updated,
+      costChanging,
+      oldCost: existing.costPerUnit,
+      recomputedRecipes,
+      ivaCompraChanging,
+      oldIvaCompra: existing.ivaCompra,
+    }
   })
-  const { rawMaterial, costChanging, oldCost, recomputedRecipes } = mutation
+  const { rawMaterial, costChanging, oldCost, recomputedRecipes, ivaCompraChanging, oldIvaCompra } = mutation
 
   if (recomputedRecipes.length > 0) {
     // WHY: The operational activity log uses the global best-effort logger, so
@@ -458,6 +470,9 @@ export async function updateRawMaterial(
       costChanged: costChanging,
       oldCostPerUnit: costChanging ? oldCost.toNumber() : undefined,
       newCostPerUnit: costChanging ? rawMaterial.costPerUnit.toNumber() : undefined,
+      ivaCompraChanged: ivaCompraChanging,
+      oldIvaCompra: ivaCompraChanging ? oldIvaCompra : undefined,
+      newIvaCompra: ivaCompraChanging ? rawMaterial.ivaCompra : undefined,
     },
   })
 

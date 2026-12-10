@@ -26,7 +26,7 @@ jest.mock('@/services/customer-display/customerDisplayMobile.service', () => ({
 }))
 
 import { getVenueTpvSettings } from '@/controllers/mobile/tpvSettings.mobile.controller'
-import { SETTINGS_DEVICE_SELECT } from '@/services/customer-display/posPollFingerprints'
+import { CAJA_DEL_APARATO_SELECT, SETTINGS_DEVICE_SELECT } from '@/services/customer-display/posPollFingerprints'
 
 const VENUE = 'venue-1'
 function diferida<T>() {
@@ -184,9 +184,13 @@ describe('/settings — la huella', () => {
       // visible*: derivados de TerminalMenu/Menu/MenuCategory; llegan con el refresco periódico de 5 min de las apps, no con la
       // huella (plan 2026-10-31, ajuste 1).
       if (campo === 'id' || campo === 'configurableSettings' || campo === 'visibleCategoryIds' || campo === 'visibleMenuIds') continue
+      // caja (varias cajas, Task 9): su ficha entra a la huella como `caja` sólo para una app que la entiende (`cajaParaLaApp`, ver
+      // posPollFingerprints.caja.test.ts); una app vieja la ignora y su huella no cambia. El nombre y si está abierta van en el sondeo.
+      if (campo === 'caja') continue
       expect(cubiertos.has(campo)).toBe(true)
     }
     expect(cubiertos.has('type')).toBe(true) // configurableSettings sale del tipo
+    expect(Object.keys(CAJA_DEL_APARATO_SELECT)).toEqual(['cashRegisterId', 'sinCaja', 'systemInfo'])
   })
 })
 

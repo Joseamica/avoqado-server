@@ -21,9 +21,22 @@ jest.mock('@/config/logger', () => ({
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
+// hz:de3ca3e4:D1 (plan v12 §6): la foto de «Métodos de pago» tiene su propia prueba (desgloseAlFirmar.test.ts); aquí sólo se cuenta.
+jest.mock('@/services/shared/desgloseAlFirmar', () => ({
+  ...jest.requireActual('@/services/shared/desgloseAlFirmar'),
+  guardarFotoDelDesglose: jest.fn().mockResolvedValue(undefined),
+}))
 import { Prisma } from '@prisma/client'
 import { closeSession, openSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { guardarFotoDelDesglose } from '@/services/shared/desgloseAlFirmar'
 
 const VENUE = 'venue-1'
 const evt = (type: string, amount: number) => ({ id: `e-${type}-${amount}`, sessionId: 's-1', type, amount, createdAt: new Date() })
@@ -151,6 +164,9 @@ describe('fase 4 · cierre con candado', () => {
       expect.objectContaining({ where: { id: 's-1' }, data: expect.objectContaining({ overShort: expect.anything() }) }),
     )
     expect(Number(update.mock.calls[0][0].data.overShort)).toBe(-10)
+    // B8: la foto de «Métodos de pago» se toma en la MISMA transacción, después del CAS, con la hora de la firma.
+    expect(guardarFotoDelDesglose).toHaveBeenCalledWith(prismaMock, VENUE, 's-1', updateMany.mock.calls[0][0].data.closedAt)
+    expect(updateMany.mock.invocationCallOrder[0]).toBeLessThan((guardarFotoDelDesglose as jest.Mock).mock.invocationCallOrder[0])
   })
 
   it('🔴 el cierre es un CAS: si otro cierre ganó la carrera, éste recibe "no hay caja abierta" y NO escribe un segundo CLOSE', async () => {
@@ -166,6 +182,7 @@ describe('fase 4 · cierre con candado', () => {
       statusCode: 404,
     })
     expect((prismaMock as any).cashDrawerEvent.create).not.toHaveBeenCalled()
+    expect(guardarFotoDelDesglose).not.toHaveBeenCalled() // B8: quien pierde la carrera no toma foto
   })
 
   it('🔴 el esperado se calcula DENTRO de la transacción sobre los eventos que ella ve: una venta que entró tarde cuenta', async () => {

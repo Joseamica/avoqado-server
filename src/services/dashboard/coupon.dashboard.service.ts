@@ -310,6 +310,16 @@ const codigoRepetido = (code: string) => new BadRequestError(`Ya existe un cupó
  * @param venueId - Venue ID (multi-tenant filter)
  * @param data - Coupon data
  */
+/**
+ * hz:9520ac8a:D4 · B (Codex B r1 #5, B r3 #2): el premio de referidos es de UNA clienta; un código nuevo sobre él lo podría canjear
+ * cualquiera. Ningún alta administrativa (panel, lote, MCP, POS) le crea cupones; el de un uso lo emite el motor de referidos aparte.
+ */
+export const PREMIO_SIN_CUPON_NUEVO =
+  'Este descuento es el premio de referidos de un cliente: no se le pueden crear cupones nuevos. Su dueño lo usa desde su ficha.'
+export function esPremioDeReferidos(discount: { source: string | null }): boolean {
+  return discount.source === 'REFERRAL_TIER'
+}
+
 export async function createCouponCode(venueId: string, data: CreateCouponCodeRequest) {
   // Verify discount exists and belongs to venue
   const discount = await prisma.discount.findFirst({
@@ -318,6 +328,7 @@ export async function createCouponCode(venueId: string, data: CreateCouponCodeRe
   if (!discount) {
     throw new NotFoundError('El descuento no existe')
   }
+  if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUses,
     maxUsesPerCustomer: data.maxUsesPerCustomer,
@@ -559,6 +570,7 @@ export async function bulkGenerateCouponCodes(venueId: string, data: BulkGenerat
   if (!discount) {
     throw new NotFoundError('El descuento no existe')
   }
+  if (esPremioDeReferidos(discount)) throw new BadRequestError(PREMIO_SIN_CUPON_NUEVO)
   const invalido = validarCambioDeDescuento(null, {
     maxUses: data.maxUsesPerCode,
     maxUsesPerCustomer: data.maxUsesPerCustomer,

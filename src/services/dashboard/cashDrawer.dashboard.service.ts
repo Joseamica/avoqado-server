@@ -20,9 +20,12 @@
  *     olvidada hace semanas tiene que aparecer.
  */
 
+import { leerFotoDelDesglose, type FotoDelDesglose } from '../shared/desgloseAlFirmar'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
+import { NOMBRE_DE_LA_PRINCIPAL } from '@/services/shared/cajaDelAparato'
+import { eventosDelCorte, llegoDespuesDe, type LoQueLlegoDespues } from '@/services/shared/eventosDelCorte'
 
 const money = (v: unknown): number => Number(Number(v).toFixed(2))
 
@@ -45,6 +48,9 @@ export interface DrawerSessionView {
    * turno: no se adivina la liga hacia atrás. NO es dinero, así que no lo esconde el conteo ciego.
    */
   shiftId: string | null
+  /** Varias cajas (aditivo, Task 11): la caja de esta gaveta. `cajaId` null = «Caja principal». No es dinero: no lo esconde el conteo ciego. */
+  cajaId?: string | null
+  cajaNombre?: string
   // 🔴 OPCIONALES por el conteo ciego: a quien no tiene `cash-drawer:view-expected` no se
   // le sirven mientras la caja está ABIERTA. No basta con ocultar `expectedAmount`, porque
   // `startingAmount + cashSales + payIns − payOuts` ES el esperado.
@@ -65,6 +71,20 @@ export interface DrawerSessionView {
   overShort: number | null
   closingNote: string | null
   eventCount: number
+  /**
+   * hz:de3ca3e4:D1 (plan v11 C, aditivo, sólo en una sesión CERRADA): lo que entró a la caja después de firmarla. No entra a ningún número
+   * de arriba (el corte firmado no se mueve); se enseña debajo. `diferenciaConLoQueLlego` = `overShort − totalLlegoDespues` (null sin conteo).
+   */
+  llegoDespues?: LoQueLlegoDespues['llegoDespues']
+  /** B9: cursor de la página siguiente de `llegoDespues` de ESTA sesión (`?sesionId=&llegoDespuesCursor=`); `null` = no hay más. */
+  llegoDespuesSiguiente?: string | null
+  totalLlegoDespues?: number
+  diferenciaConLoQueLlego?: number | null
+  /**
+   * hz:de3ca3e4:D1 (plan v12 §6, B8, aditivo): «Métodos de pago» tal como quedaron al firmar (pesos, por método y destino: gaveta,
+   * máquina u otro). Ausente en los cortes de antes de la foto: ahí se lee con la consulta de siempre.
+   */
+  desgloseAlFirmar?: FotoDelDesglose
 }
 
 export interface DrawerAnomaly {
@@ -88,7 +108,7 @@ function sumByType(events: Array<{ type: string; amount: unknown }>, type: strin
  * esperado y sus sumandos MIENTRAS la caja está abierta. Una vez cerrada el resultado ya
  * está firmado y se revela: eso es justamente el diseño del conteo ciego.
  */
-function toView(session: any, incluirEsperado = false): DrawerSessionView {
+function toView(session: any, incluirEsperado = false, tardios?: LoQueLlegoDespues): DrawerSessionView {
   const events: Array<{ type: string; amount: unknown; cashRoundingAmount?: unknown }> = session.events ?? []
   const counted = session.actualAmount !== null && session.actualAmount !== undefined
   const revelar = incluirEsperado || session.status !== 'OPEN'
@@ -103,6 +123,8 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
     closedByName: session.closedByName ?? null,
     closedAt: session.closedAt ? session.closedAt.toISOString() : null,
     shiftId: session.shiftId ?? null,
+    cajaId: session.cashRegisterId ?? null,
+    cajaNombre: session.cashRegister?.name ?? NOMBRE_DE_LA_PRINCIPAL,
     ...(revelar
       ? {
           startingAmount: money(session.startingAmount),
@@ -118,10 +140,15 @@ function toView(session: any, incluirEsperado = false): DrawerSessionView {
     overShort: counted && session.overShort !== null && session.overShort !== undefined ? money(session.overShort) : null,
     closingNote: session.closingNote ?? null,
     eventCount: events.length,
+    ...(session.status === 'CLOSED' && tardios ? tardios : {}),
+    ...(session.status === 'CLOSED' && leerFotoDelDesglose(session.desgloseAlFirmar)
+      ? { desgloseAlFirmar: leerFotoDelDesglose(session.desgloseAlFirmar)! }
+      : {}),
   }
 }
 
-const EVENTS_INCLUDE = { events: { orderBy: { createdAt: 'asc' as const } } }
+// hz:de3ca3e4:D1 (plan v11 C): sólo los movimientos del corte; lo que llegó después de firmar va aparte (`llegoDespues`).
+const EVENTS_INCLUDE = { events: eventosDelCorte({ orderBy: { createdAt: 'asc' as const } }), cashRegister: { select: { name: true } } }
 
 /** La caja de AHORA: la sesión abierta (si hay) y las anomalías que el dueño debe saber. */
 export async function getDrawerStatus(venueId: string, incluirEsperado = false): Promise<DrawerStatus> {
@@ -129,37 +156,52 @@ export async function getDrawerStatus(venueId: string, incluirEsperado = false):
     where: { venueId, status: 'OPEN' },
     include: EVENTS_INCLUDE,
     orderBy: { openedAt: 'desc' },
+    // Una abierta por caja (índices únicos): el tope sólo frena un dato roto, nunca esconde una caja real.
+    take: 100,
   })
 
+  // Varias cajas (Task 5): cada caja tiene su gaveta abierta; la anomalía es que la MISMA caja tenga dos.
   const anomalies: DrawerAnomaly[] = []
-  if (open.length > 1) {
-    anomalies.push({
-      code: 'MULTIPLE_OPEN_SESSIONS',
-      sessionIds: open.map(s => s.id),
-      message: `Hay ${open.length} cajas abiertas al mismo tiempo; el sistema espera una sola por sucursal.`,
-    })
-  }
+  const porCaja = new Map<string, typeof open>()
+  for (const s of open) porCaja.set(s.cashRegisterId ?? '', [...(porCaja.get(s.cashRegisterId ?? '') ?? []), s])
+  for (const mismas of porCaja.values())
+    if (mismas.length > 1)
+      anomalies.push({
+        code: 'MULTIPLE_OPEN_SESSIONS',
+        sessionIds: mismas.map(s => s.id),
+        message: `Hay ${mismas.length} sesiones abiertas de la misma caja al mismo tiempo; el sistema espera una sola por caja.`,
+      })
 
-  return { open: open.length ? toView(open[0], incluirEsperado) : null, anomalies }
+  // `open` sigue siendo una (el contrato de siempre): la de la principal si está abierta; si no, la más reciente.
+  const principal = porCaja.get('')?.[0] ?? open[0]
+  return { open: principal ? toView(principal, incluirEsperado) : null, anomalies }
 }
 
 export interface DrawerSessionsQuery {
   page: number
   pageSize: number
+  /** B9 (opcional): sólo esa sesión. Con `llegoDespuesCursor`, su página siguiente de «Llegó después». */
+  sesionId?: string
+  llegoDespuesCursor?: string
 }
 
 /** Historial completo (abiertas y cerradas), la más reciente primero. */
-export async function getDrawerSessions(venueId: string, { page, pageSize }: DrawerSessionsQuery, incluirEsperado = false) {
+export async function getDrawerSessions(
+  venueId: string,
+  { page, pageSize, sesionId, llegoDespuesCursor }: DrawerSessionsQuery,
+  incluirEsperado = false,
+) {
   const skip = (page - 1) * pageSize
-  const where = { venueId }
+  const where = { venueId, ...(sesionId ? { id: sesionId } : {}) }
 
   const [rows, total] = await Promise.all([
     prisma.cashDrawerSession.findMany({ where, include: EVENTS_INCLUDE, orderBy: { openedAt: 'desc' }, skip, take: pageSize }),
     prisma.cashDrawerSession.count({ where }),
   ])
 
+  const tardios = await llegoDespuesDe(prisma, venueId, rows, { sesionId, cursor: llegoDespuesCursor })
   return {
-    sessions: rows.map(r => toView(r, incluirEsperado)),
+    sessions: rows.map(r => toView(r, incluirEsperado, tardios.get(r.id))),
     pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
   }
 }

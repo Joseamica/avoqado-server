@@ -33,7 +33,12 @@ jest.mock('@/services/tpv/paymentEffects.service', () => ({
 jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/services/shared/paymentShiftClaim', () => {
   const actual = jest.requireActual('@/services/shared/paymentShiftClaim')
-  return { ...actual, recordPendingPaymentShiftReconciliation: jest.fn().mockResolvedValue(undefined) }
+  // v12.3 #1: la caja del cobro se guarda en la tx (se prueba en cajaDelCobroEnTx y en integración); estos `tx` a mano no traen gavetas.
+  return {
+    ...actual,
+    recordPendingPaymentShiftReconciliation: jest.fn().mockResolvedValue(undefined),
+    guardarLaCajaDelCobroEnTx: jest.fn().mockResolvedValue(null),
+  }
 })
 
 import { Prisma } from '@prisma/client'

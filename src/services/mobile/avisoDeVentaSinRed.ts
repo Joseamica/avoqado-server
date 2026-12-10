@@ -1,5 +1,5 @@
 // src/services/mobile/avisoDeVentaSinRed.ts
-import { NotificationChannel, NotificationPriority, NotificationType, StaffRole } from '@prisma/client'
+import { NotificationChannel, NotificationPriority, NotificationType, Prisma, StaffRole } from '@prisma/client'
 import type { NextFunction, Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -47,6 +47,50 @@ export interface DatosDelAviso {
   /** Redondeo de efectivo: el ajuste y el efectivo que se quedó en el cajón por la venta (centavos). Sólo cuenta si el ajuste no es 0. */
   cashRoundingCents?: number
   cashRetainedCents?: number
+  /**
+   * hz:de3ca3e4:D1 (Codex a-plan r3 #5 y r4 #5): lo que consta cerrado AL MANDAR el aviso de una venta apartada. Sin el campo (avisos
+   * de antes) el texto queda como siempre.
+   */
+  cierre?: CierreDeLaVentaApartada
+}
+
+/** Una caja cerrada de la venta: su nombre, la hora de su cierre y si tiene un importe contado (si no, no hay corte que conciliar). */
+type CajaCerrada = { nombre: string; cerradaA: string | null; contada: boolean }
+
+/** Lo que consta cerrado de una venta apartada, leído al mandar el aviso (nunca el motivo con que se apartó). */
+export type CierreDeLaVentaApartada = { tipo: 'TURNO'; caja?: CajaCerrada } | ({ tipo: 'CAJA' } & CajaCerrada) | { tipo: 'NINGUNO' }
+
+/**
+ * hz:de3ca3e4:D1 (Codex a-plan r3 #5 y r4 #5): al mandar el aviso se lee el estado REAL del turno y de la caja de la venta (sus marcas en
+ * `posRawData`, también en un reintento: nunca lo vivo del cobro). Un turno en `CLOSING` cuyo cierre falló vuelve a `OPEN`: decir «se
+ * cerró su turno» sería falso.
+ */
+export async function cierreDeLaVentaApartada(venueId: string, paymentId: string): Promise<CierreDeLaVentaApartada> {
+  const pago = await prisma.payment.findFirst({ where: { id: paymentId, venueId }, select: { posRawData: true } })
+  const marcas = (pago?.posRawData ?? {}) as { ventaDeTurnoCerrado?: unknown; cajaDeLaVentaCerrada?: unknown; cajaDeLaVenta?: unknown }
+  const texto = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : null)
+  const turnoId = texto(marcas.ventaDeTurnoCerrado)
+  const cajaId = texto(marcas.cajaDeLaVentaCerrada) ?? texto(marcas.cajaDeLaVenta)
+  const gaveta = cajaId
+    ? await prisma.cashDrawerSession.findFirst({
+        where: { id: cajaId, venueId },
+        select: { status: true, closedAt: true, actualAmount: true, cashRegister: { select: { name: true } } },
+      })
+    : null
+  const caja: CajaCerrada | undefined =
+    gaveta?.status === 'CLOSED'
+      ? {
+          nombre: gaveta.cashRegister?.name ?? 'Caja principal',
+          cerradaA: gaveta.closedAt?.toISOString() ?? null,
+          // Codex a-codigo-r1 #3: sólo un importe contado (también $0) es conteo; quién cerró, no.
+          contada: gaveta.actualAmount != null,
+        }
+      : undefined
+  if (turnoId) {
+    const turno = await prisma.shift.findFirst({ where: { id: turnoId, venueId }, select: { status: true } })
+    if (turno?.status === 'CLOSED') return caja ? { tipo: 'TURNO', caja } : { tipo: 'TURNO' }
+  }
+  return caja ? { tipo: 'CAJA', ...caja } : { tipo: 'NINGUNO' }
 }
 
 const TANDA = 50
@@ -61,9 +105,10 @@ const MXN = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' 
 
 // S3: el POS (ANDROID/iOS) no tiene serial de terminal: su venta apartada también avisa, como «Un aparato».
 const deLaTerminal = (d: DatosDelAviso) => (d.terminalSerial ? `La terminal ${d.terminalSerial}` : 'Un aparato')
-const porMonto = (d: DatosDelAviso) => (typeof d.montoCents === 'number' ? ` por ${MXN.format(d.montoCents / 100)}` : '')
-/** Redondeo de efectivo: « ($40.00 en efectivo, incluye redondeo +$0.08)», sólo cuando hubo ajuste. */
-const conRedondeo = (d: DatosDelAviso) =>
+export const porMonto = (d: Pick<DatosDelAviso, 'montoCents'>) =>
+  typeof d.montoCents === 'number' ? ` por ${MXN.format(d.montoCents / 100)}` : ''
+/** Redondeo de efectivo: « ($40.00 en efectivo, incluye redondeo +$0.08)», sólo cuando hubo ajuste. Lo reusan los avisos de caja. */
+export const conRedondeo = (d: Pick<DatosDelAviso, 'cashRoundingCents' | 'cashRetainedCents'>) =>
   typeof d.cashRoundingCents === 'number' && d.cashRoundingCents !== 0 && typeof d.cashRetainedCents === 'number'
     ? ` (${MXN.format(d.cashRetainedCents / 100)} en efectivo, incluye redondeo ${d.cashRoundingCents > 0 ? '+' : '−'}${MXN.format(Math.abs(d.cashRoundingCents) / 100)})`
     : ''
@@ -100,11 +145,39 @@ const TEXTOS: Record<
     message: `${deLaTerminal(d)} subió como venta hecha sin conexión una venta con ${(d.descuentos ?? []).map(x => `«${x.nombre}» (${MXN.format(x.importeCents / 100)})`).join(', ') || 'un descuento'}, que necesita la aprobación de un gerente, y entró sin la aprobación para no perder lo cobrado.${d.quien ? ` La subió ${d.quien}.` : ''} ${d.horaDelAparato ? `Según el aparato, se hizo el ${aLas(d.horaDelAparato, zona)}` : 'El aparato no mandó la hora en que se hizo'}${d.llegada ? `; llegó el ${aLas(d.llegada, zona)}` : ''}. Revísala con quien la subió: si no se hizo sin conexión, el descuento se puso sin permiso.`,
     priority: NotificationPriority.HIGH,
   }),
-  TURNO_CERRADO: d => ({
-    title: 'Llegó una venta de un turno ya cerrado',
-    message: `${deLaTerminal(d)} subió una venta${porMonto(d)}${conRedondeo(d)} que hizo sin conexión en un turno que ya se cerró. No se sumó al turno abierto ni cambió el corte firmado: concíliala contra el corte de su turno.`,
-    priority: NotificationPriority.HIGH,
-  }),
+  TURNO_CERRADO: (d, zona) => {
+    // hz:de3ca3e4:D1: el texto nombra lo que consta cerrado AL MANDARLO. No dice «sin conexión» (r2: `isOfflineReplay` también marca el
+    // reintento de un cobro en línea) y sólo manda a conciliar si una persona contó esa caja. Sin `cierre` (avisos de antes), como siempre.
+    const c = d.cierre
+    if (!c) {
+      return {
+        title: 'Llegó una venta de un turno ya cerrado',
+        message: `${deLaTerminal(d)} subió una venta${porMonto(d)}${conRedondeo(d)} que hizo sin conexión en un turno que ya se cerró. No se sumó al turno abierto ni cambió el corte firmado: concíliala contra el corte de su turno.`,
+        priority: NotificationPriority.HIGH,
+      }
+    }
+    const venta = `${deLaTerminal(d)} registró una venta${porMonto(d)}${conRedondeo(d)}`
+    const laCaja = (caja: CajaCerrada) => `«${caja.nombre}»${caja.cerradaA ? `, cerrada el ${aLas(caja.cerradaA, zona)}` : ''}`
+    if (c.tipo === 'TURNO') {
+      return {
+        title: 'Llegó una venta de un turno ya cerrado',
+        message: `${venta} que llegó después de que se cerró su turno${c.caja ? ` (caja ${laCaja(c.caja)})` : ''}. No se sumó al turno abierto.${c.caja?.contada ? ' Concíliala contra el corte de su turno.' : ''}`,
+        priority: NotificationPriority.HIGH,
+      }
+    }
+    if (c.tipo === 'CAJA') {
+      return {
+        title: 'Llegó una venta de una caja ya cerrada',
+        message: `${venta} que llegó después de que se cerró la caja ${laCaja(c)}. No se sumó a ninguna caja abierta.${c.contada ? ' Concíliala contra el corte de esa caja.' : ''}`,
+        priority: NotificationPriority.HIGH,
+      }
+    }
+    return {
+      title: 'Una venta quedó aparte',
+      message: `${venta} que quedó aparte: no se sumó a ningún turno ni corte. Revísala con el turno abierto.`,
+      priority: NotificationPriority.HIGH,
+    }
+  },
 }
 
 /**
@@ -178,12 +251,7 @@ async function avisarContandoFallas(venueId: string, aviso: AvisoVentaSinRed, da
   const texto = TEXTOS[aviso](data, venue.timezone || 'America/Mexico_City')
   let cursor: string | undefined
   for (;;) {
-    const tanda = await prisma.staffVenue.findMany({
-      where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN] }, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, staffId: true },
-      orderBy: { id: 'asc' },
-      take: TANDA,
-    })
+    const tanda = await paginaDeAvisados(prisma, venueId, cursor)
     if (tanda.length === 0) return fallas
     const ids = [...new Set(tanda.map(t => t.staffId))]
     const ya = await prisma.notification.groupBy({
@@ -222,6 +290,31 @@ async function avisarContandoFallas(venueId: string, aviso: AvisoVentaSinRed, da
     if (tanda.length < TANDA) return fallas
     cursor = tanda[tanda.length - 1].id
   }
+}
+
+const DUENOS = [StaffRole.OWNER, StaffRole.ADMIN]
+
+/**
+ * Quién recibe un aviso de la caja (éste y los de «Efectivo sin corte» y «Llegó después», hz:de3ca3e4:D1): OWNER y ADMIN activos del
+ * negocio, más `extra` si sigue activo en él. Una página (`TANDA`) a la vez, desde `cursor`.
+ */
+export function paginaDeAvisados(
+  db: Pick<Prisma.TransactionClient, 'staffVenue'>,
+  venueId: string,
+  cursor?: string,
+  extra?: string | null,
+): Promise<Array<{ id: string; staffId: string }>> {
+  return db.staffVenue.findMany({
+    where: {
+      venueId,
+      active: true,
+      ...(extra ? { OR: [{ role: { in: DUENOS } }, { staffId: extra }] } : { role: { in: DUENOS } }),
+      ...(cursor ? { id: { gt: cursor } } : {}),
+    },
+    select: { id: true, staffId: true },
+    orderBy: { id: 'asc' },
+    take: TANDA,
+  })
 }
 
 /**

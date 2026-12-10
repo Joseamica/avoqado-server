@@ -198,7 +198,7 @@ describe('PDF de la orden de compra', () => {
       const dibujado = await conPaginas([...Array.from({ length: k }, (_, i) => corta(i)), larga, corta(99)])
       const i = dibujado.findIndex(x => x.t === 'Leche larga')
       const fila = dibujado.slice(i, i + 4)
-      expect(fila.map(x => x.t)).toEqual(['Leche larga', `2 ${LARGA}`, '$777.00', '$1554.00'])
+      expect(fila.map(x => x.t)).toEqual(['Leche larga', `2 ${LARGA}`, '$777.00', '$1,554.00'])
       if (new Set(fila.map(x => x.pagina)).size !== 1) separadas.push(k)
       paginas.push(fila[0].pagina)
     }
@@ -250,7 +250,7 @@ describe('PDF de la orden de compra', () => {
       const i = dibujado.findIndex(x => x.t === 'Subtotal:')
       const bloque = dibujado.slice(i, i + 6)
       expect(bloque[2].t.startsWith('IVA')).toBe(true)
-      expect(bloque.slice(4).map(x => x.t)).toEqual(['TOTAL:', '$9464.64'])
+      expect(bloque.slice(4).map(x => x.t)).toEqual(['TOTAL:', '$9,464.64'])
       if (new Set(bloque.map(x => x.pagina)).size !== 1) separadas.push(k)
       const pie = dibujado.find(x => x.t === 'Generado por Avoqado')!
       if (pie.pagina === bloque[5].pagina && bloque[5].y + 15 > pie.y) encimadas.push(k)
