@@ -112,7 +112,6 @@ describe('Organization Service', () => {
         const periodo = await serie('7d')
 
         expect(periodo.dataPoints.map(p => [p.date, p.revenue])).toEqual([
-          ['2026-03-01', 0],
           ['2026-03-02', 0],
           ['2026-03-03', 100],
           ['2026-03-04', 0],
@@ -122,6 +121,20 @@ describe('Organization Service', () => {
           ['2026-03-08', 0],
         ])
         expect(periodo.totals).toEqual({ revenue: 150, orders: 0 })
+      })
+
+      it('no pinta en $0 el día en que el periodo empieza a media tarde: lo vendido antes no entra y no fue cero', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T22:00:00Z'))
+        conVentas([{ date: '2026-03-04', revenue: 100 }])
+
+        expect((await serie('7d')).dataPoints[0].date).toBe('2026-03-02')
+      })
+
+      it('si ese primer día a medias sí tiene ventas dentro del periodo, sale', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T22:00:00Z'))
+        conVentas([{ date: '2026-03-01', revenue: 30 }])
+
+        expect((await serie('7d')).dataPoints[0]).toEqual({ date: '2026-03-01', revenue: 30, orders: 0 })
       })
 
       it('de noche en México no pinta «mañana» en $0', async () => {

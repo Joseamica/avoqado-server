@@ -733,7 +733,9 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
         .reverse()[0]
       // Un periodo de más de un año («Todo») empieza en la primera venta, no en 2020.
       const masDeUnAno = periodo.to.getTime() - periodo.from.getTime() > 367 * 86_400_000
-      const primero = masDeUnAno ? Array.from(dateMap.keys()).sort()[0] : periodo.from.toISOString().slice(0, 10)
+      // El primer día a medias no se rellena: lo vendido antes de la hora de inicio no entra, y no fue $0.
+      const primerDiaCompleto = new Date(Math.ceil(periodo.from.getTime() / 86_400_000) * 86_400_000)
+      const primero = masDeUnAno ? Array.from(dateMap.keys()).sort()[0] : primerDiaCompleto.toISOString().slice(0, 10)
       for (let dia = Date.parse(primero); dia <= Date.parse(ultimo); dia += 86_400_000) {
         const date = new Date(dia).toISOString().slice(0, 10)
         if (!dateMap.has(date)) dateMap.set(date, { revenue: 0, orders: 0 })
