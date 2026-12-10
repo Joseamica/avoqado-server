@@ -188,18 +188,29 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
   })
 
   it('cambiar comensales (puede poner o quitar el cargo automático): avisa; si falla, no (Codex r3 #1)', async () => {
-    prismaMock.$transaction.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: ['cosc'] } as any)
+    // hz:1b1ff063:D1: corre por `withDeadlockRetry` (puede devolver usos de descuentos al cambiar de clienta).
+    retryMock.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: ['cosc'], descuentosQuitados: [] })
     await updateOrderDetails(VENUE, ORDEN, { covers: 8 })
     expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
 
     // El mismo cambio reenviado por la cola no mueve ningún cargo: no avisa otra vez (Codex r4 #1).
     mockBroadcast.mockClear()
-    prismaMock.$transaction.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: [] } as any)
+    retryMock.mockResolvedValueOnce({ data: { covers: 8 }, affectedServiceChargeIds: [], descuentosQuitados: [] })
     await updateOrderDetails(VENUE, ORDEN, { covers: 8 })
     expect(mockBroadcast).not.toHaveBeenCalled()
 
+    // hz:1b1ff063:D1: el cambio de clienta quitó un descuento de la anterior ⇒ el total cambió: avisa.
     mockBroadcast.mockClear()
-    prismaMock.$transaction.mockRejectedValueOnce(new Error('candado'))
+    retryMock.mockResolvedValueOnce({
+      data: { customerId: 'cust-b' },
+      affectedServiceChargeIds: [],
+      descuentosQuitados: [{ orderDiscountId: 'cod1', discountId: 'cd1', name: 'Premio de referidos' }],
+    })
+    await updateOrderDetails(VENUE, ORDEN, { customerId: 'cust-b' })
+    expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
+
+    mockBroadcast.mockClear()
+    retryMock.mockRejectedValueOnce(new Error('candado'))
     await expect(updateOrderDetails(VENUE, ORDEN, { covers: 7 })).rejects.toThrow('candado')
     expect(mockBroadcast).not.toHaveBeenCalled()
   })

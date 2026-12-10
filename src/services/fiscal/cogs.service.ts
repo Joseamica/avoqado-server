@@ -26,6 +26,8 @@ import { resolveScopeOrNull } from './chartOfAccounts.service'
 import { parseDbDateRange } from '../../utils/datetime'
 import { utcTs } from '../../utils/sqlDates'
 import { salidaCancelada } from '../inventory/costoDelRegreso'
+import { interruptorDeLotes } from '../inventory/importeDelLote'
+import { creditosDelPeriodo, sinCreditoGuardado } from '../inventory/regresoConImporte'
 import logger from '../../config/logger'
 
 const DEFAULT_TZ = 'America/Mexico_City'
@@ -122,9 +124,13 @@ function enCentavos(
  * pesar, índice (rawMaterialId, reference) / (inventoryId, reference).
  */
 export async function computePeriodCogsCents(venueId: string, from: Date, to: Date): Promise<number> {
+  // Lotes con importe (hz:77bc0e80:D41, L1): UNA lectura del interruptor por lectura del costo. Prendido, los regresos de las
+  // ventas nuevas suman su crédito guardado y los de antes de la carga siguen con las consultas de hoy; apagado, el SQL de hoy.
+  const { prendido } = interruptorDeLotes()
+  const regresosDeHoy = prendido ? sinCreditoGuardado('r') : Prisma.empty
   // Las consultas en UNA foto de la base (Codex código r1 #2 de hz:7dc9092c:D5): una cancelación o un regreso que se guarda
   // entre ellas ya no deja el costo de insumos de antes con las piezas de después.
-  const [rm, inv, rmDevuelto, invDevuelto, rmGuardado, invGuardado] = await prisma.$transaction(
+  const [rm, inv, rmDevuelto, invDevuelto, rmGuardado, invGuardado, ...rmCredito] = await prisma.$transaction(
     [
       prisma.$queryRaw<Suma>`
       SELECT SUM(rmm."costImpact") AS total
@@ -164,7 +170,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
              AND r.quantity > 0
              AND r."postingLineId" IS NULL
              AND r."createdAt" >= ${utcTs(from)}
-             AND r."createdAt" <= ${utcTs(to)}
+             AND r."createdAt" <= ${utcTs(to)}${regresosDeHoy}
              AND NOT EXISTS (
                    SELECT 1 FROM "RawMaterialMovement" n
                     WHERE n."venueId" = r."venueId" AND n."rawMaterialId" = r."rawMaterialId" AND n.reference = r.reference
@@ -359,7 +365,7 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
          AND r.type = 'ADJUSTMENT'
          AND r.quantity > 0
          AND r."createdAt" >= ${utcTs(from)}
-         AND r."createdAt" <= ${utcTs(to)}
+         AND r."createdAt" <= ${utcTs(to)}${regresosDeHoy}
          AND NOT EXISTS (
                SELECT 1
                  FROM "InventoryPosting" sp
@@ -392,11 +398,15 @@ export async function computePeriodCogsCents(venueId: string, from: Date, to: Da
                   AND s."inventoryId" = r."inventoryId" AND s.type = 'SALE' AND s.quantity < 0
                   AND ${salidaCancelada('s')})
     `,
+      // L1, prendido: el crédito guardado de los regresos de las ventas nuevas, en la misma foto.
+      ...(prendido ? [creditosDelPeriodo(venueId, from, to)] : []),
     ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
   const suma = (a: Suma, b: Suma) => new Prisma.Decimal(a[0]?.total ?? 0).add(b[0]?.total ?? 0)
-  return enCentavos(rm[0]?.total, inv, suma(rmDevuelto, rmGuardado), suma(invDevuelto, invGuardado))
+  // Los créditos ya vienen en centavos: se suman a los regresos de insumos de hoy y el total se redondea una sola vez, como siempre.
+  const regresoDeInsumos = suma(rmDevuelto, rmGuardado).add(rmCredito[0]?.[0]?.total ?? 0)
+  return enCentavos(rm[0]?.total, inv, regresoDeInsumos, suma(invDevuelto, invGuardado))
 }
 
 /**

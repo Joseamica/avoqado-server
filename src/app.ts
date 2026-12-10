@@ -84,6 +84,8 @@ import { AvoqadoJwtPayload } from './security' // Assuming this is where the typ
 import { CONTAINER_CPU_LIMIT, CONTAINER_MEMORY_LIMIT_MB } from './utils/containerLimits'
 import { MARCA_DE_SALUD } from './lib/permisosDelRol'
 import { crearHuellaDeLaBase } from './lib/huellaDeLaBase'
+import { interruptorDeLotes } from './services/inventory/importeDelLote'
+import { INTERRUPTORES_QUE_CONOCE } from './services/inventory/cargaDelEncendido'
 
 const app: Express = express()
 // AngelPay's webhook signing key is never an SDK credential returned over HTTP.
@@ -354,7 +356,17 @@ app.get('/health', async (req: ExpressRequest, res: ExpressResponse) => {
   } catch {
     bd = undefined
   }
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString(), ...MARCA_DE_SALUD, ...(bd ? { bd } : {}) })
+  // Lotes con importe (hz:77bc0e80:D41, T11): el modo de ESTE proceso (lo fija la carga del arranque, nunca antes de confirmarla) y los
+  // interruptores que conoce este binario. Aditivo: los campos de siempre no cambian.
+  const importeDeLotes = interruptorDeLotes().prendido ? 'prendido' : 'apagado'
+  res.status(200).json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    ...MARCA_DE_SALUD,
+    importeDeLotes,
+    interruptoresQueConoce: INTERRUPTORES_QUE_CONOCE,
+    ...(bd ? { bd } : {}),
+  })
 })
 
 // Deep health check with database connectivity verification

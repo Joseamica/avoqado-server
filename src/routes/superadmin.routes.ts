@@ -47,6 +47,7 @@ import subscriptionRoutes from './superadmin/subscription.routes'
 import billingRoutes from './superadmin/billing.routes'
 import platformChargesRoutes from './superadmin/platformCharges.routes'
 import posAppVersionsRoutes from './superadmin/posAppVersions.routes'
+import moneyCasesRoutes from './superadmin/moneyCases.routes'
 import reportsRoutes from './superadmin/reports.routes'
 import deliveryActivationRoutes from './superadmin/deliveryActivation.routes'
 import masterCatalogRoutes from './superadmin/masterCatalog.routes'
@@ -112,6 +113,7 @@ router.use('/billing', billingRoutes) // Platform billing CFDI (Avoqado factura 
 router.use('/platform-charges', platformChargesRoutes)
 // Actualizador del POS (versiones mínimas por plataforma). Hereda el guardia de SUPERADMIN del padre.
 router.use('/pos-app-versions', posAppVersionsRoutes)
+router.use('/money-cases', moneyCasesRoutes) // Casos de dinero (hz:38974bf4:D2)
 router.use('/reports', reportsRoutes)
 router.use('/delivery-activation', deliveryActivationRoutes) // Task 4/7 delivery-activation-backend: cola de ops + avanzar status
 router.use('/master-catalog', masterCatalogRoutes)

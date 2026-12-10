@@ -35,10 +35,17 @@ const datasourceUrl = buildDatasourceUrl()
 // we did not enumerate; internal H1 readers can override with select/omit=false.
 // Terminal: the Windows POS drawing report (hz:a5fa2439:D1) stays out of every
 // existing Terminal response; only its own readers ask for it.
+// «Lotes con importe» (hz:77bc0e80:D41): hasta la fase F3 ninguna consulta de hoy debe devolver las seis columnas nuevas del importe
+// (interruptor apagado = respuestas idénticas a hoy, también las de los modelos anidados que no enumeramos). Sólo los escritores
+// prendidos y la carga las piden, con `omit: { …: false }`, `select` o SQL.
 const serverOnlyOmit = {
   product: { createdById: true },
   venue: { catalogGovernanceEnforcedAt: true },
   terminal: { deviceDiagnostics: true },
+  stockBatch: { remainingValue: true },
+  interVenueTransferAllocation: { valueDispatched: true },
+  rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
+  purchaseOrderItem: { valuedAtLineRate: true },
 } as const
 
 // Prisma encodes global omit in the client's generic type, which otherwise

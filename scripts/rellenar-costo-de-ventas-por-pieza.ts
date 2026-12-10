@@ -102,6 +102,9 @@ async function main(): Promise<void> {
   const { resolveScopeOrNull } = await import('../src/services/fiscal/chartOfAccounts.service')
   const { computePeriodCogsCents } = await import('../src/services/fiscal/cogs.service')
   const { logAction } = await import('../src/services/dashboard/activity-log.service')
+  const { fijarModoDesdeLaBase } = await import('../src/services/inventory/cargaDelEncendido')
+  // «Lotes con importe» (T11b, R32): este proceso no es el servidor; fija el modo con la base ANTES de leer el costo de ventas (nunca carga; también en simulación).
+  await fijarModoDesdeLaBase(prisma)
 
   try {
     let venueIds: string[]

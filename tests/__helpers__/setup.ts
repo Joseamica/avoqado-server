@@ -354,6 +354,7 @@ const prismaMock: any = {
   recipe: createMockModel(),
   recipeLine: createMockModel(),
   stockBatch: createMockModel(),
+  valuationSwitch: createMockModel(), // Interruptor y marca de la carga de «lotes con importe» (hz:77bc0e80:D41)
   rawMaterialMovement: createMockModel(),
   lowStockAlert: createMockModel(),
   rawMaterialPresentation: createMockModel(), // Presentaciones de compra/salida (caja, cono, kilo)

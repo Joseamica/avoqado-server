@@ -238,6 +238,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
         undefined,
         [],
+        undefined,
+        false,
       )
     })
     const pidEstorbo = await e.pid
@@ -272,6 +274,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 1 },
         undefined,
         [],
+        undefined,
+        false,
       )
     })
     const pidEstorbo = await e.pid
@@ -364,6 +368,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
         undefined,
         [],
+        undefined,
+        false,
       )
       await updatePurchaseOrderStatusBasedOnItems(o.poId, undefined, tx)
     })
@@ -393,6 +399,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
         undefined,
         [],
+        undefined,
+        false,
       )
       await updatePurchaseOrderStatusBasedOnItems(o.poId, undefined, tx)
     })
@@ -424,6 +432,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
         undefined,
         [],
+        undefined,
+        false,
       )
     })
     const pidEstorbo = await e.pid
@@ -459,6 +469,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
         undefined,
         [],
+        undefined,
+        false,
       )
     })
     const pidEstorbo = await e.pid
@@ -493,6 +505,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 10 },
         undefined,
         [],
+        undefined,
+        false,
       )
       await updatePurchaseOrderStatusBasedOnItems(o.poId, undefined, tx)
     })
@@ -531,6 +545,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
         undefined,
         [],
+        undefined,
+        false,
       )
     })
     const pidEstorbo = await e.pid
@@ -604,6 +620,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
         undefined,
         [],
+        undefined,
+        false,
       )
     })
     const pidEstorbo = await e.pid
@@ -655,6 +673,8 @@ describe('recepción de la tablet con número de envío (hz:a66e7173:D1, 2a)', (
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 2 },
         undefined,
         [],
+        undefined,
+        false,
       )
     })
     const pidEstorbo = await e.pid

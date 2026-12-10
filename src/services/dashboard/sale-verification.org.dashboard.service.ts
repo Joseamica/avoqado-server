@@ -960,6 +960,11 @@ export async function getOrgStructure(orgId: string): Promise<OrgStructure> {
   }
 }
 
+// Los reportes por persona sueltan el hilo cada tantos grupos: Node atiende de uno en uno y, sin esto, 50,000 grupos lo
+// retienen más de 50 ms (D7, 9-dic). Con el volumen de hoy (~1,085 grupos) no llega a soltar ni una vez.
+const GRUPOS_POR_TURNO = 5_000
+const soltarElHilo = () => new Promise<void>(resolve => setImmediate(resolve))
+
 export async function getSalesBySupervisor(
   orgId: string,
   range: AggregationRange,
@@ -995,7 +1000,8 @@ export async function getSalesBySupervisor(
   ])
 
   const map = new Map<string, { name: string; byWeek: Record<string, number>; byMonth: Record<string, number> }>()
-  for (const r of grouped) {
+  for (const [i, r] of grouped.entries()) {
+    if (i > 0 && i % GRUPOS_POR_TURNO === 0) await soltarElHilo()
     const supervisor = plantilla.supervisorDeLaVenta(r.staff_id ?? null, r.venue_id)
     const key = supervisor?.id ?? 'unassigned'
     const name = supervisor?.name ?? 'Sin supervisor'
@@ -1069,7 +1075,8 @@ export async function getSalesByPromoterWeekly(
     string,
     { staffId: string; promoterName: string; venueId: string; venueName: string; byWeek: Record<string, number> }
   >()
-  for (const r of grouped) {
+  for (const [i, r] of grouped.entries()) {
+    if (i > 0 && i % GRUPOS_POR_TURNO === 0) await soltarElHilo()
     // Sin promotor o sin tienda no se puede atribuir la venta: se descarta, igual que antes.
     if (!r.staff_id || !r.venue_id) continue
     const key = `${r.staff_id}|${r.venue_id}`
