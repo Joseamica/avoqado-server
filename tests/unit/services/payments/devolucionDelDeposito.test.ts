@@ -365,24 +365,19 @@ describe('devolverDepositoPedido', () => {
     expect(prismaMock.notification.create).not.toHaveBeenCalled()
   })
 
-  // Codex r11 #8: Stripe la rechaza de forma definitiva → la alerta de «tarda» se cierra con lo que pasó (ya no se sigue intentando).
-  it('🔴 rechazo definitivo → la alerta de «tarda» se cierra con su desenlace; la de cobro en cancelada sigue abierta', async () => {
+  // hz:38974bf4:D2 (Codex r3 #1): un rechazo definitivo NO cierra el «tarda»: el dinero sigue sin devolverse. El caso se queda en
+  // «Abiertos» con lo que pasó hasta que una persona lo cierra «Devuelto» (o una devolución confirmada después lo cierra sola).
+  it('🔴 rechazo definitivo → el caso de «tarda» sigue ABIERTO con su desenlace; nada se cierra', async () => {
     provider.refund.mockRejectedValue(stripeError('StripeInvalidRequestError', 400, 'charge_disputed'))
 
     await devolverDepositoPedido('res-1', VENUE, AHORA)
 
     expect(resultado().data).toMatchObject({ refundStatus: 'FAILED' })
-    expect(prismaMock.moneyAnomaly.updateMany).toHaveBeenCalledWith({
-      where: { reservationId: 'res-1', category: CATEGORIA_DEVOLUCION_TARDA, resolvedAt: null },
-      data: expect.objectContaining({
-        resolvedAt: expect.any(Date),
-        resolvedBy: 'SYSTEM',
-        resolution: expect.stringContaining('No se pudo devolver'),
-      }),
-    })
-    // El rechazo definitivo no es una devolución confirmada: no se marca DEVUELTO.
-    const data = prismaMock.moneyAnomaly.updateMany.mock.calls[0][0].data as Record<string, unknown>
-    expect(data).not.toHaveProperty('resolutionKind')
+    expect(prismaMock.moneyAnomaly.updateMany).toHaveBeenCalledTimes(1)
+    const { where, data } = prismaMock.moneyAnomaly.updateMany.mock.calls[0][0] as { where: unknown; data: Record<string, unknown> }
+    expect(where).toEqual({ reservationId: 'res-1', category: CATEGORIA_DEVOLUCION_TARDA, resolvedAt: null })
+    expect(data).toEqual({ observedState: { refundStatus: 'FAILED', motivo: expect.any(String) } })
+    expect(data).not.toHaveProperty('resolvedAt')
   })
 
   it('hz:38974bf4:D2: devuelto solo al registrar el cobro cierra la alerta como DEVUELTO', async () => {

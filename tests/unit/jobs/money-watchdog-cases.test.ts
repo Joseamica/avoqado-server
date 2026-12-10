@@ -55,6 +55,9 @@ const candidato = (n: string, extra: Partial<casos.CandidatoDelVigilante> = {}):
   ultimo_cobro: 'p1',
   llave: `vigilante:orden-${n}:p1`,
   caso_abierto: null,
+  llave_abierta: null,
+  monto_abierto: null,
+  ya_atendido: null,
   ...extra,
 })
 
@@ -143,7 +146,10 @@ describe('abrirCasosPorDetectores', () => {
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
     db.$executeRawUnsafe.mockResolvedValue(1)
 
-    await casos.abrirCasosPorDetectores([candidato('nuevo'), candidato('viejo', { caso_abierto: 'm1', ultimo_cobro: 'p2' })])
+    await casos.abrirCasosPorDetectores([
+      candidato('nuevo', { ya_atendido: '20.00' }),
+      candidato('viejo', { caso_abierto: 'm1', ultimo_cobro: 'p2', llave_abierta: 'vigilante:orden-viejo:p0', monto_abierto: '40.00' }),
+    ])
 
     expect(db.moneyAnomaly.createMany).toHaveBeenCalledWith({
       data: [
@@ -153,15 +159,27 @@ describe('abrirCasosPorDetectores', () => {
           venueId: 'venue',
           amount: '50.00',
           expectedState: { orderId: 'orden-nuevo', venueName: 'Sucursal' },
-          observedState: { detalle: 'exceso=50.00', ultimoCobro: 'p1' },
+          observedState: { detalle: 'exceso=50.00', ultimoCobro: 'p1', yaAtendido: '20.00' },
         }),
       ],
       skipDuplicates: true,
     })
     const [sql, json] = db.$executeRawUnsafe.mock.calls.find(([s]) => String(s).includes('jsonb_to_recordset'))!
     expect(sql).toContain('"resolvedAt" IS NULL')
+    // Codex r3 #5: sólo si la fila sigue como se leyó (su llave y su monto); si otra corrida ya la movió, no la pisa.
+    expect(sql).toContain('m."stripeEventId" = x.llave_leida')
+    expect(sql).toContain('m.amount IS NOT DISTINCT FROM x.monto_leido')
     expect(JSON.parse(json)).toEqual([
-      { id: 'm1', monto: '50.00', detalle: 'exceso=50.00', ultimo_cobro: 'p2', llave: 'vigilante:orden-viejo:p1' },
+      {
+        id: 'm1',
+        monto: '50.00',
+        detalle: 'exceso=50.00',
+        ultimo_cobro: 'p2',
+        llave: 'vigilante:orden-viejo:p1',
+        ya_atendido: null,
+        llave_leida: 'vigilante:orden-viejo:p0',
+        monto_leido: '40.00',
+      },
     ])
   })
 

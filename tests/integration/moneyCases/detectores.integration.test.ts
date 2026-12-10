@@ -50,6 +50,9 @@ const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): Candi
   ultimo_cobro: 'p1',
   llave: `vigilante:${fixture}-orden-${n}:p1`,
   caso_abierto: null,
+  llave_abierta: null,
+  monto_abierto: null,
+  ya_atendido: null,
   ...extra,
 })
 
@@ -107,12 +110,20 @@ describe('El vigilante escribe sus casos', () => {
     const r = await abrirCasosDelVigilante([
       candidato('al-dia', {
         caso_abierto: abierto.id,
+        llave_abierta: abierto.stripeEventId,
+        monto_abierto: '50.00',
         monto: new Prisma.Decimal('80.00'),
         detalle: 'nuevo',
         ultimo_cobro: 'p2',
         llave: `vigilante:${fixture}-orden-al-dia:p2`,
       }),
-      candidato('cerrado', { caso_abierto: cerrado.id, monto: new Prisma.Decimal('99.00'), ultimo_cobro: 'p9' }),
+      candidato('cerrado', {
+        caso_abierto: cerrado.id,
+        llave_abierta: cerrado.stripeEventId,
+        monto_abierto: '50.00',
+        monto: new Prisma.Decimal('99.00'),
+        ultimo_cobro: 'p9',
+      }),
     ])
 
     expect(r).toEqual({ abiertos: 0, actualizados: 1 })
@@ -132,6 +143,8 @@ describe('El vigilante escribe sus casos', () => {
     await abrirCasosDelVigilante([
       candidato('choque', {
         caso_abierto: abierto.id,
+        llave_abierta: abierto.stripeEventId,
+        monto_abierto: '50.00',
         monto: new Prisma.Decimal('70.00'),
         ultimo_cobro: 'p2',
         llave: `vigilante:${fixture}-orden-choque:p2`,
@@ -141,6 +154,29 @@ describe('El vigilante escribe sus casos', () => {
     const ya = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: abierto.id } })
     expect(ya.stripeEventId).toBe(abierto.stripeEventId)
     expect(ya.amount?.toFixed(2)).toBe('70.00')
+  })
+
+  // Codex r3 #5: A leyó el caso con $50 y la llave de p1; B ya lo movió a $80 con p2. A no puede volver a dejar lo viejo.
+  it('an overlapping run cannot overwrite newer evidence (the update requires the key and amount it read)', async () => {
+    const movido = await casoGuardado('traslape', {
+      stripeEventId: `vigilante:${fixture}-orden-traslape:p2`,
+      amount: '80.00',
+      observedState: { detalle: 'de B', ultimoCobro: 'p2' },
+    })
+
+    const r = await abrirCasosDelVigilante([
+      candidato('traslape', {
+        caso_abierto: movido.id,
+        llave_abierta: `vigilante:${fixture}-orden-traslape:p1`,
+        monto_abierto: '50.00',
+        monto: new Prisma.Decimal('50.00'),
+        detalle: 'de A (vieja)',
+        ultimo_cobro: 'p1',
+      }),
+    ])
+
+    expect(r).toEqual({ abiertos: 0, actualizados: 0 })
+    expect(await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: movido.id } })).toEqual(movido)
   })
 
   it('a new finding whose order already has an open case (opened by another run meanwhile) is not inserted', async () => {
@@ -250,14 +286,18 @@ describe('De punta a punta: un sobrepago real', () => {
 
     await cobrar(orderId, 30, 60)
     const segunda = await leer(orderId)
-    expect(segunda).toEqual([expect.objectContaining({ caso_abierto: null, monto: new Prisma.Decimal('80') })])
+    // El excedente es de $80, pero $50 ya los atendió una persona: el caso nuevo es por los $30 que faltan (Codex r3 #3).
+    expect(segunda).toEqual([expect.objectContaining({ caso_abierto: null, monto: new Prisma.Decimal('30'), ya_atendido: '50.00' })])
     await abrirCasosDelVigilante(segunda)
     const abiertos = await prisma.moneyAnomaly.findMany({
       where: { venueId: sucursal, resolvedAt: null, expectedState: { path: ['orderId'], equals: orderId } },
       take: 2,
     })
     expect(abiertos).toHaveLength(1)
-    expect(abiertos[0].amount?.toFixed(2)).toBe('80.00')
+    expect(abiertos[0].amount?.toFixed(2)).toBe('30.00')
+    expect(abiertos[0].observedState).toMatchObject({ yaAtendido: '50.00' })
+    // Y la corrida siguiente lo deja igual: lo escrito es justo lo que la consulta compara.
+    expect(await leer(orderId)).toEqual([])
   })
 
   it('🔴 another run holds the lock → no case inserted, alerts still emitted; once free, the same finding opens', async () => {

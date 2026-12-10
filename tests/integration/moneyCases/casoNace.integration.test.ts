@@ -4,6 +4,8 @@
  * que los 11 escritores de hoy (y los de mañana) quedan cubiertos sin tocarlos.
  */
 import { randomUUID } from 'crypto'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import prisma from '@/utils/prismaClient'
 import { exigirBaseDesechable } from '../payments/webhookCheckpoint.fixture'
 
@@ -108,5 +110,74 @@ describe('Un caso de dinero nace con negocio, responsable y plazo', () => {
     })
     expect(fila?.venueId).toBe(venueId)
     expect(fila?.owner).toBe('Avoqado')
+  })
+})
+
+/**
+ * Codex r3 #9: dos escritores de hoy ya guardan el monto exacto en pesos (texto con 2 decimales) y la bandeja mostraba «—». El
+ * disparador lo copia a `amount` (sólo si viene vacío y el texto es un monto válido), y la migración hace lo mismo con lo viejo.
+ */
+describe('El monto de los escritores que ya lo guardan', () => {
+  const nace = (n: string, category: string, estados: { expectedState?: object; observedState?: object; amount?: string }) =>
+    prisma.moneyAnomaly.create({
+      data: { category, stripeEventId: llave(`monto-${n}`), expectedState: {}, observedState: {}, ...estados },
+    })
+
+  it.each([
+    [
+      'tarjeta capturada fuera: lo recibido',
+      'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE',
+      { observedState: { amountReceived: '250.50' } },
+      '250.50',
+    ],
+    [
+      'tarjeta capturada fuera: lo recibido gana a lo esperado',
+      'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE',
+      { expectedState: { amount: '300.00' }, observedState: { amountReceived: '250.00' } },
+      '250.00',
+    ],
+    [
+      'tarjeta capturada fuera: sin lo recibido, lo esperado',
+      'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE',
+      { expectedState: { amount: '300' }, observedState: { amountReceived: 'n/a' } },
+      '300.00',
+    ],
+    ['cita por pagar atorada: el depósito', 'RESERVATION_CHECKOUT_STUCK', { observedState: { depositAmount: '99.9' } }, '99.90'],
+  ])('%s', async (n, category, estados, esperado) => {
+    const c = await nace(n, category, estados)
+    expect(c.amount?.toFixed(2)).toBe(esperado)
+  })
+
+  it.each([
+    ['texto que no es monto', 'RESERVATION_CHECKOUT_STUCK', { observedState: { depositAmount: '1,500.00' } }],
+    ['negativo', 'RESERVATION_CHECKOUT_STUCK', { observedState: { depositAmount: '-5.00' } }],
+    ['tres decimales', 'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', { observedState: { amountReceived: '1.005' } }],
+    ['más de 10 enteros', 'ONLINE_ORDER_CARD_CAPTURED_OUTSIDE', { observedState: { amountReceived: '12345678901.00' } }],
+    ['otra categoría con un campo parecido', 'PRUEBA_CASO_NACE', { observedState: { amountReceived: '10.00', depositAmount: '10.00' } }],
+  ])('se queda vacío: %s', async (n, category, estados) => {
+    const c = await nace(`vacio-${n}`, category, estados)
+    expect(c.amount).toBeNull()
+  })
+
+  it('el monto que manda el escritor gana', async () => {
+    const c = await nace('explicito', 'RESERVATION_CHECKOUT_STUCK', { observedState: { depositAmount: '99.00' }, amount: '12.00' })
+    expect(c.amount?.toFixed(2)).toBe('12.00')
+  })
+
+  it('la migración llena lo que ya existía (su relleno, leído del archivo de la migración)', async () => {
+    const vieja = await nace('relleno', 'RESERVATION_CHECKOUT_STUCK', { observedState: { depositAmount: '45.50' } })
+    const invalida = await nace('relleno-invalido', 'RESERVATION_CHECKOUT_STUCK', { observedState: { depositAmount: 'x' } })
+    // Antes de la migración no había disparador: se vacía a mano para quedar como una fila vieja.
+    await prisma.moneyAnomaly.updateMany({ where: { id: { in: [vieja.id, invalida.id] } }, data: { amount: null } })
+
+    const sql = readFileSync(join(__dirname, '../../../prisma/migrations/20261209210000_casos_de_dinero/migration.sql'), 'utf8')
+    // El UPDATE del paso 2b, tal cual (las funciones que usa ya existen: las creó la migración).
+    const paso = sql.slice(sql.indexOf('-- 2b.'), sql.indexOf('-- 3.'))
+    const relleno = paso.slice(paso.indexOf('UPDATE "MoneyAnomaly"'), paso.indexOf(';', paso.indexOf('UPDATE "MoneyAnomaly"')))
+    expect(relleno).toContain('SET amount = money_anomaly_amount')
+    await prisma.$executeRawUnsafe(relleno)
+
+    expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: vieja.id } })).amount?.toFixed(2)).toBe('45.50')
+    expect((await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: invalida.id } })).amount).toBeNull()
   })
 })

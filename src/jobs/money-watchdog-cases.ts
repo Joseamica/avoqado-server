@@ -57,7 +57,15 @@ export interface CandidatoDelVigilante {
   ultimo_cobro: string
   llave: string
   caso_abierto: string | null
+  /** Llave y monto del caso abierto tal como se leyeron: la puesta al día sólo aplica si la fila sigue así. */
+  llave_abierta: string | null
+  monto_abierto: Prisma.Decimal | string | null
+  /** Sobrepago: la suma de los casos YA cerrados de la orden (texto con 2 decimales), que el monto ya descuenta. */
+  ya_atendido: string | null
 }
+
+/** La única regla cuyo monto es acumulado: el caso que sigue a uno cerrado lleva sólo lo que falta atender. */
+const CATEGORIA_SOBREPAGO = 'WATCHDOG_OVERPAYMENT'
 
 const literal = (s: string) => `'${s.replace(/'/g, "''")}'`
 
@@ -67,6 +75,9 @@ const literal = (s: string) => `'${s.replace(/'/g, "''")}'`
  *
  * Devuelve sólo lo que hay que ESCRIBIR, para que el tope avance: lo nuevo cuya llave no existe, y lo abierto cuya evidencia
  * cambió. Los casos abiertos se cruzan por hash (`abiertos`), no con una subconsulta por fila.
+ *
+ * 🔴 SOBREPAGO es acumulado (Codex r3 #3): si la orden ya tiene casos cerrados, el monto es el excedente de hoy MENOS lo que ya
+ * se atendió (`ya_atendido`), para que nadie devuelva dos veces la misma parte. Si no queda nada (≤ 0), no nace un caso.
  */
 export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: string[]): string {
   const reglas = Object.entries(CATEGORIA_DEL_VIGILANTE)
@@ -86,20 +97,33 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
     ),
     abiertos AS (
       SELECT DISTINCT ON (m.category, m."expectedState"->>'orderId')
-             m.id, m.category, m."expectedState"->>'orderId' AS order_id, m.amount,
+             m.id, m.category, m."expectedState"->>'orderId' AS order_id, m.amount, m."stripeEventId" AS llave,
              m."observedState"->>'detalle' AS detalle, m."observedState"->>'ultimoCobro' AS ultimo_cobro
       FROM "MoneyAnomaly" m
       WHERE m."resolvedAt" IS NULL AND m.category IN (${reglas.map(([, cat]) => literal(cat)).join(', ')})
       ORDER BY m.category, m."expectedState"->>'orderId', m."detectedAt", m.id
     ),
+    atendidos AS (
+      SELECT m."expectedState"->>'orderId' AS order_id, SUM(m.amount) AS ya_atendido
+      FROM "MoneyAnomaly" m
+      WHERE m."resolvedAt" IS NOT NULL AND m.category = ${literal(CATEGORIA_SOBREPAGO)}
+      GROUP BY 1
+    ),
     k AS (
-      SELECT c.*, 'vigilante:' || c.order_id || ':' || c.ultimo_cobro AS llave, a.id AS caso_abierto,
+      SELECT c."check", c.category, c.venue, c.venue_id, c.order_id, c.order_number, c.detalle, c.ultimo_cobro,
+             c.monto - COALESCE(t.ya_atendido, 0) AS monto,
+             CASE WHEN t.ya_atendido > 0 THEN ROUND(t.ya_atendido, 2)::text END AS ya_atendido,
+             'vigilante:' || c.order_id || ':' || c.ultimo_cobro AS llave, a.id AS caso_abierto, a.llave AS llave_abierta,
              a.amount AS monto_abierto, a.detalle AS detalle_abierto, a.ultimo_cobro AS cobro_abierto
-      FROM c LEFT JOIN abiertos a ON a.category = c.category AND a.order_id = c.order_id
+      FROM c
+      LEFT JOIN abiertos a ON a.category = c.category AND a.order_id = c.order_id
+      LEFT JOIN atendidos t ON c.category = ${literal(CATEGORIA_SOBREPAGO)} AND t.order_id = c.order_id
     )
-    SELECT "check", category, venue, venue_id, order_id, order_number, detalle, monto, ultimo_cobro, llave, caso_abierto
+    SELECT "check", category, venue, venue_id, order_id, order_number, detalle, monto, ultimo_cobro, llave, caso_abierto,
+           llave_abierta, monto_abierto, ya_atendido
     FROM k
     WHERE (caso_abierto IS NULL
+           AND (ya_atendido IS NULL OR monto > 0)
            AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = k.llave AND m.category = k.category))
        OR (caso_abierto IS NOT NULL
            AND (monto_abierto IS DISTINCT FROM monto OR detalle_abierto IS DISTINCT FROM detalle
@@ -109,19 +133,23 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
 }
 
 /**
- * Pone al día los casos abiertos con su evidencia nueva: monto, detalle, último cobro y la llave (así, cerrado, la MISMA
- * evidencia no lo reabre). Si esa llave ya es de otro caso de la regla, conserva la suya. Un caso que alguien cerró
- * entre la lectura y aquí no se toca (`resolvedAt IS NULL`).
+ * Pone al día los casos abiertos con su evidencia nueva: monto, detalle, último cobro (y lo ya atendido) y la llave (así,
+ * cerrado, la MISMA evidencia no lo reabre). Si esa llave ya es de otro caso de la regla, conserva la suya.
+ * Sólo toca la fila si sigue abierta y COMO SE LEYÓ (su llave y su monto, Codex r3 #5): si alguien la cerró, u otra corrida ya
+ * le puso evidencia más nueva, no se pisa; la siguiente corrida la vuelve a evaluar.
  */
 const PONER_AL_DIA_SQL = `
   UPDATE "MoneyAnomaly" m
   SET amount = x.monto,
-      "observedState" = jsonb_build_object('detalle', x.detalle, 'ultimoCobro', x.ultimo_cobro),
+      "observedState" = jsonb_strip_nulls(
+        jsonb_build_object('detalle', x.detalle, 'ultimoCobro', x.ultimo_cobro, 'yaAtendido', x.ya_atendido)),
       "stripeEventId" = CASE
         WHEN EXISTS (SELECT 1 FROM "MoneyAnomaly" o WHERE o."stripeEventId" = x.llave AND o.category = m.category AND o.id <> m.id)
         THEN m."stripeEventId" ELSE x.llave END
-  FROM jsonb_to_recordset($1::jsonb) AS x(id text, monto numeric, detalle text, ultimo_cobro text, llave text)
-  WHERE m.id = x.id AND m."resolvedAt" IS NULL`
+  FROM jsonb_to_recordset($1::jsonb)
+    AS x(id text, monto numeric, detalle text, ultimo_cobro text, llave text, ya_atendido text, llave_leida text, monto_leido numeric)
+  WHERE m.id = x.id AND m."resolvedAt" IS NULL
+    AND m."stripeEventId" = x.llave_leida AND m.amount IS NOT DISTINCT FROM x.monto_leido`
 
 type Db = Pick<Prisma.TransactionClient, '$executeRawUnsafe' | '$queryRawUnsafe' | 'moneyAnomaly'>
 
@@ -148,6 +176,9 @@ export async function abrirCasosDelVigilante(
               detalle: c.detalle,
               ultimo_cobro: c.ultimo_cobro,
               llave: c.llave,
+              ya_atendido: c.ya_atendido,
+              llave_leida: c.llave_abierta,
+              monto_leido: c.monto_abierto === null ? null : String(c.monto_abierto),
             })),
           ),
         )
@@ -173,7 +204,7 @@ export async function abrirCasosDelVigilante(
       venueId: c.venue_id,
       amount: c.monto,
       expectedState: { orderId: c.order_id, ...(c.order_number ? { orderNumber: c.order_number } : {}), venueName: c.venue },
-      observedState: { detalle: c.detalle, ultimoCobro: c.ultimo_cobro },
+      observedState: { detalle: c.detalle, ultimoCobro: c.ultimo_cobro, ...(c.ya_atendido ? { yaAtendido: c.ya_atendido } : {}) },
     })),
   )
   return { abiertos, actualizados }

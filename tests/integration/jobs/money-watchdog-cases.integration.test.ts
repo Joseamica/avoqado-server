@@ -95,12 +95,30 @@ async function cobro(id: string, amount: number, creado = HOY, orderId = 'order'
   ])
 }
 
-async function caso(o: { id: string; llave: string; monto: number; cobro: string; detalle?: string; cerrado?: boolean }) {
+async function caso(o: {
+  id: string
+  llave: string
+  monto: number
+  cobro: string
+  detalle?: string
+  cerrado?: boolean
+  categoria?: string
+  orden?: string
+}) {
   await client.query(
     `INSERT INTO pg_temp."MoneyAnomaly" (id, category, "stripeEventId", "expectedState", "observedState", "resolvedAt", amount)
-     VALUES ($1, 'WATCHDOG_OVERPAYMENT', $2, '{"orderId":"order"}'::jsonb, jsonb_build_object('detalle', $3::text, 'ultimoCobro', $4::text),
+     VALUES ($1, $7, $2, jsonb_build_object('orderId', $8::text), jsonb_build_object('detalle', $3::text, 'ultimoCobro', $4::text),
              $5::timestamp, $6)`,
-    [o.id, o.llave, o.detalle ?? 'otro', o.cobro, o.cerrado ? HOY : null, o.monto],
+    [
+      o.id,
+      o.llave,
+      o.detalle ?? 'otro',
+      o.cobro,
+      o.cerrado ? HOY : null,
+      o.monto,
+      o.categoria ?? 'WATCHDOG_OVERPAYMENT',
+      o.orden ?? 'order',
+    ],
   )
 }
 
@@ -150,14 +168,61 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
     expect(await casos()).toEqual([])
   })
 
-  it('new payment on an explained order opens a new case', async () => {
+  // Codex r3 #3: el excedente es acumulado ($80); los $50 ya los atendió una persona. El caso nuevo lleva sólo lo que falta.
+  it('new payment on an explained order opens a new case for what was NOT attended yet (amount 30.00, yaAtendido 50.00)', async () => {
     await cuenta()
     await cobro('p1', 150)
     await caso({ id: 'm1', llave: 'vigilante:order:p1', monto: 50, cobro: 'p1', cerrado: true })
     await cobro('p2', 30, '2026-12-09 13:00:00')
     expect(await casos()).toEqual([
-      expect.objectContaining({ llave: 'vigilante:order:p2', ultimo_cobro: 'p2', monto: '80.00', caso_abierto: null }),
+      expect.objectContaining({
+        llave: 'vigilante:order:p2',
+        ultimo_cobro: 'p2',
+        monto: '30.00',
+        ya_atendido: '50.00',
+        caso_abierto: null,
+      }),
     ])
+  })
+
+  it('excess unchanged after the close → nothing (a $0 payment changes the key, not the money)', async () => {
+    await cuenta()
+    await cobro('p1', 150)
+    await caso({ id: 'm1', llave: 'vigilante:order:p1', monto: 50, cobro: 'p1', cerrado: true })
+    await cobro('p2', 0, '2026-12-09 13:00:00')
+    expect(await casos()).toEqual([])
+  })
+
+  it('an open successor case is kept up to date with the NET amount', async () => {
+    await cuenta()
+    await cobro('p1', 150)
+    await caso({ id: 'm0', llave: 'vigilante:order:p1', monto: 50, cobro: 'p1', cerrado: true })
+    await cobro('p2', 30, '2026-12-09 13:00:00')
+    await caso({ id: 'm1', llave: 'vigilante:order:p2', monto: 30, cobro: 'p2' })
+    await cobro('p3', 20, '2026-12-09 14:00:00')
+    expect(await casos()).toEqual([
+      expect.objectContaining({ caso_abierto: 'm1', llave_abierta: 'vigilante:order:p2', monto: '50.00', ya_atendido: '50.00' }),
+    ])
+  })
+
+  it('only the overpayment discounts what was attended (another rule keeps its full amount)', async () => {
+    await client.query(
+      `INSERT INTO pg_temp."Order" VALUES
+        ('neg', 'venue', 'N', 'TPV', 'AVOQADO', 'PENDING', 'PENDING', 100, 0, 0, 0, 0, -30, 0, $1, $1, NULL)`,
+      [HOY],
+    )
+    await caso({
+      id: 'mn',
+      llave: 'vigilante:neg:sin-cobro',
+      monto: 30,
+      cobro: 'sin-cobro',
+      cerrado: true,
+      categoria: 'WATCHDOG_NEGATIVE_TOTAL',
+      orden: 'neg',
+    })
+    await cobro('pn', 10, HOY, 'neg')
+    const filas = (await casos()).filter(f => f.check === 'TOTAL NEGATIVO')
+    expect(filas).toEqual([expect.objectContaining({ llave: 'vigilante:neg:pn', monto: '30.00', ya_atendido: null })])
   })
 
   it.each([
