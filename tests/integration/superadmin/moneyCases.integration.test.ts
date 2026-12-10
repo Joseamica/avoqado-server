@@ -245,6 +245,29 @@ describe('SUPERADMIN · casos de dinero', () => {
     expect(despuesCerrados.vencidos).toBe(despuesAbiertos.vencidos)
   })
 
+  it('totalDelEstado counts the requested tab (open vs closed), independent of the page', async () => {
+    const abAntes = (await get('?estado=abiertos&limit=1')).body.data
+    const ceAntes = (await get('?estado=cerrados&limit=1')).body.data
+    const abierto = await sembrar()
+    const cerrado1 = await sembrar()
+    const cerrado2 = await sembrar()
+    for (const f of [cerrado1, cerrado2]) {
+      await prisma.moneyAnomaly.update({
+        where: { id: f.id },
+        data: { resolvedAt: new Date(), resolvedBy: superId, resolutionKind: 'EXPLICADO', resolution: 'Cerrado de prueba' },
+      })
+    }
+    const ab = (await get('?estado=abiertos&limit=1')).body.data
+    const ce = (await get('?estado=cerrados&limit=1')).body.data
+    expect(ab.totalDelEstado).toBe(abAntes.totalDelEstado + 1)
+    expect(ce.totalDelEstado).toBe(ceAntes.totalDelEstado + 2)
+    // `total` y `vencidos` siguen siendo los de abiertos en las dos pestañas, con la página de 1 fila.
+    expect(ab.totalDelEstado).toBe(ab.total)
+    expect(ce.total).toBe(ab.total)
+    expect(ce.vencidos).toBe(ab.vencidos)
+    expect(abierto.id).toBeTruthy()
+  })
+
   it('closes as EXPLICADO and stores the staff id', async () => {
     const c = await sembrar({ amount: new Prisma.Decimal('250.5') })
     const res = await cerrar(c.id, { tipo: 'EXPLICADO', texto: '  Era una prueba del negocio  ', montoVisto: '250.50' })

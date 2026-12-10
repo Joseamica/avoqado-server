@@ -133,10 +133,13 @@ export async function listMoneyCases(params: { estado: 'abiertos' | 'cerrados'; 
       : { resolvedAt: { not: null } }
   }
 
-  const [filas, total, vencidos] = await Promise.all([
+  const abiertos = params.estado === 'abiertos'
+  const [filas, total, vencidos, cerradosTotal] = await Promise.all([
     prisma.moneyAnomaly.findMany({ where, orderBy, take: take + 1, select: SELECT }),
     prisma.moneyAnomaly.count({ where: { resolvedAt: null } }),
     prisma.moneyAnomaly.count({ where: { resolvedAt: null, dueAt: { lt: ahora } } }),
+    // Sólo la pestaña de cerrados necesita su propio total (el pie «Mostrando N de M»); en abiertos ya es `total`.
+    abiertos ? Promise.resolve(0) : prisma.moneyAnomaly.count({ where: { resolvedAt: { not: null } } }),
   ])
   const hayMas = filas.length > take
   const pagina = hayMas ? filas.slice(0, take) : filas
@@ -146,6 +149,8 @@ export async function listMoneyCases(params: { estado: 'abiertos' | 'cerrados'; 
     casos: await armar(pagina, ahora),
     total,
     vencidos,
+    /** Cuántos casos tiene la pestaña pedida, sin importar la página (`total` y `vencidos` son siempre los de abiertos). */
+    totalDelEstado: abiertos ? total : cerradosTotal,
     nextCursor: hayMas && ultima ? codificar({ k: iso(ultima[campo]), id: ultima.id }) : null,
   }
 }
