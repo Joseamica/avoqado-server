@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { addItemsToOrder, createOrderWithItems as crearEnTerminal, voidItems } from '@/services/tpv/order.tpv.service'
 import { applyAutomaticDiscounts, applyDiscountToOrder, removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
+import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({
@@ -265,5 +266,61 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe, nun
     } finally {
       await prisma.discount.updateMany({ where: { id: { in: [cien.id, fijo.id] } }, data: { active: false } })
     }
+  })
+})
+
+// hz:2a215c44:D6 (Codex r7 #1 de D1): el fijo guardó lo que le cupo, pero una ronda le da un centavo más al % que se sirve antes y el
+// fijo ya no puede repartir todo su importe. Antes la cabecera conservaba ese centavo y la factura con IVA mezclado se bloqueaba.
+describe('🔴 hz:2a215c44:D6 — una ronda que le quita un centavo al fijo no bloquea la factura', () => {
+  it('A $100.04 y B $100; 10 % a la categoría de A y $100 fijos a A; ronda de C $100.03 (IVA 0 %) ⇒ el fijo baja a $90.03 y la factura cuadra', async () => {
+    const x = (await prisma.menuCategory.create({ data: { venueId, name: 'X6', slug: `x6-${venueId}` } })).id
+    const y = (await prisma.menuCategory.create({ data: { venueId, name: 'Y6', slug: `y6-${venueId}` } })).id
+    const producto = async (categoryId: string, sku: string, price: number, ivaTratamiento: 'IVA_16' | 'IVA_0') =>
+      (await prisma.product.create({ data: { venueId, categoryId, name: sku, sku, price, ivaTratamiento } })).id
+    const a = await producto(x, 'D6-A', 100.04, 'IVA_16')
+    const b = await producto(y, 'D6-B', 100, 'IVA_16')
+    const c = await producto(x, 'D6-C', 100.03, 'IVA_0')
+    // CAJERA · TPV SOLA → MESAS.
+    const o = await crearEnTerminal(venueId, {
+      items: [
+        { productId: a, quantity: 1, unitPrice: 100.04 },
+        { productId: b, quantity: 1, unitPrice: 100 },
+      ],
+      staffId,
+      taxAmount: 0,
+      subtotal: 200.04,
+      total: 200.04,
+      tip: 0,
+    } as any)
+    const diez = await descuento('PERCENTAGE', 10, { categoria: x })
+    const fijo = await descuento('FIXED_AMOUNT', 100, { producto: a })
+    expect(await aplicar(o.id, diez.id)).toMatchObject({ success: true, amount: 10 })
+    expect(await aplicar(o.id, fijo.id)).toMatchObject({ success: true, amount: 90.04 })
+    expect((await filaDe(o.id, fijo.id)).reparto).toMatchObject({ alcance: 'DIRIGIDO', guardaLoQueCabe: true })
+    expect(await cabecera(o.id)).toEqual({ subtotal: 200.04, descuento: 100.04, total: 100 })
+
+    // MESERO agrega C: el 10 % pasa a $20.01 y le pone $10.01 a A (antes $10.00); al fijo le quedan $90.03 en A.
+    await ronda(o.id, c)
+    expect(await importe(o.id, diez.id)).toBe(20.01)
+    expect(await importe(o.id, fijo.id)).toBe(90.03)
+    expect(await repartido(o.id, fijo.id)).toBe(90.03)
+    expect(await cabecera(o.id)).toEqual({ subtotal: 300.07, descuento: 110.04, total: 190.03 })
+
+    // Lo que lee la factura: la cabecera, cada renglón con su IVA y cada fila con su reparto.
+    const orden = await prisma.order.findUniqueOrThrow({
+      where: { id: o.id },
+      include: { items: { include: { product: { select: { ivaTratamiento: true } } } }, orderDiscounts: true },
+    })
+    const factura = descuentoDeCuentaPorRenglon({
+      cabeceraCents: Math.round(Number(orden.discountAmount) * 100),
+      renglones: orden.items.map(i => ({
+        llave: i.id,
+        propioEnCabeceraCents: 0,
+        vivo: { grupoIva: i.product!.ivaTratamiento, disponibleCents: Math.round(Number(i.total) * 100) },
+      })),
+      filas: orden.orderDiscounts.map(f => ({ amount: f.amount, reparto: f.reparto })),
+    })
+    expect(factura.motivos).toEqual([])
+    expect(Object.values(factura.porLlave).reduce((s, n) => s + n, 0)).toBe(11004)
   })
 })

@@ -379,6 +379,8 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     const nuevas = cuentaConAyC(deA(10))
     expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
     expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
+    // hz:2a215c44:D6: el fijo de producto lo declara, para que una ronda que le quite lugar lo baje a lo que reparte.
+    expect(nuevas[0].reparto).toMatchObject({ alcance: 'DIRIGIDO', guardaLoQueCabe: true })
   })
 
   // Codex r3 #1: el 100 % de X guardado sobre B; el DUEÑO mueve A a X con la mesa abierta. Con el fijo de $80 en la cuenta provisional, el
@@ -510,6 +512,8 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     )
     expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
     expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
+    // hz:2a215c44:D6: el 2×1 no lleva la marca: un recálculo no lo baja (R10).
+    expect(nuevas[0].reparto.guardaLoQueCabe).toBeUndefined()
   })
 })
 
