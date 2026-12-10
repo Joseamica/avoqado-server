@@ -615,6 +615,9 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     expect(sql).toContain(`t."serialNumber" = 'AVQD-' || h.serial`)
     expect(sql).toContain('ma."blumonSerialNumber" = h.serial')
     expect(sql).toContain('count(DISTINCT s.v) = 1')
+    // El serial se recorta como el receptor (también tabuladores) y la terminal vale por la sucursal estampada al llegar (Codex r4).
+    expect(sql).toContain(String.raw`'^\s+|\s+$', '', 'g'`)
+    expect(sql).toContain('COALESCE(h.estampada,')
     expect(sql).not.toMatch(/LIKE '%|startsWith/) // nunca un match aproximado del serial
     // Una sola consulta de lectura para todo el lote: ningún viaje por aviso.
     expect(db.$queryRawUnsafe.mock.calls.filter(([q]) => String(q).includes('"Terminal"'))).toHaveLength(1)

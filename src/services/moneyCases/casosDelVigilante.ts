@@ -447,7 +447,8 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
  * 24 h (`markOrphaned`). Monto = el del aviso, en pesos (con propina); si no es un importe que quepa en la columna, sin monto (Codex
  * r1 #5: uno malo no debe tumbar el lote).
  * Sucursal: las mismas dos identidades del serial que usa la conciliación (`resolveBlumonScope`, regla de seriales virtuales):
- * la terminal física `AVQD-<serial>` y las sucursales que configuran la afiliación con ese serial, por match EXACTO. Sólo si dan
+ * la terminal física (la sucursal que el receptor estampó al llegar; sin estampa, la terminal `AVQD-<serial>` de hoy) y las
+ * sucursales que configuran la afiliación con ese serial, por match EXACTO. Sólo si dan
  * UNA sola sucursal; si dan varias (afiliación compartida) o ninguna, «sin negocio», con su serial y comercio a la vista: una
  * sucursal adivinada puede ser la equivocada (Codex r2 #4 y r3 #1 de D1/D3). Se calcula en la MISMA consulta, sin un viaje por
  * aviso, así un lote grande no agota la transacción (Codex r3 #5). No se guardan los datos de la tarjeta.
@@ -467,8 +468,9 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
       Array<{ id: string; venue_id: string | null; recibido: Date; payload: Record<string, unknown> | null }>
     >(
       `WITH huerfanos AS (
-         SELECT e.id, e."createdAt" AS recibido, e.payload,
-                regexp_replace(btrim(COALESCE(e.payload->>'serialNumber', '')), '^AVQD-', '') AS serial
+         SELECT e.id, e."createdAt" AS recibido, e.payload, e."venueId" AS estampada,
+                -- Igual que el receptor (trim() de JS quita también tabuladores y saltos): Codex r4.
+                regexp_replace(regexp_replace(COALESCE(e.payload->>'serialNumber', ''), '^\\s+|\\s+$', '', 'g'), '^AVQD-', '') AS serial
          FROM "ProviderEventLog" e
          WHERE e.status = 'ERROR' AND e."errorReason" = $2 AND e."eventId" LIKE 'blumon-tpv-%'
            AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
@@ -478,8 +480,10 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
        )
        SELECT h.id, h.recibido, h.payload,
               (SELECT CASE WHEN count(DISTINCT s.v) = 1 THEN min(s.v) END
-               FROM (SELECT t."venueId" AS v FROM "Terminal" t
-                     WHERE h.serial <> '' AND t."serialNumber" = 'AVQD-' || h.serial
+               -- La terminal física: la sucursal que el receptor estampó al llegar el aviso (si después la movieron, ésa sigue
+               -- siendo donde se cobró: Codex r4); sin estampa, la de hoy.
+               FROM (SELECT COALESCE(h.estampada,
+                       (SELECT t."venueId" FROM "Terminal" t WHERE h.serial <> '' AND t."serialNumber" = 'AVQD-' || h.serial)) AS v
                      UNION ALL
                      SELECT c."venueId" FROM "MerchantAccount" ma
                      JOIN "VenuePaymentConfig" c ON ma.id IN (c."primaryAccountId", c."secondaryAccountId", c."tertiaryAccountId")

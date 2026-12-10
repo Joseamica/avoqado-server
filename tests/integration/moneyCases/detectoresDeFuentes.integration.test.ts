@@ -201,6 +201,19 @@ beforeAll(async () => {
     venueId,
     payload: { amount: '80.50', serialNumber: serialDeVarias },
   })
+  // Serial con un tabulador al final: se recorta como lo hace el receptor (Codex r4).
+  await aviso('huerfanoConTabulador', {
+    status: 'ERROR',
+    errorReason: 'ORPHANED',
+    payload: { amount: '20.00', serialNumber: `${serialDeUna}\t` },
+  })
+  // La terminal se movió a otra sucursal después del cargo: vale la sucursal que el receptor estampó al llegar (Codex r4).
+  await aviso('huerfanoTerminalMovida', {
+    status: 'ERROR',
+    errorReason: 'ORPHANED',
+    venueId,
+    payload: { amount: '25.00', serialNumber: serialDeTerminal },
+  })
   // Sólo la terminal física (con el prefijo en el aviso): su sucursal.
   await aviso('huerfanoDeTerminal', {
     status: 'ERROR',
@@ -283,6 +296,12 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     expect(raro).toEqual(expect.objectContaining({ venueId, amount: null }))
     expect(await caso(`blumon-huerfano:${ids.huerfanoDeTerminal}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
       expect.objectContaining({ venueId: sucursalUnica }),
+    )
+    expect(await caso(`blumon-huerfano:${ids.huerfanoConTabulador}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
+      expect.objectContaining({ venueId }),
+    )
+    expect(await caso(`blumon-huerfano:${ids.huerfanoTerminalMovida}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
+      expect.objectContaining({ venueId }),
     )
     expect(await cuantos(`blumon-huerfano:${ids.huerfanoYaConCobro}`)).toBe(0)
 
