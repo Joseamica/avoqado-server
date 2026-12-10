@@ -13,6 +13,7 @@ import {
   type DatosDeTarjetaTardia,
 } from '../shared/avisoDeTarjetaTardia'
 import { abrirCasosDeDepositosRechazados } from './depositosRechazados'
+import { abrirCasosDeCobrosEnSucursalSinVentas } from './cobrosEnSucursalSinVentas'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -382,6 +383,12 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
       porDetector.depositosRechazados = await abrirCasosDeDepositosRechazados()
     } catch (err) {
       logger.error('❌ [Casos de dinero] depósitos rechazados', { error: mensaje(err) })
+    }
+    // hz:cf0cb7d8:D4 (dirección «B»): el cobro en una sucursal con las ventas apagadas, desde su aviso de la bitácora.
+    try {
+      porDetector.cobrosEnSucursalSinVentas = await abrirCasosDeCobrosEnSucursalSinVentas()
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] cobros en sucursal sin ventas', { error: mensaje(err) })
     }
   }
   return porDetector

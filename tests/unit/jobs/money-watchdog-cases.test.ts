@@ -109,11 +109,13 @@ function responder(r: {
   cobros?: unknown
   tardias?: unknown
   depositos?: unknown
+  sucursal?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
     if (sql.includes('pg_try_advisory_xact_lock')) return Promise.resolve([{ ok: r.candado ?? true }])
     if (sql.includes('FOR UPDATE OF m SKIP LOCKED')) return valor(r.vencidos)
+    if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
     if (sql.includes('FROM "ActivityLog" a')) return valor(r.tardias)
     if (sql.includes('FROM "Reservation" r')) return valor(r.depositos)
     if (sql === SQL.casos) return valor(r.casos)
@@ -136,7 +138,7 @@ describe('abrirCasosPorDetectores', () => {
 
     const r = await casos.abrirCasosPorDetectores([candidato('a')])
 
-    expect(r).toEqual({ tarjetasTardias: 0, depositosRechazados: 0 })
+    expect(r).toEqual({ tarjetasTardias: 0, depositosRechazados: 0, cobrosEnSucursalSinVentas: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vigilante', expect.objectContaining({ error: 'base caída' }))
     // Cada detector va en su punto de guardado: el que falla se deshace solo y el escalado sí corre.
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('ROLLBACK TO SAVEPOINT'))
@@ -157,6 +159,7 @@ describe('abrirCasosPorDetectores', () => {
       vigilante: 1,
       tarjetasTardias: 0,
       depositosRechazados: 0,
+      cobrosEnSucursalSinVentas: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] vencidos', expect.objectContaining({ error: 'candado' }))
   })
@@ -375,7 +378,7 @@ describe('el vigilante con sus casos', () => {
     await new MoneyIntegrityWatchdogJob().runNow(NOW)
 
     expect(info).toHaveBeenCalledWith('💰 [Casos de dinero] abiertos', {
-      porDetector: { vigilante: 1, tarjetasTardias: 0, depositosRechazados: 0 },
+      porDetector: { vigilante: 1, tarjetasTardias: 0, depositosRechazados: 0, cobrosEnSucursalSinVentas: 0 },
     })
   })
 
@@ -445,14 +448,14 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
 
   it('va DESPUÉS de los vencidos y en su propia transacción con tope: nunca los retrasa ni los revierte (Codex r5 #3)', async () => {
     responder({ tardias: new Error('bitácora lenta') })
-    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, depositosRechazados: 0 })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, depositosRechazados: 0, cobrosEnSucursalSinVentas: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
     const orden = consultas()
     expect(orden.findIndex(q => q.includes('FOR UPDATE OF m SKIP LOCKED'))).toBeLessThan(
       orden.findIndex(q => q.includes('FROM "ActivityLog" a')),
     )
-    expect(db.$transaction).toHaveBeenCalledTimes(3)
+    expect(db.$transaction).toHaveBeenCalledTimes(4)
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${casos.LIMITE_DE_TARJETAS_TARDIAS_MS}`)
   })
 
@@ -484,7 +487,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
 
   it('el de depósitos va después de las tarjetas tardías, con su tope; si falla, se reporta y no borra lo demás', async () => {
     responder({ depositos: new Error('reservas lentas') })
-    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, tarjetasTardias: 0 })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, tarjetasTardias: 0, cobrosEnSucursalSinVentas: 0 })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] depósitos rechazados', expect.objectContaining({ error: 'reservas lentas' }))
     const orden = consultas()
     expect(orden.findIndex(q => q.includes('FROM "ActivityLog" a'))).toBeLessThan(orden.findIndex(q => q.includes('FROM "Reservation" r')))
@@ -492,6 +495,56 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     expect(sql).toContain('"refundStatus" = \'FAILED\' AND r."depositStatus" = \'PAID\'')
     expect(sql).toMatch(/LIMIT 500/)
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_DEPOSITOS_RECHAZADOS_MS}`)
+  })
+
+  // hz:cf0cb7d8:D4 (dirección «B»): el aviso de la bitácora de un cobro en una sucursal con las ventas apagadas abre su caso.
+  it('un aviso de cobro en sucursal sin ventas ⇒ abre su caso con la llave del cobro, su monto y el detalle', async () => {
+    responder({
+      sucursal: [
+        {
+          llave: 'sucursal-sin-ventas:pay-1',
+          venue_id: 'venue',
+          data: { via: 'cobro-de-cuenta', paymentId: 'pay-1', orderId: 'ord-1' },
+          monto: '115.00',
+        },
+      ],
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    const r = await casos.abrirCasosPorDetectores([])
+
+    expect(r.cobrosEnSucursalSinVentas).toBe(1)
+    const llamada = db.moneyAnomaly.createMany.mock.calls.find(([a]) => a.data[0]?.category === 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE')
+    expect(llamada?.[0]).toEqual({
+      data: [
+        expect.objectContaining({
+          stripeEventId: 'sucursal-sin-ventas:pay-1',
+          venueId: 'venue',
+          amount: '115.00',
+          expectedState: expect.objectContaining({ paymentId: 'pay-1', orderId: 'ord-1' }),
+          observedState: expect.objectContaining({ via: 'cobro-de-cuenta' }),
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('el de cobros en sucursal sin ventas va al final, con tope; si falla, se reporta y no borra lo demás', async () => {
+    responder({ sucursal: new Error('bitácora lenta') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, tarjetasTardias: 0, depositosRechazados: 0 })
+    expect(error).toHaveBeenCalledWith(
+      '❌ [Casos de dinero] cobros en sucursal sin ventas',
+      expect.objectContaining({ error: 'bitácora lenta' }),
+    )
+    const orden = consultas()
+    expect(orden.findIndex(q => q.includes('FROM "Reservation" r'))).toBeLessThan(
+      orden.findIndex(q => q.includes("'sucursal-sin-ventas:'")),
+    )
+    const sql = orden.find(q => q.includes("'sucursal-sin-ventas:'")) ?? ''
+    expect(sql).toContain('make_interval(days => $1::int)')
+    expect(sql).toMatch(/LIMIT 500/)
+    const params = db.$queryRawUnsafe.mock.calls.find(([q]) => String(q).includes("'sucursal-sin-ventas:'"))?.slice(1)
+    expect(params).toEqual([30, 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE', 'CAPTURED_PAYMENT_IN_SALES_DISABLED_VENUE'])
   })
 
   it('otra corrida trae el candado ⇒ tampoco corre este detector', async () => {
