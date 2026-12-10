@@ -273,6 +273,8 @@ describe('🔴 hz:2a215c44:D1 — un fijo de producto guarda lo que le cabe, nun
 // fijo ya no puede repartir todo su importe. Antes la cabecera conservaba ese centavo y la factura con IVA mezclado se bloqueaba.
 describe('🔴 hz:2a215c44:D6 — una ronda que le quita un centavo al fijo no bloquea la factura', () => {
   it('A $100.04 y B $100; 10 % a la categoría de A y $100 fijos a A; ronda de C $100.03 (IVA 0 %) ⇒ el fijo baja a $90.03 y la factura cuadra', async () => {
+    // El negocio factura con IVA por producto (C va con tasa 0 %): sin esto la base no deja crear C.
+    await prisma.venueIvaPorProducto.create({ data: { venueId } })
     const x = (await prisma.menuCategory.create({ data: { venueId, name: 'X6', slug: `x6-${venueId}` } })).id
     const y = (await prisma.menuCategory.create({ data: { venueId, name: 'Y6', slug: `y6-${venueId}` } })).id
     const producto = async (categoryId: string, sku: string, price: number, ivaTratamiento: 'IVA_16' | 'IVA_0') =>
