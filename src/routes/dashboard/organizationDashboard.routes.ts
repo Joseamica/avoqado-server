@@ -5,7 +5,7 @@
  */
 import { Router, Request, Response, NextFunction } from 'express'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
-import { esDuenoDeEstaOrganizacionOSuperadmin } from '@/services/access/duenoDeEstaOrganizacion'
+import { esDuenoDeEstaOrganizacionOSuperadmin, esSesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
 import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '@/services/access/supervisorDeLaOrganizacion'
 import { z } from 'zod'
@@ -157,34 +157,34 @@ async function requireOrgManager(req: Request, res: Response, next: NextFunction
 }
 
 /**
- * Middleware: sólo el DUEÑO de la organización (o el superadmin de verdad) lee su «Registro de actividad»
- * (hz:7dcf398f:D1). Con `checkOrgAccess` solo, una cajera de UNA sucursal leía por la API quién hizo qué en
- * TODAS las sucursales.
+ * ¿Puede esta sesión leer el «Registro de actividad» de TODA la organización? (hz:7dcf398f:D1). Con `checkOrgAccess`
+ * solo, una cajera de UNA sucursal leía por la API quién hizo qué en TODAS las sucursales.
  *
- * Es la regla con la que el dueño ya hereda OWNER en cada sucursal de su organización
- * (`esDuenoDeLaOrganizacion`: fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal
- * suya), así que no le abre nada que no viera ya sucursal por sucursal (`activity:read`, sólo OWNER). Es
- * también quien abre esa pantalla en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que
- * `requireOrgOwner`: ésa deja fuera a la cuenta vieja, que hoy sí la usa.
+ * - «Ver como»: cuenta lo que vería la persona o el puesto simulado, nunca quién opera, y sólo si quien opera sigue
+ *   siendo superadmin en la base (modo persona: esa persona es dueña; modo puesto: el puesto es OWNER en la org del token).
+ * - Superadmin de verdad (en la base, aunque su token diga otro puesto).
+ * - El dueño, con la regla con la que ya hereda OWNER en cada sucursal de su organización (`esDuenoDeLaOrganizacion`:
+ *   fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal suya), así que no le abre nada que
+ *   no viera sucursal por sucursal (`activity:read`, sólo OWNER). Sólo desde su propio panel: una sesión de aparato
+ *   abierta por PIN (TPV, POS) o la de la ayuda por WhatsApp es de UNA sucursal (`esSesionDelPanel`).
+ *
+ * Es quien abre esa pantalla en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que `requireOrgOwner`:
+ * ésa deja fuera a la cuenta vieja, que hoy sí la usa.
  */
+async function puedeLeerLaBitacoraDeLaOrg(sesion: any, orgId: string): Promise<boolean> {
+  if (!sesion?.userId || !orgId) return false
+  if (sesion.isImpersonating) {
+    if (!(await esSuperadminReal(sesion.realUserId ?? sesion.userId))) return false
+    if (sesion.impersonation?.mode === 'role') return sesion.role === 'OWNER' && sesion.orgId === orgId
+    return esDuenoDeLaOrganizacion(sesion.userId, orgId)
+  }
+  if (await esSuperadminReal(sesion.userId)) return true
+  return esSesionDelPanel(sesion) && esDuenoDeLaOrganizacion(sesion.userId, orgId)
+}
+
 async function requireDuenoDeLaOrganizacion(req: Request, res: Response, next: NextFunction) {
   try {
-    const sesion = (req as any).authContext
-    const orgId = req.params.orgId
-    if ((await esSuperadminDeLaSesion(sesion)) || (!!sesion?.userId && (await esDuenoDeLaOrganizacion(sesion.userId, orgId)))) {
-      return next()
-    }
-    // «Ver como» el puesto de DUEÑO (impersonación de rol): el `userId` es el del superadmin, sin membresía propia. Ve lo
-    // que vería el dueño, sólo en la organización del token y si quien actúa sigue siendo superadmin (como `checkOrgAccess`).
-    if (
-      sesion?.isImpersonating &&
-      sesion.impersonation?.mode === 'role' &&
-      sesion.role === 'OWNER' &&
-      sesion.orgId === orgId &&
-      (await esSuperadminReal(sesion.realUserId ?? sesion.userId))
-    ) {
-      return next()
-    }
+    if (await puedeLeerLaBitacoraDeLaOrg((req as any).authContext, req.params.orgId)) return next()
     return res.status(403).json({
       success: false,
       error: 'owner_required',

@@ -52,6 +52,9 @@ const SUCURSAL: Array<{ staffId: string; venueId: string; organizationId: string
   { staffId: 'admin-sucursal', venueId: VENUE_A, organizationId: ORG, role: 'ADMIN' },
   { staffId: 'duena-vieja', venueId: VENUE_A, organizationId: ORG, role: 'OWNER' }, // cuenta vieja: OWNER de sucursal, MEMBER de la org
   { staffId: 'super-1', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' },
+  { staffId: 'super-dueno', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' }, // superadmin Y dueño de ORG
+  { staffId: 'admin-ascendido', venueId: VENUE_A, organizationId: ORG, role: 'ADMIN' }, // ADMIN de sucursal…
+  { staffId: 'admin-ascendido', venueId: 'venue-plataforma', organizationId: 'org-plataforma', role: 'SUPERADMIN' }, // …recién hecho superadmin
 ]
 /** Filas `StaffOrganization`. */
 const ORGANIZACION: Array<{ staffId: string; organizationId: string; role: string; isActive: boolean }> = [
@@ -63,6 +66,8 @@ const ORGANIZACION: Array<{ staffId: string; organizationId: string; role: strin
   { staffId: 'admin-org', organizationId: ORG, role: 'ADMIN', isActive: true },
   { staffId: 'duena-vieja', organizationId: ORG, role: 'MEMBER', isActive: true },
   { staffId: 'dueno-org', organizationId: ORG, role: 'OWNER', isActive: true },
+  { staffId: 'super-dueno', organizationId: ORG, role: 'OWNER', isActive: true },
+  { staffId: 'admin-ascendido', organizationId: ORG, role: 'MEMBER', isActive: true },
 ]
 
 function coincideRol(filtro: unknown, rol: string): boolean {
@@ -174,6 +179,84 @@ describe.each(PUERTAS)('%s', (_label, pedir, servicio) => {
 
   it('un token que dice SUPERADMIN de quien ya no lo es → 403', async () => {
     const res = await pedir('cajero', 'SUPERADMIN')
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['la TPV (sesión abierta por PIN)', { terminalSerialNumber: 'AVQD-123' }],
+    ['el POS (sesión de aparato)', { origen: 'POS' }],
+    ['la ayuda por WhatsApp', { venueId: 'support-personal' }],
+  ])('🔴 el dueño desde %s → 403: esa sesión es de UNA sucursal', async (_l, extra) => {
+    const res = await pedirComo(pedir, { userId: 'dueno-org', orgId: ORG, venueId: VENUE_A, role: 'OWNER', ...extra })
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it('un superadmin recién ascendido cuyo token aún dice ADMIN sí la ve (manda la base)', async () => {
+    const res = await pedir('admin-ascendido', 'ADMIN')
+
+    expect(res.status).toBe(200)
+    expect(servicio()).toHaveBeenCalledTimes(1)
+  })
+
+  it('el superadmin en «Ver como» a la dueña (persona) sí la ve', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'dueno-org',
+      realUserId: 'super-1',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'OWNER',
+      isImpersonating: true,
+      impersonation: { mode: 'user', impersonatedUserId: 'dueno-org' },
+    })
+
+    expect(res.status).toBe(200)
+    expect(servicio()).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 «Ver como» a la dueña (persona) de alguien que ya no es superadmin → 403', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'dueno-org',
+      realUserId: 'cajero',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'OWNER',
+      isImpersonating: true,
+      impersonation: { mode: 'user', impersonatedUserId: 'dueno-org' },
+    })
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it('🔴 el superadmin en «Ver como» a una cajera (persona) → 403, como la cajera', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'cajero',
+      realUserId: 'super-1',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'CASHIER',
+      isImpersonating: true,
+      impersonation: { mode: 'user', impersonatedUserId: 'cajero' },
+    })
+
+    expect(res.status).toBe(403)
+    expect(servicio()).not.toHaveBeenCalled()
+  })
+
+  it('🔴 un superadmin que TAMBIÉN es dueño, en «Ver como» CAJERA (rol) → 403: cuenta el puesto simulado', async () => {
+    const res = await pedirComo(pedir, {
+      userId: 'super-dueno',
+      realUserId: 'super-dueno',
+      orgId: ORG,
+      venueId: VENUE_A,
+      role: 'CASHIER',
+      isImpersonating: true,
+      impersonation: { mode: 'role' },
+    })
 
     expect(res.status).toBe(403)
     expect(servicio()).not.toHaveBeenCalled()
