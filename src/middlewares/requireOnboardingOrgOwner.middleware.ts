@@ -22,6 +22,21 @@ import { redactUrlSecrets } from './requestLogger'
 interface AuthContextShape {
   userId?: string
   role?: string
+  venueId?: string
+  origen?: string
+  terminalSerialNumber?: string
+}
+
+/**
+ * hz:9ec1f8a5:D3: el progreso del alta trae la CLABE y las ligas del KYC (INE, carátula bancaria). Una sesión de aparato
+ * abierta por PIN (TPV: `terminalSerialNumber`; POS: `origen`) o la de la ayuda por WhatsApp es de un aparato compartido:
+ * no entra al alta aunque la persona sea la dueña. Ninguna app de aparato usa el alta (sólo DASHBOARD y SUPERADMIN).
+ * «Ver como» sí pasa, a propósito: lo opera un superadmin.
+ */
+function exigeSesionDelPanel(authContext: AuthContextShape): void {
+  if (authContext.terminalSerialNumber || authContext.origen || authContext.venueId === 'support-personal') {
+    throw new ForbiddenError('El alta del negocio sólo se hace desde el panel de Avoqado, no desde un aparato', 'PANEL_SESSION_REQUIRED')
+  }
 }
 
 /** Resuelve la organización del parámetro; separado para poder reusarlo con `venueId`. */
@@ -29,6 +44,8 @@ async function exigeOwner(authContext: AuthContextShape | undefined, organizatio
   if (!authContext?.userId) throw new UnauthorizedError('Necesitas iniciar sesión', 'AUTH_REQUIRED')
 
   // SUPERADMIN pasa, igual que en `requireOrgOwner`: es quien resuelve altas atoradas.
+  // Antes que el superadmin: un SUPERADMIN que entró por PIN a un aparato tampoco abre el alta (Codex r1 de D3).
+  exigeSesionDelPanel(authContext)
   if (await esSuperadminDeLaSesion(authContext)) return
 
   if (!organizationId) throw new ForbiddenError('Solo el propietario de este negocio puede hacer esto', 'ORG_OWNER_REQUIRED')
@@ -104,6 +121,7 @@ export async function requireOnboardingVenueOwner(req: Request, res: Response, n
   try {
     const authContext = (req as unknown as { authContext?: AuthContextShape }).authContext
     if (!authContext?.userId) throw new UnauthorizedError('Necesitas iniciar sesión', 'AUTH_REQUIRED')
+    exigeSesionDelPanel(authContext)
     if (await esSuperadminDeLaSesion(authContext)) return next()
 
     const venue = await prisma.venue.findUnique({ where: { id: req.params.venueId }, select: { organizationId: true } })
