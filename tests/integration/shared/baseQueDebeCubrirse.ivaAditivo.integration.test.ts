@@ -27,6 +27,10 @@ const VENUE_NAME = '0000 Vigilante IVA aditivo'
 let organizationId: string
 let venueId: string
 const ordenes: Record<string, string> = {}
+// El barrido lee TODA la base, de la más vieja a la más nueva, con tope de 500: sin este «desde», 500 cuentas viejas
+// que dejaron otros archivos del mismo proceso dejan las nuestras fuera y la prueba falla con el producto sano
+// (hz:e34f447d:D1). Es la primera `createdAt` que sembramos, leída de la base (mismo reloj que compara el barrido).
+let desde: Date
 
 interface Siembra {
   clave: string
@@ -116,6 +120,9 @@ beforeAll(async () => {
   // Una venta nacida de un presupuesto (iOS): desde el 28-sep nace con el IVA incluido y `taxAmount` 0, así que el
   // barrido también la alcanza.
   await sembrar({ clave: 'presupuesto-abierta-pagada', subtotal: 250, taxAmount: 0, cobrado: 250, abierta: true, source: 'AVOQADO_IOS' })
+
+  const { _min } = await prisma.order.aggregate({ where: { venueId }, _min: { createdAt: true } })
+  desde = _min.createdAt!
 })
 
 afterAll(async () => {
@@ -160,7 +167,7 @@ describe('vigilante de dinero · SOBREPAGO con la consulta REAL de producción',
 
 describe('barrido pagada-pero-abierta · el MISMO criterio, ejecutado', () => {
   it('🔴 una cuenta con IVA separado a la que le falta el IVA NO se elige como pagada (el reconciliador la cerraría)', async () => {
-    const candidatas = await findPaidButOpenOrders(prisma, { graceMs: 0, limit: 500, now: new Date() })
+    const candidatas = await findPaidButOpenOrders(prisma, { graceMs: 0, limit: 500, now: new Date(), since: desde })
     const ids = new Set(candidatas.map(c => c.id))
 
     expect(ids.has(ordenes['separado-abierta-falta-iva'])).toBe(false)
@@ -170,7 +177,7 @@ describe('barrido pagada-pero-abierta · el MISMO criterio, ejecutado', () => {
     // El reparador escribe `total = subtotal − descuento + cargo + propina`: la convención mexicana, con el IVA DENTRO
     // del precio. Sobre esta cuenta ($100 + $16 de IVA aparte, cobrados $116) dejaría el total en $100 y el cobro
     // exacto se leería como sobrepago de $16. Esa forma sólo existe en el histórico de SoftRestaurant.
-    const candidatas = await findPaidButOpenOrders(prisma, { graceMs: 0, limit: 500, now: new Date() })
+    const candidatas = await findPaidButOpenOrders(prisma, { graceMs: 0, limit: 500, now: new Date(), since: desde })
     const ids = new Set(candidatas.map(c => c.id))
 
     expect(ids.has(ordenes['separado-abierta-pagada'])).toBe(false)
