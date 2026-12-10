@@ -1148,7 +1148,9 @@
       "nombre": "Nueva solicitud",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:123",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); sección «Traslados» (app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:75); «Enviar solicitud» (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:543); sin filtro propio en el aparato: el servidor pide `inventory-transfers:request`.",
-      "paginas": []
+      "paginas": [
+        "android/inventario/pedir-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/aprobar-traslado",
@@ -1156,7 +1158,9 @@
       "nombre": "Aprobar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:359",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (respaldo MANAGER+, RoleManager.canDecideInventoryTransfers, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:416-417; app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/rechazar-traslado",
@@ -1172,7 +1176,9 @@
       "nombre": "Despachar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:362",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-traslado",
@@ -1188,7 +1194,9 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:349",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273); confirma con «Cancelar traslado» (:374).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/cancelar-transferencia",

@@ -1290,7 +1290,9 @@
       "nombre": "Nueva solicitud",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:123",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Traslados» (entre sucursales); leerlos pide inventory-transfers:read, respaldo MANAGER+ (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:405).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/pedir-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/imprimir-lista-de-inventario",
@@ -1346,7 +1348,9 @@
       "nombre": "Aprobar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:359",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (respaldo MANAGER+, RoleManager.canDecideInventoryTransfers, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:409-410; app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/rechazar-traslado",
@@ -1362,7 +1366,9 @@
       "nombre": "Despachar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:362",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-traslado",
@@ -1378,7 +1384,9 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:349",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273); confirma con «Cancelar traslado» (:374).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "nav:MainTab.MORE.route",
