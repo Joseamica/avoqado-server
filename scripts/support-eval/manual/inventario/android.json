@@ -1118,9 +1118,7 @@
       "nombre": "Crear transferencia",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt:140",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); sección «Transferencias» (app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:72); hoja «Nueva transferencia» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt:108).",
-      "paginas": [
-        "android/inventario/transferencias"
-      ]
+      "paginas": []
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-transferencia",
@@ -1128,9 +1126,7 @@
       "nombre": "Enviar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:219",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125).",
-      "paginas": [
-        "android/inventario/transferencias"
-      ]
+      "paginas": []
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/completar-transferencia",
@@ -1138,9 +1134,7 @@
       "nombre": "Completar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125).",
-      "paginas": [
-        "android/inventario/transferencias"
-      ]
+      "paginas": []
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/solicitar-traslado-entre-sucursales",
@@ -1196,9 +1190,7 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:210",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": [
-        "android/inventario/transferencias"
-      ]
+      "paginas": []
     },
     {
       "id": "nav:EXCHANGE_ROUTE",
