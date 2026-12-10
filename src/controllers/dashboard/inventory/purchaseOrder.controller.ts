@@ -9,6 +9,7 @@ import {
   resendAutoReorderEmail,
 } from '../../../services/dashboard/autoReorderDispatch.service'
 import AppError from '../../../errors/AppError'
+import { pedidoEnOrdenesAbiertas } from '../../../services/dashboard/purchaseOrderOnOrder.service'
 
 /**
  * Get all purchase orders for a venue
@@ -29,6 +30,21 @@ export async function getPurchaseOrders(req: Request, res: Response, next: NextF
     }
 
     res.json({ success: true, data: await purchaseOrderService.getPurchaseOrders(venueId, filters) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** D54: por artículo, las órdenes abiertas de la sucursal que ya lo traen (aviso «Ya viene en camino»). */
+export async function getYaPedido(req: Request, res: Response, next: NextFunction) {
+  try {
+    const lista = (v: unknown) => (typeof v === 'string' && v ? v.split(',') : [])
+    const data = await pedidoEnOrdenesAbiertas(req.params.venueId, {
+      rawMaterialIds: lista(req.query.rawMaterialIds),
+      productIds: lista(req.query.productIds),
+      excludeOrderId: typeof req.query.excludeOrderId === 'string' ? req.query.excludeOrderId : undefined,
+    })
+    res.json({ success: true, data })
   } catch (error) {
     next(error)
   }
