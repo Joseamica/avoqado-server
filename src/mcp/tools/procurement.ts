@@ -6,6 +6,7 @@ import { createGuard } from '../guard'
 import { issueConfirmation, validConfirmation } from '../confirmation'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
+import { mismoNombre } from '../../utils/mismoNombre'
 import { createSupplier, getSuppliersPage } from '@/services/dashboard/supplier.service'
 import prisma from '@/utils/prismaClient'
 import { CreateSupplierSchema } from '@/schemas/dashboard/inventory.schema'
@@ -107,7 +108,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const existing = await prisma.supplier.findFirst({
-        where: { venueId, name: { equals: fields.name, mode: 'insensitive' } },
+        where: { venueId, name: mismoNombre(fields.name) },
         select: { id: true, name: true, active: true, deletedAt: true },
       })
       if (existing)

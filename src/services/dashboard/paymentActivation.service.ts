@@ -16,7 +16,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/App
 import { getBankNameFromCLABE, validateCLABE } from '../../utils/clabeValidator'
 import { logAction } from './activity-log.service'
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
-import { esDuenoDeLaOrgEnSuSesion, SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
+import { esDuenoDeLaOrgEnSuSesion, exigirSesionDePersona, SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
 import { auditarAccesoNegado } from './accesoNegado'
 import { fusionarV2SetupData } from '../onboarding/onboardingProgress.service'
 
@@ -54,6 +54,7 @@ export async function assertPaymentActivationAccess(
   role?: string,
   sesion?: SesionDelPanel,
 ): Promise<{ organizationId: string }> {
+  exigirSesionDePersona(sesion) // la CLABE no se ve ni se cambia desde un aparato (hz:9ec1f8a5:D4)
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true, organizationId: true } })
   if (!venue) throw new NotFoundError('No encontramos este negocio')
   // SUPERADMIN sólo si LO ES en la base (Codex ronda 3).
@@ -183,9 +184,9 @@ export async function getPaymentActivation(venueId: string) {
       // mide con esto, no con el RFC — que ya no se teclea en ninguna pantalla.
       contactPresent: Boolean(
         typeof identidad.legalFirstName === 'string' &&
-        identidad.legalFirstName.trim() &&
-        typeof identidad.personalPhone === 'string' &&
-        identidad.personalPhone.trim(),
+          identidad.legalFirstName.trim() &&
+          typeof identidad.personalPhone === 'string' &&
+          identidad.personalPhone.trim(),
       ),
       venueAddressPresent: direccionDelLocal,
       // 🔴 Los valores, no sólo el sí/no: sin esto la pantalla no puede volver a pintar lo que el

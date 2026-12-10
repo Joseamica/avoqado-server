@@ -269,7 +269,8 @@ export async function compWholeOrder(params: { venueId: string; orderId: string;
  * Zero fallback deliberately drops an inline discount; comp and promotions pass the
  * inherited one.
  *
- * `propinaYaCobrada`: sólo para una cuenta con abonos cuyo `paidAmount` ya trae propina (quitar un canje al regresar saldo, Codex r1).
+ * `propinaYaCobrada`: para una cuenta con abonos cuyo `paidAmount` ya trae propina (quitar un canje al regresar saldo, Codex r1; quitar un
+ * descuento con abono, D6).
  * El `Order.total` que escribe un cobro la incluye (`computeOrderBalance`); sin esto, el total perdería la propina y el saldo quedaría corto.
  *
  * `puerta` (D3 «D»): quien BAJA la cuenta (quitar un cargo o un descuento, comensales, separar) pasa por la puerta común antes de
