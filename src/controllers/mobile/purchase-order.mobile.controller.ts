@@ -10,7 +10,8 @@ import * as poService from '../../services/mobile/purchase-order.mobile.service'
 import { BadRequestError } from '../../errors/AppError'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO, numeroDeEnvioValido } from '../../services/shared/llaveDeLaRecepcion'
 import { motivoDeRenglonDeCompraInvalido } from '../../services/shared/renglonDeCompra'
-import { CrearOrdenDeLaTabletSchema } from '../../schemas/mobile/purchaseOrder.mobile.schema'
+import { CrearOrdenDeLaTabletSchema, MandarCorreoDeLaOrdenSchema } from '../../schemas/mobile/purchaseOrder.mobile.schema'
+import { mandarCorreoDeLaOrden } from '../../services/dashboard/correoDeLaOrden.service'
 
 /**
  * List purchase orders
@@ -186,6 +187,30 @@ export const updateStatus = async (req: Request, res: Response, next: NextFuncti
 
     const result = await poService.updateStatus(poId, venueId, status, staffId, updatedAt)
 
+    return res.json({ success: true, data: result })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Mandar la orden al proveedor por correo, en el momento (hz:99a60f18:D1, founder «A»).
+ * @route POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/email
+ * Body: { confirmationKey: uuid, updatedAt: ISO }. Contesta { estado: ENVIADO | NO_SALIO | EN_DUDA, correo, mensaje? }.
+ */
+export const mandarPorCorreo = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, poId } = req.params
+    const parsed = MandarCorreoDeLaOrdenSchema.safeParse(req.body)
+    if (!parsed.success) throw new BadRequestError(parsed.error.issues[0].message)
+    const result = await mandarCorreoDeLaOrden({
+      venueId,
+      purchaseOrderId: poId,
+      staffId: req.authContext?.userId || '',
+      confirmationKey: parsed.data.confirmationKey,
+      vista: parsed.data.updatedAt,
+      provenance: { source: 'MOBILE' },
+    })
     return res.json({ success: true, data: result })
   } catch (error) {
     next(error)

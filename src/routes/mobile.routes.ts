@@ -4098,6 +4098,17 @@ router.put(
 )
 
 /**
+ * POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/email
+ * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1). Body: { confirmationKey, updatedAt }
+ */
+router.post(
+  '/venues/:venueId/purchase-orders/:poId/email',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:update'),
+  purchaseOrderMobileController.mandarPorCorreo,
+)
+
+/**
  * POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/receive
  * Receive stock from a purchase order. Creates inventory movements.
  * Body: { items: [{ itemId: string, receivedQuantity: number }] }

@@ -575,7 +575,7 @@ export async function deliverAutoReorder(venueId: string, id: string) {
   if (change && !retry) broadcastPurchaseOrder(venueId, id)
 }
 
-function emailOutcomeUncertain(result: EmailSendResult) {
+export function emailOutcomeUncertain(result: EmailSendResult) {
   if (result.notSent) return false
   const status = result.statusCode
   return status == null || status === 408 || status >= 500 || result.errorCode === 'concurrent_idempotent_requests'

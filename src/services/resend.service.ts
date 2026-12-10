@@ -1583,7 +1583,7 @@ export const conTasa = (nombre: string, tasa: number, importe: number) => {
   return porcentaje === '0' && importe > 0 ? nombre : `${nombre} (${porcentaje}%)`
 }
 
-interface PurchaseOrderEmailData {
+export interface PurchaseOrderEmailData {
   orderNumber: string
   orderDate: string
   expectedDeliveryDate?: string | null
@@ -1623,74 +1623,70 @@ interface PurchaseOrderEmailData {
  * Sends email to supplier (To:) with copy to staff (Cc:) and Reply-To set to staff email
  * Follows Square/Toast pattern for professional PO communication
  */
-export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Promise<boolean> {
-  if (!resend) {
-    logger.warn('📧 Resend not configured - skipping Purchase Order email')
-    return false
-  }
+/**
+ * El correo de la orden de compra al proveedor (asunto, HTML y texto), sin mandarlo. Lo usan el envío de siempre y «Mandar por
+ * correo» de la tablet (hz:99a60f18:D1), que reintenta con este mismo cuerpo y la misma llave.
+ */
+export function renderPurchaseOrderEmail(data: PurchaseOrderEmailData) {
+  const largo: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric' }
+  const orderDateFormatted = fechaDeLaOrden(data.orderDate, data.venueTimezone, largo)
+  const expectedDeliveryFormatted = data.expectedDeliveryDate ? fechaDeLaOrden(data.expectedDeliveryDate, data.venueTimezone, largo) : null
 
-  try {
-    const largo: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric' }
-    const orderDateFormatted = fechaDeLaOrden(data.orderDate, data.venueTimezone, largo)
-    const expectedDeliveryFormatted = data.expectedDeliveryDate
-      ? fechaDeLaOrden(data.expectedDeliveryDate, data.venueTimezone, largo)
-      : null
+  // Todo lo que se pinta aquí lo escribió alguien (proveedor, negocio, presentación, notas): en el HTML va escapado.
+  const subject = `Orden de compra ${data.orderNumber} de ${data.venueName}`
+  const logoUrl = 'https://avoqado.io/isotipo.svg'
+  const privacyUrl = 'https://avoqado.io/privacy'
 
-    // Todo lo que se pinta aquí lo escribió alguien (proveedor, negocio, presentación, notas): en el HTML va escapado.
-    const subject = `Orden de compra ${data.orderNumber} de ${data.venueName}`
-    const logoUrl = 'https://avoqado.io/isotipo.svg'
-    const privacyUrl = 'https://avoqado.io/privacy'
-
-    const celdaEtiqueta =
-      'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; width: 160px; font-size: 13px; color: #666; vertical-align: top;'
-    const celdaValor = 'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;'
-    const fila = (etiqueta: string, valorHtml: string) => `
+  const celdaEtiqueta =
+    'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; width: 160px; font-size: 13px; color: #666; vertical-align: top;'
+  const celdaValor = 'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;'
+  const fila = (etiqueta: string, valorHtml: string) => `
         <tr>
           <td style="${celdaEtiqueta}">${etiqueta}</td>
           <td style="${celdaValor}">${valorHtml}</td>
         </tr>`
-    const secundario = (texto: string) => `<div style="font-size: 13px; color: #666;">${escapeHtml(texto)}</div>`
-    const h2 = (texto: string) =>
-      `<h2 style="margin: 32px 0 12px; font-size: 13px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">${texto}</h2>`
+  const secundario = (texto: string) => `<div style="font-size: 13px; color: #666;">${escapeHtml(texto)}</div>`
+  const h2 = (texto: string) =>
+    `<h2 style="margin: 32px 0 12px; font-size: 13px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">${texto}</h2>`
 
-    const detalleHtml = [
-      fila('Proveedor', `${escapeHtml(data.supplierName)}${data.supplierContactName ? secundario(data.supplierContactName) : ''}`),
-      fila(
-        'Enviar a',
-        `${escapeHtml(data.venueName)}${secundario(`${data.venueAddress}, ${data.venueCity}, ${data.venueState}, ${data.venueZipCode}`)}`,
-      ),
-      fila('Pedido por', escapeHtml(data.staffName)),
-      fila('N&uacute;mero de orden', escapeHtml(data.orderNumber)),
-      expectedDeliveryFormatted ? fila('Fecha esperada de entrega', escapeHtml(expectedDeliveryFormatted)) : '',
-    ].join('')
+  const detalleHtml = [
+    fila('Proveedor', `${escapeHtml(data.supplierName)}${data.supplierContactName ? secundario(data.supplierContactName) : ''}`),
+    fila(
+      'Enviar a',
+      `${escapeHtml(data.venueName)}${secundario(`${data.venueAddress}, ${data.venueCity}, ${data.venueState}, ${data.venueZipCode}`)}`,
+    ),
+    fila('Pedido por', escapeHtml(data.staffName)),
+    fila('N&uacute;mero de orden', escapeHtml(data.orderNumber)),
+    expectedDeliveryFormatted ? fila('Fecha esperada de entrega', escapeHtml(expectedDeliveryFormatted)) : '',
+  ].join('')
 
-    const itemRowsHtml = data.items
-      .map(
-        item => `
+  const itemRowsHtml = data.items
+    .map(
+      item => `
         <tr>
           <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;">${item.quantity} ${escapeHtml(item.unit)} &middot; ${escapeHtml(item.name)}</td>
           <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #666; text-align: right;">$${conMiles(item.unitPrice)}</td>
           <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000; text-align: right; font-weight: 600;">$${conMiles(item.total)}</td>
         </tr>`,
-      )
-      .join('')
+    )
+    .join('')
 
-    // El texto plano va en ASCII (EMAIL_STANDARDS, regla 5): sin acentos ni «·» propios; los datos van tal cual.
-    const itemRowsText = data.items
-      .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${conMiles(item.unitPrice)} = $${conMiles(item.total)}`)
-      .join('\n')
+  // El texto plano va en ASCII (EMAIL_STANDARDS, regla 5): sin acentos ni «·» propios; los datos van tal cual.
+  const itemRowsText = data.items
+    .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${conMiles(item.unitPrice)} = $${conMiles(item.total)}`)
+    .join('\n')
 
-    const impuesto = (nombre: string) => (data.taxRate === null ? 'IVA estimado' : conTasa(nombre, data.taxRate, Number(data.taxAmount)))
-    const comision = (nombre: string, c: { rate: number; amount: string }) => conTasa(nombre, c.rate, Number(c.amount))
-    const th = (texto: string, align: 'left' | 'right') =>
-      `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`
-    const totalRow = (etiqueta: string, valor: string, fuerte = false) => `
+  const impuesto = (nombre: string) => (data.taxRate === null ? 'IVA estimado' : conTasa(nombre, data.taxRate, Number(data.taxAmount)))
+  const comision = (nombre: string, c: { rate: number; amount: string }) => conTasa(nombre, c.rate, Number(c.amount))
+  const th = (texto: string, align: 'left' | 'right') =>
+    `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`
+  const totalRow = (etiqueta: string, valor: string, fuerte = false) => `
         <tr>
           <td style="padding: 12px 16px; ${fuerte ? '' : 'border-bottom: 1px solid #e5e7eb; '}font-size: ${fuerte ? '16px' : '13px'}; color: ${fuerte ? '#000' : '#666'};${fuerte ? ' font-weight: 600;' : ''}">${etiqueta}</td>
           <td style="padding: 12px 16px; ${fuerte ? '' : 'border-bottom: 1px solid #e5e7eb; '}font-size: ${fuerte ? '16px' : '14px'}; color: #000; text-align: right;${fuerte ? ' font-weight: 600;' : ''}">${valor}</td>
         </tr>`
 
-    const html = `
+  const html = `
 <!DOCTYPE html>
 <html>
 <head>
@@ -1769,7 +1765,7 @@ ${
 </body>
 </html>`
 
-    const text = `ORDEN DE COMPRA ${data.orderNumber} DE ${data.venueName}
+  const text = `ORDEN DE COMPRA ${data.orderNumber} DE ${data.venueName}
 ${orderDateFormatted}
 
 Proveedor: ${data.supplierName}
@@ -1789,6 +1785,31 @@ ${data.notes ? `\nNOTAS\n${data.notes}\n` : ''}
 Comunicate con ${data.venueName} para obtener mas informacion sobre sus practicas de privacidad.
 Servicios Tecnologicos Avo S.A. de C.V.
 Aviso de privacidad de Avoqado: ${privacyUrl}`
+  return { subject, html, text }
+}
+
+/** La petición entera del correo de la orden, lista para mandarse con llave (`sendEmailWithResult`): la misma que la de siempre. */
+export function pedidoSellado(data: PurchaseOrderEmailData) {
+  const { subject, html, text } = renderPurchaseOrderEmail(data)
+  return {
+    from: FROM_EMAIL,
+    to: data.supplierEmail,
+    ...(data.staffEmail && { cc: data.staffEmail, replyTo: data.staffEmail }),
+    subject,
+    html,
+    text,
+    tags: [],
+  }
+}
+
+export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Promise<boolean> {
+  if (!resend) {
+    logger.warn('📧 Resend not configured - skipping Purchase Order email')
+    return false
+  }
+
+  try {
+    const { subject, html, text } = renderPurchaseOrderEmail(data)
 
     logger.info(`📧 Sending Purchase Order email for ${data.orderNumber}`)
     logger.info(`📧 To: ${data.supplierEmail}, Cc: ${data.staffEmail}, Reply-To: ${data.staffEmail}`)

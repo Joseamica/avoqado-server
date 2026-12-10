@@ -1,17 +1,20 @@
 /**
- * Un correo al proveedor por orden de compra, lo pida quien lo pida (hz:99a60f18:D1, decisión B del founder del 9-dic, diseño v6).
+ * El correo de la orden de compra es un paso APARTE (hz:99a60f18:D1, founder 9-dic: «A», como Square).
  *
- * Crear en la tablet guarda un borrador sin correo; su correo sale al pasarla a «Enviada», desde la tablet o desde el panel. Una orden
- * creada en el panel ya mandó su correo al crearse y no manda otro. La orden guarda cuándo se pidió su correo
- * (`supplierEmailRequestedAt`) y sólo quien lo reclama primero lo manda: un doble toque, un reintento tras perder la respuesta o el
- * panel y la tablet a la vez no mandan dos. La base de la prueba es la desechable de la nube; nunca av-db-25.
+ * «Enviar orden» en la tablet sólo cambia el estado; después, quien la manda confirma «Mandar por correo» y el correo sale en el
+ * momento, con la plantilla de siempre. Cada confirmación trae su llave: repetirla (respuesta perdida, doble toque) manda la misma
+ * petición con la misma llave de Resend, así que al proveedor no le llega dos veces. Una orden que cambió desde que se abrió, o que ya
+ * no se le puede mandar, no sale. El panel no cambia: su alta manda el correo como siempre. La base es la desechable de la nube.
  */
+import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
-import { updateStatus } from '@/services/mobile/purchase-order.mobile.service'
-import { createPurchaseOrder, updatePurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import { getPurchaseOrder, updateStatus } from '@/services/mobile/purchase-order.mobile.service'
+import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import { mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
 import { sendPurchaseOrderEmail } from '@/services/resend.service'
+import emailService from '@/services/email.service'
 import type { CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
 
 jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
@@ -19,16 +22,22 @@ jest.mock('@/services/resend.service', () => ({
   ...jest.requireActual('@/services/resend.service'),
   sendPurchaseOrderEmail: jest.fn(async () => true),
 }))
+jest.mock('@/services/email.service', () => ({
+  __esModule: true,
+  default: { sendEmailWithResult: jest.fn() },
+}))
 
-const correo = sendPurchaseOrderEmail as jest.Mock
+const correoDelPanel = sendPurchaseOrderEmail as jest.Mock
+const sellado = emailService.sendEmailWithResult as jest.Mock
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
+const PROVEEDOR = 'compras@proveedor-d1.mx'
 
-describe('un correo al proveedor por orden (hz:99a60f18:D1)', () => {
+describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A»)', () => {
   const orgIds: string[] = []
   const venueIds: string[] = []
   const staffIds: string[] = []
 
-  async function negocio(email: string | null = 'compras@proveedor-d1.mx') {
+  async function negocio(email: string | null = PROVEEDOR) {
     const sufijo = `${Date.now()}-${Math.random().toString(36).slice(2)}`
     const org = await prisma.organization.create({
       data: { name: `D1E ${sufijo}`, email: `d1e-${sufijo}@avoqado.test`, phone: '5550000000', type: 'RESTAURANT' },
@@ -56,12 +65,11 @@ describe('un correo al proveedor por orden (hz:99a60f18:D1)', () => {
         avgCostPerUnit: D(20),
       },
     })
-    return { venueId: venue.id, staffId: staff.id, supplierId: supplier.id, insumoId: insumo.id }
+    return { venueId: venue.id, staffId: staff.id, staffEmail: staff.email, supplierId: supplier.id, insumoId: insumo.id }
   }
   type Negocio = Awaited<ReturnType<typeof negocio>>
 
-  // Un borrador como los que deja la tablet: sin fecha de correo.
-  async function borradorDeLaTablet(n: Negocio, extra: Partial<Prisma.PurchaseOrderUncheckedCreateInput> = {}) {
+  async function orden(n: Negocio, extra: Partial<Prisma.PurchaseOrderUncheckedCreateInput> = {}) {
     return prisma.purchaseOrder.create({
       data: {
         venueId: n.venueId,
@@ -77,43 +85,35 @@ describe('un correo al proveedor por orden (hz:99a60f18:D1)', () => {
       },
     })
   }
+  const enviada = (n: Negocio) => orden(n, { status: 'SENT' })
 
-  const delPanel = (n: Negocio) =>
-    createPurchaseOrder(
-      n.venueId,
-      {
-        supplierId: n.supplierId,
-        orderDate: new Date().toISOString(),
-        taxRate: 0.16,
-        commissionRate: 0,
-        shippingAddressType: 'VENUE',
-        items: [{ rawMaterialId: n.insumoId, quantityOrdered: 10, unit: 'KILOGRAM', unitPrice: 20 }],
-      } as CreatePurchaseOrderDto,
-      n.staffId,
-    )
+  const mandar = (n: Negocio, po: { id: string; updatedAt: Date }, confirmationKey = randomUUID()) =>
+    mandarCorreoDeLaOrden({
+      venueId: n.venueId,
+      purchaseOrderId: po.id,
+      staffId: n.staffId,
+      confirmationKey,
+      vista: po.updatedAt.toISOString(),
+      provenance: { source: 'MOBILE' },
+    })
 
-  // El correo sale después del commit, sin esperarlo: se espera al que tiene que llegar y un rato más por si sale otro.
-  async function correosTrasEsperar(esperados: number) {
-    for (let i = 0; i < 60 && correo.mock.calls.length < esperados; i++) await new Promise(r => setTimeout(r, 50))
-    await new Promise(r => setTimeout(r, 500))
-    return correo.mock.calls.length
-  }
-
-  const bitacora = (n: Negocio, poId: string) =>
-    prisma.activityLog.findMany({ where: { venueId: n.venueId, action: 'PURCHASE_ORDER_STATUS_UPDATED', entityId: poId } })
-
-  // Espera a que N transacciones estén formadas esperando un candado.
-  async function esperarAQueEsperen(n: number) {
-    for (let i = 0; i < 100; i++) {
-      const [{ esperando }] = await prisma.$queryRaw<{ esperando: bigint }[]>`
-        SELECT count(*) AS esperando FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`
-      if (Number(esperando) >= n) return
+  const bitacora = (n: Negocio, poId: string, action: string) =>
+    prisma.activityLog.findMany({ where: { venueId: n.venueId, entityId: poId, action }, orderBy: { createdAt: 'asc' } })
+  // `logAction` va sin esperarse: se espera a que aparezca la fila.
+  async function bitacoraTrasEsperar(n: Negocio, poId: string, action: string, esperadas: number) {
+    for (let i = 0; i < 60; i++) {
+      const filas = await bitacora(n, poId, action)
+      if (filas.length >= esperadas) return filas
       await new Promise(r => setTimeout(r, 50))
     }
-    throw new Error(`no se formaron ${n} transacciones esperando el candado`)
+    return bitacora(n, poId, action)
   }
 
-  beforeEach(() => correo.mockClear())
+  beforeEach(() => {
+    correoDelPanel.mockClear()
+    sellado.mockReset()
+    sellado.mockResolvedValue({ ok: true, transient: false, resendId: 'email-1' })
+  })
   afterAll(async () => {
     await prisma.activityLog.deleteMany({ where: { venueId: { in: venueIds } } })
     await prisma.purchaseOrderOperation.deleteMany({ where: { venueId: { in: venueIds } } })
@@ -127,165 +127,168 @@ describe('un correo al proveedor por orden (hz:99a60f18:D1)', () => {
     await prisma.$disconnect()
   })
 
-  it('P1 borrador de la tablet → «Enviar orden»: UN correo, la respuesta y la bitácora dicen ENVIADO', async () => {
+  it('P1 «Enviar orden» en la tablet sólo cambia el estado: ningún correo, y la respuesta ofrece mandarlo', async () => {
     const n = await negocio()
-    const po = await borradorDeLaTablet(n)
+    const po = await orden(n)
 
     const r = await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
 
-    expect(r).toMatchObject({ status: 'SENT', correoAlProveedor: 'ENVIADO' })
-    expect(await correosTrasEsperar(1)).toBe(1)
-    const [log] = await bitacora(n, po.id)
-    expect(log?.data).toMatchObject({ from: 'DRAFT', to: 'SENT', source: 'MOBILE', correoAlProveedor: 'ENVIADO' })
-    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).supplierEmailRequestedAt).not.toBeNull()
+    expect(r).toMatchObject({ status: 'SENT', correoAlProveedor: { correo: PROVEEDOR, puedeMandar: true, motivo: null, ultimo: null } })
+    await new Promise(res => setTimeout(res, 300))
+    expect(sellado).not.toHaveBeenCalled()
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    const [log] = await bitacoraTrasEsperar(n, po.id, 'PURCHASE_ORDER_STATUS_UPDATED', 1)
+    expect(log?.data).toEqual({ from: 'DRAFT', to: 'SENT', source: 'MOBILE' })
   })
 
-  it('P1 dos «Enviar orden» a la vez sobre el mismo borrador: un solo correo, la otra respuesta es 409 o «ya enviado»', async () => {
+  it('P1 «Mandar por correo»: UN correo al proveedor con copia a quien la manda, con su llave; la ficha dice «enviado»', async () => {
     const n = await negocio()
-    const po = await borradorDeLaTablet(n)
+    const po = await enviada(n)
+    const llave = randomUUID()
 
-    // Una tercera transacción toma la fila primero, para que las dos lean el borrador antes de que alguna escriba.
-    let soltar!: () => void
-    const suelta = new Promise<void>(r => (soltar = r))
-    const retenedor = prisma.$transaction(
-      async tx => {
-        await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${po.id} FOR UPDATE`
-        await suelta
-      },
-      { timeout: 20_000 },
-    )
-    const envios = Promise.allSettled([
-      updateStatus(po.id, n.venueId, 'SENT', n.staffId),
-      updateStatus(po.id, n.venueId, 'SENT', n.staffId),
-    ])
-    await esperarAQueEsperen(2)
-    soltar()
-    await retenedor
-    const resultados = await envios
+    expect(await mandar(n, po, llave)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
 
-    for (const r of resultados) {
-      if (r.status === 'fulfilled') expect(r.value.status).toBe('SENT')
-      else expect(r.reason).toMatchObject({ statusCode: 409, message: 'La orden cambió mientras la enviabas. Ábrela de nuevo.' })
+    expect(sellado).toHaveBeenCalledTimes(1)
+    const [opciones] = sellado.mock.calls[0]
+    expect(opciones).toMatchObject({
+      idempotencyKey: `orden-de-compra:${llave}`,
+      sealedRequest: { to: PROVEEDOR, cc: n.staffEmail, replyTo: n.staffEmail, subject: expect.stringContaining(po.orderNumber) },
+    })
+    expect(opciones.sealedRequest.html).toContain('Harina')
+    const [pedido] = await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')
+    expect(pedido?.data).toMatchObject({ confirmationKey: llave, to: PROVEEDOR, source: 'MOBILE', requestHash: expect.any(String) })
+    const [enviado] = await bitacoraTrasEsperar(n, po.id, 'PURCHASE_ORDER_EMAIL_SENT', 1)
+    expect(enviado?.data).toMatchObject({ confirmationKey: llave, to: PROVEEDOR })
+
+    const ficha = await getPurchaseOrder(po.id, n.venueId)
+    expect(ficha.correoAlProveedor).toMatchObject({ puedeMandar: true, ultimo: { estado: 'ENVIADO', correo: PROVEEDOR } })
+    expect(correoDelPanel).not.toHaveBeenCalled()
+  })
+
+  it('P1 la misma confirmación otra vez (respuesta perdida, doble toque): misma petición y misma llave, un solo registro', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const llave = randomUUID()
+
+    await Promise.all([mandar(n, po, llave), mandar(n, po, llave)])
+    await mandar(n, po, llave)
+
+    expect(sellado).toHaveBeenCalledTimes(3)
+    const peticiones = sellado.mock.calls.map(([o]) => o)
+    for (const o of peticiones) {
+      expect(o.idempotencyKey).toBe(`orden-de-compra:${llave}`)
+      expect(o.sealedRequest).toEqual(peticiones[0].sealedRequest)
     }
-    expect(resultados.filter(r => r.status === 'fulfilled' && r.value.correoAlProveedor === 'ENVIADO')).toHaveLength(1)
-    expect(await correosTrasEsperar(1)).toBe(1)
-    expect(await bitacora(n, po.id)).toHaveLength(1)
+    expect(await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')).toHaveLength(1)
+
+    // Tocar otra vez «Mandar por correo» es otra confirmación: otra llave, a propósito.
+    await mandar(n, po)
+    expect(sellado.mock.calls[3][0].idempotencyKey).not.toBe(`orden-de-compra:${llave}`)
+    expect(await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')).toHaveLength(2)
   })
 
-  it('P1 «Enviar orden» otra vez (respuesta perdida, doble toque): 200 YA_ENVIADO sin otro correo ni otra bitácora', async () => {
+  it('P1 la orden cambió desde que se abrió: 409 y no sale nada', async () => {
     const n = await negocio()
-    const po = await borradorDeLaTablet(n)
-    await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
-    expect(await correosTrasEsperar(1)).toBe(1)
-    correo.mockClear()
-
-    const r = await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
-
-    expect(r).toMatchObject({ id: po.id, status: 'SENT', correoAlProveedor: 'YA_ENVIADO' })
-    expect(await correosTrasEsperar(0)).toBe(0)
-    expect(await bitacora(n, po.id)).toHaveLength(1)
-  })
-
-  it('P1 orden creada en el panel (ya mandó su correo) → «Enviar orden» en la tablet: no manda otro', async () => {
-    const n = await negocio()
-    const po = await delPanel(n)
-    expect(await correosTrasEsperar(1)).toBe(1)
-    correo.mockClear()
-
-    const r = await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
-
-    expect(r).toMatchObject({ status: 'SENT', correoAlProveedor: 'YA_ENVIADO' })
-    expect(await correosTrasEsperar(0)).toBe(0)
-  })
-
-  it('P1 borrador de la tablet → «Enviar a Proveedor» del panel: UN correo; y la tablet después no manda otro', async () => {
-    const n = await negocio()
-    const po = await borradorDeLaTablet(n)
-
-    await updatePurchaseOrder(n.venueId, po.id, { status: 'SENT' } as never, n.staffId)
-    expect(await correosTrasEsperar(1)).toBe(1)
-    correo.mockClear()
-
-    const r = await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
-    expect(r.correoAlProveedor).toBe('YA_ENVIADO')
-    expect(await correosTrasEsperar(0)).toBe(0)
-  })
-
-  it('P1 proveedor sin correo: SIN_CORREO sin mandar nada; le ponen correo y «Enviar orden» otra vez lo manda', async () => {
-    const n = await negocio(null)
-    const po = await borradorDeLaTablet(n)
-
-    const r = await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
-    expect(r).toMatchObject({ status: 'SENT', correoAlProveedor: 'SIN_CORREO' })
-    expect(await correosTrasEsperar(0)).toBe(0)
-    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).supplierEmailRequestedAt).toBeNull()
-
-    await prisma.supplier.update({ where: { id: n.supplierId }, data: { email: 'compras@proveedor-d1.mx' } })
-    const otra = await updateStatus(po.id, n.venueId, 'SENT', n.staffId)
-    expect(otra.correoAlProveedor).toBe('ENVIADO')
-    expect(await correosTrasEsperar(1)).toBe(1)
-  })
-
-  it('P1 la orden cambió desde que la tablet la vio (updatedAt viejo): 409 y ningún correo', async () => {
-    const n = await negocio()
-    const po = await borradorDeLaTablet(n)
-    const vista = po.updatedAt.toISOString()
+    const po = await enviada(n)
     await prisma.purchaseOrder.update({ where: { id: po.id }, data: { notes: 'el comprador la editó en el panel' } })
 
-    await expect(updateStatus(po.id, n.venueId, 'SENT', n.staffId, vista)).rejects.toMatchObject({
+    await expect(mandar(n, po)).rejects.toMatchObject({
       statusCode: 409,
-      message: 'La orden cambió mientras la enviabas. Ábrela de nuevo.',
+      code: 'PURCHASE_ORDER_CHANGED',
+      message: 'La orden cambió desde que la abriste. Ábrela de nuevo antes de mandarla.',
     })
-    expect(await correosTrasEsperar(0)).toBe(0)
-    expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).status).toBe('DRAFT')
-
-    // Con la versión vigente sí sale.
-    const vigente = (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).updatedAt.toISOString()
-    expect((await updateStatus(po.id, n.venueId, 'SENT', n.staffId, vigente)).correoAlProveedor).toBe('ENVIADO')
+    expect(sellado).not.toHaveBeenCalled()
+    expect(await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')).toHaveLength(0)
   })
 
-  it('P2 cancelar un borrador no manda correo ni trae correoAlProveedor', async () => {
+  it.each([
+    ['borrador', { status: 'DRAFT' as const }, null, 'SIN_ENVIAR'],
+    ['cancelada', { status: 'CANCELLED' as const }, null, 'CANCELADA'],
+    ['rechazada', { status: 'REJECTED' as const }, null, 'CANCELADA'],
+    ['recibida', { status: 'RECEIVED' as const }, null, 'RECIBIDA'],
+    ['del reorden', { status: 'SENT' as const, autoGenerated: true }, null, 'DEL_REORDEN'],
+    ['proveedor sin correo', { status: 'SENT' as const }, { email: null }, 'SIN_CORREO'],
+    ['proveedor dado de baja', { status: 'SENT' as const }, { active: false }, 'PROVEEDOR_INACTIVO'],
+  ])('P1 %s: 409 con su motivo, la ficha lo explica y no sale nada', async (_caso, datos, proveedor, motivo) => {
     const n = await negocio()
-    const po = await borradorDeLaTablet(n)
+    if (proveedor) await prisma.supplier.update({ where: { id: n.supplierId }, data: proveedor })
+    const po = await orden(n, datos)
 
-    const r = await updateStatus(po.id, n.venueId, 'CANCELLED', n.staffId)
-
-    expect(r.status).toBe('CANCELLED')
-    expect(r).not.toHaveProperty('correoAlProveedor')
-    expect(await correosTrasEsperar(0)).toBe(0)
+    await expect(mandar(n, po)).rejects.toMatchObject({ statusCode: 409, code: `PURCHASE_ORDER_EMAIL_${motivo}` })
+    const ficha = await getPurchaseOrder(po.id, n.venueId)
+    expect(ficha.correoAlProveedor).toMatchObject({ puedeMandar: false, motivo: expect.any(String) })
+    expect(sellado).not.toHaveBeenCalled()
   })
 
-  it('P2 la tablet no envía una orden del reorden, ni por enviar ni ya aprobada (409 de hoy, sin correo)', async () => {
+  it('P1 la cancelan justo antes de que salga: no sale y dice por qué', async () => {
     const n = await negocio()
-    const porEnviar = await borradorDeLaTablet(n, { autoGenerated: true })
-    const aprobada = await borradorDeLaTablet(n, { autoGenerated: true, status: 'APPROVED' })
+    const po = await enviada(n)
+    sellado.mockImplementationOnce(async o => {
+      await prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: 'CANCELLED' } })
+      const frenado = await o.validarPeticionVigente()
+      return { ok: false, transient: true, errorCode: frenado, notSent: true }
+    })
 
-    for (const po of [porEnviar, aprobada]) {
-      await expect(updateStatus(po.id, n.venueId, 'SENT', n.staffId)).rejects.toMatchObject({ statusCode: 409 })
-    }
-    expect(await correosTrasEsperar(0)).toBe(0)
+    const r = await mandar(n, po)
+
+    expect(r).toEqual({ estado: 'NO_SALIO', correo: PROVEEDOR, mensaje: expect.stringContaining('cambiaron') })
+    const [log] = await bitacoraTrasEsperar(n, po.id, 'PURCHASE_ORDER_EMAIL_NOT_SENT', 1)
+    expect(log?.data).toMatchObject({ enDuda: false, motivo: 'PURCHASE_ORDER_EMAIL_CLAIM_CHANGED' })
   })
 
-  it('regresión: crear en el panel con proveedor con correo manda UN correo; con correoAlProveedor:false, ninguno', async () => {
+  it('P1 Resend no contestó: «en duda»; reintentar con la misma llave sale con la misma llave', async () => {
     const n = await negocio()
-    await delPanel(n)
-    expect(await correosTrasEsperar(1)).toBe(1)
-    correo.mockClear()
+    const po = await enviada(n)
+    const llave = randomUUID()
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 500, errorCode: 'internal_server_error' })
 
-    await createPurchaseOrder(
-      n.venueId,
-      {
-        supplierId: n.supplierId,
-        orderDate: new Date().toISOString(),
-        taxRate: 0.16,
-        commissionRate: 0,
-        shippingAddressType: 'VENUE',
-        items: [{ rawMaterialId: n.insumoId, quantityOrdered: 5, unit: 'KILOGRAM', unitPrice: 20 }],
-      } as CreatePurchaseOrderDto,
-      n.staffId,
-      'internal',
-      { correoAlProveedor: false },
-    )
-    expect(await correosTrasEsperar(0)).toBe(0)
+    expect(await mandar(n, po, llave)).toMatchObject({ estado: 'EN_DUDA', correo: PROVEEDOR })
+    await bitacoraTrasEsperar(n, po.id, 'PURCHASE_ORDER_EMAIL_NOT_SENT', 1)
+    expect((await getPurchaseOrder(po.id, n.venueId)).correoAlProveedor.ultimo).toMatchObject({ estado: 'EN_DUDA' })
+
+    expect(await mandar(n, po, llave)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
+    expect(sellado.mock.calls.map(([o]) => o.idempotencyKey)).toEqual([`orden-de-compra:${llave}`, `orden-de-compra:${llave}`])
+  })
+
+  it('P2 un reintento cuya petición ya no sale queda «en duda»: el primer intento pudo haber salido', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const llave = randomUUID()
+    sellado.mockResolvedValueOnce({ ok: false, transient: true })
+    await mandar(n, po, llave)
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, errorCode: 'PURCHASE_ORDER_EMAIL_CLAIM_CHANGED', notSent: true })
+
+    expect(await mandar(n, po, llave)).toMatchObject({ estado: 'EN_DUDA' })
+  })
+
+  it('P2 una confirmación de otra sucursal no encuentra la orden', async () => {
+    const n = await negocio()
+    const otro = await negocio()
+    const po = await enviada(n)
+
+    await expect(mandar(otro, po)).rejects.toMatchObject({ statusCode: 404 })
+    expect(sellado).not.toHaveBeenCalled()
+  })
+
+  it('regresión: el alta del panel manda su correo como siempre; la de la tablet (correoAlProveedor:false), ninguno', async () => {
+    const n = await negocio()
+    const dto = {
+      supplierId: n.supplierId,
+      orderDate: new Date().toISOString(),
+      taxRate: 0.16,
+      commissionRate: 0,
+      shippingAddressType: 'VENUE',
+      items: [{ rawMaterialId: n.insumoId, quantityOrdered: 10, unit: 'KILOGRAM', unitPrice: 20 }],
+    } as CreatePurchaseOrderDto
+
+    await createPurchaseOrder(n.venueId, dto, n.staffId)
+    for (let i = 0; i < 60 && correoDelPanel.mock.calls.length < 1; i++) await new Promise(r => setTimeout(r, 50))
+    expect(correoDelPanel).toHaveBeenCalledTimes(1)
+    correoDelPanel.mockClear()
+
+    await createPurchaseOrder(n.venueId, dto, n.staffId, 'internal', { correoAlProveedor: false })
+    await new Promise(r => setTimeout(r, 500))
+    expect(correoDelPanel).not.toHaveBeenCalled()
+    expect(sellado).not.toHaveBeenCalled()
   })
 })
