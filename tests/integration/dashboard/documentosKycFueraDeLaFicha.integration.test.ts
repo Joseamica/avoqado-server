@@ -92,3 +92,18 @@ describe('ligas del KYC y posConfig fuera de la ficha de la sucursal', () => {
     expect(pendientes.find(v => v.id === venueId)).toMatchObject(DOCS)
   })
 })
+
+describe('Codex r1 de D2: sólo desde la sesión del panel', () => {
+  it('🔴 un DUEÑO con sesión de terminal (PIN en la TPV) o del POS no recibe las ligas', async () => {
+    expect(await puedeVerDocumentosKyc(venueId, { userId: duenoId, role: 'OWNER', terminalSerialNumber: 'AVQD-123' } as any)).toBe(false)
+    expect(await puedeVerDocumentosKyc(venueId, { userId: duenoId, role: 'OWNER', origen: 'POS' } as any)).toBe(false)
+  })
+
+  it('🔴 «Ver como» un ADMIN no recibe las ligas', async () => {
+    expect(await puedeVerDocumentosKyc(venueId, { userId: duenoId, role: 'OWNER', isImpersonating: true } as any)).toBe(false)
+  })
+
+  it('regresión: el mismo DUEÑO desde su panel sí las recibe', async () => {
+    expect(await puedeVerDocumentosKyc(venueId, { userId: duenoId, role: 'OWNER', venueId } as any)).toBe(true)
+  })
+})
