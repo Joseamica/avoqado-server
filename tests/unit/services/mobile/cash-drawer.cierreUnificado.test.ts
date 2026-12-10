@@ -23,24 +23,38 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 jest.mock('@/services/shared/turnoDeCaja', () => ({
   // `turnoVivoWhere` es la definición canónica de «turno vivo»; desde el 5-sep-2026 la usan también
   // `paymentShiftClaim` y `posSyncShift`, así que un mock que enumera el módulo tiene que traerla.
-  turnoVivoWhere: (venueId: string) => ({ venueId, endTime: null, status: { in: ['OPEN', 'CLOSING'] } }),
+  turnoVivoWhere: (venueId: string) => ({ venueId, cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } }),
+  // Varias cajas: la caja de la gaveta (aquí, la principal) decide de qué caja es el turno que se liga.
+  cajaDeLaFila: async () => ({ tipo: 'PRINCIPAL' }),
   ESTADOS_DE_TURNO_VIVO: ['OPEN', 'CLOSING'],
   __esModule: true,
   abrirTurnoDeCaja: jest.fn(),
   cerrarTurnoDeCaja: jest.fn(),
-  turnoAbiertoDelNegocio: jest.fn(),
+  turnoAbiertoDeLaCaja: jest.fn(),
 }))
 jest.mock('@/services/shared/parejaDeCierre', () => ({ __esModule: true, asegurarLaLiga: jest.fn() }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
+// hz:de3ca3e4:D1 (plan v12 §6): la foto de «Métodos de pago» tiene su propia prueba (desgloseAlFirmar.test.ts); aquí sólo se cuenta.
+jest.mock('@/services/shared/desgloseAlFirmar', () => ({
+  ...jest.requireActual('@/services/shared/desgloseAlFirmar'),
+  guardarFotoDelDesglose: jest.fn().mockResolvedValue(undefined),
+}))
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { cerrarTurnoDeCaja, turnoAbiertoDelNegocio } from '@/services/shared/turnoDeCaja'
+import { cerrarTurnoDeCaja, turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { asegurarLaLiga } from '@/services/shared/parejaDeCierre'
 import { closeSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const mockCerrar = cerrarTurnoDeCaja as jest.MockedFunction<typeof cerrarTurnoDeCaja>
-const mockTurnoAbierto = turnoAbiertoDelNegocio as jest.MockedFunction<typeof turnoAbiertoDelNegocio>
+const mockTurnoAbierto = turnoAbiertoDeLaCaja as jest.MockedFunction<typeof turnoAbiertoDeLaCaja>
 const mockLigar = asegurarLaLiga as jest.MockedFunction<typeof asegurarLaLiga>
 const VENUE = 'venue-1'
 const CAJA = 's-1'
@@ -205,14 +219,21 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
         'actualAmount',
         // Aditivo (redondeo de efectivo, 27-nov): la suma del ajuste de los eventos de la sesión.
         'cashRoundingCents',
+        // Aditivo (varias cajas, Task 13): de qué caja es la sesión (null = la principal).
+        'cashRegisterId',
         'closedAt',
         'closedByName',
         'closedByStaffId',
         'closingNote',
         'deviceName',
+        // Aditivos (plan v11 C, hz:de3ca3e4:D1): «Llegó después» de una sesión CERRADA; al cerrar llega vacío.
+        'diferenciaConLoQueLlego',
         'events',
         'expectedAmount',
         'id',
+        'llegoDespues',
+        // Aditivo (B9, hz:de3ca3e4:D1): cursor de la página siguiente de «Llegó después» (null = no hay más).
+        'llegoDespuesSiguiente',
         'openedAt',
         'openedByName',
         'openedByStaffId',
@@ -220,7 +241,10 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
         'shiftId',
         'startingAmount',
         'status',
+        'totalLlegoDespues',
         'venueId',
+        // Aditivo (salida A, hz:de3ca3e4:D1): el n.º de cajas de la sucursal tras este cierre; las apps viejas lo ignoran.
+        'versionDeLaOperacion',
       ].sort(),
     )
     expect(sesion.shiftId).toBe(TURNO)
@@ -277,6 +301,10 @@ describe('cerrar la caja desde la tablet cierra el turno del negocio', () => {
   it('🔴 un cierre encolado que llega tarde sigue recibiendo su 404 y NO cierra ningún turno', async () => {
     // P1 del 27-ago: el aparato manda el id de SU caja. Si la abierta ahora es otra, no se cierra
     // la ajena con el conteo de la vieja — y por tanto tampoco se cierra el turno de nadie.
+    // Varias cajas (D-M17b): con `sessionId` se busca ESA gaveta abierta; la de este mundo es otra, así que no aparece.
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockImplementation(async ({ where }: { where: { id?: string } }) =>
+      where.id === 'otra-caja' ? null : abierta(),
+    )
     await expect(cerrar({ sessionId: 'otra-caja' })).rejects.toThrow('No hay una caja abierta')
     expect(mockCerrar).not.toHaveBeenCalled()
   })

@@ -90,6 +90,24 @@ describe('create_raw_material (write)', () => {
     expect(mockCreate.mock.calls[0][2]).toEqual({ staffId: 's1', source: 'customer-mcp' })
     expect(mockAudit).not.toHaveBeenCalled()
   })
+  // hz:ddfcd1d0:D4: la pieza horneada («Lo hacemos aquí») va a $0; su costo ya está en la receta del producto que la vende.
+  it('«Lo hacemos aquí» con costo $0: lo crea con la casilla', async () => {
+    mockCreate.mockResolvedValueOnce({ id: 'rm2', name: 'Concha horneada', sku: 'CONCHA-XX' })
+    const out = parse(await call({ ...ok, name: 'Concha horneada', unit: 'piece', costPerUnit: 0, producedInHouse: true }))
+    expect(out.ok).toBe(true)
+    expect(mockCreate.mock.calls[0][1]).toMatchObject({ costPerUnit: 0, producedInHouse: true })
+  })
+  it('costo $0 sin «Lo hacemos aquí»: no lo crea y lo explica', async () => {
+    const out = parse(await call({ ...ok, costPerUnit: 0 }))
+    expect(out.ok).toBe(false)
+    expect(out.error).toMatch(/Lo hacemos aquí/)
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+  it('un insumo comprado normal no lleva la casilla', async () => {
+    mockCreate.mockResolvedValueOnce({ id: 'rm1', name: 'Harina', sku: 'HARINA-XX' })
+    await call(ok)
+    expect(mockCreate.mock.calls[0][1].producedInHouse).toBeUndefined()
+  })
   it('un reintento conserva el SKU generado aunque transcurra tiempo', async () => {
     mockCreate.mockResolvedValue({ id: 'rm1', name: 'Harina', sku: 'HARINA-XX' })
     const now = jest.spyOn(Date, 'now').mockReturnValue(101000)

@@ -154,8 +154,18 @@ describe('toda orden nueva decide explícitamente si cae en el turno de caja', (
     // S3 «Efectivo sin red en el turno correcto»: la regla vive ahora en `turnoDeLaOrdenQueNace` (paymentShiftClaim.ts), compartida
     // con abrir mesa (`assignTable`), y también la alimenta la caja que capturó el POS (`ventaDeLaColaEnTx`). Cambio de forma A
     // PROPÓSITO, misma regla: la orden sólo cae en el vivo si es el de la venta.
-    'mobile/order.mobile.service.ts':
-      /const ventaDeLaCola = await ventaDeLaColaEnTx\(tx, venueId, \{\s*shiftIdDeLaVenta: input\.shiftIdDeLaVenta,[\s\S]*?\}\)\n\s*const turnoDeLaOrden = await turnoDeLaOrdenQueNace\(tx, venueId, ventaDeLaCola, turnoVivo\)\n[\s\S]*?await tx\.order\.create\(\{[\s\S]*?shiftId: turnoDeLaOrden\?\.id \?\? null/,
+    // Varias cajas (Task 4): el turno vivo es el de la caja de la venta (`cajaDelCobroDeLaPeticion` con lo que capturó la cola →
+    // `turnoAbiertoDeLaCaja`), y sólo entonces `turnoDeLaOrdenQueNace` decide. Entre los pasos sólo se admiten comentarios.
+    'mobile/order.mobile.service.ts': new RegExp(
+      [
+        String.raw`const ventaDeLaCola = await ventaDeLaColaEnTx\(tx, venueId, \{\s*shiftIdDeLaVenta: input\.shiftIdDeLaVenta,[^}]*\}\)\n`,
+        String.raw`(?:\s*\/\/[^\n]*\n)*\s*const cajaDeLaVenta = await cajaDelCobroDeLaPeticion\(tx, venueId, \{\s*sesionCapturadaId: ventaDeLaCola\.cajaId \?\? null,\s*turnoCapturadoId: ventaDeLaCola\.expectedShiftId,\s*\}\)\n`,
+        String.raw`\s*const turnoVivo = await turnoAbiertoDeLaCaja\(tx, venueId, cajaDeLaVenta\)\n`,
+        String.raw`\s*const turnoDeLaOrden = await turnoDeLaOrdenQueNace\(tx, venueId, ventaDeLaCola, turnoVivo\)\n`,
+        // hz:ddfcd1d0:D5: el id que ya declaró quien llama (`declararSinVentaNuevaEnTx`) puede ir antes del venueId.
+        String.raw`\s*const createdOrder = await tx\.order\.create\(\{\s*data: \{\s*(?:\.\.\.\(idDeLaVenta \? \{ id: idDeLaVenta \} : \{\}\),\s*)?venueId,\s*shiftId: turnoDeLaOrden\?\.id \?\? null,`,
+      ].join(''),
+    ),
     // Máquina de efectivo (R4-7 #8, Codex r1 #11): el turno de la PC sólo pasa si la hora del comprobante cae entre su inicio y su fin; si
     // no, por conciliar (nunca el vivo). La orden nace con `venderLoQueCobroLaMaquina` → `createOrderWithItems`/`turnoDeLaOrdenQueNace`.
     'cashMachine/ventaDeLaMaquina.ts': new RegExp(

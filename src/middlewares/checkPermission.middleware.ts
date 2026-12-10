@@ -137,8 +137,9 @@ export async function resolveUserRoleForVenue(params: {
    * tengas a mano — ver el porqué del costo abajo.
    */
   req?: Request
+  db?: Prisma.TransactionClient
 }): Promise<ResolvedUserRole> {
-  const { userId, targetVenueId, tokenVenueId, tokenRole, req } = params
+  const { userId, targetVenueId, tokenVenueId, tokenRole, req, db = prisma } = params
 
   // 🔴 AQUÍ HABÍA UN ATAJO Y ERA UN HUECO DE SEGURIDAD (P1, auditoría 2026-08-18).
   //
@@ -170,22 +171,28 @@ export async function resolveUserRoleForVenue(params: {
   // observador de aparatos cuando el cliente aborta, Codex R4-1) comparten una sola ida a la base.
   const enMemoria = req?.__avqRoleCache?.get(memoKey)
   if (enMemoria) return enMemoria
-  const resolucion = resolverRolEnLaBase(userId, targetVenueId)
+  const resolucion = resolverRolEnLaBase(userId, targetVenueId, db)
   if (req) (req.__avqRoleCache ??= new Map()).set(memoKey, resolucion)
   void tokenVenueId
   void tokenRole
   return resolucion
 }
 
-/**
- * La consulta real de `resolveUserRoleForVenue`, sin memoria: la persona activa, su fila en la sucursal o dueño de la org. `db`: el
- * cliente de una transacción, para leer con SU conexión (sin pedir otra al pool); por omisión, el de siempre.
- */
-async function resolverRolEnLaBase(
-  userId: string,
-  targetVenueId: string,
-  db: Prisma.TransactionClient = prisma,
-): Promise<ResolvedUserRole> {
+function roleFromMemberships(
+  staffVenue: { active: boolean; role: StaffRole; permissionSetId: string | null; permissionSet: PermissionSet | null } | null,
+  orgOwner: boolean,
+): ResolvedUserRole {
+  const permissionSet = staffVenue?.permissionSetId ? staffVenue.permissionSet : null
+  if (staffVenue?.active && (staffVenue.role === StaffRole.OWNER || staffVenue.role === StaffRole.SUPERADMIN)) {
+    return { role: staffVenue.role, source: 'staffVenue', permissionSet }
+  }
+  if (orgOwner) return { role: StaffRole.OWNER, source: 'orgOwner', permissionSet }
+  if (staffVenue?.active) return { role: staffVenue.role, source: 'staffVenue', permissionSet }
+  return { role: null, source: 'none' }
+}
+
+/** La consulta real de `resolveUserRoleForVenue`, sin memoria: la persona activa, su fila en la sucursal o dueño de la org. */
+async function resolverRolEnLaBase(userId: string, targetVenueId: string, db: Prisma.TransactionClient): Promise<ResolvedUserRole> {
   // 🔴 H2 (Codex, 2ª pasada): la PERSONA tiene que seguir activa. Antes sólo se miraba su fila en
   // la sucursal: dar de baja la cuenta (Staff.active=false) no le quitaba el rol, cobros incluidos.
   const persona = await db.staff.findUnique({ where: { id: userId }, select: { active: true } })
@@ -210,7 +217,7 @@ async function resolverRolEnLaBase(
 
   // Una fila OWNER (o superadmin) ya es lo más alto: no hace falta preguntar por la organización (ni pagar consultas).
   if (staffVenue?.active && (staffVenue.role === StaffRole.OWNER || staffVenue.role === StaffRole.SUPERADMIN)) {
-    return { role: staffVenue.role, source: 'staffVenue', permissionSet: staffVenue.permissionSetId ? staffVenue.permissionSet : null }
+    return roleFromMemberships(staffVenue, false)
   }
 
   // 🔴 El DUEÑO DE LA ORGANIZACIÓN manda sobre una fila MENOR en la sucursal (P2-6, Codex, 15-oct). Antes la
@@ -228,9 +235,7 @@ async function resolverRolEnLaBase(
       where: { staffId: userId, role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: targetVenueId } } } },
       select: { id: true },
     })
-    return duena
-      ? { role: StaffRole.OWNER, source: 'orgOwner', permissionSet: staffVenue.permissionSetId ? staffVenue.permissionSet : null }
-      : { role: staffVenue.role, source: 'staffVenue', permissionSet: staffVenue.permissionSetId ? staffVenue.permissionSet : null }
+    return roleFromMemberships(staffVenue, !!duena)
   }
 
   // Sin fila activa: el respaldo de siempre (dueño de la org del venue).
@@ -256,16 +261,8 @@ async function resolverRolEnLaBase(
     },
   })
 
-  if (orgMembership?.isActive && orgMembership.role === OrgRole.OWNER) {
-    return {
-      role: StaffRole.OWNER,
-      source: 'orgOwner',
-      // Igual que `getUserAccess`: el Conjunto de Permisos de su fila (aunque esté apagada) manda.
-      permissionSet: staffVenue?.permissionSetId ? staffVenue.permissionSet : null,
-    }
-  }
-
-  return { role: null, source: 'none' }
+  // An organization owner keeps the permission set of their venue row even when that row is inactive.
+  return roleFromMemberships(staffVenue, !!orgMembership?.isActive && orgMembership.role === OrgRole.OWNER)
 }
 
 /**
@@ -273,21 +270,16 @@ async function resolverRolEnLaBase(
  * ruta (la ruta de organización sólo ve la org). Misma regla que `checkPermission`: SUPERADMIN activo pasa; si no, el rol de la persona
  * en la sucursal con su lista propia o los permisos del negocio (incluidos los negados). Sin suplantación: un servicio no la ve.
  */
-export async function staffHasPermissionInVenue(p: {
-  staffId: string
-  venueId: string
-  permission: string
-  /** El cliente de una transacción, para decidir con SU conexión y lo que ya ve (huella al guardar, Codex windows r1 #6). */
-  db?: Prisma.TransactionClient
-}): Promise<boolean> {
-  const db = p.db ?? prisma
+export async function staffHasPermissionInVenue(
+  p: { staffId: string; venueId: string; permission: string | readonly string[] },
+  db: Prisma.TransactionClient = prisma,
+): Promise<boolean> {
   const superAdmin = await db.staffVenue.findFirst({
     where: { staffId: p.staffId, role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
     select: { id: true },
   })
   if (superAdmin) return true
-  // Sin `req` no hay memoria: es la misma consulta que `resolveUserRoleForVenue`, con el cliente que se pidió.
-  const { role, permissionSet } = await resolverRolEnLaBase(p.staffId, p.venueId, db)
+  const { role, permissionSet } = await resolveUserRoleForVenue({ userId: p.staffId, targetVenueId: p.venueId, db })
   if (!role) return false
   return evaluateRolePermission({ venueId: p.venueId, role, permissionSet, permission: p.permission, db })
 }
@@ -301,18 +293,19 @@ export async function evaluateRolePermission(p: {
   venueId: string
   role: StaffRole
   permissionSet?: PermissionSet | null
-  permission: string
+  permission: string | readonly string[]
   db?: Prisma.TransactionClient
 }): Promise<boolean> {
-  // If a permission set is assigned, evaluate that effective list directly.
-  if (p.permissionSet) return evaluatePermissionList(p.permissionSet.permissions, p.permission)
+  const permissions = typeof p.permission === 'string' ? [p.permission] : p.permission
+  const permissionSet = p.permissionSet
+  if (permissionSet) return permissions.every(permission => evaluatePermissionList(permissionSet.permissions, permission))
 
   // La fila del rol en el venue, por el lector único (heredada o lista exacta).
   const fila = await (p.db ?? prisma).venueRolePermission.findUnique({
     where: { venueId_role: { venueId: p.venueId, role: p.role } },
     select: SELECT_FILA_DE_ROL,
   })
-  return filaConcede(p.role, fila, p.permission)
+  return permissions.every(permission => filaConcede(p.role, fila, permission))
 }
 
 /**

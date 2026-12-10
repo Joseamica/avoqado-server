@@ -20,6 +20,7 @@ import { StaffRole, VenueRoleConfig } from '@prisma/client'
 
 import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { candadoDelPuesto } from '@/lib/permisosDelRol'
 import { RoleConfigItem, RoleConfigResponse } from '@/schemas/dashboard/venueRoleConfig.schema'
 import prisma from '@/utils/prismaClient'
 import { getBusinessCategory } from '@/utils/businessCategory'
@@ -46,7 +47,7 @@ export const DEFAULT_ROLE_DISPLAY_NAMES: Record<StaffRole, string> = {
 /**
  * Default sort order for roles (for UI display)
  */
-const DEFAULT_ROLE_SORT_ORDER: Record<StaffRole, number> = {
+export const DEFAULT_ROLE_SORT_ORDER: Record<StaffRole, number> = {
   [StaffRole.SUPERADMIN]: 0,
   [StaffRole.OWNER]: 1,
   [StaffRole.ADMIN]: 2,
@@ -176,10 +177,13 @@ export async function updateVenueRoleConfigs(venueId: string, configs: RoleConfi
     throw new BadRequestError('No valid role configs to update. SUPERADMIN cannot be renamed.')
   }
 
-  // Perform bulk upsert
-  await prisma.$transaction(
-    renameable.map(config =>
-      prisma.venueRoleConfig.upsert({
+  // Perform bulk upsert. Bajo el candado de cada puesto (D12, rumbo C, Codex r18 #2): el guardado único del editor compara la
+  // versión de la Apariencia y escribe bajo ese mismo candado; sin él, este PUT podía colarse entre su lectura y su escritura.
+  const puestos = [...new Set(renameable.map(c => c.role as StaffRole))].sort()
+  await prisma.$transaction(async tx => {
+    for (const role of puestos) await candadoDelPuesto(tx, venueId, role)
+    for (const config of renameable) {
+      await tx.venueRoleConfig.upsert({
         where: {
           venueId_role: {
             venueId,
@@ -206,9 +210,9 @@ export async function updateVenueRoleConfigs(venueId: string, configs: RoleConfi
           sortOrder: config.sortOrder ?? undefined,
           showAsSeller: config.showAsSeller ?? undefined,
         },
-      }),
-    ),
-  )
+      })
+    }
+  })
 
   logAction({
     venueId,
@@ -219,6 +223,11 @@ export async function updateVenueRoleConfigs(venueId: string, configs: RoleConfi
 
   // Return updated configs
   return getVenueRoleConfigs(venueId)
+}
+
+/** El nombre de un puesto sin Apariencia propia: el de su giro, o el genérico (como `getVenueRoleConfigs`). */
+export function nombreDeFabrica(role: StaffRole, venueType: string | null | undefined): string {
+  return sectorRoleDefaults(venueType)[role] ?? DEFAULT_ROLE_DISPLAY_NAMES[role]
 }
 
 /**
@@ -313,11 +322,9 @@ export async function getRoleDisplayNames(venueId: string, roles: StaffRole[]): 
  * @param role - Role to reset
  */
 export async function resetRoleConfig(venueId: string, role: StaffRole): Promise<void> {
-  await prisma.venueRoleConfig.deleteMany({
-    where: {
-      venueId,
-      role,
-    },
+  await prisma.$transaction(async tx => {
+    await candadoDelPuesto(tx, venueId, role)
+    await tx.venueRoleConfig.deleteMany({ where: { venueId, role } })
   })
 
   logAction({
@@ -335,8 +342,9 @@ export async function resetRoleConfig(venueId: string, role: StaffRole): Promise
  * @param venueId - Venue ID
  */
 export async function resetAllRoleConfigs(venueId: string): Promise<void> {
-  await prisma.venueRoleConfig.deleteMany({
-    where: { venueId },
+  await prisma.$transaction(async tx => {
+    for (const role of [...Object.values(StaffRole)].sort()) await candadoDelPuesto(tx, venueId, role)
+    await tx.venueRoleConfig.deleteMany({ where: { venueId } })
   })
 
   logAction({
@@ -355,7 +363,7 @@ export async function resetAllRoleConfigs(venueId: string): Promise<void> {
  * fallar a `getBusinessCategory`. Por eso se traducen antes, y todo va dentro de un try:
  * un giro desconocido debe degradar al default generico, nunca tumbar la consulta.
  */
-function sectorRoleDefaults(venueType: string | null | undefined): Partial<Record<StaffRole, string>> {
+export function sectorRoleDefaults(venueType: string | null | undefined): Partial<Record<StaffRole, string>> {
   if (!venueType) return {}
   const equivalencias: Record<string, string> = {
     HOTEL_RESTAURANT: 'RESTAURANT',

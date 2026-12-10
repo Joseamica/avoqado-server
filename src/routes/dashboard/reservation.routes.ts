@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
 import { validateRequest } from '../../middlewares/validation'
 import * as controller from '../../controllers/dashboard/reservation.dashboard.controller'
 import * as waitlistService from '../../services/dashboard/reservationWaitlist.service'
@@ -146,10 +147,13 @@ router.post(
 
 // ---- CRUD ----
 
+// hz:ea4f509b:D6 (B): las 8 escrituras de una reserva aceptan `Idempotency-Key` (opcional). El POS reintenta una respuesta
+// perdida con la MISMA llave y el SERVIDOR devuelve la del primer intento: un solo efecto. Sin llave, como siempre.
 router.post(
   '/',
   checkPermission('reservations:create'),
   validateRequest(z.object({ body: createReservationBodySchema })),
+  conClave,
   controller.createReservation,
 )
 
@@ -186,19 +190,20 @@ router.put(
   '/:id',
   checkPermission('reservations:update'),
   validateRequest(z.object({ body: updateReservationBodySchema })),
+  conClave,
   controller.updateReservation,
 )
 
-router.delete('/:id', checkPermission('reservations:cancel'), controller.deleteReservation)
+router.delete('/:id', checkPermission('reservations:cancel'), conClave, controller.deleteReservation)
 
 // ---- State Transitions ----
 
-router.post('/:id/confirm', checkPermission('reservations:update'), controller.confirmReservation)
-router.post('/:id/check-in', checkPermission('reservations:update'), controller.checkInReservation)
+router.post('/:id/confirm', checkPermission('reservations:update'), conClave, controller.confirmReservation)
+router.post('/:id/check-in', checkPermission('reservations:update'), conClave, controller.checkInReservation)
 // D16 — deshacer un check-in marcado por error (mismo permiso: es la operación inversa).
 router.post('/:id/check-in/undo', checkPermission('reservations:update'), controller.undoReservationCheckIn)
-router.post('/:id/complete', checkPermission('reservations:update'), controller.completeReservation)
-router.post('/:id/no-show', checkPermission('reservations:update'), controller.markNoShow)
+router.post('/:id/complete', checkPermission('reservations:update'), conClave, controller.completeReservation)
+router.post('/:id/no-show', checkPermission('reservations:update'), conClave, controller.markNoShow)
 // D4 — «Sí llegó»: deshacer un «No asistió» (panel y POS). Vista previa, corrección y «Marcar resuelto» del pendiente.
 router.get('/:id/no-show/undo', checkPermission('reservations:update'), controller.previewReservationNoShowUndo)
 router.post(
@@ -218,6 +223,7 @@ router.post(
   '/:id/reschedule',
   checkPermission('reservations:update'),
   validateRequest(z.object({ body: rescheduleBodySchema })),
+  conClave,
   controller.rescheduleReservation,
 )
 

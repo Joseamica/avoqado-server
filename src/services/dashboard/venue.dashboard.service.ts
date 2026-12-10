@@ -43,6 +43,7 @@ import {
 } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
+import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -257,7 +258,30 @@ export async function getVenueBySlug(orgId: string, venueSlug: string, options?:
   return venue as Venue
 }
 
-export async function updateVenue(orgId: string, venueId: string, updateData: any, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
+// hz:f32fb920:D6 — campos cuyo VALOR no va a la bitácora, sólo que cambiaron: los que por su nombre son llaves, contraseñas, tokens o
+// cuentas de cobro (también uno que se agregue después), y las imágenes, cuya liga de Firebase trae el token de descarga (Codex r1 #1).
+// Por nombre y no con una lista de comillas: GitGuardian tomaba la lista por contraseñas reales.
+const NOMBRE_SENSIBLE = /pass|key|token|secret|merchantid|account|image|logo/i
+const sinValorEnBitacora = (campo: string) => NOMBRE_SENSIBLE.test(campo)
+
+/** Lo que cambió en un guardado, campo por campo (antes → después), para la bitácora. Los campos sin cambio no se anotan. */
+function cambiosParaLaBitacora(antes: Record<string, unknown>, despues: Record<string, unknown>, campos: string[]) {
+  const cambios: Record<string, { antes: unknown; despues: unknown } | { cambio: true }> = {}
+  for (const campo of campos) {
+    const a = antes[campo] ?? null
+    const d = despues[campo] ?? null
+    if (JSON.stringify(a) === JSON.stringify(d)) continue
+    cambios[campo] = sinValorEnBitacora(campo) ? { cambio: true } : { antes: a, despues: d }
+  }
+  return cambios
+}
+
+export async function updateVenue(
+  orgId: string,
+  venueId: string,
+  updateData: any,
+  options?: { skipOrgCheck?: boolean; staffId?: string },
+): Promise<Venue> {
   // Verify that the venue belongs to the organization (unless SUPERADMIN)
   const whereClause: any = { id: venueId }
   if (!options?.skipOrgCheck) {
@@ -278,12 +302,117 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
   // tenía guardada pasa: altas viejas traen «GMT-6» y la pantalla de Ajustes la reenvía en cada guardado.
   const zona = safeUpdateData.timezone
   if (zona != null && zona !== existingVenue.timezone && !isValidIANATimezone(zona)) throw new BadRequestError('Zona horaria inválida')
+  // hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal llegan del formulario de Editar; antes se
+  // descartaban al armar el UPDATE y el panel decía «actualizado» con la sucursal vendiendo igual.
+  if (safeUpdateData.salesEnabled !== undefined && typeof safeUpdateData.salesEnabled !== 'boolean')
+    throw new BadRequestError('salesEnabled debe ser booleano.')
+  if (
+    safeUpdateData.operationalRole !== undefined &&
+    !Object.values(VenueOperationalRole).includes(safeUpdateData.operationalRole as VenueOperationalRole)
+  )
+    throw new BadRequestError('Papel de la sucursal inválido.')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
   if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
   }
 
+  // Prepare the update data
+  const venueUpdateData: any = {
+    name: safeUpdateData.name,
+    address: safeUpdateData.address,
+    city: safeUpdateData.city,
+    state: safeUpdateData.state,
+    country: safeUpdateData.country,
+    zipCode: safeUpdateData.zipCode,
+    latitude: safeUpdateData.latitude !== undefined ? safeUpdateData.latitude : undefined,
+    longitude: safeUpdateData.longitude !== undefined ? safeUpdateData.longitude : undefined,
+    phone: safeUpdateData.phone,
+    email: safeUpdateData.email,
+    website: safeUpdateData.website,
+    instagram: safeUpdateData.instagram,
+    image: safeUpdateData.image,
+    logo: safeUpdateData.logo,
+    logoFull: safeUpdateData.logoFull,
+    heroImageUrl: safeUpdateData.heroImageUrl,
+    primaryColor: safeUpdateData.primaryColor,
+    secondaryColor: safeUpdateData.secondaryColor,
+    cuisine: safeUpdateData.cuisine,
+    type: safeUpdateData.type,
+    timezone: safeUpdateData.timezone,
+    utc: safeUpdateData.utc,
+    language: safeUpdateData.language,
+    dynamicMenu: safeUpdateData.dynamicMenu,
+    wifiName: safeUpdateData.wifiName,
+    wifiPassword: safeUpdateData.wifiPassword,
+    posName: safeUpdateData.posName,
+    posUniqueId: safeUpdateData.posUniqueId,
+    softRestaurantVenueId: safeUpdateData.softRestaurantVenueId,
+    tipPercentage1: safeUpdateData.tipPercentage1,
+    tipPercentage2: safeUpdateData.tipPercentage2,
+    tipPercentage3: safeUpdateData.tipPercentage3,
+    tipPercentages: safeUpdateData.tipPercentages,
+    askNameOrdering: safeUpdateData.askNameOrdering,
+    googleBusinessId: safeUpdateData.googleBusinessId,
+    stripeAccountId: safeUpdateData.stripeAccountId,
+    specialPayment: safeUpdateData.specialPayment,
+    specialPaymentRef: safeUpdateData.specialPaymentRef,
+    operationalRole: safeUpdateData.operationalRole,
+    salesEnabled: safeUpdateData.salesEnabled,
+  }
+
+  // Handle feature updates if provided
+  if (safeUpdateData.feature) {
+    venueUpdateData.feature = safeUpdateData.feature
+  }
+
+  // Handle menta updates if provided (simplified for now)
+  if (safeUpdateData.merchantIdA !== undefined) venueUpdateData.merchantIdA = safeUpdateData.merchantIdA
+  if (safeUpdateData.merchantIdB !== undefined) venueUpdateData.merchantIdB = safeUpdateData.merchantIdB
+  if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
+  if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
+
+  // Remove null/undefined values
+  Object.keys(venueUpdateData).forEach(key => {
+    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
+      delete venueUpdateData[key]
+    }
+  })
+
+  // hz:f32fb920:D6 (Codex r2 #1): el «antes» de la bitácora es la fila releída con la sucursal tomada (la toma quien llama a `escribir`):
+  // con dos guardados casi a la vez, el segundo no se atribuye lo que ya cambió el primero, en ningún campo.
+  let antesDelGuardado: Record<string, unknown> = existingVenue
+  const escribir = async (client: Prisma.TransactionClient) => {
+    antesDelGuardado = (await client.venue.findUnique({ where: { id: venueId } })) ?? existingVenue
+    return client.venue.update({
+      where: { id: venueId },
+      data: venueUpdateData,
+      include: {
+        features: true,
+      },
+    })
+  }
+  // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
+  // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
+  // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
+  const updatedVenue =
+    venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
+      ? await apagarVentasSoloSinEstrenar(venueId, (tx, antes) => {
+          if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
+            venueUpdateData.type = VenueType.OTHER
+            venueUpdateData.salesEnabled = false
+          }
+          return escribir(tx)
+        })
+      : await prisma.$transaction(
+          async tx => {
+            await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+            return escribir(tx)
+          },
+          { timeout: 15_000 }, // Codex r4 #2: espera la fila como el UPDATE suelto de antes, no los 5 s de Prisma
+        )
+
+  // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
   if (safeUpdateData.logo !== undefined) {
     // Logo field is being updated
@@ -334,80 +463,16 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     }
   }
 
-  // Prepare the update data
-  const venueUpdateData: any = {
-    name: safeUpdateData.name,
-    address: safeUpdateData.address,
-    city: safeUpdateData.city,
-    state: safeUpdateData.state,
-    country: safeUpdateData.country,
-    zipCode: safeUpdateData.zipCode,
-    latitude: safeUpdateData.latitude !== undefined ? safeUpdateData.latitude : undefined,
-    longitude: safeUpdateData.longitude !== undefined ? safeUpdateData.longitude : undefined,
-    phone: safeUpdateData.phone,
-    email: safeUpdateData.email,
-    website: safeUpdateData.website,
-    instagram: safeUpdateData.instagram,
-    image: safeUpdateData.image,
-    logo: safeUpdateData.logo,
-    logoFull: safeUpdateData.logoFull,
-    heroImageUrl: safeUpdateData.heroImageUrl,
-    primaryColor: safeUpdateData.primaryColor,
-    secondaryColor: safeUpdateData.secondaryColor,
-    cuisine: safeUpdateData.cuisine,
-    type: safeUpdateData.type,
-    timezone: safeUpdateData.timezone,
-    utc: safeUpdateData.utc,
-    language: safeUpdateData.language,
-    dynamicMenu: safeUpdateData.dynamicMenu,
-    wifiName: safeUpdateData.wifiName,
-    wifiPassword: safeUpdateData.wifiPassword,
-    posName: safeUpdateData.posName,
-    posUniqueId: safeUpdateData.posUniqueId,
-    softRestaurantVenueId: safeUpdateData.softRestaurantVenueId,
-    tipPercentage1: safeUpdateData.tipPercentage1,
-    tipPercentage2: safeUpdateData.tipPercentage2,
-    tipPercentage3: safeUpdateData.tipPercentage3,
-    tipPercentages: safeUpdateData.tipPercentages,
-    askNameOrdering: safeUpdateData.askNameOrdering,
-    googleBusinessId: safeUpdateData.googleBusinessId,
-    stripeAccountId: safeUpdateData.stripeAccountId,
-    specialPayment: safeUpdateData.specialPayment,
-    specialPaymentRef: safeUpdateData.specialPaymentRef,
-  }
-
-  // Handle feature updates if provided
-  if (safeUpdateData.feature) {
-    venueUpdateData.feature = safeUpdateData.feature
-  }
-
-  // Handle menta updates if provided (simplified for now)
-  if (safeUpdateData.merchantIdA !== undefined) venueUpdateData.merchantIdA = safeUpdateData.merchantIdA
-  if (safeUpdateData.merchantIdB !== undefined) venueUpdateData.merchantIdB = safeUpdateData.merchantIdB
-  if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
-  if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
-
-  // Remove null/undefined values
-  Object.keys(venueUpdateData).forEach(key => {
-    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
-      delete venueUpdateData[key]
-    }
-  })
-
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: venueUpdateData,
-    include: {
-      features: true,
-    },
-  })
-
-  logAction({
+  // hz:f32fb920:D6: quién guardó y qué cambió (antes → después). Antes iba sin autor y sólo con los nombres de los campos enviados.
+  void logAction({
+    staffId: options?.staffId ?? null,
     venueId,
     action: 'VENUE_UPDATED',
     entity: 'Venue',
     entityId: venueId,
-    data: { changes: Object.keys(venueUpdateData) },
+    data: {
+      changes: cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData)),
+    } as Prisma.InputJsonValue,
   })
 
   return updatedVenue
@@ -698,6 +763,30 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
         where: { venueId },
       })
       logger.info(`  ✓ Deleted ${deletedTerminals.count} Terminals`)
+
+      // La caja, en el orden de liveDemoCleanup: eventos → sesiones → turnos. Sesión y turno apuntan al venue con RESTRICT
+      // (una sucursal de prueba con un turno no se podía borrar) y a su caja extra también (hz:de3ca3e4:D1).
+      const deletedCashDrawerEvents = await tx.cashDrawerEvent.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerEvents.count} CashDrawerEvents`)
+
+      const deletedCashDrawerSessions = await tx.cashDrawerSession.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerSessions.count} CashDrawerSessions`)
+
+      const deletedShifts = await tx.shift.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedShifts.count} Shifts`)
+
+      // Varias cajas (hz:de3ca3e4:D1): la caja extra apunta al venue con RESTRICT; se va después de las terminales, sesiones,
+      // turnos y pagos que la referencian, y antes del venue.
+      const deletedCashRegisters = await tx.cashRegister.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashRegisters.count} CashRegisters`)
 
       // 15. Delete Reviews (not linked to payments, which cascade delete automatically)
       const deletedReviews = await tx.review.deleteMany({
@@ -1004,13 +1093,14 @@ async function setupPricingStructure(tx: any, venueId: string, venueData: Enhanc
       fixedFeePerTransaction: 0.65,
       monthlyServiceFee: 1999.0,
     },
+    // `??` y no `||`: una tarifa en 0 (renta $0 para un socio, sin cuota fija) es un dato, no «sin dato» (hz:b269897f:D9).
     CUSTOM: {
-      debitRate: venueData.debitRate || 0.02,
-      creditRate: venueData.creditRate || 0.03,
-      amexRate: venueData.amexRate || 0.04,
-      internationalRate: venueData.internationalRate || 0.045,
-      fixedFeePerTransaction: venueData.fixedFeePerTransaction || 0.75,
-      monthlyServiceFee: venueData.monthlyServiceFee || 799.0,
+      debitRate: venueData.debitRate ?? 0.02,
+      creditRate: venueData.creditRate ?? 0.03,
+      amexRate: venueData.amexRate ?? 0.04,
+      internationalRate: venueData.internationalRate ?? 0.045,
+      fixedFeePerTransaction: venueData.fixedFeePerTransaction ?? 0.75,
+      monthlyServiceFee: venueData.monthlyServiceFee ?? 799.0,
     },
   }
 

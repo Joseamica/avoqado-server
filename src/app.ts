@@ -35,6 +35,8 @@ import {
   esProductoConVentas,
 } from './services/dashboard/product.dashboard.service'
 import { comoErrorDeUsuarioDemo } from './services/demo/candadoDemo'
+import { comoErrorDeVentasApagadas } from './utils/ventasApagadas'
+import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA, esChoqueDeEspecialista } from './services/reservation/choqueDeEspecialista'
 import mainApiRouter from './routes' // Esto importa el 'router' exportado por defecto de 'src/routes/index.ts'
 import { getCorsConfig, Environment } from './config/corsOptions'
 import { handleDirectoryMcpRequest, handleMcpRequest } from './mcp/server'
@@ -82,6 +84,8 @@ import { AvoqadoJwtPayload } from './security' // Assuming this is where the typ
 import { CONTAINER_CPU_LIMIT, CONTAINER_MEMORY_LIMIT_MB } from './utils/containerLimits'
 import { MARCA_DE_SALUD } from './lib/permisosDelRol'
 import { crearHuellaDeLaBase } from './lib/huellaDeLaBase'
+import { interruptorDeLotes } from './services/inventory/importeDelLote'
+import { INTERRUPTORES_QUE_CONOCE } from './services/inventory/cargaDelEncendido'
 
 const app: Express = express()
 // AngelPay's webhook signing key is never an SDK credential returned over HTTP.
@@ -352,7 +356,17 @@ app.get('/health', async (req: ExpressRequest, res: ExpressResponse) => {
   } catch {
     bd = undefined
   }
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString(), ...MARCA_DE_SALUD, ...(bd ? { bd } : {}) })
+  // Lotes con importe (hz:77bc0e80:D41, T11): el modo de ESTE proceso (lo fija la carga del arranque, nunca antes de confirmarla) y los
+  // interruptores que conoce este binario. Aditivo: los campos de siempre no cambian.
+  const importeDeLotes = interruptorDeLotes().prendido ? 'prendido' : 'apagado'
+  res.status(200).json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    ...MARCA_DE_SALUD,
+    importeDeLotes,
+    interruptoresQueConoce: INTERRUPTORES_QUE_CONOCE,
+    ...(bd ? { bd } : {}),
+  })
 })
 
 // Deep health check with database connectivity verification
@@ -507,9 +521,19 @@ export function globalErrorHandler(err: Error, req: ExpressRequest, res: Express
     err = new ConflictError(MENSAJE_PRODUCTO_CON_VENTAS, PRODUCTO_CON_VENTAS_NO_SE_BORRA)
   }
 
+  // hz:fa9494ad:D11: el EXCLUDE de la cita (la misma persona del equipo en dos citas que se cruzan) frenó una escritura que la
+  // revisión de disponibilidad dejó pasar: 409 con su texto, nunca un 500 que el POS trataría como «no sabemos si se guardó».
+  if (esChoqueDeEspecialista(err)) {
+    err = new ConflictError(MENSAJE_CHOQUE_DE_ESPECIALISTA, CHOQUE_DE_ESPECIALISTA)
+  }
+
   // hz:f26b3afc:D5: la base rechaza que un usuario demo (contraseña pública) quede en un negocio real, venga del SUPERADMIN,
   // del panel o de cualquier camino que escriba membresías: 400 con su motivo, nunca un 500 anónimo.
   err = comoErrorDeUsuarioDemo(err)
+
+  // hz:ddfcd1d0:D5 (B): la base niega una venta nueva en una sucursal con las ventas apagadas. La extensión del cliente ya lo traduce
+  // en cada escritura de `Order`; aquí queda la red para un INSERT por SQL crudo: el mismo 403 VENUE_SALES_DISABLED.
+  err = comoErrorDeVentasApagadas(err) as Error
 
   // D9 (26-oct): la cuenta o la mesa cambiaron en el mismo instante (`lockTableOrderScope`); se resuelve reintentando. Por las
   // rutas sin protocolo de operación salía 500 anónimo. 503 y no 409: las apps ya tratan un 5xx/503 como «reintenta» o lo

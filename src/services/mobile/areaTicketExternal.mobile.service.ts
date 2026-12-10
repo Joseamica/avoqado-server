@@ -43,6 +43,7 @@ import {
   requireIdempotencyKey,
   resolveTerminal,
 } from './areaTicketV7.mobile.service'
+import { textoDelValeNoDisponible } from './areaTicketTextos'
 
 // Mismos números que `listPendingAreaTicketFulfillment` (el otro cursor
 // paginado de este dominio, en el archivo v7): el default 25 es más chico a
@@ -259,7 +260,7 @@ export async function confirmExternalSettlement(
     // sólo puede ser CANCELLED o EXPIRED: un vale muerto, nada que confirmar.
     // Mismo código y mensaje que usa el resto de este dominio para "vale
     // muerto" (`areaTicketV7.mobile.service.ts`).
-    throw domainError(409, 'AREA_TICKET_NOT_ISSUED', `Este vale está en estado ${ticket.status}.`)
+    throw domainError(409, 'AREA_TICKET_NOT_ISSUED', textoDelValeNoDisponible(ticket.status))
   }
 
   if (
@@ -452,7 +453,7 @@ export async function markExternalNotCharged(
     // Mismo razonamiento que `confirmExternalSettlement`: en la ruta EXTERNAL
     // sólo ISSUED/CANCELLED/EXPIRED son alcanzables aquí. Si no es ISSUED, el
     // vale ya está muerto — nada que declarar sobre su cobro.
-    throw domainError(409, 'AREA_TICKET_NOT_ISSUED', `Este vale está en estado ${ticket.status}.`)
+    throw domainError(409, 'AREA_TICKET_NOT_ISSUED', textoDelValeNoDisponible(ticket.status))
   }
 
   if (settlement.status === AreaTicketExternalSettlementStatus.NOT_CHARGED) {

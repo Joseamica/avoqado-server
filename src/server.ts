@@ -11,6 +11,7 @@ import logger from './config/logger'
 import { PORT, NODE_ENV, DATABASE_URL } from './config/env'
 import pgPool from './config/database' // Import pgPool for graceful shutdown
 import prisma from './utils/prismaClient' // Import Prisma client for graceful shutdown
+import { encenderAlArrancar } from './services/inventory/cargaDelEncendido'
 import { isTransientDbConnectionError } from './utils/retry'
 import { connectToRabbitMQ, closeRabbitMQConnection } from './communication/rabbitmq/connection'
 import { CommandListener } from './communication/rabbitmq/commandListener'
@@ -58,6 +59,7 @@ import { autoClockOutJob } from './jobs/auto-clockout.job'
 import { attendanceLateAlertJob } from './jobs/attendance-late-alert.job'
 import { monthlyOverageBillingJob } from './jobs/monthly-overage-billing.job'
 import { nightlySalesSummaryJob } from './jobs/nightly-sales-summary.job'
+import { purchaseOrderDispatchJob } from './jobs/purchase-order-dispatch.job'
 import { nightlyLowStockJob } from './jobs/nightly-low-stock.job'
 import { nightlyUpsellRulesJob } from './jobs/nightly-upsell-rules.job'
 import { mcpConversationAuditJob } from './jobs/mcp-conversation-audit.job'
@@ -315,6 +317,7 @@ const gracefulShutdown = async (signal: string) => {
       // Stop nightly low stock digest job
       logger.info('Stopping nightly low stock digest job...')
       nightlyLowStockJob.stop()
+      purchaseOrderDispatchJob.stop()
 
       logger.info('Stopping nightly upsell rules job...')
       nightlyUpsellRulesJob.stop()
@@ -449,6 +452,12 @@ process.on('unhandledRejection', (reason, promise) => {
 // --- Application Startup Logic ---
 const startApplication = async (retries = 3) => {
   try {
+    // Lotes con importe (hz:77bc0e80:D41, T11): ANTES de todo (barridos, colas, sockets, puerto). La base dice el modo: con su
+    // marca, prendido; con boleto vigente y IMPORTE_DE_LOTES=prendido, carga el importe de los lotes en una transacción con el
+    // candado exclusivo; si no, apagado como hoy, sin escribir nada. Si lanza (base caída, reloj de 60 s, una fila que este binario
+    // no conoce), el arranque falla por el camino de siempre (reintentos y salida), sin quedar a medias.
+    await encenderAlArrancar(prisma, { variables: process.env })
+
     // El medidor del cupo de Resend (`services/email/resendQuota.ts`): lee cuántos correos lleva la cuenta en cada respuesta,
     // avisa al 80 % y pausa sólo las campañas del CRM. Es pasivo (nunca frena ni cambia un correo), por eso va también en
     // DEMO_MODE, y antes que cualquier cosa que pueda mandar correo.
@@ -789,6 +798,7 @@ const startApplication = async (retries = 3) => {
       if (NODE_ENV === 'production') {
         nightlySalesSummaryJob.start()
         nightlyLowStockJob.start()
+        purchaseOrderDispatchJob.start()
         logger.info('📧 Nightly email jobs started (production)')
       } else {
         logger.info('⏭️  Nightly email jobs disabled (non-production environment)')

@@ -92,6 +92,36 @@ describe('quién puede activar cobros', () => {
   })
 })
 
+describe('🔴 el DUEÑO de la organización sin ficha en el local (hz:34572469:D1)', () => {
+  it('con membresía OWNER activa de ESA organización pasa', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null as never)
+    prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as never)
+    await expect(assertPaymentActivationAccess('venue-1', 'duena', 'OWNER')).resolves.toEqual({ organizationId: 'org-1' })
+    expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith({
+      where: { staffId: 'duena', organizationId: 'org-1', isActive: true, role: 'OWNER', staff: { active: true } },
+      select: { id: true },
+    })
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('sin ficha ni membresía de dueño (p. ej. MEMBER u otra organización) sigue en 403', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null as never)
+    prismaMock.staffOrganization.findFirst.mockResolvedValue(null as never)
+    await expect(assertPaymentActivationAccess('venue-1', 'otra', 'OWNER')).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it.each([
+    ['«Ver como»', { isImpersonating: true }],
+    ['la sesión de ayuda por WhatsApp', { venueId: 'support-personal' }],
+    ['una sesión del POS por PIN', { origen: 'POS' }],
+    ['una sesión de la TPV', { terminalSerialNumber: 'AVQD-123' }],
+  ])('desde %s no pasa por ser dueña', async (_n, sesion) => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null as never)
+    prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as never)
+    await expect(assertPaymentActivationAccess('venue-1', 'duena', 'OWNER', sesion)).rejects.toMatchObject({ statusCode: 403 })
+  })
+})
+
 describe('la respuesta va enmascarada', () => {
   it('🔴 NUNCA lleva la CLABE ni el RFC completos', async () => {
     const r = await getPaymentActivation('venue-1')

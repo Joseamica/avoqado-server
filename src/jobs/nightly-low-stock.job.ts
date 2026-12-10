@@ -13,12 +13,113 @@ import logger from '../config/logger'
 import prisma from '../utils/prismaClient'
 import emailService from '../services/email.service'
 import socketManager from '../communication/sockets'
-import { NotificationChannel, NotificationPriority, NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
+import { NotificationChannel, NotificationPriority, NotificationType, OrgRole, Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import { FRONTEND_URL, BASE_URL } from '../config/env'
 import { signUnsubscribeToken } from '../utils/unsubscribeToken'
-import { runAutoReorderForVenue, parseAutoReorderConfig } from '../services/dashboard/autoReorder.service'
+import {
+  autoReorderAccessIssue,
+  getAutoReorderConfig,
+  runAutoReorderForVenue,
+  parseAutoReorderConfig,
+} from '../services/dashboard/autoReorder.service'
+import { staffHasPermissionInVenue } from '../middlewares/checkPermission.middleware'
+import { venueHasFeatureAccess } from '../services/access/basePlan.service'
+import { pendingPurchaseOrderWhere } from '../services/dashboard/purchaseOrder.service'
+import { venueStartOfDay } from '../utils/datetime'
+import { zonaDelCalculo } from '../utils/sanitizeTimezone'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { scheduleJob } from '../observability/jobContext'
+import { ConflictError } from '../errors/AppError'
+
+async function purchaseNoticeCandidates(venueId: string, organizationId: string) {
+  const candidates: { id: string; email: string }[] = []
+  let after: string | undefined
+  for (;;) {
+    const page: typeof candidates = await prisma.staff.findMany({
+      where: {
+        active: true,
+        ...(after && { id: { gt: after } }),
+        OR: [
+          { venues: { some: { venueId, active: true } } },
+          { organizations: { some: { organizationId, role: OrgRole.OWNER, isActive: true } } },
+        ],
+      },
+      orderBy: { id: 'asc' },
+      take: 100,
+      select: { id: true, email: true },
+    })
+    candidates.push(...page)
+    if (page.length < 100) return candidates
+    after = page[page.length - 1].id
+  }
+}
+
+async function acceptsChannel(venueId: string, staffId: string, channel: NotificationChannel) {
+  const preference = await prisma.notificationPreference.findUnique({
+    where: { staffId_venueId_type: { staffId, venueId, type: NotificationType.LOW_INVENTORY } },
+    select: { enabled: true, channels: true },
+  })
+  return !preference || (preference.enabled && preference.channels.includes(channel))
+}
+
+async function canAnnouncePendingPurchases(venueId: string) {
+  return (
+    (await getAutoReorderConfig(venueId)).enabled &&
+    (await autoReorderAccessIssue(venueId)) === null &&
+    (await venueHasFeatureAccess(venueId, 'INVENTORY_TRACKING'))
+  )
+}
+
+async function canReceivePurchaseNotice(venueId: string, staffId: string) {
+  return (
+    (await canAnnouncePendingPurchases(venueId)) &&
+    staffHasPermissionInVenue({ venueId, staffId, permission: ['inventory:read', 'inventory:update'] })
+  )
+}
+
+function pendingPurchasePath(purchaseUrl: string, count: number, id?: string | null) {
+  return count === 1 && id ? `${purchaseUrl}/${id}` : `${purchaseUrl}?pendientes=1`
+}
+
+async function readPendingOrdersForEmail(where: Prisma.PurchaseOrderWhereInput, purchaseUrl: string, startOfToday: Date) {
+  // Count, folios and line details must describe the same snapshot.
+  const [count, rows] = await prisma.$transaction(
+    [
+      prisma.purchaseOrder.count({ where }),
+      prisma.purchaseOrder.findMany({
+        where,
+        orderBy: [{ orderDate: 'asc' }, { id: 'asc' }],
+        take: 20,
+        select: {
+          id: true,
+          orderNumber: true,
+          orderDate: true,
+          total: true,
+          items: {
+            orderBy: { id: 'asc' },
+            take: 30,
+            select: { quantityOrdered: true, unit: true, rawMaterial: { select: { name: true } } },
+          },
+          _count: { select: { items: true } },
+        },
+      }),
+    ],
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
+  if (!count) return undefined
+  return {
+    count,
+    url: `${FRONTEND_URL}${pendingPurchasePath(purchaseUrl, count, rows[0]?.id)}`,
+    orders: rows.map(order => ({
+      url: `${FRONTEND_URL}${purchaseUrl}/${order.id}`,
+      orderNumber: order.orderNumber,
+      total: order.total.toFixed(2),
+      overdue: order.orderDate < startOfToday,
+      items: order.items.map(i => `${i.rawMaterial?.name ?? 'Insumo'} · ${i.quantityOrdered.toFixed()} ${i.unit}`),
+      moreItems: order._count.items - order.items.length,
+    })),
+  }
+}
 
 // ============================================================
 // Types
@@ -120,10 +221,13 @@ export class NightlyLowStockJob {
               id: true,
               name: true,
               slug: true,
+              timezone: true,
               autoReorderConfig: true,
+              organizationId: true,
               staff: {
                 where: {
                   active: true,
+                  staff: { active: true },
                   role: {
                     in: [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER],
                   },
@@ -148,6 +252,21 @@ export class NightlyLowStockJob {
 
       for (const venue of venues) {
         try {
+          const arConfig = parseAutoReorderConfig(venue.autoReorderConfig)
+          try {
+            if (arConfig.enabled) await runAutoReorderForVenue(venue.id, arConfig, undefined, 'nightly')
+          } catch (error) {
+            errors++
+            if (error instanceof ConflictError && error.code === 'AUTO_REORDER_BUSY') {
+              logger.warn('Nightly auto-reorder deferred: purchase locks are still busy', { venueId: venue.id, venueName: venue.name })
+            } else {
+              logger.error('Nightly auto-reorder failed', { error, venueId: venue.id })
+            }
+          }
+
+          const where = { venueId: venue.id, ...pendingPurchaseOrderWhere() }
+          const hasPending =
+            !!(await prisma.purchaseOrder.findFirst({ where, select: { id: true } })) && (await canAnnouncePendingPurchases(venue.id))
           // Find raw materials below reorder point with notifications enabled
           const lowStockItems = await prisma.$queryRaw<
             Array<{
@@ -176,7 +295,7 @@ export class NightlyLowStockJob {
               (rm."currentStock" / NULLIF(rm."reorderPoint", 0)) ASC
           `
 
-          if (lowStockItems.length === 0) continue
+          if (lowStockItems.length === 0 && !hasPending) continue
 
           totalItemsDetected += lowStockItems.length
 
@@ -196,56 +315,16 @@ export class NightlyLowStockJob {
           // Filter to only items not notified in the last 24h
           const itemsToNotify = lowStockItems.filter(item => !recentlyNotifiedIds.has(item.id))
 
-          if (itemsToNotify.length === 0) {
+          if (itemsToNotify.length === 0 && !hasPending) {
             logger.debug(`All low stock items already notified for ${venue.name}, skipping`)
             continue
           }
 
-          // Get recipients who have LOW_INVENTORY + EMAIL enabled
-          const optedOutStaff = await prisma.notificationPreference.findMany({
-            where: {
-              venueId: venue.id,
-              type: NotificationType.LOW_INVENTORY,
-              OR: [{ enabled: false }, { channels: { equals: [] } }],
-            },
-            select: { staffId: true },
-          })
-          const optedOutIds = new Set(optedOutStaff.map(p => p.staffId))
+          const digestStaff = new Map(venue.staff.map(({ staff }) => [staff.id, staff]))
+          const candidates = hasPending ? await purchaseNoticeCandidates(venue.id, venue.organizationId) : []
+          const recipients = [...new Map([...digestStaff.values(), ...candidates].map(staff => [staff.id, staff])).values()]
 
-          // Also check staff who have LOW_INVENTORY enabled but without EMAIL channel
-          const noEmailStaff = await prisma.notificationPreference.findMany({
-            where: {
-              venueId: venue.id,
-              type: NotificationType.LOW_INVENTORY,
-              enabled: true,
-              NOT: { channels: { has: NotificationChannel.EMAIL } },
-            },
-            select: { staffId: true },
-          })
-          const noEmailIds = new Set(noEmailStaff.map(p => p.staffId))
-
-          // Staff who have LOW_INVENTORY enabled but explicitly opted out of IN_APP channel
-          const noInAppStaff = await prisma.notificationPreference.findMany({
-            where: {
-              venueId: venue.id,
-              type: NotificationType.LOW_INVENTORY,
-              enabled: true,
-              NOT: { channels: { has: NotificationChannel.IN_APP } },
-            },
-            select: { staffId: true },
-          })
-          const noInAppIds = new Set(noInAppStaff.map(p => p.staffId))
-
-          const emailRecipients = venue.staff
-            .filter(sv => !optedOutIds.has(sv.staff.id) && !noEmailIds.has(sv.staff.id))
-            .map(sv => sv.staff)
-            .filter(s => s.email)
-
-          const inAppRecipients = venue.staff
-            .filter(sv => !optedOutIds.has(sv.staff.id) && !noInAppIds.has(sv.staff.id))
-            .map(sv => sv.staff)
-
-          if (emailRecipients.length === 0 && inAppRecipients.length === 0) {
+          if (recipients.length === 0) {
             logger.debug(`No recipients (email or in-app) for low stock digest in ${venue.name}`)
             continue
           }
@@ -262,21 +341,33 @@ export class NightlyLowStockJob {
             isOutOfStock: item.currentStock <= 0,
           }))
 
+          const purchaseUrl = `/venues/${encodeURIComponent(venue.slug)}/inventory/purchase-orders`
           const dashboardUrl = `${FRONTEND_URL}/venues/${venue.slug}/inventory/raw-materials`
+          const startOfToday = venueStartOfDay(zonaDelCalculo(venue.timezone))
 
           // Backend base URL for the login-free unsubscribe link (falls back to
           // local dev). Prod sets BASE_URL to the api host.
           const apiBaseUrl = BASE_URL || 'http://localhost:3000'
+          let stockDigestAttempted = false
 
           // Send email to each recipient (with 500ms delay to respect Resend's 2/sec rate limit)
-          for (const recipient of emailRecipients) {
+          for (const recipient of recipients) {
             try {
+              if (!recipient.email || !(await acceptsChannel(venue.id, recipient.id, NotificationChannel.EMAIL))) continue
+              const pending =
+                hasPending && (await canReceivePurchaseNotice(venue.id, recipient.id))
+                  ? await readPendingOrdersForEmail(where, purchaseUrl, startOfToday)
+                  : undefined
+              const items = digestStaff.has(recipient.id) ? emailItems : []
+              if (!pending && items.length === 0) continue
+              stockDigestAttempted ||= items.length > 0
               // Per-recipient signed token → one-click unsubscribe tied to THIS
               // staff+venue, regardless of which dashboard account they're in.
               const unsubToken = signUnsubscribeToken({ staffId: recipient.id, venueId: venue.id, category: 'INVENTORY' })
               const sent = await emailService.sendLowStockDigestEmail(recipient.email, {
                 venueName: venue.name,
-                items: emailItems,
+                items,
+                ...(pending && { pending }),
                 dashboardUrl,
                 preferencesUrl: `${FRONTEND_URL}/venues/${venue.slug}/notifications/preferences`,
                 unsubscribeUrl: `${apiBaseUrl}/api/v1/public/unsubscribe?token=${unsubToken}`,
@@ -299,81 +390,92 @@ export class NightlyLowStockJob {
           }
 
           // Create in-app (bell) notifications — one consolidated row per recipient
-          if (inAppRecipients.length > 0) {
-            const outOfStockCount = emailItems.filter(i => i.isOutOfStock).length
-            const lowStockCount = emailItems.length - outOfStockCount
-            const previewItems = emailItems
-              .slice(0, 3)
-              .map(i => i.name)
-              .join(', ')
-            const remainder = emailItems.length > 3 ? ` y ${emailItems.length - 3} más` : ''
-            const title =
-              outOfStockCount > 0
-                ? lowStockCount > 0
-                  ? `⚠️ ${outOfStockCount} sin stock, ${lowStockCount} bajo`
-                  : `⚠️ ${outOfStockCount} producto${outOfStockCount === 1 ? '' : 's'} sin stock`
-                : `📉 ${lowStockCount} producto${lowStockCount === 1 ? '' : 's'} con stock bajo`
-            const message = `${previewItems}${remainder}`
-            const priority = outOfStockCount > 0 ? NotificationPriority.URGENT : NotificationPriority.HIGH
+          const outOfStockCount = emailItems.filter(i => i.isOutOfStock).length
+          const lowStockCount = emailItems.length - outOfStockCount
+          const previewItems = emailItems
+            .slice(0, 3)
+            .map(i => i.name)
+            .join(', ')
+          const remainder = emailItems.length > 3 ? ` y ${emailItems.length - 3} más` : ''
+          const title =
+            outOfStockCount > 0
+              ? lowStockCount > 0
+                ? `⚠️ ${outOfStockCount} sin stock, ${lowStockCount} bajo`
+                : `⚠️ ${outOfStockCount} producto${outOfStockCount === 1 ? '' : 's'} sin stock`
+              : `📉 ${lowStockCount} producto${lowStockCount === 1 ? '' : 's'} con stock bajo`
+          const message = `${previewItems}${remainder}`
+          const priority = outOfStockCount > 0 ? NotificationPriority.URGENT : NotificationPriority.HIGH
 
-            const broadcastingService = socketManager.getBroadcastingService()
-            for (const recipient of inAppRecipients) {
-              try {
-                const notification = await prisma.notification.create({
-                  data: {
-                    recipientId: recipient.id,
-                    venueId: venue.id,
-                    type: NotificationType.LOW_INVENTORY,
-                    title,
-                    message,
-                    actionUrl: `/venues/${venue.slug}/inventory/raw-materials`,
-                    actionLabel: 'Ver inventario',
-                    entityType: 'LowStockDigest',
-                    metadata: {
-                      venueName: venue.name,
-                      itemCount: emailItems.length,
-                      outOfStockCount,
-                      lowStockCount,
-                      items: emailItems as unknown as Prisma.InputJsonValue,
-                    },
-                    priority,
-                    channels: [NotificationChannel.IN_APP],
-                    sentAt: new Date(),
-                  },
-                })
-                inAppNotificationsCreated++
-
-                // Realtime push so the bell updates immediately and the browser
-                // (if it has permission) shows the native notification.
-                if (broadcastingService) {
-                  broadcastingService.broadcastNewNotification({
-                    notificationId: notification.id,
-                    recipientId: notification.recipientId,
-                    venueId: notification.venueId || '',
-                    userId: notification.recipientId,
-                    type: notification.type,
-                    title: notification.title,
-                    message: notification.message,
-                    priority: notification.priority as 'LOW' | 'NORMAL' | 'HIGH',
-                    isRead: notification.isRead,
-                    actionUrl: notification.actionUrl || undefined,
-                    actionLabel: notification.actionLabel || undefined,
-                    metadata: (notification.metadata as Record<string, any>) || undefined,
-                  })
-                }
-              } catch (notificationError) {
-                errors++
-                logger.error(`Failed to create in-app low stock notification`, {
-                  error: notificationError,
+          const broadcastingService = socketManager.getBroadcastingService()
+          for (const recipient of recipients) {
+            try {
+              if (!(await acceptsChannel(venue.id, recipient.id, NotificationChannel.IN_APP))) continue
+              const pending =
+                hasPending && (await canReceivePurchaseNotice(venue.id, recipient.id))
+                  ? await prisma.purchaseOrder.aggregate({ where, _count: { _all: true }, _min: { id: true } })
+                  : undefined
+              const pendingCount = pending?._count._all ?? 0
+              const pendingTitle =
+                pendingCount === 1 ? 'Tienes 1 orden lista para enviar' : `Tienes ${pendingCount} órdenes listas para enviar`
+              const seesLowStock = digestStaff.has(recipient.id)
+              if (!pendingCount && (!seesLowStock || emailItems.length === 0)) continue
+              stockDigestAttempted ||= seesLowStock && emailItems.length > 0
+              const notification = await prisma.notification.create({
+                data: {
+                  recipientId: recipient.id,
                   venueId: venue.id,
-                  staffId: recipient.id,
+                  type: NotificationType.LOW_INVENTORY,
+                  title: pendingCount ? pendingTitle : title,
+                  message: pendingCount ? 'Revisa el reorden automático en Inventario > Pedidos > Por enviar.' : message,
+                  actionUrl: pendingCount
+                    ? pendingPurchasePath(purchaseUrl, pendingCount, pending?._min.id)
+                    : `/venues/${venue.slug}/inventory/raw-materials`,
+                  actionLabel: pendingCount ? 'Revisar y enviar' : 'Ver inventario',
+                  entityType: 'LowStockDigest',
+                  metadata: {
+                    venueName: venue.name,
+                    itemCount: seesLowStock ? emailItems.length : 0,
+                    outOfStockCount: seesLowStock ? outOfStockCount : 0,
+                    lowStockCount: seesLowStock ? lowStockCount : 0,
+                    items: (seesLowStock ? emailItems : []) as unknown as Prisma.InputJsonValue,
+                  },
+                  priority: seesLowStock ? priority : NotificationPriority.HIGH,
+                  channels: [NotificationChannel.IN_APP],
+                  sentAt: new Date(),
+                },
+              })
+              inAppNotificationsCreated++
+
+              // Realtime push so the bell updates immediately and the browser
+              // (if it has permission) shows the native notification.
+              if (broadcastingService) {
+                broadcastingService.broadcastNewNotification({
+                  notificationId: notification.id,
+                  recipientId: notification.recipientId,
+                  venueId: notification.venueId || '',
+                  userId: notification.recipientId,
+                  type: notification.type,
+                  title: notification.title,
+                  message: notification.message,
+                  priority: notification.priority as 'LOW' | 'NORMAL' | 'HIGH',
+                  isRead: notification.isRead,
+                  actionUrl: notification.actionUrl || undefined,
+                  actionLabel: notification.actionLabel || undefined,
+                  metadata: (notification.metadata as Record<string, any>) || undefined,
                 })
               }
+            } catch (notificationError) {
+              errors++
+              logger.error(`Failed to create in-app low stock notification`, {
+                error: notificationError,
+                venueId: venue.id,
+                staffId: recipient.id,
+              })
             }
           }
 
           // Update lastNotifiedAt on alerts for notified items
-          for (const item of itemsToNotify) {
+          for (const item of stockDigestAttempted ? itemsToNotify : []) {
             await prisma.lowStockAlert.updateMany({
               where: {
                 venueId: venue.id,
@@ -404,21 +506,6 @@ export class NightlyLowStockJob {
                 },
               })
             }
-          }
-
-          // Auto-reorder (PREMIUM AUTO_REORDER): create POs + email suppliers for venues that opted in.
-          // PO creation + email sends are intentionally OUTSIDE any retry (cron-jobs.md: never retry sends).
-          try {
-            const arConfig = parseAutoReorderConfig(venue.autoReorderConfig)
-            if (arConfig.enabled) {
-              const ar = await runAutoReorderForVenue(venue.id, arConfig)
-              if (ar.ordersCreated > 0) {
-                logger.info(`Auto-reorder for ${venue.name}: ${ar.ordersCreated} PO(s), ${ar.emailsSent} email(s)`, { venueId: venue.id })
-              }
-            }
-          } catch (autoReorderError) {
-            errors++
-            logger.error(`Auto-reorder failed for venue ${venue.name}`, { error: autoReorderError, venueId: venue.id })
           }
 
           venuesProcessed++

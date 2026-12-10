@@ -23,6 +23,13 @@ const costo = (saldo: number, costoVigente: number, entra: number, precio: numbe
 const ambos = (r: { costPerUnit?: Decimal; avgCostPerUnit?: Decimal }) => [r.costPerUnit?.toString(), r.avgCostPerUnit?.toString()]
 
 describe('costo del insumo al recibir una compra (hz:a66e7173:D10)', () => {
+  // hz:ddfcd1d0:D4 (Codex r4 #2): el costo de lo que se hace aquí lo pone el dueño (va en la receta del producto); una compra
+  // conserva su costo en su propio lote, pero no lo cambia para las siguientes horneadas.
+  it('insumo «Lo hacemos aquí»: una compra a $3 no le cambia el costo', async () => {
+    const tx = txCon({ currentStock: new Decimal(0), costPerUnit: new Decimal(0), producedInHouse: true })
+    expect(await costoAlRecibirCompraEnTx(tx, 'v', 'rm', new Decimal(10), new Decimal(3))).toEqual({})
+  })
+
   it('💰 10 L a $20 + 10 L a $25: el costo queda en $22.50 (promedio), en los dos campos', async () => {
     expect(ambos(await costo(10, 20, 10, 25))).toEqual(['22.5', '22.5'])
   })

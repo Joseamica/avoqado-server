@@ -2,7 +2,8 @@ import { Request, Response, NextFunction } from 'express'
 import * as rawMaterialService from '../../../services/dashboard/rawMaterial.service'
 import AppError from '../../../errors/AppError'
 import { adaptDashboardWaste, canRecordDashboardWaste } from '../../../services/shared/dashboardWasteAdapter'
-import type { AdjustStockDto } from '../../../schemas/dashboard/inventory.schema'
+import type { AdjustStockDto, RegisterProductionDto } from '../../../schemas/dashboard/inventory.schema'
+import { deshacerProduccion, listarInsumosHechosAqui, listarProducciones, registrarProduccion } from '../../../services/inventory/produccion.service'
 
 /**
  * Get all raw materials for a venue
@@ -60,7 +61,8 @@ export async function createRawMaterial(req: Request, res: Response, next: NextF
     const { venueId } = req.params
     const data = req.body
 
-    const rawMaterial = await rawMaterialService.createRawMaterial(venueId, data)
+    // La bitácora del alta lleva quién la hizo (hz:b269897f:D8, S2).
+    const rawMaterial = await rawMaterialService.createRawMaterial(venueId, data, { staffId: req.authContext?.userId })
 
     res.status(201).json({
       success: true,
@@ -223,6 +225,59 @@ export async function getStockMovements(req: Request, res: Response, next: NextF
       success: true,
       data: movements,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * «Registrar producción» (hz:ddfcd1d0:D4): entrada de los insumos «Lo hacemos aquí». 201 si se aplicó; 200 si la misma clave ya
+ * estaba guardada (devuelve lo de entonces, sin sumar otra vez).
+ */
+export async function registerProduction(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId } = req.params
+    const resultado = await registrarProduccion(venueId, req.authContext?.userId, req.body as RegisterProductionDto, 'DASHBOARD')
+    res.status(resultado.replayed ? 200 : 201).json({ success: true, data: resultado })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Lista del diálogo «Registrar producción» (hz:ddfcd1d0:D4): sólo «Lo hacemos aquí», con tope y el total. */
+export async function listProducedInHouse(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { search, offset, limit } = req.query as { search?: string; offset?: string; limit?: string }
+    const data = await listarInsumosHechosAqui(req.params.venueId, {
+      search: search || undefined,
+      offset: offset ? Number(offset) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    })
+    res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Últimas producciones» (hz:ddfcd1d0:D4): las más nuevas primero, con quién las registró y quién las deshizo. */
+export async function listProductionRuns(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { offset, limit } = req.query as { offset?: string; limit?: string }
+    const data = await listarProducciones(req.params.venueId, {
+      offset: offset ? Number(offset) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    })
+    res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Deshacer producción» (founder, 7-dic): una sola vez; si ya estaba deshecha devuelve `alreadyUndone` sin escribir nada. */
+export async function undoProduction(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await deshacerProduccion(req.params.venueId, req.authContext?.userId, req.params.runId, 'DASHBOARD')
+    res.json({ success: true, data })
   } catch (error) {
     next(error)
   }

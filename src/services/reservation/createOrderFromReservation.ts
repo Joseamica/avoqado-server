@@ -1,7 +1,8 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
-import { turnoAbiertoDelNegocio } from '@/services/shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
@@ -11,6 +12,12 @@ interface CreateOrderFromReservationInput {
   reservationId: string
   venueId: string
   createdByStaffId?: string | null
+  /**
+   * hz:ea4f509b:D6 (B) + hz:a3cf9914:D27: una llegada que ya estaba registrada no reabre una cuenta que el negocio anuló. Se decide
+   * AQUÍ, en la misma transacción serializable que crea la cuenta: decidido afuera, una cuenta guardada y anulada entre esa lectura
+   * y esta transacción dejaba abrir otra.
+   */
+  noReabrirAnulada?: boolean
 }
 
 interface CreateOrderResult {
@@ -52,6 +59,7 @@ export async function createOrderFromReservation(
     select: { id: true },
   })
   if (existing) return { orderId: existing.id, created: false }
+  if (input.noReabrirAnulada && (await tx.order.findFirst({ where: { reservationId, venueId }, select: { id: true } }))) return null
 
   await assertVenueSalesEnabled(venueId, tx)
 
@@ -233,7 +241,7 @@ export async function createOrderFromReservation(
   // Y el ICP son citas y clases: dejarla sin turno haría que un spa o un gym —cuyo día ENTERO
   // pasa por este camino— viera «0 órdenes» en su turno, que es justo el defecto que se arregla.
   // Con el cliente de la transacción; opcional, sin turno abierto el check-in ocurre igual.
-  const currentShift = await turnoAbiertoDelNegocio(tx, venueId)
+  const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
   const created = await tx.order.create({
     data: {

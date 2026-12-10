@@ -266,8 +266,12 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
         .optional()
         .describe(`Max ingredients to return (default ${RAW_MATERIAL_PAGE_DEFAULT})`),
       offset: z.number().int().min(0).optional().describe('Continue with nextOffset from the previous page'),
+      producedInHouse: z
+        .boolean()
+        .optional()
+        .describe('Only ingredients made here («Lo hacemos aquí»), the ones register_production accepts'),
     },
-    async ({ venueId, search, includeInactive, limit, offset = 0 }) => {
+    async ({ venueId, search, includeInactive, limit, offset = 0, producedInHouse }) => {
       const denied = await gateV1(venueId, 'inventory:read')
       if (denied) return text(denied)
 
@@ -277,12 +281,23 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
         ...(includeInactive ? {} : { active: true }),
         deletedAt: null,
         ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}),
+        ...(producedInHouse !== undefined ? { producedInHouse } : {}),
       }
       const [total, rows] = await Promise.all([
         prisma.rawMaterial.count({ where }),
         prisma.rawMaterial.findMany({
           where,
-          select: { id: true, name: true, sku: true, category: true, unit: true, currentStock: true, costPerUnit: true, active: true },
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            category: true,
+            unit: true,
+            currentStock: true,
+            costPerUnit: true,
+            active: true,
+            producedInHouse: true,
+          },
           orderBy: [{ name: 'asc' }, { id: 'asc' }],
           take,
           skip: offset,
@@ -311,6 +326,7 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
           existencia: num(row.currentStock),
           costoPorUnidad: num(row.costPerUnit),
           activo: row.active,
+          hechoAqui: row.producedInHouse,
         })),
       })
     },

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { toPublicBookingPayload } from '@/services/public/publicBookingPayload'
 import { toPublicCancellationPolicy } from '@/services/public/publicCancellationPolicy'
+import { depositoParaLaClienta } from '@/services/payments/cobroDelDeposito'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { countAppointmentOccupancy, effectiveAppointmentPacing } from '../../services/dashboard/reservationAvailability.service'
@@ -51,6 +52,7 @@ import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirma
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
   redeemCreditsForReservation,
+  exigirCreditoDeLosServicios,
   requireSessionCustomerForCredits,
   titularDelPase,
   type SaldoDespuesDelCanje,
@@ -58,6 +60,8 @@ import {
 import { porcentajeDeDevolucion } from '@/services/dashboard/creditPack.public.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { leerRangoDelHorario, type MotivoDeRangoInvalido } from '@/services/reservation/rangoDelHorario'
+import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
+import { devolucionUsable } from '@/services/reservation/devolucionUsable'
 
 /** Los mensajes de siempre del horario (el widget ya los conoce); «mis reservas de clase» tiene los suyos, en español. */
 const MENSAJE_DE_RANGO_DEL_HORARIO: Record<MotivoDeRangoInvalido, string> = {
@@ -154,14 +158,21 @@ export function prepagoDeLaCitaPorPersona(
   ids: string[],
   productos: Array<{ id: string; type?: string | null; price?: Prisma.Decimal | null; upfrontPolicy?: string | null }>,
   ajustes: { appointmentUpfrontDefault?: string | null; classUpfrontDefault?: string | null },
+  /** Los extras elegidos de cada servicio (por persona), por id del servicio. */
+  extrasPorServicio: Record<string, Prisma.Decimal> = {},
 ): Prisma.Decimal {
   const porId = new Map(productos.map(p => [p.id, p]))
   let total = new Prisma.Decimal(0)
+  const conPrepago = new Set<string>()
   for (const id of ids) {
     const p = porId.get(id)
     if (!p?.price || p.type === 'CLASS' || resolveUpfrontPolicy(p, ajustes) !== 'required') continue
     total = total.plus(p.price)
+    conPrepago.add(id)
   }
+  // hz:fa9494ad:D4 (opción A, 8-dic): «Pago obligatorio al reservar» cobra el total de ESE servicio, con sus extras (como Acuity: el
+  // pago completo es el costo total de la cita). Los extras van una vez por servicio: van ligados a él, no a cada vez que se repite.
+  for (const id of conPrepago) total = total.plus(extrasPorServicio[id] ?? 0)
   return total
 }
 
@@ -200,6 +211,8 @@ export function cobroDeLaCita(e: {
   limitesCentavos: { min: number; max: number }
   /** Página vieja (no manda los importes esperados): el prepago sale sólo de este servicio, como antes de D1. */
   prepagoSoloDe?: string
+  /** hz:fa9494ad:D4: los extras de cada servicio, para que el prepago de un servicio obligatorio los incluya. */
+  extrasPorServicio?: Record<string, Prisma.Decimal>
 }): CobroDeLaCita {
   const porId = new Map(e.servicios.map(p => [p.id, p]))
   let conocidos = new Prisma.Decimal(0)
@@ -227,9 +240,12 @@ export function cobroDeLaCita(e: {
 
   // Revisión de compatibilidad r3 #1: la página publicada enseña «A pagar hoy» con el PRIMER servicio; para ella el prepago sale
   // de ese servicio, como antes, y nunca abre Stripe por más de lo que enseñó. La página de D1 manda lo que vio y usa la suma.
-  const prepago = prepagoDeLaCitaPorPersona(e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids, e.servicios, e.ajustes.payments ?? {}).mul(
-    e.personas,
-  )
+  const prepago = prepagoDeLaCitaPorPersona(
+    e.prepagoSoloDe ? [e.prepagoSoloDe] : e.ids,
+    e.servicios,
+    e.ajustes.payments ?? {},
+    e.extrasPorServicio,
+  ).mul(e.personas)
   if (prepago.gt(0)) {
     if (!e.cobroEnLinea || !cabe(prepago)) return resultado('EN_EL_LOCAL', new Prisma.Decimal(0), sinDepositos)
     return resultado('EN_LINEA', prepago, {
@@ -244,7 +260,11 @@ export function cobroDeLaCita(e: {
   }
 
   const depositos = e.ajustes.deposits
-  if (depositos?.enabled && depositos.mode !== 'none') {
+  // hz:fa9494ad:D5: manda lo que el negocio eligió para el servicio (como Square: depósito para todos los servicios o sólo los
+  // elegidos). Si TODOS los servicios dicen «Pagar en el local», no se cobra el depósito general; con uno que «hereda», sí, en
+  // cualquier orden (Codex r1 #2: decidirlo por el primero hacía que el orden cambiara el cobro).
+  const todosEnElLocal = e.ids.every(id => porId.get(id)?.upfrontPolicy === 'at_venue')
+  if (depositos?.enabled && depositos.mode !== 'none' && !todosEnElLocal) {
     if (depositos.mode === 'card_hold') throw new BadRequestError('El modo card_hold aun no esta soportado para reservas publicas')
     const lider = porId.get(e.leadId)?.price
     const deposito = reservationService.calculateDepositAmount(
@@ -307,11 +327,15 @@ async function calcularCobroDeLaCita(
     take: cita.ids.length,
   })
   if (servicios.length !== new Set(cita.ids).size) throw new BadRequestError('Uno o más servicios no están disponibles para reservar')
-  const extras = cita.modifierSelections?.length
-    ? (await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections)).totalDelta
-    : new Prisma.Decimal(0)
+  const elegidos = cita.modifierSelections?.length ? await resolveModifierSelections(prisma, cita.ids, cita.modifierSelections) : null
+  const extras = elegidos?.totalDelta ?? new Prisma.Decimal(0)
+  // hz:fa9494ad:D4: lo de los extras, por servicio (un servicio obligatorio los cobra al reservar).
+  const extrasPorServicio: Record<string, Prisma.Decimal> = {}
+  for (const r of elegidos?.persistRows ?? [])
+    extrasPorServicio[r.productId] = (extrasPorServicio[r.productId] ?? new Prisma.Decimal(0)).plus(r.price.mul(r.quantity))
   const hayQueCobrar =
-    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}).gt(0) ||
+    // hz:fa9494ad:D4 (Codex r1 #3): con sus extras, también un servicio obligatorio de $0 con un extra de pago busca su canal.
+    prepagoDeLaCitaPorPersona(cita.ids, servicios, settings.payments ?? {}, extrasPorServicio).gt(0) ||
     (settings.deposits?.enabled === true && settings.deposits.mode !== 'none')
   const merchant = hayQueCobrar ? await resolveActiveStripeMerchant(venueId) : null
   const cobro = cobroDeLaCita({
@@ -324,6 +348,7 @@ async function calcularCobroDeLaCita(
     cobroEnLinea: !!merchant,
     limitesCentavos: getStripeChargeBounds(),
     prepagoSoloDe: cita.prepagoSoloDe,
+    extrasPorServicio,
   })
   return { cobro, merchant, encontrados: servicios, extras }
 }
@@ -972,9 +997,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // `authenticateCustomerOptional`, que ya rechazó tokens ajenos/inválidos/inactivos).
     // El body nunca confiere identidad: con sesión se liga al token; sin sesión y
     // con `requireAccount`, 401; sin sesión y sin `requireAccount`, invitado.
-    const wantsCredits =
-      (typeof req.body?.creditItemBalanceId === 'string' && req.body.creditItemBalanceId.length > 0) ||
-      (Array.isArray(req.body?.creditItemBalanceIds) && req.body.creditItemBalanceIds.length > 0)
+    // hz:cc60a312:D1 (Codex código r1 #1): la MISMA lista que se canjea. Con el campo suelto y la lista vacía, antes se apagaba el
+    // anticipo sin canjear nada.
+    const wantsCredits = saldosQueSeCanjean(req.body ?? {}).length > 0
     const identity = resolveBookingIdentity({
       customerAuth: (req as any).customerAuth,
       requireAccount: settings.publicBooking.requireAccount,
@@ -1079,15 +1104,22 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // reservation row is written so a failed create doesn't strand the
     // customer with no recovery path.
     let leadProductType: string | null = null
+    let leadRequiereCredito = false
     if (req.body.productId && !req.body.classSessionId) {
       const product = await prisma.product.findFirst({
         where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true },
+        select: { type: true, requireCreditForBooking: true },
       })
       leadProductType = product?.type ?? null
+      leadRequiereCredito = product?.requireCreditForBooking === true
       if (leadProductType === 'CLASS') {
         throw new BadRequestError('classSessionId es requerido para reservar una clase')
       }
+    }
+    // hz:58b8415a:D2: «Requiere crédito para reservar» también en una cita de UN servicio (la clase lo exige en
+    // createClassReservation; la de varios servicios es de hz:58b8415a:D1). Antes de apartar, crear la cita o abrir su liga de anticipo.
+    if (leadRequiereCredito && incomingProductIds.length <= 1) {
+      await exigirCreditoDeLosServicios(prisma, venue.id, [req.body.productId], saldosQueSeCanjean(req.body))
     }
     const normalAppointmentHold =
       incomingHoldId && leadProductType === 'APPOINTMENTS_SERVICE'
@@ -1843,30 +1875,77 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
   }
 }
 
+/**
+ * Cuántas clases del paquete se le devolverían si cancela con este porcentaje. Canje por canje, con la misma regla que la
+ * devolución (D679, N14): un Ilimitado regresa completo, salvo que su compra ya se haya reembolsado (Codex código r1 #7: ese saldo
+ * está anulado). Lo usan la vista previa de la liga y la confirmación (hz:6ecaa6e1:D2, Codex r5 #1).
+ */
+async function clasesQueSeDevolverian(reservation: { id: string; venueId: string }, refundPercent: number, momento: Date) {
+  const prisma = (await import('../../utils/prismaClient')).default
+  const redeems = await prisma.creditTransaction.findMany({
+    where: { venueId: reservation.venueId, reservationId: reservation.id, type: 'REDEEM' },
+    select: {
+      quantity: true,
+      creditItemBalance: { select: { unlimited: true } },
+      creditPackPurchase: { select: { status: true, expiresAt: true } },
+    },
+    take: 100,
+  })
+  const creditsUsed = redeems.reduce((sum, t) => sum + Math.abs(t.quantity), 0)
+  // Codex r6 #2: una clase que regresaría a un paquete reembolsado o vencido no se puede usar: no se promete (lo mismo que
+  // `devolucionUsable` cuenta después, al leer la cancelada).
+  const usable = (t: (typeof redeems)[number]) =>
+    t.creditPackPurchase.status !== 'REFUNDED' && (!t.creditPackPurchase.expiresAt || t.creditPackPurchase.expiresAt > momento)
+  const segunLaPolitica = (t: (typeof redeems)[number]) =>
+    t.creditItemBalance.unlimited ? Math.abs(t.quantity) : Math.floor((Math.abs(t.quantity) * refundPercent) / 100)
+  const devolverian = redeems.reduce((sum, t) => (usable(t) ? sum + segunLaPolitica(t) : sum), 0)
+  // hz:cc60a312:D1: lo que la política devolvería pero su paquete ya venció (no reembolsado): si cancela, lo pierde.
+  const perdidasPorVencimiento = redeems.reduce(
+    (sum, t) => (t.creditPackPurchase.status !== 'REFUNDED' && !usable(t) ? sum + segunLaPolitica(t) : sum),
+    0,
+  )
+  return { redeems, creditsUsed, devolverian, perdidasPorVencimiento }
+}
+
+/**
+ * Las clases que de verdad se le devolvieron y puede usar, al momento en que se canceló: lo dicen igual la liga de la cancelada y la
+ * confirmación de cancelar (hz:6ecaa6e1:D2, Codex r7 #2: la confirmación contaba también una clase devuelta a un paquete vencido).
+ */
+async function clasesDevueltas(reservation: { id: string; venueId: string }, momento: Date) {
+  const prisma = (await import('../../utils/prismaClient')).default
+  const r = await prisma.creditTransaction.aggregate({
+    where: { venueId: reservation.venueId, reservationId: reservation.id, ...devolucionUsable(momento) },
+    _sum: { quantity: true },
+  })
+  return r._sum.quantity ?? 0
+}
+
 /** La respuesta del GET de la liga para una reserva que existe (la de siempre). */
 async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   // Compute the cancellation/refund preview so the widget can show
   // "if you cancel now, you'll get N credits back" before confirming.
   const settings = await getReservationSettings(reservation.venueId)
+  // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar o cambiarla no le cuesta hasta que empiece.
+  // Una reserva ya cancelada enseña lo que se le devolvió: se calcula al momento en que se canceló, no hoy (Codex r2 #5).
+  const momento = reservation.status === 'CANCELLED' && reservation.cancelledAt ? reservation.cancelledAt : new Date()
+  const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation, momento)
   const cancellationPreview = computeCancellationPreview({
     startsAt: reservation.startsAt,
-    cancellationPolicy: settings.cancellation,
+    cancellationPolicy: politica,
+    ahora: momento,
   })
 
-  // Look up how many credits this reservation actually consumed (if any),
-  // so we can multiply the policy percent against a real number for the UI.
   const prisma = (await import('../../utils/prismaClient')).default
-  const redeems = await prisma.creditTransaction.findMany({
-    where: { venueId: reservation.venueId, reservationId: reservation.id, type: 'REDEEM' },
-    select: { quantity: true, creditItemBalance: { select: { unlimited: true } }, creditPackPurchase: { select: { status: true } } },
-  })
-  const creditsUsed = redeems.reduce((sum, t) => sum + Math.abs(t.quantity), 0)
-  // D679 (N14): canje por canje, con la misma regla que la devolución: un Ilimitado regresa completo, salvo que su compra ya se
-  // haya reembolsado (Codex código r1 #7: ese saldo está anulado, no hay nada que regresar).
-  const creditsRefundable = redeems.reduce((sum, t) => {
-    if (!t.creditItemBalance.unlimited) return sum + Math.floor((Math.abs(t.quantity) * cancellationPreview.refundPercent) / 100)
-    return t.creditPackPurchase.status === 'REFUNDED' ? sum : sum + Math.abs(t.quantity)
-  }, 0)
+  const { redeems, creditsUsed, devolverian, perdidasPorVencimiento } = await clasesQueSeDevolverian(
+    reservation,
+    cancellationPreview.refundPercent,
+    momento,
+  )
+  const creditsLostToExpiry = reservation.status === 'CANCELLED' ? 0 : perdidasPorVencimiento
+  // Una reserva ya cancelada dice lo que DE VERDAD se le devolvió (sus devoluciones), no lo que la política de hoy daría: el negocio
+  // pudo cambiarla después, o la cancelación se decidió un instante antes de lo que quedó guardado (hz:6ecaa6e1:D2, Codex r3 #1).
+  // Al momento en que se canceló: un paquete que venció después no le quita lo que sí se le devolvió.
+  const creditsRefundable = reservation.status === 'CANCELLED' ? await clasesDevueltas(reservation, momento) : devolverian
   const todoIlimitado = redeems.length > 0 && redeems.every(t => t.creditItemBalance.unlimited)
 
   // Fetch modifiers if any were selected on the reservation
@@ -1930,7 +2009,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     table: reservation.table ? { number: reservation.table.number } : null,
     specialRequests: reservation.specialRequests,
     depositAmount: reservation.depositAmount,
-    depositStatus: reservation.depositStatus,
+    depositStatus: depositoParaLaClienta(reservation),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
     refundStatus: reservation.refundStatus ?? null,
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
@@ -1943,8 +2022,9 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       const decision = computeCancelDecision({
         status: reservation.status,
         startsAt: reservation.startsAt,
-        allowCustomerCancel: settings.cancellation.allowCustomerCancel,
-        minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+        allowCustomerCancel: politica.allowCustomerCancel,
+        minHoursBeforeStart: politica.minHoursBeforeStart,
+        ahora: momento,
       })
       return {
         allowed: decision.allowed,
@@ -1959,6 +2039,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         policyLabel: cancellationPreview.label,
         // D679: sólo cuando TODOS sus canjes son de un Ilimitado («Cancelar no te cuesta nada»).
         ...(todoIlimitado ? { unlimited: true } : {}),
+        // hz:cc60a312:D1: campo opcional; el WIDGET ofrece «Cambiar horario» en vez de perderla.
+        ...(creditsLostToExpiry > 0 ? { creditsLostToExpiry } : {}),
       }
     })(),
     // Reschedule eligibility — same window as cancel, plus the venue toggle.
@@ -1968,7 +2050,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       allowed:
         settings.cancellation.allowCustomerReschedule &&
         (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') &&
-        isWithinWindow(reservation.startsAt, settings.cancellation.minHoursBeforeStart),
+        isWithinWindow(reservation.startsAt, politica.minHoursBeforeStart, momento),
       kind: (reservation as any).classSessionId ? 'class' : 'appointment',
       minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
       productId: (reservation as any).productId ?? null,
@@ -2025,9 +2107,9 @@ function instructorName(staff: { firstName: string | null; lastName: string | nu
   return nombre || null
 }
 
-function isWithinWindow(startsAt: Date, minHoursBefore: number | null): boolean {
+function isWithinWindow(startsAt: Date, minHoursBefore: number | null, ahora: Date = new Date()): boolean {
   if (minHoursBefore == null) return true
-  const hoursUntilStart = (startsAt.getTime() - Date.now()) / 3_600_000
+  const hoursUntilStart = (startsAt.getTime() - ahora.getTime()) / 3_600_000
   return hoursUntilStart >= minHoursBefore
 }
 
@@ -2055,13 +2137,15 @@ export function computeCancelDecision(args: {
   startsAt: Date
   allowCustomerCancel: boolean
   minHoursBeforeStart: number | null
+  /** El momento en que se decide (la llegada de la petición); por defecto, ahora. */
+  ahora?: Date
 }): { allowed: boolean; reason: CancelBlockedReason } {
   if (!args.allowCustomerCancel) return { allowed: false, reason: 'NOT_ALLOWED' }
   // Only future, still-active reservations can be cancelled by the customer.
   if (args.status !== 'CONFIRMED' && args.status !== 'PENDING') {
     return { allowed: false, reason: 'NOT_CANCELLABLE_STATUS' }
   }
-  if (!isWithinWindow(args.startsAt, args.minHoursBeforeStart)) {
+  if (!isWithinWindow(args.startsAt, args.minHoursBeforeStart, args.ahora)) {
     return { allowed: false, reason: 'TOO_LATE' }
   }
   return { allowed: true, reason: null }
@@ -2111,7 +2195,7 @@ async function reservaParaCambiarHorario(venueSlug: string, cancelSecret: string
 }
 
 function assertCanReschedule(
-  reservation: { status: string; startsAt: Date },
+  reservation: { status: string; startsAt: Date; classTimeChangedAt?: Date | null },
   settings: Awaited<ReturnType<typeof getReservationSettings>>,
 ) {
   if (!settings.cancellation.allowCustomerReschedule) {
@@ -2120,9 +2204,11 @@ function assertCanReschedule(
   if (reservation.status !== 'CONFIRMED' && reservation.status !== 'PENDING') {
     throw new BadRequestError('Esta reservación ya no se puede cambiar.')
   }
-  if (settings.cancellation.minHoursBeforeStart != null) {
+  // hz:6ecaa6e1:D2: si el estudio movió la clase, el plazo se estira hasta que empiece.
+  const { minHoursBeforeStart } = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation)
+  if (minHoursBeforeStart != null) {
     const hoursUntilStart = (reservation.startsAt.getTime() - Date.now()) / 3_600_000
-    if (hoursUntilStart < settings.cancellation.minHoursBeforeStart) {
+    if (hoursUntilStart < minHoursBeforeStart) {
       throw new BadRequestError(
         `No puedes cambiar el horario con menos de ${settings.cancellation.minHoursBeforeStart} horas de anticipación.`,
       )
@@ -2306,9 +2392,10 @@ function computeCancellationPreview(args: {
     creditFreeRefundHoursBefore: number
     creditLateRefundPercent: number
   }
+  ahora: Date
 }): { refundPercent: number; label: string } {
   // D679: la misma cuenta que la devolución (`porcentajeDeDevolucion`); la etiqueta, la de siempre.
-  const { percent, tardia } = porcentajeDeDevolucion(args.cancellationPolicy, args.startsAt, new Date())
+  const { percent, tardia } = porcentajeDeDevolucion(args.cancellationPolicy, args.startsAt, args.ahora)
   const mode = args.cancellationPolicy.creditRefundMode
   return { refundPercent: percent, label: mode === 'TIME_BASED' ? (tardia ? 'TIME_BASED:late' : 'TIME_BASED:free') : mode }
 }
@@ -2316,28 +2403,35 @@ function computeCancellationPreview(args: {
 /**
  * POST /public/venues/:venueSlug/reservations/:cancelSecret/cancel
  */
-/** La respuesta de cancelar cuando la reserva ya estaba cancelada: la misma forma, sin clases devueltas en esta llamada. */
-function respuestaDeYaCancelada(r: {
-  confirmationCode: string
-  status: string
-  cancelledAt: Date | null
-  depositStatus: string | null
-  refundStatus?: string | null
-}) {
+/**
+ * La respuesta de cancelar cuando la reserva ya estaba cancelada: la misma forma. `creditsRefunded` son las clases que ya se le
+ * devolvieron y puede usar, como dice su liga (hz:6ecaa6e1:D2): si se perdió la respuesta y la página repite, no dice «0».
+ */
+function respuestaDeYaCancelada(
+  r: {
+    confirmationCode: string
+    status: string
+    cancelledAt: Date | null
+    depositStatus: string | null
+    refundStatus?: string | null
+  },
+  creditsRefunded = 0,
+) {
   return {
     confirmationCode: r.confirmationCode,
     status: r.status,
     cancelledAt: r.cancelledAt,
-    depositStatus: r.depositStatus,
+    depositStatus: depositoParaLaClienta(r),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito (PENDING = en proceso, SUCCEEDED, FAILED).
     refundStatus: r.refundStatus ?? null,
-    creditsRefunded: 0,
+    creditsRefunded,
     refundPolicy: null,
   }
 }
 
 export async function cancelReservation(req: Request, res: Response, next: NextFunction) {
   try {
+    const decididaEn = new Date() // hz:6ecaa6e1:D2 (Codex r3 #2): la llegada de la petición, antes de cualquier lectura
     const { venueSlug, cancelSecret } = req.params
     const leida = await leerLaLiga(venueSlug, cancelSecret)
     let creadaAqui: string | null = null
@@ -2353,7 +2447,8 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
             confirmationCode: c.confirmationCode,
             status: 'CANCELLED',
             cancelledAt: c.status === 'ESPERANDO_PAGO' ? new Date() : c.updatedAt,
-            depositStatus: 'EXPIRED',
+            // hz:fa9494ad:D8: la clienta la canceló a medio pago: no hubo depósito (la página no dice «expiró»). Si ya había vencido, EXPIRED.
+            depositStatus: c.status === 'VENCIDA' ? 'EXPIRED' : null,
           }),
         )
       }
@@ -2362,7 +2457,7 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
     try {
       const reservation =
         'reservation' in leida ? leida.reservation : await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
-      res.json(await cancelarDesdeLaLiga(req, venueSlug, cancelSecret, reservation))
+      res.json(await cancelarDesdeLaLiga(req, venueSlug, cancelSecret, reservation, decididaEn))
     } catch (error) {
       // A10: sólo el POST que creó la cita decide su aviso, antes de contestar. Si sigue viva (la política no deja cancelar, o un error
       // pasajero), sale su confirmación con el error de siempre; si quedó cancelada, el aviso lo relee y no sale nada.
@@ -2375,7 +2470,14 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
 }
 
 /** La cancelación de siempre de una reserva que existe; devuelve la respuesta. */
-async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret: string, reservation: ReservaDeLaLiga) {
+async function cancelarDesdeLaLiga(
+  req: Request,
+  venueSlug: string,
+  cancelSecret: string,
+  reservation: ReservaDeLaLiga,
+  // hz:6ecaa6e1:D2 (Codex r2 #1, r3 #2): el plazo, la política y la devolución deciden con el MISMO momento: la llegada de la petición.
+  decididaEn: Date,
+) {
   // hz:ea4f509b:D2 (Codex r4 #1): se cancela la reserva que la página VIO. La página de antes de un cambio de clase (liga vieja, sin el
   // código de la de hoy) recibe 409 con la de hoy y no cancela la nueva.
   const vistaId = await reservationService.reservaVista(reservation, req.body?.expectedConfirmationCode)
@@ -2391,11 +2493,13 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
     // Enforcement boundary — SAME helper that powers `cancellation.allowed` in the
     // GET response, so the UI never offers a cancel we reject here (and vice versa).
     const settings = await getReservationSettings(reservation.venueId)
+    const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, reservation, decididaEn) // hz:6ecaa6e1:D2
     const decision = computeCancelDecision({
       status: reservation.status,
       startsAt: reservation.startsAt,
-      allowCustomerCancel: settings.cancellation.allowCustomerCancel,
-      minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
+      allowCustomerCancel: politica.allowCustomerCancel,
+      minHoursBeforeStart: politica.minHoursBeforeStart,
+      ahora: decididaEn,
     })
     await siLaReglaRechaza(reservation, () => {
       if (decision.allowed) return
@@ -2408,11 +2512,33 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
             : 'La cancelación en línea no está permitida. Contacta al negocio directamente.',
       )
     })
+    // hz:6ecaa6e1:D2 (Codex r5 #1): se cancela con lo que la página prometió. Si mientras la clienta tenía el diálogo abierto empezó
+    // la clase o cruzó un plazo y ahora se devolverían menos clases, no se cancela: 409 con la cifra de hoy, para que la página relea.
+    const prometidas = req.body?.expectedCreditsRefunded
+    if (typeof prometidas === 'number' && prometidas > 0) {
+      const { refundPercent } = computeCancellationPreview({
+        startsAt: reservation.startsAt,
+        cancellationPolicy: politica,
+        ahora: decididaEn,
+      })
+      const { devolverian } = await clasesQueSeDevolverian(reservation, refundPercent, decididaEn)
+      if (devolverian < prometidas) {
+        throw new ConflictError(
+          devolverian === 0
+            ? 'Ya no se devuelven clases si cancelas ahora. Revisa y vuelve a intentarlo.'
+            : `Si cancelas ahora, te devolvemos ${devolverian} clase${devolverian === 1 ? '' : 's'}, no ${prometidas}. Revisa y vuelve a intentarlo.`,
+          'REFUND_CHANGED',
+          { creditsRefundable: devolverian },
+        )
+      }
+    }
   }
 
   let cancelled: Awaited<ReturnType<typeof reservationService.cancelReservation>>
   try {
-    cancelled = await reservationService.cancelReservation(reservation.venueId, reservation.id, 'CUSTOMER', req.body?.reason)
+    cancelled = await reservationService.cancelReservation(reservation.venueId, reservation.id, 'CUSTOMER', req.body?.reason, {
+      decididaEn,
+    })
   } catch (err) {
     // Dos cancelaciones a la vez (la página repitió la suya con la primera todavía en camino): la que pierde la carrera contesta
     // lo que quedó en vez de «ya fue modificada por otro proceso».
@@ -2422,11 +2548,15 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
     if (ahora && (ahora.id !== reservation.id || ahora.changedToReservationId)) {
       throw await reservationService.reservaCambiada(reservation.venueId, reservation.id)
     }
-    if (ahora?.status === 'CANCELLED') return respuestaDeYaCancelada(ahora)
+    if (ahora?.status === 'CANCELLED') {
+      return respuestaDeYaCancelada(ahora, await clasesDevueltas(ahora, ahora.cancelledAt ?? decididaEn))
+    }
     throw err
   }
   // La canceló otro a la vez (el servicio contesta «listo» con lo que quedó): sin otro correo.
-  if (cancelled.yaEstabaCancelada) return respuestaDeYaCancelada(cancelled)
+  if (cancelled.yaEstabaCancelada) {
+    return respuestaDeYaCancelada(cancelled, await clasesDevueltas(reservation, cancelled.cancelledAt ?? decididaEn))
+  }
 
   // Fire the cancellation email best-effort. Customer already has the API
   // response confirming the cancel succeeded — a mail failure shouldn't
@@ -2456,7 +2586,8 @@ async function cancelarDesdeLaLiga(req: Request, venueSlug: string, cancelSecret
     cancelledAt: cancelled.cancelledAt,
     depositStatus: cancelled.depositStatus,
     refundStatus: cancelled.refundStatus ?? null,
-    creditsRefunded: (cancelled as any).creditsRefunded ?? 0,
+    // Lo que puede usar, contado como en la liga de la cancelada (Codex r7 #2), no cada movimiento de la devolución.
+    creditsRefunded: (cancelled as any).creditsRefunded ? await clasesDevueltas(reservation, cancelled.cancelledAt ?? decididaEn) : 0,
     refundPolicy: (cancelled as any).policyApplied ?? null,
   }
 }
@@ -2487,7 +2618,8 @@ export function resolveClassCustomerBinding(input: { sessionCustomerId: string |
 // El canje de créditos de una reserva vive en un solo lugar (D679); se re-exporta con su nombre de siempre.
 export { requireSessionCustomerForCredits, redeemCreditsForReservation }
 
-async function createClassReservation(
+/** Exportada para las pruebas de integración (hz:fa9494ad:D1). */
+export async function createClassReservation(
   venueId: string,
   body: {
     classSessionId: string
@@ -2557,7 +2689,10 @@ async function createClassReservation(
 
       // Block booking if product requires credit and none provided
       if (product.requireCreditForBooking && !body.creditItemBalanceId) {
-        throw new BadRequestError('Este servicio requiere un credito para reservar. Compra un paquete de creditos primero.')
+        throw new BadRequestError(
+          'Este servicio requiere un credito para reservar. Compra un paquete de creditos primero.',
+          'CREDIT_REQUIRED_FOR_BOOKING',
+        )
       }
 
       // Resolve effective upfront-payment policy (per-product override or venue default).
@@ -2628,6 +2763,16 @@ async function createClassReservation(
             takenSpotIds: [...new Set(takenIds)],
           })
         }
+      }
+
+      // hz:fa9494ad:D1: un monto que Stripe no puede cobrar se rechaza ANTES de apartar el lugar, con el mismo mensaje de siempre, y
+      // DESPUÉS de los demás rechazos (clase llena, lugar tomado: Codex r1 #2), para que la página siga recargando el horario. Antes se
+      // revisaba después de guardar la reserva y cada intento dejaba un lugar tomado sin liga ni vencimiento.
+      if (requiresUpfrontCash) {
+        const centavos = toStripeAmount(new Prisma.Decimal(cashPrice * requestedPartySize))
+        const limites = getStripeChargeBounds()
+        if (centavos < limites.min) throw new BadRequestError('El monto es menor al minimo permitido por Stripe')
+        if (centavos > limites.max) throw new BadRequestError('El monto excede el maximo permitido por transaccion')
       }
 
       const confirmationCode = reservationService.generateConfirmationCode()

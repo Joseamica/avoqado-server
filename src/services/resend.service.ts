@@ -42,6 +42,8 @@
 import { Resend } from 'resend'
 import logger from '../config/logger'
 import { isDeliverableRecipient } from '../utils/undeliverableEmail'
+import { conMiles } from '../utils/conMiles'
+import { fechaDeLaOrden } from '../utils/datetime'
 import { omitirPorDemo } from './demo/candadoDemo'
 
 // Initialize Resend only if API key is available (skip in tests/dev without email)
@@ -255,7 +257,7 @@ export async function sendKycDocumentUploadedNotification(data: KycDocumentUploa
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        <a href="https://avoqado.io/privacidad" style="color: #666; text-decoration: underline;">Aviso de privacidad</a>
+        <a href="https://avoqado.io/privacy" style="color: #666; text-decoration: underline;">Aviso de privacidad</a>
       </p>
     </div>
 
@@ -1569,10 +1571,24 @@ Email automático de Avoqado Platform
   }
 }
 
+/** Una tasa guardada como fracción (0.16, 0.035) en porcentaje, sin decimales de más: «16», «3.5». La usan el correo y el PDF. */
+export const tasaEnPorcentaje = (tasa: number) => String(Number((tasa * 100).toFixed(2)))
+
+/**
+ * «IVA (16%)», o «IVA» a secas si la tasa guardada dice 0 % pero sí hay importe: un impuesto fijo chico o una compra
+ * preparada desde un CFDI guardan la tasa en 0 y el importe aparte, y «IVA (0%): $0.01» se contradice (Codex D3 r1 #3).
+ */
+export const conTasa = (nombre: string, tasa: number, importe: number) => {
+  const porcentaje = tasaEnPorcentaje(tasa)
+  return porcentaje === '0' && importe > 0 ? nombre : `${nombre} (${porcentaje}%)`
+}
+
 interface PurchaseOrderEmailData {
   orderNumber: string
   orderDate: string
   expectedDeliveryDate?: string | null
+  /** Zona del negocio: las fechas salen con SU día (hz:7b93121d:D3). Sin ella, la de México. */
+  venueTimezone?: string | null
   venueName: string
   venueAddress: string
   venueCity: string
@@ -1586,13 +1602,17 @@ interface PurchaseOrderEmailData {
   items: Array<{
     name: string
     quantity: number
+    /** La unidad en que se compró el renglón: su presentación («Caja de 12») o la unidad base abreviada («L»). */
     unit: string
     unitPrice: string
     total: string
   }>
   subtotal: string
-  taxRate: number
+  /** La tasa única de la orden (fracción: 0.16). `null` = orden por renglón (D8): no hay una sola tasa y el correo dice «IVA estimado». */
+  taxRate: number | null
   taxAmount: string
+  /** La comisión de la orden, si tiene (> 0): sin esta fila, Subtotal + Impuesto no daba el Total (hz:7b93121d:D3). */
+  commission?: { rate: number; amount: string } | null
   total: string
   notes?: string | null
 }
@@ -1610,38 +1630,65 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
   }
 
   try {
-    const orderDateFormatted = new Date(data.orderDate).toLocaleDateString('es-MX', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    })
-
+    const largo: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric' }
+    const orderDateFormatted = fechaDeLaOrden(data.orderDate, data.venueTimezone, largo)
     const expectedDeliveryFormatted = data.expectedDeliveryDate
-      ? new Date(data.expectedDeliveryDate).toLocaleDateString('es-MX', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        })
+      ? fechaDeLaOrden(data.expectedDeliveryDate, data.venueTimezone, largo)
       : null
 
-    // Build items table rows
+    // Todo lo que se pinta aquí lo escribió alguien (proveedor, negocio, presentación, notas): en el HTML va escapado.
+    const subject = `Orden de compra ${data.orderNumber} de ${data.venueName}`
+    const logoUrl = 'https://avoqado.io/isotipo.svg'
+    const privacyUrl = 'https://avoqado.io/privacy'
+
+    const celdaEtiqueta =
+      'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; width: 160px; font-size: 13px; color: #666; vertical-align: top;'
+    const celdaValor = 'padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;'
+    const fila = (etiqueta: string, valorHtml: string) => `
+        <tr>
+          <td style="${celdaEtiqueta}">${etiqueta}</td>
+          <td style="${celdaValor}">${valorHtml}</td>
+        </tr>`
+    const secundario = (texto: string) => `<div style="font-size: 13px; color: #666;">${escapeHtml(texto)}</div>`
+    const h2 = (texto: string) =>
+      `<h2 style="margin: 32px 0 12px; font-size: 13px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px;">${texto}</h2>`
+
+    const detalleHtml = [
+      fila('Proveedor', `${escapeHtml(data.supplierName)}${data.supplierContactName ? secundario(data.supplierContactName) : ''}`),
+      fila(
+        'Enviar a',
+        `${escapeHtml(data.venueName)}${secundario(`${data.venueAddress}, ${data.venueCity}, ${data.venueState}, ${data.venueZipCode}`)}`,
+      ),
+      fila('Pedido por', escapeHtml(data.staffName)),
+      fila('N&uacute;mero de orden', escapeHtml(data.orderNumber)),
+      expectedDeliveryFormatted ? fila('Fecha esperada de entrega', escapeHtml(expectedDeliveryFormatted)) : '',
+    ].join('')
+
     const itemRowsHtml = data.items
       .map(
         item => `
-        <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 14px 0; font-size: 15px; color: #000;">${item.quantity} × ${item.name}</td>
-          <td style="padding: 14px 0; font-size: 14px; color: #666; text-align: center;">$${item.unitPrice}</td>
-          <td style="padding: 14px 0; font-size: 15px; color: #000; text-align: right; font-weight: 600;">$${item.total}</td>
-        </tr>
-      `,
+        <tr>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000;">${item.quantity} ${escapeHtml(item.unit)} &middot; ${escapeHtml(item.name)}</td>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #666; text-align: right;">$${conMiles(item.unitPrice)}</td>
+          <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 14px; color: #000; text-align: right; font-weight: 600;">$${conMiles(item.total)}</td>
+        </tr>`,
       )
       .join('')
 
+    // El texto plano va en ASCII (EMAIL_STANDARDS, regla 5): sin acentos ni «·» propios; los datos van tal cual.
     const itemRowsText = data.items
-      .map(item => `${item.quantity} × ${item.name} (${item.unit}) @ $${item.unitPrice} = $${item.total}`)
+      .map(item => `${item.quantity} ${item.unit} - ${item.name} @ $${conMiles(item.unitPrice)} = $${conMiles(item.total)}`)
       .join('\n')
 
-    const logoUrl = 'https://avoqado.io/isotipo.svg'
+    const impuesto = (nombre: string) => (data.taxRate === null ? 'IVA estimado' : conTasa(nombre, data.taxRate, Number(data.taxAmount)))
+    const comision = (nombre: string, c: { rate: number; amount: string }) => conTasa(nombre, c.rate, Number(c.amount))
+    const th = (texto: string, align: 'left' | 'right') =>
+      `<th style="padding: 10px 16px; text-align: ${align}; font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; border-bottom: 2px solid #e5e7eb;">${texto}</th>`
+    const totalRow = (etiqueta: string, valor: string, fuerte = false) => `
+        <tr>
+          <td style="padding: 12px 16px; ${fuerte ? '' : 'border-bottom: 1px solid #e5e7eb; '}font-size: ${fuerte ? '16px' : '13px'}; color: ${fuerte ? '#000' : '#666'};${fuerte ? ' font-weight: 600;' : ''}">${etiqueta}</td>
+          <td style="padding: 12px 16px; ${fuerte ? '' : 'border-bottom: 1px solid #e5e7eb; '}font-size: ${fuerte ? '16px' : '14px'}; color: #000; text-align: right;${fuerte ? ' font-weight: 600;' : ''}">${valor}</td>
+        </tr>`
 
     const html = `
 <!DOCTYPE html>
@@ -1649,7 +1696,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Orden de compra ${data.orderNumber} de ${data.venueName}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -1661,135 +1708,87 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
     </div>
 
     <!-- Title Section -->
-    <div style="padding-bottom: 24px;">
-      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">Orden de compra</h1>
-      <p style="margin: 0 0 4px 0; font-size: 15px; color: #000; font-weight: 600;">${data.orderNumber}</p>
-      <p style="margin: 0; font-size: 14px; color: #666;">${orderDateFormatted}</p>
-    </div>
+    <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000; line-height: 1.2;">Orden de compra ${escapeHtml(data.orderNumber)}</h1>
+    <p style="margin: 0 0 24px 0; font-size: 14px; color: #666;">${escapeHtml(data.venueName)} &middot; ${escapeHtml(orderDateFormatted)}</p>
 
-    <!-- Supplier & Venue Info Box -->
-    <div style="border: 1px solid #e0e0e0; border-radius: 8px; margin-bottom: 24px; overflow: hidden;">
-      <table cellpadding="0" cellspacing="0" style="width: 100%;">
-        <tr>
-          <td style="padding: 20px; border-right: 1px solid #e0e0e0; width: 50%; vertical-align: top;">
-            <div style="font-size: 12px; color: #666; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Proveedor</div>
-            <div style="font-size: 15px; font-weight: 600; color: #000; margin-bottom: 4px;">${data.supplierName}</div>
-            ${data.supplierContactName ? `<div style="font-size: 14px; color: #666;">${data.supplierContactName}</div>` : ''}
-          </td>
-          <td style="padding: 20px; width: 50%; vertical-align: top;">
-            <div style="font-size: 12px; color: #666; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Enviar a</div>
-            <div style="font-size: 15px; font-weight: 600; color: #000; margin-bottom: 4px;">${data.venueName}</div>
-            <div style="font-size: 14px; color: #666;">${data.venueAddress}, ${data.venueCity}, ${data.venueState}, ${data.venueZipCode}</div>
-          </td>
-        </tr>
-      </table>
-    </div>
+    ${h2('Datos del pedido')}
+    <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
+      ${detalleHtml}
+    </table>
 
-    <!-- Order Details -->
-    <div style="margin-bottom: 24px;">
-      <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse;">
-        <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 10px 0; font-size: 14px; color: #666;">Pedido por</td>
-          <td style="padding: 10px 0; font-size: 14px; color: #000; text-align: right;">${data.staffName}</td>
+    ${h2('Productos ordenados')}
+    <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
+      <thead>
+        <tr style="background-color: #f9fafb;">
+          ${th('Art&iacute;culo', 'left')}
+          ${th('Precio unit.', 'right')}
+          ${th('Total', 'right')}
         </tr>
-        <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 10px 0; font-size: 14px; color: #666;">Número de orden</td>
-          <td style="padding: 10px 0; font-size: 14px; color: #000; text-align: right; font-family: monospace;">${data.orderNumber}</td>
-        </tr>
-        ${expectedDeliveryFormatted ? `<tr style="border-bottom: 1px solid #f0f0f0;"><td style="padding: 10px 0; font-size: 14px; color: #666;">Fecha esperada de entrega</td><td style="padding: 10px 0; font-size: 14px; color: #000; text-align: right;">${expectedDeliveryFormatted}</td></tr>` : ''}
-      </table>
-    </div>
-
-    <!-- Items Section -->
-    <div style="margin-bottom: 24px;">
-      <h2 style="margin: 0 0 16px 0; font-size: 24px; font-weight: 400; color: #000;">Productos ordenados</h2>
-      <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse;">
-        <tr style="border-bottom: 1px solid #e0e0e0;">
-          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000;">Producto</td>
-          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: center;">Precio unit.</td>
-          <td style="padding: 12px 0; font-size: 14px; font-weight: 600; color: #000; text-align: right;">Total</td>
-        </tr>
+      </thead>
+      <tbody>
         ${itemRowsHtml}
-      </table>
-    </div>
+      </tbody>
+    </table>
 
-    <!-- Totals -->
-    <div style="margin-bottom: 32px;">
-      <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse;">
-        <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 10px 0; font-size: 14px; color: #666; text-align: right;">Subtotal</td>
-          <td style="padding: 10px 0; font-size: 14px; color: #000; text-align: right; width: 120px;">$${data.subtotal}</td>
-        </tr>
-        <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 10px 0; font-size: 14px; color: #666; text-align: right;">Impuesto estimado (${(data.taxRate * 100).toFixed(0)}%)</td>
-          <td style="padding: 10px 0; font-size: 14px; color: #000; text-align: right;">$${data.taxAmount}</td>
-        </tr>
-        <tr style="border-top: 2px solid #000;">
-          <td style="padding: 16px 0 0 0; font-size: 18px; font-weight: 600; color: #000; text-align: right;">Total</td>
-          <td style="padding: 16px 0 0 0; font-size: 18px; font-weight: 600; color: #000; text-align: right;">$${data.total}</td>
-        </tr>
-      </table>
-    </div>
-
-    ${
-      data.notes
-        ? `
-    <!-- Notes -->
-    <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 16px; margin-bottom: 32px;">
-      <div style="font-size: 12px; color: #666; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;">Notas</div>
-      <p style="font-size: 14px; margin: 0; color: #000; white-space: pre-line;">${data.notes}</p>
-    </div>
-    `
-        : ''
-    }
+    ${h2('Totales')}
+    <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
+      ${totalRow('Subtotal', `$${conMiles(data.subtotal)}`)}
+      ${totalRow(impuesto('Impuesto estimado'), `$${conMiles(data.taxAmount)}`)}
+      ${data.commission ? totalRow(comision('Comisi&oacute;n', data.commission), `$${conMiles(data.commission.amount)}`) : ''}
+      ${totalRow('Total', `$${conMiles(data.total)}`, true)}
+    </table>
+${
+  data.notes
+    ? `
+    ${h2('Notas')}
+    <div style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 16px; font-size: 14px; color: #000; white-space: pre-line;">${escapeHtml(data.notes)}</div>
+`
+    : ''
+}
+    <!-- Divider -->
+    <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
 
     <!-- Footer -->
-    <div style="border-top: 1px solid #e0e0e0; padding-top: 24px;">
-      <p style="font-size: 14px; color: #666; margin: 0 0 4px 0;">${data.venueName}</p>
-      <p style="font-size: 13px; color: #999; margin: 0;">
-        Comunícate con ${data.venueName} para obtener más información sobre sus prácticas de privacidad.
+    <div style="padding-top: 8px;">
+      <div style="margin-bottom: 16px;">
+        <img src="${logoUrl}" alt="Avoqado" width="24" height="24" style="display: inline-block; vertical-align: middle;">
+        <span style="font-size: 14px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 6px;">Avoqado</span>
+      </div>
+      <p style="margin: 0 0 8px 0; font-size: 12px; color: #999;">
+        Servicios Tecnologicos Avo S.A. de C.V.
+      </p>
+      <p style="margin: 0 0 8px 0; font-size: 12px; color: #999;">
+        Comun&iacute;cate con ${escapeHtml(data.venueName)} para obtener m&aacute;s informaci&oacute;n sobre sus pr&aacute;cticas de privacidad.
+      </p>
+      <p style="margin: 0; font-size: 12px; color: #999;">
+        <a href="${privacyUrl}" style="color: #666; text-decoration: underline;">Aviso de privacidad de Avoqado</a>
       </p>
     </div>
+
   </div>
 </body>
-</html>
-    `
+</html>`
 
-    const text = `
-ORDEN DE COMPRA ${data.orderNumber} DE ${data.venueName}
-${'='.repeat(60)}
+    const text = `ORDEN DE COMPRA ${data.orderNumber} DE ${data.venueName}
+${orderDateFormatted}
 
-Fecha: ${orderDateFormatted}
-
-A: ${data.supplierName}
-${data.supplierContactName ? `Contacto: ${data.supplierContactName}` : ''}
-
-ENVIAR A:
-${data.venueName}
-${data.venueAddress}
-${data.venueCity}, ${data.venueState}, ${data.venueZipCode}
-
-INFORMACIÓN DEL PEDIDO:
+Proveedor: ${data.supplierName}
+${data.supplierContactName ? `Contacto: ${data.supplierContactName}\n` : ''}Enviar a: ${data.venueName}
+${data.venueAddress}, ${data.venueCity}, ${data.venueState}, ${data.venueZipCode}
 Pedido por: ${data.staffName}
-Número de cuenta: ${data.orderNumber}
-${expectedDeliveryFormatted ? `Fecha esperada de entrega: ${expectedDeliveryFormatted}` : ''}
-
-PRODUCTOS ORDENADOS:
-${'-'.repeat(60)}
+Numero de orden: ${data.orderNumber}
+${expectedDeliveryFormatted ? `Fecha esperada de entrega: ${expectedDeliveryFormatted}\n` : ''}
+PRODUCTOS ORDENADOS
 ${itemRowsText}
-${'-'.repeat(60)}
 
-Subtotal: $${data.subtotal}
-Impuesto estimado (${(data.taxRate * 100).toFixed(0)}%): $${data.taxAmount}
-${'='.repeat(60)}
-TOTAL: $${data.total}
-${'='.repeat(60)}
-
-${data.notes ? `NOTAS:\n${data.notes}\n\n` : ''}
+Subtotal: $${conMiles(data.subtotal)}
+${impuesto('Impuesto estimado')}: $${conMiles(data.taxAmount)}
+${data.commission ? `${comision('Comision', data.commission)}: $${conMiles(data.commission.amount)}\n` : ''}TOTAL: $${conMiles(data.total)}
+${data.notes ? `\nNOTAS\n${data.notes}\n` : ''}
 ---
-${data.venueName}
-Comunícate con ${data.venueName} para obtener más información sobre sus prácticas de privacidad.
-    `
+Comunicate con ${data.venueName} para obtener mas informacion sobre sus practicas de privacidad.
+Servicios Tecnologicos Avo S.A. de C.V.
+Aviso de privacidad de Avoqado: ${privacyUrl}`
 
     logger.info(`📧 Sending Purchase Order email for ${data.orderNumber}`)
     logger.info(`📧 To: ${data.supplierEmail}, Cc: ${data.staffEmail}, Reply-To: ${data.staffEmail}`)
@@ -1799,7 +1798,7 @@ Comunícate con ${data.venueName} para obtener más información sobre sus prác
       to: data.supplierEmail,
       cc: data.staffEmail,
       replyTo: data.staffEmail,
-      subject: `Orden de compra ${data.orderNumber} de ${data.venueName}`,
+      subject,
       html,
       text,
     })

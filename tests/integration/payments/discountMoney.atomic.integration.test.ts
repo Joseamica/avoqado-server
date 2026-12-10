@@ -104,12 +104,17 @@ function holdFiscal(orderId: string, after: (tx: Prisma.TransactionClient) => Pr
   return { entered: entered.promise, release: finish.release, done }
 }
 type Fixture = Awaited<ReturnType<typeof newOrder>>
+const prenderCupon = () => prisma.couponCode.update({ where: { id: couponId }, data: { active: true } })
+const conCupon = async (...args: Parameters<typeof tpv.applyCouponCode>) => {
+  await prenderCupon()
+  return tpv.applyCouponCode(...args)
+}
 const writers = [
   ['predefined', (o: Fixture, venue = venueId) => tpv.applyPredefinedDiscount(venue, o.id, discountId, staffVenueId)],
   ['manual', (o: Fixture, venue = venueId) => tpv.applyManualDiscount(venue, o.id, 'PERCENTAGE', 10, 'Manual', staffVenueId)],
   ['auto', (o: Fixture, venue = venueId) => tpv.applyAutomaticDiscounts(venue, o.id, staffVenueId)],
   ['remove', (o: Fixture, venue = venueId) => tpv.removeDiscount(venue, o.id, o.orderDiscounts[0].id, staffId)],
-  ['coupon', (o: Fixture, venue = venueId) => tpv.applyCouponCode(venue, o.id, couponCode, staffVenueId)],
+  ['coupon', (o: Fixture, venue = venueId) => conCupon(venue, o.id, couponCode, staffVenueId)],
 ] as const
 beforeAll(async () => {
   await prisma.organization.create({ data: { id: venueId, name: venueId, email: `${venueId}@test.example`, phone: '5500000000' } })
@@ -168,7 +173,8 @@ beforeEach(async () => {
   })
   await prisma.discount.update({ where: { id: secondDiscountId }, data: { active: false, value: 20, priority: 0, currentUses: 0 } })
   await prisma.customer.update({ where: { id: customerId }, data: { customerGroupId: null } })
-  await prisma.couponCode.update({ where: { id: couponId }, data: { active: true, minPurchaseAmount: null, maxUsesPerCustomer: null } })
+  // hz:2a215c44:D4: con un cupón activo el descuento ya no se pone por su id; el cupón se prende sólo donde se usa (`conCupon`).
+  await prisma.couponCode.update({ where: { id: couponId }, data: { active: false, minPurchaseAmount: null, maxUsesPerCustomer: null } })
 })
 afterEach(() => jest.restoreAllMocks())
 afterAll(async () => {
@@ -318,7 +324,8 @@ describe('new serialized discount behavior', () => {
       }
       expect((await writer!).error).toBeUndefined()
       const after = await snapshot(o.id)
-      expect(after.discount).toBe(['manual', 'coupon'].includes(name) ? 65 : 70)
+      // hz:9520ac8a:D2: el cupón recalcula como el motor (D5), así que mide igual que el predefinido y el automático.
+      expect(after.discount).toBe(name === 'manual' ? 65 : 70)
       expect(after.version).toBe(o.version)
     },
   )
@@ -396,19 +403,24 @@ describe('new serialized discount behavior', () => {
   })
   it('coupon revalidates the minimum against the fresh subtotal', async () => {
     await prisma.couponCode.update({ where: { id: couponId }, data: { minPurchaseAmount: 80 } })
+    // hz:b269897f:D16: el mínimo se mide con los renglones (como Mesas), así que el cambio que llega mientras el cupón espera baja
+    // el renglón y la cabecera juntos, como lo haría otra cajera al cambiar el producto.
     const o = await newOrder(),
-      fiscal = holdFiscal(o.id, tx => tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } }))
+      fiscal = holdFiscal(o.id, async tx => {
+        await tx.orderItem.updateMany({ where: { orderId: o.id }, data: { unitPrice: 40, total: 40 } })
+        await tx.order.update({ where: { id: o.id }, data: { subtotal: 40 } })
+      })
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
-      writer = resultOf(tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId))
+      writer = resultOf(conCupon(venueId, o.id, couponCode, staffVenueId))
       await waitingOnOrder()
     } finally {
       fiscal.release()
       await fiscal.done
       await writer
     }
-    expect((await writer!).value).toMatchObject({ success: false, error: 'Minimum purchase of 80 required' })
+    expect((await writer!).value).toMatchObject({ success: false, error: 'Este cupón pide una compra mínima de $80.00.' })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
   it('coupon revalidates the changed customer and their paid redemption', async () => {
@@ -420,14 +432,14 @@ describe('new serialized discount behavior', () => {
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
-      writer = resultOf(tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId))
+      writer = resultOf(conCupon(venueId, o.id, couponCode, staffVenueId))
       await waitingOnOrder()
     } finally {
       fiscal.release()
       await fiscal.done
       await writer
     }
-    expect((await writer!).value).toMatchObject({ success: false, error: 'You have already used this coupon 1 time(s)' })
+    expect((await writer!).value).toMatchObject({ success: false, error: 'Este cliente ya usó este cupón 1 vez.' })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
   // Item-specific bases: ITEM reads the fresh targeted line (not the subtotal), BOGO the fresh quantity.
@@ -527,7 +539,7 @@ describe('new serialized discount behavior', () => {
       await fiscal.done
       await writer
     }
-    if (name === 'predefined') expect((await writer!).error?.message).toBe('This discount cannot be applied to this order')
+    if (name === 'predefined') expect((await writer!).error?.message).toBe('Este descuento no aplica a esta cuenta')
     else expect((await writer!).value).toMatchObject({ applied: 0, totalSavings: 0 })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
@@ -536,11 +548,13 @@ describe('new serialized discount behavior', () => {
     discount: (tx: Prisma.TransactionClient) => tx.discount.update({ where: { id: discountId }, data: { active: false } }),
   }
   it.each([
-    ['coupon', 'Coupon code is inactive'],
-    ['discount', 'Discount associated with this coupon is inactive'],
+    ['coupon', 'Este cupón está inactivo.'],
+    ['discount', 'Este cupón está inactivo.'],
   ] as const)('coupon rereads a %s deactivated while it waited', async (which, error) => {
+    await prenderCupon()
     const o = await newOrder(),
       fiscal = holdFiscal(o.id, deactivate[which])
+    // Prendido ANTES de que el fiscal lo apague: `conCupon` esperaría su candado y lo volvería a prender.
     let writer: ReturnType<typeof resultOf> | undefined
     try {
       await fiscal.entered
@@ -692,7 +706,7 @@ describe('existing discount policies', () => {
   it('D14: un cupón de cortesía sin permiso de cortesía responde 403 y no escribe ni aparta nada', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { type: 'COMP', value: 100 } })
     const o = await newOrder()
-    await expect(tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).rejects.toMatchObject({
+    await expect(conCupon(venueId, o.id, couponCode, staffVenueId)).rejects.toMatchObject({
       statusCode: 403,
       message: 'No tienes permiso para dar cortesías',
     })
@@ -703,7 +717,7 @@ describe('existing discount policies', () => {
   it('D14: con permiso de cortesía el cupón COMP descuenta todo lo que queda', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { type: 'COMP', value: 100 } })
     const o = await newOrder()
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({ success: true, amount: 100 })
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({ success: true, amount: 100 })
   })
   // D1 (hz:f34960c5:D1): las hermanas de D14 — descuento de catálogo COMP y cortesía manual — piden `orders:comp`.
   it('D1: un descuento de catálogo COMP sin permiso de cortesía responde 403 y no escribe', async () => {
@@ -776,6 +790,7 @@ describe('existing discount policies', () => {
       ['cupón', controller.applyCouponCode, () => ({ couponCode })],
       ['automático', controller.applyAutomaticDiscounts, () => ({})],
     ] as const)('%s: appliedById = la membresía de quien llama', async (_nombre, handler, body) => {
+      if (_nombre === 'cupón') await prenderCupon()
       const o = await newOrder()
       expect(await porLaRuta(handler, o.id, body())).toEqual([{ appliedById: staffVenueId }])
     })
@@ -863,15 +878,16 @@ describe('existing discount policies', () => {
   it('D2: un cupón de un % que pide aprobación se rechaza y no escribe', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { requiresApproval: true } })
     const o = await newOrder()
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
+    // El camino del CUPÓN (applyCouponCode) conserva su texto en inglés: no es de D2-rechazo-en-español (hz:feb65e93:D2).
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId, true)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este cupón pide la aprobación de un gerente y todavía no se puede usar en caja.',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
   it('D14: un cupón de % sigue sin pedir permiso de cortesía', async () => {
     const o = await newOrder()
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).toMatchObject({ success: true, amount: 10 })
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId)).toMatchObject({ success: true, amount: 10 })
   })
   it('automatic discounts needing approval remain skipped', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { requiresApproval: true } })
@@ -879,7 +895,7 @@ describe('existing discount policies', () => {
     expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 0, totalSavings: 0 })
     expect(await tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
     })
   })
   // D2 (hz:f34960c5:D2): «requiere aprobación de gerente» ya no se cumple con cualquier id que mande la app. La cortesía que la
@@ -914,21 +930,32 @@ describe('existing discount policies', () => {
     const o = await newOrder()
     expect(await applyDiscountToOrder(o.id, discountId, staffVenueId, staffVenueId, venueId, true)).toMatchObject({
       success: false,
-      error: 'This discount requires manager approval',
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
+  })
+  it('🔴 D4: con el cupón prendido el descuento no se pone por su id (pide el código) y no escribe; con el código sí', async () => {
+    await prenderCupon()
+    const o = await newOrder(),
+      antes = await snapshot(o.id)
+    expect(await tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).toMatchObject({
+      success: false,
+      error: 'Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».',
+    })
+    expect(await snapshot(o.id)).toEqual(antes)
+    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).toMatchObject({ success: true })
   })
   it('predefined keeps its public errors: inactive rule 404, ineligible rule 400', async () => {
     const o = await newOrder()
     await prisma.discount.update({ where: { id: discountId }, data: { active: false } })
     await expect(tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).rejects.toMatchObject({
       statusCode: 404,
-      message: 'Discount not found or inactive',
+      message: 'Este descuento ya no está disponible',
     })
     await prisma.discount.update({ where: { id: discountId }, data: { active: true, minPurchaseAmount: 500 } })
     await expect(tpv.applyPredefinedDiscount(venueId, o.id, discountId, staffVenueId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'This discount cannot be applied to this order',
+      message: 'Este descuento no aplica a esta cuenta',
     })
     expect((await snapshot(o.id)).discounts).toHaveLength(0)
   })
@@ -961,20 +988,20 @@ describe('existing discount policies', () => {
       statusCode: 400,
       message: texto,
     })
-    expect(await tpv.applyCouponCode(venueId, o.id, couponCode, staffVenueId)).toMatchObject({
+    expect(await conCupon(venueId, o.id, couponCode, staffVenueId)).toMatchObject({
       success: false,
       error: 'Esta cuenta ya tiene un pago: el cupón se pone antes de cobrar. Para ponerlo ahora, primero devuelve el pago.',
     })
     expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 0, totalSavings: 0 })
     expect(await snapshot(o.id)).toEqual(antes)
   })
-  // Characterization (settled ruling): the response still adds each rule's requested amount while
-  // persistence caps the stacked rule against the remaining base. Passes before and after Task 3.
-  it('auto keeps the uncapped response aggregation while persisting capped stacked amounts', async () => {
+  // hz:feb65e93:D1 (Codex r4): la respuesta dice lo que cada fila guardó, no lo pedido. Antes sumaba lo pedido ($10 + $95 = $105) aunque
+  // el fijo apilado sólo cupo en lo que quedaba ($90); ningún cliente pinta `totalSavings`, pero no debe decir más de lo que se rebajó.
+  it('auto responde lo guardado: el fijo apilado se recorta a lo que queda y el total dice $100, no $105', async () => {
     await prisma.discount.update({ where: { id: discountId }, data: { priority: 10 } })
     await prisma.discount.update({ where: { id: secondDiscountId }, data: { active: true, value: 95, priority: 5 } })
     const o = await newOrder()
-    expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 2, totalSavings: 105 })
+    expect(await tpv.applyAutomaticDiscounts(venueId, o.id, staffVenueId)).toMatchObject({ applied: 2, totalSavings: 100 })
     const after = await snapshot(o.id)
     expect(after.discounts.map(d => d.amount).sort((a, b) => a - b)).toEqual([10, 90])
     expect(after.discount).toBe(100)

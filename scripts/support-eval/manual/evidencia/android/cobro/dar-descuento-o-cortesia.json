@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/dar-descuento-o-cortesia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "eca4af751d05384cfc74870ed374c50e0f454827",
+  "sourceRef": "d6c3f302cb00ce545e3b1f07923438ffef463b44",
   "version": "2.25.74 + D21 (rama fix/d21-pin-atado-a-la-venta; sale en la versión siguiente)",
   "pasos": [
     {
@@ -31,43 +31,43 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 733,
+      "linea": 737,
       "cita": "text = \"Descuentos predefinidos\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 710,
+      "linea": 714,
       "cita": "Text(\"Descuento manual\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 897,
+      "linea": 901,
       "cita": "label = { Text(if (isPercentage) \"Porcentaje\" else \"Monto\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 905,
+      "linea": 909,
       "cita": "text = \"Aplicar descuento\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 644,
+      "linea": 648,
       "cita": "else \"${discount.name} aplicado\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 679,
+      "linea": 683,
       "cita": "contentDescription = \"Quitar descuento\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 674,
+      "linea": 678,
       "cita": ".clickable { cartViewModel.applyOrderDiscount(null) },"
     },
     {
@@ -79,25 +79,25 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3310,
+      "linea": 3348,
       "cita": "onToggleCortesia(true, \"Cortesía del administrador\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3308,
+      "linea": 3346,
       "cita": "onToggleCortesia(false, null)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3330,
+      "linea": 3368,
       "cita": "text = item.cortesiaReason ?: \"Activado\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2898,
+      "linea": 2936,
       "cita": "product.hasModifiers -> onSelectForDetail(product)"
     },
     {
@@ -145,25 +145,25 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1307,
+      "linea": 1311,
       "cita": "text = \"Aplicar cortesia\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1364,
+      "linea": 1368,
       "cita": "title = \"Confirmar cortesía\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1369,
+      "linea": 1373,
       "cita": "text = \"Confirmar\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 1375,
+      "linea": 1379,
       "cita": "value = 100.0,"
     }
   ],
@@ -542,6 +542,11 @@
       "ruta": "Problema al cobrar con saldo de tarjeta (D21): la caja enseña ese mismo texto del SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt",
       "linea": 260
+    },
+    {
+      "ruta": "Problema compra mínima (D16): en Mesas, «El descuento \"…\" requiere una compra mínima de $…; la cuenta va en $…» (texto del SERVIDOR, contra lo que queda por pagar con los descuentos ya puestos); la cola sin red no se rechaza",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 3931
     }
   ],
   "aparato": {

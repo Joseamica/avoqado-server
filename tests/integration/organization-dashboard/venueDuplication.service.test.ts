@@ -21,7 +21,8 @@ const ORG_B = cuid()
 const ORG_C = cuid() // módulo apagado
 const DIA = 24 * 60 * 60 * 1000
 
-// Columnas de Venue que se copian (diseño, «Cambios tras Codex r1», punto 3).
+// Columnas de Venue que se copian (diseño, «Cambios tras Codex r1», punto 3). Si la modelo es un almacén, `operationalRole` y
+// `salesEnabled` no: la nueva nace STORE y vende (hz:ddfcd1d0:D5).
 const COLUMNAS = [
   'type',
   'currency',
@@ -403,7 +404,8 @@ describe('duplicateVenue — qué copia', () => {
   })
 
   it('no copia conexiones, suscripciones ni comisiones', async () => {
-    const v = await prisma.venue.findUniqueOrThrow({ where: { id: nueva } })
+    // Las llaves de Google salen del omit global (hz:b82ca1b7:D1): se piden a propósito para comprobar que no se copian.
+    const v = await prisma.venue.findUniqueOrThrow({ where: { id: nueva }, omit: { googleAccessToken: false, googleRefreshToken: false } })
     expect(v).toMatchObject({
       googleBusinessProfileConnected: false,
       googlePlaceId: null,
@@ -466,6 +468,28 @@ describe('duplicateVenue — qué copia', () => {
     const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'VENUE_DUPLICATED', entityId: nueva } })
     expect(log).toMatchObject({ staffId: s.owner, venueId: nueva, organizationId: ORG_A, entity: 'Venue' })
     expect(log.data).toMatchObject({ templateVenueId: modeloId, organizationId: ORG_A, idempotencyKey: llave })
+  })
+})
+
+describe('duplicateVenue — un almacén de modelo (hz:ddfcd1d0:D5)', () => {
+  it('🔴 la tienda nueva nace STORE y vende, aunque la modelo sea un almacén sin ventas', async () => {
+    const almacen = await tienda(ORG_A, `ALMACEN ${tag}`, { active: true, operationalRole: 'CEDIS', salesEnabled: false })
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const { venueId } = await duplicateVenue(entrada({ templateVenueId: almacen }))
+    jest.restoreAllMocks()
+
+    const v = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { operationalRole: true, salesEnabled: true } })
+    expect(v).toEqual({ operationalRole: 'STORE', salesEnabled: true })
+  })
+
+  it('una modelo HYBRID con las ventas apagadas se copia tal cual (sólo el almacén se convierte en tienda)', async () => {
+    const hibrida = await tienda(ORG_A, `HIBRIDA ${tag}`, { active: true, operationalRole: 'HYBRID', salesEnabled: false })
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const { venueId } = await duplicateVenue(entrada({ templateVenueId: hibrida }))
+    jest.restoreAllMocks()
+
+    const v = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { operationalRole: true, salesEnabled: true } })
+    expect(v).toEqual({ operationalRole: 'HYBRID', salesEnabled: false })
   })
 })
 

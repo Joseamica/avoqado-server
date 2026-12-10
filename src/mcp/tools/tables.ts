@@ -572,7 +572,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'set_table_check_details',
-    "TABLE_SERVICE: update the open check's metadata on a table — display name (nombre), notes (notas), covers (comensales) and/or attached customer. Never touches money. This WRITES; requires orders:update. Pass venueId + table number + any of the fields.",
+    "TABLE_SERVICE: update the open check's metadata on a table — display name (nombre), notes (notas), covers (comensales) and/or attached customer. Name and notes never touch money. Covers can add or remove the automatic service charge that the venue applies from a minimum number of covers. Changing or detaching the customer removes the discounts that belonged only to the previous customer (her referral reward, a coupon assigned to her and applied without its code, points or stamp rewards she redeemed, which go back to her), so the check total can go UP; `removedDiscountsCount` says how many were removed. When covers or the customer change, the response carries `checkTotal` (pesos) after the change; tell the user. If the check already received a payment and carries one of those, the change is rejected with the reason. This WRITES; requires orders:update. Pass venueId + table number + any of the fields.",
     {
       venueId: z.string().describe('Venue that owns the table (must be in your scope)'),
       number: z.string().min(1).describe('Table number whose check to update, e.g. "8"'),
@@ -600,15 +600,25 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
                 customerAttribution: guard.customerAttributionActor(venueId),
               }
             : {}
-        const result = await updateOrderDetails(venueId, table.currentOrderId, { name, notes, covers, customerId }, opciones)
+        const guardado = await updateOrderDetails(venueId, table.currentOrderId, { name, notes, covers, customerId }, opciones)
+        // hz:d8f737a3:D3 (Codex r9): el nombre de un premio de referidos lleva el nombre de la clienta; una conexión de sólo escritura no
+        // lo lee. El MCP dice CUÁNTOS descuentos se quitaron, nunca cuáles (ni en la respuesta ni en la bitácora).
+        const { removedDiscounts, ...result } = guardado as typeof guardado & { removedDiscounts?: Array<{ name: string }> }
+        const quitados = removedDiscounts?.length ? { removedDiscountsCount: removedDiscounts.length } : {}
         await auditMcpWrite(scope, {
           action: 'TABLE_CHECK_DETAILS_SET',
           entity: 'Order',
           entityId: table.currentOrderId,
           venueId,
-          data: { table: number, ...result },
+          data: { table: number, ...result, ...quitados },
         })
-        return text({ ok: true, details: result })
+        // hz:1b1ff063:D1 (Codex r4 #5, r5 #4): cambiar la clienta (quita lo que era sólo de la anterior) o los comensales (cargo por
+        // persona) mueven el total. El cambio ya se guardó: si esta lectura falla, se responde el éxito sin el total (Codex r5 #3).
+        const cuenta =
+          customerId !== undefined || covers !== undefined
+            ? await prisma.order.findFirst({ where: { id: table.currentOrderId, venueId }, select: { total: true } }).catch(() => null)
+            : null
+        return text({ ok: true, details: result, ...quitados, ...(cuenta ? { checkTotal: Number(cuenta.total) } : {}) })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }

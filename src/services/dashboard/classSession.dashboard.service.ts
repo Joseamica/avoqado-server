@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { vencerLigasAlCancelar, type ReservaConLiga } from '@/services/reservation/vencerLigasAlCancelar'
 import prisma from '../../utils/prismaClient'
 import { fromZonedTime } from 'date-fns-tz'
 import { DateTime } from 'luxon'
@@ -19,6 +20,7 @@ import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { buildSyncKey, collapseSupersededOps, enqueuePush, resolveClassSessionPushTargets } from '@/services/google-calendar/outbox.service'
 import { publishPushNotification } from '@/communication/rabbitmq/gcal-push-consumer'
+import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/avisosDeClase'
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
@@ -506,8 +508,12 @@ interface LockedClassSessionRow {
   originalStaffId: string | null
 }
 
+// D1: mover toma la clase y luego sus reservas; cancelar un lugar las toma al revés (con Google Calendar). Si Postgres elige a la
+// edición como la que pierde el bloqueo mutuo, se repite entera (dentro de la transacción sólo hay escrituras a la base).
+const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
+
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
-  const { updated, pushRowIds } = await withSerializableRetry(async tx => {
+  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
       SELECT id, "startsAt", "endsAt", status, "assignedStaffId", "originalStaffId"
       FROM "ClassSession"
@@ -540,6 +546,16 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       effectiveEndsAt.getTime() <= effectiveStartsAt.getTime()
     ) {
       throw new BadRequestError('La hora de inicio debe ser anterior a la hora de fin')
+    }
+
+    // D1: una clase que aún no empieza no se manda al pasado con reservas vivas (una fecha mal capturada): sus reservas se irían
+    // con ella y el «No Show» automático las marcaría. Corregir la hora de una clase que ya empezó sí se puede.
+    if (
+      session.startsAt.getTime() > checkedAt.getTime() &&
+      effectiveStartsAt.getTime() <= checkedAt.getTime() &&
+      (await tx.reservation.count({ where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } })) > 0
+    ) {
+      throw new BadRequestError('Esa fecha y hora ya pasó: una clase con reservas no se puede mover al pasado. Revisa la fecha.')
     }
 
     const hasStaffUpdate = 'assignedStaffId' in data
@@ -595,6 +611,49 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       include: SESSION_INCLUDE,
     })
 
+    // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
+    // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
+    let movidas: { id: string }[] = []
+    // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
+    // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
+    // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
+    // con dos ediciones seguidas (Codex r4 #2 y #4).
+    const seMovioUnaClaseFutura =
+      updated.startsAt.getTime() !== session.startsAt.getTime() && updated.startsAt.getTime() > checkedAt.getTime()
+    if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
+      try {
+        movidas = await tx.reservation.updateManyAndReturn({
+          // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
+          where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
+          data: {
+            startsAt: updated.startsAt,
+            endsAt: updated.endsAt,
+            blockedEndsAt: updated.endsAt,
+            duration: updated.duration,
+            // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
+            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni pasar la
+            // hora a una que ya pasó (Codex r1 #4): eso BORRA la marca anterior y su aviso pendiente ya no sale.
+            ...(seMovioUnaClaseFutura
+              ? { classTimeChangedAt: checkedAt }
+              : updated.startsAt.getTime() !== session.startsAt.getTime()
+                ? { classTimeChangedAt: null }
+                : {}),
+          },
+          select: { id: true },
+        })
+      } catch (e) {
+        // Una reserva con staff o mesa asignados que a esa hora ya tienen otra cita: el EXCLUDE de Reservation (23P01) es un 409
+        // claro y la clase no se mueve (la transacción entera se revierte), nunca un 500.
+        const x = e as { code?: string; meta?: { code?: string }; message?: string } | null
+        if (x?.code === '23P01' || x?.meta?.code === '23P01' || /23P01|no_overlap/.test(String(x?.message ?? '')))
+          throw new ConflictError(
+            'No se puede mover la clase: una de sus reservas tiene personal o mesa asignados que ya tiene otra cita a esa hora. Cambia esa reserva o elige otra hora.',
+            'CLASE_CHOCA_CON_RESERVA',
+          )
+        throw e
+      }
+    }
+
     await writeLegacyActivityAuditTx(tx, {
       staffId: actorStaffId ?? null,
       venueId,
@@ -626,8 +685,15 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         : []
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
-    return { updated, pushRowIds }
-  })
+    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura }
+  }, SI_SE_TRABA_SE_REPITE)
+
+  // hz:6ecaa6e1:D2: si el estudio cambió la HORA de inicio de una clase que todavía no empieza, cada clienta confirmada recibe el
+  // aviso (correo y WhatsApp) con la hora de antes y la nueva. Ya guardado y sin esperarlo: un aviso que falla no deshace el cambio.
+  // Lleva la marca de ESTA edición: si otra la vuelve a mover, este aviso ya no sale (Codex r1 #2).
+  if (seMovioUnaClaseFutura) {
+    void avisarClaseMovida({ venueId, reservationIds: movidas.map(r => r.id), antes, nueva: updated.startsAt, marca: checkedAt })
+  }
 
   if (pushRowIds.length > 0) {
     publishPushNotification(pushRowIds).catch(err =>
@@ -652,7 +718,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
   if (session.status === 'CANCELLED') return yaCancelada()
 
   const { refundCreditsForReservation } = await import('./creditPack.public.service')
-  const { cancelled, pushRowIds, conDeposito } = await prisma.$transaction(
+  const { cancelled, pushRowIds, conDeposito, canceladasIds, porPagar } = await prisma.$transaction(
     async tx => {
       // Reclamar la transición (spec fase 3 §7.2): sólo UNA solicitud pasa la clase a CANCELLED y su instante es el que queda.
       // Otra que llegó a la vez espera el candado de la fila, ya no cumple la condición y contesta la clase cancelada sin tocar nada.
@@ -666,6 +732,8 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           cancelled: await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE }),
           pushRowIds: [] as string[],
           conDeposito: [] as { id: string; depositStatus: string | null }[],
+          canceladasIds: [] as string[],
+          porPagar: [] as ReservaConLiga[],
         }
       }
 
@@ -692,7 +760,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           cancelledBy: 'SYSTEM',
           cancellationReason: motivo,
         },
-        select: { id: true, depositStatus: true },
+        select: { id: true, venueId: true, depositStatus: true, checkoutSessionId: true, ecommerceMerchantId: true },
       })
       // hz:ea4f509b:D2 (Codex r12 #5): el «Historial» de cada asistente suma el mismo evento que la cancelación de una sola
       // ({ status, at, by, reason }), en una sola sentencia y dentro de esta transacción. Codex r13 #5: `at` es la hora de escribirlo
@@ -774,12 +842,25 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         data: { cancelledAt: now.toISOString(), creditsRefunded },
       })
 
-      return { cancelled, pushRowIds, conDeposito: canceladas.filter(r => r.depositStatus === 'PAID') }
+      return {
+        cancelled,
+        pushRowIds,
+        conDeposito: canceladas.filter(r => r.depositStatus === 'PAID'),
+        canceladasIds: canceladas.map(r => r.id),
+        porPagar: canceladas.filter(r => r.depositStatus === 'PENDING'),
+      }
     },
     // hz:ea4f509b:D2 (Codex r14 #3): un solo intento, y con la espera por conexión cabe en 32 s, menos que los 35 s que espera el panel:
     // nunca se guarda después de que RECEPCIÓN ya releyó la clase.
     { timeout: 30_000, maxWait: 2_000 },
   )
+
+  // hz:6ecaa6e1:D2: cada clienta cuya reserva se canceló con la clase recibe el correo «canceló tu reservación». Ya guardado y
+  // sin esperarlo: un aviso que falla no deshace la cancelación, y no espera detrás de las devoluciones a Stripe (Codex r1 #1).
+  void avisarClaseCancelada({ venueId, reservationIds: canceladasIds })
+  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe), ANTES de esperar
+  // las devoluciones de abajo (Codex r1 #1).
+  vencerLigasAlCancelar(porPagar)
 
   // El depósito pasa por Stripe y no cabe en la transacción: la clase YA se canceló, un fallo aquí no puede contestar que no.
   for (const reserva of conDeposito) {

@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import cuid from 'cuid'
 import { AlcanceDeHistorial, wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
 import { Payment, PaymentMethod, SplitType, OrderSource, PaymentSource, Prisma, type DigitalReceipt, type Order } from '@prisma/client'
 import logger from '../../config/logger'
@@ -378,6 +379,7 @@ import {
   lockExistingOrderForPayment,
   marcaDeCajaDeLaVenta,
   marcaDeCajaDeLaVentaCerrada,
+  guardarLaCajaDelCobroEnTx,
   marcaDeVentaDeTurnoCerrado,
   recordCapturedPaymentOrderReconciliation,
   recordPendingPaymentShiftReconciliation,
@@ -441,6 +443,7 @@ import {
 // Sin ciclo: table.tpv.service NO importa este archivo (verificado 2026-08-03).
 import * as tableService from './table.tpv.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx, tarjetaConEvidenciaDelBanco } from '../shared/dineroYaRecibido'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import {
   classifyCardInternationality,
@@ -457,6 +460,8 @@ import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { cajaDelPago } from '../shared/cajaDelAparato'
 
 /**
  * Se lanza DENTRO de la transacción para abortarla sin escribir DINERO; el `catch` la convierte
@@ -684,6 +689,9 @@ async function crearEvidenciaDeSegundaCaptura(
   },
 ) {
   const { paymentData, arbitraje } = args
+  // hz:ddfcd1d0:D5 (B del cobro): la evidencia es de un cobro que el banco YA capturó (nunca COMPLETED): se guarda aunque la sucursal
+  // tenga las ventas apagadas. Sale de la transacción justo después: la declaración no alcanza a nada más.
+  await declararSinVentaNuevaEnTx(tx, args.venueId, args.orderId, 'dinero-capturado')
   return tx.payment.create({
     data: {
       venueId: args.venueId,
@@ -824,6 +832,9 @@ async function crearEvidenciaDeColisionDeReferencia(
   },
 ) {
   const { paymentData, colision } = args
+  // hz:ddfcd1d0:D5 (B del cobro): la evidencia es de un cobro que el banco YA capturó (nunca COMPLETED): se guarda aunque la sucursal
+  // tenga las ventas apagadas. Sale de la transacción justo después: la declaración no alcanza a nada más.
+  await declararSinVentaNuevaEnTx(tx, args.venueId, args.orderId, 'dinero-capturado')
   return tx.payment.create({
     data: {
       venueId: args.venueId,
@@ -4045,7 +4056,12 @@ export async function recordOrderPayment(
     }
   }
 
-  await assertVenueSalesEnabled(venueId)
+  // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó (con su evidencia, Codex r4 #1) en una terminal autenticada se registra
+  // aunque la sucursal tenga las ventas apagadas (el aprobado manda; la cuenta ya existe, la base no niega nada aquí). El aviso va
+  // al final, ya registrado el cobro (Codex r4 #4). Lo demás sigue con el candado.
+  // Codex r5 #3: el aviso se decide DESPUÉS del commit (`avisarDineroEnSucursalSinVentas` lee la sucursal ya registrado el cobro).
+  const dineroCapturadoEnLaCuenta = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
+  if (!dineroCapturadoEnLaCuenta) await assertVenueSalesEnabled(venueId)
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
   const totalAmount = paymentData.amount / 100
@@ -4099,6 +4115,8 @@ export async function recordOrderPayment(
   // the second request. We catch that below and return the winning payment, making
   // the concurrent retry behave exactly like an idempotent success.
   let payment: Awaited<ReturnType<typeof prisma.payment.create>>
+  /** hz:de3ca3e4:D1 (v12.3 B1): la gaveta que el cobro en efectivo guardó en su transacción (el último intento que confirmó). */
+  let cajaGuardadaDelCobro: string | null = null
   let lockedAreaCheckout: { sessionId: string; attemptId: string } | null = null
   let areaTicketCheckoutState: string | null = null
   let committedStandaloneSettlement: CommittedStandaloneSettlement | undefined
@@ -4374,6 +4392,17 @@ export async function recordOrderPayment(
           expectedShiftId: paymentData.isOfflineReplay === true ? paymentData.shiftIdDeLaVenta : null,
         })
 
+        const horaDelAparatoDelCobro = horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada))
+        // Varias cajas (D-M4): la caja en que se hizo el cobro (el turno que capturó la venta de la cola, si no lo que dijo el cobro o
+        // el aparato); la extensión la pone en este create.
+        await prepararCajaDelCobro(tx, venueId, {
+          turnoCapturadoId: paymentData.isOfflineReplay === true ? (paymentData.shiftIdDeLaVenta ?? null) : null,
+          clientCreatedAt: horaDelAparatoDelCobro,
+        })
+        // hz:ddfcd1d0:D5 (B del cobro): la base niega un cobro nuevo en una sucursal con las ventas apagadas. La tarjeta que el banco
+        // YA cobró se registra igual (el aprobado manda): se declara ESTA cuenta, sólo en esta transacción.
+        if (dineroCapturadoEnLaCuenta) await declararSinVentaNuevaEnTx(tx, venueId, activeOrder.id, 'dinero-capturado')
+
         // Create the payment record
         const newPayment = await tx.payment.create({
           data: {
@@ -4381,7 +4410,7 @@ export async function recordOrderPayment(
             orderId: activeOrder.id,
             // D93 («B», como Square): la hora del aparato del cobro de la cola de la terminal, SÓLO para reportes. En línea: nada.
             // (propiedad escrita, no `...`: la gramática cerrada del cobro, paymentShiftClaim.callers.guard)
-            clientCreatedAt: horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada)),
+            clientCreatedAt: horaDelAparatoDelCobro,
             amount: totalAmount,
             tipAmount,
             method: classicMethod as PaymentMethod, // Cast to PaymentMethod enum
@@ -4496,6 +4525,22 @@ export async function recordOrderPayment(
             tipPesos: shiftTip,
           })
         }
+
+        // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+        // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte. La venta de un turno cerrado ya trae su captura.
+        cajaGuardadaDelCobro =
+          shiftClaim?.saleShiftId || newPayment.status !== 'COMPLETED'
+            ? null
+            : ((
+                await guardarLaCajaDelCobroEnTx(tx, {
+                  venueId,
+                  paymentId: newPayment.id,
+                  caja: cajaDelPago(newPayment),
+                  llegada: newPayment.createdAt,
+                  horaDelCobro: newPayment.horaDelCobro ?? null,
+                  efectivo: paymentCountsAsDrawerCash(newPayment),
+                })
+              )?.id ?? null)
 
         // Create VenueTransaction for financial tracking and settlement
         //
@@ -4882,6 +4927,7 @@ export async function recordOrderPayment(
     postCashSaleToDrawer({
       venueId,
       paymentId: payment.id,
+      caja: cajaDelPago(payment),
       method: payment.method,
       fundsFlow: payment.fundsFlow,
       tenderTypeId: payment.tenderTypeId,
@@ -4892,7 +4938,13 @@ export async function recordOrderPayment(
       tipAmount: payment.tipAmount,
       staffId: payment.processedById,
       orderId: activeOrder.id,
-      ventaDeTurnoCerrado: esVentaDeTurnoCerrado(payment.posRawData),
+      // hz:de3ca3e4:D1 (plan v12 §3): las marcas del pago son su captura (turno cerrado → su gaveta ligada, B3); sin ellas, la regla de
+      // hoy por la llegada, y la hora del aparato sólo aparta (antes de abrir). v12.3 B1: la gaveta guardada en su transacción.
+      ...(cajaGuardadaDelCobro ? { targetSessionId: cajaGuardadaDelCobro } : {}),
+      posRawData: payment.posRawData,
+      shiftId: payment.shiftId,
+      horaDelCobro: payment.horaDelCobro,
+      llegada: payment.createdAt,
     }),
   )
 
@@ -5306,6 +5358,20 @@ export async function recordOrderPayment(
       })
     }),
   )
+
+  if (dineroCapturadoEnLaCuenta) {
+    void avisarDineroEnSucursalSinVentas(
+      venueId,
+      {
+        via: 'cobro-de-cuenta',
+        paymentId: payment.id,
+        orderId,
+        amount: String(payment.amount),
+        terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
+      },
+      false,
+    )
+  }
 
   const autofacturaAvailable = digitalReceipt ? await timing.time('autofactura', () => resolveAutofacturaAvailable(orderId)) : false
   timing.end(payment.id)
@@ -5830,7 +5896,12 @@ export async function recordFastPayment(
     throw new BadRequestError('El redondeo de efectivo no corresponde a este cobro. Vuelve a cobrar con la versión más reciente de la app.')
   }
 
-  await t.time('assertVenueSalesEnabled', () => assertVenueSalesEnabled(venueId))
+  // hz:ddfcd1d0:D5 (B): la tarjeta que el banco YA aprobó en una terminal autenticada no se rechaza por ventas apagadas (el aprobado
+  // manda): se registra, declarándolo a la base, y se avisa tras el commit. Lo que el sistema declara por sí mismo (efectivo, etc.) sí.
+  const dineroCapturadoPorElBanco = tarjetaConEvidenciaDelBanco(paymentData) && paymentData.authenticatedTerminalSerial != null
+  // Codex r5 #3: `undefined` = no se declaró dinero ya cobrado en el intento que quedó; si se declaró, se avisa tras el commit.
+  let sucursalSinVentas: boolean | undefined
+  if (!dineroCapturadoPorElBanco) await t.time('assertVenueSalesEnabled', () => assertVenueSalesEnabled(venueId))
 
   // Convert amounts from cents to decimal (Prisma expects Decimal)
   const totalAmount = paymentData.amount / 100
@@ -6008,7 +6079,8 @@ export async function recordFastPayment(
         // S3: el turno de la venta de la cola (TPV: `shiftIdDeLaVenta`; POS por `/mobile/…/fast`: el ligado a la caja capturada).
         const ventaDeLaCola = await ventaDeLaColaEnTx(tx, venueId, {
           shiftIdDeLaVenta: paymentData.isOfflineReplay === true ? paymentData.shiftIdDeLaVenta : null,
-          cashDrawerSessionId: paymentData.isOfflineReplay === true ? paymentData.cashDrawerSessionId : null,
+          // vc-r7 #2: la caja del POS también en línea (la TPV no la manda): a ESA caja o aparte, nunca a la abierta al llegar.
+          cashDrawerSessionId: paymentData.cashDrawerSessionId,
         })
         const shiftClaim = await claimShiftForCompletedPayment(tx, {
           paymentStatus: paymentStatusSnapshot,
@@ -6028,9 +6100,13 @@ export async function recordFastPayment(
         // This ensures photos at "venues/X/verifications/2024-01-01/FAST-123456_1.jpg" match the order
         const orderNumber = paymentData.orderReference || `FAST-${Date.now()}`
 
+        const idDeLaVenta = cuid() // Codex r5 #4: la declaración vale sólo para ESTA orden
+        if (dineroCapturadoPorElBanco) sucursalSinVentas = await declararSinVentaNuevaEnTx(tx, venueId, idDeLaVenta, 'dinero-capturado')
+
         // Create fast order
         const order = await tx.order.create({
           data: {
+            id: idDeLaVenta,
             venueId,
             orderNumber,
             type: 'TAKEOUT', // Fast payments are typically quick sales (para llevar)
@@ -6105,12 +6181,21 @@ export async function recordFastPayment(
           }),
         })
 
+        const horaDelAparatoDelCobro = horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada))
+        // Varias cajas (D-M4): la caja en que se hizo el cobro (la sesión o el turno que capturó la venta de la cola, si no lo que dijo
+        // el cobro o el aparato); la extensión la pone en este create.
+        await prepararCajaDelCobro(tx, venueId, {
+          sesionCapturadaId: ventaDeLaCola.cajaId ?? null,
+          turnoCapturadoId: paymentData.isOfflineReplay === true ? (paymentData.shiftIdDeLaVenta ?? null) : null,
+          clientCreatedAt: horaDelAparatoDelCobro,
+        })
+
         // Create the fast payment record
         const newPayment = await tx.payment.create({
           data: {
             venueId,
             orderId: order.id, // Fast payment - no order association
-            clientCreatedAt: horaRealDelAparato(paymentData, llegadaDeLaPeticion(llegada)), // D93: la misma hora del aparato que su orden, sólo para reportes
+            clientCreatedAt: horaDelAparatoDelCobro, // D93: la misma hora del aparato que su orden, sólo para reportes
             amount: totalAmount,
             tipAmount,
             // Redondeo de efectivo: el ajuste del cajón, aparte de la venta (la venta y la orden quedan exactas).
@@ -6221,8 +6306,9 @@ export async function recordFastPayment(
               ...marcaDeVentaDeTurnoCerrado(shiftClaim?.saleShiftId),
               // S3: la venta de una caja cerrada sin turno ligado, mismo trato.
               ...marcaDeCajaDeLaVentaCerrada(shiftClaim?.saleDrawerId),
-              // S3 (Codex r6 código #1): la no apartada lleva su caja capturada, para que el barrido la reponga ahí y no por la hora.
-              ...(shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId ? {} : marcaDeCajaDeLaVenta(ventaDeLaCola.cajaId)),
+              // S3 (Codex r6 código #1): su caja capturada, para que el barrido la reponga ahí y no por la hora. hz:de3ca3e4:D1 (#3): también
+              // la apartada, para que el barrido la reponga en ESA caja si la cerró el sistema sin conteo.
+              ...marcaDeCajaDeLaVenta(ventaDeLaCola.cajaId),
             },
           },
           include: {
@@ -6249,6 +6335,20 @@ export async function recordFastPayment(
             tipPesos: shiftTip,
           })
         }
+
+        // hz:de3ca3e4:D1 (v12.3 B1): sin captura (la app no mandó su caja), la gaveta abierta de su caja se GUARDA en el pago aquí, con el
+        // ayudante común de los escritores de efectivo: si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+        const cajaGuardada =
+          shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId || ventaDeLaCola.cajaId || newPayment.status !== 'COMPLETED'
+            ? null
+            : await guardarLaCajaDelCobroEnTx(tx, {
+                venueId,
+                paymentId: newPayment.id,
+                caja: cajaDelPago(newPayment),
+                llegada: newPayment.createdAt,
+                horaDelCobro: newPayment.horaDelCobro ?? null,
+                efectivo: paymentCountsAsDrawerCash(newPayment),
+              })
 
         // Create VenueTransaction for financial tracking and settlement
         //
@@ -6373,13 +6473,26 @@ export async function recordFastPayment(
           // sumaba al esperado de la caja nueva. Codex r6 código #3: también cuando el claim no tomó turno (`SHIFT_NOT_OPEN`, `NO_SHIFT`):
           // el billete sigue en esa caja. Sólo la venta apartada no va a ninguna. Un cobro en línea, como hoy (la ventana de milisegundos
           // que ya existía para todo cobro en línea está en `docs/audit/deuda-encontrada.md`).
-          cajaDeLaCola: shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId ? null : (ventaDeLaCola.cajaId ?? null),
+          cajaDeLaCola: shiftClaim?.saleShiftId || shiftClaim?.saleDrawerId ? null : (ventaDeLaCola.cajaId ?? cajaGuardada?.id ?? null),
         }
       }, OPCIONES_DE_TRANSACCION_DEL_INTENTO),
     )
     payment = result.payment
     fastOrder = result.fastOrder
     cajaDeLaCola = result.cajaDeLaCola ?? null
+    if (sucursalSinVentas !== undefined) {
+      void avisarDineroEnSucursalSinVentas(
+        venueId,
+        {
+          via: 'pago-rapido',
+          paymentId: payment.id,
+          orderId: fastOrder.id,
+          amount: String(payment.amount),
+          terminalSerial: paymentData.authenticatedTerminalSerial ?? null,
+        },
+        sucursalSinVentas,
+      )
+    }
   } catch (error) {
     if (error instanceof RegistroYaExistentePorReferencia) return devolverExistentePorReferencia(error.registro)
     if (error instanceof ReintentoDelGanadorDeLaSolicitud) {
@@ -6484,6 +6597,7 @@ export async function recordFastPayment(
     postCashSaleToDrawer({
       venueId,
       paymentId: payment.id,
+      caja: cajaDelPago(payment),
       method: payment.method,
       fundsFlow: payment.fundsFlow,
       tenderTypeId: payment.tenderTypeId,
@@ -6495,10 +6609,14 @@ export async function recordFastPayment(
       cashRoundingAmount: payment.cashRoundingAmount,
       staffId: payment.processedById,
       orderId: fastOrder.id,
-      // S3: el replay con su caja capturada va a ESA caja, y sólo si sigue abierta o la cerró el sistema sin conteo (Codex r6 código #1).
-      ...(cajaDeLaCola ? { targetSessionId: cajaDeLaCola, exigirAbierta: true, admiteCerradaSinConteo: true } : {}),
-      // D4 y S3: la venta apartada (turno o caja ya cerrados) no entra a ninguna caja.
-      ventaDeTurnoCerrado: esVentaDeTurnoCerrado(payment.posRawData) || esVentaDeCajaCerrada(payment.posRawData),
+      // Codex vc-codigo-r1 #1: cobrado sin red antes de que abriera la caja abierta de ahora ⇒ lo decide la regla 2, no la llegada.
+      horaDelCobro: payment.horaDelCobro,
+      llegada: payment.createdAt,
+      // hz:de3ca3e4:D1 (plan v12 §3): el replay con su caja capturada va a ESA caja (abierta → normal; cerrada → «llegó después»), nunca
+      // a otra; las marcas del pago (turno o caja cerrados) son también captura (B3). Sin captura, la regla de hoy.
+      ...(cajaDeLaCola ? { targetSessionId: cajaDeLaCola } : {}),
+      posRawData: payment.posRawData,
+      shiftId: payment.shiftId,
     }),
   )
 

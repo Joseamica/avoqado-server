@@ -485,7 +485,7 @@
       "nombre": "Cobrar {total}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:457",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); con artículos en el carrito (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:675).",
-      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-con-terminal"]
+      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-con-terminal", "android/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-en-efectivo",
@@ -1110,7 +1110,7 @@
       "nombre": "Recibir mercancía",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt:227",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); hoja «Recibir mercancia» (app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt:94).",
-      "paginas": []
+      "paginas": ["android/inventario/recibir-mercancia"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/crear-transferencia",
@@ -1383,7 +1383,7 @@
       "nombre": "Marcar resuelta",
       "origen": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt:394",
       "quienLaVe": "el aviso «Operaciones por revisar» sale en cualquier pestaña (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:526-537) y desde «Otras operaciones y revisiones anteriores» en Ventas (app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt:109); resolver pide rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canResolveQuarantine, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:315-316; app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt:206, 248, 273).",
-      "paginas": []
+      "paginas": ["android/mesas/cobrar-mesa-con-un-cambio-rechazado"]
     },
     {
       "id": "accion:nav:MainTab.TRANSACTIONS.route/conservar-cobro-para-revision",
@@ -1897,7 +1897,7 @@
       "nombre": "Abrir caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:858",
       "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); monto inicial (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt:56-106); funciona sin red («Caja abierta sin conexión», app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1577).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/registrar-ingreso-de-efectivo",
@@ -1929,7 +1929,7 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1083",
       "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); conteo real y nota (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:94-173); el efectivo esperado sólo lo ve `cash-drawer:view-expected` (respaldo MANAGER+, app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt:78, 754-755), los demás cuentan a ciegas (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:934).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte", "android/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reintentar-movimiento-de-caja",
@@ -2257,7 +2257,7 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:133).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte", "android/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",
@@ -3055,6 +3055,14 @@
       "paginas": [
         "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
       ]
+    },
+    {
+      "id": "extra:sucursal-sin-ventas",
+      "tipo": "pantalla",
+      "nombre": "Esta sucursal es un almacén: aquí no se vende.",
+      "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:1522",
+      "quienLaVe": "Quien abre Cobrar o Mesas en una sucursal marcada como almacén (CEDIS) o con las ventas apagadas en el panel, también sin red (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:646-655; texto en app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt:1487-1490). Las líneas son del commit 59e6db2837736e3c42dc536a79c62489b6653771 de ANDROID (hz:ddfcd1d0:D5), posterior a la ref de este inventario. El extractor no la ve: es un aviso dentro de una pestaña.",
+      "paginas": ["android/cobro/sucursal-que-no-vende"]
     }
   ]
 }

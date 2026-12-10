@@ -30,6 +30,7 @@ jest.mock('@/services/payments/provider-registry', () => ({ getProvider: () => (
 import * as publicController from '@/controllers/public/reservation.public.controller'
 import * as reservationService from '@/services/dashboard/reservation.dashboard.service'
 import emailService from '@/services/email.service'
+import { MOTIVO_PLAZO_VENCIDO, MOTIVO_SESION_VENCIDA } from '@/services/payments/cobroDelDeposito'
 import { vencerCitaPorPagar } from '@/services/reservation/citaPorPagar.service'
 import { solicitudAJson } from '@/services/reservation/citaPorPagar.tipos'
 
@@ -198,6 +199,7 @@ beforeEach(() => {
     .mockResolvedValue([{ id: 'servicio-1', name: 'Corte', price: new Prisma.Decimal(600), duration: 60 }])
   prismaMock.staff.findUnique.mockReset().mockResolvedValue({ firstName: 'Lu', lastName: 'Paz' })
   prismaMock.creditTransaction.findMany.mockReset().mockResolvedValue([])
+  prismaMock.creditTransaction.aggregate.mockReset().mockResolvedValue({ _sum: { quantity: null } } as any) // hz:6ecaa6e1:D2: la cancelada cuenta lo devuelto
   prismaMock.reservationModifier.findMany
     .mockReset()
     .mockResolvedValue([{ id: 'rm-1', productId: 'servicio-1', name: 'Extra', quantity: 2, price: new Prisma.Decimal(50) }])
@@ -307,7 +309,11 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CONFIRMED', depositStatus: 'PAID' })
   })
 
-  it.each(['VENCIDA', 'CANCELADA'])('GET de una cita por pagar %s → CANCELLED/EXPIRED con las mismas llaves', async status => {
+  // hz:fa9494ad:D8: la que la clienta canceló a medio pago no tuvo depósito (null: la página no dice «expiró»); la vencida, EXPIRED.
+  it.each([
+    ['VENCIDA', 'EXPIRED'],
+    ['CANCELADA', null],
+  ])('GET de una cita por pagar %s → CANCELLED con las mismas llaves y depósito %s', async (status, deposito) => {
     prismaMock.reservationCheckout.findFirst.mockResolvedValue(citaPorPagar({ status }))
 
     const { res, next, promesa } = llamar(publicController.getReservation)
@@ -316,7 +322,7 @@ describe('D7 · GET de la liga de la clienta con una cita por pagar', () => {
     expect(next).not.toHaveBeenCalled()
     expect(leerPagoDeLaCita).not.toHaveBeenCalled()
     const cuerpo = res.json.mock.calls[0][0]
-    expect(cuerpo).toMatchObject({ status: 'CANCELLED', depositStatus: 'EXPIRED', aPagarEnLaCita: null })
+    expect(cuerpo).toMatchObject({ status: 'CANCELLED', depositStatus: deposito, aPagarEnLaCita: null })
     expect(cuerpo).not.toHaveProperty('reschedule')
   })
 
@@ -367,7 +373,7 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
     )
     const cuerpo = res.json.mock.calls[0][0]
     expect(Object.keys(cuerpo).sort()).toEqual(llavesDeHoy)
-    expect(cuerpo).toMatchObject({ confirmationCode: 'RES-ABC123', status: 'CANCELLED', depositStatus: 'EXPIRED', creditsRefunded: 0 })
+    expect(cuerpo).toMatchObject({ confirmationCode: 'RES-ABC123', status: 'CANCELLED', depositStatus: null, creditsRefunded: 0 })
     expect(cuerpo.cancelledAt).toBeInstanceOf(Date)
     // No había cita: ni se cancela una reserva ni sale correo.
     expect(leerPagoDeLaCita).not.toHaveBeenCalled()
@@ -428,7 +434,7 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
 
     expect(next).not.toHaveBeenCalled()
     expect(crearCitaPagada).toHaveBeenCalledWith(CITA, lecturaPagada, { sinConfirmacion: true })
-    expect(cancelarLaReserva).toHaveBeenCalledWith(NEGOCIO, RESERVA, 'CUSTOMER', undefined)
+    expect(cancelarLaReserva).toHaveBeenCalledWith(NEGOCIO, RESERVA, 'CUSTOMER', undefined, { decididaEn: expect.any(Date) })
     expect(emailService.sendReservationCancelledEmail).toHaveBeenCalledTimes(1)
     expect(avisarCitaConfirmada).not.toHaveBeenCalled()
     const cuerpo = res.json.mock.calls[0][0]
@@ -486,7 +492,10 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
     expect(avisarCitaConfirmada.mock.invocationCallOrder[0]).toBeLessThan(next.mock.invocationCallOrder[0])
   })
 
-  it.each(['VENCIDA', 'CANCELADA'])('cancelar repetido (%s) → «ya cancelada» de hoy, sin tocar Stripe', async status => {
+  it.each([
+    ['VENCIDA', 'EXPIRED'],
+    ['CANCELADA', null],
+  ])('cancelar repetido (%s) → «ya cancelada» de hoy con depósito %s, sin tocar Stripe', async (status, deposito) => {
     prismaMock.reservationCheckout.findFirst.mockResolvedValue(citaPorPagar({ status }))
 
     const { res, next, promesa } = llamar(publicController.cancelReservation)
@@ -501,7 +510,7 @@ describe('D7 · cancelar desde la liga a medio pago', () => {
       confirmationCode: 'RES-ABC123',
       status: 'CANCELLED',
       cancelledAt: citaPorPagar().updatedAt,
-      depositStatus: 'EXPIRED',
+      depositStatus: deposito,
       refundStatus: null,
       creditsRefunded: 0,
       refundPolicy: null,
@@ -596,5 +605,35 @@ describe('D7 · vencerCitaPorPagar (A1)', () => {
     expect(prismaMock.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
       prismaMock.reservationCheckout.updateMany.mock.invocationCallOrder[0],
     )
+  })
+})
+
+// hz:fa9494ad:D15 — el aviso de Stripe y el barrido también dejan «EXPIRED» en lo que una persona canceló antes de que la clienta pagara.
+describe('D15 · la página sólo dice que el depósito venció cuando de verdad venció', () => {
+  const cancelada = (cancelledBy: string | null, cancellationReason: string | null) =>
+    reservaReal({ status: 'CANCELLED', depositStatus: 'EXPIRED', cancelledBy, cancellationReason, cancelledAt: new Date() })
+
+  it.each([
+    ['recepción canceló la reserva', 'personal-1', null, null],
+    ['el negocio canceló la clase', 'SYSTEM', 'Sesión cancelada por el establecimiento', null],
+    ['la clienta canceló', 'CUSTOMER', null, null],
+    ['venció el plazo del depósito', 'SYSTEM', MOTIVO_PLAZO_VENCIDO, 'EXPIRED'],
+    ['venció la liga de Stripe', 'SYSTEM', MOTIVO_SESION_VENCIDA, 'EXPIRED'],
+    ['cancelada vieja sin autor', null, null, 'EXPIRED'],
+  ])('GET: %s', async (_caso, quien, motivo, esperado) => {
+    leerLaReserva.mockResolvedValue(cancelada(quien, motivo))
+    const { res, next, promesa } = llamar(publicController.getReservation)
+    await promesa
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CANCELLED', depositStatus: esperado })
+  })
+
+  it('«Cancelar» sobre la que ya canceló recepción tampoco contesta «vencido»', async () => {
+    leerLaReserva.mockResolvedValue(cancelada('personal-1', null))
+    cancelarLaReserva.mockResolvedValue({ ...cancelada('personal-1', null), yaEstabaCancelada: true })
+    const { res, next, promesa } = llamar(publicController.cancelReservation)
+    await promesa
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json.mock.calls[0][0]).toMatchObject({ status: 'CANCELLED', depositStatus: null })
   })
 })

@@ -7,23 +7,43 @@
 
 import { horaDelMovimientoDeLaCola } from '@/services/shared/horaRealSinRed'
 import prisma from '../../utils/prismaClient'
+import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, InternalServerError, NotFoundError } from '../../errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
+import { DEL_CORTE, eventosDelCorte, llegoDespuesDe, NADA_LLEGO_DESPUES, type LoQueLlegoDespues } from '../shared/eventosDelCorte'
 import {
   UNICO_LLAVE_DEL_EVENTO,
   abrirTurnoDeCaja,
+  cajaDeLaFila,
   cerrarTurnoDeCaja,
   esChoqueDelUnico,
-  turnoAbiertoDelNegocio,
+  turnoAbiertoDeLaCaja,
 } from '../shared/turnoDeCaja'
+import { type Caja, cajaDeLaPeticion, cajaKey, sesionAbiertaWhere } from '../shared/cajaDelAparato'
 import { isAutoClosedSession } from '../shared/cashDrawerAutoClose'
 import { asegurarLaLiga } from '../shared/parejaDeCierre'
-import { paymentIdDeLaVentaDelServidor } from '../shared/cashDrawerPosting'
+import {
+  fotoDeLaCaja,
+  leerFotoEn,
+  leerFotoSinTransaccion,
+  olvidarCajasAbiertas,
+  type CajaDelSondeo,
+} from '../shared/cajasAbiertasEnMemoria'
+import { subirVersionDeCajas } from '../shared/versionDeCajas'
+import {
+  adoptarAntesDeFirmar,
+  cashRefundDrawerLocalId,
+  efectivoAntesDeAbrir,
+  NOTA_ANTES_DE_ABRIR,
+  paymentIdDeLaVentaDelServidor,
+} from '../shared/cashDrawerPosting'
+import { getContext } from '@/observability/executionContext'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, Prisma } from '@prisma/client'
+import { desgloseDeLaFoto, guardarFotoDelDesglose, leerFotoDelDesglose } from '../shared/desgloseAlFirmar'
 
 /**
  * Largo máximo de la llave de idempotencia que un cliente puede mandar.
@@ -69,22 +89,143 @@ export function normalizeLocalId(raw: unknown, campo = 'localId'): string | null
 
 /**
  * Get the current open cash drawer session for a venue, including all events.
+ * Varias cajas (Task 5): la gaveta de la caja del aparato que pregunta («Ninguna» no tiene), o la de `caja` si se pide una.
  */
-export async function getCurrentSession(venueId: string, incluirEsperado = false) {
-  const session = await prisma.cashDrawerSession.findFirst({
-    where: { venueId, status: 'OPEN' },
-    include: {
-      events: {
-        orderBy: { createdAt: 'desc' },
-      },
-    },
+type LectorDeLaCaja = Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashRegister' | 'terminal' | 'payment' | 'venue' | '$queryRaw'>
+
+export async function getCurrentSession(venueId: string, incluirEsperado = false, caja?: Caja, db: LectorDeLaCaja = prisma) {
+  const deQuien = caja ?? (await cajaDeLaPeticion(db, venueId))
+  if (deQuien.tipo === 'NINGUNA') return null
+  const session = await db.cashDrawerSession.findFirst({
+    where: sesionAbiertaWhere(venueId, deQuien),
+    include: { events: eventosDelCorte({ orderBy: { createdAt: 'desc' } }) },
   })
+  if (!session) return null
+  return formatSession(session, incluirEsperado, await llavesDeLosCobros(venueId, session.events, db))
+}
 
-  if (!session) {
-    return null
+/** La caja de `?caja=`: `PRINCIPAL` o el id de una caja de ESTE negocio (archivada incluida: es una lectura). Otra cosa → 404. */
+async function cajaPedida(venueId: string, pedida: string, db: LectorDeLaCaja = prisma): Promise<Caja> {
+  if (pedida === 'PRINCIPAL') return { tipo: 'PRINCIPAL' }
+  const caja = /^c[a-z0-9]{24}$/.test(pedida)
+    ? await db.cashRegister.findFirst({ where: { id: pedida, venueId }, select: { id: true } })
+    : null
+  if (!caja) throw new NotFoundError('Esa caja no existe en este negocio', 'CAJA_NO_EXISTE')
+  return { tipo: 'EXTRA', id: caja.id }
+}
+
+/**
+ * `GET …/cash-drawer/current` (varias cajas, Task 8). `sesion` es lo de siempre (la gaveta abierta de la caja, o null), y al lado viaja
+ * la caja que se contestó, lo cobrado antes de abrir hoy en ella (lo que la apertura va a sumar sola) y su último cierre (el prellenado
+ * del fondo). `cajaPedida` (`?caja=PRINCIPAL|<id>`) elige la caja; sin él, la del aparato que pregunta (app vieja o sin aparato: la
+ * principal), como hoy.
+ */
+export async function getCajaActual(venueId: string, incluirEsperado = false, pedida?: string) {
+  // hz:de3ca3e4:D1 (salida A, S3; Codex plan r2 #3): `sesion` y `fotoDeLaCaja` salen de la MISMA transacción `REPEATABLE READ`, así
+  // que nunca dicen cosas distintas (una foto «de después» con una sesión «de antes» dejaba «Abrir caja» con la caja ya abierta).
+  try {
+    return await prisma.$transaction(tx => armarCajaActual(tx, venueId, incluirEsperado, pedida, () => leerFotoEn(tx, venueId)), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      // Codex a-codigo r2 #1: la hoja de ANDROID espera 4 s; una transacción más larga ya no le sirve, mejor la lectura suelta.
+      timeout: 3_000,
+    })
+  } catch (error) {
+    if (error instanceof NotFoundError) throw error
+    // Codex a-codigo-r1 #5 y r2 #1: si la transacción falla, la caja sale como antes y la foto se lee aparte, entre dos lecturas del
+    // número (sin foto si cambió en medio, o si su lectura también falla).
+    logger.warn('[caja] /current: falló la lectura en una sola transacción; la foto va aparte', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return armarCajaActual(prisma, venueId, incluirEsperado, pedida, () => leerFotoSinTransaccion(prisma, venueId).catch(() => null))
   }
+}
 
-  return formatSession(session, incluirEsperado, await llavesDeLosCobros(venueId, session.events))
+async function armarCajaActual(
+  db: LectorDeLaCaja,
+  venueId: string,
+  incluirEsperado: boolean,
+  pedida: string | undefined,
+  leerFoto: () => Promise<Awaited<ReturnType<typeof leerFotoEn>> | null>,
+) {
+  const caja = pedida ? await cajaPedida(venueId, pedida, db) : await cajaDeLaPeticion(db, venueId)
+  const foto = await leerFoto()
+  let fotoDeLaCajaPedida: CajaDelSondeo | null = null
+  try {
+    fotoDeLaCajaPedida = foto ? fotoDeLaCaja(caja, foto) : null
+  } catch {
+    fotoDeLaCajaPedida = null // la caja no viene en la foto (archivada fuera del tope): sin foto, el POS espera la siguiente
+  }
+  if (caja.tipo === 'NINGUNA') {
+    return {
+      sesion: null,
+      caja: { id: null, nombre: 'Ninguna', ninguna: true },
+      efectivoAntesDeAbrir: null,
+      ultimaCerradaId: null,
+      fotoDeLaCaja: fotoDeLaCajaPedida,
+    }
+  }
+  const cashRegisterId = cajaKey(caja)
+  const [sesion, registro, ultimaCerrada, antes] = await Promise.all([
+    getCurrentSession(venueId, incluirEsperado, caja, db),
+    cashRegisterId ? db.cashRegister.findFirst({ where: { id: cashRegisterId, venueId }, select: { name: true } }) : null,
+    db.cashDrawerSession.findFirst({
+      where: { venueId, cashRegisterId, status: 'CLOSED' },
+      orderBy: [{ closedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    }),
+    efectivoAntesDeAbrir(db, { venueId, caja }),
+  ])
+  return {
+    sesion,
+    caja: { id: cashRegisterId, nombre: registro?.name ?? 'Caja principal', ninguna: false },
+    efectivoAntesDeAbrir: antes ? { cents: antes.cents, desde: antes.desde.toISOString() } : null,
+    ultimaCerradaId: ultimaCerrada?.id ?? null,
+    fotoDeLaCaja: fotoDeLaCajaPedida,
+  }
+}
+
+/** Ventana de «se calló»: más de 60 s sin latido (ya no está viva) y menos de 12 h (si no, está apagada o abandonada). */
+const CALLADA_DESDE_MS = 60_000
+const CALLADA_HASTA_MS = 12 * 60 * 60_000
+const TOPE_SIN_CONECTAR = 50
+
+/**
+ * hz:de3ca3e4:D1 (plan v12 §9): las OTRAS cajas POS de la sucursal (ANDROID, iOS, WINDOWS) que se callaron hace más de 60 s y menos de
+ * 12 h, sin las retiradas ni el aparato que pide (por su serial o su `X-Device-ID`; sin aparato conocido, no se excluye ninguno). La hoja
+ * de «Cerrar caja» las enseña como «Última actividad de Barra: 20:45»: lo que cobraron sin red puede llegar después del corte.
+ * Informativo: si la lectura falla, `undefined` (la respuesta sale sin el campo) y nunca tumba `/current`.
+ */
+export async function aparatosSinConectar(
+  venueId: string,
+  ahora: Date = new Date(),
+): Promise<Array<{ nombre: string; ultimaVez: string }> | undefined> {
+  try {
+    const ctx = getContext()
+    const filas = await prisma.terminal.findMany({
+      where: {
+        venueId,
+        type: { in: ['POS_ANDROID', 'POS_IOS', 'POS_DESKTOP'] },
+        status: { not: 'RETIRED' },
+        lastHeartbeat: { lt: new Date(ahora.getTime() - CALLADA_DESDE_MS), gt: new Date(ahora.getTime() - CALLADA_HASTA_MS) },
+      },
+      select: { name: true, lastHeartbeat: true, serialNumber: true, deviceUid: true },
+      orderBy: [{ lastHeartbeat: 'desc' }, { id: 'asc' }],
+      take: TOPE_SIN_CONECTAR + 1, // +1: el propio aparato puede venir en la lista
+    })
+    const esElQuePide = (t: { serialNumber: string | null; deviceUid: string | null }) =>
+      (!!ctx?.terminalSerial && t.serialNumber === ctx.terminalSerial) || (!!ctx?.aparatoDelPos && t.deviceUid === ctx.aparatoDelPos)
+    return filas
+      .filter(t => !esElQuePide(t))
+      .slice(0, TOPE_SIN_CONECTAR)
+      .map(t => ({ nombre: t.name, ultimaVez: t.lastHeartbeat!.toISOString() }))
+  } catch (error) {
+    logger.error('[caja] /current: no se pudieron leer los aparatos sin conectar; la respuesta sale sin ellos', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return undefined
+  }
 }
 
 // ============================================================================
@@ -112,6 +253,23 @@ interface OpenSessionParams {
    * Ilegible ⇒ 400 aquí; la ACOTACIÓN (futuro, más de 24 h) es dinero y vive en `acotarOpenedAt`.
    */
   openedAt?: string | number | null
+  /**
+   * Varias cajas (hz:de3ca3e4:D1, Task 6), OPCIONAL y ADITIVO: la caja que se abre (`CashRegister.id`). Ausente o null = la
+   * principal, aunque el aparato ya esté en otra caja: una app vieja encola su OPEN sin caja y ése siempre fue de la principal.
+   * Llega crudo del cuerpo y se valida aquí: 400 si no es una caja vigente de este negocio.
+   */
+  cajaId?: string | null
+}
+
+/** La caja que pide un OPEN: ausente = la principal; si no, una caja vigente de ESTE negocio (400 si no). */
+async function cajaDelOpen(venueId: string, cajaId: unknown): Promise<Caja> {
+  if (cajaId === undefined || cajaId === null) return { tipo: 'PRINCIPAL' }
+  if (typeof cajaId !== 'string' || !/^c[a-z0-9]{24}$/.test(cajaId)) {
+    throw new BadRequestError('cajaId debe ser el id de una caja', 'CAJA_ID_INVALIDO')
+  }
+  const fila = await prisma.cashRegister.findFirst({ where: { id: cajaId, venueId, archivedAt: null }, select: { id: true } })
+  if (!fila) throw new BadRequestError('Esa caja no existe en esta sucursal o ya se archivó', 'CAJA_NO_EXISTE')
+  return { tipo: 'EXTRA', id: fila.id }
 }
 
 /**
@@ -195,6 +353,7 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
   // índice único y una hora ilegible no puede llegar a Postgres. Las dos son 400 legibles.
   const localId = normalizeLocalId(params.localId)
   const openedAt = parseOpenedAt(params.openedAt)
+  const caja = await cajaDelOpen(venueId, params.cajaId)
 
   const apertura = await abrirTurnoDeCaja({
     venueId,
@@ -207,15 +366,22 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
     source: 'CAJA_MOVIL',
     localId,
     openedAt,
+    caja,
   })
 
   // Se relee con los eventos porque el POS calcula su esperado EN EL APARATO a partir de ellos: sin
   // el evento OPEN, una caja recién abierta se leería con $0 de fondo. `formatSession` es la MISMA
   // función de `current` y de `close`, así que la forma no puede divergir entre endpoints.
-  const session = await prisma.cashDrawerSession.findUnique({
-    where: { id: apertura.cashDrawerSessionId },
-    include: { events: { orderBy: { createdAt: 'desc' } } },
-  })
+  // hz:de3ca3e4:D1 (Codex a-plan r5 #2): la apertura ya se guardó; un corte de conexión al releer se reintenta (es una lectura) en vez de
+  // un 500. Si aun así falla, el POS reintenta con la misma llave y recibe la misma caja: no se pierde nada, sólo tarda.
+  const session = await retry(
+    () =>
+      prisma.cashDrawerSession.findUnique({
+        where: { id: apertura.cashDrawerSessionId },
+        include: { events: eventosDelCorte({ orderBy: { createdAt: 'desc' } }) },
+      }),
+    { retries: 2, initialDelay: 300, shouldRetry: shouldRetryDbConnectionError, context: 'cash-drawer.open.releer' },
+  )
   if (!session) {
     // Imposible salvo que alguien borre la sesión entre la transacción y esta lectura.
     throw new InternalServerError('La caja se abrió pero no se pudo releer')
@@ -233,13 +399,26 @@ export async function openSession(params: OpenSessionParams, incluirEsperado = f
   // llave de ESA apertura y sabe que no es la suya aunque coincidan modelo, cuenta y fondo (era el
   // residuo declarado en `esMiPropiaCaja` de las dos apps). `null` = caja sin llave (app o server viejos).
   const aperturaGuardada = session.events.find((e: { type: string }) => e.type === 'OPEN')
+  // hz:de3ca3e4:D1 (Codex a-plan r4 #2): la apertura YA se guardó, como en el cierre: si falla leer las llaves de los cobros, la caja
+  // sale sin ellas en vez de un 500 que dejaría al POS creyendo que no abrió (y a sus cobros esperando en la cola).
+  const llaves = await llavesDeLosCobros(venueId, session.events).catch(error => {
+    logger.warn('💵 [CASH-DRAWER] La caja se abrió pero no se pudieron leer las llaves de los cobros; sale sin ellas', {
+      venueId,
+      sessionId: session.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return new Map<string, string | null>()
+  })
   return {
-    ...formatSession(session, incluirEsperado, await llavesDeLosCobros(venueId, session.events)),
+    ...formatSession(session, incluirEsperado, llaves),
     shiftId: apertura.shiftId,
     cajaCreada: apertura.cajaCreada,
     shiftCreado: apertura.shiftCreado,
     localId: aperturaGuardada?.localId ?? null,
     reintento: apertura.reintento === true,
+    // Aditivo (varias cajas): `true` = esta apertura se ligó a la que ya estaba abierta en su caja (o es su reintento).
+    ligada: apertura.ligada === true,
+    versionDeLaOperacion: apertura.versionDeLaOperacion ?? null,
   }
 }
 
@@ -255,8 +434,8 @@ interface PayInOutParams {
   note?: string
   /**
    * Caja a la que pertenece el movimiento (cola offline, Codex 3ª auditoría). Sin él se usa la abierta.
-   * Si ESA caja ya cerró, el movimiento se acepta igual sobre ella —el dinero sí salió del cajón— con
-   * recálculo del overShort y bitácora `CASH_DRAWER_ADJUSTED_AFTER_CLOSE`; nunca se carga a otra caja.
+   * Si ESA caja ya cerró, el movimiento se acepta igual sobre ella —el dinero sí salió del cajón—, marcado `posteriorAlCierre`
+   * y sin mover su corte firmado (D1, C1); nunca se carga a otra caja.
    */
   sessionId?: string | null
   /**
@@ -294,6 +473,8 @@ interface PayInOutParams {
   autorDelAparato?: unknown
   /** `Session.id` de quien sube (`authContext.sid`): de ahí sale el aparato contra el que se coteja al autor declarado. */
   sid?: string
+  /** hz:de3ca3e4:D1 (P2): el `X-Device-ID` del POS autenticado que sube el movimiento (`aparatoDelPosDe`). Ausente = no se conoce. */
+  aparato?: string
 }
 
 /**
@@ -458,6 +639,7 @@ async function recordManualDrawerEvent(type: 'PAY_IN' | 'PAY_OUT', params: PayIn
     note: note || null,
     localId,
     ...(horaDelAparato ? { createdAt: horaDelAparato } : {}),
+    ...(params.aparato ? { createdByDeviceUid: params.aparato } : {}),
   }
 
   const action = type === 'PAY_IN' ? 'CASH_DRAWER_PAY_IN' : 'CASH_DRAWER_PAY_OUT'
@@ -489,99 +671,37 @@ async function recordManualDrawerEvent(type: 'PAY_IN' | 'PAY_OUT', params: PayIn
   // varios NULL en un índice único, así que aquí no hay nada que deduplicar).
 
   // 🔴 Caja YA CERRADA (llega tarde desde la cola de un aparato): el dinero sí salió/entró del cajón,
-  // así que el movimiento se acepta SOBRE ESA caja, bajo candado, con recálculo del overShort firmado y
-  // bitácora con los valores anterior/nuevo. Cargarlo a la caja abierta de hoy sería atribuirlo mal;
-  // rechazarlo, perderlo.
+  // así que el movimiento se acepta SOBRE ESA caja, bajo candado, marcado y sin mover su corte firmado (D1, C1).
+  // Cargarlo a la caja abierta de hoy sería atribuirlo mal; rechazarlo, perderlo.
   if ((session as { status?: string }).status === 'CLOSED') {
+    // hz:de3ca3e4:D1 (P2): entra a una caja cerrada (cerrada no se reabre): nace marcado como posterior al cierre.
+    const posterior = { ...row, posteriorAlCierre: true }
     const result = await prisma.$transaction(async tx => {
       // naa08d0a (Codex r1 #3): antes que la caja, el candado del ciclo del turno del negocio, como «Corregir conteo» y el borrado del
       // turno. El borrado va turno → caja y esto va caja → turno: sin un candado común, Postgres aborta a uno de los dos (40P01).
       await lockShiftLifecycleForVenue(tx, venueId)
       await tx.cashDrawerSession.updateMany({ where: { id: session.id }, data: { updatedAt: new Date() } })
       // Sin llave, la fila es la que devuelve el `create` (Codex r4 #3: releer «el último del mismo tipo por fecha» podía tomar otra).
-      const creado = localId ? null : await tx.cashDrawerEvent.create({ data: row })
-      const inserted = localId ? await tx.cashDrawerEvent.createMany({ data: [row], skipDuplicates: true }) : { count: 1 }
+      const creado = localId ? null : await tx.cashDrawerEvent.create({ data: posterior })
+      const inserted = localId ? await tx.cashDrawerEvent.createMany({ data: [posterior], skipDuplicates: true }) : { count: 1 }
+      // ve-posteriores: eco por llave (venueId, localId) del movimiento recién escrito
       const stored = creado ?? (await tx.cashDrawerEvent.findFirst({ where: { venueId, localId } }))
       if (!stored) throw new InternalServerError('No se pudo confirmar el movimiento de caja')
       if (inserted.count > 0 && conDeclaracion) await writeLegacyActivityAuditTx(tx, registroDelMovimiento(stored.id))
-      let pendiente: { shiftId: string | null; reason: SyncShiftPendingReason } | null = null
+      // hz:de3ca3e4:D1 (plan v11 C, C1): el corte firmado no se mueve. El movimiento queda marcado y su bitácora dice «llegó
+      // después», en la MISMA transacción; `overShort` y `Shift.cashDifference` se quedan como los firmó la persona.
       if (inserted.count > 0) {
-        const full = await tx.cashDrawerSession.findUnique({
-          where: { id: session.id },
-          select: { actualAmount: true, overShort: true, startingAmount: true, shiftId: true },
+        await writeLegacyActivityAuditTx(tx, {
+          staffId: params.staffId,
+          venueId,
+          action: 'CASH_DRAWER_EVENT_AFTER_CLOSE',
+          entity: 'CashDrawerSession',
+          entityId: session.id,
+          data: { cause: type, eventId: stored.id, amount: Number(amountDecimal), source: 'MOBILE_OFFLINE_REPLAY', ...notaDelAutor },
         })
-        if (full && full.actualAmount !== null) {
-          // Codex r2 #5: como `/cash-drawer/sync`, la suma la hace la base (≤ 3 filas), no un `Number` sobre todos los movimientos
-          // leídos bajo el candado del negocio.
-          const totales = await tx.cashDrawerEvent.groupBy({
-            by: ['type'],
-            where: { venueId, sessionId: session.id, type: { in: CASH_DRAWER_EXPECTED_EVENT_TYPES } },
-            _sum: { amount: true },
-            orderBy: { type: 'asc' },
-          })
-          const expected = calculateExpectedAmount({
-            startingAmount: full.startingAmount,
-            events: totales.filter(t => t._sum.amount !== null).map(t => ({ type: t.type, amount: t._sum.amount })),
-          })
-          const overShort = new Decimal(full.actualAmount.toString()).minus(new Decimal(expected.toString())).toDecimalPlaces(2)
-          await tx.cashDrawerSession.update({ where: { id: session.id }, data: { overShort } })
-          // 🔴 hz:nube0000:naa08d0a: el turno ligado firmó la MISMA diferencia; se corrige con las guardas de `/cash-drawer/sync`.
-          const turno = full.shiftId
-            ? await tx.shift.findFirst({ where: { id: full.shiftId, venueId }, select: TURNO_LIGADO_SELECT })
-            : null
-          const ajuste = await llevarDiferenciaAlTurno(tx, venueId, full.shiftId, turno, full.actualAmount, overShort)
-          if (ajuste.pendingReason) pendiente = { shiftId: full.shiftId, reason: ajuste.pendingReason }
-          // Codex r1 #4: el rastro de los dos resultados firmados que cambian entra en la MISMA transacción (no hay ajuste sin bitácora).
-          await writeLegacyActivityAuditTx(tx, {
-            staffId: params.staffId,
-            venueId,
-            action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE',
-            entity: 'CashDrawerSession',
-            entityId: session.id,
-            data: {
-              cause: type,
-              eventId: stored.id,
-              amount: Number(amountDecimal),
-              overShortBefore: full.overShort != null ? Number(full.overShort) : null,
-              overShortAfter: Number(overShort),
-              expectedAfter: expected,
-              source: 'MOBILE_OFFLINE_REPLAY',
-              linkedShiftId: full.shiftId,
-              shiftReconciliationStatus: ajuste.pendingReason ? 'PENDING' : 'APPLIED',
-              ...(ajuste.pendingReason ? { shiftReconciliationPendingReason: ajuste.pendingReason } : {}),
-              ...notaDelAutor,
-            },
-          })
-          if (!ajuste.pendingReason && full.shiftId) {
-            await writeLegacyActivityAuditTx(tx, {
-              staffId: params.staffId,
-              venueId,
-              action: 'SHIFT_UPDATED',
-              entity: 'Shift',
-              entityId: full.shiftId,
-              data: {
-                cause: type,
-                source: 'MOBILE_OFFLINE_REPLAY',
-                cashDrawerSessionId: session.id,
-                eventId: stored.id,
-                cashDifferenceBeforePesos: ajuste.shiftDifferenceBeforePesos ?? null,
-                cashDifferenceAfterPesos: overShort.toFixed(2),
-              },
-            })
-          }
-        }
       }
-      return { stored, created: inserted.count > 0, pendiente }
+      return { stored, created: inserted.count > 0 }
     })
-    if (result.pendiente) {
-      logger.error('❌ [CASH-DRAWER] LATE_SHIFT_RECONCILIATION_PENDING', {
-        venueId,
-        sessionId: session.id,
-        linkedShiftId: result.pendiente.shiftId,
-        reason: result.pendiente.reason,
-        source: 'MOBILE_OFFLINE_REPLAY',
-      })
-    }
     if (result.created && !conDeclaracion) auditar(result.stored.id)
     return { event: formatEvent(result.stored), created: result.created, authorizedBy }
   }
@@ -608,11 +728,13 @@ async function recordManualDrawerEvent(type: 'PAY_IN' | 'PAY_OUT', params: PayIn
     await lockOrThrow(tx)
     const inserted = await tx.cashDrawerEvent.createMany({ data: [row], skipDuplicates: true })
     if (inserted.count > 0 && conDeclaracion) {
+      // ve-posteriores: búsqueda por llave (¿ya existe este movimiento?)
       const nuevo = await tx.cashDrawerEvent.findFirst({ where: { venueId, localId }, select: { id: true } })
       if (nuevo) await writeLegacyActivityAuditTx(tx, registroDelMovimiento(nuevo.id))
     }
     return inserted
   })
+  // ve-posteriores: eco por llave del reintento
   const stored = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId } })
 
   if (!stored) {
@@ -658,6 +780,7 @@ export async function payIn(params: PayInOutParams): Promise<DrawerEventResult> 
  * `devolverRetiroYaRegistrado`: reconocer un retiro ya guardado no depende de que la autorización siga viva.
  */
 export async function buscarRetiroPorLlave(venueId: string, localId: string) {
+  // ve-posteriores: eco por llave del reintento
   const stored = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId, type: CashDrawerEventType.PAY_OUT } })
   return stored ? formatEvent(stored) : null
 }
@@ -766,6 +889,7 @@ async function terminarElTurnoDeEsteCierre(
  */
 const SELECT_CAJA_DEL_CIERRE = {
   id: true,
+  cashRegisterId: true,
   status: true,
   closedAt: true,
   actualAmount: true,
@@ -778,6 +902,7 @@ const SELECT_CAJA_DEL_CIERRE = {
 type CajaDelCierre = Prisma.CashDrawerSessionGetPayload<{ select: typeof SELECT_CAJA_DEL_CIERRE }>
 
 export async function cierrePropioYaGuardado(venueId: string, sessionId: string, localId: string): Promise<CajaDelCierre | null> {
+  // ve-posteriores: búsqueda por llave de la apertura o el cierre ya hechos
   const evento = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId }, select: { sessionId: true, type: true } })
   if (evento?.type !== 'CLOSE' || evento.sessionId !== sessionId) return null
   const caja = await prisma.cashDrawerSession.findFirst({ where: { id: sessionId, venueId }, select: SELECT_CAJA_DEL_CIERRE })
@@ -787,7 +912,8 @@ export async function cierrePropioYaGuardado(venueId: string, sessionId: string,
 export async function confirmarReintentoDelCierre(venueId: string, caja: CajaDelCierre) {
   await terminarElTurnoDeEsteCierre(venueId, caja)
   const closedAt = caja.closedAt ? caja.closedAt.toISOString() : null
-  return { sessionId: caja.id, status: 'CLOSED' as const, closedAt, reintento: true as const }
+  // `cashRegisterId` (aditivo, S3): de qué caja es, para la foto de hoy que viaja al lado.
+  return { sessionId: caja.id, cashRegisterId: caja.cashRegisterId, status: 'CLOSED' as const, closedAt, reintento: true as const }
 }
 
 /** Los dos pasos juntos (la prueba contra Postgres): el reintento si la llave cerró esta caja, `null` si no. */
@@ -801,6 +927,7 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
     where: { id: sessionId, venueId },
     select: {
       id: true,
+      cashRegisterId: true,
       status: true,
       closedAt: true,
       actualAmount: true,
@@ -816,13 +943,16 @@ async function cierreYaHecho(venueId: string, sessionId: string, localId: string
     throw new BadRequestError('Esa llave de cierre ya se usó en otro movimiento de caja', 'CASH_DRAWER_CLOSE_LOCAL_ID_REUSED')
   }
   const closedAt = caja.closedAt ? caja.closedAt.toISOString() : null
+  // ve-posteriores: búsqueda por llave de la apertura o el cierre ya hechos
   const evento = await prisma.cashDrawerEvent.findFirst({ where: { venueId, localId }, select: { sessionId: true, type: true } })
   if (evento?.type === 'CLOSE' && evento.sessionId === caja.id) {
     await terminarElTurnoDeEsteCierre(venueId, caja)
-    return { sessionId: caja.id, status: 'CLOSED' as const, closedAt, reintento: true as const }
+    return { sessionId: caja.id, cashRegisterId: caja.cashRegisterId, status: 'CLOSED' as const, closedAt, reintento: true as const }
   }
   throw new ConflictError('Esta caja ya se cerró en otro aparato o desde el panel', 'CAJA_YA_CERRADA', {
     corte: { sessionId: caja.id, closedAt, cierreAutomatico: isAutoClosedSession(caja) },
+    // S3: de qué caja es (fuera de `corte`, que el POS ya lee con su forma de siempre), para la foto de hoy.
+    cashRegisterId: caja.cashRegisterId,
   })
 }
 
@@ -862,8 +992,12 @@ export async function closeSession(params: CloseSessionParams) {
   // La concurrencia la deciden el CAS sobre `status` y el único `(venueId, localId)`: sin candados aparte.
   const conLlave = localId && params.sessionId ? { sessionId: params.sessionId, localId } : null
 
+  // Varias cajas (D-M17b, vc-r1 #6): con `sessionId` se cierra ESA gaveta (la que el aparato contó), aunque el aparato ya esté en
+  // otra caja; sin él (apps viejas), la abierta de la caja del aparato (para ellas, siempre la principal).
   const session = await prisma.cashDrawerSession.findFirst({
-    where: { venueId, status: 'OPEN' },
+    where: params.sessionId
+      ? { id: params.sessionId, venueId, status: 'OPEN' }
+      : sesionAbiertaWhere(venueId, await cajaDeLaPeticion(prisma, venueId)),
     // 🔴 `startingAmount` viene de SU COLUMNA. Derivarlo del primer evento `OPEN` hacía que
     // el fondo de caja dependiera de una fila que el propio cliente podía insertar por
     // `/sync`, y que además ordenaba por una fecha suya: un `OPEN` de $0 antedatado borraba
@@ -874,16 +1008,12 @@ export async function closeSession(params: CloseSessionParams) {
     // `shiftId`: a qué turno pertenece ESTA gaveta. Sin él, el cierre unificado sólo sabría que
     // había una gaveta abierta, no que su turno siga siendo el abierto — y un cierre encolado que
     // se reproduce tarde cerraría el turno equivocado con este conteo.
-    select: { id: true, startingAmount: true, shiftId: true },
+    select: { id: true, startingAmount: true, shiftId: true, cashRegisterId: true },
   })
-  if (conLlave && session?.id !== conLlave.sessionId) return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
   if (!session) {
-    throw new NotFoundError('No hay una caja abierta')
-  }
-  // 🔴 P1 (Codex, 2ª auditoría): un cierre ENCOLADO en el aparato (sin red) llega tarde. Si trae el
-  // id de SU caja y la caja abierta ahora es OTRA, no se cierra la ajena con el conteo de la vieja:
-  // se contesta el mismo 404, que el aparato entiende como "esa ya no está abierta".
-  if (params.sessionId && params.sessionId !== session.id) {
+    if (conLlave) return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
+    // 🔴 P1 (Codex, 2ª auditoría): un cierre ENCOLADO que llega tarde, con el id de SU caja ya cerrada, nunca cierra otra con el
+    // conteo de la vieja: el mismo 404, que el aparato entiende como «esa ya no está abierta».
     throw new NotFoundError('No hay una caja abierta')
   }
   const actualDecimal = dollarsToDecimal(actualAmount)
@@ -906,14 +1036,17 @@ export async function closeSession(params: CloseSessionParams) {
     // REPARABILIDAD de este cierre — sin la liga, la pareja partida ni siquiera se puede ver
     // (`buscarParejasAMedias` filtra `shiftId: { not: null }`). Se traga el error para no tumbar un
     // cierre bueno, pero se dice.
-    const turno = await turnoAbiertoDelNegocio(prisma, venueId).catch(error => {
-      logger.warn('💵 [CASH-DRAWER] no se pudo resolver el turno abierto; este cierre queda sin liga y sin reparación', {
-        venueId,
-        sessionId: session.id,
-        error: error instanceof Error ? error.message : String(error),
+    // Varias cajas (vc-r2 #5): el turno de la caja de ESTA gaveta.
+    const turno = await cajaDeLaFila(prisma, venueId, session.cashRegisterId)
+      .then(caja => turnoAbiertoDeLaCaja(prisma, venueId, caja))
+      .catch(error => {
+        logger.warn('💵 [CASH-DRAWER] no se pudo resolver el turno abierto; este cierre queda sin liga y sin reparación', {
+          venueId,
+          sessionId: session.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        return null
       })
-      return null
-    })
     // Con llave, la liga va DENTRO de la transacción y después de ganar el CAS (Codex llave-r1 #4): si otro cierre gana la caja en
     // este hueco, el intento que pierde no escribe nada. Sin llave, como siempre.
     if (turno && conLlave) turnoParaLigar = turno.id
@@ -933,6 +1066,26 @@ export async function closeSession(params: CloseSessionParams) {
       // quiera sumar al cajón (createEventUnderSessionLock, con `status='OPEN'`) se queda esperando
       // y al re-evaluar ya no encuentra la caja abierta. Sólo entonces se leen los eventos: lo que
       // se lee bajo el candado es exactamente lo que se firma.
+      // Task 7 (barrido antes de cada firma, vc-r3 #2): `FOR UPDATE` de la caja abierta → lo cobrado antes de abrir → CAS. Si el CAS
+      // pierde, la transacción entera (barrido incluido) se descarta; si gana, «Debe haber» ya lo incluye.
+      await adoptarAntesDeFirmar(tx, venueId, session.id)
+      // 🔴 Ronda 6 (founder, dirección B: «sólo firma el primero que empezó a cerrar»). Si la TPV (u otro cierre del turno) ya reclamó el
+      // turno de esta gaveta, ese cierre es el dueño y este conteo no se firma. Ronda 7 (Codex vc-codigo-r6 #1): mientras la gaveta siga
+      // SIN firmar, eso todavía no es final (ese cierre puede fallar y soltar el turno): 409 `SHIFT_CLOSE_IN_PROGRESS`, con llave y sin
+      // ella, que el POS desde 2.22 reintenta sin sacar el conteo de su cola. Su reintento cierra con su conteo si el otro soltó el turno
+      // (o el vigilante lo reabre a los 5 min, `shift-close-watchdog`), o recibe `CAJA_YA_CERRADA` si el otro ya firmó. Si la gaveta ya
+      // no está abierta (la firmó otro mientras esperaba su candado), el CAS de abajo pierde y lo dice `cierreYaHecho`.
+      const turnoDeLaGaveta = session.shiftId ?? turnoParaLigar
+      if (
+        turnoDeLaGaveta &&
+        (await tx.shift.count({ where: { id: turnoDeLaGaveta, venueId, status: 'CLOSING', endTime: null } })) &&
+        (await tx.cashDrawerSession.count({ where: { id: session.id, venueId, status: 'OPEN' } }))
+      ) {
+        throw new ConflictError(
+          'Otro aparato está cerrando esta caja. Tu conteo sigue guardado y se manda solo.',
+          'SHIFT_CLOSE_IN_PROGRESS',
+        )
+      }
       const closedAt = new Date()
       const won = await tx.cashDrawerSession.updateMany({
         where: { id: session.id, venueId, status: 'OPEN' },
@@ -956,11 +1109,13 @@ export async function closeSession(params: CloseSessionParams) {
         await tx.$executeRaw`SAVEPOINT liga_de_la_gaveta`
         if (!(await asegurarLaLiga(tx, venueId, turnoParaLigar, session.id))) await tx.$executeRaw`ROLLBACK TO SAVEPOINT liga_de_la_gaveta`
       }
-      const events = await tx.cashDrawerEvent.findMany({ where: { sessionId: session.id }, orderBy: { createdAt: 'asc' } })
+      const events = await tx.cashDrawerEvent.findMany({ where: { sessionId: session.id, ...DEL_CORTE }, orderBy: { createdAt: 'asc' } })
       const startingAmount = session.startingAmount
       const expected = calculateExpectedAmount({ startingAmount, events })
       const diff = Number(actualDecimal) - expected
       await tx.cashDrawerSession.update({ where: { id: session.id }, data: { overShort: new Decimal(diff.toFixed(2)) } })
+      // hz:de3ca3e4:D1 (plan v12 §6, B8): «Métodos de pago» del corte, en la MISMA transacción que firma.
+      await guardarFotoDelDesglose(tx, venueId, session.id, closedAt)
       await tx.cashDrawerEvent
         .create({
           data: { sessionId: session.id, venueId, type: 'CLOSE', amount: actualDecimal, staffId, staffName, note: note || null, localId },
@@ -972,23 +1127,26 @@ export async function closeSession(params: CloseSessionParams) {
           }
           throw error
         })
+      // hz:de3ca3e4:D1 (salida A, S1): la gaveta se cerró en ESTA transacción; el número de las cajas sube como última escritura.
+      const version = await subirVersionDeCajas(tx, venueId)
       const closed = await tx.cashDrawerSession.findUnique({
         where: { id: session.id },
-        include: { events: { orderBy: { createdAt: 'desc' } } },
+        include: { events: eventosDelCorte({ orderBy: { createdAt: 'desc' } }) },
       })
       if (!closed) throw new NotFoundError('No hay una caja abierta')
-      return { closedSession: closed, expectedAmount: expected, overShort: diff }
+      return { closedSession: closed, expectedAmount: expected, overShort: diff, versionDeLaOperacion: version.toString() }
     })
     .catch((error: unknown) => {
       // Con llave, el choque del único en `(venueId, localId)` ya deshizo la tx (la caja sigue como estaba): se relee FUERA de ella.
       if (conLlave && error instanceof BadRequestError && error.code === 'CASH_DRAWER_CLOSE_LOCAL_ID_REUSED') return null
       throw error
     })
+    .finally(() => olvidarCajasAbiertas(venueId)) // tras el commit (o su fallo): el siguiente sondeo ve la caja cerrada
   if (!cierre) {
     if (!conLlave) throw new NotFoundError('No hay una caja abierta')
     return cierreYaHecho(venueId, conLlave.sessionId, conLlave.localId)
   }
-  const { closedSession, expectedAmount, overShort } = cierre
+  const { closedSession, expectedAmount, overShort, versionDeLaOperacion } = cierre
 
   logAction({
     staffId,
@@ -1056,7 +1214,8 @@ export async function closeSession(params: CloseSessionParams) {
     return new Map<string, string | null>()
   })
   // `shiftId` es ADITIVO: el turno que este cierre cerró, o `null` si no había ninguno abierto.
-  return { ...formatSession(closedSession, false, llaves), shiftId }
+  // hz:de3ca3e4:D1 (plan v11 C): recién firmada, nada pudo llegar después todavía: «Llegó después» va vacío (con su forma).
+  return { ...formatSession(closedSession, false, llaves, NADA_LLEGO_DESPUES(closedSession.overShort)), shiftId, versionDeLaOperacion }
 }
 
 // ============================================================================
@@ -1065,24 +1224,26 @@ export async function closeSession(params: CloseSessionParams) {
 
 /**
  * Get closed cash drawer sessions (history).
+ * B9 (opcional): `sesionId` = sólo esa sesión; con `llegoDespuesCursor` (su `llegoDespuesSiguiente`), la página siguiente de «Llegó después».
  */
-export async function getHistory(venueId: string, page: number = 1, pageSize: number = 20) {
+export async function getHistory(
+  venueId: string,
+  page: number = 1,
+  pageSize: number = 20,
+  { sesionId, llegoDespuesCursor }: { sesionId?: string; llegoDespuesCursor?: string } = {},
+) {
   const skip = (page - 1) * pageSize
 
   const [sessions, total] = await Promise.all([
     prisma.cashDrawerSession.findMany({
-      where: { venueId, status: 'CLOSED' },
-      include: {
-        events: {
-          orderBy: { createdAt: 'asc' },
-        },
-      },
+      where: { venueId, status: 'CLOSED', ...(sesionId ? { id: sesionId } : {}) },
+      include: { events: eventosDelCorte({ orderBy: { createdAt: 'asc' } }) },
       orderBy: { closedAt: 'desc' },
       skip,
       take: pageSize,
     }),
     prisma.cashDrawerSession.count({
-      where: { venueId, status: 'CLOSED' },
+      where: { venueId, status: 'CLOSED', ...(sesionId ? { id: sesionId } : {}) },
     }),
   ])
 
@@ -1091,8 +1252,10 @@ export async function getHistory(venueId: string, page: number = 1, pageSize: nu
     venueId,
     sessions.flatMap(s => s.events),
   )
+  // hz:de3ca3e4:D1 (plan v11 C, B9): lo que llegó después de firmar, aparte y debajo del corte; una página propia por sesión.
+  const tardios = await llegoDespuesDe(prisma, venueId, sessions, { sesionId, cursor: llegoDespuesCursor })
   return {
-    sessions: sessions.map(s => formatSession(s, false, llaves)),
+    sessions: sessions.map(s => formatSession(s, false, llaves, tardios.get(s.id) ?? NADA_LLEGO_DESPUES(s.overShort))),
     pagination: {
       page,
       pageSize,
@@ -1123,24 +1286,113 @@ export async function getHistory(venueId: string, page: number = 1, pageSize: nu
  */
 export const TENDER_BREAKDOWN_MAX_DIAS = 92
 
-export async function getTenderBreakdown(venueId: string, from: Date, to: Date) {
-  if (to.getTime() < from.getTime()) {
-    throw new BadRequestError('`from` debe ser anterior a `to`')
+/** ponytail: tope de movimientos de UNA sesión que dicen qué adoptó antes de abrir (ventas de esa mañana y reembolsos). */
+const MAX_ADOPTADOS_POR_SESION = 2000
+
+/**
+ * El alcance del desglose (D-M17d). Con `sesionId`: los pagos de SU caja que llegaron en `[openedAt, closedAt]` más los que esa sesión
+ * adoptó antes de abrir (los ids salen de sus movimientos; el importe, del pago). Sin él, desde la TPV: todo, como hoy (sus «Reportes»);
+ * desde un POS: sólo la caja del que llama (app vieja o sin aparato = la principal). Los movimientos del cajón nunca alimentan las ventas.
+ */
+async function alcanceDelDesglose(
+  venueId: string,
+  from: Date,
+  to: Date,
+  sesionId?: string,
+): Promise<{ where: Prisma.PaymentWhereInput; from: Date; to: Date }> {
+  const base = { venueId, status: 'COMPLETED' as const }
+  if (!sesionId) {
+    if (getContext()?.terminalSerial) return { where: { ...base, createdAt: { gte: from, lte: to } }, from, to }
+    const caja = await cajaDeLaPeticion(prisma, venueId)
+    // «Ninguna» no tiene corte propio: lee la principal, como una app vieja.
+    const cashRegisterId = caja.tipo === 'EXTRA' ? caja.id : null
+    return { where: { ...base, cashRegisterId, sinCaja: false, createdAt: { gte: from, lte: to } }, from, to }
   }
-  if (to.getTime() - from.getTime() > TENDER_BREAKDOWN_MAX_DIAS * 24 * 60 * 60 * 1000) {
-    throw new BadRequestError(`El desglose por método cubre como máximo ${TENDER_BREAKDOWN_MAX_DIAS} días por consulta`)
+  const sesion = await prisma.cashDrawerSession.findFirst({
+    where: { id: sesionId, venueId },
+    select: { id: true, cashRegisterId: true, openedAt: true, closedAt: true },
+  })
+  if (!sesion) throw new NotFoundError('Esa sesión de caja no existe en este negocio', 'SESION_NO_EXISTE')
+  const prefijoReembolso = cashRefundDrawerLocalId('')
+  // Codex v12 r1 #6: sólo los del corte; un reembolso que llegó después de firmar no entra a «Métodos de pago» de un corte sin foto.
+  const movimientos = await prisma.cashDrawerEvent.findMany({
+    where: {
+      sessionId: sesion.id,
+      ...DEL_CORTE,
+      OR: [{ note: { startsWith: NOTA_ANTES_DE_ABRIR } }, { localId: { startsWith: prefijoReembolso } }],
+    },
+    select: { localId: true },
+    take: MAX_ADOPTADOS_POR_SESION,
+  })
+  const adoptados = movimientos
+    .map(m =>
+      m.localId?.startsWith(prefijoReembolso) ? m.localId.slice(prefijoReembolso.length) || null : paymentIdDeLaVentaDelServidor(m.localId),
+    )
+    .filter((id): id is string => !!id)
+  // v12.3 B3: el cobro cuyo movimiento quedó «llegó después» en esta sesión no sale arriba por la ventana: ya sale abajo, una sola vez.
+  // ve-posteriores: búsqueda de los movimientos posteriores de esta sesión, para excluir su pago de la ventana
+  const posteriores = await prisma.cashDrawerEvent.findMany({
+    where: { sessionId: sesion.id, venueId, posteriorAlCierre: true },
+    select: { localId: true },
+    take: MAX_ADOPTADOS_POR_SESION,
+  })
+  const pagosPosteriores = posteriores
+    .map(m =>
+      m.localId?.startsWith(prefijoReembolso) ? m.localId.slice(prefijoReembolso.length) || null : paymentIdDeLaVentaDelServidor(m.localId),
+    )
+    .filter((id): id is string => !!id)
+  const hasta = sesion.closedAt ?? new Date()
+  const enSuVentana: Prisma.PaymentWhereInput = {
+    cashRegisterId: sesion.cashRegisterId,
+    sinCaja: false,
+    createdAt: { gte: sesion.openedAt, lte: hasta },
+    ...(pagosPosteriores.length ? { id: { notIn: pagosPosteriores } } : {}),
+    // Un cobro sin red hecho ANTES de abrir que esta sesión no adoptó no es suyo (aunque llegara con ella abierta), como en el conciliador.
+    OR: [{ horaDelCobro: null }, { horaDelCobro: { gte: sesion.openedAt } }],
   }
+  return {
+    where: { ...base, ...(adoptados.length ? { OR: [enSuVentana, { id: { in: adoptados } }] } : enSuVentana) },
+    from: sesion.openedAt,
+    to: hasta,
+  }
+}
+
+export async function getTenderBreakdown(venueId: string, from: Date, to: Date, sesionId?: string) {
+  // Con `sesionId` la ventana es la de la sesión (`from`/`to` del llamador no cuentan).
+  if (!sesionId) {
+    if (to.getTime() < from.getTime()) {
+      throw new BadRequestError('`from` debe ser anterior a `to`')
+    }
+    if (to.getTime() - from.getTime() > TENDER_BREAKDOWN_MAX_DIAS * 24 * 60 * 60 * 1000) {
+      throw new BadRequestError(`El desglose por método cubre como máximo ${TENDER_BREAKDOWN_MAX_DIAS} días por consulta`)
+    }
+  }
+  // hz:de3ca3e4:D1 (plan v12 §6, B8): un corte firmado con su foto se lee de ella (no cambia aunque llegue algo después).
+  if (sesionId) {
+    const firmada = await prisma.cashDrawerSession.findFirst({
+      where: { id: sesionId, venueId, status: 'CLOSED' },
+      select: { desgloseAlFirmar: true, openedAt: true, closedAt: true },
+    })
+    const foto = leerFotoDelDesglose(firmada?.desgloseAlFirmar)
+    if (firmada && foto) {
+      const tenderBreakdown = desgloseDeLaFoto(foto)
+      return {
+        tenderBreakdown,
+        totalTips: Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2)),
+        from: firmada.openedAt.toISOString(),
+        to: (firmada.closedAt ?? new Date(foto.firmadoEn)).toISOString(),
+        desgloseAlFirmar: foto,
+      }
+    }
+  }
+  const alcance = await alcanceDelDesglose(venueId, from, to, sesionId)
 
   // 🔴 Se agrega en SQL, no en memoria: antes era un `findMany` sin `take` que traía cada cobro
   // del rango para sumarlo en un `Map` — la misma clase de consulta que tumbó producción el
   // 1-sep-2026. `groupBy` devuelve una fila por método, cueste lo que cueste el rango.
   const grupos = await prisma.payment.groupBy({
     by: ['method'],
-    where: {
-      venueId,
-      status: 'COMPLETED',
-      createdAt: { gte: from, lte: to },
-    },
+    where: alcance.where,
     _sum: { amount: true, tipAmount: true },
     _count: { _all: true },
   })
@@ -1168,7 +1420,7 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date) 
 
   const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
 
-  return { tenderBreakdown, totalTips, from: from.toISOString(), to: to.toISOString() }
+  return { tenderBreakdown, totalTips, from: alcance.from.toISOString(), to: alcance.to.toISOString() }
 }
 
 // ============================================================================
@@ -1208,62 +1460,12 @@ const CASH_DRAWER_SYNC_EVENT_LIMIT = 500
 const CASH_DRAWER_SYNC_SESSION_LIMIT = 100
 /** El barrido legacy trae uno extra para detectar truncamiento; jamás adivina al tocar el techo. */
 const CASH_DRAWER_SYNC_LEGACY_SESSION_LIMIT = 100
-/** `Shift.cashDifference` is Decimal(10,2), narrower than the drawer's Decimal(12,2). */
-const CASH_DRAWER_SYNC_SHIFT_DIFFERENCE_MAX = new Decimal('99999999.99')
-const CASH_DRAWER_EXPECTED_EVENT_TYPES = [CashDrawerEventType.PAY_IN, CashDrawerEventType.PAY_OUT, CashDrawerEventType.CASH_SALE]
 
-type SyncShiftPendingReason =
-  | 'MISSING_SHIFT_RELATION'
-  | 'SHIFT_NOT_FOUND_OR_CROSS_VENUE'
-  | 'SHIFT_NOT_CLOSED'
-  | 'SHIFT_MISSING_CASH_DECLARED'
-  | 'SHIFT_COUNT_MISMATCH'
-  | 'SHIFT_DIFFERENCE_OVERFLOW'
-  | 'SHIFT_CONCURRENT_WRITE_LOST'
-
+/** Lo que un lote de `/sync` metió a una caja ya cerrada (marcado `posteriorAlCierre`): su bitácora «llegó después». */
 interface SyncClosedDrawerAudit {
   sessionId: string
-  linkedShiftId: string | null
   insertedCount: number
   localIds: string[]
-  expectedBeforePesos: string | null
-  expectedAfterPesos: string
-  overShortBeforePesos: string | null
-  overShortAfterPesos: string
-  shiftStatus: 'APPLIED' | 'PENDING'
-  shiftDifferenceBeforePesos?: string | null
-  pendingReason?: SyncShiftPendingReason
-}
-
-const TURNO_LIGADO_SELECT = { id: true, venueId: true, status: true, cashDeclared: true, cashDifference: true } as const
-type TurnoLigado = Prisma.ShiftGetPayload<{ select: typeof TURNO_LIGADO_SELECT }>
-
-/**
- * Lleva al turno ligado la diferencia recién recalculada de una caja CERRADA. Sólo con la liga explícita (nunca por reloj), con el turno
- * cerrado y con el MISMO conteo que la caja; el CAS sobre estado + conteo + valor anterior impide pisar una corrección del dueño hecha
- * después de la lectura. Si algo no cuadra, NO inventa un valor: devuelve la razón para que quede visible. La usan `/cash-drawer/sync` y
- * el ingreso/retiro tardío de `pay-in`/`pay-out` (naa08d0a); el reconciliador (`cashDrawerPosting`) tiene la suya, igual.
- */
-async function llevarDiferenciaAlTurno(
-  tx: Prisma.TransactionClient,
-  venueId: string,
-  shiftId: string | null,
-  shift: TurnoLigado | null | undefined,
-  conteo: Decimal,
-  difference: Decimal,
-): Promise<{ pendingReason?: SyncShiftPendingReason; shiftDifferenceBeforePesos?: string | null }> {
-  if (!shiftId) return { pendingReason: 'MISSING_SHIFT_RELATION' }
-  if (!shift) return { pendingReason: 'SHIFT_NOT_FOUND_OR_CROSS_VENUE' }
-  if (shift.status !== 'CLOSED') return { pendingReason: 'SHIFT_NOT_CLOSED' }
-  if (shift.cashDeclared === null) return { pendingReason: 'SHIFT_MISSING_CASH_DECLARED' }
-  if (!new Decimal(shift.cashDeclared.toString()).equals(new Decimal(conteo.toString()))) return { pendingReason: 'SHIFT_COUNT_MISMATCH' }
-  if (difference.absoluteValue().greaterThan(CASH_DRAWER_SYNC_SHIFT_DIFFERENCE_MAX)) return { pendingReason: 'SHIFT_DIFFERENCE_OVERFLOW' }
-  const shiftDifferenceBeforePesos = shift.cashDifference?.toFixed(2) ?? null
-  const shifted = await tx.shift.updateMany({
-    where: { id: shift.id, venueId, status: 'CLOSED', cashDeclared: shift.cashDeclared, cashDifference: shift.cashDifference },
-    data: { cashDifference: difference },
-  })
-  return shifted.count !== 1 ? { pendingReason: 'SHIFT_CONCURRENT_WRITE_LOST', shiftDifferenceBeforePesos } : { shiftDifferenceBeforePesos }
 }
 
 function rejectCashDrawerSync(venueId: string, reason: string, details: Record<string, unknown> = {}): never {
@@ -1291,6 +1493,8 @@ export async function syncEvents(
   appVersion?: string | null,
   actorStaffId?: string | null,
   puedeRetirar: boolean = true,
+  /** hz:de3ca3e4:D1 (P2): el `X-Device-ID` del POS autenticado que sube el lote; va en cada fila. Ausente = no se conoce. */
+  aparato?: string,
 ) {
   if (!events || events.length === 0) {
     throw new BadRequestError('No hay eventos para sincronizar')
@@ -1430,12 +1634,15 @@ export async function syncEvents(
   // Old clients have no durable id. One bounded interval scan covers the whole batch; each
   // timestamp must belong to exactly one candidate or the complete request is rejected.
   let legacySessions: SessionWindow[] = []
-  if (legacyDates.length > 0) {
+  // Varias cajas (Task 5): sólo las gavetas de la caja del aparato (una app vieja: la principal); «Ninguna» no tiene.
+  const cajaLegacy = legacyDates.length > 0 ? await cajaDeLaPeticion(prisma, venueId) : null
+  if (legacyDates.length > 0 && cajaLegacy && cajaLegacy.tipo !== 'NINGUNA') {
     const minLegacy = new Date(Math.min(...legacyDates.map(date => date.getTime())))
     const maxLegacy = new Date(Math.max(...legacyDates.map(date => date.getTime())))
     const candidates = await prisma.cashDrawerSession.findMany({
       where: {
         venueId,
+        cashRegisterId: cajaKey(cajaLegacy),
         openedAt: { lte: maxLegacy },
         OR: [{ closedAt: { gte: minLegacy } }, { status: 'OPEN', closedAt: null }],
       },
@@ -1527,7 +1734,8 @@ export async function syncEvents(
     incomingTargetByLocalId.set(localId, item.session.id)
   }
   const existingKeyed = localIds.length
-    ? await prisma.cashDrawerEvent.findMany({
+    ? // ve-posteriores: búsqueda por llave del lote de /sync (duplicados)
+      await prisma.cashDrawerEvent.findMany({
         where: { venueId, localId: { in: localIds } },
         select: { id: true, localId: true, sessionId: true },
         take: localIds.length,
@@ -1557,6 +1765,8 @@ export async function syncEvents(
     })
   }
 
+  // hz:de3ca3e4:D1 (P2): las sesiones que, bajo el candado, ya están CERRADAS. Se llena dentro de la transacción antes de insertar.
+  const cerradas = new Set<string>()
   const toRow = (item: Resolved) => {
     const autor = autorDe(item.event)
     return {
@@ -1570,6 +1780,8 @@ export async function syncEvents(
       orderId: item.event.orderId || null,
       localId: item.event.localId || null,
       createdAt: item.createdAt,
+      ...(cerradas.has(item.session.id) ? { posteriorAlCierre: true } : {}),
+      ...(aparato ? { createdByDeviceUid: aparato } : {}),
     }
   }
 
@@ -1603,6 +1815,18 @@ export async function syncEvents(
           )
         }
       }
+      // hz:de3ca3e4:D1 (P2): la leída CERRADA sigue cerrada (no se reabre); la leída ABIERTA pudo cerrarse antes del candado y se relee
+      // aquí, ya bajo él, con UNA consulta acotada. Si todas se leyeron cerradas, no hay consulta.
+      const leidasAbiertas = orderedGroups.filter(([, items]) => items[0].session.status !== 'CLOSED').map(([id]) => id)
+      for (const [id, items] of orderedGroups) if (items[0].session.status === 'CLOSED') cerradas.add(id)
+      if (leidasAbiertas.length > 0) {
+        const ahoraCerradas = await tx.cashDrawerSession.findMany({
+          where: { venueId, id: { in: leidasAbiertas }, status: 'CLOSED' },
+          select: { id: true },
+          take: leidasAbiertas.length,
+        })
+        for (const { id } of ahoraCerradas) cerradas.add(id)
+      }
 
       let durableKeyedRows = [] as Awaited<ReturnType<typeof prisma.cashDrawerEvent.findMany>>
       const createdUnkeyed = [] as Awaited<ReturnType<typeof prisma.cashDrawerEvent.create>>[]
@@ -1630,99 +1854,12 @@ export async function syncEvents(
       }
       const changedSessionIds = [...insertedBySession.keys()].sort()
 
-      // One bounded metadata read and one bounded aggregate replace a full, unbounded events
-      // relation per drawer. At most three aggregate rows can exist for each changed drawer.
-      const closedSessions = changedSessionIds.length
-        ? await tx.cashDrawerSession.findMany({
-            where: {
-              venueId,
-              id: { in: changedSessionIds },
-              status: 'CLOSED',
-              actualAmount: { not: null },
-            },
-            select: {
-              id: true,
-              venueId: true,
-              shiftId: true,
-              actualAmount: true,
-              overShort: true,
-              startingAmount: true,
-            },
-            orderBy: { id: 'asc' },
-            take: changedSessionIds.length,
-          })
-        : []
-      const closedSessionIds = closedSessions.map(session => session.id)
-      const eventTotals = closedSessionIds.length
-        ? await tx.cashDrawerEvent.groupBy({
-            by: ['sessionId', 'type'],
-            where: {
-              venueId,
-              sessionId: { in: closedSessionIds },
-              type: { in: CASH_DRAWER_EXPECTED_EVENT_TYPES },
-            },
-            _sum: { amount: true },
-            orderBy: [{ sessionId: 'asc' }, { type: 'asc' }],
-            take: closedSessionIds.length * CASH_DRAWER_EXPECTED_EVENT_TYPES.length,
-          })
-        : []
-      const totalsBySession = new Map<string, Array<{ type: CashDrawerEventType; amount: Decimal }>>()
-      for (const total of eventTotals) {
-        if (total._sum.amount === null) continue
-        const sessionTotals = totalsBySession.get(total.sessionId) ?? []
-        sessionTotals.push({ type: total.type, amount: total._sum.amount })
-        totalsBySession.set(total.sessionId, sessionTotals)
-      }
-
-      const linkedShiftIds = [...new Set(closedSessions.map(session => session.shiftId).filter((id): id is string => Boolean(id)))].sort()
-      const linkedShifts = linkedShiftIds.length
-        ? await tx.shift.findMany({
-            where: { venueId, id: { in: linkedShiftIds } },
-            select: TURNO_LIGADO_SELECT,
-            orderBy: { id: 'asc' },
-            take: linkedShiftIds.length,
-          })
-        : []
-      const shiftById = new Map(linkedShifts.map(shift => [shift.id, shift]))
-
-      for (const session of closedSessions) {
-        if (session.actualAmount === null) continue
-        const insertedForSession = insertedBySession.get(session.id)
-        if (!insertedForSession) continue
-
-        const expected = calculateExpectedAmount({
-          startingAmount: session.startingAmount,
-          events: totalsBySession.get(session.id) ?? [],
-        })
-        const expectedDecimal = new Decimal(expected.toString())
-        const difference = new Decimal(session.actualAmount.toString()).minus(expectedDecimal).toDecimalPlaces(2)
-        await tx.cashDrawerSession.updateMany({ where: { id: session.id, venueId }, data: { overShort: difference } })
-
-        const { pendingReason, shiftDifferenceBeforePesos } = await llevarDiferenciaAlTurno(
-          tx,
-          venueId,
-          session.shiftId,
-          session.shiftId ? shiftById.get(session.shiftId) : null,
-          session.actualAmount,
-          difference,
-        )
-
-        audits.push({
-          sessionId: session.id,
-          linkedShiftId: session.shiftId,
-          insertedCount: insertedForSession.count,
-          localIds: [...new Set(insertedForSession.localIds)].sort(),
-          expectedBeforePesos:
-            session.overShort === null
-              ? null
-              : new Decimal(session.actualAmount.toString()).minus(new Decimal(session.overShort.toString())).toFixed(2),
-          expectedAfterPesos: expectedDecimal.toFixed(2),
-          overShortBeforePesos: session.overShort?.toFixed(2) ?? null,
-          overShortAfterPesos: difference.toFixed(2),
-          shiftStatus: pendingReason ? 'PENDING' : 'APPLIED',
-          ...(pendingReason ? { pendingReason } : {}),
-          ...(shiftDifferenceBeforePesos !== undefined ? { shiftDifferenceBeforePesos } : {}),
-        })
+      // hz:de3ca3e4:D1 (plan v11 C, C1): lo que entró a una caja ya cerrada (marcado arriba) no mueve su corte firmado; sólo deja
+      // su bitácora «llegó después».
+      for (const sessionId of changedSessionIds) {
+        const insertedForSession = insertedBySession.get(sessionId)
+        if (!insertedForSession || !cerradas.has(sessionId)) continue
+        audits.push({ sessionId, insertedCount: insertedForSession.count, localIds: [...new Set(insertedForSession.localIds)].sort() })
       }
 
       // The preflight read cannot close the race by itself: two requests can both see no row,
@@ -1730,6 +1867,7 @@ export async function syncEvents(
       // transaction after createMany while every requested drawer is still locked. The loser
       // aborts instead of echoing/acknowledging a row attached to a different drawer.
       if (localIds.length > 0) {
+        // ve-posteriores: acuse de /sync: el eco por llave incluye lo marcado
         durableKeyedRows = await tx.cashDrawerEvent.findMany({
           where: { venueId, localId: { in: localIds } },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -1781,53 +1919,14 @@ export async function syncEvents(
   }
 
   for (const audit of closedAudits) {
-    if (audit.pendingReason) {
-      logger.error('❌ [CASH-DRAWER] LATE_SHIFT_RECONCILIATION_PENDING', {
-        venueId,
-        sessionId: audit.sessionId,
-        linkedShiftId: audit.linkedShiftId,
-        reason: audit.pendingReason,
-        source: 'MOBILE_SYNC',
-      })
-    }
     await logAction({
       staffId: actorStaffId ?? acceptedEvents[0]?.staffId,
       venueId,
-      action: 'CASH_DRAWER_ADJUSTED_AFTER_CLOSE',
+      action: 'CASH_DRAWER_EVENT_AFTER_CLOSE',
       entity: 'CashDrawerSession',
       entityId: audit.sessionId,
-      data: {
-        cause: 'OFFLINE_BATCH',
-        source: 'MOBILE_SYNC',
-        insertedCount: audit.insertedCount,
-        localIds: audit.localIds,
-        expectedBeforePesos: audit.expectedBeforePesos,
-        expectedAfterPesos: audit.expectedAfterPesos,
-        overShortBeforePesos: audit.overShortBeforePesos,
-        overShortAfterPesos: audit.overShortAfterPesos,
-        linkedShiftId: audit.linkedShiftId,
-        shiftReconciliationStatus: audit.shiftStatus,
-        ...(audit.pendingReason ? { shiftReconciliationPendingReason: audit.pendingReason } : {}),
-      },
+      data: { cause: 'OFFLINE_BATCH', source: 'MOBILE_SYNC', insertedCount: audit.insertedCount, localIds: audit.localIds },
     })
-    if (audit.shiftStatus === 'APPLIED' && audit.linkedShiftId) {
-      await logAction({
-        staffId: actorStaffId ?? acceptedEvents[0]?.staffId,
-        venueId,
-        action: 'SHIFT_UPDATED',
-        entity: 'Shift',
-        entityId: audit.linkedShiftId,
-        data: {
-          cause: 'OFFLINE_BATCH',
-          source: 'MOBILE_SYNC',
-          cashDrawerSessionId: audit.sessionId,
-          insertedCount: audit.insertedCount,
-          localIds: audit.localIds,
-          cashDifferenceBeforePesos: audit.shiftDifferenceBeforePesos ?? null,
-          cashDifferenceAfterPesos: audit.overShortAfterPesos,
-        },
-      })
-    }
   }
 
   // `createMany` no devuelve filas: la transacción ya releyó por `localId` mientras
@@ -1851,8 +1950,9 @@ export async function syncEvents(
 // ============================================================================
 
 async function getOpenSession(venueId: string) {
+  // Varias cajas (Task 5): la gaveta de la caja del aparato; «Ninguna» no tiene (el mismo 404).
   const session = await prisma.cashDrawerSession.findFirst({
-    where: { venueId, status: 'OPEN' },
+    where: sesionAbiertaWhere(venueId, await cajaDeLaPeticion(prisma, venueId)),
   })
 
   if (!session) {
@@ -1918,13 +2018,16 @@ function dollarsToDecimal(dollars: number): Decimal {
  * Una sesión CERRADA lo revela siempre: ese es el resultado que el cajero debe ver al
  * confirmar su conteo, y por eso el cierre no necesita tratarse aparte.
  */
-function formatSession(session: any, incluirEsperado = false, llaves?: Map<string, string | null>) {
+function formatSession(session: any, incluirEsperado = false, llaves?: Map<string, string | null>, tardios?: LoQueLlegoDespues) {
   const expectedAmount = calculateExpectedAmount(session)
   const revelar = incluirEsperado || session.status !== 'OPEN'
 
   return {
     id: session.id,
     venueId: session.venueId,
+    // Varias cajas (Task 13, aditivo): de qué caja es la sesión (`null` = «Caja principal»). Sin él, una sesión de otra caja que
+    // llega sólo por `/history` se guardaba en la tablet como de la principal.
+    cashRegisterId: session.cashRegisterId ?? null,
     deviceName: session.deviceName,
     status: session.status,
     openedByStaffId: session.openedByStaffId,
@@ -1945,6 +2048,9 @@ function formatSession(session: any, incluirEsperado = false, llaves?: Map<strin
       (acc: number, event: any) => acc + Math.round(Number(event.cashRoundingAmount ?? 0) * 100),
       0,
     ),
+    // hz:de3ca3e4:D1 (plan v11 C, aditivo, sólo CERRADA): lo que entró después de firmar. No está en `events` ni en `expectedAmount`
+    // (el corte firmado no se mueve): `llegoDespues`, `totalLlegoDespues` y `diferenciaConLoQueLlego` (= overShort − total; null sin conteo).
+    ...(session.status === 'CLOSED' && tardios ? tardios : {}),
   }
 }
 
@@ -2017,6 +2123,7 @@ function formatEvent(event: any, llaves?: Map<string, string | null>) {
 async function llavesDeLosCobros(
   venueId: string,
   events: Array<{ type: string; localId?: string | null }>,
+  db: Pick<Prisma.TransactionClient, 'payment'> = prisma,
 ): Promise<Map<string, string | null>> {
   const ventaDelPago = new Map<string, string>() // paymentId → localId
   for (const event of events) {
@@ -2024,7 +2131,7 @@ async function llavesDeLosCobros(
     if (paymentId) ventaDelPago.set(paymentId, event.localId as string)
   }
   if (ventaDelPago.size === 0) return new Map()
-  const pagos = await prisma.payment.findMany({
+  const pagos = await db.payment.findMany({
     where: { venueId, id: { in: [...ventaDelPago.keys()] } },
     select: { id: true, idempotencyKey: true },
     take: ventaDelPago.size,

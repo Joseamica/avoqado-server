@@ -198,6 +198,8 @@ const prismaMock: any = {
   // servicio, con un `Cannot read properties of undefined`.
   cashDrawerSession: createMockModel(),
   cashDrawerEvent: createMockModel(),
+  // Varias cajas (hz:de3ca3e4:D1): las cajas extra de la sucursal.
+  cashRegister: createMockModel(),
   // Máquina de efectivo (fase 1a): el cierre por folio y sus incidencias durables.
   cashMachineClose: createMockModel(),
   cashMachineIncident: createMockModel(),
@@ -352,12 +354,14 @@ const prismaMock: any = {
   recipe: createMockModel(),
   recipeLine: createMockModel(),
   stockBatch: createMockModel(),
+  valuationSwitch: createMockModel(), // Interruptor y marca de la carga de «lotes con importe» (hz:77bc0e80:D41)
   rawMaterialMovement: createMockModel(),
   lowStockAlert: createMockModel(),
   rawMaterialPresentation: createMockModel(), // Presentaciones de compra/salida (caja, cono, kilo)
   // Compras (un modelo sin registrar aquí revienta con "Cannot read properties of undefined")
   supplier: createMockModel(),
   purchaseOrder: createMockModel(),
+  purchaseOrderDispatch: createMockModel(),
   // Limpieza de negocios demo (deleteVenueDataTx) borra también cotizaciones y traspasos.
   estimate: createMockModel(),
   deviceToken: createMockModel(), // dueños de los teléfonos (candado de avisos push de los negocios demo)
@@ -796,6 +800,13 @@ jest.mock('@/config/logger', () => ({
 // Mock activity log service globally (fire-and-forget, no need to assert in most tests)
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
+}))
+
+// hz:de3ca3e4:D1 (salida A): el número de las cajas es SQL crudo (`INSERT … ON CONFLICT … RETURNING`). En las unitarias se imita, y la
+// prueba de cada escritor puede afirmar que lo subió; el de verdad lo prueba la integración (`variasCajas.version.test.ts`).
+jest.mock('@/services/shared/versionDeCajas', () => ({
+  subirVersionDeCajas: jest.fn().mockResolvedValue(BigInt(1)),
+  leerVersionDeCajas: jest.fn().mockResolvedValue(BigInt(0)),
 }))
 
 console.log('Jest global setup file loaded.')

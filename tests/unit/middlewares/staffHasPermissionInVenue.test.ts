@@ -82,7 +82,7 @@ describe('staffHasPermissionInVenue', () => {
       staffOrganization: { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
       venueRolePermission: { findUnique: jest.fn().mockResolvedValue({ permissions: [], deniedPermissions: [APPROVE] }) },
     }
-    await expect(staffHasPermissionInVenue({ staffId: 's1', venueId: 'v1', permission: APPROVE, db: tx as never })).resolves.toBe(false)
+    await expect(staffHasPermissionInVenue({ staffId: 's1', venueId: 'v1', permission: APPROVE }, tx as never)).resolves.toBe(false)
     expect(tx.venueRolePermission.findUnique).toHaveBeenCalled()
     for (const modelo of Object.values(m)) for (const f of Object.values(modelo)) expect(f).not.toHaveBeenCalled()
   })

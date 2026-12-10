@@ -475,7 +475,7 @@ describe('writer-specific fresh decisions', () => {
 
     await applyOrderDiscount('venue', 'order', 'disc', 'staff')
 
-    expect(tx.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'disc', venueId: 'venue' } })
+    expect(tx.discount.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'disc', venueId: 'venue' } }))
     // 10 % of 150 = 15, but only 150 − 145 = 5 is still discountable on the locked photo.
     expect(tx.orderDiscount.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amount: 5 }) }))
   })
@@ -779,9 +779,18 @@ describe('writer-specific fresh decisions', () => {
     tx.payment.groupBy.mockResolvedValue([{ type: 'REGULAR', _sum: { amount: 50, tipAmount: 0 } }])
     tx.customer.findUniqueOrThrow.mockResolvedValue({ loyaltyPoints: 4500 })
 
-    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toThrow(
-      'No se puede modificar una orden ya pagada',
-    )
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'CUENTA_CON_ABONO',
+      message: 'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
+    // hz:26a49023:D1: con lo que la tablet enseñó, sigue siendo el 409 del candado (con su código), no el del abono.
+    await expect(redeemPointsToOrder('venue', 'order', 'customer', 1000, 'staff', { monto: 10 })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'LOYALTY_OFFER_CHANGED',
+      message:
+        'La cuenta cambió: Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
+    })
     expect(tx.customer.updateMany).not.toHaveBeenCalled()
     expect(tx.orderDiscount.create).not.toHaveBeenCalled()
   })
@@ -903,7 +912,7 @@ describe('writer-specific fresh decisions', () => {
     expect(tx.orderDiscount.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         loyaltyTransactionId: 'lt-new',
-        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {} },
+        reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: {}, sobreLoRebajado: true },
       }),
     })
   })
@@ -1162,7 +1171,16 @@ describe('createOrderWithItems writes the sale money inside its creation transac
     })
     expect(tx.orderDiscount.update).toHaveBeenCalledWith({
       where: { id: 'od-1' },
-      data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { line: 1053, combo: 947 } } },
+      data: {
+        reparto: {
+          v: 1,
+          alcance: 'CUENTA',
+          conPromociones: true,
+          espejo: false,
+          renglones: { line: 1053, combo: 947 },
+          sobreLoRebajado: true,
+        },
+      },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
     // D6: el descuento de cuenta deja su rastro en la MISMA transacción, antes del commit.
@@ -1328,6 +1346,7 @@ describe('Task5 details and assignment transaction capture', () => {
     expect(r).toEqual({
       data: { name: null, notes: 'Keep', covers: 2, customerId: null, orderType: 'DINE_IN' },
       affectedServiceChargeIds: [],
+      descuentosQuitados: [], // hz:1b1ff063:D1: sin cambio de clienta no se quita nada
     })
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.order.findFirst.mock.invocationCallOrder[0])

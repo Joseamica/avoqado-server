@@ -33,6 +33,8 @@ import { fijarSaldoReabiertoEnTx, subirVersionDeValesTrasCommit, type SaldoReabi
 import type { FiscalCongelado } from '../fiscal/deliveryFiscalDelta'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver, type DevolverEnDinero } from '../tpv/terminalRefundTarget'
 import { decidirDestinoDelReembolso, errorDeNoAdmitido, type PermisoDeReembolso } from '../shared/destinoDelReembolso'
+import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
+import { type Caja, cajaDelPago } from '../shared/cajaDelAparato'
 import { assertCardRefundGoesThroughOnlineOrders } from '../online-ordering/card/guards'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import {
@@ -42,7 +44,7 @@ import {
   bloquearSobresDelReembolsoEnTx,
 } from '../giftCards/giftCardCancel.service'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
-import { cajaParaDevolverEnTx, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
+import { cajaParaDevolverEnTx, marcaDeLaCajaAlGuardar, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
 import { reverseStampForOrder } from '../wallet/stampLedger.service'
 import { parteDeUnidades as getUnitRefundCents } from '../shared/parteDeUnidades'
 import { NO_SE_PUEDE_POR_ARTICULOS, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
@@ -314,6 +316,8 @@ interface RefundTransactionResult {
   abono?: AbonoDeSaldoAFavor
   /** Máquina de efectivo (A6): el `PAY_OUT` ya se escribió en la transacción, en la caja que autorizó la devolución. */
   salidaDeCajaEnTx?: true
+  /** Varias cajas (D-M15): la caja guardada en el reembolso; de su cajón sale el efectivo. */
+  caja: Caja
 }
 
 function toCents(value: unknown): number {
@@ -766,13 +770,15 @@ export async function writeRefundInTx(
   saldoReabierto?: SaldoReabierto
   /** Máquina de efectivo (A6): el `PAY_OUT` ya quedó en esta transacción; el enganche post-commit no lo repite. */
   salidaDeCajaEnTx?: true
+  /** Varias cajas (D-M15): la caja guardada en la fila del reembolso. */
+  caja: Caja
 }> {
   // El replay va PRIMERO, antes de validar saldo o cantidades: un reintento de algo que ya se
   // devolvió no puede morir en la validación (spec [N-11]).
   if (input.idempotencyKey) {
     const previo = await tx.payment.findUnique({
       where: { venueId_idempotencyKey: { venueId: input.venueId, idempotencyKey: input.idempotencyKey } },
-      select: { id: true, type: true, processorData: true },
+      select: { id: true, type: true, processorData: true, cashRegisterId: true, sinCaja: true },
     })
     if (previo) {
       // Una llave que ya pertenece a OTRO movimiento —un cobro, o el reembolso de otro cobro— no
@@ -780,7 +786,7 @@ export async function writeRefundInTx(
       if (previo.type !== PaymentType.REFUND || asRecord(previo.processorData).originalPaymentId !== input.originalPaymentId) {
         throw new ConflictError('La llave de idempotencia ya pertenece a otro movimiento', 'IDEMPOTENCY_KEY_REUSED')
       }
-      return { refundPaymentId: previo.id, replay: true }
+      return { refundPaymentId: previo.id, replay: true, caja: cajaDelPago(previo) }
     }
   }
 
@@ -910,7 +916,9 @@ export async function writeRefundInTx(
       'REFUND_NEEDS_REFUND_TO_CASH',
     )
   }
-  const cajaQueAutoriza = sacaDeLaGaveta ? await cajaParaDevolverEnTx(tx, input.venueId) : null
+  const cajaQueAutoriza = sacaDeLaGaveta
+    ? await cajaParaDevolverEnTx(tx, input.venueId, await cajaDelCobroDeLaPeticion(tx, input.venueId, { pagoOriginalId: original.id }))
+    : null
   const shiftClaim = await claimShiftForRefund(tx, {
     venueId: input.venueId,
     salesRefundPesos,
@@ -918,6 +926,7 @@ export async function writeRefundInTx(
     forcePendingReason: sinClasificar ? ('UNCLASSIFIED_REFUND_COMPONENT_HISTORY' as const) : undefined,
     // `INHERIT_ORIGINAL`: el turno del cobro original, sin reclamar ni descontar ninguno.
     inherit: input.shift === 'INHERIT_ORIGINAL' ? { shiftId: original.shiftId } : undefined,
+    pagoOriginalId: original.id,
   })
   const shiftId = shiftClaim.shiftId
 
@@ -935,10 +944,15 @@ export async function writeRefundInTx(
 
   const originalProcessorData = asRecord(original.processorData)
   const mismoMedio = !dada && !devolverCon
+  // Varias cajas (D-M4, D-M15): el reembolso sale de la caja del aparato que lo hace; sin aparato (el panel), de la del cobro original.
+  const caja = await prepararCajaDelCobro(tx, input.venueId, { pagoOriginalId: original.id, clientCreatedAt: null })
+  // hz:de3ca3e4:D1 (v12.1 B2): la gaveta abierta de su caja AL GUARDAR, o NINGUNA (= regla de hoy, con su venta).
+  const cajaAlGuardar = await marcaDeLaCajaAlGuardar(tx, input.venueId, caja)
   const refundPayment = await tx.payment.create({
     data: {
       venueId: input.venueId,
       createdAt: input.createdAt,
+      posRawData: cajaAlGuardar,
       orderId: original.orderId,
       shiftId: shiftId || undefined,
       processedById: input.staffId || undefined,
@@ -1202,6 +1216,7 @@ export async function writeRefundInTx(
   return {
     refundPaymentId: refundPayment.id,
     replay: false,
+    caja,
     ...(abono ? { abono } : {}),
     ...(saldoReabierto?.reabre ? { saldoReabierto } : {}),
     ...(cajaQueAutoriza ? { salidaDeCajaEnTx: true as const } : {}),
@@ -1661,7 +1676,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
         // El tramo que ESCRIBE —turno, fila REFUND, acumulado del original, VenueTransaction y
         // obligación de costo— es el núcleo compartido con el ajuste de reparto. El dashboard lo
         // llama con los defaults de siempre: no revierte la comisión del TIPO DE PAGO, reclama el turno vivo, MANUAL.
-        const { refundPaymentId, replay, abono, saldoReabierto, salidaDeCajaEnTx } = await writeRefundInTx(tx, {
+        const { refundPaymentId, replay, abono, saldoReabierto, salidaDeCajaEnTx, caja } = await writeRefundInTx(tx, {
           ...(input.permisoConcedido ? { permisoConcedido: input.permisoConcedido } : {}),
           originalPaymentId: original.id,
           venueId: input.venueId,
@@ -1762,6 +1777,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
           cuentaDeTarjetasCancelada: tarjetas.cuentaCancelada,
           ...(abono ? { abono } : {}),
           ...(salidaDeCajaEnTx ? { salidaDeCajaEnTx } : {}),
+          caja,
         }
       },
       { etiqueta: 'issueRefund', ...ORDER_LOCK_WAIT_BUDGET },
@@ -1829,6 +1845,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
       await postCashRefundToDrawer({
         venueId: input.venueId,
         refundPaymentId: result.refundPaymentId,
+        caja: result.caja,
         ...result.refundTender,
         // El efectivo que sale es el TOTAL devuelto (venta + propina): el split
         // interno es contable, el cajón sólo ve billetes.

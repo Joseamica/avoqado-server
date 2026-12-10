@@ -156,6 +156,56 @@ Receta completa (consulta de pendientes, checksum, `CONCURRENTLY` de un statemen
 Una base con heredadas (la local, una copia vieja) se convierte antes con `scripts/permisos-f3-migrar-a-lista-exacta.ts`, o su
 `…_agregar` falla sin cambiar nada (se repite tras `prisma migrate resolve --rolled-back <esa migración>`).
 
+## 🔴 Sucursal con las ventas apagadas: la BASE niega la venta nueva (hz:ddfcd1d0:D5, 7-dic-2026)
+
+`Venue.salesEnabled = false` (un almacén, o una tienda que el dueño apagó): el disparador `ordenSoloEnSucursalQueVende`
+(BEFORE INSERT en `"Order"`) niega toda `Order` con `originSystem = 'AVOQADO'`. La extensión `extensionVentasApagadas`
+(`src/utils/ventasApagadas.ts`) lo traduce al mismo 403 `VENUE_SALES_DISABLED` de `assertVenueSalesEnabled`; en la cola sin red
+sale REJECTED. Siguen pasando:
+
+- lo que otro sistema ya vendió (`originSystem` ≠ AVOQADO: delivery, POS externo);
+- LA orden que la transacción declaró con `declararSinVentaNuevaEnTx(tx, venueId, orderId, motivo)`
+  (`src/services/shared/dineroYaRecibido.ts`) justo ANTES del `order.create`: genera antes su id (`cuid()`, v1), declara con él y
+  crea la orden con ese `id`. Ninguna otra orden la puede gastar (el disparador compara sucursal e id).
+  Sólo dos motivos: `dinero-capturado` (un procesador YA cobró: tarjeta con la evidencia del banco —`tarjetaConEvidenciaDelBanco`,
+  nunca el «OFFLINE_APPROVED» del chip— de una terminal autenticada o del aviso firmado de AngelPay, aviso de Stripe o Mercado
+  Pago; se registra y, YA registrado el cobro, se llama `avisarDineroEnSucursalSinVentas` con lo que se vio dentro: si se vio
+  «prendidas», ella vuelve a leer la sucursal, porque la orden declarada no espera a un apagado en curso) y `devolucion`.
+
+Un camino nuevo que crea una `Order` después de cobrar DEBE declararlo (una vez por orden); uno que crea una venta antes de cobrar
+no declara nada. El cobro de un pedido que vendió otro sistema (Rappi con repartidor propio, POS externo) es dinero ya recibido:
+el POS lo registra aunque las ventas estén apagadas, con el mismo aviso (`payCashOrder`). El cierre de la máquina de efectivo también
+(`venderLoQueCobroLaMaquina`: los billetes ya entraron) declara `dinero-capturado`. Un cobro a una cuenta que ya existe con algo que
+declara el propio sistema (efectivo de una venta de Avoqado, saldo de tarjeta de regalo) no inserta `Order`: lo frena
+`assertVenueSalesEnabled` en su servicio, después de la salida por llave (un cobro ya guardado se devuelve).
+Apagar las ventas (UPDATE de `salesEnabled` a `false`) espera a las ventas en curso de esa sucursal: no lo hagas dentro de una
+transacción larga ni junto con un cambio de slug. En READ COMMITTED, con el candado consultivo compartido/exclusivo; en REPEATABLE
+READ o SERIALIZABLE, con `FOR SHARE` sobre `VenueSalesSwitch`, la copia del interruptor en su propia fila que escribe SÓLO el
+disparador de `Venue` (nunca la escribas desde el código). Así esas transacciones sólo esperan a quien prende o apaga las ventas,
+no a quien bloquea la sucursal por otra cosa, y reciben 40001 si el interruptor cambió después de su foto: reintentan con
+`withSerializableRetry` o `isRetryableDbError` (no quites ese reintento). En el protocolo con llave (`http-operation.mobile.service.ts`) el 403 se guarda como recibo REJECTED.
+Pruebas de integración que siembran órdenes o cobros en una sucursal con las ventas apagadas: siembra con las ventas prendidas y
+apágalas después. `Payment` tiene su disparador gemelo (`cobroSoloEnSucursalQueVende`, migración 20261208120000) con las mismas
+salidas: otro sistema, devolución y el dinero ya recibido que la transacción declaró.
+🔴 **Apagar sólo pasa en una sucursal SIN ESTRENAR (rumbo A, 8-dic).** `updateVenue` apaga (a mano o al volverla almacén) por
+`apagarVentasSoloSinEstrenar` (`src/services/venueSalesGuard.ts`): fila de la sucursal tomada y, en la misma transacción, una lectura
+`EXISTS` por cada tabla que cuenta como «ya vendió» (órdenes, cobros, caja, turnos, paquetes, tarjetas de regalo, ligas, pagos en
+línea, depósitos de reserva, vales, delivery conectado, terminales de cobro `TPV_*`; la tablet del POS, impresoras y KDS no cuentan). Si una tabla nueva guarda una venta o un cobro de la
+sucursal sin pasar por `Order`/`Payment`, agrégala a `exigirSucursalSinEstrenar` y a su prueba
+(`tests/integration/payments/apagarSoloSucursalSinEstrenar.integration.test.ts`).
+
+🔴 **Candados de fila en dinero e inventario (hz:46220f3c:D1, lote 1).** La base rechaza por sí sola (CHECK), como respaldo de
+lo que el código ya valida: un `Payment` con importe o propina negativos que no sea `REFUND` ($0 sí vale),
+`reopenedAmount`/`reopenedTipAmount` fuera de 0…lo devuelto o en un pago que no es `REFUND`, `StockBatch.remainingQuantity`
+negativo, saldo negativo en `CreditItemBalance`, fondo o conteo negativo en `CashDrawerSession`, `Customer.loyaltyPoints`
+negativos, un `StampEvent` `EARN` ≤ 0 o `REVERSAL` > 0, un `RawMaterialMovement` `TRANSFER_OUT` ≥ 0 o `TRANSFER_IN` < 0, un
+`JournalLine` que no sea sólo cargo o sólo abono y un `JournalEntry` que no cuadre. Si una función nueva necesita escribir algo
+así (p. ej. un pago de ajuste en negativo), primero se cambia el candado con su migración; no se rodea. Y el servicio lo dice
+antes en llano (400): un CHECK que truena sale como 500. Lista, razones y lo que a propósito NO lleva candado (devolución en
+positivo, restante mayor que la entrada, existencias negativas, total de la cuenta):
+`prisma/migrations/20261208130000_candados_de_fila_lote_1_agregar`. Pruebas:
+`tests/integration/esquema/candadosDeFilaLote1.integration.test.ts`.
+
 ## Schema Map — MANDATORY on EVERY `prisma/schema.prisma` edit
 
 **ANY edit to `prisma/schema.prisma` — fields, enums, indexes, not just new models — MUST end with `npm run schema:map`, and the regenerated

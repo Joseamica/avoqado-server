@@ -513,6 +513,7 @@ describe('🔴 activar revisa a quien autorizó (Codex código r2 #4)', () => {
     expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: GERENTE }))).toBe('HUELLA_AUTORIZO')
     expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
       expect.objectContaining({ staffId: 'cstgerente000000000000000', venueId: VENUE, permission: 'teams:update' }),
+      expect.anything(),
     )
     expect(db.terminales[0]).toMatchObject({ dactilarActivadaAt: null, dactilarSecretoHash: null })
     expect((logAction as jest.Mock).mock.calls.filter(([a]) => a.action === 'DACTILAR_CAJA_ACTIVADA')).toHaveLength(0)
@@ -539,6 +540,7 @@ describe('🔴 activar revisa a quien autorizó (Codex código r2 #4)', () => {
     expect((await activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: null })).secreto).toBeTruthy()
     expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
       expect.objectContaining({ staffId: 'cstcajera00000000000000000', venueId: VENUE, permission: 'teams:update' }),
+      expect.anything(),
     )
     ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(false)
     expect(await codigo(activarCaja({ venueId: VENUE, sesionId: SESION, autorizoStaffVenueId: null }))).toBe('HUELLA_AUTORIZO')
@@ -566,7 +568,7 @@ describe('🔴 activar revisa a quien autorizó (Codex código r2 #4)', () => {
       if (abierta) throw sinConexion()
       return leerFicha(a)
     })
-    ;(staffHasPermissionInVenue as jest.Mock).mockImplementation(async ({ db }: { db?: unknown }) => {
+    ;(staffHasPermissionInVenue as jest.Mock).mockImplementation(async (_p: unknown, db?: unknown) => {
       if (abierta && db !== tx) throw sinConexion()
       return true
     })
@@ -576,7 +578,8 @@ describe('🔴 activar revisa a quien autorizó (Codex código r2 #4)', () => {
     expect(db.terminales[0].dactilarSecretoHash).toBe(hashDe(r.secreto))
     expect(fichaPorLaTransaccion).toHaveBeenCalledWith(expect.objectContaining({ where: { id: GERENTE } }))
     expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
-      expect.objectContaining({ staffId: 'cstgerente000000000000000', venueId: VENUE, permission: 'teams:update', db: tx }),
+      expect.objectContaining({ staffId: 'cstgerente000000000000000', venueId: VENUE, permission: 'teams:update' }),
+      tx,
     )
   })
 })
@@ -838,6 +841,7 @@ describe('guardar el alta', () => {
     })
     expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
       expect.objectContaining({ staffId: 'cstgerente000000000000000', venueId: VENUE, permission: 'teams:update' }),
+      expect.anything(),
     )
     ;(staffHasPermissionInVenue as jest.Mock).mockResolvedValue(true)
     db.fichas.find(f => f.id === GERENTE)!.active = false
@@ -878,7 +882,10 @@ describe('guardar el alta', () => {
     // Su fila aquí es de cajera; `staffHasPermissionInVenue` la trata como OWNER por ser dueña de la organización.
     const { llave } = await empezar(ANA, { autorizoStaffVenueId: CAJERA })
     expect((await guardar(llave)).cambio).toBe(1)
-    expect(staffHasPermissionInVenue).toHaveBeenCalledWith(expect.objectContaining({ staffId: 'cstcajera00000000000000000' }))
+    expect(staffHasPermissionInVenue).toHaveBeenCalledWith(
+      expect.objectContaining({ staffId: 'cstcajera00000000000000000' }),
+      expect.anything(),
+    )
   })
 
   it('🔴 con 500 vigentes la 501 ⇒ HUELLA_TOPE, y registrar otra vez a una de las 500 sí', async () => {

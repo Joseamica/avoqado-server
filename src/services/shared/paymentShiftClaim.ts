@@ -4,7 +4,9 @@ import { Prisma, ShiftStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { WHERE_RENGLON_DE_TARJETA } from '../giftCards/giftCardMarks'
-import { turnoVivoWhere } from './turnoDeCaja'
+import { cajaDelCobroDeLaPeticion, cajaDelPagoGuardado } from './cajaDelCobro'
+import { type Caja, sesionAbiertaWhere } from './cajaDelAparato'
+import { ACCION_APERTURA_LIGADA, ENTIDAD_APERTURA_LIGADA, turnoVivoWhere } from './turnoDeCaja'
 
 // `payGiftCardBalanceOnOrder` (tarjetas de regalo, A8): el cobro con saldo comparte el núcleo de `payCashOrder` pero su
 // auditoría no se atribuye al efectivo.
@@ -34,7 +36,10 @@ export type PendingPaymentShiftReason =
    */
   | 'SALE_DRAWER_CLOSED'
 
-type PaymentShiftTransaction = Pick<Prisma.TransactionClient, 'shift' | 'activityLog' | 'orderItem' | 'order' | 'cashDrawerSession'>
+type PaymentShiftTransaction = Pick<
+  Prisma.TransactionClient,
+  'shift' | 'activityLog' | 'orderItem' | 'order' | 'cashDrawerSession' | 'terminal' | 'cashRegister' | 'payment'
+>
 type PaymentShiftSettingsReader = Pick<PrismaClient, 'venueSettings'> | Pick<Prisma.TransactionClient, 'venueSettings'>
 type ExistingOrderLockTransaction = Pick<Prisma.TransactionClient, '$queryRaw'>
 type ActivityLogReader = Pick<PrismaClient, 'activityLog'> | Pick<Prisma.TransactionClient, 'activityLog'>
@@ -66,6 +71,11 @@ interface ClaimCapturedPaymentShiftInput {
    * OPEN, el cobro queda sin turno (`SALE_SHIFT_CLOSED`) sin tocar totales; si lo es, todo como hoy. Ausente/vacío, o un id que no
    * es turno de este negocio = como hoy. Si la orden ya tiene turno del servidor, manda el de la orden (`turnoDeLaVentaQueSeRespeta`).
    */
+  /**
+   * Varias cajas: el pago ya existe y guarda su caja (el aviso de B4Bit confirma un pago pendiente). El turno se busca en ESA caja, no en
+   * la del aparato que haya en la petición.
+   */
+  cajaDelPago?: { cashRegisterId?: string | null; sinCaja?: boolean | null }
   expectedShiftId?: string | null
   /**
    * S3: `expectedShiftId` salió de la CAJA que el POS capturó al cobrar (`cashDrawerSessionId`), no de la cola de la terminal. Con
@@ -149,6 +159,62 @@ export function cajaDeLaVentaDe(posRawData: Prisma.JsonValue | undefined): strin
   return typeof caja === 'string' && caja.length > 0 ? caja : null
 }
 
+/**
+ * hz:de3ca3e4:D1 (v12.3 B1): EL ayudante de todo escritor de un cobro en efectivo SIN captura (`/pay`, `/fast`, el abono de «Cambio», la
+ * TPV, el panel). Dentro de la transacción del pago le guarda su gaveta (marca `cajaDeLaVenta`): la que eligió el aparato (`pedida`, el
+ * Cambio), si es de este negocio aunque ya esté cerrada; si no, la abierta de su caja que ya cubría su llegada (nunca una abierta
+ * después, ni si el aparato dice que cobró antes de que abriera). Así, si alguien firma antes de que se anote el movimiento, el barrido de
+ * la firma lo encuentra y entra NORMAL a ese corte. Devuelve la gaveta que guardó, o `null` (nada que guardar: la regla de hoy).
+ * La guardia `cajaDelCobroEnTx.guard` exige que cada escritor de un `Payment` en efectivo pase por aquí.
+ */
+export async function guardarLaCajaDelCobroEnTx(
+  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashDrawerEvent' | 'activityLog' | '$executeRaw'>,
+  p: {
+    venueId: string
+    paymentId: string
+    caja: Caja
+    llegada: Date
+    horaDelCobro: Date | null
+    /** `paymentCountsAsDrawerCash` del pago: lo que no es efectivo de gaveta no guarda nada. */
+    efectivo: boolean
+    pedida?: string | null
+  },
+): Promise<{ id: string; openedAt: Date } | null> {
+  if (!p.efectivo) return null
+  const select = { id: true, openedAt: true } as const
+  let gaveta: { id: string; openedAt: Date } | null = null
+  if (p.pedida) {
+    gaveta = await tx.cashDrawerSession.findFirst({ where: { id: p.pedida, venueId: p.venueId }, select })
+    const deLaLlave = gaveta ? null : await gavetaDeLaLlave(tx, p.venueId, p.pedida)
+    if (deLaLlave) gaveta = await tx.cashDrawerSession.findFirst({ where: { id: deLaLlave, venueId: p.venueId }, select })
+  }
+  if (!gaveta) {
+    gaveta = await tx.cashDrawerSession.findFirst({
+      where: { ...sesionAbiertaWhere(p.venueId, p.caja), openedAt: { lte: p.llegada } },
+      select,
+    })
+    if (gaveta && p.horaDelCobro && p.horaDelCobro < gaveta.openedAt) return null
+  }
+  if (!gaveta) return null
+  await tx.$executeRaw`
+    UPDATE "Payment" SET "posRawData" = COALESCE("posRawData", '{}'::jsonb) || ${JSON.stringify(marcaDeCajaDeLaVenta(gaveta.id))}::jsonb
+    WHERE id = ${p.paymentId} AND "venueId" = ${p.venueId} AND ("posRawData" IS NULL OR jsonb_typeof("posRawData") = 'object')`
+  return gaveta
+}
+
+/** hz:de3ca3e4:D1 (#3): junta marcas de `posRawData`; sin ninguna, `undefined` (el pago sin marcas, como siempre). */
+export function marcasDeLaVenta(...partes: Array<Prisma.InputJsonObject | undefined>): Prisma.InputJsonObject | undefined {
+  const marcas = Object.assign({}, ...partes.filter(Boolean)) as Prisma.InputJsonObject
+  return Object.keys(marcas).length > 0 ? marcas : undefined
+}
+
+/** hz:de3ca3e4:D1 (#3): la caja de una venta apartada por su caja cerrada sin turno (marca `cajaDeLaVentaCerrada`), o `null`. */
+export function cajaDeLaVentaCerradaDe(posRawData: Prisma.JsonValue | undefined): string | null {
+  if (typeof posRawData !== 'object' || posRawData === null || Array.isArray(posRawData)) return null
+  const caja = posRawData[MARCA_CAJA_DE_LA_VENTA_CERRADA]
+  return typeof caja === 'string' && caja.length > 0 ? caja : null
+}
+
 /** S3: las marcas durables de una venta apartada (por su turno o por su caja cerrada sin turno), para `Payment.posRawData`. */
 export function marcasDeVentaApartada(
   claim: Pick<CapturedPaymentShiftClaim, 'saleShiftId' | 'saleDrawerId'>,
@@ -181,6 +247,38 @@ export async function laCajaDeLaVenta(
   return { id: caja.id, status: caja.status, shiftId: caja.shiftId, cerradaSinConteo }
 }
 
+/**
+ * hz:de3ca3e4:D1 (S4, v5): si el `cashDrawerSessionId` del cobro no es una gaveta del negocio, puede ser la LLAVE local de su apertura
+ * (el POS todavía no conocía el id del SERVIDOR). Se resuelve así: la gaveta del evento `OPEN` con esa llave; si no, la gaveta a la que
+ * esa apertura se LIGÓ (su memoria `CASH_DRAWER_OPEN_LINKED`), sólo si es del negocio y de la MISMA caja que guardó la memoria.
+ * Sin ventana de horas (Codex a-plan r4 #4): la gaveta resuelta sigue el mismo camino que si el cobro hubiera traído su id (abierta ⇒
+ * esa gaveta; cerrada ⇒ aparte, con las marcas que ya leen el corte y el barrido). Nada ⇒ `null`, como hoy.
+ */
+export async function gavetaDeLaLlave(
+  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashDrawerEvent' | 'activityLog'>,
+  venueId: string,
+  idOLlave: string | null | undefined,
+): Promise<string | null> {
+  if (!idOLlave) return null
+  // ve-posteriores: búsqueda por llave de la apertura
+  const apertura = await tx.cashDrawerEvent.findFirst({
+    where: { venueId, localId: idOLlave, type: 'OPEN' },
+    select: { sessionId: true },
+  })
+  if (apertura) return apertura.sessionId
+  const memoria = await tx.activityLog.findFirst({
+    where: { entity: ENTIDAD_APERTURA_LIGADA, entityId: idOLlave, venueId, action: ACCION_APERTURA_LIGADA },
+    select: { data: true },
+  })
+  const ligada = (memoria?.data ?? null) as { cashDrawerSessionId?: string; cajaId?: string | null } | null
+  if (!ligada?.cashDrawerSessionId) return null
+  const gaveta = await tx.cashDrawerSession.findFirst({
+    where: { id: ligada.cashDrawerSessionId, venueId, cashRegisterId: ligada.cajaId ?? null },
+    select: { id: true },
+  })
+  return gaveta?.id ?? null
+}
+
 /** S3: lo que la cola de un aparato dice de la venta —su turno y si su caja ya cerró sin turno—, resuelto UNA vez dentro de la tx. */
 export interface VentaDeLaCola {
   /** El turno en que se vendió: `shiftIdDeLaVenta` (TPV) o el ligado a la caja capturada (POS). `null` = como hoy. */
@@ -203,11 +301,12 @@ export interface VentaDeLaCola {
 
 /**
  * S3: un solo lugar para la regla que comparten crear la orden, `registrarAbonoEnTx`, la venta rápida y abrir mesa (OPEN_TABLE).
- * Sólo se llama con un replay de la cola (el llamador ya filtró `isOfflineReplay`). Manda `shiftIdDeLaVenta` cuando viene (la cola de
+ * La caja la pasan el replay de la cola y, desde vc-r7 #2, el cobro en línea de `/pay` y `/fast`; el turno, sólo el replay (el llamador
+ * filtra `isOfflineReplay`). Manda `shiftIdDeLaVenta` cuando viene (la cola de
  * la TPV, que no manda caja); si además vino una caja ligada a OTRO turno, queda rastro en el log, nunca en silencio.
  */
 export async function ventaDeLaColaEnTx(
-  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession'>,
+  tx: Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'cashDrawerEvent' | 'activityLog'>,
   venueId: string,
   venta: { shiftIdDeLaVenta?: string | null; cashDrawerSessionId?: string | null; porConciliar?: boolean; turnoDelServidor?: boolean },
 ): Promise<VentaDeLaCola> {
@@ -215,7 +314,9 @@ export async function ventaDeLaColaEnTx(
   if (venta.turnoDelServidor && venta.shiftIdDeLaVenta) {
     return { expectedShiftId: venta.shiftIdDeLaVenta, cajaCapturada: false, turnoDelServidor: true }
   }
-  const caja = await laCajaDeLaVenta(tx, venueId, venta.cashDrawerSessionId)
+  const caja =
+    (await laCajaDeLaVenta(tx, venueId, venta.cashDrawerSessionId)) ??
+    (await laCajaDeLaVenta(tx, venueId, await gavetaDeLaLlave(tx, venueId, venta.cashDrawerSessionId)))
   if (venta.shiftIdDeLaVenta) {
     if (caja?.shiftId && caja.shiftId !== venta.shiftIdDeLaVenta) {
       logger.warn('[TURNO DE LA VENTA] La caja y el turno de la venta no coinciden', {
@@ -599,9 +700,18 @@ export async function claimShiftForCapturedPayment(
   // CLOSING), no cualquier fila con `endTime` nulo. Con el predicado a secas (hasta el 5-sep-2026)
   // un CLOSED con `endTime` nulo más reciente que el OPEN —anomalía que sólo se sana al ABRIR caja—
   // ganaba el `orderBy` y este claim devolvía SHIFT_NOT_OPEN: el Payment nacía sin turno mientras
-  // la Order sí lo recibía por `turnoAbiertoDelNegocio`, y nadie re-estampa ese `shiftId` después.
+  // la Order sí lo recibía por el lector del turno abierto, y nadie re-estampa ese `shiftId` después.
+  // Varias cajas (vc-r1 #9): el turno vivo de la caja del COBRO (la que capturó la venta, si no la del cobro o del aparato), la
+  // misma que `prepararCajaDelCobro` le pone al pago. Una venta de la cola de Barra con su turno aún vivo entra a Barra aunque el
+  // aparato ya esté en la principal.
+  const caja = input.cajaDelPago
+    ? await cajaDelPagoGuardado(tx, input.venueId, input.cajaDelPago)
+    : await cajaDelCobroDeLaPeticion(tx, input.venueId, {
+        sesionCapturadaId: input.cajaSinTurno ?? input.cajaLigadaAbierta ?? input.apartePorCajaCerrada?.cajaId ?? null,
+        turnoCapturadoId: input.expectedShiftId ?? null,
+      })
   const candidate = await tx.shift.findFirst({
-    where: turnoVivoWhere(input.venueId),
+    where: turnoVivoWhere(input.venueId, caja),
     orderBy: { startTime: 'desc' },
     select: { id: true, status: true },
   })
@@ -751,6 +861,8 @@ interface ClaimRefundShiftInput {
    * al cajero de hoy dinero que nunca pasó por su caja. Sin lectura ni CAS ni pendiente.
    */
   inherit?: { shiftId: string | null }
+  /** El cobro que se devuelve (de esta sucursal): sin aparato, su caja decide el turno, como en `prepararCajaDelCobro`. */
+  pagoOriginalId?: string | null
 }
 
 /**
@@ -770,8 +882,10 @@ export async function claimShiftForRefund(tx: PaymentShiftTransaction, input: Cl
 
   // Mismo predicado que el cobro: el turno VIVO (OPEN o CLOSING, `endTime` nulo). CLOSING sigue
   // entrando a propósito para poder explicar por qué el dinero quedó fuera del corte; CLOSED no.
+  // Varias cajas: el turno vivo de la caja de la devolución (la del aparato; sin aparato, la del cobro original), la misma del pago.
+  const caja = await cajaDelCobroDeLaPeticion(tx, input.venueId, { pagoOriginalId: input.pagoOriginalId ?? null })
   const candidate = await tx.shift.findFirst({
-    where: turnoVivoWhere(input.venueId),
+    where: turnoVivoWhere(input.venueId, caja),
     orderBy: { startTime: 'desc' },
     select: { id: true, status: true },
   })

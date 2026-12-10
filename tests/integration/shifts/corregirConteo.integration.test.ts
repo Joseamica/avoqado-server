@@ -161,6 +161,7 @@ const tardio = (s: Corte, amount = 100) =>
   postCashSaleToDrawer({
     venueId: s.venueId,
     paymentId: cuid(),
+    caja: { tipo: 'PRINCIPAL' as const },
     status: 'COMPLETED',
     type: 'REGULAR',
     method: 'CASH',
@@ -249,44 +250,46 @@ describe('corregir el conteo de un corte cerrado — contra Postgres', () => {
     expect(pesos(cierre.amount)).toBe('20000.00')
   })
 
-  it('cierre de la PAX con foto vieja: el resultado sale de los movimientos y un tardío no lo hace saltar', async () => {
-    // La «foto» de la PAX firmó la diferencia contra un esperado de $2,000, pero la caja ya traía una venta de $100.
+  // hz:de3ca3e4:D1 (plan v11 C): corregir el conteo sólo cambia lo contado; el esperado es el que se FIRMÓ (actualAmount − overShort).
+  it('cierre de la PAX con foto vieja: el esperado es el firmado (el detalle dice el mismo) y un tardío no lo hace saltar', async () => {
+    // La «foto» de la PAX firmó la diferencia contra un esperado de $2,000, aunque la caja ya traía una venta de $100.
     const s = await sembrarCorte({ ventasEnCaja: 100, difference: 18000, overShort: 18000 })
     // La vista previa del panel parte del esperado del detalle: tiene que ser el mismo con que la corrección calcula.
     const detalle = await getShiftById(s.venueId, s.shiftId)
 
-    const hecha = await corregir(s, { countedCash: 2100, expectedResultingDifference: 0 })
-    expect(hecha).toMatchObject({ countedAfter: 2100, differenceAfter: 0, expectedAmount: 2100 })
+    const hecha = await corregir(s, { countedCash: 2100, expectedResultingDifference: 100 })
+    expect(hecha).toMatchObject({ countedAfter: 2100, differenceAfter: 100, expectedAmount: 2000 })
     expect(detalle.cashDrawer.expectedAmount).toBe(hecha.expectedAmount)
-    expect(await estado(s)).toMatchObject({ overShort: '0.00', cashDifference: '0.00' })
+    expect(await estado(s)).toMatchObject({ overShort: '100.00', cashDifference: '100.00' })
 
+    // Lo que llega después de firmar va debajo del corte: no mueve ni el contado ni la diferencia.
     await expect(tardio(s)).resolves.toBe('POSTED')
     expect(await estado(s)).toMatchObject({
       actualAmount: '2100.00',
       cashDeclared: '2100.00',
-      overShort: '-100.00',
-      cashDifference: '-100.00',
+      overShort: '100.00',
+      cashDifference: '100.00',
     })
   })
 
-  it('caja y turno con diferencias distintas quedan con la misma', async () => {
+  it('caja y turno con diferencias distintas quedan con la misma (la de la caja firmada: esperado $2,050)', async () => {
     const s = await sembrarCorte({ overShort: 17950, difference: 18000 })
 
-    await corregir(s)
+    await corregir(s, { expectedResultingDifference: -50 })
 
-    expect(await estado(s)).toMatchObject({ overShort: '0.00', cashDifference: '0.00' })
+    expect(await estado(s)).toMatchObject({ overShort: '-50.00', cashDifference: '-50.00' })
   })
 
-  it('un cobro tardío que llegó mientras el gerente escribía ⇒ CASH_COUNT_CHANGED sin escribir', async () => {
+  // hz:de3ca3e4:D1 (plan v11 C): lo que llega después de firmar va debajo del corte y no mueve el esperado firmado, así que el gerente
+  // guarda exactamente el resultado que vio.
+  it('un cobro tardío que llegó mientras el gerente escribía no mueve el corte: se guarda el resultado que vio ($0)', async () => {
     const s = await sembrarCorte()
     await expect(tardio(s)).resolves.toBe('POSTED')
-    const trasElTardio = await estado(s)
+    expect(await estado(s)).toMatchObject({ actualAmount: '20000.00', cashDeclared: '20000.00', overShort: '18000.00', bitacora: 0 })
 
-    // El gerente vio «quedará en $0», pero con la venta de $100 quedaría en −$100: no se le guarda un número que no vio.
-    await expect(corregir(s)).rejects.toMatchObject({ statusCode: 409, code: 'CASH_COUNT_CHANGED' })
+    await expect(corregir(s)).resolves.toMatchObject({ differenceAfter: 0, expectedAmount: 2000 })
 
-    expect(await estado(s)).toEqual(trasElTardio)
-    expect(trasElTardio).toMatchObject({ actualAmount: '20000.00', cashDeclared: '20000.00', bitacora: 0 })
+    expect(await estado(s)).toMatchObject({ actualAmount: '2000.00', overShort: '0.00', cashDifference: '0.00', bitacora: 1 })
   })
 
   it('dos correcciones a la vez: una gana y la otra recibe CASH_COUNT_CHANGED', async () => {

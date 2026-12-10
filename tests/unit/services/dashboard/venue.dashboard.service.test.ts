@@ -23,10 +23,31 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(jest.requireMock('../../../../src/utils/prismaClient').default)),
   },
 }))
 
+// La sucursal sin estrenar (rumbo A) se prueba contra Postgres en `apagarSoloSucursalSinEstrenar.integration.test.ts`; aquí, que se use.
+jest.mock('../../../../src/services/venueSalesGuard', () => ({
+  ...jest.requireActual('../../../../src/services/venueSalesGuard'),
+  exigirSucursalSinEstrenar: jest.fn().mockResolvedValue(undefined),
+  apagarVentasSoloSinEstrenar: jest.fn((_venueId: string, escribir: (tx: unknown, antes: unknown) => Promise<unknown>) =>
+    escribir(jest.requireMock('../../../../src/utils/prismaClient').default, { salesEnabled: true, operationalRole: 'STORE' }),
+  ),
+}))
+
+// Codex r13 #5: el logo viejo se borra de Firebase sólo después de confirmar el guardado.
+jest.mock('../../../../src/services/storage.service', () => ({
+  ...jest.requireActual('../../../../src/services/storage.service'),
+  deleteFileFromStorage: jest.fn().mockResolvedValue(undefined),
+}))
+
 import prisma from '../../../../src/utils/prismaClient'
+import { apagarVentasSoloSinEstrenar, exigirSucursalSinEstrenar, VENUE_ALREADY_SOLD } from '../../../../src/services/venueSalesGuard'
+import { deleteFileFromStorage } from '../../../../src/services/storage.service'
+import { ConflictError } from '../../../../src/errors/AppError'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 
 describe('Venue Dashboard Service', () => {
   const mockPrismaVenueFindFirst = prisma.venue.findFirst as jest.Mock
@@ -49,6 +70,58 @@ describe('Venue Dashboard Service', () => {
       city: 'Original City',
       phone: 'Original Phone',
     }
+
+    it('hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal sí se guardan al editar', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE' })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, salesEnabled: false })
+
+      await updateVenue(orgId, venueId, { salesEnabled: false, operationalRole: 'STORE' })
+      expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ salesEnabled: false, operationalRole: 'STORE' }) }),
+      )
+
+      mockPrismaVenueUpdate.mockClear()
+      await updateVenue(orgId, venueId, { operationalRole: 'CEDIS', salesEnabled: true })
+      expect(mockPrismaVenueUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ salesEnabled: false, operationalRole: 'CEDIS', type: 'OTHER' }) }),
+      )
+      // Los dos apagan: pasan por la revisión de sucursal sin estrenar, dentro de la transacción (ya no hay aviso rápido afuera).
+      expect(apagarVentasSoloSinEstrenar).toHaveBeenCalledTimes(2)
+      expect(exigirSucursalSinEstrenar).not.toHaveBeenCalled()
+    })
+
+    it('hz:ddfcd1d0:D5 (rumbo A y r13 #4): prender no pide sucursal sin estrenar y otro campo ni toma la fila de la sucursal', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: false })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, salesEnabled: true })
+      await updateVenue(orgId, venueId, { salesEnabled: true })
+      expect(apagarVentasSoloSinEstrenar).toHaveBeenCalledTimes(1) // relee el papel con la fila tomada (r13 #4)
+      await updateVenue(orgId, venueId, { name: 'Otro' })
+      expect(apagarVentasSoloSinEstrenar).toHaveBeenCalledTimes(1)
+      expect(exigirSucursalSinEstrenar).not.toHaveBeenCalled()
+      expect(mockPrismaVenueUpdate).toHaveBeenCalledTimes(2)
+    })
+
+    it('hz:ddfcd1d0:D5 (Codex r13 #5): un 409 al apagar no borra el logo viejo; un guardado confirmado sí', async () => {
+      const logoViejo = 'https://firebasestorage.googleapis.com/v0/b/x/o/dev%2Fvenues%2Fmi-negocio%2Flogos%2Fviejo.png'
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, slug: 'mi-negocio', logo: logoViejo, operationalRole: 'STORE' })
+      ;(apagarVentasSoloSinEstrenar as jest.Mock).mockRejectedValueOnce(new ConflictError('ya ha vendido', VENUE_ALREADY_SOLD))
+      await expect(updateVenue(orgId, venueId, { logo: 'https://otro/nuevo.png', salesEnabled: false })).rejects.toMatchObject({
+        statusCode: 409,
+      })
+      expect(deleteFileFromStorage).not.toHaveBeenCalled()
+
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, logo: 'https://otro/nuevo.png' })
+      await updateVenue(orgId, venueId, { logo: 'https://otro/nuevo.png' })
+      expect(deleteFileFromStorage).toHaveBeenCalledWith(logoViejo)
+    })
+
+    it('hz:ddfcd1d0:D5: un valor que no es sí/no en «Ventas habilitadas» o un papel desconocido se rechazan (400) sin escribir', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE' })
+      mockPrismaVenueUpdate.mockClear()
+      await expect(updateVenue(orgId, venueId, { salesEnabled: 'false' })).rejects.toMatchObject({ statusCode: 400 })
+      await expect(updateVenue(orgId, venueId, { operationalRole: 'BODEGA' })).rejects.toMatchObject({ statusCode: 400 })
+      expect(mockPrismaVenueUpdate).not.toHaveBeenCalled()
+    })
 
     it('should update timezone field correctly (bug fix)', async () => {
       // Arrange
@@ -250,6 +323,88 @@ describe('Venue Dashboard Service', () => {
           expect.objectContaining({ data: expect.objectContaining({ timezone: 'America/Mexico_City' }) }),
         )
       })
+    })
+
+    it('la bitácora toma el «antes» de la fila releída con la sucursal tomada, no de la lectura previa (dos guardados casi a la vez)', async () => {
+      // Lectura previa: prendidas y otro nombre. Con la fila tomada, otro guardado ya las apagó y ya puso el nombre: no se atribuye nada.
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE', salesEnabled: true })
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({
+        ...mockExistingVenue,
+        name: 'Almacén',
+        operationalRole: 'STORE',
+        salesEnabled: false,
+      })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, name: 'Almacén', operationalRole: 'STORE', salesEnabled: false })
+
+      await updateVenue(orgId, venueId, { salesEnabled: false, name: 'Almacén' }, { staffId: 'staff-b' })
+
+      expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: {} })
+    })
+
+    it('un guardado sin ventas también toma la fila antes de leer el «antes» (el mismo candado que un UPDATE)', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue })
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValueOnce({ ...mockExistingVenue, name: 'Ya cambiado' })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, name: 'Nuevo' })
+
+      await updateVenue(orgId, venueId, { name: 'Nuevo' }, { staffId: 'staff-9' })
+
+      // Codex r4 #2: espera la fila hasta 15 s, no los 5 s de Prisma (antes el UPDATE suelto esperaba sin límite propio)
+      expect((prisma.$transaction as jest.Mock).mock.calls[0][1]).toEqual({ timeout: 15_000 })
+      expect(String((prisma.$queryRaw as jest.Mock).mock.calls[0][0].join('?'))).toContain('FOR NO KEY UPDATE')
+      expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: { name: { antes: 'Ya cambiado', despues: 'Nuevo' } } })
+      // Codex r3 #3 y r4: sin organización propia, como en develop (el registro corporativo lo encuentra por la sucursal)
+      expect((logAction as jest.Mock).mock.calls[0][0]).not.toHaveProperty('organizationId')
+    })
+
+    it('la liga de una imagen no se copia a la bitácora (trae el token de descarga)', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, logo: 'https://x/viejo.png?token=AAA' })
+      mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, logo: 'https://x/nuevo.png?token=BBB' })
+
+      await updateVenue(orgId, venueId, { logo: 'https://x/nuevo.png?token=BBB' }, { staffId: 'staff-9' })
+
+      expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: { logo: { cambio: true } } })
+    })
+
+    // hz:f32fb920:D6 — la bitácora dice quién guardó y qué cambió (antes → después), sin valores de secretos.
+    it('la bitácora guarda al autor y sólo lo que cambió, sin el valor de los secretos', async () => {
+      mockPrismaVenueFindFirst.mockResolvedValue({
+        ...mockExistingVenue,
+        stripeAccountId: 'cuenta-vieja',
+        operationalRole: 'STORE',
+        salesEnabled: true,
+      })
+      mockPrismaVenueUpdate.mockResolvedValue({
+        ...mockExistingVenue,
+        name: 'Almacén Centro',
+        stripeAccountId: 'cuenta-nueva',
+        operationalRole: 'CEDIS',
+        salesEnabled: false,
+        type: 'OTHER',
+      })
+
+      await updateVenue(
+        orgId,
+        venueId,
+        { name: 'Almacén Centro', city: 'Original City', stripeAccountId: 'cuenta-nueva', operationalRole: 'CEDIS' },
+        { staffId: 'staff-9' },
+      )
+
+      expect(logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          staffId: 'staff-9',
+          action: 'VENUE_UPDATED',
+          data: {
+            changes: {
+              name: { antes: 'Original Venue', despues: 'Almacén Centro' },
+              operationalRole: { antes: 'STORE', despues: 'CEDIS' },
+              salesEnabled: { antes: true, despues: false },
+              type: { antes: null, despues: 'OTHER' },
+              stripeAccountId: { cambio: true },
+            },
+          },
+        }),
+      )
+      expect(JSON.stringify((logAction as jest.Mock).mock.calls[0][0])).not.toMatch(/vieja|nueva/)
     })
   })
 })

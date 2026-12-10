@@ -175,6 +175,8 @@ export const publicCheckoutSchema = z.object({
       phone: z.string().trim().optional(),
       successUrl: z.string().url('URL de éxito inválida'),
       cancelUrl: z.string().url('URL de cancelación inválida'),
+      // hz:cc60a312:D1: opcional; la clase para la que se compra, para cotejar su hora actual.
+      paraLaClase: z.string().min(1, 'Clase inválida').max(64, 'Clase inválida').optional(),
     }),
   ),
 })
@@ -194,6 +196,9 @@ export const publicBalanceQuerySchema = z.object({
     // PaymentChoiceInline picker can verify coverage across every selected
     // service in a single round trip.
     productIds: z.string().optional(),
+    // hz:58b8415a:D2: el horario de la reserva (cita) o la clase; con uno de ellos cada saldo trae su veredicto.
+    startsAt: z.string().datetime({ message: 'La hora de la reserva no es válida', offset: true }).optional(),
+    classSessionId: z.string().min(1).max(64).optional(),
   }),
 })
 
@@ -201,6 +206,15 @@ export const publicPacksParamsSchema = z.object({
   params: z.object({
     venueSlug: z.string().min(1),
   }),
+  // hz:58b8415a:D2: opcionales; sin ellos la lista es la de siempre.
+  query: z
+    .object({
+      productId: z.string().optional(),
+      seats: z.string().regex(/^\d+$/, 'El número de lugares no es válido').optional(),
+      startsAt: z.string().datetime({ message: 'La hora de la reserva no es válida', offset: true }).optional(),
+      classSessionId: z.string().min(1).max(64).optional(),
+    })
+    .optional(),
 })
 
 export const customerLoginSchema = z.object({

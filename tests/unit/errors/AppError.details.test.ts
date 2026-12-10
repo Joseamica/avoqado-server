@@ -10,6 +10,7 @@ import { BadRequestError, ConflictError } from '../../../src/errors/AppError'
 import { globalErrorHandler } from '../../../src/app'
 import { AFILIACION_EN_VARIOS_SLOTS } from '../../../src/services/shared/slotsDeAfiliacion'
 import { MENSAJE_PRODUCTO_CON_VENTAS, PRODUCTO_CON_VENTAS_NO_SE_BORRA } from '../../../src/services/dashboard/product.dashboard.service'
+import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '../../../src/services/reservation/choqueDeEspecialista'
 
 describe('AppError recoverable details', () => {
   const app = express()
@@ -40,6 +41,21 @@ describe('AppError recoverable details', () => {
     })
     app.get('/otro', () => {
       throw new Error(`Unique constraint failed on the fields: (\`name\`) — ${PRODUCTO_CON_VENTAS_NO_SE_BORRA}`)
+    })
+    // hz:fa9494ad:D11: lo que Prisma lanza cuando el EXCLUDE de la cita (misma persona del equipo, horarios cruzados) frena un
+    // reagendado o una edición que la revisión de disponibilidad dejó pasar (medido el 8-dic: salía 500).
+    app.get('/choque-especialista', () => {
+      throw new Error(
+        'Invalid `tx.reservation.update()` invocation in\n/app/src/services/dashboard/reservation.dashboard.service.ts:1976:42\n\nError occurred during query execution:\nConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(PostgresError { code: "23P01", message: "conflicting key value violates exclusion constraint \\"reservation_staff_no_overlap\\"", severity: "ERROR", detail: Some("Key (...) conflicts with existing key (...)."), column: None, hint: None }), transient: false })',
+      )
+    })
+    app.get('/otro-exclude', () => {
+      throw new Error(
+        'PostgresError { code: "23P01", message: "conflicting key value violates exclusion constraint \\"OtraTabla_sin_traslape\\"" }',
+      )
+    })
+    app.get('/menciona-choque', () => {
+      throw new BadRequestError('La regla reservation_staff_no_overlap se explica en la guía', 'OTRA_COSA')
     })
     app.use(globalErrorHandler)
   })
@@ -111,5 +127,21 @@ describe('AppError recoverable details', () => {
     const otro = await api().get('/otro')
     expect(otro.status).toBe(500)
     expect(otro.body).toEqual({ message: 'Ocurrió un error inesperado en el servidor.' })
+  })
+
+  // hz:fa9494ad:D11: el EXCLUDE de la cita (misma persona del equipo, horarios cruzados) es el respaldo de la revisión de
+  // disponibilidad. Cuando dispara, el handler lo traduce UNA vez, para todos los escritores HTTP (panel, POS, página, MCP por
+  // HTTP), a 409 con su texto: nunca un 500 anónimo que el POS tendría que tratar como «no sabemos si se guardó».
+  it('translates the staff-overlap EXCLUDE violation into a 409 with its Spanish message', async () => {
+    const r = await api().get('/choque-especialista')
+    expect(r.status).toBe(409)
+    expect(r.body).toEqual({ message: MENSAJE_CHOQUE_DE_ESPECIALISTA, code: CHOQUE_DE_ESPECIALISTA })
+
+    // Otro EXCLUDE sigue siendo inesperado, y un AppError que sólo menciona el nombre no cambia.
+    const otro = await api().get('/otro-exclude')
+    expect(otro.status).toBe(500)
+    const menciona = await api().get('/menciona-choque')
+    expect(menciona.status).toBe(400)
+    expect(menciona.body.code).toBe('OTRA_COSA')
   })
 })

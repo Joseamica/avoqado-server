@@ -880,11 +880,20 @@ export function savedGuidesNeed(
  * Kiosco con Coach (30-nov): «Checar en el kiosco» más «Pagar una mesa con varias formas» llevan la app más grande a 167
  * (201 con el 20 %), así que sube a 210 (175 entre 1.2). Ninguna app pasa de 200, así que con 200 y con 210 la petición de
  * hoy es la misma; la guía de más agrega ~70 tokens (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * Registrar producción (8-dic, hz:ddfcd1d0:D4): su guía lleva la app más grande a 176 (212 con el 20 %), así que sube a 220
+ * (183 entre 1.2). Ninguna app pasa de 210, así que con 210 y con 220 la petición de hoy es la misma; la guía de más agrega
+ * ~70 tokens (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * CEDIS (hz:ddfcd1d0:D5, 7-dic): «Sucursal que no vende» va en ANDROID y WINDOWS, otras apps: con las dos, 220 sigue bastando.
+ * Caja que no falla (9-dic, hz:de3ca3e4:D1): dos guías de caja de ANDROID y dos del panel entran probadas y llevan la app más
+ * grande (ANDROID) a 184 (221 con el 20 %), así que sube a 230 (191 entre 1.2). Ninguna app pasa de 220, así que con 220 y con
+ * 230 la petición de hoy es la misma; las 4 guías de más agregan ~280 tokens (~US$0.00003 por mensaje sin caché), lejos del tope
+ * de la barra 7.
  * Huella en lugar del PIN (hz:45c542ef:D1, 8-dic): «Registrar huellas» y «Entrar con la huella» llevan WINDOWS a 178 (214 con
  * el 20 %), así que sube a 220 (183 entre 1.2). Las 2 guías de más agregan ~140 tokens (~US$0.000016 por mensaje sin caché),
  * lejos del tope de la barra 7.
+ *   (Con «Caja que no falla», la huella cabe en 230; si una app pasa de 230 tras unir, la prueba lo dice.)
  */
-export const UNDERSTAND_INDEX_CAP = 220
+export const UNDERSTAND_INDEX_CAP = 230
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

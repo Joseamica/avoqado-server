@@ -1,4 +1,8 @@
 import crypto from 'crypto'
+import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
+import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
+import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -11,6 +15,7 @@ import emailService from '../email.service'
 import { devolucionPedida, devolverDepositoPedido } from '../payments/devolucionDelDeposito'
 import { checkExternalBusyBlock } from '../reservation/external-busy-block.service'
 import { resolveModifierSelections, type ResolvedModifierRow } from '@/services/reservation/resolveModifierSelections'
+import { politicaDeCancelacionDeLaReserva } from '@/services/reservation/politicaTrasCambioDelEstudio'
 import {
   buildSyncKey,
   collapseSupersededOps,
@@ -25,6 +30,7 @@ import { withSerializableRetry } from '@/utils/serializableRetry'
 import {
   applyBufferToEndsAt,
   assertLegacyAppointmentDurationFloor,
+  resolveAppointmentBaseDurationIfAllAppointments,
   resolveBufferAfterMin,
   normalizeBookedProductIds,
   reservationBookedProductIds,
@@ -297,6 +303,13 @@ const audienciaDelIlimitado = (writeOrigin: WriteOrigin): Audiencia =>
 export interface ReservationWriteContext {
   writeOrigin: WriteOrigin
   allowOverCapacity?: boolean
+  /**
+   * hz:fa9494ad:D9: el POS nuevo pide revisar si ya hay una cita activa de la misma persona, a la misma hora y con los mismos
+   * servicios (409 POSSIBLE_DUPLICATE_RESERVATION). Sin la bandera, nada cambia (panel, POS viejo, iOS, MCP, página, kiosco).
+   */
+  checkDuplicates?: boolean
+  /** hz:fa9494ad:D9: «Crear otra»: la persona ya vio la cita que existe y quiere otra igual. */
+  allowDuplicate?: boolean
   windowSemantics?: 'base'
   /** Tenant/live-preflighted candidate token; all identity and authorization is repeated under row lock. */
   appointmentHoldId?: string
@@ -434,6 +447,23 @@ export async function createReservation(
         throw new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
       }
 
+      // hz:fa9494ad:D9: ANTES de los rechazos de agenda (cupo, profesionista ocupada): con la misma cita ya creada, lo primero que
+      // ve RECEPCIÓN es su folio, no «el horario está lleno» (Codex p1 #1).
+      // Codex r3 #2: también el tipo viejo `SERVICE`, que el POS sigue ofreciendo; nunca las clases.
+      const esDeServicio =
+        bookedProductIds.length > 0 &&
+        products.length === bookedProductIds.length &&
+        products.every(selected => selected.type === 'APPOINTMENTS_SERVICE' || selected.type === 'SERVICE')
+      if (context.checkDuplicates && !context.allowDuplicate && esDeServicio) {
+        const existing = await buscarCitaIgual(tx, venueId, {
+          startsAt: data.startsAt,
+          productIds: bookedProductIds,
+          customerId: data.customerId,
+          guestPhone: data.guestPhone,
+        })
+        if (existing) throw new ConflictError(MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION, { existing })
+      }
+
       let modifierRows: ResolvedModifierRow[]
       let modifierDelta: Prisma.Decimal
       let finalEndsAt: Date
@@ -477,7 +507,16 @@ export async function createReservation(
         modifierRows = modifiers.persistRows
         modifierDelta = modifiers.totalDelta
 
-        finalDuration = data.duration + modifiers.totalDurationDelta
+        // hz:fa9494ad:D6: la página de reservas (sin `windowSemantics: base`) manda el horario que le ofreció la disponibilidad, que
+        // YA trae los minutos de los extras. Para ella la cita dura lo del catálogo + los extras, una vez, y su ventana es ésa;
+        // sumárselos a su ventana la alargaba otra vez (servicio de 30 + extra de 5 quedaba de 40). La app de la clienta (legacy)
+        // sigue como estaba: con su propia duración por omisión, la ventana y la duración se separarían (Codex r1 #4).
+        const baseDelCatalogo =
+          isAppointment && context.writeOrigin === 'PUBLIC' && modifiers.totalDurationDelta !== 0
+            ? await resolveAppointmentBaseDurationIfAllAppointments(tx, { venueId, productIds: bookedProductIds, settings })
+            : null
+
+        finalDuration = (baseDelCatalogo ?? data.duration) + modifiers.totalDurationDelta
         if (!Number.isInteger(finalDuration) || finalDuration < 1 || finalDuration > 1_440) {
           throw new BadRequestError('La duración final debe estar entre 1 y 1440 minutos')
         }
@@ -496,7 +535,7 @@ export async function createReservation(
         const rawEndsAtWithModifiers =
           modifiers.totalDurationDelta === 0 ? data.endsAt : new Date(data.endsAt.getTime() + modifiers.totalDurationDelta * 60_000)
         const minimumEndsAt = new Date(data.startsAt.getTime() + finalDuration * 60_000)
-        finalEndsAt = minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
+        finalEndsAt = baseDelCatalogo !== null || minimumEndsAt > rawEndsAtWithModifiers ? minimumEndsAt : rawEndsAtWithModifiers
         blockedEndsAt = applyBufferToEndsAt(finalEndsAt, await resolveBufferAfterMin(tx, { venueId, productIds: bookedProductIds }))
       }
 
@@ -717,7 +756,7 @@ export async function createReservation(
           ahora: new Date(),
         })
         if (staffConflicts.length > 0 || conApartadoDePago) {
-          throw new ConflictError('Este horario ya esta reservado para este miembro del equipo')
+          throw new ConflictError(MENSAJE_CHOQUE_DE_ESPECIALISTA, CHOQUE_DE_ESPECIALISTA)
         }
       }
 
@@ -1194,7 +1233,10 @@ async function transitionReservation(
   /** Corre en la MISMA transacción que el cambio de estado: si falla, la reserva no cambia y se puede reintentar. */
   enLaMismaTransaccion?: (
     tx: Prisma.TransactionClient,
-    updated: Pick<Prisma.ReservationGetPayload<object>, 'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus'>,
+    updated: Pick<
+      Prisma.ReservationGetPayload<object>,
+      'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus' | 'classTimeChangedAt'
+    >,
   ) => Promise<void>,
   /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
   startsAtVisto?: Date,
@@ -1438,7 +1480,11 @@ export async function cancelReservation(
   reservationId: string,
   cancelledBy: string, // Staff ID, "CUSTOMER", or "SYSTEM"
   reason?: string,
+  // hz:6ecaa6e1:D2 (Codex r2 #1): el momento en que se admitió la cancelación (la liga lo manda); con él se decide si la clase movida
+  // por el estudio todavía no empezaba. Así una cancelación aceptada antes del inicio no pierde lo prometido si se escribe después.
+  opciones: { decididaEn?: Date } = {},
 ) {
+  const decididaEn = opciones.decididaEn ?? new Date()
   // La clase del paquete se devuelve en la MISMA transacción que la cancelación (D13, 2-nov-2026): si falla, la reserva sigue
   // viva y se puede reintentar. Antes iba después: un fallo la dejaba cancelada, sin su clase y sin forma de repetirlo.
   let refundResult: { creditsRefunded: number; policyApplied: string } = {
@@ -1460,15 +1506,20 @@ export async function cancelReservation(
       },
       async (tx, cancelada) => {
         const settings = await getReservationSettings(venueId, tx)
+        // hz:6ecaa6e1:D2: si el estudio movió la clase después de que ella reservó, cancelar no le cuesta (créditos y depósito).
+        const politica = politicaDeCancelacionDeLaReserva(settings.cancellation, cancelada, decididaEn)
         refundResult = await creditPackService.refundCreditsForReservation(
           {
             venueId,
             reservationId: cancelada.id,
             startsAt: cancelada.startsAt,
+            // Codex r4 #1: el plazo se mide con el MISMO instante con que la liga admitió la cancelación, no con el reloj de la
+            // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
+            ahora: decididaEn,
             policy: {
-              creditRefundMode: settings.cancellation.creditRefundMode,
-              creditFreeRefundHoursBefore: settings.cancellation.creditFreeRefundHoursBefore,
-              creditLateRefundPercent: settings.cancellation.creditLateRefundPercent,
+              creditRefundMode: politica.creditRefundMode,
+              creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
+              creditLateRefundPercent: politica.creditLateRefundPercent,
             },
             reasonPrefix: cancelledBy === 'CUSTOMER' ? 'Customer cancellation' : 'Staff cancellation',
           },
@@ -1477,7 +1528,9 @@ export async function cancelReservation(
         // hz:ea4f509b:D2 (dirección A, 7-dic): lo del depósito ya pagado se decide AQUÍ, con la cancelación: se retiene o queda la
         // devolución pedida. La hace un solo dueño (`devolucionDelDeposito.ts`): el intento de abajo y, si no llega, el reintento.
         if (cancelada.depositStatus === 'PAID' && cancelada.depositProcessorRef && cancelada.refundStatus == null) {
-          const deposito = retieneElDeposito(settings.cancellation, cancelada.startsAt) ? { depositStatus: 'FORFEITED' as const } : devolucionPedida()
+          const deposito = retieneElDeposito(politica, cancelada.startsAt, decididaEn)
+            ? { depositStatus: 'FORFEITED' as const }
+            : devolucionPedida()
           await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
           // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
           Object.assign(cancelada, deposito)
@@ -1512,6 +1565,9 @@ export async function cancelReservation(
     }
   }
 
+  // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe).
+  vencerLigasAlCancelar([updated])
+
   return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
 }
 
@@ -1525,8 +1581,12 @@ const LECTURA_DEL_DEPOSITO = {
 } as const
 
 /** Cancelar tarde con «retener el depósito» prendido: el negocio se queda con él (una clase entera cancelada nunca pasa por aquí). */
-function retieneElDeposito(cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null }, startsAt: Date): boolean {
-  const horasQueFaltan = (startsAt.getTime() - Date.now()) / 3_600_000
+function retieneElDeposito(
+  cancelacion: { forfeitDeposit: boolean; minHoursBeforeStart: number | null },
+  startsAt: Date,
+  decididaEn: Date,
+): boolean {
+  const horasQueFaltan = (startsAt.getTime() - decididaEn.getTime()) / 3_600_000
   return cancelacion.forfeitDeposit && horasQueFaltan < (cancelacion.minHoursBeforeStart ?? 0)
 }
 
@@ -1713,7 +1773,7 @@ export async function updateReservation(
 
     // Only allow updates on PENDING or CONFIRMED reservations
     if (!['PENDING', 'CONFIRMED'].includes(reservation.status)) {
-      throw new BadRequestError(`No se puede modificar una reservacion con estado ${reservation.status}`)
+      throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
@@ -2767,7 +2827,12 @@ export async function rescheduleClassReservation(args: {
 }) {
   const { venueId, reservationId, newClassSessionId, rescheduledBy, reason, audiencia } = args
   const requestedSpotIds = args.newSpotIds ?? []
-  const huella = huellaDelCambio({ reservationId, classSessionId: newClassSessionId, startsAt: args.startsAtEsperado, spotIds: requestedSpotIds })
+  const huella = huellaDelCambio({
+    reservationId,
+    classSessionId: newClassSessionId,
+    startsAt: args.startsAtEsperado,
+    spotIds: requestedSpotIds,
+  })
   const esClienta = rescheduledBy === 'CUSTOMER'
   const creditPackService = await import('./creditPack.public.service')
   // Codex r6 #6: lo que necesita el aviso se lee ANTES de guardar. Si falla, no se guarda nada y el reintento lo hace completo, con su
@@ -3028,8 +3093,14 @@ export async function rescheduleClassReservation(args: {
         },
       })
 
-      // 4) Lo que regresó se vuelve a canjear en la nueva, saldo por saldo (Ilimitado incluido, con sus reglas). Si ya no se puede
-      // (paquete vencido o reembolsado), el error deshace todo el paso.
+      // 4) Lo que regresó se vuelve a canjear en la nueva, saldo por saldo (Ilimitado incluido, con sus reglas). Un paquete normal
+      // vencido después de reservar sí pasa: la clase ya estaba pagada (hz:ea4f509b:D11). Si ya no se puede (reembolsado, Ilimitado
+      // fuera de su periodo), el error deshace todo el paso.
+      // Codex D11 r1 #1: sólo una clase que todavía no empieza. Una que ya pasó (la tomó y nadie marcó su llegada) no paga otra con el
+      // paquete vencido. Cuenta la hora de la CLASE, la vigente: posponerla no mueve la de sus reservas (r3 #2). Mover a otro día una
+      // clase ya dada queda como hueco extremadamente raro (docs/audit/huecos-extremadamente-raros.md del workspace, D11).
+      const origen = await tx.classSession.findUnique({ where: { id: reservation.classSessionId }, select: { startsAt: true } })
+      const origenSinEmpezar = (origen?.startsAt ?? reservation.startsAt).getTime() > Date.now()
       const porSaldo = new Map<string, { customerId: string; cantidad: number }>()
       for (const canje of canjes) {
         if (!canje.creditItemBalanceId) continue
@@ -3047,6 +3118,10 @@ export async function rescheduleClassReservation(args: {
           customerId,
           expectedProductIds: [newSession.productId],
           contexto: 'CLASE',
+          // Codex D11 r2 #2: y sólo con un canje de la misma ficha que la reserva (datos viejos los separaron).
+          recanjeDeUnCambio: origenSinEmpezar && customerId === reservation.customerId,
+          // hz:cc60a312:D1: lo ya pagado pasa a la clase nueva aunque empiece después de que vence el paquete (con cualquier ficha).
+          esTraspaso: origenSinEmpezar,
         })
       }
 

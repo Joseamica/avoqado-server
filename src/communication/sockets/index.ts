@@ -130,6 +130,10 @@ export async function shutdownSocketServer(): Promise<void> {
 
 // Convenience functions for common operations
 
+export function broadcastPurchaseOrder(venueId: string, purchaseOrderId: string): void {
+  socketManager.getBroadcastingService()?.broadcastToVenue(venueId, FleetSocketEvent.AUTO_REORDER_ORDER_UPDATED, { purchaseOrderId })
+}
+
 /**
  * Broadcast payment event
  * Convenience function for broadcasting payment-related events

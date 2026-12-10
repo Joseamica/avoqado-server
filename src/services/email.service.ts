@@ -2,6 +2,7 @@ import { Resend } from 'resend'
 import logger from '../config/logger'
 import { correoParcial, isDeliverableRecipient } from '../utils/undeliverableEmail'
 import { omitirPorDemo } from './demo/candadoDemo'
+import { conMiles } from '../utils/conMiles'
 import { zonaValida } from '../utils/datetime'
 import { descargarAppHtml, descargarAppTexto } from './emailDescargarApp'
 import { escapeHtml } from '../controllers/public/publicHtml'
@@ -76,6 +77,18 @@ export interface EmailOptionsWithSender extends EmailOptions {
   tags?: Array<{ name: string; value: string }>
 }
 
+export type SealedEmailRequest = {
+  sealedRequest: {
+    from: string
+    to: string
+    subject: string
+    html: string
+    text: string
+    tags: NonNullable<EmailOptionsWithSender['tags']>
+  }
+  idempotencyKey: string
+}
+
 /**
  * Resultado de `sendEmailWithResult` (hermano de `sendEmail` que devuelve detalle en vez de
  * un booleano). El carril de campañas de correo necesita `resendId` para conciliar los
@@ -86,6 +99,9 @@ export interface EmailSendResult {
   resendId?: string
   errorCode?: string
   transient: boolean
+  statusCode?: number
+  notSent?: true
+  invalidRecipient?: true
 }
 
 /**
@@ -96,9 +112,9 @@ export interface EmailSendResult {
  * error de VALIDACIÓN que reintentar no arregla — el correo nunca va a salir sin que alguien
  * corrija el problema primero.
  */
-function isTransientResendStatus(statusCode: number | null | undefined): boolean {
+function isTransientResendStatus(statusCode: number | null | undefined, code: string): boolean {
   if (statusCode == null) return true
-  if (statusCode === 408 || statusCode === 429) return true
+  if (statusCode === 408 || statusCode === 429 || (statusCode === 409 && code === 'concurrent_idempotent_requests')) return true
   return statusCode >= 500
 }
 
@@ -667,7 +683,14 @@ class EmailService {
    * fallo es TRANSITORIO (vale la pena reintentar con backoff) o TERMINAL (reintentarlo es
    * inútil — el correo nunca va a salir sin que alguien corrija el problema).
    */
-  async sendEmailWithResult(options: EmailOptionsWithSender): Promise<EmailSendResult> {
+  async sendEmailWithResult(
+    options:
+      | EmailOptionsWithSender
+      | (SealedEmailRequest &
+          Pick<EmailOptionsWithSender, 'logSeguro' | 'antesDeMandar'> & {
+            validarPeticionVigente?: () => Promise<string | null>
+          }),
+  ): Promise<EmailSendResult> {
     if (!resend || !this.isAvailable) {
       logger.warn('📧 Email service not available. Skipping email send.')
       // 🔴 transient:true — el motor de campañas reintenta de forma DURABLE en Postgres con
@@ -678,58 +701,79 @@ class EmailService {
       // por una falla que ya no existe. El destinatario NO entregable de abajo SÍ es terminal
       // a propósito — ese problema es del destinatario, no del sistema, y no lo arregla nadie
       // con el tiempo.
-      return { ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE' }
+      return { ok: false, transient: true, errorCode: 'EMAIL_SERVICE_UNAVAILABLE', notSent: true }
     }
 
+    const message = 'sealedRequest' in options ? options.sealedRequest : options
     // Mismo filtro que `sendEmail`. Ver src/utils/undeliverableEmail.ts.
-    if (!isDeliverableRecipient(options.to, 'emailService.sendEmailWithResult', { subject: options.subject })) {
-      return { ok: false, transient: false, errorCode: 'UNDELIVERABLE_RECIPIENT' }
+    if (
+      !isDeliverableRecipient(
+        message.to,
+        'emailService.sendEmailWithResult',
+        options.logSeguro ? undefined : { subject: message.subject },
+        options.logSeguro,
+      )
+    ) {
+      return { ok: false, transient: false, errorCode: 'UNDELIVERABLE_RECIPIENT', notSent: true }
     }
-    const motivoDemo = await omitirPorDemo('correo', options.to)
+    const motivoDemo = await omitirPorDemo('correo', message.to)
     // `sin confirmar` (la base no contestó) se reintenta; un demo de verdad nunca se manda.
-    if (motivoDemo) return { ok: false, transient: motivoDemo === 'sin confirmar', errorCode: 'NEGOCIO_DEMO' }
+    if (motivoDemo) return { ok: false, transient: motivoDemo === 'sin confirmar', errorCode: 'NEGOCIO_DEMO', notSent: true }
 
     try {
       // Mismo payload que `sendEmail` — ver ahí el porqué de cada pieza. `from` y `tags` son
       // exclusivos de este método (ver `EmailOptionsWithSender`): sin ellos, el comportamiento
       // es idéntico a antes (FROM transaccional, sin tags).
-      const emailPayload: Parameters<typeof resend.emails.send>[0] = {
-        from: options.from || FROM_EMAIL,
-        to: options.to,
-        subject: options.subject,
-        html: options.html || undefined,
-        text: options.text || 'Please view this email in an HTML-compatible email client.',
-        ...(options.headers && { headers: options.headers }),
-        ...(options.replyTo && { replyTo: options.replyTo }),
-        ...(options.tags?.length && { tags: options.tags }),
-        ...(options.attachments?.length && {
-          attachments: options.attachments.map(a => ({
-            filename: a.filename,
-            content: a.content instanceof Buffer ? a.content : Buffer.from(a.content as string, 'utf-8'),
-            ...(a.contentType && { content_type: a.contentType }),
-          })),
-        }),
-      }
+      const emailPayload: Parameters<typeof resend.emails.send>[0] =
+        'sealedRequest' in options
+          ? options.sealedRequest
+          : {
+              from: options.from || FROM_EMAIL,
+              to: message.to,
+              subject: message.subject,
+              html: options.html || undefined,
+              text: options.text || 'Please view this email in an HTML-compatible email client.',
+              ...(options.headers && { headers: options.headers }),
+              ...(options.replyTo && { replyTo: options.replyTo }),
+              ...(options.tags?.length && { tags: options.tags }),
+              ...(options.attachments?.length && {
+                attachments: options.attachments.map(a => ({
+                  filename: a.filename,
+                  content: a.content instanceof Buffer ? a.content : Buffer.from(a.content as string, 'utf-8'),
+                  ...(a.contentType && { content_type: a.contentType }),
+                })),
+              }),
+            }
 
-      const frenado = options.antesDeMandar?.()
-      if (frenado) return { ok: false, transient: true, errorCode: frenado }
+      const peticionVencida = 'validarPeticionVigente' in options ? await options.validarPeticionVigente?.() : null
+      const frenado = peticionVencida ?? options.antesDeMandar?.()
+      if (frenado) return { ok: false, transient: true, errorCode: frenado, notSent: true }
       const result = await resend.emails.send(emailPayload, options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined)
 
       if (result.error) {
-        logger.error('📧 Failed to send email (sendEmailWithResult):', result.error)
+        if (options.logSeguro) logger.error('📧 Failed to send email (sendEmailWithResult)', { error: result.error.name })
+        else logger.error('📧 Failed to send email (sendEmailWithResult):', result.error)
         return {
           ok: false,
           errorCode: result.error.name,
-          transient: isTransientResendStatus(result.error.statusCode),
+          transient: isTransientResendStatus(result.error.statusCode, result.error.name),
+          ...('sealedRequest' in options &&
+            result.error.name === 'validation_error' &&
+            /^Invalid `to` field\b/i.test(result.error.message) && { invalidRecipient: true }),
+          ...(result.error.statusCode != null && { statusCode: result.error.statusCode }),
         }
       }
 
-      logger.info('📧 Email sent successfully (sendEmailWithResult):', { id: result.data?.id, to: options.to })
+      logger.info('📧 Email sent successfully (sendEmailWithResult):', {
+        id: result.data?.id,
+        to: options.logSeguro ? correoParcial(message.to) : message.to,
+      })
       return { ok: true, resendId: result.data?.id, transient: false }
     } catch (error) {
       // No hubo respuesta HTTP en absoluto (red caída, DNS, timeout de socket antes de que
       // Resend respondiera) — el carril de campañas SIEMPRE lo trata como reintentable.
-      logger.error('📧 Failed to send email (sendEmailWithResult):', error)
+      if (options.logSeguro) logger.error('📧 Failed to send email (sendEmailWithResult)', { error: (error as Error)?.name })
+      else logger.error('📧 Failed to send email (sendEmailWithResult):', error)
       return { ok: false, transient: true }
     }
   }
@@ -3615,6 +3659,50 @@ Servicios Tecnologicos Avo S.A. de C.V.
     })
   }
 
+  renderConfirmedPurchaseOrder(data: {
+    orderNumber: string
+    venueName: string
+    supplierName: string
+    to: string
+    shippingAddress: string
+    items: Array<{ name: string; quantity: string; unit: string; unitPrice: string; total: string }>
+    subtotal: string
+    tax: string
+    total: string
+  }) {
+    const subject = `Orden de compra ${data.orderNumber}`
+    const lines = data.items.map(i => `${i.name} · ${i.quantity} ${i.unit} · $${conMiles(i.unitPrice)} por unidad · $${conMiles(i.total)}`)
+    const details = [
+      `De: ${data.venueName}`,
+      `Para: ${data.supplierName}`,
+      `Entregar en: ${data.shippingAddress}`,
+      ...lines,
+      `Subtotal: $${conMiles(data.subtotal)} MXN`,
+      `IVA: $${conMiles(data.tax)} MXN`,
+      `Total: $${conMiles(data.total)} MXN`,
+    ]
+    const logo = 'https://avoqado.io/isotipo.svg'
+    const legal = 'Servicios Tecnologicos Avo S.A. de C.V.'
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+      <body style="background-color:#ffffff;color:#000000;font-family:Arial,sans-serif">
+      <div style="max-width:600px;margin:auto;padding:32px 24px">
+      <img src="${logo}" width="32" height="32" alt="Avoqado">
+      <h1 style="font-size:28px;font-weight:400">${escapeHtml(subject)}</h1>
+      <table style="width:100%;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden">
+      ${details.map(line => `<tr><td style="padding:12px 16px;border-bottom:1px solid #e5e7eb">${escapeHtml(line)}</td></tr>`).join('')}
+      </table>
+      <p><img src="${logo}" width="24" height="24" alt="Avoqado"></p>
+      <p style="font-size:12px;color:#666">${legal} · <a href="https://avoqado.io/privacy">Privacidad</a></p>
+      </div></body></html>`
+    return {
+      from: process.env.EMAIL_FROM || FROM_EMAIL,
+      to: data.to,
+      subject,
+      html,
+      text: [subject, ...details, legal, 'https://avoqado.io/privacy'].join('\n'),
+    }
+  }
+
   /**
    * Send low stock digest email (similar to Square's "Alertas de bajas existencias")
    */
@@ -3630,6 +3718,11 @@ Servicios Tecnologicos Avo S.A. de C.V.
         unit: string
         isOutOfStock: boolean
       }>
+      pending?: {
+        count: number
+        url: string
+        orders: Array<{ url: string; orderNumber: string; total: string; overdue: boolean; items: string[]; moreItems: number }>
+      }
       dashboardUrl: string
       preferencesUrl: string
       // Login-free one-click unsubscribe URL (token-based). Optional so callers
@@ -3650,7 +3743,39 @@ Servicios Tecnologicos Avo S.A. de C.V.
 
     const outOfStockCount = data.items.filter(i => i.isOutOfStock).length
 
-    const subject = `Alertas de bajas existencias en ${data.venueName}`
+    const subject = data.pending
+      ? data.pending.count === 1
+        ? 'Tienes 1 orden lista para enviar'
+        : `Tienes ${data.pending.count} órdenes listas para enviar`
+      : `Alertas de bajas existencias en ${data.venueName}`
+    const cta = (url: string, label: string) =>
+      `<a href="${escapeHtml(url)}" style="display:inline-block;background-color:#000000;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;">${label}</a>`
+    const pendingSections = data.pending
+      ? [
+          { label: 'Sigue pendiente desde ayer', orders: data.pending.orders.filter(order => order.overdue) },
+          { label: 'Órdenes nuevas', orders: data.pending.orders.filter(order => !order.overdue) },
+        ].filter(section => section.orders.length > 0)
+      : []
+    const orderLines = (order: NonNullable<typeof data.pending>['orders'][number]) => [
+      order.orderNumber,
+      ...order.items,
+      ...(order.moreItems ? [`y ${order.moreItems} más`] : []),
+      `$${order.total} MXN con IVA`,
+    ]
+    const pendingHtml = pendingSections
+      .map(
+        section => `
+      <h2 style="font-size:13px;font-weight:600;color:#666;letter-spacing:.5px;text-transform:uppercase">${section.label}</h2>
+      <table style="width:100%;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden">
+        ${section.orders.map(order => `<tr><td style="padding:12px 16px;border-bottom:1px solid #e5e7eb">${orderLines(order).map(escapeHtml).join('<br>')}<br>${cta(order.url, 'Revisar y enviar')}</td></tr>`).join('')}
+      </table>`,
+      )
+      .join('')
+    const pendingText = pendingSections
+      .map(section =>
+        [section.label, ...section.orders.map(order => `${orderLines(order).join(' · ')} — Revisar y enviar: ${order.url}`)].join('\n'),
+      )
+      .join('\n\n')
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
     // Build table rows
@@ -3663,8 +3788,8 @@ Servicios Tecnologicos Avo S.A. de C.V.
         return `
           <tr>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb;">
-              <div style="font-size: 14px; font-weight: 500; color: #000;">${item.name}</div>
-              <div style="font-size: 12px; color: #666;">${item.category || 'Sin categorizar'}</div>
+              <div style="font-size: 14px; font-weight: 500; color: #000;">${escapeHtml(item.name)}</div>
+              <div style="font-size: 12px; color: #666;">${escapeHtml(item.category || 'Sin categorizar')}</div>
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; text-align: right;">
               <span style="font-size: 14px; font-weight: 600; color: ${stockColor};">${item.currentStock}</span>
@@ -3687,7 +3812,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -3700,12 +3825,17 @@ Servicios Tecnologicos Avo S.A. de C.V.
 
     <!-- Title Section -->
     <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000; line-height: 1.2;">
-      Alertas de bajas existencias en ${data.venueName}
+      ${escapeHtml(subject)}
     </h1>
     <p style="margin: 0 0 24px 0; font-size: 14px; color: #666;">
       ${dateCapitalized}
     </p>
 
+    ${pendingHtml}
+    ${data.pending && data.pending.count > data.pending.orders.length ? `<p>${cta(data.pending.url, 'Ver pedidos por enviar')}</p>` : ''}
+    ${
+      data.items.length > 0
+        ? `
     <!-- Summary -->
     <p style="margin: 0 0 24px 0; font-size: 14px; color: #000;">
       ${data.items.length} ${data.items.length === 1 ? 'ingrediente requiere' : 'ingredientes requieren'} tu atenci&oacute;n${outOfStockCount > 0 ? ` (${outOfStockCount} sin stock)` : ''}.
@@ -3733,6 +3863,10 @@ Servicios Tecnologicos Avo S.A. de C.V.
       </a>
     </div>
 
+    `
+        : ''
+    }
+
     <!-- Divider -->
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
 
@@ -3758,14 +3892,16 @@ Servicios Tecnologicos Avo S.A. de C.V.
 </body>
 </html>`
 
-    const text = `Alertas de bajas existencias en ${data.venueName}
+    const text = `${subject}
 ${dateCapitalized}
-
-${data.items.length} ingrediente(s) requieren tu atencion.
-
-${data.items.map(i => `- ${i.name}: ${i.currentStock} ${i.unit} (minimo: ${i.reorderPoint} ${i.unit}) - ${i.isOutOfStock ? 'SIN STOCK' : 'STOCK BAJO'}`).join('\n')}
-
-Administrar inventario: ${data.dashboardUrl}
+${pendingText ? `\n${pendingText}\n\nVer pedidos por enviar: ${data.pending?.url}\n` : ''}
+${
+  data.items.length
+    ? `\n${data.items.length} ingrediente(s) requieren tu atención.\n
+${data.items.map(i => `- ${i.name}: ${i.currentStock} ${i.unit} (mínimo: ${i.reorderPoint} ${i.unit}) - ${i.isOutOfStock ? 'SIN STOCK' : 'STOCK BAJO'}`).join('\n')}
+Administrar inventario: ${data.dashboardUrl}`
+    : ''
+}
 ${data.unsubscribeUrl ? `\nDejar de recibir estas alertas por correo: ${data.unsubscribeUrl}\n` : ''}
 ---
 Servicios Tecnologicos Avo S.A. de C.V.`
@@ -4521,11 +4657,13 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       reason?: string | null
       /** Who triggered the cancellation — used to soften the copy. */
       cancelledBy?: 'CUSTOMER' | 'STAFF' | 'SYSTEM'
+      /** «Reservar nuevo horario»; por defecto, la página de citas. Una clase cancelada manda la del estudio (hz:6ecaa6e1:D2). */
+      bookAgainUrl?: string
     },
   ): Promise<boolean> {
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
-    const bookAgainUrl = `${bookingHost}/${data.venueSlug}/appointments`
+    const bookAgainUrl = data.bookAgainUrl ?? `${bookingHost}/${data.venueSlug}/appointments`
     const subject = `Reservación cancelada: ${data.venueName} – ${data.confirmationCode}`
 
     const intro =

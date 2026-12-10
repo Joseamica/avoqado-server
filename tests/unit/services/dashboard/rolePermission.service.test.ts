@@ -211,6 +211,7 @@ describe('GET de «Roles y permisos» — lo que el editor necesita saber', () =
   const todos = async () => {
     prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE_ID } as any)
     prismaMock.staffVenue.groupBy.mockResolvedValue([] as any)
+    prismaMock.venueRoleConfig.findMany.mockResolvedValue([] as any)
     return getAllRolePermissions(VENUE_ID)
   }
   const de = (r: Awaited<ReturnType<typeof todos>>, role: StaffRole) => r.find(x => x.role === role)!

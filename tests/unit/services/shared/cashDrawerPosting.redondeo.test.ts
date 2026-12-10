@@ -13,6 +13,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 const pago = (over: Record<string, unknown> = {}) => ({
   venueId: 'venue-1',
   paymentId: 'payment-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   method: 'CASH',
   status: 'COMPLETED',
   type: 'REGULAR',
@@ -33,8 +34,12 @@ describe('postCashSaleToDrawer · redondeo de efectivo', () => {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockResolvedValue({}),
       findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }),
+      findMany: jest.fn().mockResolvedValue([]),
     }
-    ;(prismaMock as any).cashDrawerEvent = { createMany: jest.fn().mockResolvedValue({ count: 1 }) }
+    ;(prismaMock as any).cashDrawerEvent = {
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: jest.fn().mockResolvedValue(null),
+    }
   })
 
   it('$39.92 con +$0.08 ⇒ CASH_SALE de $40.00 con el ajuste aparte', async () => {

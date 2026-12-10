@@ -137,6 +137,8 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_supplier: 'write',
   enable_recipe_inventory: 'write',
   update_raw_material: 'write',
+  set_raw_material_purchase_iva: 'write',
+  raw_material_purchase_iva: 'read',
   create_reservation: 'write',
   customer_credit_balance: 'read',
   customer_display_design: 'read',
@@ -217,6 +219,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_areas: 'read',
   list_asset_types: 'read',
   list_cash_drawer_sessions: 'read',
+  list_cash_without_drawer: 'read',
   list_catalog_items: 'read',
   list_class_sessions: 'read',
   list_commission_goals: 'read',
@@ -268,6 +271,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_print_stations: 'read',
   list_printers: 'read',
   list_promotions: 'read',
+  items_on_order: 'read',
   list_purchase_orders: 'read',
   list_raw_materials: 'read',
   list_product_recipes: 'read',
@@ -339,6 +343,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   publish_hybrid_campaign: 'write',
   publish_plan_offer: 'write',
   purchase_order_detail: 'read',
+  resend_purchase_order_email: 'write',
   quarantine_batch: 'write',
   quote_hybrid_purchase: 'write',
   rappi_connect_link: 'write',
@@ -362,12 +367,14 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   refund_card_on_terminal: 'write',
   register_expense: 'write',
   register_fixed_asset: 'write',
+  register_production: 'write',
   reject_inter_venue_transfer: 'write',
   release_terminal_payment: 'write',
   remove_fingerprint: 'write',
   reopen_accounting_period: 'write',
   reopen_sale_verification: 'write',
   reorder_suggestions: 'read',
+  pending_auto_reorder_orders: 'read',
   request_catalog_override: 'write',
   reschedule_reservation: 'write',
   reservation_detail: 'read',
@@ -406,6 +413,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_customer_tags: 'write',
   set_device_menus: 'write',
   set_device_screen_lock: 'write',
+  set_device_cash_register: 'write',
   update_customer_contact: 'write',
   set_feature_list_price: 'write',
   set_fiscal_loss: 'write',
@@ -505,6 +513,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   trial_balance: 'read',
   undo_check_in: 'write',
   undo_no_show: 'write',
+  undo_production: 'write',
   update_customer_display_design: 'write',
   update_fixed_asset: 'write',
   update_gift_card_settings: 'write',
@@ -683,6 +692,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // Canjear un premio de sellos (`redeem_stamp_reward`, Codex código r1 · H6): con el descuento que se VIO, en pesos; si la
             // cuenta cambió, el canje no se aplica. `redeem_loyalty_on_check` no lo devuelve arriba en su vista previa: no la cambia.
             'expectedDiscount',
+            // «Registrar producción» (`register_production`, hz:ddfcd1d0:D4): se confirma con la clave que se VIO; repetir la
+            // confirmación devuelve lo guardado en vez de sumar otra vez (Codex r3 #12 y r4 #6). Y con la última producción de cada
+            // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
+            'idempotencyKey',
+            'expectedLastProductions',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

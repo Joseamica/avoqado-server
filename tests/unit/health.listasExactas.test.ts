@@ -9,6 +9,10 @@ import app from '../../src/app'
 import { MARCA_DE_SALUD } from '../../src/lib/permisosDelRol'
 import { calcularHuellaDeLaBase, crearHuellaDeLaBase, metodoDeHuella, VIGENCIA_DE_LA_HUELLA_MS } from '../../src/lib/huellaDeLaBase'
 import { prismaMock } from '../__helpers__/setup'
+import { fijarInterruptorDeLotes } from '../../src/services/inventory/importeDelLote'
+
+/** Lotes con importe (hz:77bc0e80:D41, T11): `/health` dice el modo del proceso y qué interruptores conoce este binario (aditivo). */
+const LOTES_APAGADO = { importeDeLotes: 'apagado', interruptoresQueConoce: ['lotes'] }
 
 /**
  * Base de mentira: contesta según la consulta. `sys` = la fila de `pg_control_system()` o 'sin-permiso'; `oid` = la del respaldo.
@@ -256,7 +260,8 @@ describe('GET /health', () => {
     ahora.mockReturnValue(T0)
     const [uno, dos] = await Promise.all([pedirSalud(), pedirSalud()])
     expect(consultasDeHuella()).toBe(1)
-    for (const cuerpo of [uno, dos]) expect(cuerpo).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1 })
+    for (const cuerpo of [uno, dos])
+      expect(cuerpo).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, ...LOTES_APAGADO })
     expect(MARCA_DE_SALUD).toEqual({ listasExactas: 1 })
     expect(logger.warn).toHaveBeenCalledTimes(1)
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('huella de la base'), expect.anything())
@@ -267,13 +272,36 @@ describe('GET /health', () => {
     prismaMock.$queryRaw.mockImplementationOnce(async () => [SYS])
     const res = await request(app).get('/health')
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, bd: ESPERADA })
+    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, ...LOTES_APAGADO, bd: ESPERADA })
   })
 
   it('si al siguiente minuto el cálculo falla, ya no trae `bd` (nunca una vencida) y sigue contestando ok', async () => {
     ahora.mockReturnValue(T0 + 2 * VIGENCIA_DE_LA_HUELLA_MS)
     const res = await request(app).get('/health')
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1 })
+    expect(res.body).toEqual({ status: 'ok', timestamp: expect.any(String), listasExactas: 1, ...LOTES_APAGADO })
+  })
+
+  it('🔴 lotes con importe: dice «prendido» sólo cuando el arranque ya fijó el interruptor prendido; los campos de siempre siguen', async () => {
+    ahora.mockReturnValue(T0 + 2 * VIGENCIA_DE_LA_HUELLA_MS)
+    try {
+      fijarInterruptorDeLotes(new Date('2030-01-01T10:00:00.000Z'))
+      const prendido = await request(app).get('/health')
+      expect(prendido.body).toEqual({
+        status: 'ok',
+        timestamp: expect.any(String),
+        listasExactas: 1,
+        importeDeLotes: 'prendido',
+        interruptoresQueConoce: ['lotes'],
+      })
+    } finally {
+      fijarInterruptorDeLotes(null)
+    }
+    expect((await request(app).get('/health')).body).toEqual({
+      status: 'ok',
+      timestamp: expect.any(String),
+      listasExactas: 1,
+      ...LOTES_APAGADO,
+    })
   })
 })

@@ -3,14 +3,21 @@
  * todo lo cobrado ya se devolvió sin reabrir la cuenta (devolución por artículos, o un reembolso de antes de D19), el rechazo no dice
  * «primero devuelve el pago», porque ya no queda pago que devolver.
  */
+import { Prisma } from '@prisma/client'
+import { assertNoLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   CUENTA_CON_DEVOLUCION_SIN_REABRIR,
+  CUENTA_DEBAJO_DE_LO_COBRADO,
   abonoDeLaCuentaEnTx,
+  alBajarElTotalEnTx,
   rechazarSiTieneAbonoEnTx,
   tieneAbonoEnTx,
+  totalSinPropinaDeLaCabecera,
 } from '@/services/shared/cuentaConAbono'
+
+jest.mock('@/services/shared/orderCancelGuard', () => ({ assertNoLiveTerminalCharge: jest.fn() }))
 
 const fila = (type: string, amount: number, reopenedAmount: number | null = null) => ({
   type,
@@ -51,5 +58,49 @@ describe('abonoDeLaCuentaEnTx', () => {
   it('una parte devuelta por artículos y otro cobro vivo: ABONO (todavía hay un pago que devolver)', async () => {
     const t = tx([fila('REGULAR', 70), fila('REFUND', -40, null)])
     await expect(abonoDeLaCuentaEnTx(t, 'v', { id: 'o' })).resolves.toBe('ABONO')
+  })
+})
+
+/** D3 «D · una sola puerta» (Codex r6): todo lo que baja el total pasa por aquí; «antes» y «nuevo» van sin propina. */
+describe('alBajarElTotalEnTx', () => {
+  type Cabecera = Parameters<typeof alBajarElTotalEnTx>[1]['cabecera']
+  const sinPago: Cabecera = { paymentStatus: 'PENDING', paidAmount: 0, tipAmount: 0 }
+  const puerta = (t: any, antes: number, nuevo: number, cabecera: Cabecera = sinPago) =>
+    alBajarElTotalEnTx(t, { venueId: 'v', orderId: 'o', cabecera, antesSinPropina: antes, nuevoSinPropina: nuevo })
+  beforeEach(() => (assertNoLiveTerminalCharge as jest.Mock).mockReset())
+
+  it('si el total no baja, no consulta nada (rondas y agregar pasan como hoy)', async () => {
+    const t = tx([fila('REGULAR', 999)])
+    await expect(puerta(t, 100, 102)).resolves.toBeUndefined()
+    await expect(puerta(t, 100, 100)).resolves.toBeUndefined()
+    expect(t.payment.groupBy).not.toHaveBeenCalled()
+    expect(assertNoLiveTerminalCharge).not.toHaveBeenCalled()
+  })
+
+  it('con cobros: lo cobrado es SIN propina; quedar EXACTAMENTE en lo cobrado también se rechaza (Codex r6 #2)', async () => {
+    const t = tx([{ type: 'REGULAR', _sum: { amount: 30, tipAmount: 20, reopenedAmount: null, reopenedTipAmount: null } }])
+    await expect(puerta(t, 100, 30)).rejects.toMatchObject({ code: CUENTA_CON_ABONO, message: CUENTA_DEBAJO_DE_LO_COBRADO })
+    expect(assertNoLiveTerminalCharge).not.toHaveBeenCalled()
+    await expect(puerta(t, 100, 30.01)).resolves.toBeUndefined()
+    expect(assertNoLiveTerminalCharge).toHaveBeenCalledTimes(1)
+  })
+
+  it('cuenta vieja con el pago sólo en la cabecera: lo cobrado es pagado − propina (Codex r6 #4)', async () => {
+    const cabecera = { paymentStatus: 'PARTIAL', paidAmount: new Prisma.Decimal(105), tipAmount: new Prisma.Decimal(35) }
+    await expect(puerta(tx([]), 100, 70, cabecera)).rejects.toMatchObject({ code: CUENTA_CON_ABONO })
+    await expect(puerta(tx([]), 100, 71, cabecera)).resolves.toBeUndefined()
+  })
+
+  it('sin dinero cobrado, sólo decide la terminal', async () => {
+    ;(assertNoLiveTerminalCharge as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('terminal'), { statusCode: 409 }))
+    await expect(puerta(tx([]), 100, 50)).rejects.toMatchObject({ statusCode: 409 })
+  })
+})
+
+describe('totalSinPropinaDeLaCabecera', () => {
+  const base = { subtotal: 100, discountAmount: 10, serviceChargeAmount: 5, status: 'PENDING' }
+  it('mercancía + cargo + IVA aparte, sin la propina', () => {
+    expect(totalSinPropinaDeLaCabecera({ ...base, contratoDePrecio: null, taxAmount: 16 }).toNumber()).toBe(111)
+    expect(totalSinPropinaDeLaCabecera({ ...base, contratoDePrecio: 'IVA_INCLUIDO', taxAmount: 16 }).toNumber()).toBe(95)
   })
 })

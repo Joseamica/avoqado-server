@@ -24,6 +24,8 @@ jest.mock('stripe', () => {
 import { prismaMock } from '../../../__helpers__/setup'
 
 // Mock reservation service helpers used by credit-pack fulfillment.
+// El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   generateConfirmationCode: jest.fn().mockReturnValue('RES-ABC123'),
 }))
@@ -249,6 +251,28 @@ describe('CreditPack Public Service', () => {
       expect(result[0].items.some((item: any) => item.productId === 'prod-yoga')).toBe(true)
     })
 
+    // hz:58b8415a:D2: con el horario, cada paquete en venta dice si su vigencia (entrega ahora + días) llega a él.
+    it('D2: con startsAt cada paquete dice llegaAlHorario', async () => {
+      prismaMock.creditPack.findMany.mockResolvedValue([
+        createMockPack({ id: 'corto', validityDays: 1 }),
+        createMockPack({ id: 'largo', validityDays: 90 }),
+        createMockPack({ id: 'sin-vigencia', validityDays: null }),
+      ])
+      const enDiezDias = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
+      const r = (await getAvailablePacks(VENUE_ID, undefined, enDiezDias)) as any[]
+      expect(r.map(p => [p.id, p.llegaAlHorario])).toEqual([
+        ['corto', false],
+        ['largo', true],
+        ['sin-vigencia', true],
+      ])
+    })
+
+    it('D2 (regresión): sin startsAt los paquetes salen como siempre', async () => {
+      const pack = createMockPack()
+      prismaMock.creditPack.findMany.mockResolvedValue([pack])
+      expect(await getAvailablePacks(VENUE_ID)).toEqual([pack])
+    })
+
     it('should exclude inactive packs', async () => {
       prismaMock.creditPack.findMany.mockResolvedValue([])
 
@@ -372,6 +396,53 @@ describe('CreditPack Public Service', () => {
       expect(callArgs.where.OR).toEqual([{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }])
     })
 
+    // hz:58b8415a:D2: con el horario, cada saldo trae el veredicto del SERVIDOR (sirve, motivo, faltan) con los lugares pedidos.
+    it('D2: con startsAt cada saldo dice si sirve y por qué no (vence antes, faltan, personal)', async () => {
+      const vence = new Date('2030-01-03T06:00:00Z')
+      prismaMock.customer.findFirst.mockResolvedValue(createMockCustomer())
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([
+        createMockPurchase({
+          id: 'p-normal',
+          expiresAt: vence,
+          creditPack: { name: 'Pack 5' },
+          itemBalances: [
+            { ...createMockBalance({ id: 'b-ok', remainingQuantity: 5, unlimited: false }), product: { id: 'prod-yoga' } },
+            { ...createMockBalance({ id: 'b-poco', remainingQuantity: 1, unlimited: false }), product: { id: 'prod-yoga' } },
+          ],
+        }),
+        createMockPurchase({
+          id: 'p-ilimitado',
+          expiresAt: vence,
+          creditPack: { name: 'Ilimitado' },
+          itemBalances: [
+            { ...createMockBalance({ id: 'b-pase', remainingQuantity: 99999, unlimited: true }), product: { id: 'prod-yoga' } },
+          ],
+        }),
+      ] as any)
+
+      const antes = await lookupCustomerCredits(VENUE_ID, CUSTOMER_ID, { seats: 2, startsAt: new Date('2030-01-02T15:00:00Z') })
+      const [normal, pase] = antes.purchases as any[]
+      expect(normal.itemBalances[0]).toMatchObject({ id: 'b-ok', sirve: true })
+      expect(normal.itemBalances[0].motivo).toBeUndefined()
+      expect(normal.itemBalances[1]).toMatchObject({ id: 'b-poco', sirve: false, motivo: 'FALTAN', faltan: 1 })
+      expect(pase.itemBalances[0]).toMatchObject({ id: 'b-pase', sirve: false, motivo: 'PERSONAL' })
+      expect((antes as { requestedStartsAt?: string }).requestedStartsAt).toBe('2030-01-02T15:00:00.000Z')
+
+      const despues = await lookupCustomerCredits(VENUE_ID, CUSTOMER_ID, { seats: 1, startsAt: new Date('2030-01-04T15:00:00Z') })
+      expect((despues.purchases as any[])[0].itemBalances[0]).toMatchObject({ sirve: false, motivo: 'VENCE_ANTES' })
+      expect((despues.purchases as any[])[1].itemBalances[0]).toMatchObject({ sirve: false, motivo: 'VENCE_ANTES' })
+    })
+
+    it('D2 (regresión): sin startsAt la respuesta es la de siempre (sin sirve/motivo ni requestedStartsAt)', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(createMockCustomer())
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([
+        createMockPurchase({ itemBalances: [{ ...createMockBalance(), product: { id: 'prod-yoga' } }] }),
+      ] as any)
+      const r = await lookupCustomerCredits(VENUE_ID, CUSTOMER_ID, { seats: 1 })
+      expect((r.purchases as any[])[0].itemBalances[0]).not.toHaveProperty('sirve')
+      expect(r).not.toHaveProperty('requestedStartsAt')
+    })
+
     it('should order by expiration (soonest first)', async () => {
       const customer = createMockCustomer()
       prismaMock.customer.findFirst.mockResolvedValue(customer)
@@ -425,6 +496,35 @@ describe('CreditPack Public Service', () => {
       const [params] = mockStripeCheckoutCreate.mock.calls[0]
       expect(params.metadata).toEqual(expect.objectContaining({ customerId: 'c_sesion' }))
       expect(params.metadata).not.toHaveProperty('customerPhone')
+    })
+
+    // hz:cc60a312:D1 (Codex código r6 #1): recepción movió la clase mientras la clienta pagaba; el paquete ya no llega a ella.
+    it('D1: comprar para una clase que empieza en o después del vencimiento del paquete se rechaza antes de Stripe', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ validityDays: 1 }))
+      prismaMock.classSession.findFirst.mockResolvedValue({ startsAt: new Date(Date.now() + 2 * 24 * 3600 * 1000) } as any)
+      await expect(
+        createCheckoutSession(VENUE_ID, PACK_ID, undefined, undefined, successUrl, cancelUrl, {
+          customerId: 'c_sesion',
+          paraLaClase: 'cs_clase',
+        }),
+      ).rejects.toMatchObject({ code: 'CREDIT_PACK_ENDS_BEFORE_CLASS' })
+      expect(prismaMock.classSession.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'cs_clase', venueId: VENUE_ID } }),
+      )
+      expect(mockStripeCheckoutCreate).not.toHaveBeenCalled()
+    })
+
+    it('D1: si el paquete sí llega a la clase (o no se dice clase), se abre el pago como siempre', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ validityDays: 3 }))
+      prismaMock.classSession.findFirst.mockResolvedValue({ startsAt: new Date(Date.now() + 2 * 24 * 3600 * 1000) } as any)
+      prismaMock.ecommerceMerchant.findFirst.mockResolvedValue(merchant())
+      mockStripeCheckoutCreate.mockResolvedValue({ id: 'cs_1', url: 'https://checkout.stripe.com/cs_1' })
+      await createCheckoutSession(VENUE_ID, PACK_ID, undefined, undefined, successUrl, cancelUrl, {
+        customerId: 'c_sesion',
+        paraLaClase: 'cs_clase',
+      })
+      await createCheckoutSession(VENUE_ID, PACK_ID, undefined, undefined, successUrl, cancelUrl, { customerId: 'c_sesion' })
+      expect(mockStripeCheckoutCreate).toHaveBeenCalledTimes(2)
     })
 
     it('con customerId: maxPerCustomer cuenta por ese id, NO busca por el email del body', async () => {

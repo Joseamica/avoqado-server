@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express'
 import { MovementType } from '@prisma/client'
+import { z } from 'zod'
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
@@ -53,6 +54,10 @@ import {
   CreateRawMaterialSchema,
   UpdateRawMaterialSchema,
   AdjustStockSchema,
+  RegisterProductionSchema,
+  ListProductionRunsSchema,
+  UndoProductionSchema,
+  ListProducedInHouseSchema,
   GetRawMaterialsQuerySchema,
   RawMaterialIdParamsSchema,
   SetRawMaterialPresentationsSchema,
@@ -75,6 +80,7 @@ import {
   RejectPurchaseOrderSchema,
   GetPurchaseOrdersQuerySchema,
   PurchaseOrderIdParamsSchema,
+  YaPedidoQuerySchema,
   UpdatePurchaseOrderFeesSchema,
   UpdatePurchaseOrderItemStatusSchema,
   ReceiveAllItemsSchema,
@@ -455,6 +461,72 @@ router.post(
   checkPermission('inventory:adjust'),
   validateRequest(AdjustStockSchema),
   rawMaterialController.adjustStock,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production:
+ *   post:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Register in-house production («Registrar producción», hz:ddfcd1d0:D4)
+ *     description: >-
+ *       Adds stock to raw materials marked «Lo hacemos aquí» (`producedInHouse`), one batch per item at the raw
+ *       material's cost, in ONE transaction that also stores the run with its `idempotencyKey`. Same key + same items returns the
+ *       stored result (200, `replayed: true`) without adding again; same key + other items → 409 `PRODUCTION_KEY_REUSED`.
+ *       Each item carries `lastSeenProductionRunId` (the last production the screen showed); if the raw material has a newer
+ *       one, nothing is added and it answers 409 `PRODUCTION_NEWER_EXISTS` with the productions it had not seen.
+ *       Same permission (`inventory:adjust`) and plan (INVENTORY_TRACKING) as a manual stock entry.
+ */
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/raw-materials:
+ *   get:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Raw materials marked «Lo hacemos aquí» for the production dialog (hz:ddfcd1d0:D4)
+ *     description: >-
+ *       Active, in-house raw materials only, each with its `lastProduction`. Server-side `search`, pages of 50 (max 100)
+ *       by name, with `total`, `hasMore` and `nextOffset`.
+ */
+router.get(
+  '/production/raw-materials',
+  checkPermission('inventory:adjust'),
+  validateRequest(ListProducedInHouseSchema),
+  rawMaterialController.listProducedInHouse,
+)
+router.post(
+  '/production',
+  checkPermission('inventory:adjust'),
+  validateRequest(RegisterProductionSchema),
+  rawMaterialController.registerProduction,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/runs:
+ *   get:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Latest production runs, newest first, with who registered and who undid each (hz:ddfcd1d0:D4)
+ *     description: Pages of 20 (max 50) with `total`, `hasMore` and `nextOffset`.
+ * /api/v1/dashboard/venues/{venueId}/inventory/production/{runId}/undo:
+ *   post:
+ *     tags: [Inventory - Raw Materials]
+ *     summary: Undo a production run («Deshacer producción», hz:ddfcd1d0:D4)
+ *     description: >-
+ *       Takes out what the run added (its own batch first, then FIFO; what was already sold leaves the stock
+ *       negative, at the cost it entered with). The run is kept and marked undone with who and when. Idempotent:
+ *       an undone run returns `alreadyUndone: true` without writing. 409 `PRODUCTION_BATCH_QUARANTINED` if its batch is on hold.
+ */
+router.get(
+  '/production/runs',
+  checkPermission('inventory:adjust'),
+  validateRequest(ListProductionRunsSchema),
+  rawMaterialController.listProductionRuns,
+)
+router.post(
+  '/production/:runId/undo',
+  checkPermission('inventory:adjust'),
+  validateRequest(UndoProductionSchema),
+  rawMaterialController.undoProduction,
 )
 
 /**
@@ -940,6 +1012,14 @@ router.get(
 // la validación de cuid lo rechazaba y este endpoint era INALCANZABLE — devolvía 400
 // para todo el mundo. Cualquier ruta ESTÁTICA de este grupo tiene que quedar arriba.
 router.get('/purchase-orders/stats', checkPermission('inventory:read'), purchaseOrderController.getPurchaseOrderStats)
+router.get('/purchase-orders/pending', checkPermission('inventory:read'), purchaseOrderController.getPendingPurchaseOrders)
+// D54: lo que ya viene de estos artículos en OTRAS órdenes abiertas (aviso del asistente; sólo lee). Estática: va aquí arriba.
+router.get(
+  '/purchase-orders/on-order',
+  checkPermission('inventory:read'),
+  validateRequest(YaPedidoQuerySchema),
+  purchaseOrderController.getYaPedido,
+)
 
 /**
  * @openapi
@@ -979,6 +1059,7 @@ router.post(
   '/purchase-orders',
   checkPermission('inventory:create'),
   validateRequest(CreatePurchaseOrderSchema),
+  (req, res, next) => (req.body.status === 'CONFIRMED' ? checkPermission('inventory:update')(req, res, next) : next()),
   purchaseOrderController.createPurchaseOrder,
 )
 
@@ -1017,6 +1098,40 @@ router.delete(
  *     tags: [Inventory - Purchase Orders]
  *     summary: Approve a purchase order
  */
+router.post(
+  '/purchase-orders/:purchaseOrderId/confirm-auto-reorder',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({ reviewKey: z.string().regex(/^[a-f0-9]{64}$/, 'Vuelve a abrir la orden para revisar su resumen') }),
+    }),
+  ),
+  purchaseOrderController.confirmAutoReorderSend,
+)
+
+router.post(
+  '/purchase-orders/:purchaseOrderId/resend-auto-reorder-email',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({
+        confirmationKey: z
+          .string()
+          .regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i, 'La confirmación del reenvío no es válida'),
+      }),
+    }),
+  ),
+  purchaseOrderController.resendAutoReorder,
+)
+
 router.post('/purchase-orders/:purchaseOrderId/approve', checkPermission('inventory:update'), purchaseOrderController.approvePurchaseOrder)
 
 /**
@@ -1081,6 +1196,12 @@ router.post('/purchase-orders/:purchaseOrderId/cancel', checkPermission('invento
  *     summary: Update purchase order fees (tax and/or commission rates)
  */
 router.put(
+  '/purchase-orders/:purchaseOrderId/fees',
+  checkPermission('inventory:update'),
+  validateRequest(UpdatePurchaseOrderFeesSchema),
+  purchaseOrderController.updatePurchaseOrderFees,
+)
+router.patch(
   '/purchase-orders/:purchaseOrderId/fees',
   checkPermission('inventory:update'),
   validateRequest(UpdatePurchaseOrderFeesSchema),

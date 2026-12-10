@@ -48,6 +48,7 @@ import { checkInByIdentifier } from '@/services/reservation/kioskCheckIn.service
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { updateProfile } from '@/services/public/customerPortal.public.service'
 import { getCustomerPurchases, redeemItemManually, refundPurchase } from '@/services/dashboard/creditPack.dashboard.service'
+import { updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
@@ -479,9 +480,31 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(res.body).toMatchObject({ code: 'CREDIT_UNLIMITED_AFTER_EXPIRY', message: venceTexto(expiresAt!) })
     })
 
-    it('paquete normal con la misma clase sí pasa (regresión)', async () => {
+    // hz:cc60a312:D1 (founder, «2»): antes un paquete normal sí pagaba una clase posterior a su vencimiento; ahora tampoco.
+    it('paquete normal con una clase después del vencimiento → CREDIT_PACK_AFTER_EXPIRY y el saldo no baja', async () => {
+      const { balanceId, expiresAt } = await comprar({ unlimited: false, vence: new Date(Date.now() + 3 * D) })
+      const res = await reservar({ classSessionId: await clase(5 * 24 + 1), creditItemBalanceId: balanceId })
+      expect(res.status).toBe(400)
+      expect(res.body).toMatchObject({
+        code: 'CREDIT_PACK_AFTER_EXPIRY',
+        message: `Tu paquete vence el ${formatInTimeZone(expiresAt!, TZ, "d 'de' MMMM", { locale: es })}, antes de este horario.`,
+      })
+      expect(await saldo(balanceId)).toBe(5)
+    })
+
+    it('paquete normal con una clase antes del vencimiento sí pasa (regresión)', async () => {
       const { balanceId } = await comprar({ unlimited: false, vence: new Date(Date.now() + 3 * D) })
-      expect((await reservar({ classSessionId: await clase(5 * 24 + 1), creditItemBalanceId: balanceId })).status).toBe(201)
+      expect((await reservar({ classSessionId: await clase(2 * 24), creditItemBalanceId: balanceId })).status).toBe(201)
+    })
+
+    it('paquete normal y una CITA después del vencimiento → CREDIT_PACK_AFTER_EXPIRY y la cita no se crea', async () => {
+      const { balanceId } = await comprar({ unlimited: false, productId: masaje, vence: new Date(Date.now() + 3 * D) })
+      const antes = await prisma.reservation.count({ where: { venueId: venue!.id } })
+      const res = await reservarCita(5 * 24, { creditItemBalanceIds: [balanceId] })
+      expect(res.status).toBe(400)
+      expect(res.body.code).toBe('CREDIT_PACK_AFTER_EXPIRY')
+      expect(await prisma.reservation.count({ where: { venueId: venue!.id } })).toBe(antes)
+      expect(await saldo(balanceId)).toBe(5)
     })
   })
 
@@ -694,9 +717,150 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(await saldo(balanceId)).toBe(4)
     })
 
-    it('🔴 el paquete ya no sirve (vencido después de reservar): la devolución y el canje se deshacen juntos, nada cambia', async () => {
+    // hz:ea4f509b:D11: la clase ya estaba pagada cuando el paquete era vigente; moverla no es usar el paquete otra vez.
+    it('🔴 paquete normal vencido después de reservar: el cambio pasa y la clase va pagada con el mismo canje', async () => {
       const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
       await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H) } })
+      const destino = await clase(14)
+
+      const nueva = await cambiar(vieja.id, destino)
+
+      expect(nueva).toMatchObject({ classSessionId: destino, status: 'CONFIRMED' })
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CANCELLED', changedToReservationId: nueva.id })
+      expect(await saldo(balanceId)).toBe(4)
+      const canjes = await prisma.creditTransaction.findMany({
+        where: { reservationId: nueva.id, type: 'REDEEM' },
+        select: { quantity: true },
+      })
+      expect(canjes.map(t => t.quantity)).toEqual([-1])
+      // Reservar una clase NUEVA con ese paquete vencido sigue sin poderse.
+      const otra = await reservar({ classSessionId: await clase(15), creditItemBalanceId: balanceId })
+      expect(otra.status).toBe(400)
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
+    // hz:cc60a312:D1: cambiar de clase pasa lo que ya estaba pagado, aunque la clase nueva caiga después del vencimiento.
+    it('🔴 paquete normal vigente y la clase nueva empieza después de que vence: el cambio pasa con el mismo canje', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() + 20 * H) } })
+      const destino = await clase(30)
+
+      const nueva = await cambiar(vieja.id, destino)
+
+      expect(nueva).toMatchObject({ classSessionId: destino, status: 'CONFIRMED' })
+      expect(await saldo(balanceId)).toBe(4)
+      // Una reserva NUEVA para esa misma hora con ese paquete sí se frena.
+      const otra = await reservar({ classSessionId: await clase(31), creditItemBalanceId: balanceId })
+      expect(otra.body.code).toBe('CREDIT_PACK_AFTER_EXPIRY')
+    })
+
+    // Codex D11 r1 #1: una clase que YA empezó (la tomó y nadie marcó su llegada) no paga otra con el paquete vencido.
+    it('🔴 paquete normal vencido y la clase de origen ya empezó: no se mueve, nada cambia', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      const origen = (await prisma.reservation.findUniqueOrThrow({ where: { id: vieja.id }, select: { classSessionId: true } }))
+        .classSessionId!
+      const yaEmpezo = new Date(Date.now() - H)
+      await prisma.classSession.update({ where: { id: origen }, data: { startsAt: yaEmpezo, endsAt: new Date(Date.now() + 1000) } })
+      await prisma.reservation.update({ where: { id: vieja.id }, data: { startsAt: yaEmpezo } })
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H / 2) } })
+
+      await expect(cambiar(vieja.id, await clase(14))).rejects.toMatchObject({ message: 'Los creditos han expirado' })
+
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
+    // D1 (hz:6ecaa6e1:D1): posponer una clase mueve la hora de sus reservas; si no, la liga, los recordatorios y el «No Show»
+    // automático usan la vieja.
+    const horaDe = (id: string) =>
+      prisma.reservation.findUniqueOrThrow({
+        where: { id },
+        select: { startsAt: true, endsAt: true, blockedEndsAt: true, duration: true, classSessionId: true },
+      })
+
+    it('🔴 posponer la clase (y cambiar su duración) mueve hora, fin y duración de sus reservas', async () => {
+      const { vieja } = await conPaqueteNormal(13)
+      const { classSessionId } = await horaDe(vieja.id)
+      const inicio = new Date(Date.now() + 37 * H)
+      const fin = new Date(inicio.getTime() + 40 * 60_000)
+      await updateClassSession(venue!.id, classSessionId!, { startsAt: inicio.toISOString(), endsAt: fin.toISOString() })
+
+      expect(await horaDe(vieja.id)).toMatchObject({ startsAt: inicio, endsAt: fin, blockedEndsAt: fin, duration: 40 })
+    })
+
+    it('🔴 posponer la clase NO mueve la reserva cancelada, en «No Show» ni completada: su historial y los reportes conservan el día', async () => {
+      const inicio = new Date(Date.now() + 37 * H)
+      const fin = new Date(inicio.getTime() + H)
+      for (const status of ['CANCELLED', 'NO_SHOW', 'COMPLETED'] as const) {
+        const { vieja } = await conPaqueteNormal(13)
+        await prisma.reservation.update({ where: { id: vieja.id }, data: { status } })
+        const antes = await horaDe(vieja.id)
+        await updateClassSession(venue!.id, antes.classSessionId!, { startsAt: inicio.toISOString(), endsAt: fin.toISOString() })
+        expect(await horaDe(vieja.id)).toEqual(antes)
+      }
+    })
+
+    it('🔴 una clase que aún no empieza, con reservas vivas, no se puede mover a una hora que ya pasó (fecha equivocada → «No Show» en cadena)', async () => {
+      const { vieja } = await conPaqueteNormal(13)
+      const antes = await horaDe(vieja.id)
+      const ayer = new Date(Date.now() - 24 * H)
+
+      await expect(
+        updateClassSession(venue!.id, antes.classSessionId!, {
+          startsAt: ayer.toISOString(),
+          endsAt: new Date(ayer.getTime() + H).toISOString(),
+        }),
+      ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('ya pasó') })
+
+      expect(await horaDe(vieja.id)).toEqual(antes)
+    })
+
+    it('🔴 posponer la clase choca con el staff asignado a UNA reserva: 409 claro y no se mueve nada', async () => {
+      const { vieja: a } = await conPaqueteNormal(13)
+      const { vieja: b } = await conPaqueteNormal(40)
+      await prisma.reservation.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { assignedStaffId: staffId! } })
+      const antesA = await horaDe(a.id)
+      const otra = await horaDe(b.id)
+      const claseA = await prisma.classSession.findUniqueOrThrow({ where: { id: antesA.classSessionId! }, select: { startsAt: true } })
+
+      await expect(
+        updateClassSession(venue!.id, antesA.classSessionId!, { startsAt: otra.startsAt.toISOString(), endsAt: otra.endsAt.toISOString() }),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('ya tiene otra cita') })
+
+      expect(await horaDe(a.id)).toEqual(antesA)
+      expect(
+        (await prisma.classSession.findUniqueOrThrow({ where: { id: antesA.classSessionId! }, select: { startsAt: true } })).startsAt,
+      ).toEqual(claseA.startsAt)
+    })
+
+    it('🔴 paquete normal vencido y la clase de origen se pospuso (su reserva guarda la hora vieja, ya pasada): sí se mueve', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      // Codex D11 r3 #2: posponer la clase no mueve la hora de sus reservas; cuenta la hora de la CLASE, que es la vigente.
+      await prisma.reservation.update({ where: { id: vieja.id }, data: { startsAt: new Date(Date.now() - H) } })
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H / 2) } })
+
+      const nueva = await cambiar(vieja.id, await clase(14))
+
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CANCELLED', changedToReservationId: nueva.id })
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
+    it('🔴 paquete normal vencido y el canje es de OTRA ficha que la reserva (dato viejo): no se mueve, nada cambia', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      // Codex D11 r2 #2: reservas de antes de bbaccdacd quedaron en una ficha (teléfono) con el canje a nombre de otra (correo).
+      const otraFicha = await prisma.customer.create({ data: { venueId: venue!.id, firstName: 'Irma', email: `irma-${RUN}@test.com` } })
+      await prisma.reservation.update({ where: { id: vieja.id }, data: { customerId: otraFicha.id } })
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() - H / 2) } })
+
+      await expect(cambiar(vieja.id, await clase(14))).rejects.toMatchObject({ message: 'Los creditos han expirado' })
+
+      expect(await fila(vieja.id)).toMatchObject({ status: 'CONFIRMED', changedToReservationId: null })
+      expect(await saldo(balanceId)).toBe(4)
+    })
+
+    it('🔴 el paquete ya no sirve (reembolsado después de reservar): la devolución y el canje se deshacen juntos, nada cambia', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: CreditPurchaseStatus.REFUNDED } })
 
       await expect(cambiar(vieja.id, await clase(14))).rejects.toBeTruthy()
 

@@ -190,7 +190,7 @@ async function puedeAutorizar(db: Prisma.TransactionClient, venueId: string, aut
     if (!autorizo || autorizo.venueId !== venueId || !autorizo.active || !autorizo.staff.active) return false
     staffId = autorizo.staffId
   }
-  return staffHasPermissionInVenue({ staffId, venueId, permission: 'teams:update', db })
+  return staffHasPermissionInVenue({ staffId, venueId, permission: 'teams:update' }, db)
 }
 
 /** Quién autoriza: el gerente de la autorización por PIN, o quien tiene la sesión (su ficha activa en esta sucursal). */
@@ -431,7 +431,7 @@ export async function guardarAlta(p: {
         autorizo.venueId !== p.venueId ||
         !autorizo.active ||
         !autorizo.staff.active ||
-        !(await staffHasPermissionInVenue({ staffId: autorizo.staffId, venueId: p.venueId, permission: 'teams:update', db: tx }))
+        !(await staffHasPermissionInVenue({ staffId: autorizo.staffId, venueId: p.venueId, permission: 'teams:update' }, tx))
       ) {
         throw errorDeHuella('HUELLA_AUTORIZO')
       }

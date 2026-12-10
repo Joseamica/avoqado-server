@@ -1360,6 +1360,27 @@
       "etiqueta": "adjustInventoryStock",
       "cantidad": 1,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada o ajuste de piezas del DASHBOARD (Codex r3 #1: se cruzaba con una devolución de cliente); la bitácora va después del commit."
+    },
+    "src/services/inventory/produccion.service.ts#registrarProduccion": {
+      "etiqueta": "registrarProduccion",
+      "cantidad": 1,
+      "nota": "hz:ddfcd1d0:D4 (Registrar producción): la corrida se crea primero (su llave única frena el repetido) y luego los insumos FOR UPDATE en orden de id, después sus lotes; un cruce con una venta lo repite entero. Sólo escribe en la base; la bitácora va después del commit."
+    },
+    "src/services/inventory/produccion.service.ts#deshacerProduccion": {
+      "etiqueta": "deshacerProduccion",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:ddfcd1d0:D4 (Deshacer producción): withSerializableRetry con reintentarInterbloqueo; la corrida FOR UPDATE → insumos FOR UPDATE en orden de id → sus lotes (deductStockFIFOInTx). Sólo escribe en la base; la bitácora va después del commit."
+    },
+    "src/services/mobile/order.mobile.service.ts#updateOrderDetails": {
+      "etiqueta": "updateOrderDetails",
+      "cantidad": 1,
+      "nota": "hz:1b1ff063:D1 (cambiar la clienta de una cuenta abierta): quitar lo que sólo era de la titular que sale devuelve usos de Discount, puntos (Customer, LoyaltyTransaction) y premios de sellos. La bitácora y el aviso a las cajas van después del commit, con lo que devuelve el intento ganador."
+    },
+    "src/services/mobile/order.mobile.service.ts#attachCustomerToOrder": {
+      "etiqueta": "attachCustomerToOrder",
+      "cantidad": 1,
+      "nota": "hz:1b1ff063:D1 (cambiar la clienta de una cuenta abierta): quitar lo que sólo era de la titular que sale devuelve usos de Discount, puntos (Customer, LoyaltyTransaction) y premios de sellos. La bitácora y el aviso a las cajas van después del commit, con lo que devuelve el intento ganador."
     }
   },
   "efectosRevisados": {

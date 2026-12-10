@@ -10,7 +10,7 @@
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { BadRequestError, UnauthorizedError } from '@/errors/AppError'
-import { type Audiencia, LUGAR_DEL_PASE, errorIlimitado, errorVenceAntes } from '@/services/credits/ilimitado'
+import { type Audiencia, LUGAR_DEL_PASE, errorIlimitado, errorPaqueteVenceAntes, errorVenceAntes } from '@/services/credits/ilimitado'
 
 type Lector = Pick<Prisma.TransactionClient, 'creditItemBalance' | 'customer'>
 
@@ -182,6 +182,45 @@ const TEXTOS: Record<
  * Quien llama pasa la transacción: la clase canjea en la MISMA que crea la reserva (todo o nada); la cita, en la suya, con
  * compensación si falla.
  */
+/**
+ * hz:58b8415a:D2: «Requiere crédito para reservar» en una CITA en línea de un solo servicio: necesita, entre los saldos que se van
+ * a canjear, uno de SU producto (en clases ya se exige al dar de alta). Va antes de crear la cita o abrir su liga de anticipo:
+ * así ninguna cita de un servicio «sólo con créditos» nace sin canje. Recepción, panel y POS no pasan por aquí.
+ */
+export async function exigirCreditoDeLosServicios(
+  db: Pick<Prisma.TransactionClient, 'product' | 'creditItemBalance'>,
+  venueId: string,
+  productIds: string[],
+  balanceIds: string[],
+): Promise<void> {
+  // Sólo una cita de UN servicio (founder, 9-dic: «que después no sea un backfire»). La de varios servicios se queda como antes hasta
+  // que hz:58b8415a:D1 resuelva un saldo por servicio, el adelanto del otro y comprar el que falta (Codex D2 r2 #2, #4).
+  if (productIds.length !== 1) return
+  const exigen = (
+    await db.product.findMany({
+      where: { id: { in: productIds }, venueId, requireCreditForBooking: true },
+      select: { id: true, requireCreditForBooking: true },
+      take: productIds.length,
+    })
+  ).filter(p => p.requireCreditForBooking === true)
+  if (exigen.length === 0) return
+  const saldos =
+    balanceIds.length > 0
+      ? await db.creditItemBalance.findMany({
+          where: { id: { in: balanceIds }, creditPackPurchase: { venueId } },
+          select: { productId: true },
+          take: balanceIds.length,
+        })
+      : []
+  const sinSaldo = exigen.filter(p => !saldos.some(s => s.productId === p.id))
+  if (sinSaldo.length > 0) {
+    throw new BadRequestError(
+      'Este servicio se paga con créditos: entra a tu cuenta en la página de reservas del negocio y usa o compra un paquete.',
+      'CREDIT_REQUIRED_FOR_BOOKING',
+    )
+  }
+}
+
 export async function redeemCreditsForReservation(
   tx: Prisma.TransactionClient,
   args: {
@@ -200,6 +239,18 @@ export async function redeemCreditsForReservation(
     expectedProductIds?: string[]
     /** Sólo elige los textos. Default `CITA`. */
     contexto?: ContextoDeCanje
+    /**
+     * hz:ea4f509b:D11: el recanje de un CAMBIO de clase que todavía no empieza (lo que ya se canjeó cuando el paquete era vigente).
+     * Un paquete normal vencido después de reservar no lo frena: la clase ya estaba pagada. Un Ilimitado sigue con sus reglas (su vigencia es un
+     * periodo) y una compra reembolsada o de otra clienta se rechaza igual.
+     */
+    recanjeDeUnCambio?: boolean
+    /**
+     * hz:cc60a312:D1: el cambio de clase (D11) pasa lo que ya estaba pagado a otra clase que todavía no empieza: no se frena porque la
+     * clase nueva empiece después de que vence el paquete. Más amplio que `recanjeDeUnCambio`, que además exige la misma ficha porque
+     * deja usar un paquete YA vencido (Codex código r1 #5).
+     */
+    esTraspaso?: boolean
   },
 ): Promise<{ creditsUsed: number; redeemed: boolean; balances: SaldoDespuesDelCanje[] }> {
   if (args.balanceIds.length === 0) {
@@ -255,7 +306,7 @@ export async function redeemCreditsForReservation(
       if (purchase.status !== CreditPurchaseStatus.ACTIVE) {
         throw new BadRequestError('Los creditos ya no estan activos')
       }
-      if (purchase.expiresAt && purchase.expiresAt < new Date()) {
+      if (purchase.expiresAt && purchase.expiresAt < new Date() && !(args.recanjeDeUnCambio && !balance.unlimited)) {
         throw new BadRequestError('Los creditos han expirado')
       }
     }
@@ -284,6 +335,15 @@ export async function redeemCreditsForReservation(
       throw new BadRequestError(textos.noAlcanza(balance.remainingQuantity, args.creditsPerBalance))
     }
     validarCompra()
+    // hz:cc60a312:D1 (founder, «2»): un paquete normal no paga una clase o cita que empieza cuando ya venció. Cuenta la hora vigente
+    // de la clase (el estudio pudo moverla); el cambio de clase de D11 no se frena (esTraspaso).
+    if (!balance.unlimited && !args.esTraspaso && purchase!.expiresAt && reserva) {
+      const clase = reserva.classSessionId
+        ? await tx.classSession.findUnique({ where: { id: reserva.classSessionId }, select: { startsAt: true } })
+        : null
+      if ((clase?.startsAt ?? reserva.startsAt) >= purchase!.expiresAt)
+        throw errorPaqueteVenceAntes(purchase!.expiresAt, await zonaDelNegocio(tx, args.venueId))
+    }
 
     await tx.creditItemBalance.update({
       where: { id: balanceId },
