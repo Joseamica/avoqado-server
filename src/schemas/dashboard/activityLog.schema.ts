@@ -13,7 +13,18 @@ export const activityLogQuerySchema = z.object({
   }),
 })
 
-const fechaValida = z.string().refine(v => !Number.isNaN(Date.parse(v)), { message: 'La fecha no es válida' })
+/** Una fecha real del calendario (`2026-12-10`) o un instante ISO con zona: «31 de febrero» o «ayer» se rechazan. */
+const fechaValida = z.union([z.string().date(), z.string().datetime({ offset: true })], {
+  errorMap: () => ({ message: 'La fecha no es válida (usa AAAA-MM-DD o una fecha ISO)' }),
+})
+
+/** Sólo dígitos: un `page[x]=1` (objeto) o `1e308` se rechazan con 400, nunca tumban la conversión con un 500. */
+const enteroEntre = (min: number, max: number) =>
+  z
+    .string()
+    .regex(/^\d{1,9}$/, { message: 'Debe ser un número entero' })
+    .transform(Number)
+    .pipe(z.number().int().min(min).max(max))
 
 /**
  * Bitácora de la ORGANIZACIÓN (`GET /dashboard/organizations/:orgId/activity-log`). La ruta leía `page` y `pageSize` con
@@ -22,8 +33,8 @@ const fechaValida = z.string().refine(v => !Number.isNaN(Date.parse(v)), { messa
  */
 export const orgActivityLogQuerySchema = z.object({
   query: z.object({
-    page: z.coerce.number().int().min(1).optional(),
-    pageSize: z.coerce.number().int().min(1).max(100).optional(),
+    page: enteroEntre(1, 100_000).optional(),
+    pageSize: enteroEntre(1, 100).optional(),
     venueId: z.string().optional(),
     staffId: z.string().optional(),
     action: z.string().optional(),

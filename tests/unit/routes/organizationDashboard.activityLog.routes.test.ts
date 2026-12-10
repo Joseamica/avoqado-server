@@ -369,15 +369,27 @@ describe('regresión: lo que lee el dueño no cambia', () => {
 describe('el tamaño de página lo pone el servidor (hz:b18b3ed3:D5)', () => {
   const pedir = (query: string) => request(makeApp()).get(`${BASE}/activity-log?${query}`).set(como('dueno-org', 'OWNER'))
 
-  it.each(['pageSize=100000', 'pageSize=0', 'pageSize=abc', 'page=-5', 'page=0', 'page=1.5', 'startDate=ayer', 'endDate=no-es-fecha'])(
-    '%s → 400 en español, sin llegar a la base',
-    async query => {
-      const res = await pedir(query)
-      expect(res.status).toBe(400)
-      expect(res.body.message).toMatch(/^Error de validación/)
-      expect(queryActivityLogs).not.toHaveBeenCalled()
-    },
-  )
+  it.each([
+    'pageSize=100000',
+    'pageSize=101',
+    'pageSize=0',
+    'pageSize=abc',
+    'page=-5',
+    'page=0',
+    'page=1.5',
+    'page=1e308',
+    'page=100001',
+    'page[toString]=x',
+    'page[a]=1',
+    'startDate=ayer',
+    'endDate=no-es-fecha',
+    'startDate=2026-02-31',
+  ])('%s → 400 en español, sin llegar a la base', async query => {
+    const res = await pedir(query)
+    expect(res.status).toBe(400)
+    expect(res.body.message).toMatch(/^Error de validación/)
+    expect(queryActivityLogs).not.toHaveBeenCalled()
+  })
 
   it('el máximo, 100, sí pasa', async () => {
     const res = await pedir('pageSize=100')
