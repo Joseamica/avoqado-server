@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T19:13:07.654Z",
-  "approvedHash": "bc1c917cbc6d520412a695f79169aa945e51db8c832ebb5560e42076fb832100",
+  "approvedAt": "2026-12-10T20:38:42.660Z",
+  "approvedHash": "ef681d3871896db89aa7f9bf4825c8f709b311ff4063b5d6e5f9b4c5ed5564b6",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -25,7 +25,7 @@
       ]
     },
     "android/caja/llego-despues-del-corte": {
-      "sha256": "ca8f70b6304f62867df7db0f6cfb3777f54ed7b86f40449181ad40871d18c21c",
+      "sha256": "b61a62758298e99ad679573b933b7d4c9bdf1f8dcbea85eb2d07d8d3c1e3206f",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1526,6 +1526,12 @@
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
       "sha256": "ce1fcbff5540d3868fbbec533c662cc087c0dd22927f4aa276c694904a41d657",
+      "requiredPermissions": [
+        "payments:read"
+      ]
+    },
+    "windows/caja/llego-despues-del-corte": {
+      "sha256": "51adcec4ae07d3c84f90a096fe7e23cd2a6b0552521e32a069bc0936edb8e567",
       "requiredPermissions": [
         "payments:read"
       ]

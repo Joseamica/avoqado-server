@@ -6815,8 +6815,16 @@
     ],
     "avoqado-android:avoqado-server/src/services/mobile/end-of-day.mobile.service.ts": [
       {
+        "pagina": "android/caja/llego-despues-del-corte",
+        "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a"
+      },
+      {
         "pagina": "android/reportes/dia-de-negocio",
         "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/caja/llego-despues-del-corte",
+        "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
