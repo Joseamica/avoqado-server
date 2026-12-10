@@ -22,6 +22,8 @@ describe('removeOrderDiscount + premio de sellos', () => {
     // Candado canónico de la orden (Plan3b): la orden existe en este venue.
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'o1' }])
     prismaMock.order.findFirst.mockResolvedValue({ id: 'o1', paymentStatus: 'PENDING', paidAmount: 0 } as any)
+    // D6: «Quitar» lee la propina de los cobros (`propinaCobradaEnTx`); sin cobros.
+    prismaMock.payment.groupBy.mockResolvedValue([] as any)
     // Un descuento SIN transacción de puntos: viene de una cartilla, no de puntos.
     prismaMock.orderDiscount.findFirst.mockResolvedValue({
       id: 'od1',

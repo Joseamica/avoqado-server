@@ -122,12 +122,15 @@ afterAll(async () => {
   await prisma.organization.deleteMany({ where: { id: venueId } })
 })
 
-/** Cuenta de Ana con su premio, su cupón asignado y la promo de la casa: $100 − 5 − 10 − 1 = $84. */
+/**
+ * Cuenta de Ana con su premio, su cupón asignado y la promo de la casa. Los % de toda la cuenta van en cascada, por fecha
+ * (hz:feb65e93:D1): $100 − 5 % ($5) − 10 % de $95 ($9.50) − 1 % de $85.50 ($0.86) = $84.64.
+ */
 async function cuentaDeAnaConSusDescuentos() {
   const orden = await nuevaCuenta(ana.id)
   for (const id of [permanenteId, asignadoConCuponId, promoId]) await applyOrderDiscount(venueId, orden.id, id, staffId)
   expect(await descuentosDe(orden.id)).toEqual([permanenteId, asignadoConCuponId, promoId].sort())
-  expect(await totalDe(orden.id)).toBe(84)
+  expect(await totalDe(orden.id)).toBe(84.64)
   return orden
 }
 
@@ -175,7 +178,7 @@ describe('🔴 hz:1b1ff063:D1: cambiar la clienta quita sólo los descuentos exc
     expect(respuesta).not.toHaveProperty('removedDiscounts')
     await updateOrderDetails(venueId, orden.id, { notes: 'sin azúcar' })
     expect(await descuentosDe(orden.id)).toEqual([permanenteId, asignadoConCuponId, promoId].sort())
-    expect(await totalDe(orden.id)).toBe(84)
+    expect(await totalDe(orden.id)).toBe(84.64)
   })
 
   it('control: si Beto TAMBIÉN tiene asignado ese cupón, se le queda', async () => {

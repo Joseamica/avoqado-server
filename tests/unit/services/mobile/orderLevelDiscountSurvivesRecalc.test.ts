@@ -292,7 +292,14 @@ describe('el descuento de cuenta es su propia fila, con su reparto', () => {
     const creada = await createOrderWithItems(VENUE, venta({ discount: 2000 }))
     const [fila] = db.descuentosDe(creada.id)
     expect(fila).toMatchObject({ type: 'FIXED_AMOUNT', name: 'Descuento de la cuenta', amount: 20, isManual: true, appliedById: 'sv-1' })
-    expect(fila.reparto).toEqual({ v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { 'renglon-2': 2000 } })
+    expect(fila.reparto).toEqual({
+      v: 1,
+      alcance: 'CUENTA',
+      conPromociones: true,
+      espejo: false,
+      renglones: { 'renglon-2': 2000 },
+      sobreLoRebajado: true,
+    })
     expect(db.orden(creada.id).discountAmount).toBe(20) // cabecera de hoy
   })
   it('un % aplicado después toma la regla del recálculo; la fila de cuenta conserva la suya, sin pasar la capacidad', async () => {

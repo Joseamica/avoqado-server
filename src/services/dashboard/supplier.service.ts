@@ -5,6 +5,7 @@ import { CreateSupplierDto, UpdateSupplierDto } from '../../schemas/dashboard/in
 import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
 import { utcTs } from '../../utils/sqlDates'
+import { mismoNombre } from '../../utils/mismoNombre'
 
 /** Filters a supplier listing can be narrowed by. Shared by the screen and its export. */
 export interface SupplierFilters {
@@ -172,7 +173,7 @@ export async function createSupplierInTx(tx: Prisma.TransactionClient, venueId: 
   const select = { id: true } as const
   const existing =
     (await tx.supplier.findUnique({ where: { venueId_name: { venueId, name } }, select })) ??
-    (await tx.supplier.findFirst({ where: { venueId, name: { equals: name, mode: 'insensitive' } }, orderBy: { id: 'asc' }, select }))
+    (await tx.supplier.findFirst({ where: { venueId, name: mismoNombre(name) }, orderBy: { id: 'asc' }, select }))
   if (existing) {
     // Sólo el aviso, con el nombre que escribió quien da de alta (nunca el guardado): los datos de esa ficha se ven en la lista de
     // proveedores, que pide su propio permiso.

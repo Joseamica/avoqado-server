@@ -117,15 +117,17 @@ export async function devolverDepositoPedido(reservationId: string, venueId: str
     if (fila.count === 1 && estado === 'SUCCEEDED') {
       await tx.moneyAnomaly.updateMany({
         where: { reservationId: r.id, category: { in: [CATEGORIA_COBRO_EN_CANCELADA, CATEGORIA_DEVOLUCION_TARDA] }, resolvedAt: null },
-        data: { resolvedAt: contestada, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo' },
+        data: { resolvedAt: contestada, resolvedBy: 'SYSTEM', resolution: 'Depósito devuelto solo', resolutionKind: 'DEVUELTO' },
       })
     }
-    // Codex r11 #8: un rechazo definitivo cierra el «está tardando» (ya no se sigue intentando) con lo que pasó; la ficha y el dueño
-    // ven «No se pudo devolver». La alerta del cobro sobre una reserva cancelada sigue abierta: ese dinero falta devolverlo.
+    // Un rechazo definitivo ya no se sigue intentando, pero el dinero sigue sin devolverse: el «está tardando» NO se cierra
+    // (hz:38974bf4:D2, Codex r3 #1; antes se cerraba y el caso salía de «Abiertos»). Guarda lo que pasó y sigue abierto hasta que
+    // una persona lo cierra «Devuelto» (o una devolución confirmada después lo cierra sola, arriba). La ficha y el dueño ven
+    // «No se pudo devolver» por la reserva (`refundStatus`/`refundFailedReason`), no por esta fila.
     if (fila.count === 1 && estado === 'FAILED') {
       await tx.moneyAnomaly.updateMany({
         where: { reservationId: r.id, category: CATEGORIA_DEVOLUCION_TARDA, resolvedAt: null },
-        data: { resolvedAt: contestada, resolvedBy: 'SYSTEM', resolution: `No se pudo devolver: ${motivo}` },
+        data: { observedState: { refundStatus: 'FAILED', motivo } },
       })
     }
     return fila
@@ -178,6 +180,11 @@ async function avisarQueTarda(r: { id: string; venueId: string; confirmationCode
     'Stripe no ha confirmado la devolución. Avoqado la sigue intentando sola y la reserva dirá «Reembolsado» en cuanto quede; ' +
     'no la devuelvas por otro lado. Si en un par de días sigue igual, avísale a soporte.'
   const creadas = await prisma.$transaction(async tx => {
+    // hz:cf0cb7d8:D5 (Codex r1 #2 y r2 #2 de la bandeja): sólo si la reserva SIGUE «en proceso», leída con la misma fila que toma el
+    // «reembolsado»: si otra escritura ya confirmó la devolución, aquí no se abre un caso por un dinero ya devuelto ni se avisa.
+    const sigue = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Reservation" WHERE id = ${r.id} AND "refundStatus" = 'PENDING' AND "depositStatus" = 'PAID' FOR UPDATE`
+    if (sigue.length === 0) return []
     const marca = await tx.moneyAnomaly.createMany({
       data: [
         {

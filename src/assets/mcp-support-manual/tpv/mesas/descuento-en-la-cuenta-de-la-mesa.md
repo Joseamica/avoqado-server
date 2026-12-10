@@ -14,6 +14,10 @@ sourceRepo: avoqado-tpv
 sourceRef: f8d33b15dde30aa7cbe6c0728dd5f7e5cdf2127e
 deviceTested: 2026-12-08
 keywords:
+  - el descuento de la cuenta salió menos
+  - el porcentaje no es la mitad
+  - la cuenta quedó en cero con dos descuentos
+  - el segundo porcentaje salió menos
   - descuento en la mesa
   - descuento a la cuenta
   - quitar descuento de la mesa
@@ -26,6 +30,8 @@ keywords:
   - acciones rechazadas descuento
   - no rebaja nada
   - el descuento no se aplicó
+  - no aplica a esta cuenta
+  - el descuento ya no está disponible
   - no me sale el descuento
   - compra mínima
   - el cupón no sale en la lista
@@ -51,7 +57,11 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen d
 - Un descuento que tiene un cupón activo no sale en la lista: se da sólo con su código, en *Cobrar › Cupón*. Si el cliente de la cuenta lo tiene asignado en su ficha y todavía le toca, sí sale y se toca como cualquiera.
 - Si al tocar un descuento sale «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».», ese descuento no se puso: es de un cupón y la lista estaba vieja (por ejemplo, le quitaron el cliente a la cuenta). En la cuenta de una mesa todavía no se teclea un cupón: cóbrala sin él.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
+- Si al tocar un descuento sale «Este descuento no aplica a esta cuenta», la cuenta se queda como estaba: no hay productos a los que le toque (por ejemplo, un descuento de pizzas en una mesa sin pizza), no llega a la compra mínima, no es su día u horario, o ya se acabaron sus usos. Revisa sus condiciones en el panel.
+- Si sale «Este descuento ya no está disponible», lo apagaron o lo borraron en el panel: al volver a tocar *+ Agregar descuento* ya no aparece.
+- Si al tocar − sale «Ese descuento ya no está en la cuenta», ya lo quitaron desde otro aparato: la terminal vuelve a leer la cuenta sola.
 - Si al tocar un descuento sale «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó ni gastó un uso: otro descuento ya cubre lo que quedaba de esos productos (por ejemplo, el producto ya está gratis). La cuenta se queda como estaba.
+- Un descuento de toda la cuenta en porcentaje se calcula sobre lo que queda de cada producto después de sus propios descuentos (también un 2×1, una cortesía o un premio). Ejemplo: una pizza de $189 con 80 % y un café de $30, con 50 % de la cuenta, rebajan $151.20 y $33.90, y la cuenta queda en $33.90, en el orden en que los pongas. Dos descuentos de toda la cuenta en porcentaje van uno sobre lo que dejó el otro: 10 % y 20 % en una cuenta de $150 rebajan $15 y $27, y la cuenta queda en $108, en cualquier orden. Si la cuenta se abrió antes de este cambio, el porcentaje que ya tenía conserva su importe.
 - Un cargo por servicio automático (el que se pone solo por los comensales) no trae el botón −: no se quita desde la terminal.
 - Si el descuento sale sólo como un total «Descuentos», sin botón −, o el botón sale apagado (por ejemplo, una rebaja fijada al cobrar vales), no se quita desde la terminal: avisa a un encargado.
 

@@ -379,6 +379,8 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     const nuevas = cuentaConAyC(deA(10))
     expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
     expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
+    // hz:2a215c44:D6: el fijo de producto lo declara, para que una ronda que le quite lugar lo baje a lo que reparte.
+    expect(nuevas[0].reparto).toMatchObject({ alcance: 'DIRIGIDO', guardaLoQueCabe: true })
   })
 
   // Codex r3 #1: el 100 % de X guardado sobre B; el DUEÑO mueve A a X con la mesa abierta. Con el fijo de $80 en la cuenta provisional, el
@@ -462,6 +464,19 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     const repartido = Object.values(reparto.renglones as Record<string, number>).reduce((s, c) => s + c, 0)
     expect(Math.round(Number(importe) * 100)).toBe(repartido)
     expect(res.amount * 100).toBeCloseTo(repartido, 6)
+    // hz:2a215c44:D6: la regla única ya baja el fijo marcado a lo que reparte; la cabecera es Σ filas, sin restar dos veces ese centavo.
+    const ultimo = (f: { id: string; amount: unknown }) =>
+      [
+        f.amount,
+        ...tx.orderDiscount.update.mock.calls
+          .map((c: any) => c[0])
+          .filter((c: any) => c.where.id === f.id)
+          .map((c: any) => c.data.amount),
+      ]
+        .filter(x => x !== undefined)
+        .pop()
+    const filasFinales = [cuenta444, sesentaX, nueva].reduce((s, f) => s + Math.round(Number(ultimo(f)) * 100), 0)
+    expect(Math.round(Number(tx.order.update.mock.calls.at(-1)[0].data.discountAmount) * 100)).toBe(filasFinales)
   })
 
   // Codex r6 #2: en el lote, si tras la sincronización el fijo nuevo no repartió nada (el redondeo de un % con tope le quitó el centavo que
@@ -510,6 +525,8 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
     )
     expect(await tpv.applyPredefinedDiscount('venue', 'order', 'fijo', 'staff')).toMatchObject({ success: true, amount: 50 })
     expect(nuevas.map(f => [f.discountId, Number(f.amount)])).toEqual([['fijo', 50]])
+    // hz:2a215c44:D6: el 2×1 no lleva la marca: un recálculo no lo baja (R10).
+    expect(nuevas[0].reparto.guardaLoQueCabe).toBeUndefined()
   })
 })
 
@@ -812,7 +829,14 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
       where: { id: 'od-nueva' },
       data: {
         amount: 20,
-        reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: { cafe: 1000, otro: 1000 } },
+        reparto: {
+          v: 1,
+          alcance: 'CUENTA',
+          conPromociones: false,
+          espejo: false,
+          renglones: { cafe: 1000, otro: 1000 },
+          sobreLoRebajado: true,
+        },
       },
     })
     expect(tx.orderDiscount.update.mock.invocationCallOrder[0]).toBeLessThan(tx.order.update.mock.invocationCallOrder[0])
