@@ -44,8 +44,9 @@ async function exigeOwner(authContext: AuthContextShape | undefined, organizatio
   if (!authContext?.userId) throw new UnauthorizedError('Necesitas iniciar sesión', 'AUTH_REQUIRED')
 
   // SUPERADMIN pasa, igual que en `requireOrgOwner`: es quien resuelve altas atoradas.
-  if (await esSuperadminDeLaSesion(authContext)) return
+  // Antes que el superadmin: un SUPERADMIN que entró por PIN a un aparato tampoco abre el alta (Codex r1 de D3).
   exigeSesionDelPanel(authContext)
+  if (await esSuperadminDeLaSesion(authContext)) return
 
   if (!organizationId) throw new ForbiddenError('Solo el propietario de este negocio puede hacer esto', 'ORG_OWNER_REQUIRED')
 
@@ -120,8 +121,8 @@ export async function requireOnboardingVenueOwner(req: Request, res: Response, n
   try {
     const authContext = (req as unknown as { authContext?: AuthContextShape }).authContext
     if (!authContext?.userId) throw new UnauthorizedError('Necesitas iniciar sesión', 'AUTH_REQUIRED')
-    if (await esSuperadminDeLaSesion(authContext)) return next()
     exigeSesionDelPanel(authContext)
+    if (await esSuperadminDeLaSesion(authContext)) return next()
 
     const venue = await prisma.venue.findUnique({ where: { id: req.params.venueId }, select: { organizationId: true } })
     await exigeOwner(authContext, venue?.organizationId)
