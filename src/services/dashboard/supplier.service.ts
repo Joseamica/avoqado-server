@@ -295,6 +295,8 @@ export async function createSupplierPricing(
     bulkDiscount?: number
     effectiveFrom: string
     effectiveTo?: string
+    /** D3 (hz:e0204fcf:D3): sólo si el proveedor no tiene ya tarifa (vigente o programada). La manda el panel al guardar un insumo. */
+    onlyIfMissing?: boolean
   },
   actor?: { staffId?: string; source?: string },
 ): Promise<SupplierPricing> {
@@ -322,12 +324,19 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  const pricing = await prisma.$transaction(async tx => {
+  const resultado = await prisma.$transaction(async tx => {
     // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
     const desde = new Date(data.effectiveFrom)
     const ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
+    if (data.onlyIfMissing) {
+      // D3: guardar un insumo en el panel ya no pisa el precio propio de cada proveedor ni su tarifa programada.
+      const suya = await tx.supplierPricing.findFirst({
+        where: { ...deEsteInsumo, OR: [{ effectiveTo: null }, { effectiveTo: { gt: ahora } }] },
+      })
+      if (suya) return { pricing: suya, creada: false }
+    }
     if (desde > ahora) {
       // D46 (hz:77bc0e80:D46): una tarifa programada no apaga la de hoy (el insumo se quedaba sin precio hasta esa fecha). Reemplaza a
       // lo programado para esa fecha o después, y la que vale hoy termina cuando empieza la nueva.
@@ -344,7 +353,7 @@ export async function createSupplierPricing(
       await tx.supplierPricing.updateMany({ where: deEsteInsumo, data: { active: false, effectiveTo: ahora } })
     }
 
-    return tx.supplierPricing.create({
+    const creada = await tx.supplierPricing.create({
       data: {
         supplierId,
         rawMaterialId: data.rawMaterialId,
@@ -360,7 +369,10 @@ export async function createSupplierPricing(
         rawMaterial: true,
       },
     })
+    return { pricing: creada, creada: true }
   })
+  const pricing = resultado.pricing
+  if (!resultado.creada) return pricing
 
   // Un precio de compra nuevo (o programado) cambia lo que el reorden va a pedir: queda quién lo puso y desde cuándo vale.
   logAction({
