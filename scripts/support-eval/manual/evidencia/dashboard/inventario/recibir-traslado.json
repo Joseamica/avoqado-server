@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/inventario/recibir-traslado",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297",
-  "version": "develop (PR #555 del DASHBOARD, sin publicar; hz:35560d5d:D3)",
+  "sourceRef": "af2fd3b80e4c77c83f45bcccba4c092efd043005",
+  "version": "sin publicar; sale con el PR de hz:35560d5d:D1 a develop",
   "pasos": [
     {
       "paso": 1,
@@ -13,43 +13,43 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1503,
+      "linea": 1520,
       "cita": "\"requiresAction\": \"Requieren mi acción\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 427,
-      "cita": "<Button onClick={() => setOperation('receive')}><PackageCheck className=\"mr-2 h-4 w-4\" />{t('interVenueTransfers.actions.receive')}</Button>"
+      "linea": 510,
+      "cita": "<Button onClick={() => abrirVentana('receive')}><PackageCheck"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 425,
+      "linea": 508,
       "cita": "{isDestination && (transfer.status === 'IN_TRANSIT' || transfer.status === 'PARTIALLY_RECEIVED') && canReceive && ("
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 159,
-      "cita": ".map(item => ({ itemId: item.id, quantity: receiptAvailable(transfer, item) }))"
+      "linea": 197,
+      "cita": ".map(item => ({ itemId: item.id, quantity: receiptAvailable(foto, item) }))"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 279,
+      "linea": 318,
       "cita": "<Label htmlFor={`${kind}-notes`}>{t('interVenueTransfers.form.notes')}</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1569,
+      "linea": 1586,
       "cita": "\"confirm\": \"Confirmar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1628,
+      "linea": 1645,
       "cita": "\"actionSuccess\": \"El traslado se actualizó correctamente.\","
     }
   ],
@@ -62,7 +62,7 @@
     {
       "permiso": "inventory-transfers:receive",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 426
+      "linea": 509
     },
     {
       "permiso": "inventory:read",
@@ -74,7 +74,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 391
+      "linea": 474
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -87,7 +87,7 @@
     {
       "ruta": "«Si de un insumo no llegó nada, déjalo en 0: no se registra.»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1556
+      "linea": 1573
     },
     {
       "ruta": "Un insumo en 0 no se manda",
@@ -97,37 +97,22 @@
     {
       "ruta": "«Escribe al menos una cantidad mayor que 0.»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1554
-    },
-    {
-      "ruta": "«Otra persona actualizó este traslado mientras capturabas…»",
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1552
+      "linea": 1571
     },
     {
       "ruta": "«Cerrar diferencia»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1566
+      "linea": 1583
     },
     {
       "ruta": "«Rechazar» sólo en el origen y en «Solicitado»",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 410
+      "linea": 493
     },
     {
       "ruta": "«Cancelar» sólo en «Solicitado» o «Aprobado»",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 377
-    },
-    {
-      "ruta": "«No se pudo actualizar el traslado.»",
-      "archivo": "src/locales/es/inventory.json",
-      "linea": 1629
-    },
-    {
-      "ruta": "Cada intento manda una llave nueva",
-      "archivo": "src/services/interVenueTransfer.service.ts",
-      "linea": 138
+      "linea": 460
     },
     {
       "ruta": "«La recepción supera la cantidad pendiente del traslado»",
@@ -138,6 +123,46 @@
       "ruta": "Sin lo recibido ni lo cerrado, queda en recepción parcial",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
       "linea": 107
+    },
+    {
+      "ruta": "«No supimos si se guardó. Vuelve a tocar «Confirmar»…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1647
+    },
+    {
+      "ruta": "La ventana congela su llave y la versión al abrirse; su respuesta sólo toca esa ventana",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 352
+    },
+    {
+      "ruta": "«Este traslado cambió mientras capturabas. Si tú ya habías tocado «Confirmar»…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1569
+    },
+    {
+      "ruta": "«¿Son otras?»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1650
+    },
+    {
+      "ruta": "«Sí, llegaron otras»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1655
+    },
+    {
+      "ruta": "El servidor pregunta «¿Son otras?» si la misma cantidad del mismo insumo entró hace menos de 10 min",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 212
+    },
+    {
+      "ruta": "«Este traslado cambió mientras capturabas…»: no se registra nada",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 783
+    },
+    {
+      "ruta": "«Esta recepción ya se había registrado con otras cantidades…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 762
     }
   ],
   "aparato": {

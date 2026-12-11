@@ -25,6 +25,9 @@ keywords:
   - llegó dañado
   - no me sale el botón Recibir
   - no me deja poner cero
+  - se recibió dos veces
+  - son otras
+  - el traslado cambió mientras capturabas
 ---
 
 ## Antes de empezar
@@ -54,8 +57,11 @@ Arriba, elige la sucursal que recibe. Los traslados son para los negocios que ti
 ## Problemas frecuentes
 
 - Si no sale *Recibir*, revisa la sucursal elegida, que la otra ya lo haya despachado y tus permisos.
-- Si sale «No se pudo actualizar el traslado.» o se cortó el internet, no toques *Confirmar* otra vez: recarga la página y mira *Recibido*. Captura sólo lo que todavía no aparece; en una recepción parcial, repetirla la suma dos veces.
+- Si sale «No supimos si se guardó. Vuelve a tocar «Confirmar»: si ya había entrado, no se registra dos veces.» (se cortó el internet o el servidor no contestó), no cierres la ventana: toca *Confirmar* otra vez. Si ya cerraste la ventana o recargaste, mira *Recibido* antes de capturar otra vez.
+- Si sale «Este traslado cambió mientras capturabas…», ya había entrado otra recepción o se cerró una diferencia (de otra persona, o tu propio envío que no se confirmó) y no se registró nada de lo que capturaste: la ventana se cierra. Revisa *Recibido* y captura sólo lo que falta.
+- Si sale «¿Son otras?», hace menos de 10 minutos ya se recibió esa misma cantidad de ese insumo. Si de verdad llegó otra entrega igual, toca *Sí, llegaron otras*. Si son las mismas, toca *Volver* y pon esas cantidades en 0: ya se registraron. Lo demás que hayas capturado sí se registra al confirmar.
+- Si sale «Esta recepción ya se había registrado con otras cantidades…», cambiaste las cantidades después de un envío que sí había entrado: no se registró lo nuevo. Cierra la ventana, revisa *Recibido* y captura sólo lo que falta.
 - Si todo está en 0, sale «Escribe al menos una cantidad mayor que 0.» y no se registra nada.
-- Si sale «Otra persona actualizó este traslado mientras capturabas.», revisa *Disponible* en cada insumo y corrige la *Cantidad* antes de tocar *Confirmar*.
+- Si dentro de la ventana sale «Este traslado cambió mientras capturabas. Si tú ya habías tocado «Confirmar», tócalo otra vez: no se suma dos veces.», tócalo otra vez sólo si fuiste tú; si no, cierra la ventana y revisa *Recibido*.
 - Si sale «La recepción supera la cantidad pendiente del traslado», ya se recibió o se cerró una parte: recarga y captura sólo lo que falta.
 - Si ya recibiste de más, no captures nada más: pide que lo revise una persona del equipo de Avoqado.
