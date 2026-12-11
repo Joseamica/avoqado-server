@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express'
 import { enlaceParaQuienInvita } from '@/services/dashboard/enlaceDeInvitacion'
 import * as teamService from '../../services/dashboard/team.dashboard.service'
+import { quienAutoriza, quitarPlantillaDactilar } from '../../services/mobile/dactilar/plantillaDactilar.service'
 import { StaffRole } from '@prisma/client'
 
 export async function getTeamMembers(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -163,6 +164,38 @@ export async function removeTeamMember(req: Request, res: Response, next: NextFu
     res.status(200).json({
       message: 'Team member removed successfully',
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1): quitar desde la ficha la huella que se vio (`?revision=`). Contesta lo que contesta el
+ * servicio, tal cual: `{ quitada: true }` o `{ quitada: false, motivo: 'ya-no-estaba' | 'cambio' }`. Quitar nunca descifra nada,
+ * así que no depende de la llave de las plantillas.
+ * @route DELETE /api/v1/dashboard/venues/:venueId/team/:teamMemberId/dactilar?revision=R
+ */
+export async function quitarDactilar(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { venueId, teamMemberId } = req.params
+    const staffId = req.authContext?.userId
+    // Sin esto `quienAutoriza` buscaría la ficha de CUALQUIERA de la sucursal (un filtro `undefined` no filtra).
+    if (!staffId) {
+      res.status(401).json({ error: 'Authentication required' })
+      return
+    }
+
+    const r = await quitarPlantillaDactilar({
+      venueId,
+      staffVenueId: teamMemberId,
+      revision: (req.query as { revision: string }).revision,
+      // Quien está en el panel, en ESTA sucursal (null si sólo es dueña por la organización y no tiene ficha aquí).
+      quitadaPorStaffVenueId: await quienAutoriza({ venueId, staffId }),
+      // …y la bitácora la nombra igual aunque no tenga ficha aquí (nunca `staffId: null` con el actor conocido).
+      actorStaffId: staffId,
+      por: 'dashboard',
+    })
+    res.status(200).json(r)
   } catch (error) {
     next(error)
   }

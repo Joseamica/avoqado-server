@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T00:42:22.674Z",
-  "approvedHash": "8c271ed5542bdc5366225ef8eb607029728aa054542591c9194c0fc744661cc4",
+  "approvedAt": "2026-12-11T01:01:23.243Z",
+  "approvedHash": "69c4dce2db7cef4776f6a3f4f2aa7689e1d0359dc1d7aaaf43a450c777484870",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -760,6 +760,10 @@
         "teams:read",
         "teams:invite"
       ]
+    },
+    "dashboard/equipo/quitar-huella": {
+      "sha256": "f77fd3cde3e574ec958afc61d529dc637c4d9f48e20ee27d088ace8ce8fc45d5",
+      "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {
       "sha256": "5f0ca66fc43365e8f571e9c686fe1b727aa4c3753a861c1a7f24308f2392ed31",
@@ -1865,11 +1869,11 @@
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "6157697bb7663f37e51d9b74ca2e944f63a03f1f7273e670b11f0f3643dfab2c",
+      "sha256": "cb04734f6910e8436d7f05d6d6b1a2236cc9c6530b5b7c49e0916676b8b09124",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "0b59adffc46e42843d957635a833d53287752525637849439ac5c807ef30a634",
+      "sha256": "5c9672601b76bab903ae66308bd3084c29394acce7e911029fc93c8eefb684a4",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
@@ -1877,12 +1881,22 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
-      "sha256": "4bd6ea1f12850938c044895e1b7464cd46541425a36f1f6f93e147e5b44eb5c7",
+      "sha256": "8f85e9f3fca50129c94c13faa9a416b18f34d38b908f36fd298123d796103924",
+      "requiredPermissions": []
+    },
+    "windows/personal/entrar-con-la-huella": {
+      "sha256": "17490f30a16ccc7ef4b281f15415c3119e81fb1e57511729f8738287ab457cb9",
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
       "sha256": "98fdc98c2191faef1db916f04b7eb1ee5c143616037594cb34e95c4a1a1582b6",
       "requiredPermissions": []
+    },
+    "windows/personal/registrar-huellas": {
+      "sha256": "a3a5bf335ddff02e78a8be70889a119760b2ec86a34b4033abc97a53588376f2",
+      "requiredPermissions": [
+        "teams:update"
+      ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
       "sha256": "23a519f9106457f6d7833b135408ab6b326f5c7c7e6f90144e927e8abdebe5a0",

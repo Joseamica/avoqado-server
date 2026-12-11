@@ -30,7 +30,7 @@ import prisma from '../../../../src/utils/prismaClient'
 import * as sessionService from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
-import { relevoAlPrimerUso, switchUserByPin } from '../../../../src/services/mobile/switch-user.mobile.service'
+import { PinIncorrectoError, relevoAlPrimerUso, switchUserByPin } from '../../../../src/services/mobile/switch-user.mobile.service'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service' // mockeado global en setup.ts
 
 const mockPrisma = prisma as any
@@ -526,5 +526,110 @@ describe('switchUserByPin — relevo al primer uso (hz:4e87da3e:D2)', () => {
 
     expect(revokeSessionMock).toHaveBeenCalled()
     expect(createSessionMock.mock.calls[0][0].pendienteDeUso).toBeFalsy()
+  })
+})
+
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1), Task 3: el POS reconoce un dedo y manda el PIN guardado de ESA persona con
+ * `huella: { paraStaffVenueId, huellaRevision }`. El servidor lo acepta sólo como esa persona y sólo con su huella vigente.
+ * Sin `huella` (apps viejas, o `null`) todo es exactamente lo de hoy.
+ */
+describe('switchUserByPin — «este PIN debe ser de esta persona» (huella)', () => {
+  const ANA_SV = 'csvana0000000000000000000'
+  const REV = 'crevision000000000000000a'
+  const huella = { paraStaffVenueId: ANA_SV, huellaRevision: REV }
+  const DE_HOY = {
+    venueId: VENUE,
+    pin: '1234',
+    active: true,
+    staff: { active: true },
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    createSessionMock.mockResolvedValue({ id: SESION_NUEVA })
+    revokeSessionMock.mockResolvedValue(1)
+    mockPrisma.session = {
+      findUnique: jest.fn().mockResolvedValue({ id: SESION_ACTUAL, venueId: VENUE, deviceId: APARATO, revokedAt: null }),
+    }
+    mockPrisma.staffVenue = { findFirst: jest.fn().mockResolvedValue(staffVenueEncontrado({ id: ANA_SV })) }
+    mockPrisma.plantillaDactilar = {
+      findUnique: jest.fn().mockResolvedValue({ venueId: VENUE, revision: REV, quitadaAt: null }),
+    }
+    mockPrisma.venueRolePermission = { findFirst: jest.fn().mockResolvedValue(null) }
+    mockPrisma.venueRoleConfig = { findMany: jest.fn().mockResolvedValue([]) }
+    mockPrisma.activityLog = { create: jest.fn().mockResolvedValue({}) }
+    mockPrisma.$transaction = jest.fn(async (fn: any) => (typeof fn === 'function' ? fn(mockPrisma) : Promise.all(fn)))
+  })
+
+  const llamar = (over: Record<string, unknown> = {}) =>
+    switchUserByPin({ venueId: VENUE, pin: '1234', sesionActualId: SESION_ACTUAL, deviceId: APARATO, ...over } as any)
+  const rechazo = async (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (e: any) => e,
+    )
+
+  it('🔴 sin `huella` la consulta es la de hoy: el `where` no gana llaves y la huella ni se consulta', async () => {
+    await llamar()
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[0][0].where).toEqual(DE_HOY)
+    await llamar({ huella: null })
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[1][0].where).toEqual(DE_HOY)
+    expect(mockPrisma.plantillaDactilar.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('con `huella` de la dueña: la búsqueda agrega SU id, revisa su huella vigente y entra (la misma forma del login)', async () => {
+    const r: any = await llamar({ huella })
+
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[0][0].where).toEqual({ ...DE_HOY, id: ANA_SV })
+    expect(mockPrisma.plantillaDactilar.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { staffVenueId: ANA_SV } }))
+    expect(r.user.id).toBe('staff_ana')
+    expect(r).toHaveProperty('accessToken')
+    expect(createSessionMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 PIN de otra persona e inexistente: 422 HUELLA_PIN_VIEJO, la MISMA respuesta (nunca el 401 «PIN incorrecto»)', async () => {
+    // La búsqueda filtrada por el id de la dueña no encuentra a nadie en ninguno de los dos casos.
+    mockPrisma.staffVenue.findFirst.mockResolvedValue(null)
+    const ajeno: any = await rechazo(llamar({ huella, pin: '2222' }))
+    const inventado: any = await rechazo(llamar({ huella, pin: '9999' }))
+
+    for (const e of [ajeno, inventado]) {
+      expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', message: 'No pude usar tu huella: escribe tu PIN' })
+      expect(e.pinAcerto).toBe(false) // el PIN equivocado SÍ gasta intento, como hoy
+    }
+    expect({ s: ajeno.statusCode, c: ajeno.code, m: ajeno.message }).toEqual({
+      s: inventado.statusCode,
+      c: inventado.code,
+      m: inventado.message,
+    })
+    expect(createSessionMock).not.toHaveBeenCalled()
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['sin huella vigente (quitada)', { venueId: VENUE, revision: REV, quitadaAt: new Date() }],
+    ['sin huella registrada', null],
+    ['con otra revisión (la volvió a registrar)', { venueId: VENUE, revision: 'crevision000000000000000b', quitadaAt: null }],
+  ])('🔴 PIN correcto de la dueña %s ⇒ la MISMA respuesta, devuelve el intento y NO relevó a nadie', async (_caso, fila) => {
+    mockPrisma.plantillaDactilar.findUnique.mockResolvedValue(fila)
+    const e: any = await rechazo(llamar({ huella }))
+
+    expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', message: 'No pude usar tu huella: escribe tu PIN' })
+    expect(e.pinAcerto).toBe(true)
+    expect(revokeSessionMock).not.toHaveBeenCalled()
+    expect(createSessionMock).not.toHaveBeenCalled()
+  })
+
+  it('🔴 con `huella` el rechazo no es `PinIncorrectoError` (el destape del bloqueo lo traduciría a PIN_INCORRECTO)', async () => {
+    mockPrisma.staffVenue.findFirst.mockResolvedValue(null)
+    expect(await rechazo(llamar({ huella }))).not.toBeInstanceOf(PinIncorrectoError)
+    // …y sin `huella` el rechazo sigue siendo el de hoy.
+    expect(await rechazo(llamar())).toBeInstanceOf(PinIncorrectoError)
+  })
+
+  it('con `huella` y `excluirStaffId` (destapar el bloqueo) la búsqueda lleva las dos cosas', async () => {
+    await llamar({ huella, excluirStaffId: 'staff_titular' })
+    expect(mockPrisma.staffVenue.findFirst.mock.calls[0][0].where).toEqual({ ...DE_HOY, id: ANA_SV, staffId: { not: 'staff_titular' } })
   })
 })
