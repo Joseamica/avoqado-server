@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 7c6c77046c2c92045909220af3b783a14683d4a0
+sourceRef: ea5d33f0721527b3979809eb2155110b68e30820
 versionMin: 2.22.2
 keywords:
   - aprobar traslado
@@ -51,7 +51,7 @@ Aprobar y despachar se hacen en la tablet de la sucursal **a la que le piden**. 
 
 ## Problemas frecuentes
 
-- Si no salen los botones, revisa que estés en la sucursal correcta y que tu puesto tenga el permiso de aprobar traspasos; para *Despachar* también el de despachar.
+- Si no sale un botón, revisa que estés en la sucursal correcta y que tu puesto tenga su permiso: *Aprobar* y *Rechazar*, el de aprobar traspasos; *Despachar*, el de despachar; *Cancelar*, el de aprobar en la sucursal que surte y el de pedir traspasos en la que pidió.
 - Si sale «Existencia insuficiente para despachar «<insumo>»», no hay suficiente de ese insumo (antes el mensaje traía un código, o decía «Stock insuficiente para el traslado»). Cuenta ese insumo, o despacha menos desde el panel.
 - Si sale «No se pudo completar», regresa a la lista, abre el traslado y mira el estado: si ya dice *En tránsito*, ya salió.
 

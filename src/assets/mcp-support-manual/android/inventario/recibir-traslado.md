@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 8b61b9c52b1dfcf253793e4190a44b773c0eeffc
+sourceRef: 6beccdfba795ef27cf25c6fc98cc48e285f324aa
 versionMin: 2.22.2
 keywords:
   - recibir traslado
@@ -53,7 +53,7 @@ La sucursal en la que está la tablet tiene que ser la que recibe. *Inventario* 
 
 ## Problemas frecuentes
 
-- Si no sale *Recibir…*, revisa que estés en la sucursal que recibe, que la otra ya lo haya despachado y que tu puesto tenga los permisos de traspasos: la tablet pide el de aprobar para mostrar los botones y el de recibir para guardar.
+- Si no sale *Recibir…*, revisa que estés en la sucursal que recibe, que la otra ya lo haya despachado y que tu puesto tenga el permiso de recibir traspasos.
 - Si sale «No se pudo completar», no toques *Confirmar recepción* otra vez: regresa a la lista, abre el traslado y mira *Recibido*. Captura sólo lo que todavía no aparece; en una recepción parcial, repetirla la suma dos veces.
 - Si sale «No puedes recibir más de lo que falta» (hasta la versión 2.25.79 decía «más de lo despachado»), baja la cantidad: sólo se puede recibir lo que todavía no ha entrado, que es lo que dice *Por recibir* bajo cada insumo.
 - Si sale «Captura al menos una cantidad recibida», pusiste todo en 0: no hay nada que registrar.
