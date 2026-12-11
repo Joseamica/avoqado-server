@@ -2022,6 +2022,22 @@ describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo re
     expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 80, reparte: 80, renglones: { a: 4000, b: 4000 } })
   })
 
+  it('el cupón de una cortesía AUTOMÁTICA SIN tope regala sólo A y B: guarda los $200 que reparte (el combo se cobra)', async () => {
+    const nuevas = mesa()
+    const automatica = { ...cortesia, isAutomatic: true }
+    tx.couponCode.findFirst.mockResolvedValue({ ...(await tx.couponCode.findFirst()), discount: automatica })
+    expect(await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)).toMatchObject({ success: true, amount: 200 })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 200, reparte: 200, renglones: { a: 10000, b: 10000 } })
+  })
+
+  it('el cupón FIJO AUTOMÁTICO de $250 con un combo rebaja sólo A y B: guarda los $200 que reparte', async () => {
+    const nuevas = mesa()
+    const fijoAutomatico = { ...cortesia, id: 'fijo', name: 'Fijo', type: 'FIXED_AMOUNT', value: 250, isAutomatic: true }
+    tx.couponCode.findFirst.mockResolvedValue({ ...(await tx.couponCode.findFirst()), discount: fijoAutomatico })
+    expect(await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)).toMatchObject({ success: true, amount: 200 })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 200, reparte: 200, renglones: { a: 10000, b: 10000 } })
+  })
+
   it('Codex r2 #3: con un «Importe personalizado» y un combo, la cortesía del catálogo regala la cuenta entera (la mesa en $0)', async () => {
     const libre = { ...renglon('libre'), productId: null, product: null }
     const nuevas = mesa([], [renglon('a'), libre, renglon('combo', 'op')])

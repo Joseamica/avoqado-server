@@ -49,6 +49,7 @@ En una cuenta de *Mesas* el cupón se pone en *Acciones* › *Descuentos* › *C
 - En *Mesas*, si dice «Esta cuenta se está cobrando: aplica el cupón antes de cobrar.», primero pon el cupón y después cobra.
 - En *Mesas*, si dice «Esta cuenta tiene cambios guardados en el aparato que todavía no suben…», espera a que suban (con internet tarda segundos) y vuelve a intentarlo. Si habla de «un cobro en efectivo por revisar», lo resuelve un gerente en *Operaciones por revisar*.
 - En *Mesas*, si la cuenta ya tiene un abono, el cupón no se pone: el cupón va antes de cobrar.
+- En *Mesas*, un cupón de pesos fijos rebaja también los combos y las promociones (uno de porcentaje no): un cupón de $170 en una cuenta de dos platillos de $100 con 50 % de descuento y un combo de $100 rebaja $170, repartido también sobre el combo, y la cuenta queda en $30. Si la cuenta ya no tiene nada por rebajar, dice «El cupón "…" no rebaja nada en esta cuenta, así que no se aplicó.» y no se pone.
 - Si dice «Aún no hay promociones. Créalas desde el dashboard.», el negocio no tiene combos ni paquetes activos.
 - Si dice «Pídele a tu administrador el permiso para aplicar promociones.», tu usuario no tiene ese permiso.
 - Si dice «Esta función es parte del plan Pro…», el plan del negocio no incluye promociones.

@@ -573,6 +573,8 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   // orden sin promos conserva su subtotal tal cual (que no siempre es la suma
   // de las líneas — órdenes legacy y contextos parciales dependen de eso).
   const renglonesDeLaCuenta = context.items // D4: el ámbito se anota sobre todos, también las líneas de promoción
+  // hz:39c8d06e:D5 (founder, 11-dic: «B»): un FIJO de toda la cuenta sí cae en el combo, así que se topa con la cuenta completa.
+  const subtotalDeLaCuenta = context.subtotal
   const conPromociones = context.items.some(i => i.orderPromotionId)
   // 🔴 hz:6bbbf4a8:D1: la cortesía de TODA la cuenta sí regala el combo (como «Cortesía en la cuenta» del POS, D13 «b» y la cola sin red):
   // su base es la cuenta entera y se reparte «con promociones» (`cuentaConLaFilaNueva`).
@@ -651,7 +653,12 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       amount = porcentajeEnCentavos(aCentavos(baseDelPorcentaje(discount, context, applicableBase)), discount.value) / 100
       break
     case 'FIXED_AMOUNT':
-      amount = Math.min(discount.value, applicableBase.amount) // Can't discount more than the base
+      // Can't discount more than the base (la de toda la cuenta, con combos, si es de cuenta y no es automático: hz:39c8d06e:D5; un
+      // automático nunca se le encima a un combo, ver arriba).
+      amount = Math.min(
+        discount.value,
+        ALCANCE_DE_CUENTA.has(discount.scope) && !discount.isAutomatic ? subtotalDeLaCuenta : applicableBase.amount,
+      )
       break
     case 'COMP':
       amount = applicableBase.amount // 100% off
@@ -1052,9 +1059,12 @@ function cuentaConLaFilaNueva(
           guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
         })
       : nuevoRepartoDeCuenta({
-          // hz:6bbbf4a8:D1: la cortesía de toda la cuenta va también al combo (su importe ya lo cuenta, `calculateDiscountAmount`).
-          conPromociones: discount.type === 'COMP' && !discount.isAutomatic,
-          base: discount.idsBase ?? null,
+          // hz:39c8d06e:D5 (founder, 11-dic: «B»): el fijo de TODA la cuenta rebaja también el combo, como el POS y Square (visto): va a
+          // todos los renglones de HOY, sin base. hz:6bbbf4a8:D1: la cortesía de toda la cuenta también va al combo (su importe ya lo
+          // cuenta, `calculateDiscountAmount`, y su `idsBase` es nulo). El % de cuenta deja fuera las promociones (D5 de hz:518a5782) y un
+          // AUTOMÁTICO también: nunca se le encima a un combo (`calculateDiscountAmount`).
+          conPromociones: (discount.type === 'FIXED_AMOUNT' || discount.type === 'COMP') && !discount.isAutomatic,
+          base: discount.type === 'FIXED_AMOUNT' && !discount.isAutomatic ? null : (discount.idsBase ?? null),
           tope: discount.tope ?? null,
         })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
