@@ -72,6 +72,7 @@ import { registerPackageComponentSalesTools } from './tools/packageComponentSale
 import { registerProductVariantTools } from './tools/productVariants'
 import { registerDeviceMenuTools } from './tools/deviceMenus'
 import { registerScreenLockTools } from './tools/screenLock'
+import { registerFingerprintTools } from './tools/huellasDactilares'
 import { registerSetDeviceCashRegisterTools } from './tools/setDeviceCashRegister'
 import { registerTrendTools } from './tools/trends'
 import { registerOrganizationTools } from './tools/organizations'
@@ -158,6 +159,7 @@ export function registerAllTools(server: McpServer, scope: McpScope, flags: Tool
   registerMenuTools(server, scope)
   registerCatalogInBulkTools(server, scope) // catálogo en bloque (buscar por código, precios, altas, existencias): sólo el MCP libre
   registerStaffTools(server, scope)
+  registerFingerprintTools(server, scope) // huellas del POS (ver y quitar): sólo /mcp libre (no está en src/mcp/directory/catalog.ts)
   registerRhTools(server, scope)
   registerReviewTools(server, scope)
   registerCustomerTools(server, scope)

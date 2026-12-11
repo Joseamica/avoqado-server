@@ -766,6 +766,10 @@ model Venue {
   // CRM propio: sólo en el venue del equipo de ventas de Avoqado
   crmTeam CrmTeam?
 
+  // Huella en lugar del PIN (hz:45c542ef:D1)
+  plantillasDactilares PlantillaDactilar[]
+  dactilarDeLaSucursal DactilarDeLaSucursal?
+
   @@unique([id, organizationId])
   @@index([organizationId])
   @@index([slug])
@@ -1794,6 +1798,9 @@ model StaffVenue {
 
   loyaltyPromotionsCreated LoyaltyPromotion[] @relation("LoyaltyPromotionCreatedBy")
 
+  /// Huella en lugar del PIN (hz:45c542ef:D1): su plantilla en esta sucursal, o la constancia si se quitó.
+  plantillaDactilar PlantillaDactilar?
+
   @@unique([venueId, posStaffId]) // Asegura que no se duplique posStaffId por venue
   @@unique([staffId, venueId]) // Un staff solo puede tener una relación por venue
   @@unique([venueId, pin]) // ✅ PIN único por venue
@@ -1802,6 +1809,58 @@ model StaffVenue {
   @@index([role])
   @@index([pin]) // ✅ Índice para búsquedas de PIN
   @@index([permissionSetId])
+}
+
+/// Huella en lugar del PIN (hz:45c542ef:D1): la plantilla del dedo de una persona en una sucursal, cifrada. Una por persona y
+/// sucursal. Quitarla no borra la fila: deja la constancia (plantilla y formato en null, `quitadaAt`) y sube `cambio`.
+/// Toda escritura (alta, quitada, baja) sube también `DactilarDeLaSucursal.version` en la misma transacción.
+/// La baja de la persona (`StaffVenue.active` o `Staff.active` a false) la quita un disparador de la base, y borrar la fila
+/// sube la versión (migración …_plantilla_dactilar). Un solo orden de candados en todo el sistema:
+/// Venue → Session → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal.
+model PlantillaDactilar {
+  id                 String     @id @default(cuid())
+  venueId            String
+  venue              Venue      @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  staffVenueId       String     @unique
+  staffVenue         StaffVenue @relation(fields: [staffVenueId], references: [id], onDelete: Cascade)
+  staffId            String
+  /// cuid del alta; lo pone el SERVIDOR al empezarla.
+  revision           String
+  /// Sube con cada alta, quitada o baja de esta persona.
+  cambio             Int        @default(1)
+  formato            String?
+  /// null = quitada (constancia). Nunca sale a un log, ActivityLog, el DASHBOARD ni el MCP.
+  plantillasCifradas Bytes?
+
+  registradaAt              DateTime?
+  registradaPorStaffVenueId String?
+  registradaPorNombre       String?
+  consentimientoVersion     String?
+  /// sha256 del texto del permiso ya lleno que la persona aceptó.
+  consentimientoSha256      String?
+  /// El texto del permiso ya lleno que la persona aceptó (el de `consentimientoSha256`), con la versión del aviso de privacidad.
+  consentimientoTexto       String?
+  /// La persona aceptó tecleando su PIN.
+  aceptadaConPinAt          DateTime?
+  registradaEnTerminalId    String?
+
+  quitadaAt              DateTime?
+  /// 'pos' | 'dashboard' | 'mcp' | 'baja'
+  quitadaPor             String?
+  quitadaPorStaffVenueId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([venueId, quitadaAt])
+}
+
+/// Huella en lugar del PIN (hz:45c542ef:D1): la versión de la lista de huellas de la sucursal. Su fila es el candado de altas,
+/// quitadas y bajas de la sucursal. Ningún disparador la inserta (borrar la sucursal no choca con su llave foránea).
+model DactilarDeLaSucursal {
+  venueId String @id
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  version Int    @default(0)
 }
 
 // ==========================================
@@ -6538,6 +6597,14 @@ model Terminal {
   screenLockEnabled Boolean @default(false)
   /// Minutos sin tocar la caja en reposo: sólo 1, 2, 5 o 10 (CHECK en la base).
   screenLockMinutes Int     @default(2)
+
+  /// Huella en lugar del PIN (hz:45c542ef:D1): el lector de huellas está activado en esta caja. Sólo las cajas activadas, de
+  /// la sucursal y no retiradas, reciben huellas. «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran.
+  dactilarActivadaAt              DateTime?
+  dactilarActivadaPorStaffVenueId String?
+  /// sha256 (hex) del secreto que el SERVIDOR le dio a la caja al activarla (`X-Dactilar-Caja`); el secreto nunca se guarda.
+  /// Reactivar lo cambia; «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran junto con la activación.
+  dactilarSecretoHash             String?
 
   customerDisplayRequest          Json?
   customerDisplayRequestVersion   Int       @default(0)

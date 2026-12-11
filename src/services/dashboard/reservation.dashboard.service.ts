@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
+import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
@@ -1567,6 +1568,11 @@ export async function cancelReservation(
 
   // hz:fa9494ad:D1: el anticipo que seguía por pagar ya no se puede pagar: su liga se vence (sin esperar a Stripe).
   vencerLigasAlCancelar([updated])
+
+  // hz:cc60a312:D2: si canceló el NEGOCIO (panel, quitar de la clase, MCP), la clienta se entera por correo y WhatsApp, cada uno si hay
+  // el dato. Si canceló ella (liga) ya lo sabe y la liga ya le manda su correo. Ya guardado y sin esperarlo: un aviso que falla no
+  // deshace la cancelación.
+  if (cancelledBy !== 'CUSTOMER') void avisarClaseCancelada({ venueId, reservationIds: [updated.id], tipo: 'RESERVACION' })
 
   return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
 }

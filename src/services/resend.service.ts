@@ -193,7 +193,7 @@ export async function sendKycDocumentUploadedNotification(data: KycDocumentUploa
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -206,7 +206,7 @@ export async function sendKycDocumentUploadedNotification(data: KycDocumentUploa
 
     <!-- Title Section -->
     <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000; line-height: 1.2;">
-      ${data.venueName} subi&oacute; ${data.documentLabel}
+      ${escapeHtml(data.venueName)} subi&oacute; ${escapeHtml(data.documentLabel)}
     </h1>
     <p style="margin: 0 0 24px 0; font-size: 14px; color: #666;">
       ${uploadedAt}
@@ -225,11 +225,11 @@ export async function sendKycDocumentUploadedNotification(data: KycDocumentUploa
     </h2>
     <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
       <tbody>
-        ${row('Negocio', data.venueName)}
-        ${row('Documento', data.documentLabel)}
-        ${row('Archivo', data.fileName)}
-        ${row('Estado del KYC', data.kycStatus)}
-        ${row('Enlace', `<a href="${data.downloadUrl}" style="color: #000; text-decoration: underline;">Abrir documento</a>`)}
+        ${row('Negocio', escapeHtml(data.venueName))}
+        ${row('Documento', escapeHtml(data.documentLabel))}
+        ${row('Archivo', escapeHtml(data.fileName))}
+        ${row('Estado del KYC', escapeHtml(data.kycStatus))}
+        ${row('Enlace', `<a href="${escapeHtml(data.downloadUrl)}" style="color: #000; text-decoration: underline;">Abrir documento</a>`)}
       </tbody>
     </table>
 
@@ -329,7 +329,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Nueva solicitud KYC - ${data.venueName}</title>
+          <title>Nueva solicitud KYC - ${escapeHtml(data.venueName)}</title>
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
           <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -345,13 +345,13 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
               <p style="font-size: 18px; margin-bottom: 20px; color: #333;">Hola equipo Avoqado,</p>
 
               <p style="font-size: 16px; margin-bottom: 25px; color: #555;">
-                <strong>${data.venueName}</strong> ha completado el onboarding y ha enviado sus documentos KYC para revisión.
+                <strong>${escapeHtml(data.venueName)}</strong> ha completado el onboarding y ha enviado sus documentos KYC para revisión.
               </p>
 
               <!-- Venue Info Box -->
               <div style="background: #f8f9ff; border-left: 4px solid #667eea; padding: 20px; margin: 30px 0; border-radius: 0 8px 8px 0;">
                 <p style="font-size: 14px; margin: 0 0 10px 0; color: #666;">
-                  🏢 <strong>Venue:</strong> ${data.venueName}
+                  🏢 <strong>Venue:</strong> ${escapeHtml(data.venueName)}
                 </p>
                 <p style="font-size: 14px; margin: 0; color: #666;">
                   🆔 <strong>ID:</strong> <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px; font-family: monospace;">${data.venueId}</code>
@@ -1217,15 +1217,15 @@ export async function sendNotificationEmail(
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>${title}</title>
+          <title>${escapeHtml(title)}</title>
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
           <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
             <img src="https://avoqado.io/isotipo.svg" width="32" height="32" alt="Avoqado" style="display: block; margin-bottom: 28px;">
 
-            <h1 style="margin: 0 0 20px; font-size: 24px; font-weight: 400; color: #000000;">${title}</h1>
+            <h1 style="margin: 0 0 20px; font-size: 24px; font-weight: 400; color: #000000;">${escapeHtml(title)}</h1>
 
-            <p style="font-size: 15px; line-height: 1.7; margin: 0 0 28px; color: #000000; white-space: pre-line;">${message}</p>
+            <p style="font-size: 15px; line-height: 1.7; margin: 0 0 28px; color: #000000; white-space: pre-line;">${escapeHtml(message)}</p>
 
             ${
               actionUrl
@@ -1381,9 +1381,9 @@ Descargar: ${data.blumonExcelUrl}
       .map(
         doc => `
         <tr>
-          <td style="padding: 12px 15px; border-bottom: 1px solid #e0e0e0; font-size: 14px;">${doc.name}</td>
+          <td style="padding: 12px 15px; border-bottom: 1px solid #e0e0e0; font-size: 14px;">${escapeHtml(doc.name)}</td>
           <td style="padding: 12px 15px; border-bottom: 1px solid #e0e0e0; text-align: center;">
-            <a href="${doc.url}" style="background: #667eea; color: white; padding: 8px 16px; text-decoration: none; border-radius: 5px; font-size: 13px; display: inline-block;">Ver documento</a>
+            <a href="${escapeHtml(doc.url)}" style="background: #667eea; color: white; padding: 8px 16px; text-decoration: none; border-radius: 5px; font-size: 13px; display: inline-block;">Ver documento</a>
           </td>
         </tr>
       `,
@@ -1398,7 +1398,7 @@ Descargar: ${data.blumonExcelUrl}
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Nueva Alta de Comercio - ${data.venueName}</title>
+          <title>Nueva Alta de Comercio - ${escapeHtml(data.venueName)}</title>
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
           <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -1406,7 +1406,7 @@ Descargar: ${data.blumonExcelUrl}
             <div style="text-align: left; padding: 0 0 20px;">
               <img src="https://avoqado.io/isotipo.svg" width="32" height="32" alt="Avoqado" style="display: block; margin-bottom: 24px;">
               <h1 style="color: white; margin: 0; font-size: 24px; font-weight: bold;">Nueva Alta de Comercio</h1>
-              <p style="color: #a0aec0; margin: 10px 0 0 0; font-size: 16px;">${data.venueName} • ${entityTypeDisplay}</p>
+              <p style="color: #a0aec0; margin: 10px 0 0 0; font-size: 16px;">${escapeHtml(data.venueName)} • ${entityTypeDisplay}</p>
             </div>
 
             <!-- Content -->
@@ -1420,17 +1420,17 @@ Descargar: ${data.blumonExcelUrl}
                 <table style="width: 100%; border-collapse: collapse;">
                   <tr>
                     <td style="padding: 8px 0; color: #666; width: 40%;">Nombre:</td>
-                    <td style="padding: 8px 0; color: #333; font-weight: 600;">${data.venueName}</td>
+                    <td style="padding: 8px 0; color: #333; font-weight: 600;">${escapeHtml(data.venueName)}</td>
                   </tr>
                   <tr>
                     <td style="padding: 8px 0; color: #666;">Tipo de Entidad:</td>
                     <td style="padding: 8px 0; color: #333; font-weight: 600;">${entityTypeDisplay}</td>
                   </tr>
-                  ${data.businessActivity ? `<tr><td style="padding: 8px 0; color: #666;">Giro:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${data.businessActivity}</td></tr>` : ''}
-                  ${data.rfc ? `<tr><td style="padding: 8px 0; color: #666;">RFC:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${data.rfc}</td></tr>` : ''}
-                  ${data.clabe ? `<tr><td style="padding: 8px 0; color: #666;">CLABE:</td><td style="padding: 8px 0; color: #333; font-weight: 600; font-family: monospace;">${data.clabe}</td></tr>` : ''}
-                  ${data.bankName ? `<tr><td style="padding: 8px 0; color: #666;">Banco:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${data.bankName}</td></tr>` : ''}
-                  ${data.accountHolder ? `<tr><td style="padding: 8px 0; color: #666;">Titular:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${data.accountHolder}</td></tr>` : ''}
+                  ${data.businessActivity ? `<tr><td style="padding: 8px 0; color: #666;">Giro:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${escapeHtml(data.businessActivity)}</td></tr>` : ''}
+                  ${data.rfc ? `<tr><td style="padding: 8px 0; color: #666;">RFC:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${escapeHtml(data.rfc)}</td></tr>` : ''}
+                  ${data.clabe ? `<tr><td style="padding: 8px 0; color: #666;">CLABE:</td><td style="padding: 8px 0; color: #333; font-weight: 600; font-family: monospace;">${escapeHtml(data.clabe)}</td></tr>` : ''}
+                  ${data.bankName ? `<tr><td style="padding: 8px 0; color: #666;">Banco:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${escapeHtml(data.bankName)}</td></tr>` : ''}
+                  ${data.accountHolder ? `<tr><td style="padding: 8px 0; color: #666;">Titular:</td><td style="padding: 8px 0; color: #333; font-weight: 600;">${escapeHtml(data.accountHolder)}</td></tr>` : ''}
                 </table>
               </div>
 
@@ -1442,13 +1442,13 @@ Descargar: ${data.blumonExcelUrl}
                 <table style="width: 100%; border-collapse: collapse;">
                   <tr>
                     <td style="padding: 8px 0; color: #666; width: 40%;">Nombre:</td>
-                    <td style="padding: 8px 0; color: #333; font-weight: 600;">${data.ownerName}</td>
+                    <td style="padding: 8px 0; color: #333; font-weight: 600;">${escapeHtml(data.ownerName)}</td>
                   </tr>
                   <tr>
                     <td style="padding: 8px 0; color: #666;">Email:</td>
-                    <td style="padding: 8px 0; color: #333;"><a href="mailto:${data.ownerEmail}" style="color: #667eea;">${data.ownerEmail}</a></td>
+                    <td style="padding: 8px 0; color: #333;"><a href="mailto:${escapeHtml(data.ownerEmail)}" style="color: #667eea;">${escapeHtml(data.ownerEmail)}</a></td>
                   </tr>
-                  ${data.ownerPhone ? `<tr><td style="padding: 8px 0; color: #666;">Teléfono:</td><td style="padding: 8px 0; color: #333;"><a href="tel:${data.ownerPhone}" style="color: #667eea;">${data.ownerPhone}</a></td></tr>` : ''}
+                  ${data.ownerPhone ? `<tr><td style="padding: 8px 0; color: #666;">Teléfono:</td><td style="padding: 8px 0; color: #333;"><a href="tel:${escapeHtml(data.ownerPhone)}" style="color: #667eea;">${escapeHtml(data.ownerPhone)}</a></td></tr>` : ''}
                 </table>
               </div>
 
@@ -1476,7 +1476,7 @@ Descargar: ${data.blumonExcelUrl}
               <!-- Footer Info -->
               <div style="background: #f0f0f0; border-radius: 10px; padding: 20px; text-align: center;">
                 <p style="font-size: 13px; color: #666; margin: 0 0 10px 0;">
-                  <strong>Aprobado por:</strong> ${data.approvedBy}
+                  <strong>Aprobado por:</strong> ${escapeHtml(data.approvedBy)}
                 </p>
                 <p style="font-size: 13px; color: #666; margin: 0 0 10px 0;">
                   <strong>Fecha:</strong> ${approvalDateFormatted}

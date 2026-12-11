@@ -49,7 +49,7 @@ export const createTransfer = async (req: Request, res: Response, next: NextFunc
   try {
     const { venueId } = req.params
     const staffId = req.authContext?.userId || ''
-    const { fromLocationName, toLocationName, items, notes, staffName } = req.body
+    const { fromLocationName, toLocationName, items, notes } = req.body
 
     if (!fromLocationName || !toLocationName) {
       return res.status(400).json({ success: false, message: 'fromLocationName y toLocationName son requeridos' })
@@ -62,7 +62,6 @@ export const createTransfer = async (req: Request, res: Response, next: NextFunc
     const result = await transferService.createTransfer({
       venueId,
       staffId,
-      staffName: staffName || 'Staff',
       fromLocationName,
       toLocationName,
       items,
@@ -84,13 +83,15 @@ export const updateStatus = async (req: Request, res: Response, next: NextFuncti
   try {
     const { venueId, id } = req.params
     const staffId = req.authContext?.userId || ''
-    const { status } = req.body
+    const { status, fromStatus } = req.body
 
     if (!status) {
       return res.status(400).json({ success: false, message: 'status es requerido' })
     }
 
-    const result = await transferService.updateStatus(id, venueId, status, staffId)
+    // fromStatus: el estado que la tablet vio (opcional; las apps viejas no lo mandan) (hz:a96be2f0:D2)
+    const visto = typeof fromStatus === 'string' ? fromStatus : undefined
+    const result = await transferService.updateStatus(id, venueId, status, staffId, visto)
 
     return res.json({ success: true, data: result })
   } catch (error) {

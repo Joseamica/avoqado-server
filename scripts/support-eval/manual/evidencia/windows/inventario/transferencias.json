@@ -1,0 +1,112 @@
+{
+  "pagina": "windows/inventario/transferencias",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c",
+  "version": "2.25.78-escritorio",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 79,
+      "cita": "TRANSFERS(\"Transferencias\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt",
+      "linea": 103,
+      "cita": "contentDescription = \"Crear transferencia\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt",
+      "linea": 102,
+      "cita": "text = \"Ubicación de origen\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt",
+      "linea": 125,
+      "cita": "text = \"Ubicación de destino\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt",
+      "linea": 160,
+      "cita": "text = \"+ Agregar artículo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt",
+      "linea": 414,
+      "cita": "Text(\"Agregar (${selected.size})\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt",
+      "linea": 245,
+      "cita": "else \"Crear transferencia\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt",
+      "linea": 242,
+      "cita": "text = \"Enviar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt",
+      "linea": 254,
+      "cita": "text = \"Completar\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt",
+      "linea": 58,
+      "cita": "title = \"¿Cancelar la transferencia?\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt",
+      "linea": 63,
+      "cita": "text = \"Cancelar transferencia\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4128
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 604
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Si aparece «Sin conexión: las transferencias necesitan internet.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
+      "linea": 163
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Si aparece «No supimos si se guardó: revisa la lista antes de repetirlo.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
+      "linea": 164
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

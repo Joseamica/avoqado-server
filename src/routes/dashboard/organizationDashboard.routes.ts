@@ -5,7 +5,8 @@
  */
 import { Router, Request, Response, NextFunction } from 'express'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
-import { esDuenoDeEstaOrganizacionOSuperadmin } from '@/services/access/duenoDeEstaOrganizacion'
+import { esDuenoDeEstaOrganizacionOSuperadmin, esSesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
+import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '@/services/access/supervisorDeLaOrganizacion'
 import { z } from 'zod'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
@@ -24,6 +25,7 @@ import * as orgVenueAccessService from '../../services/organization-dashboard/or
 import { grantVenueAccessSchema, listCandidatesSchema } from '../superadmin/venue-access.schemas'
 import * as orgMessagesService from '../../services/organization-dashboard/orgMessages.service'
 import * as activityLogService from '../../services/dashboard/activity-log.service'
+import { orgActivityLogQuerySchema } from '../../schemas/dashboard/activityLog.schema'
 import { getOrgTerminalLocations } from '../../services/promoters/terminalLocation.service'
 import {
   GetOrgTerminalSchema,
@@ -150,6 +152,47 @@ async function requireOrgManager(req: Request, res: Response, next: NextFunction
     }
 
     next()
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * ¿Puede esta sesión leer el «Registro de actividad» de TODA la organización? (hz:7dcf398f:D1). Con `checkOrgAccess`
+ * solo, una cajera de UNA sucursal leía por la API quién hizo qué en TODAS las sucursales.
+ *
+ * - «Ver como»: cuenta lo que vería la persona o el puesto simulado, nunca quién opera, y sólo si quien opera sigue
+ *   siendo superadmin en la base (modo persona: esa persona es dueña; modo puesto: el puesto es OWNER en la org del token).
+ * - Fuera de «Ver como», sólo desde el propio panel: una sesión de aparato abierta por PIN (TPV, POS) o la de la ayuda
+ *   por WhatsApp es de UNA sucursal (`esSesionDelPanel`), aunque la cuenta tenga otro puesto en otro lado. Y ahí:
+ *   - superadmin de verdad (en la base, aunque su token diga otro puesto);
+ *   - el dueño, con la regla con la que ya hereda OWNER en cada sucursal de su organización (`esDuenoDeLaOrganizacion`:
+ *     fila OWNER de la org, o la cuenta vieja que es miembro y OWNER de una sucursal suya), así que no le abre nada que
+ *     no viera sucursal por sucursal (`activity:read`, sólo OWNER).
+ *
+ * Es quien abre esa pantalla en el DASHBOARD (`OwnerProtectedRoute`). A propósito más amplia que `requireOrgOwner`:
+ * ésa deja fuera a la cuenta vieja, que hoy sí la usa.
+ */
+async function puedeLeerLaBitacoraDeLaOrg(sesion: any, orgId: string): Promise<boolean> {
+  if (!sesion?.userId || !orgId) return false
+  if (sesion.isImpersonating) {
+    if (!(await esSuperadminReal(sesion.realUserId ?? sesion.userId))) return false
+    if (sesion.impersonation?.mode === 'role') return sesion.role === 'OWNER' && sesion.orgId === orgId
+    return esDuenoDeLaOrganizacion(sesion.userId, orgId)
+  }
+  if (!esSesionDelPanel(sesion)) return false
+  if (await esSuperadminReal(sesion.userId)) return true
+  return esDuenoDeLaOrganizacion(sesion.userId, orgId)
+}
+
+async function requireDuenoDeLaOrganizacion(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (await puedeLeerLaBitacoraDeLaOrg((req as any).authContext, req.params.orgId)) return next()
+    return res.status(403).json({
+      success: false,
+      error: 'owner_required',
+      message: 'Sólo el dueño de la organización puede ver el registro de actividad.',
+    })
   } catch (error) {
     next(error)
   }
@@ -1632,32 +1675,41 @@ router.post(
  * GET /dashboard/organizations/:orgId/activity-log
  * Query activity logs with filters and pagination
  */
-router.get('/:orgId/activity-log', authenticateTokenMiddleware, checkOrgAccess, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { orgId } = req.params
-    const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query
+router.get(
+  '/:orgId/activity-log',
+  authenticateTokenMiddleware,
+  checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
+  validateRequest(orgActivityLogQuerySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { orgId } = req.params
+      const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query as z.infer<
+        typeof orgActivityLogQuerySchema
+      >['query']
 
-    const result = await activityLogService.queryActivityLogs({
-      organizationId: orgId,
-      venueId: venueId as string | undefined,
-      staffId: staffId as string | undefined,
-      action: action as string | undefined,
-      entity: entity as string | undefined,
-      search: search as string | undefined,
-      startDate: startDate as string | undefined,
-      endDate: endDate as string | undefined,
-      page: page ? parseInt(page as string, 10) : undefined,
-      pageSize: pageSize ? parseInt(pageSize as string, 10) : undefined,
-    })
+      const result = await activityLogService.queryActivityLogs({
+        organizationId: orgId,
+        venueId,
+        staffId,
+        action,
+        entity,
+        search,
+        startDate,
+        endDate,
+        page,
+        pageSize,
+      })
 
-    res.json({
-      success: true,
-      data: result,
-    })
-  } catch (error) {
-    next(error)
-  }
-})
+      res.json({
+        success: true,
+        data: result,
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 /**
  * GET /dashboard/organizations/:orgId/activity-log/actions
@@ -1667,6 +1719,7 @@ router.get(
   '/:orgId/activity-log/actions',
   authenticateTokenMiddleware,
   checkOrgAccess,
+  requireDuenoDeLaOrganizacion,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params

@@ -22,6 +22,7 @@ keywords:
   - última actividad
   - me dice que lo vea en el panel
   - corte viejo
+  - el total del cierre del día no cuadra
 ---
 
 ## Antes de empezar
@@ -44,7 +45,8 @@ keywords:
 - La tablet trae *Llegó después* sólo de los cortes más recientes del *Historial* (unos 20). En un corte firmado más viejo, debajo de la frase del corte sale «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»: lo que le llegue tarde ya no baja a la tablet. Ábrelo en el panel, en *Ventas* › *Turnos de caja*, sección *Caja física*. En los cortes abiertos, parciales o recientes esa línea no sale.
 - Los cortes de antes de la actualización: si un corte se firmó antes de que llegara *Llegó después* y en la primera semana tras la actualización llega tarde un cobro de ese corte, su *Desglose por método de pago* puede cambiar. El *Efectivo esperado*, el *Conteo real* y la diferencia firmados no cambian.
 - El efectivo que no entró a ninguna caja (por ejemplo, de un aparato con la caja «Ninguna») no sale en ningún corte: en *Más* › *Cierre del día*, la tabla *Cajas* lo suma en la fila «Sin caja».
+- En *Más* › *Cierre del día*, si algo llegó después de cerrar, el *Debe haber* del *Total* es mayor que la suma de las cajas: cada renglón de caja deja su corte como se firmó y el *Total* sí suma lo que llegó después. Para ver qué fue, abre ese corte en *Más* › *Caja* › *Historial*.
 
 ## Sin internet
 
-Si cierras la caja sin conexión, el corte dice «Diferencia por confirmar» en vez de *Sobrante* o *Faltante*, y *Llegó después* no se actualiza: lo nuevo aparece al volver la conexión. *Ver más* también necesita conexión.
+Si cierras la caja sin conexión, el corte no dice *Sobrante* ni *Faltante*: si tu conteo no cuadra con lo cobrado en este aparato dice «Diferencia por confirmar», y si cuadra, *Diferencia* en $0.00. Abajo avisa que sólo cuenta lo cobrado en este aparato; al volver la conexión se calcula sola. *Llegó después* tampoco se actualiza sin conexión: lo nuevo aparece al volver. *Ver más* también necesita conexión.

@@ -10,8 +10,8 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.78
 sourceRepo: avoqado-android
-sourceRef: aa464d0e7a7f5f1c5d7f5c518d5a05ba8188fb33
-deviceTested: 2026-12-09
+sourceRef: eae03a684d6b06530c6bc188fce4acfc5a286202
+deviceTested: 2026-12-10
 keywords:
   - el servidor rechazó un cambio
   - no me deja cobrar la mesa
@@ -21,6 +21,8 @@ keywords:
   - operación necesita revisión
   - operaciones por revisar mesa
   - marcar resuelta
+  - el servidor rechazó esta ronda
+  - productos en rojo en la mesa
 ---
 
 ## Antes de empezar
@@ -39,4 +41,4 @@ Al tocar *Pagar* sale *Esta mesa tiene un cambio que el servidor rechazó: un ge
 - *Dice que la mesa tiene cambios sin sincronizar*. Todavía no hay respuesta del servidor: revisa el internet y espera. El aviso cambia solo cuando llega la respuesta.
 - *No imprime la pre-cuenta*. Con un cambio rechazado tampoco se imprime hasta resolverlo.
 - *No veo Marcar resuelta*. Tu usuario no puede resolver operaciones: pide a un gerente.
-- *La línea rechazada sigue pintada como por sincronizar*. Sal de la mesa y vuelve a entrar.
+- *En la mesa sale en rojo «El servidor rechazó esta ronda»*. Son los productos que el servidor no aceptó: no están en la cuenta. Desaparecen solos en cuanto un gerente toca *Marcar resuelta*.

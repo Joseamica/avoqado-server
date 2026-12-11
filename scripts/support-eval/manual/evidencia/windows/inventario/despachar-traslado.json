@@ -1,0 +1,123 @@
+{
+  "pagina": "windows/inventario/despachar-traslado",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd",
+  "version": "2.25.76",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 79,
+      "cita": "INTER_VENUE(\"Traslados\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 130,
+      "cita": "label = { Text(\"Requiere mi acción\") },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 359,
+      "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 193,
+      "cita": "fun approve(id: String) = mutate(\"Traslado aprobado\") { api.approve(id) }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 197,
+      "cita": "/** Despacho v1: manda TODO lo solicitado (short-ship se hace en dashboard). */"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 362,
+      "cita": "PrimaryButton(text = \"Despachar\", onClick = { viewModel.dispatchAll(d.id) }, isLoading = isMutating)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 208,
+      "cita": "mutate(\"Traslado despachado\", movesStock = true) { api.dispatch(id, body) }"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1890
+    },
+    {
+      "permiso": "inventory-transfers:approve",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 499
+    },
+    {
+      "permiso": "inventory-transfers:dispatch",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1926
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 585
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Cualquier fallo sólo enseña el error; no hay cola",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 323
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Aprobar y despachar sólo en el origen; cancelar antes del envío",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt",
+      "linea": 210
+    },
+    {
+      "ruta": "Confirmar «Cancelar traslado»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 373
+    },
+    {
+      "ruta": "Motivo de mínimo 3 caracteres",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 407
+    },
+    {
+      "ruta": "«Existencia insuficiente para despachar…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 532
+    },
+    {
+      "ruta": "«Stock insuficiente para el traslado»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 138
+    },
+    {
+      "ruta": "Ya despachado no se puede volver a despachar ni cancelar",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 53
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -304,6 +304,8 @@ export async function getTeamMember(venueId: string, teamMemberId: string) {
           timezone: true,
         },
       },
+      // Huella (hz:45c542ef:D1): `select` explícito. La plantilla cifrada NUNCA sale al DASHBOARD.
+      plantillaDactilar: { select: { revision: true, registradaAt: true, registradaPorNombre: true, quitadaAt: true } },
     },
   })
 
@@ -364,6 +366,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string) {
   const totalTips = Number(tipStats._sum?.tipAmount ?? 0)
   const totalOrders = orderStats._count ?? 0
   const averageRating = Number(ratingStats._avg?.overallRating ?? 0)
+  const huellaVigente = staffVenue.plantillaDactilar && !staffVenue.plantillaDactilar.quitadaAt ? staffVenue.plantillaDactilar : null
 
   return {
     id: staffVenue.id,
@@ -382,6 +385,14 @@ export async function getTeamMember(venueId: string, teamMemberId: string) {
     averageRating,
     venue,
     currentAssignments,
+    // Sólo si está vigente (una constancia de quitada no cuenta). Nunca la plantilla.
+    huellaDactilar: huellaVigente
+      ? {
+          revision: huellaVigente.revision,
+          registradaAt: huellaVigente.registradaAt,
+          registradaPorNombre: huellaVigente.registradaPorNombre,
+        }
+      : null,
   }
 }
 

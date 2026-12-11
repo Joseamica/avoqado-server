@@ -38,6 +38,9 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import * as devolucionDelDeposito from '@/services/payments/devolucionDelDeposito'
+import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
+
+jest.mock('@/services/reservation/avisosDeClase', () => ({ avisarClaseCancelada: jest.fn().mockResolvedValue(undefined) }))
 
 // Valores de prueba armados por una función, para que ningún escáner los tome por secretos.
 const fijo = (n: string) => `Fijo-${n}-1!`
@@ -2309,6 +2312,28 @@ describe('Reservation Dashboard Service', () => {
             }),
           }),
         )
+      })
+
+      // hz:cc60a312:D2: quien cancela es el negocio ⇒ la clienta recibe el aviso (correo y WhatsApp); si cancela ella, no.
+      it('avisa a la clienta cuando cancela el personal, una sola vez, como reservación suelta', async () => {
+        prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CONFIRMED' }))
+        prismaMock.reservation.update.mockResolvedValue(createMockReservation({ status: 'CANCELLED' }))
+        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(createMockReservation({ status: 'CANCELLED' }))
+
+        await cancelReservation(VENUE_ID, 'res-1', STAFF_ID, 'Cancelada por staff')
+
+        expect(avisarClaseCancelada).toHaveBeenCalledTimes(1)
+        expect(avisarClaseCancelada).toHaveBeenCalledWith({ venueId: VENUE_ID, reservationIds: ['res-1'], tipo: 'RESERVACION' })
+      })
+
+      it('no la avisa cuando cancela ella misma', async () => {
+        prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CONFIRMED' }))
+        prismaMock.reservation.update.mockResolvedValue(createMockReservation({ status: 'CANCELLED' }))
+        prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(createMockReservation({ status: 'CANCELLED' }))
+
+        await cancelReservation(VENUE_ID, 'res-1', 'CUSTOMER')
+
+        expect(avisarClaseCancelada).not.toHaveBeenCalled()
       })
 
       it('should transition CONFIRMED -> CANCELLED', async () => {

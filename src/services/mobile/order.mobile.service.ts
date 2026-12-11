@@ -2,6 +2,7 @@ import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
+import { nombreDeLaClienta } from '../../utils/nombreDeLaClienta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
@@ -707,13 +708,21 @@ export interface OrderDetailResponse {
   etiqueta?: string | null
   /** Attached customer (Cliente tab) — needed to read their loyalty balance. */
   customerId: string | null
+  /**
+   * Aditivo (hz:d8f737a3:D6): el NOMBRE de la clienta ligada (`customerId`), aparte de la etiqueta `customerName`. Sólo el nombre: el
+   * detalle lo lee quien tiene `orders:read`, no `customers:read`. null sin clienta o si no tiene nombre.
+   */
+  customerDisplayName?: string | null
   specialRequests: string | null
   /** TABLE_SERVICE: comensales — editable from the check panel. */
   covers: number | null
   /** Cumplimiento: DINE_IN | TAKEOUT | DELIVERY | PICKUP. */
   orderType: string
-  /** Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita). */
-  discounts: Array<{ id: string; name: string; amount: number; congeladoPorVales: boolean }>
+  /**
+   * Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita).
+   * hz:39c8d06e:D2: `discountId` = el del catálogo (null en el manual); la caja lo quita de «Disponibles».
+   */
+  discounts: Array<{ id: string; discountId: string | null; name: string; amount: number; congeladoPorVales: boolean }>
   /** Cobros por servicio aplicados — SUMAN al total (ingreso gravable). */
   serviceChargeAmount: number
   serviceCharges: Array<{ id: string; serviceChargeId: string | null; name: string; amount: number; isAutomatic: boolean }>
@@ -3420,6 +3429,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       servedBy: {
         select: { firstName: true, lastName: true },
       },
+      // hz:d8f737a3:D6: el panel «Cliente» enseña a la clienta ligada, no la etiqueta. Sólo su nombre (Codex r1 #1).
+      customer: { select: { firstName: true, lastName: true } },
       serviceCharges: true,
       items: {
         include: {
@@ -3466,7 +3477,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, name: true, amount: true, reparto: true },
+        select: { id: true, discountId: true, name: true, amount: true, reparto: true },
       },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
@@ -3545,6 +3556,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // The ATTACHED customer (Cliente tab). Additive: the POS needs it to read
     // that customer's loyalty balance for "Recompensas".
     customerId: flattenedOrder.customerId ?? null,
+    // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
+    customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
     specialRequests: flattenedOrder.specialRequests,
     covers: flattenedOrder.covers ?? null,
     orderType: flattenedOrder.type,
@@ -3552,6 +3565,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D15: `congeladoPorVales` = la rebaja quedó fija al cobrar vales (Mesas pinta su «Quitar» en gris). Una app vieja lo ignora.
     discounts: (flattenedOrder.orderDiscounts || []).map((d: any) => ({
       id: d.id,
+      discountId: d.discountId ?? null,
       name: d.name,
       amount: Number(d.amount),
       congeladoPorVales: esFilaDeValeV7(d.reparto),

@@ -192,6 +192,11 @@
       "ruta": "En pantalla va debajo de la frase del corte firmado; el corte parcial no la enseña",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
       "linea": 510
+    },
+    {
+      "ruta": "Cierre del día: el «Debe haber» del Total suma lo que llegó después; el renglón de cada caja no (la app no pinta ese renglón: hz:e442c30d:D2)",
+      "archivo": "avoqado-server/src/services/mobile/end-of-day.mobile.service.ts",
+      "linea": 316
     }
   ],
   "aparato": {

@@ -2,7 +2,7 @@
   "pagina": "windows/caja/llego-despues-del-corte",
   "sourceRepo": "avoqado-android",
   "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a",
-  "version": "rama d1-ronda4 en 04025ff8e (árbol 2.25.76-escritorio, sin publicar; sale en 2.25.77 o después)",
+  "version": "v2.25.77-148 (c3569effb, el commit de la versión enviada a la Tienda)",
   "pasos": [
     {
       "paso": 1,
@@ -192,26 +192,35 @@
       "ruta": "En pantalla va debajo de la frase del corte firmado; el corte parcial no la enseña",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
       "linea": 510
+    },
+    {
+      "ruta": "Cierre del día: el «Debe haber» del Total suma lo que llegó después; el renglón de cada caja no (la app no pinta ese renglón: hz:e442c30d:D2)",
+      "archivo": "avoqado-server/src/services/mobile/end-of-day.mobile.service.ts",
+      "linea": 316
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "aparato": "POS de WINDOWS del laboratorio del Alien",
-    "version": "2.25.76-escritorio (73), compilado en el WSL del Alien de 172d8dc48 (rama d1-ronda4), contra un SERVIDOR local propio en el 3052 (rama d1-ronda4-servidor 952627dec) por un reenviador y Toxiproxy, base desechable",
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS del laboratorio del Alien (escritorio)",
+    "version": "2.25.77-escritorio, copia de PRUEBA compilada en el WSL del Alien del tag v2.25.77-148 (c3569effb, versionCode 148), contra un SERVIDOR local propio (develop 6d46389df) con Toxiproxy delante y base desechable",
+    "apkSha256": "51b0e23795acaee59e4a4339536a222870b6de406dc2075545bcf1ab69cfce49",
+    "fecha": "2026-12-10",
     "fotos": [
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-A-03-hoja-cerrar-anuncio.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-A-05-tras-cerrar.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-C-09-antes-de-soltar.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-C-10-tras-soltar.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-C-11-historial.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-C-12-corte-detalle.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-E-10-corte-1.png",
-      "docs/audit/2026-12-03-usar-caja-en-este-aparato/full-testing-v12/windows/fotos/W-G-06-corte.png"
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/19-historial.png",
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/20-corte-llego-despues.png",
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/22-imprimir-corte.png",
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/25-ultima-actividad.png",
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/27-cerrada-sin-conexion.png",
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/32-diferencia-por-confirmar.png",
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/36-cierre-sin-caja.png",
+      "docs/audit/2026-12-10-guia-windows-llego-despues/fotos/16-cierre-del-dia-total.png"
     ],
     "filasCreadas": [
-      "CashDrawerSession cmxghio8g002pgto1ueq1xd00 (W-C): fondo $200, cerrada por la API con $300; el cobro de $100 hecho con la subida colgada llegó después una sola vez (Payment cmxghlkqr0032gto1xnqg64dj, posteriorAlCierre=t) y el corte no cambió sus cifras"
+      "CashDrawerSession cmxhpj2go000jgt3jf02rrbsd: fondo $200, cerrada por la API con $250; la venta de $50 hecha con la subida colgada llegó después una sola vez (posteriorAlCierre) y el corte no cambió sus cifras",
+      "CashDrawerSession cmxhpno00001mgt3jg2txhk77 y cmxhpptx40021gt3jhxvkbveg: cerradas desde el POS con el servidor colgado ($100 y $90); al volver la red quedaron con diferencia $0 y -$10",
+      "Payment cmxhpsnb9002egt3jedfwey6i: $50 en efectivo con la caja cerrada, sale como «Sin caja»"
     ],
-    "nota": "Se probó el 9-dic (W-A, W-C, W-E, W-G) en una sucursal de prueba de una base desechable, sólo efectivo: corte firmado con «Este corte ya no cambia, aunque después lleguen cobros hechos sin internet.», hoja de cerrar con «Última actividad de <otro aparato>: 12:37» y, en el Historial, «Venta en efectivo · 12:52 · <el POS> · +$100.00», «Total +$100.00» y «Con lo que llegó después: sin diferencia». El sha256 del paquete de WINDOWS no se anotó y el paquete se borró en la limpieza: la prueba no se puede atar a un binario, así que queda NO PROBADO EN APARATO hasta repetir una pasada corta guardando el sha256. NO PROBADO SIN RED (WINDOWS): no hay forma segura de quitar la red en el Alien; lo cubren W-C (servidor colgado), W-D (respuesta perdida) y W-G (reinicio con el servidor colgado). Tampoco se probaron en WINDOWS la línea del panel en un corte viejo, *Ver más* ni *Imprimir corte*."
+    "nota": "Sólo efectivo, en una sucursal de prueba de una base desechable. No es el binario de la Tienda: ése sólo habla con producción, así que se compiló una copia de PRUEBA del mismo commit. NO PROBADO: «Ver más» (pide más de 200 renglones tardíos), la línea del panel en un corte viejo, el papel de «Imprimir corte» (sin impresora; se vio el botón) y quitar la red de verdad (en el Alien no hay forma segura: se probó con el servidor colgado)."
   },
   "codex": {
     "lote": 17,

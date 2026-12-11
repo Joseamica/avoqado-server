@@ -15,7 +15,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-09
+lastVerified: 2026-12-10
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-inventario
@@ -29,6 +29,11 @@ keywords:
   - el proveedor no recibió la orden automática
   - no le llegó el pedido al proveedor
   - el reorden automático no pidió un insumo
+  - por qué no se pide un insumo en el re-orden
+  - ningún proveedor tiene su precio
+  - no hay cantidad que pedir
+  - el re-orden dice que ya está pedido
+  - esto es lo que se pediría al prenderlo
   - bajo la orden mínima del proveedor
   - cómo pongo la orden mínima de un proveedor
   - el total de la orden queda bajo la orden mínima
@@ -126,6 +131,24 @@ Si debajo del insumo dice «Bajo la orden mínima de» y el nombre del proveedor
 a la **Orden Mínima** que tiene en **Inventario > Proveedores**. El aviso indica cuánto falta. El sistema no sube las cantidades:
 vuelve a revisar en cada corrida y prepara la orden cuando el pedido alcance ese mínimo. Al tocar **Ejecutar ahora**, el aviso
 también dice cuántos insumos no se pidieron por esta razón.
+
+**Esto se re-ordenaría hoy** usa la misma regla que la corrida y se vuelve a leer después de **Ejecutar ahora**: lo que acabas de
+pedir pasa a decir que ya está pedido. Primero salen los insumos que sí se pedirían, con su proveedor; los demás llevan un guion
+en lugar del proveedor y dicen debajo por qué no:
+
+- «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Pedidos**.
+- «No se pide: ningún proveedor tiene su precio.» Abre el insumo en **Inventario > Ingredientes**, elige quién lo surte en
+  **Proveedores** y guarda: ese proveedor queda con el costo por unidad del insumo.
+- «No se pide: el precio de su proveedor está en otra unidad o en cero.» Revisa la unidad y el costo del insumo en
+  **Inventario > Ingredientes**, vuelve a elegir a su proveedor y guarda.
+- «No se pide: no hay cantidad que pedir.» La cantidad sale de lo consumido en los últimos 90 días; sin consumo registrado no se
+  propone ninguna. Si lo necesitas, crea la orden a mano.
+- «No se pide: su orden de compra se rechazó hace menos de 14 días.» Vuelve a proponerse al pasar ese plazo; antes, créala a mano.
+- «No se pide: su urgencia es menor que la mínima.» Cambia **Urgencia mínima** en esa pantalla y toca **Guardar**.
+- «No se pide hoy: no cabe en el tope de gasto diario.» Sube **Tope de gasto diario (MXN)** y toca **Guardar**, o compra a mano.
+
+Si arriba dice «El re-orden automático está apagado: esto es lo que se pediría al prenderlo.», nada de esa lista se pide solo
+hasta que lo actives. La lista muestra hasta 50 insumos; abajo dice cuántos quedan fuera («Y 13 insumos más.»).
 
 Si el aviso de **Ejecutar ahora** dice que un artículo «quedó fuera por el tope diario», el pedido pasa del
 **Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:

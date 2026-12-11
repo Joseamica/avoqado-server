@@ -16,6 +16,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     staffVenue: { findFirst: jest.fn() },
+    plantillaDactilar: { findUnique: jest.fn() },
     venueRolePermission: { findUnique: jest.fn() },
     venueSettings: { findUnique: jest.fn() },
     permissionOverride: { create: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn() },
@@ -409,6 +410,29 @@ describe('consumePermissionOverride', () => {
     expect(result).toBeNull()
   })
 
+  it('🔴 con `requestedById` (alta propia de la huella, hz:45c542ef:D1): sólo gasta el token que pidió ESA persona', async () => {
+    ;(prisma.permissionOverride.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+    const result = await consumePermissionOverride({
+      token: 'tok_1',
+      venueId: VENUE,
+      permission: 'teams:update',
+      route: 'r',
+      requestedById: 'sv_sesion',
+      now: NOW,
+    })
+    expect(result).toBeNull()
+    expect((prisma.permissionOverride.updateMany as jest.Mock).mock.calls[0][0].where).toMatchObject({
+      token: 'tok_1',
+      requestedById: 'sv_sesion',
+    })
+  })
+
+  it('sin `requestedById` el where no gana la llave (las rutas de siempre no cambian)', async () => {
+    ;(prisma.permissionOverride.updateMany as jest.Mock).mockResolvedValue({ count: 0 })
+    await consumePermissionOverride({ token: 'tok_1', venueId: VENUE, permission: 'orders:merge', route: 'r', now: NOW })
+    expect((prisma.permissionOverride.updateMany as jest.Mock).mock.calls[0][0].where).not.toHaveProperty('requestedById')
+  })
+
   it('nunca lanza si la base falla al consumir — el 403 de siempre gana', async () => {
     ;(prisma.permissionOverride.updateMany as jest.Mock).mockRejectedValue(new Error('db down'))
     await expect(
@@ -436,6 +460,91 @@ describe('isManagerPinOverrideEnabled', () => {
   it('false — y NUNCA lanza — si la consulta revienta', async () => {
     ;(prisma.venueSettings.findUnique as jest.Mock).mockRejectedValue(new Error('db down'))
     await expect(isManagerPinOverrideEnabled(VENUE)).resolves.toBe(false)
+  })
+})
+
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1), Task 3: el gerente se reconoce por su dedo y la caja manda SU PIN guardado con
+ * `huella`. El servidor lo acepta sólo como esa persona y con su huella vigente. Sin `huella`, todo igual que hoy.
+ */
+describe('autorización de gerente con huella (hz:45c542ef:D1)', () => {
+  const REV = 'crevision000000000000000a'
+  const huella = { paraStaffVenueId: 'sv_manager', huellaRevision: REV }
+  const DE_HOY = { venueId: VENUE, pin: '1234', active: true, staff: { active: true } }
+  const rechazo = async (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (e: any) => e,
+    )
+
+  beforeEach(() => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(managerStaffVenue)
+    ;(prisma.plantillaDactilar.findUnique as jest.Mock).mockResolvedValue({ venueId: VENUE, revision: REV, quitadaAt: null })
+  })
+
+  it('🔴 sin `huella` la consulta del PIN es la de hoy (el `where` no gana llaves) y la huella ni se consulta', async () => {
+    await createPermissionOverride({ venueId: VENUE, pin: '1234', permission: 'orders:merge', now: NOW })
+    await createPermissionOverride({ venueId: VENUE, pin: '1234', permission: 'orders:merge', huella: null, now: NOW })
+
+    for (const llamada of (prisma.staffVenue.findFirst as jest.Mock).mock.calls) expect(llamada[0].where).toEqual(DE_HOY)
+    expect(prisma.plantillaDactilar.findUnique).not.toHaveBeenCalled()
+  })
+
+  it('con `huella` del gerente: la búsqueda lleva SU id, se revisa su huella vigente y se emite el token', async () => {
+    const r = await createPermissionOverride({ venueId: VENUE, pin: '1234', permission: 'orders:merge', huella, now: NOW })
+
+    expect((prisma.staffVenue.findFirst as jest.Mock).mock.calls[0][0].where).toEqual({ ...DE_HOY, id: 'sv_manager' })
+    expect(prisma.plantillaDactilar.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { staffVenueId: 'sv_manager' } }))
+    expect(r.authorizedBy).toEqual({ id: 'sv_manager', name: 'Laura Méndez' })
+    expect(prisma.permissionOverride.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 PIN de otra persona o inexistente: 422 HUELLA_PIN_VIEJO, no el 401 de «Código incorrecto», y no emite token', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(null)
+    const e: any = await rechazo(createPermissionOverride({ venueId: VENUE, pin: '9999', permission: 'orders:merge', huella, now: NOW }))
+
+    expect(e).not.toBeInstanceOf(OverrideInvalidPinError)
+    expect(e).toMatchObject({
+      statusCode: 422,
+      code: 'HUELLA_PIN_VIEJO',
+      message: 'No pude usar tu huella: escribe tu PIN',
+      pinAcerto: false,
+    })
+    expect(prisma.permissionOverride.create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['quitada', { venueId: VENUE, revision: REV, quitadaAt: new Date() }],
+    ['con otra revisión', { venueId: VENUE, revision: 'crevision000000000000000b', quitadaAt: null }],
+    ['inexistente', null],
+  ])('🔴 PIN correcto del gerente con la huella %s: la MISMA respuesta, devuelve el intento y no emite token', async (_caso, fila) => {
+    ;(prisma.plantillaDactilar.findUnique as jest.Mock).mockResolvedValue(fila)
+    const e: any = await rechazo(createPermissionOverride({ venueId: VENUE, pin: '1234', permission: 'orders:merge', huella, now: NOW }))
+
+    expect(e).toMatchObject({ statusCode: 422, code: 'HUELLA_PIN_VIEJO', pinAcerto: true })
+    expect(prisma.permissionOverride.create).not.toHaveBeenCalled()
+  })
+
+  it('el switch del venue apagado manda ANTES de mirar el PIN o la huella (como hoy)', async () => {
+    ;(prisma.venueSettings.findUnique as jest.Mock).mockResolvedValue({ managerPinOverrideEnabled: false })
+    await expect(
+      createPermissionOverride({ venueId: VENUE, pin: '1234', permission: 'orders:merge', huella, now: NOW }),
+    ).rejects.toBeInstanceOf(OverrideDisabledError)
+    expect(prisma.staffVenue.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('con huella vigente pero sin el permiso: el 403 de siempre (OverrideInsufficientError), no un rechazo de huella', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(waiterStaffVenue)
+    ;(prisma.plantillaDactilar.findUnique as jest.Mock).mockResolvedValue({ venueId: VENUE, revision: REV, quitadaAt: null })
+    await expect(
+      createPermissionOverride({
+        venueId: VENUE,
+        pin: '1234',
+        permission: 'orders:merge',
+        huella: { paraStaffVenueId: 'sv_waiter', huellaRevision: REV },
+        now: NOW,
+      }),
+    ).rejects.toBeInstanceOf(OverrideInsufficientError)
   })
 })
 
