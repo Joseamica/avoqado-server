@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T00:17:07.532Z",
-  "approvedHash": "cf4552235e14ac6e51f7bc0e099e76820c981c4ed4e8c96a611af1542d1bb618",
+  "approvedAt": "2026-12-11T00:55:52.123Z",
+  "approvedHash": "85e65da5d9943559a68c22abfe57179b4afb3c9121100293e9b8f14edbb79cba",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -165,7 +165,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/despachar-traslado": {
-      "sha256": "d9df58f7e4d6760a165c6656473ce86e15146152ee3066cbec3a148d3cbdb5ad",
+      "sha256": "9ba7b3d75fb0f0e3a1bf0580fbf65781d558829fd4c2b561bcfe9c587e057ca5",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
@@ -1705,7 +1705,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/despachar-traslado": {
-      "sha256": "63035123629323bbb94a2a23926fa1c77303ec2fdad0d9c4c22359f8d3ddb418",
+      "sha256": "b620c0799b8511017f158e0dac384ee5eb8ebd7130c0a50fff347914884d0533",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
