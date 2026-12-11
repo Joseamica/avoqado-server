@@ -543,9 +543,11 @@ export async function applyCouponCode(
           reparto: comoJson(
             // hz:9520ac8a:D2: nace como la deja la ronda (D5: el % de cuenta no cuenta los combos); el recálculo de abajo la confirma.
             nuevoRepartoDeCuenta({
-              conPromociones: false,
+              // hz:39c8d06e:D5 (founder, 11-dic: «B»): un cupón FIJO rebaja también el combo (como el POS y Square; así cuadraba hasta el
+              // 9-dic). Sólo el % de cuenta deja fuera las promociones (D5 de hz:518a5782).
+              conPromociones: discount.type === 'FIXED_AMOUNT',
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
-              // hz:39c8d06e:D5: un cupón FIJO no cae en un combo: la ronda de abajo lo baja a lo que les cabe a los demás productos.
+              // Si ni cediendo los % le cabe (se anuló lo que cubría), la ronda de abajo lo baja a lo que reparte; nunca sube.
               guardaLoQueCabe: discount.type === 'FIXED_AMOUNT',
             }),
           ),

@@ -1,7 +1,8 @@
 /**
- * hz:39c8d06e:D5 — un FIJO de toda la cuenta del catálogo no cae en las líneas de un combo («sin promociones»), así que guarda sólo lo
- * que de verdad reparte en sus renglones, como el fijo de producto (hz:2a215c44:D1/D6). Antes guardaba lo que cabía en TODA la cuenta
- * (también el combo): la mesa quedaba en $0, el combo seguía con su importe en el reparto y la factura con IVA mezclado no salía.
+ * hz:39c8d06e:D5 (founder, 11-dic: «B») — un FIJO de toda la cuenta (catálogo del motor y cupón fijo) rebaja también el combo, como el POS
+ * y Square (visto): nace «con promociones» y sin base. Antes nacía «sin promociones» pero se topaba contra TODA la cuenta: guardaba más de
+ * lo que repartía, la mesa cobraba lo que el reparto no explicaba y la factura con IVA mezclado no salía. Si ni cediendo los % le cabe
+ * (se anuló lo que cubría), baja a lo que reparte y no vuelve a crecer, como el fijo de producto (D1/D6).
  */
 import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
 import {
@@ -41,9 +42,9 @@ const cincuenta: FilaParaReparto = {
   reparto: nuevoRepartoDeCuenta({ conPromociones: false }),
   createdAt: t(1),
 }
-/** Lo que escribe el motor desde D5 para un fijo de toda la cuenta del catálogo: sin promociones y «guarda lo que le cabe». */
-const marcado = () => nuevoRepartoDeCuenta({ conPromociones: false, guardaLoQueCabe: true })
-/** El de antes (cuenta abierta al publicar): sin la marca. */
+/** Lo que escribe el motor (y el cupón) desde D5 para un fijo de toda la cuenta: con promociones y «guarda lo que le cabe». */
+const marcado = () => nuevoRepartoDeCuenta({ conPromociones: true, guardaLoQueCabe: true })
+/** El de antes (cuenta abierta al publicar): sin promociones y sin la marca. */
 const deAntes = () => nuevoRepartoDeCuenta({ conPromociones: false })
 const fijo = (amount: number, reparto = marcado()): FilaParaReparto => ({
   id: 'f170',
@@ -68,122 +69,101 @@ const conMontos = (filas: FilaParaReparto[], montos: ReadonlyMap<string, number>
   filas.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
 
 /** Lo que la sincronización guarda y la factura lee. */
-const guardado = (filas: FilaParaReparto[]) => {
-  const { montosRederivados, descuento } = importesDeLasFilas(renglones, filas)
+const guardado = (filas: FilaParaReparto[], rs = renglones) => {
+  const { montosRederivados, descuento } = importesDeLasFilas(rs, filas)
   const finales = conMontos(filas, montosRederivados)
-  const repartos = repartosDeLaOrden(renglones, finales, { rederivadas: new Set(montosRederivados.keys()) })
+  const repartos = repartosDeLaOrden(rs, finales, { rederivadas: new Set(montosRederivados.keys()) })
   return { descuento, filas: finales.map(f => ({ ...f, reparto: repartos.get(f.id) ?? f.reparto })) }
 }
 
 const reparte = (reparto: unknown) => Object.values(leerReparto(reparto)?.renglones ?? {}).reduce((s, c) => s + c, 0)
 
-const factura = (cabecera: number, filas: Array<{ amount: unknown; reparto?: unknown }>) =>
+const factura = (cabecera: number, filas: Array<{ amount: unknown; reparto?: unknown }>, rs = renglones) =>
   descuentoDeCuentaPorRenglon({
     cabeceraCents: aCentavos(cabecera),
-    renglones: [
-      { llave: 'A', propioEnCabeceraCents: 0, vivo: { grupoIva: '16', disponibleCents: 10000 } },
-      { llave: 'B', propioEnCabeceraCents: 0, vivo: { grupoIva: '16', disponibleCents: 10000 } },
-      { llave: 'K1', propioEnCabeceraCents: 0, vivo: { grupoIva: '16', disponibleCents: 5000 } },
-      { llave: 'K2', propioEnCabeceraCents: 0, vivo: { grupoIva: '0', disponibleCents: 5000 } },
-    ],
+    renglones: rs.map(x => ({
+      llave: x.id,
+      propioEnCabeceraCents: 0,
+      vivo: { grupoIva: x.id === 'K2' ? '0' : '16', disponibleCents: aCentavos(x.total) },
+    })),
     filas,
   })
 
 const cobra = (g: { descuento: number }, total = 300) => Math.round((total - g.descuento) * 100) / 100
 const importeDe = (g: { filas: FilaParaReparto[] }, id: string) => Number(g.filas.find(f => f.id === id)!.amount)
-const todoCuadra = (g: { descuento: number; filas: FilaParaReparto[] }) => {
+const todoCuadra = (g: { descuento: number; filas: FilaParaReparto[] }, rs = renglones) => {
   for (const f of g.filas) expect([f.id, reparte(f.reparto)]).toEqual([f.id, aCentavos(f.amount)])
-  expect(factura(g.descuento, g.filas).motivos).toEqual([])
+  expect(factura(g.descuento, g.filas, rs).motivos).toEqual([])
+}
+const fijoA: FilaParaReparto = {
+  id: 'fA',
+  type: 'FIXED_AMOUNT',
+  value: 100,
+  amount: 100,
+  appliedToItemIds: [],
+  reparto: nuevoRepartoDirigido(100, { A: 100 }, { espejo: false, guardaLoQueCabe: true }),
+  createdAt: t(1),
 }
 
-describe('🔴 hz:39c8d06e:D5 — un fijo de toda la cuenta no cae en el combo: cede el % (W7 A1) y, si ni así cabe, guarda lo que reparte', () => {
-  it('50 % y luego $170 fijos ⇒ el fijo conserva $170, el 50 % cede a $30, la mesa cobra el combo ($100) y la factura sale (hoy $30 y no sale)', () => {
+describe('🔴 hz:39c8d06e:D5 «B» — un fijo de toda la cuenta rebaja también el combo y cuadra con su reparto', () => {
+  it('50 % y luego $170 fijos ⇒ el fijo guarda $170 (también sobre el combo), el 50 % se queda, la mesa cobra $30 y la factura sale', () => {
     const g = guardado([cincuenta, fijo(170)])
-    expect([importeDe(g, 'c50'), importeDe(g, 'f170')]).toEqual([30, 170])
-    expect(cobra(g)).toBe(100)
+    expect([importeDe(g, 'c50'), importeDe(g, 'f170')]).toEqual([100, 170])
+    expect(cobra(g)).toBe(30)
+    const r = leerReparto(g.filas.find(f => f.id === 'f170')!.reparto)!
+    expect(r).toMatchObject({ alcance: 'CUENTA', conPromociones: true, guardaLoQueCabe: true })
+    // Igual que Square (visto el 10-dic en el iPad del Alien): $85 al combo y $42.50 a cada platillo.
+    expect([r.renglones.A, r.renglones.B, (r.renglones.K1 ?? 0) + (r.renglones.K2 ?? 0)]).toEqual([4250, 4250, 8500])
     todoCuadra(g)
   })
 
-  it('la ficha: 50 % + $170 fijos + 80 % a A ⇒ el 80 % ya no rebaja nada ($0), la mesa sigue en $100 y la factura sale (hoy $0 y no sale)', () => {
+  it('la ficha: 50 % + $170 fijos + 80 % a A ⇒ cede el 80 % (a $70), el fijo conserva $170, la mesa en $0 y la factura sale (hoy no sale)', () => {
     const g = guardado([cincuenta, fijo(170), ochenta])
-    expect([importeDe(g, 'p80'), importeDe(g, 'c50'), importeDe(g, 'f170')]).toEqual([0, 30, 170])
-    expect(cobra(g)).toBe(100)
+    expect([importeDe(g, 'p80'), importeDe(g, 'c50'), importeDe(g, 'f170')]).toEqual([70, 60, 170])
+    expect(cobra(g)).toBe(0)
     todoCuadra(g)
   })
 
-  it('si ningún % puede ceder (un fijo de producto ya cubre A), el fijo de cuenta baja a lo que reparte en B ($100) y no vuelve a crecer', () => {
-    const fijoA: FilaParaReparto = {
-      id: 'fA',
-      type: 'FIXED_AMOUNT',
-      value: 100,
-      amount: 100,
-      appliedToItemIds: [],
-      reparto: nuevoRepartoDirigido(100, { A: 100 }, { espejo: false, guardaLoQueCabe: true }),
-      createdAt: t(1),
-    }
-    const g = guardado([fijoA, fijo(170)])
+  it('anular el platillo que cubría: el fijo baja a lo que reparte (el combo, $100) y no vuelve a crecer al pedir otro', () => {
+    const sinB = [A, K1, K2]
+    const g = guardado([fijoA, fijo(170)], sinB)
     expect(importeDe(g, 'f170')).toBe(100)
-    expect(cobra(g)).toBe(100)
-    todoCuadra(g)
-    // Quitar el fijo de A: el de cuenta se queda en lo que guardó (no vuelve a $170), como el fijo de producto (D1 «A», 8-dic).
-    const sinA = guardado([fijo(100)])
-    expect(importeDe(sinA, 'f170')).toBe(100)
+    expect(cobra(g, 200)).toBe(0)
+    todoCuadra(g, sinB)
+    expect(Object.keys(leerReparto(g.filas.find(f => f.id === 'f170')!.reparto)!.renglones).sort()).toEqual(['K1', 'K2'])
+    // Vuelve B en otra ronda: el fijo se queda en lo que guardó (como el fijo de producto, D1 «A», 8-dic).
+    const conB = guardado([fijoA, fijo(100)])
+    expect(importeDe(conB, 'f170')).toBe(100)
+    todoCuadra(conB)
   })
 
-  it('el fijo bajado conserva su reparto: de CUENTA, sin promociones, con su marca y sólo en B (A ya no tiene lugar)', () => {
-    const fijoA: FilaParaReparto = {
-      id: 'fA',
-      type: 'FIXED_AMOUNT',
-      value: 100,
-      amount: 100,
-      appliedToItemIds: [],
-      reparto: nuevoRepartoDirigido(100, { A: 100 }, { espejo: false, guardaLoQueCabe: true }),
-      createdAt: t(1),
-    }
-    const r = leerReparto(guardado([fijoA, fijo(170)]).filas.find(f => f.id === 'f170')!.reparto)!
-    expect(r).toMatchObject({ alcance: 'CUENTA', conPromociones: false, guardaLoQueCabe: true })
-    expect(Object.keys(r.renglones).sort()).toEqual(['B'])
-  })
-
-  it('regresión: sin combo que lo estorbe, un fijo de $170 que cabe se queda en $170', () => {
-    const g = guardado([fijo(170)])
+  it('regresión: sin combo, un fijo de $170 que cabe se queda en $170', () => {
+    const g = guardado([fijo(170)], [A, B])
     expect(importeDe(g, 'f170')).toBe(170)
-    expect(cobra(g)).toBe(130)
+    expect(cobra(g, 200)).toBe(30)
   })
 
-  it('regresión: el fijo de ANTES (sin la marca) conserva su importe; ahora el % cede y su reparto cuadra', () => {
-    const g = guardado([cincuenta, fijo(170, deAntes())])
-    expect([importeDe(g, 'c50'), importeDe(g, 'f170')]).toEqual([30, 170])
-    todoCuadra(g)
+  it('regresión: el fijo de ANTES (sin promociones, sin la marca) conserva su importe como cualquier fila de una cuenta abierta', () => {
+    const { montosRederivados } = importesDeLasFilas(renglones, [cincuenta, fijo(170, deAntes())])
+    expect(montosRederivados.has('f170')).toBe(false)
   })
 })
 
 describe('🔴 hz:39c8d06e:D5 — revisión independiente: el fijo de cuenta no se encoge para siempre', () => {
-  const sinCombo = [A, B]
-  const guardadoSin = (filas: FilaParaReparto[]) => {
-    const { montosRederivados, descuento } = importesDeLasFilas(sinCombo, filas)
-    return { descuento, filas: conMontos(filas, montosRederivados) }
-  }
-
   it('H2 · SIN combo: 50 % + $90 fijos + 80 % a A ⇒ cede el 80 % (a $50) y el fijo conserva $90, igual que develop; al quitar el 80 % la mesa vuelve a $10', () => {
     const fijo90 = { ...fijo(90), value: 90 }
-    const g = guardadoSin([cincuenta, fijo90, ochenta])
+    const g = guardado([cincuenta, fijo90, ochenta], [A, B])
     expect([importeDe(g, 'p80'), importeDe(g, 'f170')]).toEqual([50, 90])
     expect(cobra(g, 200)).toBe(0)
-    expect(cobra(guardadoSin([cincuenta, fijo90]), 200)).toBe(10)
+    expect(cobra(guardado([cincuenta, fijo90], [A, B]), 200)).toBe(10)
   })
 
-  it('H1 · con combo: el fijo de cuenta va a los renglones de HOY; una ronda nueva le hace lugar y agregar un % de producto no sube la cuenta', () => {
+  it('H1 · con combo y otra ronda: agregar un % de producto no sube la cuenta y el fijo conserva su importe', () => {
     const P1 = prod('P1', 80)
     const P2 = prod('P2', 50)
     const P4 = prod('P4', 120)
     const conRonda = [P1, P2, P4, K1, K2]
-    const g = (filas: FilaParaReparto[]) => {
-      const { montosRederivados, descuento } = importesDeLasFilas(conRonda, filas)
-      return { descuento, filas: conMontos(filas, montosRederivados) }
-    }
-    // «$150 fijos» guardado como lo dejó la ronda de antes (sólo P1 y P2: $130), luego otra ronda (P4), 50 % y 100 % a P1 y P2.
-    const f150 = { ...fijo(130), id: 'f150', value: 150, createdAt: t(1) }
+    const f150 = { ...fijo(150), id: 'f150', value: 150, createdAt: t(1) }
     const c50 = { ...cincuenta, id: 'c50b', createdAt: t(2) }
     const cien: FilaParaReparto = {
       id: 'p100',
@@ -194,10 +174,10 @@ describe('🔴 hz:39c8d06e:D5 — revisión independiente: el fijo de cuenta no 
       reparto: nuevoRepartoDirigido(130, { P1: 80, P2: 50 }, { espejo: false, ambito: { productos: ['pP1', 'pP2'], categorias: [] } }),
       createdAt: t(3),
     }
-    const antes = g([f150, c50])
-    const despues = g([f150, c50, cien])
-    expect(cobra(antes, 350)).toBe(100)
+    const antes = guardado([f150, c50], conRonda)
+    const despues = guardado([f150, c50, cien], conRonda)
     expect(cobra(despues, 350)).toBeLessThanOrEqual(cobra(antes, 350))
-    expect(importeDe(despues, 'f150')).toBe(130)
+    expect(importeDe(despues, 'f150')).toBe(150)
+    for (const f of despues.filas) expect([f.id, reparte(f.reparto)]).toEqual([f.id, aCentavos(f.amount)])
   })
 })

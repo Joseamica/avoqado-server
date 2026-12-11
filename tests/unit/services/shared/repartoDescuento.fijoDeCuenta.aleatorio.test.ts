@@ -1,13 +1,13 @@
 /**
- * hz:39c8d06e:D5 — cuentas de Mesas generadas al azar (2 a 7 pasos; 80 % con un combo de dos partes con IVA 16 % y 0 %): fijo de toda
- * la cuenta escrito como el motor y el cupón (sin promociones, sin base, `guardaLoQueCabe`), % de toda la cuenta, % de producto con
- * ámbito, quitar un descuento, una ronda nueva y anular un renglón (`recorteDeFila`). En cada paso exige:
+ * hz:39c8d06e:D5 (founder, 11-dic: «B») — cuentas de Mesas generadas al azar (7 pasos; 80 % con un combo de dos partes con IVA 16 % y
+ * 0 %): fijo de toda la cuenta escrito como el motor y el cupón (con promociones, sin base, `guardaLoQueCabe`), % de toda la cuenta, % de
+ * producto con ámbito, quitar un descuento, una ronda nueva y anular un renglón (`recorteDeFila`). En cada paso exige:
  *  - cada fila reparte EXACTAMENTE lo que guarda y la factura sale (`descuentoDeCuentaPorRenglon`);
  *  - agregar un descuento nunca SUBE lo que se cobra;
  *  - recalcular otra vez no cambia ningún importe (sin derivas).
- * La primera vez (revisión independiente de D5, 10-dic) develop dio 28,596 fallas en 12,000 cuentas; el arreglo, 0. Con un fijo a mano
- * del POS (con promociones) en la misma cuenta, el fijo de cuenta se queda como en develop (límite anotado): ahí sólo se exige que no
- * suba la cuenta y que no derive.
+ * Medido el 11-dic con 6,000 cuentas: 0 fallas, 0 subidas y 0 derivas (develop: miles de filas que no cuadran). Con un fijo a mano del POS
+ * (con promociones, sin la marca) en la misma cuenta, ése sigue sin bajar al anular lo que cubría (ya pasa hoy, también sin combo): ahí
+ * sólo se exige que no suba la cuenta y que no derive.
  */
 import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
 import {
@@ -103,20 +103,16 @@ function recorrer(cuentas: number, conFijoAMano: boolean) {
         const sinPromo = renglones.filter(x => !x.orderPromotionId)
         let fila: FilaParaReparto
         if (accion === 'fijo') {
-          // Como el motor (`cuentaConLaFilaNueva`) y el cupón: topado a la base sin promociones y a lo que queda de la cuenta.
+          // Como el motor (`cuentaConLaFilaNueva`) y el cupón: topado a lo que queda de toda la cuenta (con el combo, «B»).
           const valor = pick([20, 50, 90, 150, 170, 250])
-          const pedido = Math.min(
-            valor,
-            sinPromo.reduce((s, x) => s + x.total, 0),
-            libre,
-          )
+          const pedido = Math.min(valor, libre)
           fila = {
             id,
             type: 'FIXED_AMOUNT',
             value: valor,
             amount: pedido,
             appliedToItemIds: [],
-            reparto: nuevoRepartoDeCuenta({ conPromociones: false, guardaLoQueCabe: true }),
+            reparto: nuevoRepartoDeCuenta({ conPromociones: true, guardaLoQueCabe: true }),
             createdAt: t(reloj),
           }
         } else if (accion === 'fijoPOS') {

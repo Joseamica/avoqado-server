@@ -573,6 +573,8 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   // orden sin promos conserva su subtotal tal cual (que no siempre es la suma
   // de las líneas — órdenes legacy y contextos parciales dependen de eso).
   const renglonesDeLaCuenta = context.items // D4: el ámbito se anota sobre todos, también las líneas de promoción
+  // hz:39c8d06e:D5 (founder, 11-dic: «B»): un FIJO de toda la cuenta sí cae en el combo, así que se topa con la cuenta completa.
+  const subtotalDeLaCuenta = context.subtotal
   const conPromociones = context.items.some(i => i.orderPromotionId)
   if (conPromociones) {
     const elegibles = context.items.filter(i => !i.orderPromotionId)
@@ -646,7 +648,8 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       amount = porcentajeEnCentavos(aCentavos(baseDelPorcentaje(discount, context, applicableBase)), discount.value) / 100
       break
     case 'FIXED_AMOUNT':
-      amount = Math.min(discount.value, applicableBase.amount) // Can't discount more than the base
+      // Can't discount more than the base (la de toda la cuenta, con combos, si es de cuenta: hz:39c8d06e:D5).
+      amount = Math.min(discount.value, ALCANCE_DE_CUENTA.has(discount.scope) ? subtotalDeLaCuenta : applicableBase.amount)
       break
     case 'COMP':
       amount = applicableBase.amount // 100% off
@@ -1047,12 +1050,12 @@ function cuentaConLaFilaNueva(
           guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
         })
       : nuevoRepartoDeCuenta({
-          conPromociones: false,
-          // hz:39c8d06e:D5: el fijo de TODA la cuenta va a los renglones sin promoción de HOY (como el cupón fijo): con los de este
-          // momento, un platillo de una ronda posterior nunca le hacía lugar y un % de producto lo encogía para siempre (revisión, H1).
+          // hz:39c8d06e:D5 (founder, 11-dic: «B»): el fijo de TODA la cuenta rebaja también el combo, como el POS y Square (visto): va a
+          // todos los renglones de HOY, sin base. Sólo el % de cuenta deja fuera las promociones (D5 de hz:518a5782).
+          conPromociones: discount.type === 'FIXED_AMOUNT',
           base: discount.type === 'FIXED_AMOUNT' ? null : (discount.idsBase ?? null),
           tope: discount.tope ?? null,
-          // hz:39c8d06e:D5: no cae en un combo; si ni cediendo los % le cabe en los demás productos, baja a lo que reparte.
+          // Si ni cediendo los % le cabe (se anuló lo que cubría), la regla única lo baja a lo que reparte; nunca sube.
           guardaLoQueCabe: discount.type === 'FIXED_AMOUNT',
         })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
@@ -1077,8 +1080,8 @@ function cuentaConLaFilaNueva(
   // y le abría un lugar que desaparecía al guardar menos. El 2×1 (también el de «Monto fijo»), las cortesías y el fijo de cuenta siguen
   // como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
   const fijoDirigido = discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO' && !discount.dosPorUno
-  // hz:39c8d06e:D5: el fijo de TODA la cuenta no se mide aquí: conserva su importe y cede el % más nuevo (W7 A1); la regla única lo baja
-  // sólo si ni así cabe. Pero, como el dirigido, si al final no rebaja nada tampoco entra al lote (un fijo nunca crecería).
+  // hz:39c8d06e:D5: el fijo de TODA la cuenta no se mide aquí: cae también en el combo, conserva su importe y cede el % más nuevo (W7
+  // A1); la regla única lo baja sólo si ni así cabe. Pero, como el dirigido, si al final no rebaja nada no entra al lote (nunca crecería).
   const fijo = discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno
   let cabe = pedido
   if (fijoDirigido) {

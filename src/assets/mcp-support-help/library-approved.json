@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T01:20:21.460Z",
-  "approvedHash": "0cc98fa113c8a5d92f74e7059d561b70f03d25050e2b9a766dde85d68337c7eb",
+  "approvedAt": "2026-12-11T06:52:33.224Z",
+  "approvedHash": "c76e967e098d8225fe18f444d21f4bef10013de72f6632323a8d598a14a84ce8",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -87,7 +87,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "70b01ec212ca3dec7be5354724e8200284f1ad4ceba6c441a5a4e40d114ffd70",
+      "sha256": "8a388dffee478fc45c804add5c4f26554e9bbffd70517600e109855fcfcd2f56",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1464,7 +1464,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "529b9bee217becc222ceae80fc844ec9193b1b1de038c0d1cb245c5cfd0196b6",
+      "sha256": "cd91051363845e9be8b01d07fce3fc01028cb18be97d761d96f7dd625094a300",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1631,7 +1631,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "1b8ad5033006621323ef54eafcb79dcc26a32f4ff987c5b4b9090d602dac9dda",
+      "sha256": "325d1f32de7931ba9d63b573826c0df124eff0a18790250cacbe289e77040926",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
