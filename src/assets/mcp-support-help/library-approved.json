@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-10T23:37:09.552Z",
-  "approvedHash": "081ea9c74f338c27dd5ca64dc633949a4660b1d3923b7a7025fddbaf4aae75db",
+  "approvedAt": "2026-12-11T00:20:55.156Z",
+  "approvedHash": "3f2888851bf957afce9d5625f3764159ea7349d9bbb03c3c7aa0571c15a36543",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -892,7 +892,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-traslado": {
-      "sha256": "80b7c55e4d1e30f8dc692fe83edf086c133b0f2a0999de734ebc6f77034bf2a0",
+      "sha256": "4cb8369efc58a6ba2dc13aad11d3d5dd83c97a7c1b79f4411dcf25814e5e2146",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
