@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd
+sourceRef: 7c6c77046c2c92045909220af3b783a14683d4a0
 versionMin: 2.22.2
 keywords:
   - aprobar traslado
@@ -23,6 +23,8 @@ keywords:
   - no me sale el botón Aprobar
   - existencia insuficiente para despachar
   - despaché de más
+  - despaché sin querer
+  - confirmar despacho
 ---
 
 ## Antes de empezar
@@ -34,7 +36,7 @@ Aprobar y despachar se hacen en la computadora de la sucursal **a la que le pide
 1. En *Inventario*, abre *Traslados* y toca el traslado. Con *Requiere mi acción* ves los que te toca atender.
 2. Si está en *Solicitado*, toca *Aprobar*. Sale «Traslado aprobado»; todavía no se mueve inventario.
 3. Ten la mercancía lista y completa: el POS despacha **todo** lo solicitado.
-4. Toca *Despachar*. No pide confirmación.
+4. Toca *Despachar*. Si sale «¿Despachar traslado?», revisa cada insumo y su cantidad y confirma, o ciérrala sin enviar. Si no sale (versiones anteriores), ese toque ya pide el envío de todo: mira el paso 5.
 5. Si sale «Traslado despachado», queda *En tránsito* y los insumos ya salieron de tu inventario. La otra sucursal los recibe.
 
 ## Si no vas a mandar todo
@@ -50,7 +52,7 @@ Aprobar y despachar se hacen en la computadora de la sucursal **a la que le pide
 ## Problemas frecuentes
 
 - Si no salen los botones, revisa que estés en la sucursal correcta y que tu puesto tenga el permiso de aprobar traspasos; para *Despachar* también el de despachar.
-- Si sale «Existencia insuficiente para despachar el insumo…» o «Stock insuficiente para el traslado», no hay suficiente de algún insumo (el primer mensaje trae un código, no el nombre). Cuenta los insumos del traslado, o despacha menos desde el panel.
+- Si sale «Existencia insuficiente para despachar «<insumo>»», no hay suficiente de ese insumo (antes el mensaje traía un código, o decía «Stock insuficiente para el traslado»). Cuenta ese insumo, o despacha menos desde el panel.
 - Si sale «No se pudo completar», regresa a la lista, abre el traslado y mira el estado: si ya dice *En tránsito*, ya salió.
 
 ## Sin internet

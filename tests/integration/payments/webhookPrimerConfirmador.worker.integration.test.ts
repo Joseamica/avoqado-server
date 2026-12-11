@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { processAngelPayWebhook, reconciliarEventoPendiente } from '@/services/tpv/angelpay-webhook.service'
+import * as angelpayWebhook from '@/services/tpv/angelpay-webhook.service'
 import {
   ANGELPAY_EVENT_MAX_ATTEMPTS,
   claimPendingAngelPayEvents,
@@ -198,16 +199,27 @@ describe('S4 · el worker retoma lo que el receptor dejó pendiente', () => {
     const solicitud = await f.solicitud({ orderId: venta.id })
     const attemptId = await vincular(solicitud.requestId)
     const eventId = f.nuevoEventId()
-    const confirmado = await processAngelPayWebhook({
-      payload: f.eventoAngelPay(attemptId),
-      eventId,
-      merchantAccount: { id: f.merchantId, externalMerchantId: f.merchantExternalId },
-      retryDelaysMs: [0],
-    })
-    expect(confirmado.action).toBe('CONFIRMED')
-    // El proceso murió entre el commit del Payment y la escritura PROCESSED: el evento se ve PENDING otra vez.
-    const ev = await exigir(prisma.providerEventLog.findFirst({ where: { eventId: `angelpay-${eventId}` } }))
-    await prisma.providerEventLog.update({ where: { id: ev.id }, data: { status: 'PENDING', paymentId: null, nextAttemptAt: hace(1) } })
+    // Hz D1 (11-dic): el registrador lanza el backfill del webhook en segundo plano (`void import(…)`). Si llegaba DESPUÉS de
+    // poner el evento PENDING, lo sellaba él con el mismo Payment y el worker ya no tenía qué reclamar (`[]`, 3 veces en el
+    // CI). En la caída real ese backfill muere con el proceso: aquí tampoco corre.
+    const backfill = jest.spyOn(angelpayWebhook, 'reconcileAngelPayWebhookForPayment').mockResolvedValue(undefined)
+    let confirmado: Awaited<ReturnType<typeof processAngelPayWebhook>>
+    let ev: Awaited<ReturnType<typeof evento>>
+    try {
+      confirmado = await processAngelPayWebhook({
+        payload: f.eventoAngelPay(attemptId),
+        eventId,
+        merchantAccount: { id: f.merchantId, externalMerchantId: f.merchantExternalId },
+        retryDelaysMs: [0],
+      })
+      expect(confirmado.action).toBe('CONFIRMED')
+      // El proceso murió entre el commit del Payment y la escritura PROCESSED: el evento se ve PENDING otra vez.
+      ev = await exigir(prisma.providerEventLog.findFirst({ where: { eventId: `angelpay-${eventId}` } }))
+      await prisma.providerEventLog.update({ where: { id: ev.id }, data: { status: 'PENDING', paymentId: null, nextAttemptAt: hace(1) } })
+      expect(backfill).toHaveBeenCalledTimes(1) // el que la caída se llevó
+    } finally {
+      backfill.mockRestore()
+    }
 
     expect((await correrWorker()).desenlaces).toEqual(['PROCESSED'])
     expect(await pagos()).toBe(1)

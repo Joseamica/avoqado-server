@@ -407,15 +407,17 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'resend_purchase_order_email',
-    'Check or request a new email for one confirmed automatic purchase order. Preview first, then send only after the operator approves. Pass confirm:true with the confirmationKey and confirmationToken from that preview. If the result is uncertain, repeat with the same confirmation arguments. The order and its spend stay as recorded.',
+    'Check or request a new email for one confirmed automatic purchase order. Preview first, then send only after the operator approves. Pass confirm:true with the confirmationKey and previewToken from that preview. If the result is uncertain, repeat with the same confirmation arguments. The order and its spend stay as recorded.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
       confirmationKey: z.string().uuid().optional(),
-      confirmationToken: z.string().optional(),
+      // Se llama previewToken (y no confirmationToken) a propósito: el catálogo le pone su propia confirmación a toda escritura con
+      // `confirm` que no traiga previewToken, y le quitaba este token al confirmar: el reenvío nunca salía (hz:db2bd45c:D5).
+      previewToken: z.string().optional(),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, purchaseOrderId, confirmationKey, confirmationToken, confirm }) => {
+    async ({ venueId, purchaseOrderId, confirmationKey, previewToken, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
       guard.requirePermission('mcp:write', venueId)
@@ -423,8 +425,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const tool = 'resend_purchase_order_email'
-      if (confirm && (confirmationKey || confirmationToken)) {
-        if (!confirmationKey || !validConfirmation(confirmationToken, scope, tool, { venueId, purchaseOrderId, confirmationKey })) {
+      if (confirm && (confirmationKey || previewToken)) {
+        if (!confirmationKey || !validConfirmation(previewToken, scope, tool, { venueId, purchaseOrderId, confirmationKey })) {
           return text({ ok: false, error: 'La confirmación no corresponde a este folio y sucursal o ya venció. Solicita la vista previa.' })
         }
         const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, confirmationKey, await mcpProvenance(scope))
@@ -445,7 +447,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         requiresConfirmation: true,
         purchaseOrderId,
         confirmationKey: key,
-        confirmationToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key }),
+        previewToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key }),
         preview: `${order.orderNumber} · ¿Reenviar el pedido a ${resend.supplierName}? Si ya lo recibió, le llegará otra vez.`,
       })
     },

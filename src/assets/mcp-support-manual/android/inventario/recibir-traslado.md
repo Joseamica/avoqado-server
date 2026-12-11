@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd
+sourceRef: b502d15d0ba5d197179fcdea4b28bfa45c2da4e6
 versionMin: 2.22.2
 keywords:
   - recibir traslado
@@ -41,7 +41,7 @@ La sucursal en la que está la tablet tiene que ser la que recibe. *Inventario* 
 
 ## Si llegó menos de lo enviado
 
-- El traslado queda en *Recibido parcial* y lo que falta sigue pendiente. Aunque la pantalla diga que la diferencia queda como merma en tránsito, hoy no se registra sola.
+- El traslado queda en *Recibido parcial* y lo que falta sigue pendiente: no se registra como merma por sí solo. Bajo cada insumo, *Falta* dice cuánto queda pendiente. Hasta la versión 2.25.78 la pantalla decía que la diferencia quedaba registrada como merma en tránsito (y cada insumo decía *Merma*): no era así.
 - Si lo que falta llega después, abre el traslado y recíbelo igual.
 - Si ya no va a llegar o llegó dañado, se cierra desde el panel con *Cerrar diferencia*. Eso no lo regresa a la sucursal que lo envió.
 
