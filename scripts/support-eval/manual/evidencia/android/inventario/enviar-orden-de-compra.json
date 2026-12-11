@@ -1,0 +1,173 @@
+{
+  "pagina": "android/inventario/enviar-orden-de-compra",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "0000000000000000000000000000000000000000",
+  "version": "2.25.78",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 341,
+      "cita": "text = \"Inventario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 82,
+      "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 262,
+      "cita": "text = \"Enviar orden\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 844,
+      "cita": "if (devuelta?.correoAlProveedor?.puedeMandar == true) ofrecerCorreo(devuelta)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 395,
+      "cita": "title = if (c.error == null) \"¿Mandar el pedido a ${c.proveedor} por correo?\" else \"No se mandó el correo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 402,
+      "cita": "text = if (c.error == null) \"Mandar\" else \"Reintentar\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 411,
+      "cita": ") { Text(if (c.error == null) \"Ahora no\" else \"Cerrar\") }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 845,
+      "cita": "else _avisoDeExito.value = AvisoDeExito(\"¡Orden enviada!\", devuelta?.supplierName?.takeIf { it.isNotBlank() })"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 498,
+      "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Correo enviado!\", desenlace.correo.ifBlank { actual.correo })"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
+      "linea": 159,
+      "cita": "\"ENVIADO\" -> \"Correo enviado a $correo · $cuando\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 453,
+      "cita": "androidx.compose.material3.TextButton(onClick = onMandar) { Text(\"Mandar por correo\") }"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 420,
+      "cita": "c.yaSeLeMando?.let { append(\"\\n\\n$it: le llegará otra vez.\") }"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 99
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4096
+    },
+    {
+      "permiso": "inventory:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 4107
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 164
+    },
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 596
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "«Enviar orden» sin red: «Sin conexión. Revisa la orden cuando vuelva la red e inténtalo otra vez.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 118
+    },
+    {
+      "afirmacion": "Enviar otra vez una orden ya enviada no se repite (el SERVIDOR acepta Enviada → Enviada)",
+      "archivo": "avoqado-server/src/services/mobile/purchase-order.mobile.service.ts",
+      "linea": 338
+    },
+    {
+      "afirmacion": "El correo sin red: «Sin conexión. Toca «Reintentar»…»; la misma llave no lo manda dos veces",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
+      "linea": 102
+    },
+    {
+      "afirmacion": "Respuesta perdida: «No sabemos si el correo salió…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
+      "linea": 103
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "«La orden cambió desde que la abriste…»",
+      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
+      "linea": 139
+    },
+    {
+      "ruta": "Proveedor sin correo",
+      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
+      "linea": 44
+    },
+    {
+      "ruta": "Correo del proveedor no válido",
+      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
+      "linea": 217
+    },
+    {
+      "ruta": "Orden del reorden automático",
+      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
+      "linea": 39
+    },
+    {
+      "ruta": "Compra registrada con la factura del proveedor",
+      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
+      "linea": 40
+    },
+    {
+      "ruta": "«Todavía no se le manda por correo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 440
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
