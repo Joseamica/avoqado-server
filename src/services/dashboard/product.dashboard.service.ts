@@ -1,6 +1,6 @@
 import { Product, Prisma, ProductType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
-import AppError, { ConflictError } from '../../errors/AppError'
+import AppError, { BadRequestError, ConflictError } from '../../errors/AppError'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -33,6 +33,7 @@ import { productGroupInclude, withVariantFields } from '../product-variants/vari
 import { assertLooseProductForModifiers, assertNoGroupOwnedChanges } from '../product-variants/groupOwnedFields'
 import { groupOwnedFieldError, isGroupWriterViolation } from '../product-variants/variantErrors'
 import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 
 export interface CreateProductDto {
   name: string
@@ -1297,6 +1298,27 @@ export async function archivarProductos(
   return count
 }
 
+/**
+ * hz:78d02b29:D1 (hermano de hz:e178c47d:D1 en insumos): borrar UN producto que viene en una orden de compra abierta escondía la
+ * mercancía al recibirla. Lo piden el borrado del panel y el del POS; NO «Reemplazar menú» (archivado masivo) ni Shopify (refleja lo
+ * que ya pasó en la tienda): ahí, y si una orden se crea en este mismo instante, frena la recepción (409 con el producto archivado).
+ * «Abierta» es la misma que el aviso de «ya pedido». Se importa al usarse: ese módulo carga el de compras.
+ */
+export async function negarSiVieneEnCompraAbierta(venueId: string, productId: string, nombre: string): Promise<void> {
+  const { pedidoEnOrdenesAbiertas } = await import('./purchaseOrderOnOrder.service')
+  const enCamino = (await pedidoEnOrdenesAbiertas(venueId, { productIds: [productId] }))[0]
+  if (!enCamino || enCamino.totalDeOrdenes === 0) return
+  const folios = enCamino.ordenes.map(o => o.orderNumber)
+  const resto = enCamino.totalDeOrdenes - folios.length
+  const donde =
+    enCamino.totalDeOrdenes === 1
+      ? `viene en la orden ${folios[0]} (${etiquetaDelEstadoDeLaOrden(enCamino.ordenes[0].status)})`
+      : `viene en ${enCamino.totalDeOrdenes} órdenes abiertas (${folios.join(', ')}${resto > 0 ? ` y ${resto} más` : ''})`
+  throw new BadRequestError(
+    `No se puede borrar «${nombre}»: ${donde}. Recíbela, márcalo «No recibido» o quítalo de la orden antes de borrarlo.`,
+  )
+}
+
 /** Plan 5 (D5): el código que lanza el trigger BEFORE DELETE de "Product" y lo que ve el usuario si alguna ruta lo alcanzara. */
 export const PRODUCTO_CON_VENTAS_NO_SE_BORRA = 'PRODUCTO_CON_VENTAS_NO_SE_BORRA'
 export const MENSAJE_PRODUCTO_CON_VENTAS =
@@ -1334,6 +1356,8 @@ export async function deleteProduct(venueId: string, productId: string, userId: 
   if (!existingProduct) {
     throw new AppError(`Product with ID ${productId} not found in venue ${venueId}`, 404)
   }
+
+  await negarSiVieneEnCompraAbierta(venueId, productId, existingProduct.name)
 
   // Delete image from Firebase Storage if nobody else uses it. Una variante (o una ya separada, auditoría A6) trae la foto del
   // padre: borrarla dejaría sin foto a la familia entera.

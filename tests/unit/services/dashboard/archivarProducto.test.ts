@@ -20,6 +20,20 @@ jest.mock('@/services/storage.service', () => ({
   estaEnLaCarpetaDelNegocio: jest.fn().mockReturnValue(true),
 }))
 
+// hz:78d02b29:D1: qué órdenes abiertas traen el producto. Por defecto ninguna.
+const mockPedidoEnOrdenesAbiertas = jest.fn().mockResolvedValue([])
+jest.mock('@/services/dashboard/purchaseOrderOnOrder.service', () => ({
+  pedidoEnOrdenesAbiertas: (...a: unknown[]) => mockPedidoEnOrdenesAbiertas(...a),
+}))
+const enLaOrden = (folio: string, status = 'SENT', total = 1) => [
+  {
+    productId: 'p1',
+    rawMaterialId: null,
+    totalDeOrdenes: total,
+    ordenes: [{ id: 'po-1', orderNumber: folio, status, pendiente: 5, unit: 'PIECE', presentationName: null }],
+  },
+]
+
 const ARCHIVAR = { deletedAt: expect.any(Date), active: false }
 
 describe('archivarProductos — la única forma de «borrar» un producto', () => {
@@ -101,6 +115,29 @@ describe('borrar desde el dashboard (y la acción del chatbot) ARCHIVA', () => {
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'PRODUCT_DELETED', entityId: 'p1', staffId: 'staff-1' }))
   })
 
+  it('🔴 un producto que viene en una orden de compra abierta no se borra: dice el folio y la salida (hz:78d02b29:D1)', async () => {
+    mockPedidoEnOrdenesAbiertas.mockResolvedValueOnce(enLaOrden('OC-12'))
+
+    await expect(deleteProduct('v1', 'p1', 'staff-1')).rejects.toMatchObject({
+      statusCode: 400,
+      message:
+        'No se puede borrar «Masaje»: viene en la orden OC-12 (Enviada). Recíbela, márcalo «No recibido» o quítalo de la orden antes de borrarlo.',
+    })
+    expect(mockPedidoEnOrdenesAbiertas).toHaveBeenCalledWith('v1', { productIds: ['p1'] })
+    expect(prismaMock.product.updateMany).not.toHaveBeenCalled()
+    expect(deleteFileFromStorage).not.toHaveBeenCalled()
+  })
+
+  it('con varias órdenes abiertas dice cuántas y sus folios', async () => {
+    const varias = enLaOrden('OC-12', 'SENT', 4)
+    varias[0].ordenes.push({ ...varias[0].ordenes[0], id: 'po-2', orderNumber: 'OC-13' })
+    mockPedidoEnOrdenesAbiertas.mockResolvedValueOnce(varias)
+
+    await expect(deleteProduct('v1', 'p1', 'staff-1')).rejects.toMatchObject({
+      message: expect.stringContaining('viene en 4 órdenes abiertas (OC-12, OC-13 y 2 más)'),
+    })
+  })
+
   it('REGRESIÓN: inexistente o ya archivado sigue siendo 404, sin escribir', async () => {
     prismaMock.product.findFirst.mockResolvedValue(null)
 
@@ -166,6 +203,23 @@ describe('borrar desde el móvil ARCHIVA con la misma función y la MISMA respue
     })
     expect(prismaMock.product.update).not.toHaveBeenCalled()
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { id: 'p1' } })
+  })
+
+  it('🔴 en una orden de compra abierta no se archiva y pasa el error al manejador (hz:78d02b29:D1)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p1', name: 'Refresco' } as never)
+    mockPedidoEnOrdenesAbiertas.mockResolvedValueOnce(enLaOrden('OC-12', 'DRAFT'))
+    const next = jest.fn()
+
+    await deleteProductMovil(
+      { params: { venueId: 'v1', productId: 'p1' }, authContext: { userId: 'staff-2' } } as never,
+      respuesta() as never,
+      next,
+    )
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({ statusCode: 400, message: expect.stringContaining('«Refresco»: viene en la orden OC-12') }),
+    )
+    expect(prismaMock.product.updateMany).not.toHaveBeenCalled()
   })
 
   it('REGRESIÓN: 404 con su mensaje, sin escribir', async () => {
