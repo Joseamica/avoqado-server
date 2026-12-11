@@ -30,8 +30,8 @@ type ProductoAComprar = {
  */
 export function motivoParaNoComprarProducto(p: ProductoAComprar): string | null {
   if (metodoDeInventarioEfectivo(p) === 'RECIPE') return `"${p.name}" se prepara con receta: compra sus insumos, no el producto.`
-  if (!p.trackInventory || p.unit == null)
-    return `"${p.name}" no tiene control de inventario activo: actívalo y define su unidad de medida en el panel.`
+  if (!p.trackInventory) return `"${p.name}" no tiene control de inventario activo: actívalo en el panel.`
+  if (p.unit == null) return `"${p.name}" no tiene unidad de medida: defínela en el panel.`
   if (p.inventory == null) return `"${p.name}" todavía no tiene su inventario listo: revísalo en el panel.`
   return null
 }
