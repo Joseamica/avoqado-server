@@ -29,9 +29,12 @@ jest.mock('@/services/dashboard/supplier.service', () => ({
     return { rows, total: rows.length }
   },
 }))
+const mockDatosDelCorreo = jest.fn()
 jest.mock('@/services/dashboard/purchaseOrder.service', () => ({
   getPurchaseOrders: (...a: unknown[]) => mockGetPurchaseOrders(...(a as [])),
   getPurchaseOrder: (...a: unknown[]) => mockGetPurchaseOrder(...(a as [])),
+  incluirParaElCorreo: { supplier: true, items: true },
+  datosDelCorreoDeLaOrden: (...a: unknown[]) => mockDatosDelCorreo(...a),
 }))
 const mockCorreoDeLaOrden = jest.fn()
 const mockMandarCorreo = jest.fn()
@@ -397,6 +400,20 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     supplier: { name: 'Harinas del Centro', email: 'compras@harinas.mx', active: true },
   }
   const puede = { correo: 'compras@harinas.mx', puedeMandar: true, motivo: null, ultimo: null, pudoLlegar: null }
+  // Lo mismo que lleva el correo (`datosDelCorreoDeLaOrden`): la vista previa lo enseña para que se confirme lo que se va a mandar.
+  const pedido = {
+    items: [
+      { name: 'Harina de trigo', quantity: 5, unit: 'kg', unitPrice: '30.00', total: '150.00' },
+      { name: 'Refresco 600 ml', quantity: 24, unit: 'ud', unitPrice: '18.50', total: '444.00' },
+    ],
+    subtotal: '594.00',
+    taxAmount: '95.04',
+    total: '689.04',
+  }
+  beforeEach(() => mockDatosDelCorreo.mockReturnValue(pedido))
+  const PREGUNTA =
+    'OC-7 · ¿Mandar el pedido a Harinas del Centro por correo (compras@harinas.mx)? Lleva: 5 kg · Harina de trigo a $30.00 = $150.00; ' +
+    '24 ud · Refresco 600 ml a $18.50 = $444.00. Total $689.04 (IVA $95.04).'
 
   it('la vista previa dice a dónde va, ata la versión de la orden y no manda nada', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
@@ -409,9 +426,12 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       requiresConfirmation: true,
       orderVersion: VERSION,
       confirmationKey: expect.any(String),
-      preview: 'OC-7 · ¿Mandar el pedido a Harinas del Centro por correo (compras@harinas.mx)?',
+      preview: PREGUNTA,
     })
     expect(prismaMock.purchaseOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'po1', venueId: 'v1' } }))
+    // Codex r15 #1: lo enseñado y la versión firmada salen de la MISMA lectura de la orden.
+    expect(prismaMock.purchaseOrder.findFirst).toHaveBeenCalledTimes(1)
+    expect(mockDatosDelCorreo).toHaveBeenCalledWith(orden, null)
     expect(mockRequirePermission).toHaveBeenCalledWith('inventory:update', 'v1')
     expect(mockRequirePermission).toHaveBeenCalledWith('mcp:write', 'v1')
     expect(mockMandarCorreo).not.toHaveBeenCalled()
@@ -432,7 +452,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
 
       const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
 
-      expect(preview.preview).toBe('OC-7 · ¿Mandar el pedido a Harinas del Centro por correo (compras@harinas.mx)?')
+      expect(preview.preview).toBe(PREGUNTA)
       expect(preview).toMatchObject({ ultimoCorreo: ultimo, pudoLlegar: llego })
     }
   })
