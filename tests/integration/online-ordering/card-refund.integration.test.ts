@@ -76,6 +76,9 @@ jest.mock('@/services/dashboard/notification.dashboard.service', () => ({
 const RUN = `${Date.now()}${Math.floor(Math.random() * 1e4)}`
 const MIN = 60_000
 
+jest.mock('@/mcp/guard', () => ({ createGuard: () => ({ venueFilter: () => ({}), requirePermission: () => undefined }) }))
+jest.mock('@/mcp/audit', () => ({ auditMcpWrite: async () => undefined, mcpProvenance: async () => ({ source: 'customer-mcp' }) }))
+
 describe('Pedidos en línea con tarjeta — devolución a la tarjeta (integration, real DB)', () => {
   let orgId: string | undefined
   let venueId: string | undefined
@@ -927,5 +930,51 @@ describe('Pedidos en línea con tarjeta — devolución a la tarjeta (integratio
     await expect(resolver()).resolves.toEqual({ status: 'RESOLVED', replay: false })
     expect(await payouts()).toBe(1)
     await prisma.cashDrawerSession.update({ where: { id: session.id }, data: { status: 'CLOSED', closedAt: new Date() } })
+  })
+
+  // hz:02084675:D1 · por el asistente REAL (catálogo + herramienta + servicio + base; Stripe espiado). Antes el catálogo le quitaba su
+  // token y nunca devolvía. Los candados del MCP (permisos) se prueban en sus pruebas unitarias.
+  it('hz:02084675:D1 · el asistente devuelve a la tarjeta con UN «sí»; otro monto no devuelve y repetir no devuelve dos veces', async () => {
+    const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+    const { configureToolCatalog } = await import('@/mcp/catalog')
+    const { registerOnlineOrderingTools } = await import('@/mcp/tools/onlineOrdering')
+    const { orderId } = await capturedOrder()
+    const scope = { staffId, activeOrg: orgId, allowedVenueIds: [venueId], scopes: ['mcp:read', 'mcp:write'] } as any
+    const server = new McpServer({ name: 'd1', version: '1' })
+    configureToolCatalog(server, scope, 'manual')
+    registerOnlineOrderingTools(server, scope)
+    const client = new Client({ name: 't', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([server.connect(a), client.connect(b)])
+    const call = async (args: Record<string, unknown>) =>
+      JSON.parse(((await client.callTool({ name: 'online_order_card_refund', arguments: args })) as any).content[0].text)
+    const datos = { venueId, orderId, amount: 100, reason: 'OTHER' }
+    try {
+      const vista = await call(datos)
+      expect(vista).toMatchObject({ requiresConfirmation: true, preview: expect.objectContaining({ devolver: 100 }) })
+      expect(refundSpy).not.toHaveBeenCalled()
+      const confirmar = {
+        ...datos,
+        confirm: true,
+        confirmationToken: vista.confirmationToken,
+        expectedLatestRefundId: vista.expectedLatestRefundId,
+      }
+
+      expect(await call({ ...confirmar, amount: 120 })).toMatchObject({ ok: false })
+      expect(refundSpy).not.toHaveBeenCalled()
+
+      expect(await call(confirmar)).toMatchObject({ ok: true, replay: false })
+      expect(refundSpy).toHaveBeenCalledTimes(1)
+      expect(refundSpy.mock.calls[0][1]).toMatchObject({ amount: 10_000 })
+
+      expect(await call(confirmar)).toMatchObject({ ok: true, replay: true })
+      expect(refundSpy).toHaveBeenCalledTimes(1)
+      expect(await refundsOf(orderId)).toHaveLength(1)
+    } finally {
+      await client.close()
+      await server.close()
+    }
   })
 })
