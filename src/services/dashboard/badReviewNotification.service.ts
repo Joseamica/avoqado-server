@@ -14,6 +14,7 @@ import logger from '../../config/logger'
 import { sendVenueNotification } from './notification.dashboard.service'
 import { filterDeliverableRecipients } from '../../utils/undeliverableEmail'
 import { omitirPorDemo } from '../demo/candadoDemo'
+import { escapeHtml } from '../../controllers/public/publicHtml'
 
 /**
  * Context data for bad review notification
@@ -370,25 +371,25 @@ async function sendBadReviewNotificationEmail(data: BadReviewEmailData): Promise
 
     if (data.tableNumber) {
       infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">🪑 Mesa:</td><td style="padding: 8px 0; font-weight: 600;">${data.tableNumber}</td></tr>`,
+        `<tr><td style="padding: 8px 0; color: #666;">🪑 Mesa:</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(data.tableNumber)}</td></tr>`,
       )
     }
 
     if (data.orderNumber) {
       infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">📋 Orden:</td><td style="padding: 8px 0; font-weight: 600;">#${data.orderNumber}</td></tr>`,
+        `<tr><td style="padding: 8px 0; color: #666;">📋 Orden:</td><td style="padding: 8px 0; font-weight: 600;">#${escapeHtml(data.orderNumber)}</td></tr>`,
       )
     }
 
     if (data.customerName) {
       infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">👤 Cliente:</td><td style="padding: 8px 0; font-weight: 600;">${data.customerName}</td></tr>`,
+        `<tr><td style="padding: 8px 0; color: #666;">👤 Cliente:</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(data.customerName)}</td></tr>`,
       )
     }
 
     if (data.waiterName) {
       infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">🙋 Atendido por:</td><td style="padding: 8px 0; font-weight: 600;">${data.waiterName}</td></tr>`,
+        `<tr><td style="padding: 8px 0; color: #666;">🙋 Atendido por:</td><td style="padding: 8px 0; font-weight: 600;">${escapeHtml(data.waiterName)}</td></tr>`,
       )
     }
 
@@ -418,7 +419,7 @@ async function sendBadReviewNotificationEmail(data: BadReviewEmailData): Promise
       commentHtml = `
         <div style="background: #fef2f2; border-left: 4px solid #ef4444; padding: 20px; margin: 20px 0; border-radius: 0 8px 8px 0;">
           <p style="font-size: 14px; margin: 0 0 10px 0; color: #666; font-weight: 600;">💬 Comentario del cliente:</p>
-          <p style="font-size: 16px; margin: 0; color: #333; font-style: italic;">"${data.comment}"</p>
+          <p style="font-size: 16px; margin: 0; color: #333; font-style: italic;">"${escapeHtml(data.comment)}"</p>
         </div>
       `
     }
@@ -429,7 +430,7 @@ async function sendBadReviewNotificationEmail(data: BadReviewEmailData): Promise
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Calificación baja en ${data.venueName}</title>
+          <title>Calificación baja en ${escapeHtml(data.venueName)}</title>
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
           <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -437,7 +438,7 @@ async function sendBadReviewNotificationEmail(data: BadReviewEmailData): Promise
             <div style="text-align: left; padding: 0 0 20px;">
               <img src="https://avoqado.io/isotipo.svg" width="32" height="32" alt="Avoqado" style="display: block; margin-bottom: 24px;">
               <h1 style="color: #000000; margin: 0; font-size: 24px; font-weight: 400;">Calificación Baja Recibida</h1>
-              <p style="color: #fee2e2; margin: 10px 0 0 0; font-size: 16px;">${data.venueName}</p>
+              <p style="color: #fee2e2; margin: 10px 0 0 0; font-size: 16px;">${escapeHtml(data.venueName)}</p>
             </div>
 
             <!-- Content -->
