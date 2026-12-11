@@ -228,6 +228,8 @@ export async function recepcionRepetida(
   const desde = new Date(Date.now() - VENTANA_DE_REPETIDA_MS)
   const llegan = items.filter(llega => new Decimal(llega.quantity).toDecimalPlaces(3).gt(0))
   if (llegan.length === 0) return null
+  // Un insumo repetido en la captura no se pregunta: más abajo lo rechaza el 400 «No se puede repetir un insumo» (Codex r6).
+  if (new Set(llegan.map(llega => llega.itemId)).size !== llegan.length) return null
   // Por insumo, la recepción más reciente de la ventana cuyos renglones de ESE insumo (uno por lote) suman lo que llega.
   const filas = await tx.$queryRaw<Array<{ itemId: string; receivedAt: Date; receivedByStaffId: string }>>`
     SELECT DISTINCT ON (a."itemId") a."itemId" AS "itemId", r."receivedAt" AS "receivedAt", r."receivedByStaffId" AS "receivedByStaffId"

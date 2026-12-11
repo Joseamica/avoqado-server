@@ -49,6 +49,17 @@ describe('«¿Son otras?» con una sola consulta (hz:35560d5d:D1, Codex r5 #1)',
     expect(tx.$queryRaw).not.toHaveBeenCalled()
   })
 
+  it('el mismo insumo dos veces en la captura no pregunta: lo rechaza después el 400 «No se puede repetir un insumo» (Codex r6)', async () => {
+    const tx = txFalso([{ itemId: 'i1', receivedAt: new Date(), receivedByStaffId: 's1' }])
+    await expect(
+      recepcionRepetida(tx as never, transfer, [
+        { itemId: 'i1', quantity: 4 },
+        { itemId: 'i1', quantity: 4 },
+      ] as never),
+    ).resolves.toBeNull()
+    expect(tx.$queryRaw).not.toHaveBeenCalled()
+  })
+
   it('la fila que devuelve la consulta sale en el 409 con su nombre, cantidad, unidad y quién la recibió', async () => {
     const recibidoEn = new Date('2026-12-11T15:00:00.000Z')
     const tx = txFalso([{ itemId: 'i2', receivedAt: recibidoEn, receivedByStaffId: 's1' }])
