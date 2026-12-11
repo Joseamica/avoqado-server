@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T08:19:04.255Z",
-  "approvedHash": "a01fb1aff6ed1f3a9be2e0827fbe4efacd3499561586c0f194272e479749bc70",
+  "approvedAt": "2026-12-11T08:56:11.393Z",
+  "approvedHash": "5f0e80b371c5a3a480188aee3fdcba623865a5693ad9046e7a3c9de2432975a7",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -165,7 +165,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/despachar-traslado": {
-      "sha256": "9427a5d80b9ddcc804560b31fc6ad34c1d65ebc013d5b62405fcfbadbd83d96e",
+      "sha256": "61307501db173a8bb9e7aa848a52b3bc4d4f2c278ed6dc248af27e4ab87258ae",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
@@ -193,7 +193,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-traslado": {
-      "sha256": "242ddc191b069c05cded194c4e7dee68d6bb8690fa90efde0e0644cf6b13aff1",
+      "sha256": "e7a5760e71828f63e268f3faeccdf5426abc8bab3468afe9067459ee19a44115",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive"
@@ -1717,7 +1717,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/despachar-traslado": {
-      "sha256": "ec745b8dae886bc81efde3ef1e277cf8afe1976ffbe1141d1f919484fbbb0058",
+      "sha256": "d30f5d5796c88a0d49370f5006e734790352a0d2e24ce6d7d192373b26d652c7",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
@@ -1745,7 +1745,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-traslado": {
-      "sha256": "9fcf35c7e79adef24b8083c1bee722fc1b782d803045d814c6ad736f34fd4b0b",
+      "sha256": "decc202226b38438ba71153f37fd34e0a0cf9bc935e809e9a8cb1a8af5ae52f4",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive"

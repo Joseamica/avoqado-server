@@ -1,7 +1,7 @@
 {
   "pagina": "windows/inventario/despachar-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7c6c77046c2c92045909220af3b783a14683d4a0",
+  "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820",
   "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 376,
+      "linea": 375,
       "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 379,
+      "linea": 378,
       "cita": "PrimaryButton(text = \"Despachar\", onClick = { confirmDispatch = true }, isLoading = isMutating)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 390,
+      "linea": 389,
       "cita": "title = \"¿Despachar traslado?\","
     },
     {
@@ -61,8 +61,8 @@
     },
     {
       "permiso": "inventory-transfers:approve",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 534
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt",
+      "linea": 227
     },
     {
       "permiso": "inventory-transfers:dispatch",
@@ -81,7 +81,7 @@
     {
       "afirmacion": "Cualquier fallo sólo enseña el error; no hay cola",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 324
+      "linea": 325
     }
   ],
   "rutas": [
@@ -93,12 +93,12 @@
     {
       "ruta": "Confirmar «Cancelar traslado»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 420
+      "linea": 419
     },
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 454
+      "linea": 453
     },
     {
       "ruta": "«Existencia insuficiente para despachar…»",
