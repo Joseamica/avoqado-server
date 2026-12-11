@@ -150,6 +150,7 @@ type LockedBatch = {
 
 type LockedRawMaterial = {
   id: string
+  name: string
   currentStock: Prisma.Decimal
   costPerUnit: Prisma.Decimal
   avgCostPerUnit: Prisma.Decimal
@@ -199,7 +200,7 @@ async function lockTransfer(tx: Prisma.TransactionClient, transferId: string): P
 
 async function lockRawMaterial(tx: Prisma.TransactionClient, rawMaterialId: string, venueId: string): Promise<LockedRawMaterial> {
   const rows = await tx.$queryRaw<LockedRawMaterial[]>`
-    SELECT id, "currentStock", "costPerUnit", "avgCostPerUnit", unit, "producedInHouse"
+    SELECT id, name, "currentStock", "costPerUnit", "avgCostPerUnit", unit, "producedInHouse"
     FROM "RawMaterial"
     WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL
     FOR UPDATE
@@ -529,7 +530,8 @@ export async function dispatchInterVenueTransfer(
         const rawMaterial = await lockRawMaterial(tx, item.sourceRawMaterialId, sourceVenueId)
         if (new Decimal(rawMaterial.currentStock).lessThan(quantity)) {
           throw new AppError(
-            `Existencia insuficiente para despachar el insumo ${item.sourceRawMaterialId}; revisa la conciliación entre existencias y lotes`,
+            // Con el nombre, no el id: quien despacha desde el POS o el panel lo ve tal cual (hz:35560d5d:D6).
+            `Existencia insuficiente para despachar «${rawMaterial.name}»: hay ${new Decimal(rawMaterial.currentStock).toString()} y el traslado envía ${quantity.toString()}`,
             409,
           )
         }
