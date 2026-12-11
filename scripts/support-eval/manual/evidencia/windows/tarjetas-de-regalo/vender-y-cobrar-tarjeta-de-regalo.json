@@ -1,8 +1,8 @@
 {
   "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "893df2a8d057c942071e6d66c12cc135cf0e807c",
-  "version": "2.25.77-escritorio",
+  "sourceRef": "1bc8b56ea16f380ec6a7886fe1663fbdb3866d03",
+  "version": "2.25.78-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -297,6 +297,16 @@
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: el motivo sale debajo de la fila «Tarjeta de regalo» apagada",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
       "linea": 850
+    },
+    {
+      "ruta": "Si aparece «Cobro con saldo recuperado» (le sale a quien esté en la sucursal hasta *Entendido*)",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 135
+    },
+    {
+      "ruta": "Si la franja dice «Pide a alguien con permiso de tarjetas de regalo que entre para revisarlo.»: el texto, letra por letra",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 151
     }
   ],
   "aparato": {
