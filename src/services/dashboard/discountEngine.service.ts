@@ -1055,15 +1055,13 @@ function cuentaConLaFilaNueva(
           conPromociones: discount.type === 'FIXED_AMOUNT',
           base: discount.type === 'FIXED_AMOUNT' ? null : (discount.idsBase ?? null),
           tope: discount.tope ?? null,
-          // Si ni cediendo los % le cabe (se anuló lo que cubría), la regla única lo baja a lo que reparte; nunca sube.
-          guardaLoQueCabe: discount.type === 'FIXED_AMOUNT',
         })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
     ...(discount.reduceImpuesto && order.contratoDePrecio === 'IVA_APARTE' ? { reduceImpuesto: true } : {}),
   }
   // Una cuenta sin renglones (anterior a B2, un cobro sin productos) no tiene de dónde re-derivar: guarda lo evaluado, como antes.
   if (renglones.length === 0)
-    return { pedido, repartoNuevo, descuento: alreadyDiscounted + pedido, noRebajaNada: false, fijoDirigido: false, fijo: false }
+    return { pedido, repartoNuevo, descuento: alreadyDiscounted + pedido, noRebajaNada: false, fijoDirigido: false }
   const evaluado = {
     id: '~nueva',
     type: discount.type,
@@ -1080,9 +1078,6 @@ function cuentaConLaFilaNueva(
   // y le abría un lugar que desaparecía al guardar menos. El 2×1 (también el de «Monto fijo»), las cortesías y el fijo de cuenta siguen
   // como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
   const fijoDirigido = discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO' && !discount.dosPorUno
-  // hz:39c8d06e:D5: el fijo de TODA la cuenta no se mide aquí: cae también en el combo, conserva su importe y cede el % más nuevo (W7
-  // A1); la regla única lo baja sólo si ni así cabe. Pero, como el dirigido, si al final no rebaja nada no entra al lote (nunca crecería).
-  const fijo = discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno
   let cabe = pedido
   if (fijoDirigido) {
     const { montosRederivados: sinEl } = importesDeLasFilas(renglones, [...filas, { ...evaluado, amount: 0 }])
@@ -1094,14 +1089,14 @@ function cuentaConLaFilaNueva(
   const enMemoria = [...filas, provisional]
   const { montosRederivados: montos, descuento } = importesDeLasFilas(renglones, enMemoria)
   // Lo que la fila nueva REPARTIRÍA tras el recálculo (no sólo su importe): un % de cuenta cuyos renglones ya están cubiertos guarda su
-  // importe pero no rebaja ningún producto (Codex r8 #2). Un fijo (dirigido, D1, o de toda la cuenta, D5) que no cabe tampoco rebaja nada.
+  // importe pero no rebaja ningún producto (Codex r8 #2). Un fijo dirigido que no cabe tampoco rebaja nada (D1).
   let noRebajaNada = fijoDirigido && aCentavos(cabe) <= 0
   if (montos.has(provisional.id)) {
     const conMontos = enMemoria.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
     const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
     noRebajaNada = Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0) <= 0
   }
-  return { pedido: cabe, repartoNuevo, descuento, noRebajaNada, fijoDirigido, fijo }
+  return { pedido: cabe, repartoNuevo, descuento, noRebajaNada, fijoDirigido }
 }
 
 // 🔴 S9 (P2-5; Codex r1 P1, ruling del controlador): la cuenta de un folio anulado y revivido conserva el precio que vio la clienta.
@@ -1413,7 +1408,7 @@ async function applyEvaluatedDiscount(
   const recalcula = renglones.length > 0
   // hz:2a215c44:D1: un FIJO dirigido ya viene con lo que le cabe (`pedido`, medido en `cuentaConLaFilaNueva`); si no le cabe nada, tampoco
   // se pone en el lote (un % en $0 sí, porque puede crecer, D5; un fijo nunca crecería).
-  const { pedido, repartoNuevo, noRebajaNada, fijoDirigido, fijo } = cuentaConLaFilaNueva(
+  const { pedido, repartoNuevo, noRebajaNada, fijoDirigido } = cuentaConLaFilaNueva(
     order,
     discount,
     renglones,
@@ -1421,7 +1416,7 @@ async function applyEvaluatedDiscount(
   )
   const guardar = pedido
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
-  if (noRebajaNada && (!enLote || fijo)) {
+  if (noRebajaNada && (!enLote || fijoDirigido)) {
     return {
       success: false,
       amount: 0,

@@ -1,13 +1,13 @@
 /**
  * hz:39c8d06e:D5 (founder, 11-dic: «B») — cuentas de Mesas generadas al azar (7 pasos; 80 % con un combo de dos partes con IVA 16 % y
- * 0 %): fijo de toda la cuenta escrito como el motor y el cupón (con promociones, sin base, `guardaLoQueCabe`), % de toda la cuenta, % de
- * producto con ámbito, quitar un descuento, una ronda nueva y anular un renglón (`recorteDeFila`). En cada paso exige:
+ * 0 %): fijo de toda la cuenta escrito como el motor y el cupón (con promociones, sin base), % de toda la cuenta, % de producto con ámbito,
+ * quitar un descuento y una ronda nueva. En cada paso exige:
  *  - cada fila reparte EXACTAMENTE lo que guarda y la factura sale (`descuentoDeCuentaPorRenglon`);
  *  - agregar un descuento nunca SUBE lo que se cobra;
  *  - recalcular otra vez no cambia ningún importe (sin derivas).
- * Medido el 11-dic con 6,000 cuentas: 0 fallas, 0 subidas y 0 derivas (develop: miles de filas que no cuadran). Con un fijo a mano del POS
- * (con promociones, sin la marca) en la misma cuenta, ése sigue sin bajar al anular lo que cubría (ya pasa hoy, también sin combo): ahí
- * sólo se exige que no suba la cuenta y que no derive.
+ * Medido el 11-dic con 6,000 cuentas sobre la regla de develop: 0 fallas, 0 subidas, 0 derivas. Anular un renglón que un fijo de cuenta
+ * cubría deja ese fijo guardando más de lo que reparte (ya pasa hoy, también sin combo: límite anotado aparte); con anulaciones y fijos a
+ * mano del POS sólo se exige que no suba la cuenta y que no derive.
  */
 import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
 import {
@@ -57,7 +57,7 @@ function noCuadra(renglones: R[], st: ReturnType<typeof sync>): boolean {
   return fac.motivos.length > 0
 }
 
-function recorrer(cuentas: number, conFijoAMano: boolean) {
+function recorrer(cuentas: number, conFijoAMano: boolean, conAnular: boolean) {
   const r = { fallas: [] as string[], subidas: [] as string[], derivas: [] as string[], aplicados: 0 }
   for (let seed = 1; seed <= cuentas; seed++) {
     const azar = rng(seed)
@@ -90,7 +90,16 @@ function recorrer(cuentas: number, conFijoAMano: boolean) {
     let reloj = 0
     let st = sync(renglones, filas)
     const historia: string[] = []
-    const acciones = ['fijo', 'fijo', 'pctCuenta', 'pctProd', 'quitar', 'ronda', 'anular', ...(conFijoAMano ? ['fijoPOS'] : [])]
+    const acciones = [
+      'fijo',
+      'fijo',
+      'pctCuenta',
+      'pctProd',
+      'quitar',
+      'ronda',
+      ...(conAnular ? ['anular'] : []),
+      ...(conFijoAMano ? ['fijoPOS'] : []),
+    ]
     for (let paso = 0; paso < 7; paso++) {
       const subtotal = renglones.reduce((s, x) => s + x.total, 0)
       const cobraAntes = aCentavos(subtotal - st.descuento)
@@ -112,7 +121,7 @@ function recorrer(cuentas: number, conFijoAMano: boolean) {
             value: valor,
             amount: pedido,
             appliedToItemIds: [],
-            reparto: nuevoRepartoDeCuenta({ conPromociones: true, guardaLoQueCabe: true }),
+            reparto: nuevoRepartoDeCuenta({ conPromociones: true }),
             createdAt: t(reloj),
           }
         } else if (accion === 'fijoPOS') {
@@ -198,15 +207,15 @@ function recorrer(cuentas: number, conFijoAMano: boolean) {
 
 describe('🔴 hz:39c8d06e:D5 — fijo de toda la cuenta con combo: cuentas al azar', () => {
   it('2,000 cuentas: cada fila reparte lo que guarda, la factura sale, agregar no sube la cuenta y recalcular no la mueve', () => {
-    const r = recorrer(2000, false)
+    const r = recorrer(2000, false, false)
     expect(r.aplicados).toBeGreaterThan(5000)
     expect(r.fallas.slice(0, 5)).toEqual([])
     expect(r.subidas.slice(0, 5)).toEqual([])
     expect(r.derivas.slice(0, 5)).toEqual([])
   })
 
-  it('con un fijo a mano del POS en la misma cuenta (límite anotado): agregar no sube la cuenta y recalcular no la mueve', () => {
-    const r = recorrer(1000, true)
+  it('también con fijos a mano del POS y anulaciones (límite anotado): agregar no sube la cuenta y recalcular no la mueve', () => {
+    const r = recorrer(1000, true, true)
     expect(r.subidas.slice(0, 5)).toEqual([])
     expect(r.derivas.slice(0, 5)).toEqual([])
   })

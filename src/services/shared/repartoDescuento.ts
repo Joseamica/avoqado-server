@@ -60,10 +60,9 @@ export type RepartoDescuento = {
    */
   sobreLoRebajado?: boolean
   /**
-   * hz:2a215c44:D6: un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más) y, desde
-   * hz:39c8d06e:D5, el fijo de TODA la cuenta del motor y el cupón fijo (con promociones: también cae en un combo). Si un recálculo le
-   * quita lugar, `importesDeLasFilas` lo baja a lo que reparte; nunca lo sube. Ausente = conserva su importe como siempre
-   * (el 2×1 de «Monto fijo», R10, los fijos de antes de D6 y los de cuenta de antes de D5).
+   * hz:2a215c44:D6: sólo DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
+   * Si un recálculo le quita lugar (una ronda le da un centavo más a un % que se sirve antes), `importesDeLasFilas` lo baja a lo que
+   * reparte; nunca lo sube. Ausente = conserva su importe como siempre (el 2×1 de «Monto fijo», R10, y los fijos de antes de D6).
    */
   guardaLoQueCabe?: boolean
 }
@@ -173,8 +172,6 @@ export function nuevoRepartoDeCuenta(o: {
   base?: string[] | null
   tope?: number | null
   sobreLoRebajado?: boolean
-  /** hz:39c8d06e:D5: un FIJO de toda la cuenta guarda lo que le cabe (ver `RepartoDescuento.guardaLoQueCabe`). */
-  guardaLoQueCabe?: boolean
 }): RepartoDescuento {
   const base = o.base && o.base.length > 0 ? [...new Set(o.base)].sort(porId) : null
   return {
@@ -186,7 +183,6 @@ export function nuevoRepartoDeCuenta(o: {
     renglones: {},
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.sobreLoRebajado !== false ? { sobreLoRebajado: true } : {}),
-    ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
   }
 }
 
@@ -569,11 +565,7 @@ export function importesDeLasFilas(
   // siguiente pasada se lo regresaba. Una sola pasada (Codex r2 #2: repetirla hasta un punto fijo podía dar decenas de miles de
   // vueltas). Lo que esto no cierra (un centavo que se mueve entre un % topado y un fijo en una cuenta llena) es el límite aceptado de
   // D1 (founder, 9-dic); el cálculo único para todos es hz:2a215c44:D5.
-  const marcado = (f: FilaParaReparto, alcance: AlcanceDeDescuento) => {
-    const r = leerReparto(f.reparto)
-    return !montosRederivados.has(f.id) && r?.guardaLoQueCabe === true && r.alcance === alcance
-  }
-  const fijos = filas.filter(f => marcado(f, 'DIRIGIDO'))
+  const fijos = filas.filter(f => !montosRederivados.has(f.id) && leerReparto(f.reparto)?.guardaLoQueCabe === true)
   if (fijos.length > 0) {
     const { finales } = calcular(
       renglones,
@@ -598,25 +590,6 @@ export function importesDeLasFilas(
     montosRederivados.set(fila.id, (cents - quita) / 100)
     descuento -= quita / 100
     exceso -= quita
-  }
-  // 🔴 hz:39c8d06e:D5 (founder, 11-dic: «B»): el fijo de TODA la cuenta del motor y del cupón cae también en el combo (como el POS y
-  // Square, visto) y conserva su importe mientras un % pueda ceder (W7 A1, arriba). Sólo si ni así cabe (p. ej. se anuló el renglón que
-  // cubría) baja a lo que reparte, nunca sube (como el fijo de producto, D1/D6). Va DESPUÉS del exceso: antes de él, un % de producto
-  // más nuevo lo encogía para siempre (revisión independiente de D5, H2). Lo que baja aquí ningún % lo podía soltar, así que la
-  // siguiente pasada no se lo regresa.
-  const fijosDeCuenta = filas.filter(f => marcado(f, 'CUENTA'))
-  if (fijosDeCuenta.length > 0) {
-    const { finales } = calcular(
-      renglones,
-      filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f)),
-      { rederivadas: new Set(montosRederivados.keys()) },
-    )
-    for (const fila of fijosDeCuenta) {
-      const reparte = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-      if (reparte >= aCentavos(fila.amount)) continue
-      montosRederivados.set(fila.id, reparte / 100)
-      descuento -= (aCentavos(fila.amount) - reparte) / 100
-    }
   }
   return { montosRederivados, descuento: aPesosRedondeados(descuento) }
 }
@@ -665,9 +638,6 @@ function calcular(
       } else if (previo?.alcance === 'DIRIGIDO') {
         // D6: el fijo que `importesDeLasFilas` bajó a lo que reparte sigue DIRIGIDO a sus mismos renglones (sin ámbito no se re-deriva).
         dirigidas.push([fila, previo])
-      } else if (previo?.guardaLoQueCabe) {
-        // hz:39c8d06e:D5: el fijo de CUENTA que bajó a lo que reparte conserva su regla (con promociones): no es un %.
-        deCuenta.push([fila, previo])
       } else {
         // La regla del recálculo (fuera la promoción, dentro el «Otro importe»: D5, founder 8-dic «A»), conservando lo que el
         // escritor declaró: su tope (R6), su marca de D16 (B2b) y la de hz:feb65e93:D1. Sus destinos son los mismos renglones sobre los

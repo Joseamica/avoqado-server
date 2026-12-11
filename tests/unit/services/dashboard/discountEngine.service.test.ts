@@ -2287,15 +2287,7 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
     prismaMock.$transaction.mockImplementation(async (cb: (tx: typeof prismaMock) => Promise<any>) => cb(prismaMock))
     prismaMock.order.findUnique.mockResolvedValue(pedido as never)
     prismaMock.order.update.mockResolvedValue({} as never)
-    // hz:39c8d06e:D5: la base devuelve lo que el lote crea (el fijo de cuenta mide lo que repartió al releer sus filas).
-    const creadas: any[] = []
-    prismaMock.orderDiscount.create.mockImplementation((async (a: any) => {
-      const fila = { id: `od-${creadas.length + 1}`, createdAt: new Date(Date.UTC(2026, 11, 10, 10, 0, creadas.length)), ...a.data }
-      creadas.push(fila)
-      return fila
-    }) as never)
-    prismaMock.orderDiscount.findMany.mockImplementation((async () => [...creadas]) as never)
-    prismaMock.orderItem.findMany.mockResolvedValue(pedido.items as never)
+    prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od-x' } as never)
     prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
     prismaMock.customerDiscount.findMany.mockResolvedValue([])
@@ -2381,11 +2373,10 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
       })) as never)
       prismaMock.orderItem.findMany.mockResolvedValue([renglon] as never)
       prismaMock.orderDiscount.create.mockImplementation((async (a: any) => {
-        const fila = { id: `od-${filas.length + 1}`, createdAt: new Date(Date.UTC(2026, 11, 10, 10, 0, filas.length)), ...a.data }
+        const fila = { id: `od-${filas.length + 1}`, ...a.data }
         filas.push(fila)
         return fila
       }) as never)
-      prismaMock.orderDiscount.findMany.mockImplementation((async () => [...filas]) as never)
       prismaMock.order.update.mockImplementation((async (a: any) => {
         if (a.data?.discountAmount != null) descontado = Number(a.data.discountAmount)
         return {}

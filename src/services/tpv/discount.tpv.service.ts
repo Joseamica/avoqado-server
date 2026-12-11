@@ -547,8 +547,6 @@ export async function applyCouponCode(
               // 9-dic). Sólo el % de cuenta deja fuera las promociones (D5 de hz:518a5782).
               conPromociones: discount.type === 'FIXED_AMOUNT',
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
-              // Si ni cediendo los % le cabe (se anuló lo que cubría), la ronda de abajo lo baja a lo que reparte; nunca sube.
-              guardaLoQueCabe: discount.type === 'FIXED_AMOUNT',
             }),
           ),
         },

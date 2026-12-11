@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
-import { addItemsToOrder, createOrderWithItems as crearEnTerminal, voidItems } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tpv.service'
 import { applyDiscountToOrder } from '@/services/dashboard/discountEngine.service'
 import { applyCouponCode } from '@/services/tpv/discount.tpv.service'
 import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
@@ -147,18 +147,6 @@ async function revisarFactura(orderId: string) {
   expect(factura.motivos).toEqual([])
 }
 
-const fijoAl = (productId: string, value: number) =>
-  prisma.discount.create({
-    data: {
-      venueId,
-      name: `$${value} producto ${randomUUID().slice(0, 6)}`,
-      type: 'FIXED_AMOUNT',
-      value,
-      scope: 'ITEM',
-      targetItemIds: [productId],
-      isStackable: true,
-    },
-  })
 const importe = async (orderId: string, discountId: string) => Number((await filaDe(orderId, discountId)).amount)
 const version = async (orderId: string) =>
   (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })).version
@@ -173,7 +161,7 @@ describe('🔴 hz:39c8d06e:D5 «B» (founder, 11-dic) — un fijo de toda la cue
 
     // Hoy: −$170 y la mesa cobra $30, pero el reparto sólo pone $100 (en A y B) y la factura no sale. Ahora $85 caen en el combo.
     expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 170 })
-    expect((await filaDe(orderId, fijo.id)).reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: true, guardaLoQueCabe: true })
+    expect((await filaDe(orderId, fijo.id)).reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: true })
     expect(await importe(orderId, cincuenta.id)).toBe(100)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 270, total: 30 })
     await revisarFactura(orderId)
@@ -182,25 +170,6 @@ describe('🔴 hz:39c8d06e:D5 «B» (founder, 11-dic) — un fijo de toda la cue
     expect(await aplicar(orderId, ochenta.id)).toMatchObject({ success: true })
     expect(await importe(orderId, fijo.id)).toBe(170)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 300, total: 0 })
-    await revisarFactura(orderId)
-  })
-
-  it('anular el platillo que cubría: el fijo baja a lo que de verdad reparte (el combo) y la factura sale', async () => {
-    const orderId = await cuenta()
-    expect(await aplicar(orderId, (await fijoAl(aId, 100)).id)).toMatchObject({ success: true, amount: 100 })
-    const fijo = await deCuenta('FIXED_AMOUNT', 170)
-    expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 170 })
-    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 270, total: 30 })
-
-    const renglonB = await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: bId } })
-    await voidItems(venueId, orderId, {
-      itemIds: [renglonB.id],
-      reason: 'Error de captura',
-      staffId,
-      expectedVersion: await version(orderId),
-    })
-    expect(await importe(orderId, fijo.id)).toBe(100)
-    expect(await cabecera(orderId)).toEqual({ subtotal: 200, descuento: 200, total: 0 })
     await revisarFactura(orderId)
   })
 
@@ -233,7 +202,7 @@ describe('🔴 hz:39c8d06e:D5 «B» (founder, 11-dic) — un fijo de toda la cue
     await prisma.couponCode.create({ data: { discountId: cupon.id, code: codigo } })
 
     expect(await applyCouponCode(venueId, orderId, codigo, staffVenueId)).toMatchObject({ success: true, amount: 170, newOrderTotal: 30 })
-    expect((await filaDe(orderId, cupon.id)).reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: true, guardaLoQueCabe: true })
+    expect((await filaDe(orderId, cupon.id)).reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: true })
     await revisarFactura(orderId)
   })
 })

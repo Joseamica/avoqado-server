@@ -1,8 +1,8 @@
 /**
  * hz:39c8d06e:D5 (founder, 11-dic: «B») — un FIJO de toda la cuenta (catálogo del motor y cupón fijo) rebaja también el combo, como el POS
  * y Square (visto): nace «con promociones» y sin base. Antes nacía «sin promociones» pero se topaba contra TODA la cuenta: guardaba más de
- * lo que repartía, la mesa cobraba lo que el reparto no explicaba y la factura con IVA mezclado no salía. Si ni cediendo los % le cabe
- * (se anuló lo que cubría), baja a lo que reparte y no vuelve a crecer, como el fijo de producto (D1/D6).
+ * lo que repartía, la mesa cobraba lo que el reparto no explicaba y la factura con IVA mezclado no salía. Sólo cambian los dos escritores;
+ * la regla única (`importesDeLasFilas`) es la de develop (W7 A1: el fijo conserva su importe y cede el % re-derivado más nuevo).
  */
 import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
 import {
@@ -42,9 +42,9 @@ const cincuenta: FilaParaReparto = {
   reparto: nuevoRepartoDeCuenta({ conPromociones: false }),
   createdAt: t(1),
 }
-/** Lo que escribe el motor (y el cupón) desde D5 para un fijo de toda la cuenta: con promociones y «guarda lo que le cabe». */
-const marcado = () => nuevoRepartoDeCuenta({ conPromociones: true, guardaLoQueCabe: true })
-/** El de antes (cuenta abierta al publicar): sin promociones y sin la marca. */
+/** Lo que escribe el motor (y el cupón) desde D5 para un fijo de toda la cuenta: con promociones, sin base. */
+const marcado = () => nuevoRepartoDeCuenta({ conPromociones: true })
+/** El de antes (cuenta abierta al publicar): sin promociones. */
 const deAntes = () => nuevoRepartoDeCuenta({ conPromociones: false })
 const fijo = (amount: number, reparto = marcado()): FilaParaReparto => ({
   id: 'f170',
@@ -95,15 +95,6 @@ const todoCuadra = (g: { descuento: number; filas: FilaParaReparto[] }, rs = ren
   for (const f of g.filas) expect([f.id, reparte(f.reparto)]).toEqual([f.id, aCentavos(f.amount)])
   expect(factura(g.descuento, g.filas, rs).motivos).toEqual([])
 }
-const fijoA: FilaParaReparto = {
-  id: 'fA',
-  type: 'FIXED_AMOUNT',
-  value: 100,
-  amount: 100,
-  appliedToItemIds: [],
-  reparto: nuevoRepartoDirigido(100, { A: 100 }, { espejo: false, guardaLoQueCabe: true }),
-  createdAt: t(1),
-}
 
 describe('🔴 hz:39c8d06e:D5 «B» — un fijo de toda la cuenta rebaja también el combo y cuadra con su reparto', () => {
   it('50 % y luego $170 fijos ⇒ el fijo guarda $170 (también sobre el combo), el 50 % se queda, la mesa cobra $30 y la factura sale', () => {
@@ -111,7 +102,7 @@ describe('🔴 hz:39c8d06e:D5 «B» — un fijo de toda la cuenta rebaja tambié
     expect([importeDe(g, 'c50'), importeDe(g, 'f170')]).toEqual([100, 170])
     expect(cobra(g)).toBe(30)
     const r = leerReparto(g.filas.find(f => f.id === 'f170')!.reparto)!
-    expect(r).toMatchObject({ alcance: 'CUENTA', conPromociones: true, guardaLoQueCabe: true })
+    expect(r).toMatchObject({ alcance: 'CUENTA', conPromociones: true })
     // Igual que Square (visto el 10-dic en el iPad del Alien): $85 al combo y $42.50 a cada platillo.
     expect([r.renglones.A, r.renglones.B, (r.renglones.K1 ?? 0) + (r.renglones.K2 ?? 0)]).toEqual([4250, 4250, 8500])
     todoCuadra(g)
@@ -124,26 +115,13 @@ describe('🔴 hz:39c8d06e:D5 «B» — un fijo de toda la cuenta rebaja tambié
     todoCuadra(g)
   })
 
-  it('anular el platillo que cubría: el fijo baja a lo que reparte (el combo, $100) y no vuelve a crecer al pedir otro', () => {
-    const sinB = [A, K1, K2]
-    const g = guardado([fijoA, fijo(170)], sinB)
-    expect(importeDe(g, 'f170')).toBe(100)
-    expect(cobra(g, 200)).toBe(0)
-    todoCuadra(g, sinB)
-    expect(Object.keys(leerReparto(g.filas.find(f => f.id === 'f170')!.reparto)!.renglones).sort()).toEqual(['K1', 'K2'])
-    // Vuelve B en otra ronda: el fijo se queda en lo que guardó (como el fijo de producto, D1 «A», 8-dic).
-    const conB = guardado([fijoA, fijo(100)])
-    expect(importeDe(conB, 'f170')).toBe(100)
-    todoCuadra(conB)
-  })
-
   it('regresión: sin combo, un fijo de $170 que cabe se queda en $170', () => {
     const g = guardado([fijo(170)], [A, B])
     expect(importeDe(g, 'f170')).toBe(170)
     expect(cobra(g, 200)).toBe(30)
   })
 
-  it('regresión: el fijo de ANTES (sin promociones, sin la marca) conserva su importe como cualquier fila de una cuenta abierta', () => {
+  it('regresión: el fijo de ANTES (sin promociones) conserva su importe como cualquier fila de una cuenta abierta', () => {
     const { montosRederivados } = importesDeLasFilas(renglones, [cincuenta, fijo(170, deAntes())])
     expect(montosRederivados.has('f170')).toBe(false)
   })

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T06:52:33.224Z",
-  "approvedHash": "c76e967e098d8225fe18f444d21f4bef10013de72f6632323a8d598a14a84ce8",
+  "approvedAt": "2026-12-11T07:06:13.075Z",
+  "approvedHash": "d743d3d363ca0c5a1f9e3a4414a12a42f85c5e2e999eb17380ff7a663322861f",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1464,7 +1464,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "cd91051363845e9be8b01d07fce3fc01028cb18be97d761d96f7dd625094a300",
+      "sha256": "f58afcdbb3582823aaa9bbae30ba60029be0093efc7294fd5e32c72e804ef668",
       "requiredPermissions": [
         "discounts:apply"
       ],
