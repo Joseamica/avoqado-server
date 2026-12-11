@@ -32,6 +32,8 @@ beforeAll(async () => {
   await prisma.venue.create({ data: { id: venueId, organizationId: venueId, name: venueId, slug: venueId } })
   staffId = (await prisma.staff.create({ data: { email: `${venueId}@staff.test`, firstName: 'Caja', lastName: 'D5' } })).id
   staffVenueId = (await prisma.staffVenue.create({ data: { venueId, staffId, role: 'MANAGER' } })).id
+  // El negocio factura con IVA por producto (K2 va con tasa 0 %): sin esto la base no deja crear K2.
+  await prisma.venueIvaPorProducto.create({ data: { venueId } })
   const categoria = (await prisma.menuCategory.create({ data: { venueId, name: 'X', slug: `x-${venueId}` } })).id
   const producto = async (sku: string, price: number, ivaTratamiento: 'IVA_16' | 'IVA_0') =>
     (await prisma.product.create({ data: { venueId, categoryId: categoria, name: sku, sku, price, ivaTratamiento } })).id
@@ -55,6 +57,7 @@ afterAll(async () => {
   await prisma.discount.deleteMany({ where: { venueId } })
   await prisma.product.deleteMany({ where: { venueId } })
   await prisma.menuCategory.deleteMany({ where: { venueId } })
+  await prisma.venueIvaPorProducto.deleteMany({ where: { venueId } })
   await prisma.staffVenue.deleteMany({ where: { venueId } })
   await prisma.staff.deleteMany({ where: { id: staffId } })
   await prisma.venue.deleteMany({ where: { id: venueId } })
