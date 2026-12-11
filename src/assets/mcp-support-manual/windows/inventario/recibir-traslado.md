@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd
+sourceRef: 6beccdfba795ef27cf25c6fc98cc48e285f324aa
 versionMin: 2.22.2
 keywords:
   - recibir traslado
@@ -41,7 +41,7 @@ La sucursal en la que está la computadora tiene que ser la que recibe. *Inventa
 
 ## Si llegó menos de lo enviado
 
-- El traslado queda en *Recibido parcial* y lo que falta sigue pendiente. Aunque la pantalla diga que la diferencia queda como merma en tránsito, hoy no se registra sola.
+- El traslado queda en *Recibido parcial* y lo que falta sigue pendiente: no se registra como merma por sí solo. Bajo cada insumo, *Falta* dice cuánto queda pendiente. Hasta la versión 2.25.78 la pantalla decía que la diferencia quedaba registrada como merma en tránsito (y cada insumo decía *Merma*): no era así.
 - Si lo que falta llega después, abre el traslado y recíbelo igual.
 - Si ya no va a llegar o llegó dañado, se cierra desde el panel con *Cerrar diferencia*. Eso no lo regresa a la sucursal que lo envió.
 
@@ -53,12 +53,12 @@ La sucursal en la que está la computadora tiene que ser la que recibe. *Inventa
 
 ## Problemas frecuentes
 
-- Si no sale *Recibir…*, revisa que estés en la sucursal que recibe, que la otra ya lo haya despachado y que tu puesto tenga los permisos de traspasos: la computadora pide el de aprobar para mostrar los botones y el de recibir para guardar.
+- Si no sale *Recibir…*, revisa que estés en la sucursal que recibe, que la otra ya lo haya despachado y que tu puesto tenga el permiso de recibir traspasos.
 - Si sale «No se pudo completar», no toques *Confirmar recepción* otra vez: regresa a la lista, abre el traslado y mira *Recibido*. Captura sólo lo que todavía no aparece; en una recepción parcial, repetirla la suma dos veces.
-- Si sale «No puedes recibir más de lo despachado», baja la cantidad: no se puede recibir más de lo que se envió.
+- Si sale «No puedes recibir más de lo que falta» (hasta la versión 2.25.79 decía «más de lo despachado»), baja la cantidad: sólo se puede recibir lo que todavía no ha entrado, que es lo que dice *Por recibir* bajo cada insumo.
 - Si sale «Captura al menos una cantidad recibida», pusiste todo en 0: no hay nada que registrar.
 - Si ya recibiste de más, no captures otra vez: pide que lo revise una persona del equipo de Avoqado.
 
 ## Sin internet
 
-- Los traslados necesitan internet y no quedan en cola: sin conexión sale «No se pudo completar» con un texto técnico, a veces en inglés. Cuando vuelva la conexión, abre el traslado y revisa *Recibido* antes de capturar otra vez.
+- Los traslados necesitan internet y no quedan en cola: sin conexión sale «No se pudo completar» y el aviso «Sin conexión. Revisa la red y mira cómo quedó el traslado antes de repetir.» (hasta la versión 2.25.79 podía salir un texto técnico en inglés). Cuando vuelva la conexión, abre el traslado y revisa *Recibido* antes de capturar otra vez.

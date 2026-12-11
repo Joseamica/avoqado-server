@@ -630,6 +630,23 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
     expect(await estado(id)).toBe('CONFIRMED')
   })
 
+  it('🔴 apps viejas (11-dic): el «Pagar después» de ANDROID < 2.25.15 (`payLater` null) con cliente es un fiado y NO se toca; sin cliente ni marca, sí', async () => {
+    const cliente = await prisma.customer.create({ data: { venueId } })
+    const fiadoViejo = await ventaDelPos('pos-fiado-viejo', { payLater: null, customerId: cliente.id })
+    await dosFallidos(fiadoViejo)
+    const fiadoViejoConVinculo = await ventaDelPos('pos-fiado-viejo-vinculo', { payLater: null })
+    await prisma.orderCustomer.create({ data: { orderId: fiadoViejoConVinculo, customerId: cliente.id, isPrimary: true } })
+    await dosFallidos(fiadoViejoConVinculo)
+    const fantasmaVieja = await ventaDelPos('pos-fantasma-vieja', { payLater: null })
+    await dosFallidos(fantasmaVieja)
+
+    await activo().correrAhora()
+
+    expect(await estado(fiadoViejo)).toBe('CONFIRMED')
+    expect(await estado(fiadoViejoConVinculo)).toBe('CONFIRMED')
+    expect(await estado(fantasmaVieja)).toBe('CANCELLED')
+  })
+
   it('🔴 sin ningún intento a la terminal NO se toca (D14, 5-dic: sin rastro no se sabe si se cobró en efectivo sin red)', async () => {
     const id = await ventaDelPos('pos-sin-intento')
     await activo().correrAhora()

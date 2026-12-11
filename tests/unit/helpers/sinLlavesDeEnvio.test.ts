@@ -1,5 +1,5 @@
 // hz:6dab954e:D1 — el ayudante que usa el setup de integración para no mandar correo ni WhatsApp reales.
-import { LLAVES_DE_ENVIO, quitarLlavesDeEnvio } from '../../__helpers__/sinLlavesDeEnvio'
+import { LLAVES_DE_ENVIO, quitarLlavesDeEnvio, vaciarLlavesDeEnvio } from '../../__helpers__/sinLlavesDeEnvio'
 
 describe('quitarLlavesDeEnvio', () => {
   it('quita las llaves de envío del entorno, también si traen valor o están vacías', () => {
@@ -28,5 +28,13 @@ describe('quitarLlavesDeEnvio', () => {
       if (antes === undefined) delete process.env.RESEND_API_KEY
       else process.env.RESEND_API_KEY = antes
     }
+  })
+})
+
+describe('vaciarLlavesDeEnvio', () => {
+  it('las deja vacías (no borradas) y no toca el resto', () => {
+    const env: NodeJS.ProcessEnv = { RESEND_API_KEY: 'valor', NODE_ENV: 'test' }
+    vaciarLlavesDeEnvio(env)
+    expect(env).toEqual({ RESEND_API_KEY: '', WHATSAPP_ACCESS_TOKEN: '', SUPPORT_WHATSAPP_ACCESS_TOKEN: '', NODE_ENV: 'test' })
   })
 })

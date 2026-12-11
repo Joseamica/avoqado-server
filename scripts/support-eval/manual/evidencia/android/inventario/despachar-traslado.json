@@ -1,49 +1,55 @@
 {
   "pagina": "android/inventario/despachar-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd",
-  "version": "2.25.76",
+  "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820",
+  "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 79,
+      "linea": 83,
       "cita": "INTER_VENUE(\"Traslados\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 130,
+      "linea": 132,
       "cita": "label = { Text(\"Requiere mi acción\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 359,
+      "linea": 375,
       "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 193,
+      "linea": 194,
       "cita": "fun approve(id: String) = mutate(\"Traslado aprobado\") { api.approve(id) }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 197,
+      "linea": 198,
       "cita": "/** Despacho v1: manda TODO lo solicitado (short-ship se hace en dashboard). */"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 362,
-      "cita": "PrimaryButton(text = \"Despachar\", onClick = { viewModel.dispatchAll(d.id) }, isLoading = isMutating)"
+      "linea": 378,
+      "cita": "PrimaryButton(text = \"Despachar\", onClick = { confirmDispatch = true }, isLoading = isMutating)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 389,
+      "cita": "title = \"¿Despachar traslado?\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 208,
+      "linea": 209,
       "cita": "mutate(\"Traslado despachado\", movesStock = true) { api.dispatch(id, body) }"
     }
   ],
@@ -55,8 +61,8 @@
     },
     {
       "permiso": "inventory-transfers:approve",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 499
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt",
+      "linea": 227
     },
     {
       "permiso": "inventory-transfers:dispatch",
@@ -68,14 +74,14 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 585
+      "linea": 592
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Cualquier fallo sólo enseña el error; no hay cola",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 323
+      "linea": 325
     }
   ],
   "rutas": [
@@ -87,17 +93,17 @@
     {
       "ruta": "Confirmar «Cancelar traslado»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 373
+      "linea": 419
     },
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 407
+      "linea": 453
     },
     {
       "ruta": "«Existencia insuficiente para despachar…»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 532
+      "linea": 536
     },
     {
       "ruta": "«Stock insuficiente para el traslado»",
@@ -111,8 +117,18 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "Tablet SAMSUNG del laboratorio del Alien (POS de ANDROID)",
+    "version": "2.25.77-dev, copia de QA com.avoqado.pos.d6qa compilada en 1ee29c3f1 (3f2253d2 y 7c6c7704 sólo agregan olvidar la confirmación si el traslado deja de ser despachable) (rama fix/d6-confirmar-despacho), contra el SERVIDOR de la rama fix/d6-traslado-nombre-sin-existencia en el 3008 sobre una copia de la base local",
+    "apkSha256": "deb59ebf74832403a6e9deefbe1d9fbf8de49485dcc66db480dab06705477619",
+    "fecha": "2026-12-10",
+    "fotos": [
+      "docs/audit/2026-12-10-d6-confirmar-despacho/08-r2-cantidad-exacta.png",
+      "docs/audit/2026-12-10-d6-confirmar-despacho/03-despachado.png",
+      "docs/audit/2026-12-10-d6-confirmar-despacho/04-sin-existencia.png",
+      "docs/audit/2026-12-10-d6-confirmar-despacho/06-lento-esperando.png",
+      "docs/audit/2026-12-10-d6-confirmar-despacho/10-r2-confirmar-cancelado.png"
+    ],
     "filasCreadas": []
   },
   "codex": {

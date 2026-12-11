@@ -121,8 +121,10 @@ export const LLAVE_DE_COBRAR = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
  *    hoy a un intento viejo lo mueve; Codex r1 #3) y ninguna con la afirmación de cobro de la terminal (`claimedSuccess`, que se guarda
  *    antes que el estado; Codex r1 #1). La cajera la dejó tras «Terminal ocupada», un
  *    rechazo o un cancel, y se quedaba para siempre en «Cuentas por cobrar». Medido en producción (10-dic, 180 días): de 702 ventas del
- *    POS cobradas después de un fallo, ninguna tardó más de 4 min. Con cliente también: en el POS el cliente no la vuelve «Pagar
- *    después» (ése lleva `payLater` o la llave `pay-later:`). Sin ninguna solicitud se queda (D14, 5-dic: sin rastro no se distingue
+ *    POS cobradas después de un fallo, ninguna tardó más de 4 min. Con cliente sólo si dice «se cobra ahora» (`payLater = false`):
+ *    ANDROID antes de la 2.25.15 y WINDOWS 2.22.4 guardaban el «Pagar después» con llave UUID y sin `paymentMethod`
+ *    (`payLater` null), y con cliente eso es un fiado que el panel cuenta en «Cuentas por cobrar» (`NO_ES_COBRO_DEL_MOMENTO`);
+ *    nunca se anula. Sin cliente y sin marca, no es deuda de nadie (revisión de apps viejas de Codex, 11-dic). Sin ninguna solicitud se queda (D14, 5-dic: sin rastro no se distingue
  *    del efectivo cobrado sin red).
  * `sinDesenlace` es `unresolvedFinancialOutcomeSql('r')`; se pasa de afuera porque su módulo arrastra los sockets de la terminal.
  */
@@ -132,6 +134,8 @@ const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql, aprobadoDelB
     AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)
     AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id))
    OR (o.source IN ('AVOQADO_ANDROID', 'AVOQADO_IOS') AND o.status IN ('PENDING', 'CONFIRMED')
+    AND (o."payLater" = false OR (o."payLater" IS NULL AND o."customerId" IS NULL
+      AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)))
     AND EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id)
     AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id
       AND (r.status::text NOT IN ('FAILED', 'CANCELLED') OR r."updatedAt" >= ${utcTs(umbral)}

@@ -821,10 +821,6 @@
         "sourceRef": "c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac"
       },
       {
-        "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
-      },
-      {
         "pagina": "android/inventario/enviar-orden-de-compra",
         "sourceRef": "c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac"
       },
@@ -834,7 +830,7 @@
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -941,10 +937,6 @@
         "sourceRef": "c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac"
       },
       {
-        "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
-      },
-      {
         "pagina": "windows/inventario/enviar-orden-de-compra",
         "sourceRef": "c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac"
       },
@@ -954,7 +946,7 @@
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1812,29 +1804,29 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferApi.kt": [
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt": [
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt": [
@@ -1848,7 +1840,7 @@
       },
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/enviar-orden-de-compra",
@@ -1864,7 +1856,7 @@
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -1884,7 +1876,7 @@
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/enviar-orden-de-compra",
@@ -1900,7 +1892,7 @@
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -1922,7 +1914,7 @@
       },
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/enviar-orden-de-compra",
@@ -1938,7 +1930,7 @@
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "android/inventario/transferencias",
@@ -1954,7 +1946,7 @@
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/enviar-orden-de-compra",
@@ -1970,7 +1962,7 @@
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/transferencias",
@@ -2124,7 +2116,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt": [
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/pedir-traslado",
@@ -2132,11 +2124,11 @@
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/pedir-traslado",
@@ -2144,13 +2136,13 @@
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt": [
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/pedir-traslado",
@@ -2158,11 +2150,11 @@
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/pedir-traslado",
@@ -2170,7 +2162,7 @@
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt": [
@@ -6652,7 +6644,7 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/pedir-traslado",
@@ -6660,11 +6652,11 @@
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/pedir-traslado",
@@ -6672,7 +6664,7 @@
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
@@ -7200,25 +7192,25 @@
     "avoqado-android:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/recibir-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "6beccdfba795ef27cf25c6fc98cc48e285f324aa"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/interVenueTransfer.service.ts": [
       {
         "pagina": "android/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "android/inventario/pedir-traslado",
@@ -7226,7 +7218,7 @@
       },
       {
         "pagina": "windows/inventario/despachar-traslado",
-        "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+        "sourceRef": "ea5d33f0721527b3979809eb2155110b68e30820"
       },
       {
         "pagina": "windows/inventario/pedir-traslado",

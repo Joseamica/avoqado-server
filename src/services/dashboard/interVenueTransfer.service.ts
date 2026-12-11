@@ -150,6 +150,7 @@ type LockedBatch = {
 
 type LockedRawMaterial = {
   id: string
+  name: string
   currentStock: Prisma.Decimal
   costPerUnit: Prisma.Decimal
   avgCostPerUnit: Prisma.Decimal
@@ -199,7 +200,7 @@ async function lockTransfer(tx: Prisma.TransactionClient, transferId: string): P
 
 async function lockRawMaterial(tx: Prisma.TransactionClient, rawMaterialId: string, venueId: string): Promise<LockedRawMaterial> {
   const rows = await tx.$queryRaw<LockedRawMaterial[]>`
-    SELECT id, "currentStock", "costPerUnit", "avgCostPerUnit", unit, "producedInHouse"
+    SELECT id, name, "currentStock", "costPerUnit", "avgCostPerUnit", unit, "producedInHouse"
     FROM "RawMaterial"
     WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL
     FOR UPDATE
@@ -527,11 +528,12 @@ export async function dispatchInterVenueTransfer(
         FOR UPDATE
       `
         const rawMaterial = await lockRawMaterial(tx, item.sourceRawMaterialId, sourceVenueId)
-        if (new Decimal(rawMaterial.currentStock).lessThan(quantity)) {
-          throw new AppError(
-            `Existencia insuficiente para despachar el insumo ${item.sourceRawMaterialId}; revisa la conciliación entre existencias y lotes`,
-            409,
-          )
+        // Con el nombre y sin cifras (hz:35560d5d:D6): quien despacha lo ve tal cual en el POS o el panel. Sin cifras porque, con
+        // dos renglones del mismo insumo, la existencia que se lee aquí ya trae restado el renglón anterior (que se deshace).
+        // También cuando faltan lotes activos aunque la existencia alcance (inventario viejo sin conciliar).
+        const enLotes = batches.reduce((suma, lote) => suma.add(lote.remainingQuantity), new Decimal(0))
+        if (new Decimal(rawMaterial.currentStock).lessThan(quantity) || enLotes.lessThan(quantity)) {
+          throw new AppError(`Existencia insuficiente para despachar «${rawMaterial.name}»`, 409)
         }
         const allocations = allocateDispatchFIFO(batches, quantity)
         let stock = new Decimal(rawMaterial.currentStock)
