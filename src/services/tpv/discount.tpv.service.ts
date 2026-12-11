@@ -544,8 +544,9 @@ export async function applyCouponCode(
             // hz:9520ac8a:D2: nace como la deja la ronda (D5: el % de cuenta no cuenta los combos); el recálculo de abajo la confirma.
             nuevoRepartoDeCuenta({
               // 🔴 hz:6bbbf4a8:D1: la cortesía regala toda la cuenta, el combo incluido (su importe ya lo cuenta), como «Cortesía en la
-              // cuenta» del POS y la cola sin red; repartida sin él, guardaba más de lo que repartía y la factura no cuadraba.
-              conPromociones: discount.type === 'COMP',
+              // cuenta» del POS y la cola sin red; repartida sin él, guardaba más de lo que repartía y la factura no cuadraba. La
+              // AUTOMÁTICA no, igual que en el motor (`regalaLaCuenta`): nada automático se encima a un combo (Codex r3 #2).
+              conPromociones: discount.type === 'COMP' && !discount.isAutomatic,
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
             }),
           ),
