@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/inventario/recibir-traslado",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1d19339aefaf8e89d7a3d644aab9a3c58d877670",
-  "version": "main",
+  "sourceRef": "5991d001c657bb12fb7846cecb73e9a658228297",
+  "version": "develop (PR #555 del DASHBOARD, sin publicar; hz:35560d5d:D3)",
   "pasos": [
     {
       "paso": 1,
@@ -13,43 +13,43 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1484,
+      "linea": 1503,
       "cita": "\"requiresAction\": \"Requieren mi acción\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 407,
+      "linea": 427,
       "cita": "<Button onClick={() => setOperation('receive')}><PackageCheck className=\"mr-2 h-4 w-4\" />{t('interVenueTransfers.actions.receive')}</Button>"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 405,
+      "linea": 425,
       "cita": "{isDestination && (transfer.status === 'IN_TRANSIT' || transfer.status === 'PARTIALLY_RECEIVED') && canReceive && ("
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 161,
+      "linea": 159,
       "cita": ".map(item => ({ itemId: item.id, quantity: receiptAvailable(transfer, item) }))"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 259,
+      "linea": 279,
       "cita": "<Label htmlFor={`${kind}-notes`}>{t('interVenueTransfers.form.notes')}</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1543,
+      "linea": 1569,
       "cita": "\"confirm\": \"Confirmar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1602,
+      "linea": 1628,
       "cita": "\"actionSuccess\": \"El traslado se actualizó correctamente.\","
     }
   ],
@@ -62,7 +62,7 @@
     {
       "permiso": "inventory-transfers:receive",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 406
+      "linea": 426
     },
     {
       "permiso": "inventory:read",
@@ -74,7 +74,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 371
+      "linea": 391
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -85,29 +85,44 @@
   "sinInternet": [],
   "rutas": [
     {
-      "ruta": "La cantidad no acepta 0",
-      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 46
+      "ruta": "«Si de un insumo no llegó nada, déjalo en 0: no se registra.»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1556
+    },
+    {
+      "ruta": "Un insumo en 0 no se manda",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/renglonesAMandar.ts",
+      "linea": 7
+    },
+    {
+      "ruta": "«Escribe al menos una cantidad mayor que 0.»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1554
+    },
+    {
+      "ruta": "«Otra persona actualizó este traslado mientras capturabas…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1552
     },
     {
       "ruta": "«Cerrar diferencia»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1540
+      "linea": 1566
     },
     {
       "ruta": "«Rechazar» sólo en el origen y en «Solicitado»",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 390
+      "linea": 410
     },
     {
       "ruta": "«Cancelar» sólo en «Solicitado» o «Aprobado»",
       "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
-      "linea": 357
+      "linea": 377
     },
     {
       "ruta": "«No se pudo actualizar el traslado.»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1603
+      "linea": 1629
     },
     {
       "ruta": "Cada intento manda una llave nueva",
