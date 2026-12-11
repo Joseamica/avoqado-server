@@ -267,7 +267,8 @@ describe('VentasCobrarAbandonadasJob', () => {
       `o.status IN ('PENDING', 'CONFIRMED')`,
       `EXISTS (SELECT 1 FROM "TerminalPaymentRequest"`,
       `r.status::text NOT IN ('FAILED', 'CANCELLED')`,
-      `r."createdAt" >=`,
+      `r."updatedAt" >=`,
+      `'claimedSuccess'`,
       // La lista blanca de la guarda de cancelar (`unresolvedFinancialOutcomeSql`): un FAILED/CANCELLED sin desenlace se queda.
       `cancelDisposition`,
       `NOT EXISTS (SELECT 1 FROM "OrderDiscount"`,

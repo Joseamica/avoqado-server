@@ -11,7 +11,6 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
 import { ORDER_LOCK_WAIT_BUDGET } from '../services/shared/paymentShiftClaim'
-import { CAMINO_LIMPIEZA_COBRAR } from '../services/shared/cuentaCancelada'
 
 /**
  * 🔴 hz:e82938e1:D36 — decisión del founder «A con ENSAYO» (20-nov-2026). «Cobrar» de la TPV crea la venta en el SERVIDOR al ir a
@@ -70,8 +69,7 @@ import { CAMINO_LIMPIEZA_COBRAR } from '../services/shared/cuentaCancelada'
  */
 
 export type ModoDeLaLimpieza = 'ENSAYO' | 'ACTIVO' | 'APAGADO'
-/** Vive en `cuentaCancelada` para que el pago manual del panel la reconozca sin cargar este job. */
-export { CAMINO_LIMPIEZA_COBRAR }
+export const CAMINO_LIMPIEZA_COBRAR = 'LIMPIEZA_VENTA_COBRAR_ABANDONADA'
 export const MOTIVO_LIMPIEZA_COBRAR = 'Venta de Cobrar abandonada antes de cobrar, sin cliente ni cobro (limpieza tras 24 h)'
 export const VARIABLE_DEL_MODO = 'LIMPIEZA_VENTAS_COBRAR'
 
@@ -115,7 +113,9 @@ export const LLAVE_DE_COBRAR = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
  *  - TPV (D36): sin cliente y SIN NINGUNA solicitud del POS (con una, la cuenta la estaba cobrando el POS; Codex r3 #4).
  *  - POS (hz:1c778b64:D1, founder «a», 10-dic): la venta que el POS crea al tocar «Cobrar» (ANDROID, WINDOWS, iOS) con AL MENOS una
  *    solicitud a la terminal y TODAS terminadas en «no se cobró» acreditado (FAILED/CANCELLED fuera de `unresolvedFinancialOutcomeSql`,
- *    la misma lista blanca que la guarda de cancelar), ninguna de las últimas 24 h. La cajera la dejó tras «Terminal ocupada», un
+ *    la misma lista blanca que la guarda de cancelar), ninguna MOVIDA en las últimas 24 h (`updatedAt`: un rechazo del banco que llega
+ *    hoy a un intento viejo lo mueve; Codex r1 #3) y ninguna con la afirmación de cobro de la terminal (`claimedSuccess`, que se guarda
+ *    antes que el estado; Codex r1 #1). La cajera la dejó tras «Terminal ocupada», un
  *    rechazo o un cancel, y se quedaba para siempre en «Cuentas por cobrar». Medido en producción (10-dic, 180 días): de 702 ventas del
  *    POS cobradas después de un fallo, ninguna tardó más de 4 min. Con cliente también: en el POS el cliente no la vuelve «Pagar
  *    después» (ése lleva `payLater` o la llave `pay-later:`). Sin ninguna solicitud se queda (D14, 5-dic: sin rastro no se distingue
@@ -130,7 +130,8 @@ const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql): Prisma.Sql 
    OR (o.source IN ('AVOQADO_ANDROID', 'AVOQADO_IOS') AND o.status IN ('PENDING', 'CONFIRMED')
     AND EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id)
     AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id
-      AND (r.status::text NOT IN ('FAILED', 'CANCELLED') OR r."createdAt" >= ${utcTs(umbral)} OR ${sinDesenlace}))))
+      AND (r.status::text NOT IN ('FAILED', 'CANCELLED') OR r."updatedAt" >= ${utcTs(umbral)}
+        OR (r."resultJson" -> 'claimedSuccess') IS NOT NULL OR ${sinDesenlace}))))
   AND o."tableId" IS NULL AND o."reservationId" IS NULL
   AND o."externalId" ~* ${LLAVE_DE_COBRAR}
   AND o."paymentStatus" = 'PENDING'

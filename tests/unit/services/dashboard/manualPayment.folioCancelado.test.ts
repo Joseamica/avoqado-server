@@ -81,7 +81,7 @@ function cuenta(status: 'CANCELLED' | 'DELETED') {
   }
 }
 
-function txSobre(o: { status: 'CANCELLED' | 'DELETED'; folio: boolean; anuladaPorLaLimpieza?: boolean }) {
+function txSobre(o: { status: 'CANCELLED' | 'DELETED'; folio: boolean }) {
   const orden = cuenta(o.status)
   const llamadas: string[] = []
   const tx = {
@@ -122,8 +122,6 @@ function txSobre(o: { status: 'CANCELLED' | 'DELETED'; folio: boolean; anuladaPo
         return data
       }),
       count: jest.fn(async () => llamadas.filter(l => l === 'activityLog:ONLINE_ORDER_COLLECTED_AFTER_CANCEL').length),
-      // hz:1c778b64:D1: la bitácora de la limpieza de ventas de Cobrar abandonadas (`anuladaPorLaLimpiezaEnTx`).
-      findFirst: jest.fn(async () => (o.anuladaPorLaLimpieza ? { id: 'clog000000000000000000001' } : null)),
     },
     staffVenue: {
       findMany: jest.fn(async () => [{ staffId: GERENTE }]),
@@ -203,15 +201,6 @@ describe('pago manual sobre la cuenta anulada de un folio (S9, P2-5)', () => {
     })
     expect(tx.payment.create).not.toHaveBeenCalled()
     expect(tx.activityLog.create).not.toHaveBeenCalled()
-  })
-
-  it('🔴 hz:1c778b64:D1: una venta que anuló la LIMPIEZA automática (no una persona) recibe el pago: se reabre en su transacción', async () => {
-    const tx = txSobre({ status: 'CANCELLED', folio: false, anuladaPorLaLimpieza: true })
-    await expect(pagar('100.00')).resolves.toBeDefined()
-    const reabre = tx.llamadas.indexOf('order.update:["status"]')
-    expect(reabre).toBeGreaterThanOrEqual(0)
-    expect(tx.llamadas.indexOf('activityLog:ORDER_REOPENED_BY_CAPTURED_PAYMENT')).toBeGreaterThan(reabre)
-    expect(reabre).toBeLessThan(tx.llamadas.indexOf('payment.create'))
   })
 
   it('el pago no puede exceder el precio que vio la clienta: $135 sobre un folio de $134 ⇒ 400 y nada queda (la tx se revierte)', async () => {

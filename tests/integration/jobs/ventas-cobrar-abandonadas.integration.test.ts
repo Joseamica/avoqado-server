@@ -22,8 +22,6 @@ import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { getOrders } from '@/services/tpv/order.tpv.service'
 import { onOrderCancelled } from '@/services/referrals/referralRefund.service'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
-import { createManualPayment } from '@/services/dashboard/manualPayment.service'
-import { cancelarCuentaSinCobrar } from '@/services/dashboard/order.dashboard.service'
 
 // El cobro tardío de la cola (efectivo) registra su dinero de verdad; sólo se apagan la caja y la cola de mensajes, que no son de esta prueba.
 jest.mock('@/services/shared/cashDrawerPosting', () => ({ postCashSaleToDrawer: jest.fn().mockResolvedValue(undefined) }))
@@ -511,7 +509,15 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
 
   async function intento(
     orderId: string,
-    fila: { status: 'FAILED' | 'CANCELLED' | 'PENDING' | 'UNKNOWN'; failureCode?: string; cancelDisposition?: string; createdAt?: Date },
+    fila: {
+      status: 'FAILED' | 'CANCELLED' | 'PENDING' | 'UNKNOWN'
+      failureCode?: string
+      cancelDisposition?: string
+      createdAt?: Date
+      /** Su último movimiento (por omisión, cuando nació): un rechazo que llega hoy a un intento viejo lo mueve. */
+      updatedAt?: Date
+      resultJson?: object
+    },
   ) {
     await prisma.terminalPaymentRequest.create({
       data: {
@@ -525,6 +531,8 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
         failureCode: fila.failureCode ?? null,
         cancelDisposition: fila.cancelDisposition ?? null,
         createdAt: fila.createdAt ?? HACE_DOS_DIAS(),
+        updatedAt: fila.updatedAt ?? fila.createdAt ?? HACE_DOS_DIAS(),
+        ...(fila.resultJson ? { resultJson: fila.resultJson } : {}),
       },
     })
     await otraVezVieja(orderId)
@@ -571,6 +579,20 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
     [
       'un intento de la última hora (la cajera la puede estar cobrando desde «Pedidos»)',
       { status: 'FAILED' as const, failureCode: 'BANK_DECLINED', createdAt: HACE_UNA_HORA() },
+    ],
+    // Codex r1 #3: el rechazo del banco llega HOY a un intento de hace 2 días; la cajera acaba de ver «puedes volver a cobrar».
+    [
+      'un intento viejo que se movió en la última hora (su rechazo acaba de llegar)',
+      { status: 'FAILED' as const, failureCode: 'BANK_DECLINED', updatedAt: HACE_UNA_HORA() },
+    ],
+    // Codex r1 #1: la terminal afirmó que cobró; la afirmación se guarda antes que el estado y un negativo no le gana.
+    [
+      'un intento cerrado «no cobrado» con la afirmación de cobro de la terminal',
+      {
+        status: 'FAILED' as const,
+        failureCode: 'NO_EVIDENCE_AFTER_WINDOW',
+        resultJson: { claimedSuccess: { approvedAt: '2026-12-08T10:00:00Z' } },
+      },
     ],
   ])('🔴 con %s junto a otro rechazado NO se toca', async (_caso, fila) => {
     const id = await ventaDelPos('pos-duda')
@@ -619,37 +641,5 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
     expect(await estado(pagarDespues)).toBe('CONFIRMED')
     expect(await estado(conDescuento)).toBe('CONFIRMED')
     expect(await estado(conPago)).toBe('CONFIRMED')
-  })
-
-  it('🔴 el pago que el dueño registra en el panel sobre una que anuló la limpieza la REABRE y la salda; una cancelada por una persona sigue rechazando', async () => {
-    const id = await ventaDelPos('pos-pago-manual')
-    await dosFallidos(id)
-    await activo().correrAhora()
-    expect(await estado(id)).toBe('CANCELLED')
-
-    await createManualPayment(venueId, staffId, {
-      orderId: id,
-      amount: '100.00',
-      tipAmount: '0',
-      method: 'BANK_TRANSFER',
-      source: 'OTHER',
-    } as any)
-
-    const cuenta = await prisma.order.findUniqueOrThrow({ where: { id }, select: { status: true, paymentStatus: true } })
-    expect(cuenta.status).not.toBe('CANCELLED')
-    expect(cuenta.paymentStatus).toBe('PAID')
-    expect(await prisma.activityLog.count({ where: { entityId: id, action: 'ORDER_REOPENED_BY_CAPTURED_PAYMENT' } })).toBe(1)
-
-    const aMano = await ventaDelPos('pos-cancelada-a-mano', { createdAt: HACE_UNA_HORA(), updatedAt: HACE_UNA_HORA() })
-    await cancelarCuentaSinCobrar(venueId, aMano, 'El cliente se fue', staffId)
-    await expect(
-      createManualPayment(venueId, staffId, {
-        orderId: aMano,
-        amount: '100.00',
-        tipAmount: '0',
-        method: 'BANK_TRANSFER',
-        source: 'OTHER',
-      } as any),
-    ).rejects.toThrow('No se puede registrar un pago en una orden cancelada o eliminada')
   })
 })
