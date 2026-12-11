@@ -44,6 +44,9 @@ describe('interVenueTransfer.domain', () => {
       expect(error.statusCode).toBe(409)
       expect(error.message).toBe('No se puede despachar este traslado: ya está cancelado.')
       expect(error.message).not.toMatch(/CANCELLED|DISPATCH|->/)
+      // La app distingue este 409 de «existencia insuficiente» por su código y pone el estado real sin otra lectura.
+      expect(error.code).toBe('TRANSFER_STATE_CHANGED')
+      expect(error.details).toEqual({ status: 'CANCELLED' })
     })
   })
 

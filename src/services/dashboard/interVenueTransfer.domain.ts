@@ -79,10 +79,20 @@ const ACTION_TEXT: Record<InterVenueTransferAction, string> = {
   RESOLVE_VARIANCE: 'resolver la diferencia de',
 }
 
+/** Código del 409 «el traslado ya cambió de estado»: lo distingue de otros 409 (existencia insuficiente, llave repetida). */
+export const TRANSFER_STATE_CHANGED_CODE = 'TRANSFER_STATE_CHANGED'
+
 export function assertTransferTransition(status: InterVenueTransferStatusValue, action: InterVenueTransferAction): void {
   if (!ALLOWED_ACTIONS[status]?.has(action)) {
     // Texto en llano para quien lo lee en la tablet (antes: «Transición … CANCELLED -> DISPATCH»); el 409 no cambia.
-    throw new AppError(`No se puede ${ACTION_TEXT[action]} este traslado: ya está ${STATUS_TEXT[status]}.`, 409)
+    // `code` + `details.status` (campos nuevos, opcionales): la app pone el estado real sin pedir el traslado otra vez.
+    throw new AppError(
+      `No se puede ${ACTION_TEXT[action]} este traslado: ya está ${STATUS_TEXT[status]}.`,
+      409,
+      true,
+      TRANSFER_STATE_CHANGED_CODE,
+      { status },
+    )
   }
 }
 
