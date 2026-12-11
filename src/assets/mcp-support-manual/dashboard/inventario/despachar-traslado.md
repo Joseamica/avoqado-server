@@ -51,5 +51,5 @@ Para aprobar y despachar, elige arriba la sucursal **a la que le piden** la merc
 ## Problemas frecuentes
 
 - Si no salen *Aprobar* o *Despachar*, revisa la sucursal elegida, el estado del traslado y tus permisos.
-- Si sale «Existencia insuficiente para despachar el insumo…» o «Stock insuficiente para el traslado», no hay suficiente de algún insumo (el primer mensaje trae un código, no el nombre). Cuenta los insumos o baja la cantidad.
+- Si sale «Existencia insuficiente para despachar «<insumo>»: hay X y el traslado envía Y» o «Stock insuficiente para el traslado», no hay suficiente de ese insumo (en versiones anteriores el primer mensaje traía un código en vez del nombre). Cuenta los insumos o baja la cantidad.
 - Si sale «No se pudo actualizar el traslado.» o se cortó el internet, recarga la página y mira el estado antes de repetir.

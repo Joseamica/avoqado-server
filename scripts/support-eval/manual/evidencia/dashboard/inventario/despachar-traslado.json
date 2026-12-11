@@ -106,7 +106,7 @@
     {
       "ruta": "«Existencia insuficiente para despachar…»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 532
+      "linea": 534
     },
     {
       "ruta": "«Stock insuficiente para el traslado»",

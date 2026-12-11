@@ -1,25 +1,25 @@
 {
   "pagina": "android/inventario/despachar-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd",
-  "version": "2.25.76",
+  "sourceRef": "d798791c41dc2a69bc46953ec99fc5f6fa67d8e0",
+  "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 79,
+      "linea": 83,
       "cita": "INTER_VENUE(\"Traslados\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 130,
+      "linea": 132,
       "cita": "label = { Text(\"Requiere mi acción\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 359,
+      "linea": 362,
       "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
     },
     {
@@ -37,8 +37,14 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 362,
-      "cita": "PrimaryButton(text = \"Despachar\", onClick = { viewModel.dispatchAll(d.id) }, isLoading = isMutating)"
+      "linea": 365,
+      "cita": "PrimaryButton(text = \"Despachar\", onClick = { confirmDispatch = true }, isLoading = isMutating)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 378,
+      "cita": "title = \"¿Despachar traslado?\","
     },
     {
       "paso": 5,
@@ -56,7 +62,7 @@
     {
       "permiso": "inventory-transfers:approve",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 499
+      "linea": 534
     },
     {
       "permiso": "inventory-transfers:dispatch",
@@ -68,7 +74,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 585
+      "linea": 592
     }
   ],
   "sinInternet": [
@@ -87,17 +93,17 @@
     {
       "ruta": "Confirmar «Cancelar traslado»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 373
+      "linea": 408
     },
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 407
+      "linea": 442
     },
     {
       "ruta": "«Existencia insuficiente para despachar…»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 532
+      "linea": 534
     },
     {
       "ruta": "«Stock insuficiente para el traslado»",
