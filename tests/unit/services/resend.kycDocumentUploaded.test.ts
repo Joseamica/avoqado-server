@@ -110,7 +110,8 @@ describe('sendKycDocumentUploadedNotification', () => {
   })
 
   it('no intenta enviar si Resend no está configurado', async () => {
-    delete process.env.RESEND_API_KEY
+    // Vacía, no `delete`: al cargar Prisma se relee el `.env` y revive una llave borrada; una vacía no la pisa.
+    process.env.RESEND_API_KEY = ''
     const send = await loadSut()
 
     await expect(send(buildData() as never)).resolves.toBe(false)

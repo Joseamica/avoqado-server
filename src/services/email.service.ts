@@ -993,6 +993,7 @@ Recibo enviado por ${data.venueName} via Avoqado
   }
 
   async sendTeamInvitation(email: string, data: InvitationEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6034db65:D1); el texto plano usa `data`
     const subject = `Invitacion para unirte al equipo de ${data.venueName}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
@@ -1023,12 +1024,12 @@ Recibo enviado por ${data.venueName} via Avoqado
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola,</p>
 
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
-        <strong>${data.inviterName}</strong> te ha invitado a unirte al equipo de
-        <strong>${data.venueName}</strong> como <strong>${data.roleDisplayName || data.role}</strong>.
+        <strong>${h.inviterName}</strong> te ha invitado a unirte al equipo de
+        <strong>${h.venueName}</strong> como <strong>${h.roleDisplayName || data.role}</strong>.
       </p>
 
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        Esto te dará acceso al panel de administración de ${data.organizationName} donde podrás:
+        Esto te dará acceso al panel de administración de ${h.organizationName} donde podrás:
       </p>
 
       <ul style="font-size: 15px; margin: 0 0 24px 0; padding-left: 24px; color: #000;">
@@ -1041,7 +1042,7 @@ Recibo enviado por ${data.venueName} via Avoqado
 
     <!-- CTA Button -->
     <div style="padding: 32px 0; text-align: center;">
-      <a href="${data.inviteLink}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
+      <a href="${h.inviteLink}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
         Aceptar invitación
       </a>
     </div>
@@ -1049,7 +1050,7 @@ Recibo enviado por ${data.venueName} via Avoqado
     <!-- Note -->
     <div style="padding-bottom: 24px;">
       <p style="font-size: 14px; color: #666; margin: 0;">
-        Esta invitación expirará en 7 días. Si tienes alguna pregunta, contacta con ${data.inviterName}.
+        Esta invitación expirará en 7 días. Si tienes alguna pregunta, contacta con ${h.inviterName}.
       </p>
     </div>
 
@@ -3058,13 +3059,13 @@ Avoqado Dashboard
     </div>
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #92400e; margin: 0 0 8px 0;"><strong>No pudimos confirmar tu pago.</strong></p>
-      <p style="font-size: 14px; color: #92400e; margin: 0;">Motivo: ${reason}</p>
+      <p style="font-size: 14px; color: #92400e; margin: 0;">Motivo: ${escapeHtml(reason)}</p>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <p style="margin: 0 0 12px 0; font-size: 14px;">Por favor verifica los datos del comprobante (monto exacto, concepto = <strong>${order.orderNumber}</strong>) y vuelve a subirlo desde tu dashboard.</p>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Volver a subir comprobante</a>
+      <a href="${escapeHtml(orderDetailUrl)}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Volver a subir comprobante</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -4787,6 +4788,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       timeZone?: string
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6034db65:D1); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     const portalUrl = `${bookingHost}/${data.venueSlug}`
@@ -4806,7 +4808,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         })()
       : 'Sin fecha de vencimiento'
 
-    const itemsHtml = data.itemLines.map(line => `<li style="font-size: 15px; color: #000; margin: 0 0 6px 0;">${line}</li>`).join('')
+    const itemsHtml = h.itemLines.map(line => `<li style="font-size: 15px; color: #000; margin: 0 0 6px 0;">${line}</li>`).join('')
 
     const html = `
 <!DOCTYPE html>
@@ -4814,7 +4816,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4826,17 +4828,17 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">¡Compra exitosa!</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.purchaseRef}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.purchaseRef}</p>
     </div>
 
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Gracias por tu compra en <strong>${data.venueName}</strong>. Tus créditos ya están disponibles para reservar.</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Gracias por tu compra en <strong>${h.venueName}</strong>. Tus créditos ya están disponibles para reservar.</p>
     </div>
 
     <div style="padding: 20px 24px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Paquete adquirido</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 12px 0;">${data.packName}</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 12px 0;">${h.packName}</p>
       ${itemsHtml ? `<ul style="margin: 0 0 8px 0; padding: 0 0 0 20px;">${itemsHtml}</ul>` : ''}
       <p style="font-size: 13px; color: #666; margin: 8px 0 0 0;">${validityText}</p>
     </div>
@@ -4851,13 +4853,13 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     </div>
 
     <div style="margin: 0 0 32px 0;">
-      <a href="${portalUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Reservar mi primera sesión
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Puedes ver el saldo de tus créditos y reservar sesiones en cualquier momento desde tu cuenta en ${data.venueName}.
+      Puedes ver el saldo de tus créditos y reservar sesiones en cualquier momento desde tu cuenta en ${h.venueName}.
     </p>
 
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
@@ -4871,7 +4873,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Este correo confirma tu compra de un paquete de créditos en ${data.venueName}.
+        Este correo confirma tu compra de un paquete de créditos en ${h.venueName}.
       </p>
     </div>
 
