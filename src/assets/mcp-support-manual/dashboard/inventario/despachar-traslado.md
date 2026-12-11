@@ -12,7 +12,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 82c13670f9a2ed00e0a51df13d947ab81ea72ce5
+sourceRef: aa7b0bb65a236af9656fe560d18c499f585f13fa
 keywords:
   - aprobar traslado
   - despachar traslado
@@ -52,4 +52,5 @@ Para aprobar y despachar, elige arriba la sucursal **a la que le piden** la merc
 
 - Si no salen *Aprobar* o *Despachar*, revisa la sucursal elegida, el estado del traslado y tus permisos.
 - Si sale «Existencia insuficiente para despachar «<insumo>»», no hay suficiente de ese insumo (antes el mensaje traía un código, o decía «Stock insuficiente para el traslado»). Cuéntalo o baja la cantidad.
-- Si sale «No se pudo actualizar el traslado.» o se cortó el internet, recarga la página y mira el estado antes de repetir.
+- Si sale «No supimos si se guardó. Vuelve a tocar «Confirmar»: si ya había entrado, no se registra dos veces.» (se cortó el internet o el servidor no contestó), no cierres la ventana: toca *Confirmar* otra vez. Si ya la cerraste o recargaste, mira el estado antes de repetir: si dice *En tránsito*, ya salió.
+- Si sale «Este traslado cambió mientras capturabas…», alguien más ya lo movió (lo despachó, lo canceló o lo cambió) y no salió nada de tu inventario: la ventana se cierra; mira cómo quedó.

@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6beccdfba795ef27cf25c6fc98cc48e285f324aa
+sourceRef: f32771f9ad5e9c997defb2bbc4cc77529baa8509
 versionMin: 2.22.2
 keywords:
   - recibir traslado
@@ -25,6 +25,9 @@ keywords:
   - llegó menos de lo enviado
   - merma en tránsito
   - no me sale el botón Recibir
+  - se recibió dos veces
+  - son otras
+  - el traslado cambió mientras capturabas
 ---
 
 ## Antes de empezar
@@ -54,11 +57,15 @@ La sucursal en la que está la computadora tiene que ser la que recibe. *Inventa
 ## Problemas frecuentes
 
 - Si no sale *Recibir…*, revisa que estés en la sucursal que recibe, que la otra ya lo haya despachado y que tu puesto tenga el permiso de recibir traspasos.
-- Si sale «No se pudo completar», no toques *Confirmar recepción* otra vez: regresa a la lista, abre el traslado y mira *Recibido*. Captura sólo lo que todavía no aparece; en una recepción parcial, repetirla la suma dos veces.
+- Si sale «No se pudo completar» sin internet, no salgas de *Recibir traslado*: cuando vuelva la conexión, toca *Confirmar recepción* otra vez. Si ya había entrado, se registra una sola vez. Hasta la versión 2.25.79 repetirla la sumaba dos veces: ahí, regresa a la lista, abre el traslado y mira *Recibido* antes de capturar.
+- Si sale «Este traslado cambió mientras capturabas…», ya había entrado otra recepción o se cerró una diferencia (de otra persona, o tu propio envío que no se confirmó) y no se registró nada de lo que capturaste: la computadora vuelve al traslado. Revisa *Recibido* y, si falta algo, toca *Recibir…* y captura sólo eso.
+- Si sale «¿Son otras?», hace menos de 10 minutos ya se recibió esa misma cantidad de ese insumo. Si de verdad llegó otra entrega igual, toca *Sí, llegaron otras*. Si son las mismas, toca *Volver* y pon esas cantidades en 0: ya se registraron. Lo demás que hayas capturado sí se registra al confirmar.
+- Si sale «Esta recepción ya se había registrado con otras cantidades…», cambiaste las cantidades después de un envío que sí había entrado: no se registró lo nuevo. Revisa *Recibido* y captura sólo lo que falta.
 - Si sale «No puedes recibir más de lo que falta» (hasta la versión 2.25.79 decía «más de lo despachado»), baja la cantidad: sólo se puede recibir lo que todavía no ha entrado, que es lo que dice *Por recibir* bajo cada insumo.
 - Si sale «Captura al menos una cantidad recibida», pusiste todo en 0: no hay nada que registrar.
 - Si ya recibiste de más, no captures otra vez: pide que lo revise una persona del equipo de Avoqado.
 
 ## Sin internet
 
-- Los traslados necesitan internet y no quedan en cola: sin conexión sale «No se pudo completar» y el aviso «Sin conexión. Revisa la red y mira cómo quedó el traslado antes de repetir.» (hasta la versión 2.25.79 podía salir un texto técnico en inglés). Cuando vuelva la conexión, abre el traslado y revisa *Recibido* antes de capturar otra vez.
+- Los traslados necesitan internet y no quedan en cola: sin conexión sale «No se pudo completar» y el aviso «Sin conexión. Cuando vuelva la red, toca otra vez «Confirmar recepción»: no se suma dos veces.». Quédate en la pantalla y, cuando vuelva la conexión, toca *Confirmar recepción*. Si ya saliste, abre el traslado y revisa *Recibido* antes de capturar otra vez.
+- Hasta la versión 2.25.79 el aviso decía «Sin conexión. Revisa la red y mira cómo quedó el traslado antes de repetir.» (y antes podía salir un texto técnico en inglés): ahí no repitas sin revisar *Recibido*.

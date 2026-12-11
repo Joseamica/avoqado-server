@@ -5,6 +5,12 @@ const id = z.string().min(1, 'El identificador es requerido')
 const quantity = z.number().finite('La cantidad debe ser finita').positive('La cantidad debe ser mayor que cero')
 
 const params = z.object({ venueId: id, transferId: id })
+// La versión del traslado que la persona tenía en pantalla al capturar (hz:35560d5d:D1). Opcional: las apps viejas no la mandan.
+const expectedVersion = z
+  .number({ invalid_type_error: 'La versión del traslado debe ser un número' })
+  .int('La versión del traslado debe ser un número entero')
+  .nonnegative('La versión del traslado no puede ser negativa')
+  .optional()
 
 export const ListInterVenueTransfersSchema = z.object({
   params: z.object({ venueId: id }),
@@ -57,6 +63,7 @@ export const TransferActionSchema = z.object({ params, body: z.object({}).option
 export const DispatchInterVenueTransferSchema = z.object({
   params,
   body: z.object({
+    expectedVersion,
     items: z
       .array(
         z.object({
@@ -72,6 +79,9 @@ export const DispatchInterVenueTransferSchema = z.object({
 export const ReceiveInterVenueTransferSchema = z.object({
   params,
   body: z.object({
+    expectedVersion,
+    // «Sí, llegaron otras» tras el 409 `RECEIVE_LOOKS_REPEATED`: la misma cantidad otra vez, a propósito.
+    confirmarRepetida: z.boolean({ invalid_type_error: 'La confirmación debe ser verdadero o falso' }).optional(),
     notes: z.string().trim().max(2000).optional(),
     items: z.array(z.object({ itemId: id, quantity })).min(1, 'Agrega al menos un insumo a la recepción'),
   }),
@@ -80,6 +90,7 @@ export const ReceiveInterVenueTransferSchema = z.object({
 export const ResolveInterVenueTransferVarianceSchema = z.object({
   params,
   body: z.object({
+    expectedVersion,
     notes: z.string().trim().max(2000).optional(),
     items: z
       .array(
