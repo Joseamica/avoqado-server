@@ -25,6 +25,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import {
   aCentavos,
+  capacidadRestante,
   comoJson,
   esFilaDeValeV7,
   importesDeLasFilas,
@@ -522,6 +523,23 @@ export async function applyCouponCode(
       // Defensa final: nunca más de lo que queda por descontar.
       discountAmount = Math.min(Math.round(discountAmount * 100) / 100, remainingDiscountable)
 
+      // hz:39c8d06e:D5 (founder, 11-dic: «B»): un cupón FIJO rebaja también el combo (como el POS y Square; así cuadraba hasta el 9-dic).
+      // 🔴 hz:6bbbf4a8:D1: la cortesía regala toda la cuenta, el combo incluido (su importe ya lo cuenta), como «Cortesía en la cuenta» del
+      // POS y la cola sin red; repartida sin él, guardaba más de lo que repartía y la factura no cuadraba. Un AUTOMÁTICO no, igual que en
+      // el motor: nada automático se encima a un combo (Codex r3 #2). Sólo el % de cuenta deja fuera las promociones (D5 de hz:518a5782).
+      const conPromociones = (discount.type === 'FIXED_AMOUNT' || discount.type === 'COMP') && !discount.isAutomatic
+      // Un fijo o una cortesía que se reparte SIN las promociones guarda a lo más lo que les queda a los renglones sin promoción (como el
+      // motor, que los saca de su base): si no, guardaba la cuenta entera y repartía menos, y la factura no cuadraba (D1 tras juntar D5).
+      // El % no: lo re-deriva la ronda (abajo).
+      if (!conPromociones && discount.type !== 'PERCENTAGE') {
+        const renglonesAntes = await renglonesParaReparto(tx, orderId)
+        if (renglonesAntes.length > 0) {
+          const queda = capacidadRestante(renglonesAntes, await filasDeLaOrden(tx, orderId))
+          const sinPromocion = renglonesAntes.filter(r => !r.orderPromotionId).reduce((suma, r) => suma + (queda.get(r.id) ?? 0), 0)
+          discountAmount = Math.min(discountAmount, sinPromocion / 100)
+        }
+      }
+
       // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
       await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
       // Create order discount record
@@ -543,9 +561,8 @@ export async function applyCouponCode(
           reparto: comoJson(
             // hz:9520ac8a:D2: nace como la deja la ronda (D5: el % de cuenta no cuenta los combos); el recálculo de abajo la confirma.
             nuevoRepartoDeCuenta({
-              // hz:39c8d06e:D5 (founder, 11-dic: «B»): un cupón FIJO rebaja también el combo (como el POS y Square; así cuadraba hasta el
-              // 9-dic). Sólo el % de cuenta deja fuera las promociones (D5 de hz:518a5782).
-              conPromociones: discount.type === 'FIXED_AMOUNT',
+              // Con o sin las promociones: ver `conPromociones` arriba (hz:39c8d06e:D5, hz:6bbbf4a8:D1).
+              conPromociones,
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
             }),
           ),
