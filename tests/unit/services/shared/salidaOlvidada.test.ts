@@ -458,6 +458,25 @@ describe('anotarSalidaQueNoSeUso (PAX y POS tras el cierre)', () => {
     expect(prismaMock.timeEntry.updateMany.mock.calls[1][0].data).not.toHaveProperty('clockOutLatitude')
   })
 
+  it('🔴 Codex windows-arreglos r2 #2: con `timeEntryId` (la salida del POS traía su turno), sólo busca ESE turno', async () => {
+    prismaMock.timeEntry.findFirst.mockResolvedValue(null) // ese turno no se cerró como olvidada: no se anota en otro
+    const t = await anotarSalidaQueNoSeUso({ staffId: 's', venueId: 'v', origen: 'POS', timeEntryId: 'cturno0000000000000000000' })
+    expect(t).toBeNull()
+    expect(prismaMock.timeEntry.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: 'cturno0000000000000000000',
+      staffId: 's',
+      venueId: 'v',
+      salidaOlvidada: true,
+    })
+    expect(prismaMock.timeEntry.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('sin `timeEntryId` (PAX, kiosco, apps viejas): la última «Salida olvidada» de la persona, como hoy', async () => {
+    prismaMock.timeEntry.findFirst.mockResolvedValue(null)
+    await anotarSalidaQueNoSeUso({ staffId: 's', venueId: 'v', origen: 'PAX' })
+    expect(prismaMock.timeEntry.findFirst.mock.calls[0][0].where).not.toHaveProperty('id')
+  })
+
   it('Codex r2 #5: si otro escritor la cambió (0 filas), NO dice que quedaron anotadas', async () => {
     prismaMock.timeEntry.findFirst.mockResolvedValue(marcada as any)
     prismaMock.timeEntry.updateMany.mockResolvedValue({ count: 0 })

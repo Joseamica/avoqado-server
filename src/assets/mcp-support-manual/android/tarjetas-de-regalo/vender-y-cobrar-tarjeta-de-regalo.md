@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.22
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 893df2a8d057c942071e6d66c12cc135cf0e807c
 deviceTested: 2026-11-18
 keywords:
   - tarjeta de regalo
@@ -18,6 +18,8 @@ keywords:
   - pagar con tarjeta de regalo
   - gift card
   - certificado de regalo
+  - cobro con saldo sin confirmar
+  - comprobando el cobro con saldo
 ---
 
 ## Antes de empezar
@@ -37,7 +39,8 @@ Si en *Atajos* no sale *Tarjeta de regalo*, este aparato no tiene las tarjetas d
 
 - Si aparece «Las tarjetas de regalo están apagadas. Pídele a un administrador o al dueño que las prenda.», todavía no se pueden vender en este negocio.
 - Si aparece «La tarjeta se vende en su propia cuenta. Cobra o guarda esta venta primero.», cobra o guarda la venta del carrito y vuelve a *Vender tarjeta*.
-- Si aparece «Comprobando el cobro con saldo…», no vuelvas a cobrar con la tarjeta: una persona tiene que revisar si ese cobro se hizo.
+- Si aparece «Comprobando el cobro con saldo…», no vuelvas a cobrar con la tarjeta. Si tocas *Lo reviso después*, el aparato lo revisa solo cuando vuelve la conexión: sale «Cobro con saldo recuperado» (sí se cobró) o «Hay una venta por recuperar» (no se cobró: toca *Recuperar venta*).
+- Si arriba del carrito sale «Cobro con saldo sin confirmar: se pidieron $…», un cobro con tarjeta de regalo de este aparato sigue sin respuesta y todavía puede cobrarse: no vuelvas a cobrar esa venta, ni con la tarjeta ni en efectivo. Se quita sola cuando el cobro se confirma o se rechaza. Esa franja llega con una versión nueva de la app; si no la ves, igual no cobres otra vez esa venta.
 - Si aparece *Teléfono* al consultar, también puedes buscarla por el teléfono del cliente: toca *Teléfono*, escribe sus 10 dígitos y toca *Pedir código*; luego escribe el *Código de 6 dígitos* que le llega por WhatsApp (sólo si ese teléfono tiene tarjetas de regalo) y toca *Verificar*.
 - Si en el cobro la fila *Tarjeta de regalo* sale apagada con «Para pagar con tarjeta de regalo, la venta necesita artículos del catálogo.», la venta sólo trae montos tecleados: con saldo se pagan ventas con productos del catálogo.
 

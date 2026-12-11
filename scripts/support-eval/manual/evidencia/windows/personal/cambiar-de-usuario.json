@@ -1,8 +1,8 @@
 {
   "pagina": "windows/personal/cambiar-de-usuario",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "e6e784f02cb513a3863df00231eebefc214471c0",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b",
+  "version": "rama feat/huella-dactilar-windows en 8a85b302 (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,79 +13,97 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1527,
+      "linea": 1531,
       "cita": "text = \"Cambiar usuario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1519,
+      "linea": 1523,
       "cita": ".clickable(onClick = onSwitchUser)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 68,
+      "linea": 78,
       "cita": "title = \"Cambiar usuario\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 69,
+      "linea": 79,
       "cita": "description = \"Teclea tu PIN para tomar el aparato con tus permisos.\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 102,
+      "linea": 119,
       "cita": "maxLength = 10,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 103,
+      "linea": 120,
       "cita": "minLength = 4,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 76,
+      "linea": 86,
       "cita": "text = \"Cambiar\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
-      "linea": 78,
+      "linea": 88,
       "cita": "enabled = pin.length in 4..10 && !isLoading,"
     },
     {
       "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 42,
+      "cita": "PON_TU_DEDO(\"Pon tu dedo o escribe tu PIN\"),"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
+      "linea": 102,
+      "cita": "TecladoConHuella("
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 146,
+      "cita": "is DelDedo.MandarPin -> enviarPin(pin, this)"
+    },
+    {
+      "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 290,
+      "linea": 306,
       "cita": "// Reemplaza la sesión ENTERA: rol y permisos incluidos. Es lo que hace que el menú, los"
     },
     {
-      "paso": 3,
+      "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 309,
+      "linea": 325,
       "cita": "venuePermissions = venue.permissions,"
     },
     {
-      "paso": 3,
+      "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1332,
+      "linea": 1336,
       "cita": "onTabsShouldRefresh()"
     },
     {
-      "paso": 4,
+      "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1547,
+      "linea": 1551,
       "cita": "text = \"Cerrar sesión\","
     },
     {
-      "paso": 4,
+      "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1539,
+      "linea": 1543,
       "cita": ".clickable(onClick = onLogout)"
     }
   ],
@@ -95,7 +113,12 @@
     {
       "afirmacion": "Si aparece «Sin conexión. Para cambiar de usuario necesitas internet.»: online-only, no se guarda PIN en el aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 251
+      "linea": 267
+    },
+    {
+      "afirmacion": "Con el dedo, «Cambiar usuario» manda el PIN por el mismo camino: también necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
+      "linea": 60
     }
   ],
   "rutas": [
@@ -107,12 +130,12 @@
     {
       "ruta": "Antes: «Cambiar usuario» en Más para todos",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1504
+      "linea": 1509
     },
     {
       "ruta": "Paso 3: la venta pasa a nombre de quien entra",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 217
+      "linea": 222
     },
     {
       "ruta": "WINDOWS: la sesión vive en las preferencias seguras del equipo",
@@ -127,32 +150,32 @@
     {
       "ruta": "Si aparece: PIN incorrecto",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 232
+      "linea": 238
     },
     {
       "ruta": "Si aparece: demasiados intentos",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 233
+      "linea": 239
     },
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 316
+      "linea": 326
     },
     {
       "ruta": "Si aparece: operaciones sin enviar bloquean el cambio (varias)",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 318
+      "linea": 328
     },
     {
       "ruta": "Si aparece: el bloqueo suma lo pendiente, lo retenido y lo RECHAZADO de la cola",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 730
+      "linea": 744
     },
     {
       "ruta": "Si aparece: y los cobros fallidos",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 1252
+      "linea": 1402
     },
     {
       "ruta": "Si aparece: lo rechazado sale en Operaciones por revisar",
@@ -163,6 +186,26 @@
       "ruta": "Si aparece: lo resuelve un gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt",
       "linea": 401
+    },
+    {
+      "ruta": "Si aparece: «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN»",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 153
+    },
+    {
+      "ruta": "Tras la «Primera vez», «Cambiar» manda lo tecleado con ese dedo",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/SwitchUserSheet.kt",
+      "linea": 74
+    },
+    {
+      "ruta": "Si aparece: «No pude usar tu huella: escribe tu PIN» (PIN cambiado o huella quitada)",
+      "archivo": "avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts",
+      "linea": 59
+    },
+    {
+      "ruta": "La línea del dedo sale sólo con el lector listo, la caja activada y huellas en la sucursal",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 108
     }
   ],
   "aparato": {
