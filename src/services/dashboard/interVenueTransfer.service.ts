@@ -763,6 +763,9 @@ export async function receiveInterVenueTransfer(
           )
         return null
       }
+      // Sin versión (apps viejas, iOS, MCP) no hay aviso de «cambió» que anteponer: los decimales se rechazan antes de leer el
+      // traslado, como en develop (hz:77bc0e80:D41). Con versión van después de ella (Codex r3 #5).
+      if (input.expectedVersion === undefined) for (const it of input.items) rechazarSiExcedeLaPrecision(prendido, it.quantity)
 
       const transfer = await tx.interVenueTransfer.findFirst({
         where: { id: transferId, destinationVenueId },
@@ -785,7 +788,8 @@ export async function receiveInterVenueTransfer(
       // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
       // Después de buscar la constancia (Codex r1 #8): la repetición de una recepción registrada apagado contesta lo de siempre. Y
       // después de la versión (hz:35560d5d:D1, Codex r3 #5): con el traslado cambiado, el aviso es ése y la pantalla relee.
-      for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
+      if (input.expectedVersion !== undefined)
+        for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
       assertTransferTransition(transfer.status, 'RECEIVE')
       if (input.items.length === 0) throw new AppError('La recepción debe contener al menos un insumo', 400)
       // «¿Son otras?»: quien no vio que su entrega entró la vuelve a capturar sobre «Recibido» ya al día y su versión pasa. Sólo con
@@ -1080,6 +1084,8 @@ export async function resolveInterVenueTransferVariance(
       replayed = true
       return
     }
+    // Sin versión, los decimales antes de leer el traslado (hz:77bc0e80:D41); con versión, después de ella (Codex r3 #5).
+    if (input.expectedVersion === undefined) for (const it of input.items) rechazarSiExcedeLaPrecision(prendido, it.quantity)
     const transfer = await tx.interVenueTransfer.findFirst({
       where: { id: transferId, destinationVenueId },
       include: {
@@ -1099,7 +1105,8 @@ export async function resolveInterVenueTransferVariance(
     )
     // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de escribir nada (su columna guarda 3 y redondearía).
     // Después de buscar la constancia (Codex r1 #8) y de la versión (hz:35560d5d:D1, Codex r3 #5).
-    for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
+    if (input.expectedVersion !== undefined)
+      for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     assertTransferTransition(transfer.status, 'RESOLVE_VARIANCE')
     if (input.items.length === 0) throw new AppError('La resolución debe contener al menos una diferencia', 400)
 
