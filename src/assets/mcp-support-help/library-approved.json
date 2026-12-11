@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T02:45:56.440Z",
-  "approvedHash": "38e9ad0e4bf290347660f4613a6a61329c5130d5ac37ad6003c884648d1092fc",
+  "approvedAt": "2026-12-11T03:22:25.646Z",
+  "approvedHash": "3561e04fb71f782599f76f8d25e6f4da11e9ce62694681602088da3ab86adbb6",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -292,7 +292,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cobrar-mesa-con-un-cambio-rechazado": {
-      "sha256": "e7e26839a02b8f1939ff1098f883604fd7817f260bc3a4e463bb1f8ebf71eab3",
+      "sha256": "3bec10b8b5835063a5f9b46100ca041073a07dbaa0056b2f2f02f28fcfe7add7",
       "requiredPermissions": [
         "tables:read"
       ],
