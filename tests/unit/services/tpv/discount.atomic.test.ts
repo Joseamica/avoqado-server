@@ -1906,18 +1906,21 @@ describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo re
   }
   const cortesia = { ...discount, id: 'cortesia', name: 'Cortesía', type: 'COMP', value: 100, scope: 'ORDER', isAutomatic: false }
 
-  function mesa(previas: any[] = []) {
+  function mesa(previas: any[] = [], lineas: any[] = items) {
     const yaDescontado = previas.reduce((s, f) => s + f.amount, 0)
+    const subtotal = lineas.reduce((s, x) => s + x.total, 0)
     tx.order.findUnique.mockResolvedValue({
       ...order(),
-      subtotal: 300,
+      subtotal,
       discountAmount: yaDescontado,
       taxAmount: 0,
-      total: 300 - yaDescontado,
+      total: subtotal - yaDescontado,
       orderDiscounts: previas,
-      items,
+      items: lineas,
     })
-    tx.orderItem.findMany.mockResolvedValue(items.map(x => ({ ...x, discountAmount: 0, product: { categoryId: 'c1' } })))
+    tx.orderItem.findMany.mockResolvedValue(
+      lineas.map(x => ({ ...x, discountAmount: 0, product: x.product ? { categoryId: 'c1' } : null })),
+    )
     tx.discount.findFirst.mockResolvedValue(cortesia)
     tx.discount.findMany.mockResolvedValue([cortesia])
     const cupon = {
@@ -1991,16 +1994,7 @@ describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo re
     expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 120, reparte: 120, renglones: { a: 4000, b: 4000, combo: 4000 } })
   })
 
-  it('Codex r1 #1 y #2: el cupón y el catálogo nacen ligados a los renglones que regalan (combo incluido) y «guardan lo que les cabe»', async () => {
-    const nuevas = mesa()
-    await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)
-    expect(nuevas[0].reparto).toMatchObject({ base: ['a', 'b', 'combo'], guardaLoQueCabe: true })
-    const otras = mesa()
-    await tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff', {})
-    expect(otras[0].reparto).toMatchObject({ base: ['a', 'b', 'combo'], guardaLoQueCabe: true })
-  })
-
-  it('Codex r1 #3: la cortesía AUTOMÁTICA no toca el combo (invariante 7 de promociones: nada automático se encima a una promoción)', async () => {
+  it('Codex r1 #3: la cortesía AUTOMÁTICA no toca el combo (invariante 7 de promociones: nada automático se encima a un combo)', async () => {
     const nuevas = mesa()
     const automatica = { ...cortesia, isAutomatic: true }
     tx.discount.findFirst.mockResolvedValue(automatica)
@@ -2008,6 +2002,23 @@ describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo re
     await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')
     expect(nuevas).toHaveLength(1)
     expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 200, reparte: 200, renglones: { a: 10000, b: 10000 } })
+  })
+
+  it('Codex r2 #2: una cortesía configurada como automática, elegida de la lista por el gerente, tampoco toca el combo y cuadra', async () => {
+    const nuevas = mesa()
+    const automatica = { ...cortesia, isAutomatic: true }
+    tx.discount.findFirst.mockResolvedValue(automatica)
+    tx.discount.findMany.mockResolvedValue([automatica])
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff', {})).toMatchObject({ success: true, amount: 200 })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 200, reparte: 200, renglones: { a: 10000, b: 10000 } })
+  })
+
+  it('Codex r2 #3: con un «Importe personalizado» y un combo, la cortesía del catálogo regala la cuenta entera (la mesa en $0)', async () => {
+    const libre = { ...renglon('libre'), productId: null, product: null }
+    const nuevas = mesa([], [renglon('a'), libre, renglon('combo', 'op')])
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff', {})).toMatchObject({ success: true, amount: 300 })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 300, reparte: 300, renglones: { a: 10000, libre: 10000, combo: 10000 } })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 300 }) }))
   })
 
   it('control — el cupón de % sigue sin tocar el combo (D5, founder 8-dic «A»)', async () => {

@@ -574,9 +574,10 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   // de las líneas — órdenes legacy y contextos parciales dependen de eso).
   const renglonesDeLaCuenta = context.items // D4: el ámbito se anota sobre todos, también las líneas de promoción
   const conPromociones = context.items.some(i => i.orderPromotionId)
-  // 🔴 hz:6bbbf4a8:D1: la cortesía de TODA la cuenta elegida a mano sí regala el combo (como «Cortesía en la cuenta» del POS, D13 «b» y la
-  // cola sin red): su base es la cuenta entera de ese momento. La automática no (invariante 7 de promociones: nada automático se le
-  // encima a una promoción; Codex r1 #3).
+  // 🔴 hz:6bbbf4a8:D1: la cortesía de TODA la cuenta sí regala el combo (como «Cortesía en la cuenta» del POS, D13 «b» y la cola sin red):
+  // su base es la cuenta entera y se reparte «con promociones» (`cuentaConLaFilaNueva`).
+  // La AUTOMÁTICA no: nada automático se encima a un combo (invariante 7 de promociones; Codex r1 #3). Se decide por cómo está
+  // configurada, la aplique el lote o la elija el gerente de la lista (Codex r2 #2): así guarda lo mismo que reparte en los dos.
   const regalaLaCuenta = discount.type === 'COMP' && ALCANCE_DE_CUENTA.has(discount.scope) && !discount.isAutomatic
   if (conPromociones && !regalaLaCuenta) {
     const elegibles = context.items.filter(i => !i.orderPromotionId)
@@ -612,12 +613,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
-    // hz:6bbbf4a8:D1 (Codex r1 #2): la cortesía queda en los renglones que regaló (combo incluido); una ronda posterior no la mueve.
-    idsBase: regalaLaCuenta
-      ? renglonesDeLaCuenta.map(i => i.id)
-      : ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones
-        ? context.items.map(i => i.id)
-        : null,
+    idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones && !regalaLaCuenta ? context.items.map(i => i.id) : null,
     ambito,
     // D4 (hz:518a5782; Codex r1 #1): qué renglón entraba a su ámbito, con ESTA lectura (la de los pesos); el recálculo lo conserva.
     ambitoPorRenglon: ambito ? ambitoDeLosRenglones(renglonesDeLaCuenta, ambito) : null,
@@ -1056,12 +1052,10 @@ function cuentaConLaFilaNueva(
           guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
         })
       : nuevoRepartoDeCuenta({
-          // hz:6bbbf4a8:D1: la cortesía elegida a mano va también al combo (su `idsBase` ya lo trae, `calculateDiscountAmount`) y, si
-          // después pierde lugar (se regala un renglón por artículo), baja a lo que reparte (Codex r1 #1).
+          // hz:6bbbf4a8:D1: la cortesía de toda la cuenta va también al combo (su importe ya lo cuenta, `calculateDiscountAmount`).
           conPromociones: discount.type === 'COMP' && !discount.isAutomatic,
           base: discount.idsBase ?? null,
           tope: discount.tope ?? null,
-          guardaLoQueCabe: discount.type === 'COMP',
         })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
     ...(discount.reduceImpuesto && order.contratoDePrecio === 'IVA_APARTE' ? { reduceImpuesto: true } : {}),
