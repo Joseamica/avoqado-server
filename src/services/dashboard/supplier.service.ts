@@ -297,6 +297,11 @@ export async function createSupplierPricing(
     effectiveTo?: string
     /** D3 (hz:e0204fcf:D3): sólo si el proveedor no tiene ya tarifa (vigente o programada). La manda el panel al guardar un insumo. */
     onlyIfMissing?: boolean
+    /**
+     * D2 (hz:b3f543f2:D2): el DUEÑO cambió en el editor de insumos el precio de un proveedor ya ligado; es la tarifa que vio. Sólo se
+     * cambia si sigue siendo la vigente (si no, 409 con el precio que quedó); la programada no se toca.
+     */
+    replacesPricingId?: string
   },
   actor?: { staffId?: string; source?: string },
 ): Promise<SupplierPricing> {
@@ -333,7 +338,7 @@ export async function createSupplierPricing(
     // Con `onlyIfMissing` empieza con el reloj del SERVIDOR: un navegador adelantado la mandaría como programada y pisaría el precio.
     let inicio = desde
     let hasta: Date | undefined // con `onlyIfMissing`, dónde termina la nueva si hay una programada
-    if (data.onlyIfMissing) {
+    if (data.onlyIfMissing || data.replacesPricingId) {
       inicio = ahora
       // D3: guardar un insumo en el panel no pisa el precio propio del proveedor ni su tarifa programada. Decide con la MISMA tarifa
       // que el reorden lee hoy (la vigente más nueva): si está en otra unidad o en $0 no cuenta, y volver a elegir al proveedor la
@@ -346,8 +351,26 @@ export async function createSupplierPricing(
         where: { ...deEsteInsumo, effectiveFrom: { gt: ahora } },
         orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
       })
-      const suya = deHoy ? (deHoy.unit === rawMaterial.unit && new Decimal(deHoy.pricePerUnit).gt(0) ? deHoy : null) : proxima
-      if (suya) return { pricing: suya, creada: false }
+      if (data.replacesPricingId) {
+        // D2: si otro la cambió mientras el DUEÑO editaba, no se pisa. Si la vigente ya trae justo lo que pide (su guardado anterior sí
+        // llegó y perdió la respuesta), no hay nada que cambiar.
+        if (deHoy && deHoy.unit === data.unit && new Decimal(deHoy.pricePerUnit).eq(data.pricePerUnit))
+          return { pricing: deHoy, creada: false }
+        if (deHoy?.id !== data.replacesPricingId) {
+          throw new AppError(
+            deHoy
+              ? `El precio de este proveedor cambió mientras editabas: ahora es $${new Decimal(deHoy.pricePerUnit).toFixed(2)}. Vuelve a abrir el insumo.`
+              : 'Este proveedor ya no tiene un precio vigente para este insumo. Vuelve a abrir el insumo.',
+            409,
+            true,
+            'SUPPLIER_PRICE_CHANGED',
+            deHoy ? { pricingId: deHoy.id, pricePerUnit: new Decimal(deHoy.pricePerUnit).toNumber(), unit: deHoy.unit } : null,
+          )
+        }
+      } else {
+        const suya = deHoy ? (deHoy.unit === rawMaterial.unit && new Decimal(deHoy.pricePerUnit).gt(0) ? deHoy : null) : proxima
+        if (suya) return { pricing: suya, creada: false }
+      }
       // Corrige la de hoy y no toca lo programado: se va lo que vale hoy y la nueva dura hasta que empieza la siguiente programada,
       // que es la decisión del proveedor (D46: dos activas no se pisan, valen por fecha).
       await tx.supplierPricing.updateMany({

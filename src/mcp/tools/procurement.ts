@@ -7,9 +7,15 @@ import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confi
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { mismoNombre } from '../../utils/mismoNombre'
-import { createSupplier, getSuppliersPage, updateSupplier } from '@/services/dashboard/supplier.service'
+import {
+  createSupplier,
+  createSupplierPricing,
+  getSuppliersPage,
+  tarifaVigente,
+  updateSupplier,
+} from '@/services/dashboard/supplier.service'
 import prisma from '@/utils/prismaClient'
-import { CreateSupplierSchema } from '@/schemas/dashboard/inventory.schema'
+import { CreateSupplierSchema, costoQueSeGuarda } from '@/schemas/dashboard/inventory.schema'
 import { getPurchaseOrders, getPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
 import { pedidoEnOrdenesAbiertas } from '@/services/dashboard/purchaseOrderOnOrder.service'
 import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages } from '@/services/dashboard/autoReorderDispatch.service'
@@ -281,6 +287,78 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         })),
         message: 'XML registrado. Revisa los artículos y unidades antes de preparar la compra. El inventario todavía no cambió.',
       })
+    },
+  )
+
+  // D2 (hz:b3f543f2:D2): el precio de compra de UN proveedor para UN insumo, el que usan el reorden y las órdenes de compra. Lo mismo
+  // que el renglón de precio del editor de insumos del panel: sólo se cambia la tarifa que se vio; la programada no se toca.
+  server.tool(
+    'set_supplier_price',
+    'Set what ONE supplier charges for ONE raw material (ingredient), per the raw material base unit. It is the price automatic reorder and purchase orders use; it does not change the raw material cost. Get exact ids with list_suppliers and list_raw_materials. Shows the current → new price, then confirm with the returned arguments and token. If someone changed that price after the preview it is not overwritten: ask for a new preview. A price scheduled for a future date is kept. Requires inventory:create, mcp:write and PREMIUM (INVENTORY_TRACKING).',
+    {
+      venueId: z.string().min(1),
+      supplierId: z.string().min(1),
+      rawMaterialId: z.string().min(1),
+      pricePerUnit: costoQueSeGuarda('El precio debe ser mayor a $0').describe('Pesos per raw material base unit'),
+      expectedPricingId: z.string().optional(),
+      confirm: z.boolean().optional(),
+    },
+    async ({ venueId, supplierId, rawMaterialId, pricePerUnit, expectedPricingId, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:create', venueId) // la misma que la ruta del panel
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      const [supplier, rawMaterial] = await Promise.all([
+        prisma.supplier.findFirst({ where: { id: supplierId, venueId, deletedAt: null }, select: { name: true } }),
+        prisma.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, deletedAt: null }, select: { name: true, unit: true } }),
+      ])
+      if (!supplier) return text({ ok: false, needsInput: true, error: 'No encontré ese proveedor en esta sucursal. Usa list_suppliers.' })
+      if (!rawMaterial)
+        return text({ ok: false, needsInput: true, error: 'No encontré ese insumo en esta sucursal. Usa list_raw_materials.' })
+      const vigente = await prisma.supplierPricing.findFirst({
+        where: { supplierId, rawMaterialId, ...tarifaVigente(new Date()) },
+        orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
+        select: { id: true, pricePerUnit: true, unit: true },
+      })
+      const version = vigente?.id ?? 'sin-precio'
+      const change = {
+        from: vigente ? { pricePerUnit: num(vigente.pricePerUnit), unit: vigente.unit } : null,
+        to: { pricePerUnit, unit: rawMaterial.unit },
+      }
+      if (!confirm)
+        return text({
+          ok: true,
+          requiresConfirmation: true,
+          expectedPricingId: version,
+          venueId,
+          supplierId,
+          rawMaterialId,
+          change,
+          message: `Cambiar lo que cobra "${supplier.name}" por "${rawMaterial.name}". Confirma los valores mostrados.`,
+        })
+      const stale = () => text({ ok: false, needsInput: true, error: 'Ese precio cambió desde la vista previa. Solicita una nueva.' })
+      if (expectedPricingId !== version) return stale()
+      try {
+        const queda = await createSupplierPricing(
+          venueId,
+          supplierId,
+          {
+            rawMaterialId,
+            pricePerUnit,
+            unit: rawMaterial.unit,
+            minimumQuantity: 1,
+            effectiveFrom: new Date().toISOString(),
+            // Sin precio vigente: sólo si nadie le puso uno (vigente o programado) mientras tanto.
+            ...(vigente ? { replacesPricingId: vigente.id } : { onlyIfMissing: true }),
+          },
+          { staffId: scope.staffId, source: 'customer-mcp' },
+        )
+        if (num(queda.pricePerUnit) !== pricePerUnit || queda.unit !== rawMaterial.unit) return stale()
+      } catch (error) {
+        if ((error as { code?: string }).code === 'SUPPLIER_PRICE_CHANGED') return stale()
+        throw error
+      }
+      return text({ ok: true, venueId, supplierId, rawMaterialId, change })
     },
   )
 

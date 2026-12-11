@@ -85,7 +85,7 @@ const COSTO_NO_CABE = 'El costo es tan chico que se guardaría en $0 (admite has
 const cabeEnLaColumna = (v: number) => new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).lt(1_000_000)
 const COSTO_MUY_GRANDE = 'El costo por unidad debe ser menor a $1,000,000'
 /** Un costo o precio por unidad que se guarda tal cual en una columna de 8 decimales (los seis de hz:ca369b5a:D1). */
-const costoQueSeGuarda = (mayorACero: string) =>
+export const costoQueSeGuarda = (mayorACero: string) =>
   z.number().positive(mayorACero).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
 /** Como `costoQueSeGuarda`, pero admite $0: un insumo «Lo hacemos aquí» (hz:ddfcd1d0:D4). El $0 sin la casilla lo rechazan el refine
  *  del alta y `updateRawMaterial`, que ven lo guardado. */
@@ -432,6 +432,12 @@ export const CreateSupplierPricingSchema = z.object({
       effectiveTo: z.string().datetime().optional(),
       // D3 (hz:e0204fcf:D3): el panel liga proveedores al guardar un insumo sin pisar el precio de los que ya tenían.
       onlyIfMissing: z.boolean().optional(),
+      // D2 (hz:b3f543f2:D2): el DUEÑO cambió el precio de un proveedor ya ligado; es la tarifa que vio en el editor.
+      replacesPricingId: cuidLikeId().optional(),
+    })
+    .refine(data => !(data.onlyIfMissing && data.replacesPricingId), {
+      message: 'Elige agregar el proveedor o cambiar su precio, no las dos cosas',
+      path: ['replacesPricingId'],
     })
     .refine(
       data => {
