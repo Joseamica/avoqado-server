@@ -1,0 +1,10 @@
+{
+  "//": "Una de las 4 partes de `npm run typecheck` (hz:77bc0e80:D58 y D62): el chequeo de todo en un proceso ya no cabe en el heap de 14 GB del CI. Cada parte revisa src + prisma + scripts (el piso: 8.9 GB) y UN pedazo de las pruebas; juntas revisan exactamente lo de tsconfig.json y cada prueba en una sola parte (lo vigila tests/unit/scripts/buildSinTipos.test.ts con la lista real de archivos). Medido el 11-dic en frío: integración entera 12.6 GB y unitarias enteras 12.0 GB; unitarias sin services 9.7 GB y sólo services 10.2 GB. Cada parte imprime su «Memory used» en el log (--diagnostics): si una pasa de ~12.5 GB, toca partirla otra vez. Esta: tests/unit MENOS tests/unit/services. Una carpeta nueva bajo tests/unit entra aquí sola.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "tsBuildInfoFile": null
+  },
+  "include": ["src/**/*.ts", "prisma/**/*.ts", "scripts/**/*.ts", "tests/unit/**/*.ts"],
+  "exclude": ["node_modules", "dist", "tests/unit/services"]
+}

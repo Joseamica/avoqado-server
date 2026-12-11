@@ -111,11 +111,13 @@ jobs:
         run: npm run lint -- --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content
 
       - name: 🔍 TypeScript compilation check
-        # El chequeo completo ya no cabe en un proceso (runner público de 16 GB): `npm run typecheck` lo corre en dos mitades
-        # seguidas (tsconfig.typecheck-a.json y -b.json) que juntas revisan lo mismo: src, prisma, tests/ y scripts/.
+        # El chequeo completo ya no cabe en un proceso (runner público de 16 GB): `npm run typecheck` lo corre en 4 partes
+        # (tsconfig.typecheck-*.json) que juntas revisan lo mismo: src, prisma, tests/ y scripts/. Aquí van las 2 de
+        # integración y en el job de unitarias las otras 2 (hz:77bc0e80:D62): así el CI no tarda más que con 2 mitades.
+        # Cada parte imprime su «Memory used»; el tope es 14 GB y el piso (sólo src) ya pesa 8.9 GB.
         # La memoria vive SÓLO en el script de npm (hz:87f4b879:D3): el 8-nov se subió aquí y no allá, y `npm run typecheck`
         # (avq-verify, pre-deploy-check.sh, fly-deploy.yml) se quedaba sin memoria.
-        run: npm run typecheck
+        run: npm run typecheck:integracion
 
       # S5b (red por traba): ninguna escritura de beneficios con un `tx` que no venga de withDeadlockRetry. Paso aparte: no toca los
       # shards de las unitarias, Jest ni CRONOMETRO. Lleva la memoria del typecheck dentro del propio script de npm.
@@ -219,6 +221,11 @@ jobs:
 
       - name: 🗄️ Generate Prisma Client
         run: npx prisma generate
+
+      # Las 2 partes de unitarias de `npm run typecheck` (las de integración van en test-and-build). Van aquí porque este
+      # job termina ~30 min antes que test-and-build: así el CI no se alarga (hz:77bc0e80:D62).
+      - name: 🔍 TypeScript compilation check (pruebas unitarias)
+        run: npm run typecheck:unitarias
 
       - name: 💾 Restore Jest cache
         uses: actions/cache@v4

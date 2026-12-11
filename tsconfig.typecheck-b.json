@@ -1,9 +1,0 @@
-{
-  "//": "Mitad b de `npm run typecheck`: todo lo de tsconfig.json MENOS tests/integration. El chequeo de todo en un solo proceso ya no cabía en el heap de 14 GB del CI (runner de 16 GB): el 8-dic-2026 develop pasaba 1 de cada 3 veces y cualquier rama con más código moría con «heap out of memory». Partido en dos procesos seguidos, cada mitad revisa src + prisma + scripts y una parte de las pruebas; entre las dos cubren lo mismo que tsconfig.json (lo vigila tests/unit/scripts/buildSinTipos.test.ts). Sin caché incremental: nadie la aprovecha (el CI y avq-verify arrancan en frío) y cuesta ~20 % más de memoria. Medido en frío con heap de 14 GB: mitad a 12.3 GB y mitad b 12.1 GB CON incremental. Una carpeta nueva bajo tests/ entra sola en las dos mitades.",
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "incremental": false,
-    "tsBuildInfoFile": null
-  },
-  "exclude": ["node_modules", "dist", "tests/integration"]
-}
