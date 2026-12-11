@@ -827,13 +827,15 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           destino: 'CARD',
           efectoEsperado: { cierraComoDevuelto: cierra },
         })
-        await auditMcpWrite(scope, {
-          action: 'ONLINE_ORDER_CARD_REFUND_VIA_MCP',
-          entity: 'OnlineOrderCardRefund',
-          entityId: r.cardRefundId,
-          venueId,
-          data: { orderId, amount: monto.toFixed(2), reason, note: nota, status: r.status, replay: r.replay, cierraComoDevuelto: cierra },
-        })
+        // Repetir la misma confirmación devuelve la misma devolución (replay): su bitácora ya se escribió la primera vez.
+        if (!r.replay)
+          await auditMcpWrite(scope, {
+            action: 'ONLINE_ORDER_CARD_REFUND_VIA_MCP',
+            entity: 'OnlineOrderCardRefund',
+            entityId: r.cardRefundId,
+            venueId,
+            data: { orderId, amount: monto.toFixed(2), reason, note: nota, status: r.status, replay: r.replay, cierraComoDevuelto: cierra },
+          })
         return text({ ok: true, ...r })
       } catch (err) {
         if (!(err instanceof AppError)) throw err

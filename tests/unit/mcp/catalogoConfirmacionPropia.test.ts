@@ -187,7 +187,11 @@ it('«Devolver a la tarjeta» (dinero) por el catálogo real: vista previa → c
   expect(mockRefund).toHaveBeenCalledTimes(1)
   expect(mockRefund.mock.calls[0][0]).toMatchObject({ venueId: V1, destino: 'CARD', idempotencyKey: expect.stringMatching(/^mcp_/) })
 
-  // Repetir la MISMA confirmación lleva la MISMA llave: el servicio la reconoce y no devuelve dos veces.
+  // Repetir la MISMA confirmación lleva la MISMA llave: el servicio la reconoce y no devuelve dos veces, y la bitácora no se repite.
+  const { auditMcpWrite } = jest.requireMock('@/mcp/audit')
+  expect(auditMcpWrite).toHaveBeenCalledTimes(1)
+  mockRefund.mockResolvedValueOnce({ cardRefundId: 'r1', status: 'SUCCEEDED', replay: true })
   await call('online_order_card_refund', confirmar)
   expect(mockRefund.mock.calls[1][0].idempotencyKey).toBe(mockRefund.mock.calls[0][0].idempotencyKey)
+  expect(auditMcpWrite).toHaveBeenCalledTimes(1)
 })
