@@ -1745,8 +1745,16 @@
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
       },
       {
+        "pagina": "android/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      },
+      {
         "pagina": "windows/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
+      },
+      {
+        "pagina": "windows/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/data/model/InventoryModels.kt": [
@@ -1823,6 +1831,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      },
+      {
         "pagina": "windows/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
@@ -1845,6 +1857,10 @@
       {
         "pagina": "windows/inventario/registrar-merma",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt": [
@@ -1869,6 +1885,10 @@
         "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
       },
       {
+        "pagina": "android/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      },
+      {
         "pagina": "windows/inventario/contar-existencia",
         "sourceRef": "148ba9f28105dee9aa8eac715d283cfb68924b96"
       },
@@ -1887,6 +1907,10 @@
       {
         "pagina": "windows/inventario/recibir-traslado",
         "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd"
+      },
+      {
+        "pagina": "windows/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/StockCountDetailView.kt": [
@@ -1957,6 +1981,36 @@
       {
         "pagina": "windows/inventario/recibir-mercancia",
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt": [
+      {
+        "pagina": "android/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      },
+      {
+        "pagina": "windows/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt": [
+      {
+        "pagina": "android/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      },
+      {
+        "pagina": "windows/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt": [
+      {
+        "pagina": "android/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      },
+      {
+        "pagina": "windows/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt": [
@@ -6671,6 +6725,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
+      },
+      {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -6849,6 +6907,10 @@
       {
         "pagina": "windows/inventario/registrar-merma",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/inventario/transferencias",
+        "sourceRef": "fde74fa9d1e6bde7050f0ab7fe9c0fafb2eb510c"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
