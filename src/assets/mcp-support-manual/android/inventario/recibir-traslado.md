@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: b502d15d0ba5d197179fcdea4b28bfa45c2da4e6
+sourceRef: 8b61b9c52b1dfcf253793e4190a44b773c0eeffc
 versionMin: 2.22.2
 keywords:
   - recibir traslado
@@ -55,10 +55,10 @@ La sucursal en la que está la tablet tiene que ser la que recibe. *Inventario* 
 
 - Si no sale *Recibir…*, revisa que estés en la sucursal que recibe, que la otra ya lo haya despachado y que tu puesto tenga los permisos de traspasos: la tablet pide el de aprobar para mostrar los botones y el de recibir para guardar.
 - Si sale «No se pudo completar», no toques *Confirmar recepción* otra vez: regresa a la lista, abre el traslado y mira *Recibido*. Captura sólo lo que todavía no aparece; en una recepción parcial, repetirla la suma dos veces.
-- Si sale «No puedes recibir más de lo despachado», baja la cantidad: no se puede recibir más de lo que se envió.
+- Si sale «No puedes recibir más de lo que falta» (hasta la versión 2.25.78 decía «más de lo despachado»), baja la cantidad: sólo se puede recibir lo que todavía no ha entrado, que es lo que dice *Por recibir* bajo cada insumo.
 - Si sale «Captura al menos una cantidad recibida», pusiste todo en 0: no hay nada que registrar.
 - Si ya recibiste de más, no captures otra vez: pide que lo revise una persona del equipo de Avoqado.
 
 ## Sin internet
 
-- Los traslados necesitan internet y no quedan en cola: sin conexión sale «No se pudo completar» con un texto técnico, a veces en inglés. Cuando vuelva la conexión, abre el traslado y revisa *Recibido* antes de capturar otra vez.
+- Los traslados necesitan internet y no quedan en cola: sin conexión sale «No se pudo completar» y el aviso «Sin conexión. Revisa la red y mira cómo quedó el traslado antes de repetir.» (hasta la versión 2.25.78 podía salir un texto técnico en inglés). Cuando vuelva la conexión, abre el traslado y revisa *Recibido* antes de capturar otra vez.
