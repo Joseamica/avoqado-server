@@ -58,9 +58,31 @@ const ALLOWED_ACTIONS: Record<InterVenueTransferStatusValue, ReadonlySet<InterVe
   CANCELLED: new Set(),
 }
 
+// Mismas palabras que enseñan las apps y el panel (Solicitado, Aprobado, En tránsito…): el mensaje llega tal cual a la pantalla.
+const STATUS_TEXT: Record<InterVenueTransferStatusValue, string> = {
+  REQUESTED: 'solicitado',
+  APPROVED: 'aprobado',
+  IN_TRANSIT: 'en tránsito',
+  PARTIALLY_RECEIVED: 'recibido parcial',
+  COMPLETED: 'recibido',
+  COMPLETED_WITH_VARIANCE: 'recibido con diferencias',
+  REJECTED: 'rechazado',
+  CANCELLED: 'cancelado',
+}
+
+const ACTION_TEXT: Record<InterVenueTransferAction, string> = {
+  APPROVE: 'aprobar',
+  REJECT: 'rechazar',
+  CANCEL: 'cancelar',
+  DISPATCH: 'despachar',
+  RECEIVE: 'recibir',
+  RESOLVE_VARIANCE: 'resolver la diferencia de',
+}
+
 export function assertTransferTransition(status: InterVenueTransferStatusValue, action: InterVenueTransferAction): void {
   if (!ALLOWED_ACTIONS[status]?.has(action)) {
-    throw new AppError(`Transición de traslado no permitida: ${status} -> ${action}`, 409)
+    // Texto en llano para quien lo lee en la tablet (antes: «Transición … CANCELLED -> DISPATCH»); el 409 no cambia.
+    throw new AppError(`No se puede ${ACTION_TEXT[action]} este traslado: ya está ${STATUS_TEXT[status]}.`, 409)
   }
 }
 
