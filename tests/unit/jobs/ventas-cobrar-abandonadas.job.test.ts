@@ -265,6 +265,8 @@ describe('VentasCobrarAbandonadasJob', () => {
     for (const pieza of [
       `o.source IN ('AVOQADO_ANDROID', 'AVOQADO_IOS')`,
       `o.status IN ('PENDING', 'CONFIRMED')`,
+      // Apps viejas (11-dic): sin la marca «se cobra ahora», sólo sin cliente (con cliente es un fiado).
+      `o."payLater" = false OR (o."payLater" IS NULL AND o."customerId" IS NULL`,
       `EXISTS (SELECT 1 FROM "TerminalPaymentRequest"`,
       `r.status::text NOT IN ('FAILED', 'CANCELLED')`,
       `r."updatedAt" >=`,

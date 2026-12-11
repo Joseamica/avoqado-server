@@ -16,12 +16,17 @@ const esConsultaDelOutbox = (a: any) =>
   ) &&
   a?.select?.orderId === true
 // tests/__helpers__/setup.ts
+import { vaciarLlavesDeEnvio } from './sinLlavesDeEnvio'
 
 // This file is executed once per test file after the test framework is setup
 // but before the tests are run.
 
 // Set test timeout to 30 seconds to prevent timeout issues
 jest.setTimeout(30000)
+
+// Nunca mandar correo ni WhatsApp de verdad desde una prueba unitaria (hz:a5e98202:D1): el .env de la Mac trae las llaves reales y
+// @prisma/client lo relee al cargarse. Una prueba que necesite el envío pone su propia llave falsa dentro de la prueba.
+vaciarLlavesDeEnvio()
 
 // Set required environment variables for tests
 process.env.NODE_ENV = 'test'
