@@ -28,7 +28,7 @@ import {
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx, esCuentaDeFolioEnTx } from '@/services/online-ordering/card/guards'
-import { notarDineroEnFolioCerradoEnTx, reabrirSiRecibeDinero } from '@/services/shared/cuentaCancelada'
+import { anuladaPorLaLimpiezaEnTx, notarDineroEnFolioCerradoEnTx, reabrirSiRecibeDinero } from '@/services/shared/cuentaCancelada'
 import { contratoDePagoManual } from '@/services/fiscal/contratoDePrecio'
 import { operationHash } from '@/utils/operationHash'
 import { withDeadlockRetry, isRetryableDbError } from '@/utils/serializableRetry'
@@ -288,9 +288,14 @@ export async function createManualPayment(
         // el resto de un abono sin red), y el folio ya vale el precio que vio la clienta (su beneficio quedó como cortesía al anularlo):
         // se revive en ESTA transacción con la regla de siempre (`reabrirSiRecibeDinero`, como el POS y la TPV) y se salda con la
         // aritmética de hoy. Las demás cuentas anuladas lo siguen rechazando.
+        // hz:1c778b64:D1: también la que anuló la limpieza automática de ventas de Cobrar (nadie la canceló: el SERVIDOR supuso que
+        // nadie la iba a cobrar). La que canceló una persona sigue rechazando.
         let estadoAlCobrar = order.status
         if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-          if (!(await esCuentaDeFolioEnTx(tx, { venueId, orderId: order.id }))) {
+          const seReabre =
+            (await esCuentaDeFolioEnTx(tx, { venueId, orderId: order.id })) ||
+            (order.status === 'CANCELLED' && (await anuladaPorLaLimpiezaEnTx(tx, { venueId, orderId: order.id })))
+          if (!seReabre) {
             throw new BadRequestError('No se puede registrar un pago en una orden cancelada o eliminada')
           }
           estadoAlCobrar = await reabrirSiRecibeDinero(tx, {

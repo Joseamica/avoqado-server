@@ -11,6 +11,7 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
 import { ORDER_LOCK_WAIT_BUDGET } from '../services/shared/paymentShiftClaim'
+import { CAMINO_LIMPIEZA_COBRAR } from '../services/shared/cuentaCancelada'
 
 /**
  * 🔴 hz:e82938e1:D36 — decisión del founder «A con ENSAYO» (20-nov-2026). «Cobrar» de la TPV crea la venta en el SERVIDOR al ir a
@@ -32,6 +33,9 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../services/shared/paymentShiftClaim'
  *  - SIN NINGÚN DESCUENTO y sin REFERIDO: que anularla no devuelva nada que un cobro tardío deje a medias o cuente dos veces
  *    (auditorías de Codex del 21-nov antes de ACTIVO; tras dos rondas con la misma familia, la pasada completa de abajo).
  *  - creada Y tocada por última vez hace más de 24 h, y con la misma versión que al elegirla.
+ *  - 🔴 hz:1c778b64:D1 (10-dic): también la venta de «Cobrar» del POS (`AVOQADO_ANDROID`/`AVOQADO_IOS`, PENDING o CONFIRMED) cuyas
+ *    solicitudes a la terminal terminaron TODAS en «no se cobró» acreditado y ninguna es de las últimas 24 h; con o sin cliente. El
+ *    detalle, en `abandonadaDeCobrar`. Los efectos de la tabla de abajo valen igual: sin descuentos, referidos, mesa ni pedido en línea.
  *
  * 🔴 Lo que una anulación devuelve, y por qué la limpieza no se cruza con ninguno (pasada completa, 21-nov). Si después llega el cobro
  * tardío, la venta se reabre (`reabrirSiRecibeDinero`) y NADIE vuelve a contar lo que la anulación devolvió:
@@ -66,7 +70,8 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../services/shared/paymentShiftClaim'
  */
 
 export type ModoDeLaLimpieza = 'ENSAYO' | 'ACTIVO' | 'APAGADO'
-export const CAMINO_LIMPIEZA_COBRAR = 'LIMPIEZA_VENTA_COBRAR_ABANDONADA'
+/** Vive en `cuentaCancelada` para que el pago manual del panel la reconozca sin cargar este job. */
+export { CAMINO_LIMPIEZA_COBRAR }
 export const MOTIVO_LIMPIEZA_COBRAR = 'Venta de Cobrar abandonada antes de cobrar, sin cliente ni cobro (limpieza tras 24 h)'
 export const VARIABLE_DEL_MODO = 'LIMPIEZA_VENTAS_COBRAR'
 
@@ -105,23 +110,45 @@ export const LLAVE_DE_COBRAR = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
 /**
  * La regla completa. Se usa al elegir y, otra vez, con la venta tomada y antes de escribir nada (`comprobarBajoElCandado`): una
  * edición entre la elección y el candado (nombre, nota, otro estado) mueve `updatedAt` o `status` y la venta se queda (Codex r3 #3).
+ *
+ * Dos orígenes, y lo demás es común:
+ *  - TPV (D36): sin cliente y SIN NINGUNA solicitud del POS (con una, la cuenta la estaba cobrando el POS; Codex r3 #4).
+ *  - POS (hz:1c778b64:D1, founder «a», 10-dic): la venta que el POS crea al tocar «Cobrar» (ANDROID, WINDOWS, iOS) con AL MENOS una
+ *    solicitud a la terminal y TODAS terminadas en «no se cobró» acreditado (FAILED/CANCELLED fuera de `unresolvedFinancialOutcomeSql`,
+ *    la misma lista blanca que la guarda de cancelar), ninguna de las últimas 24 h. La cajera la dejó tras «Terminal ocupada», un
+ *    rechazo o un cancel, y se quedaba para siempre en «Cuentas por cobrar». Medido en producción (10-dic, 180 días): de 702 ventas del
+ *    POS cobradas después de un fallo, ninguna tardó más de 4 min. Con cliente también: en el POS el cliente no la vuelve «Pagar
+ *    después» (ése lleva `payLater` o la llave `pay-later:`). Sin ninguna solicitud se queda (D14, 5-dic: sin rastro no se distingue
+ *    del efectivo cobrado sin red).
+ * `sinDesenlace` es `unresolvedFinancialOutcomeSql('r')`; se pasa de afuera porque su módulo arrastra los sockets de la terminal.
  */
-const abandonadaDeCobrar = (umbral: Date): Prisma.Sql => Prisma.sql`
-  o.source = 'TPV' AND o.type = 'TAKEOUT' AND o."tableId" IS NULL AND o."reservationId" IS NULL
+const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql): Prisma.Sql => Prisma.sql`
+  ((o.source = 'TPV' AND o.type = 'TAKEOUT' AND o.status = 'PENDING'
+    AND o."customerId" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)
+    AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id))
+   OR (o.source IN ('AVOQADO_ANDROID', 'AVOQADO_IOS') AND o.status IN ('PENDING', 'CONFIRMED')
+    AND EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id)
+    AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id
+      AND (r.status::text NOT IN ('FAILED', 'CANCELLED') OR r."createdAt" >= ${utcTs(umbral)} OR ${sinDesenlace}))))
+  AND o."tableId" IS NULL AND o."reservationId" IS NULL
   AND o."externalId" ~* ${LLAVE_DE_COBRAR}
-  AND o.status = 'PENDING' AND o."paymentStatus" = 'PENDING'
-  AND o."customerId" IS NULL
-  AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)
+  AND o."paymentStatus" = 'PENDING'
   AND o."payLater" IS DISTINCT FROM true
   AND NOT EXISTS (SELECT 1 FROM "OnlineOrder" oo WHERE oo."orderId" = o.id)
   AND EXISTS (SELECT 1 FROM "OrderItem" i WHERE i."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "PaymentAllocation" pa WHERE pa."orderId" = o.id)
-  AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "OrderDiscount" d WHERE d."orderId" = o.id)
   AND NOT EXISTS (SELECT 1 FROM "Referral" rf WHERE rf."qualifyingOrderId" = o.id)
   AND o."createdAt" < ${utcTs(umbral)}
   AND o."updatedAt" < ${utcTs(umbral)}`
+
+/** La regla con la lista blanca de «no se cobró» de la terminal (import diferido: el módulo carga los sockets). */
+async function reglaDeAbandonada(umbral: Date): Promise<Prisma.Sql> {
+  const { unresolvedFinancialOutcomeSql } = await import('../services/terminal-payment.service')
+  return abandonadaDeCobrar(umbral, unresolvedFinancialOutcomeSql('r'))
+}
 
 export interface Candidata {
   id: string
@@ -171,6 +198,7 @@ class SeQueda extends Error {}
  */
 export async function anularVentaDeCobrarAbandonada(c: Candidata, umbral: Date): Promise<DesenlaceDeAnular> {
   const { cancelOrderInTransaction, publishCancelledOrder } = await import('@/services/mobile/order.mobile.service')
+  const regla = await reglaDeAbandonada(umbral)
   let result: Awaited<ReturnType<typeof cancelOrderInTransaction>>
   try {
     result = await withDeadlockRetry(
@@ -203,7 +231,7 @@ export async function anularVentaDeCobrarAbandonada(c: Candidata, umbral: Date):
             comprobarBajoElCandado: async bajo => {
               const sigue = await bajo.$queryRaw<Array<{ id: string }>>`
                 SELECT o.id FROM "Order" o
-                WHERE o.id = ${c.id} AND o."venueId" = ${c.venueId} AND o.version = ${c.version} AND ${abandonadaDeCobrar(umbral)}`
+                WHERE o.id = ${c.id} AND o."venueId" = ${c.venueId} AND o.version = ${c.version} AND ${regla}`
               if (sigue.length === 0) throw new SeQueda()
             },
           },
@@ -293,12 +321,13 @@ export class VentasCobrarAbandonadasJob {
         return r
       }
       const desde = this.cursor
+      const regla = await reglaDeAbandonada(umbral)
       const candidatas = await retry(
         () =>
           prisma.$queryRaw<Candidata[]>`
             SELECT o.id, o."venueId", o."orderNumber", o.version, o."createdAt"
             FROM "Order" o
-            WHERE ${abandonadaDeCobrar(umbral)}
+            WHERE ${regla}
               ${desde ? Prisma.sql`AND (o."createdAt", o.id) > (${utcTs(desde.createdAt)}, ${desde.id})` : Prisma.empty}
             ORDER BY o."createdAt" ASC, o.id ASC
             LIMIT ${LOTE}`,
@@ -337,6 +366,7 @@ export class VentasCobrarAbandonadasJob {
    * negocios (ventanas sobre el agregado, antes del tope); el tope sólo acota cuántas líneas van al log, y si recorta lo dice.
    */
   private async ensayo(umbral: Date, r: ResultadoDeLaVuelta): Promise<void> {
+    const regla = await reglaDeAbandonada(umbral)
     const porNegocio = await retry(
       () =>
         prisma.$queryRaw<ResumenPorNegocio[]>`
@@ -349,7 +379,7 @@ export class VentasCobrarAbandonadasJob {
                  (count(*) OVER ())::int AS "negociosEnTotal"
           FROM "Order" o
           JOIN "Venue" v ON v.id = o."venueId"
-          WHERE ${abandonadaDeCobrar(umbral)}
+          WHERE ${regla}
           GROUP BY o."venueId"
           ORDER BY cuantas DESC, o."venueId"
           LIMIT ${NEGOCIOS_EN_EL_LOG}`,

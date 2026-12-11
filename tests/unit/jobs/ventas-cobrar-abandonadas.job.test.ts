@@ -258,4 +258,21 @@ describe('VentasCobrarAbandonadasJob', () => {
     // Sin llave NO es de Cobrar: la cuenta que nace al separar, cripto, una reserva (Codex r4 #1).
     expect(sql).not.toContain('"externalId" IS NULL')
   })
+
+  it('🔴 hz:1c778b64:D1: la venta de Cobrar del POS sólo con TODAS sus solicitudes a la terminal en «no se cobró» acreditado y ninguna de las últimas 24 h', async () => {
+    await new VentasCobrarAbandonadasJob({ modo: 'ENSAYO' }).correrAhora()
+    const sql = sqlCompleto(prismaMock.$queryRaw.mock.calls[0] as unknown[])
+    for (const pieza of [
+      `o.source IN ('AVOQADO_ANDROID', 'AVOQADO_IOS')`,
+      `o.status IN ('PENDING', 'CONFIRMED')`,
+      `EXISTS (SELECT 1 FROM "TerminalPaymentRequest"`,
+      `r.status::text NOT IN ('FAILED', 'CANCELLED')`,
+      `r."createdAt" >=`,
+      // La lista blanca de la guarda de cancelar (`unresolvedFinancialOutcomeSql`): un FAILED/CANCELLED sin desenlace se queda.
+      `cancelDisposition`,
+      `NOT EXISTS (SELECT 1 FROM "OrderDiscount"`,
+    ]) {
+      expect({ pieza, presente: sql.includes(pieza) }).toEqual({ pieza, presente: true })
+    }
+  })
 })

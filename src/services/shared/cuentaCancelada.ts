@@ -692,3 +692,29 @@ export async function notarDineroEnFolioCerradoEnTx(
     sigueCancelada: claseDeEstado(cuenta?.status ?? '') === 'CANCELADA',
   })
 }
+
+/** La bitácora de la limpieza de ventas de Cobrar abandonadas (`jobs/ventas-cobrar-abandonadas.job.ts`). Vive aquí para que el panel la
+ *  reconozca sin cargar el job (que se programa al importarse). */
+export const CAMINO_LIMPIEZA_COBRAR = 'LIMPIEZA_VENTA_COBRAR_ABANDONADA'
+
+/**
+ * hz:1c778b64:D1: ¿la anuló la limpieza automática (y no una persona)? Esa anulación es una suposición del SERVIDOR («nadie la va a
+ * cobrar»), así que un pago que el dueño registra después en el panel la reabre como el dinero tardío de la cola. Una cuenta que
+ * canceló una persona sigue rechazando el pago.
+ */
+export async function anuladaPorLaLimpiezaEnTx(
+  db: Pick<Prisma.TransactionClient, 'activityLog'>,
+  i: { venueId: string; orderId: string },
+): Promise<boolean> {
+  const bitacora = await db.activityLog.findFirst({
+    where: {
+      venueId: i.venueId,
+      entity: 'Order',
+      entityId: i.orderId,
+      action: 'ORDER_CANCELLED',
+      data: { path: ['camino'], equals: CAMINO_LIMPIEZA_COBRAR },
+    },
+    select: { id: true },
+  })
+  return bitacora != null
+}
