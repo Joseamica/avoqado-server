@@ -344,6 +344,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           ok: false,
           requiresConfirmation: true,
           review,
+          // Arriba también, como en las demás vistas previas: es el que se manda con confirm:true (hz:02084675:D1).
+          confirmationToken: review.confirmationToken,
           message:
             review.action === 'PREPARE'
               ? `Confirma los artículos, unidades y costos. ${review.supplierWillBeCreated ? `El proveedor se registrará automáticamente con el RFC ${review.supplierRfc} del XML. ` : ''}Se creará una compra pendiente de autorización; todavía no se sumará inventario.`

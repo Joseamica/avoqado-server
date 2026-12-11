@@ -574,7 +574,15 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
     const readOnly = effect === 'read'
     const title = config.title ?? name.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())
     // Existing durable catalog/waste workflows already bind a preview in their own service.
-    const needsPreview = !readOnly && config.inputSchema?.confirm && !config.inputSchema?.previewToken && !config.inputSchema?.previewDigest
+    // Una herramienta que declara su propio `confirmationToken` ya firma y revisa su confirmación: envolverla le cambiaba el token en la
+    // vista previa y se lo quitaba al confirmar, así que nunca se ejecutaba (hz:02084675:D1: devolver a tarjeta, cancelar un guardado,
+    // factura XML al inventario).
+    const needsPreview =
+      !readOnly &&
+      config.inputSchema?.confirm &&
+      !config.inputSchema?.previewToken &&
+      !config.inputSchema?.previewDigest &&
+      !config.inputSchema?.confirmationToken
     const baseInput = profile === 'directory' ? directoryInputSchema(name, config.inputSchema) : config.inputSchema
     const inputSchema = needsPreview
       ? {
