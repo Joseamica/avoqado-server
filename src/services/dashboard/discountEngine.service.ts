@@ -648,8 +648,12 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       amount = porcentajeEnCentavos(aCentavos(baseDelPorcentaje(discount, context, applicableBase)), discount.value) / 100
       break
     case 'FIXED_AMOUNT':
-      // Can't discount more than the base (la de toda la cuenta, con combos, si es de cuenta: hz:39c8d06e:D5).
-      amount = Math.min(discount.value, ALCANCE_DE_CUENTA.has(discount.scope) ? subtotalDeLaCuenta : applicableBase.amount)
+      // Can't discount more than the base (la de toda la cuenta, con combos, si es de cuenta y no es automático: hz:39c8d06e:D5; un
+      // automático nunca se le encima a un combo, ver arriba).
+      amount = Math.min(
+        discount.value,
+        ALCANCE_DE_CUENTA.has(discount.scope) && !discount.isAutomatic ? subtotalDeLaCuenta : applicableBase.amount,
+      )
       break
     case 'COMP':
       amount = applicableBase.amount // 100% off
@@ -1051,9 +1055,10 @@ function cuentaConLaFilaNueva(
         })
       : nuevoRepartoDeCuenta({
           // hz:39c8d06e:D5 (founder, 11-dic: «B»): el fijo de TODA la cuenta rebaja también el combo, como el POS y Square (visto): va a
-          // todos los renglones de HOY, sin base. Sólo el % de cuenta deja fuera las promociones (D5 de hz:518a5782).
-          conPromociones: discount.type === 'FIXED_AMOUNT',
-          base: discount.type === 'FIXED_AMOUNT' ? null : (discount.idsBase ?? null),
+          // todos los renglones de HOY, sin base. El % de cuenta deja fuera las promociones (D5 de hz:518a5782) y un AUTOMÁTICO también:
+          // nunca se le encima a un combo (`calculateDiscountAmount`).
+          conPromociones: discount.type === 'FIXED_AMOUNT' && !discount.isAutomatic,
+          base: discount.type === 'FIXED_AMOUNT' && !discount.isAutomatic ? null : (discount.idsBase ?? null),
           tope: discount.tope ?? null,
         })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.

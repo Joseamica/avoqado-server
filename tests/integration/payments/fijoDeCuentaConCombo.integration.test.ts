@@ -6,7 +6,7 @@
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { addItemsToOrder, createOrderWithItems as crearEnTerminal } from '@/services/tpv/order.tpv.service'
-import { applyDiscountToOrder } from '@/services/dashboard/discountEngine.service'
+import { applyAutomaticDiscounts, applyDiscountToOrder } from '@/services/dashboard/discountEngine.service'
 import { applyCouponCode } from '@/services/tpv/discount.tpv.service'
 import { descuentoDeCuentaPorRenglon } from '@/services/fiscal/descuentoPorRenglon'
 
@@ -106,6 +106,18 @@ const deCuenta = (type: 'PERCENTAGE' | 'FIXED_AMOUNT', value: number) =>
       isStackable: true,
     },
   })
+const fijoAutomatico = (value: number) =>
+  prisma.discount.create({
+    data: {
+      venueId,
+      name: `$${value} auto ${randomUUID().slice(0, 6)}`,
+      type: 'FIXED_AMOUNT',
+      value,
+      scope: 'ORDER',
+      isStackable: true,
+      isAutomatic: true,
+    },
+  })
 const aA = (value: number) =>
   prisma.discount.create({
     data: {
@@ -183,6 +195,19 @@ describe('🔴 hz:39c8d06e:D5 «B» (founder, 11-dic) — un fijo de toda la cue
     expect(await importe(orderId, fijo.id)).toBe(170)
     expect(await importe(orderId, cincuenta.id)).toBe(150)
     expect(await cabecera(orderId)).toEqual({ subtotal: 400, descuento: 320, total: 80 })
+    await revisarFactura(orderId)
+  })
+
+  it('regresión: un fijo AUTOMÁTICO de la cuenta no se le encima al combo (como hoy): sólo rebaja los platillos y cuadra', async () => {
+    const orderId = await cuenta()
+    const auto = await fijoAutomatico(250)
+    await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
+    const fila = await filaDe(orderId, auto.id)
+    expect(Number(fila.amount)).toBe(200)
+    expect(fila.reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: false })
+    const platillos = await prisma.orderItem.findMany({ where: { orderId, productId: { in: [aId, bId] } }, select: { id: true }, take: 2 })
+    expect(Object.keys((fila.reparto as { renglones: Record<string, number> }).renglones).sort()).toEqual(platillos.map(p => p.id).sort())
+    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 200, total: 100 })
     await revisarFactura(orderId)
   })
 
