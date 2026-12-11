@@ -7,8 +7,9 @@
 
 import { NextFunction, Request, Response } from 'express'
 import logger from '../../config/logger'
-import AppError from '../../errors/AppError'
+import AppError, { BadRequestError } from '../../errors/AppError'
 import * as timeEntryService from '../../services/mobile/time-entry.mobile.service'
+import { esCuid, huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
 
 /**
  * El PIN llega del cuerpo sin esquema y va directo al `where` de Prisma: un objeto como
@@ -32,13 +33,16 @@ export const identifyByPin = async (req: Request, res: Response, next: NextFunct
       })
     }
 
-    const result = await timeEntryService.identifyByPin(venueId, pin)
+    // Huella en lugar del PIN (hz:45c542ef:D1): este controlador no gana Zod; lee `paraStaffVenueId` y `huellaRevision` a mano (otro tipo ⇒ 400).
+    const result = await timeEntryService.identifyByPin(venueId, pin, huellaDelCuerpo(req.body))
 
     res.status(200).json({
       success: true,
       ...result,
     })
   } catch (error) {
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
     // Un AppError operacional (403 apagado, 401 PIN, 400 ya adentro) ya lo registra el handler
     // global como warn; duplicarlo aquí a nivel error llenaba las alertas de falsos incendios (Codex #6).
     if (!(error instanceof AppError)) logger.error('Error in identifyByPin controller:', error)
@@ -65,6 +69,7 @@ export const clockIn = async (req: Request, res: Response, next: NextFunction) =
     const timeEntry = await timeEntryService.clockIn({
       venueId,
       pin,
+      huella: huellaDelCuerpo(req.body),
       jobRole,
       checkInPhotoUrl,
       checkInPhoto, // selfie del POS (base64, JPEG): la guarda el servidor en la caja fuerte privada
@@ -79,6 +84,8 @@ export const clockIn = async (req: Request, res: Response, next: NextFunction) =
       timeEntry,
     })
   } catch (error) {
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
     // Un AppError operacional (403 apagado, 401 PIN, 400 ya adentro) ya lo registra el handler
     // global como warn; duplicarlo aquí a nivel error llenaba las alertas de falsos incendios (Codex #6).
     if (!(error instanceof AppError)) logger.error('Error in clockIn controller:', error)
@@ -93,7 +100,7 @@ export const clockIn = async (req: Request, res: Response, next: NextFunction) =
 export const clockOut = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
-    const { pin, checkOutPhotoUrl, latitude, longitude, accuracy, note } = req.body
+    const { pin, checkOutPhotoUrl, latitude, longitude, accuracy, note, timeEntryId } = req.body
 
     if (!isPinText(pin)) {
       return res.status(400).json({
@@ -101,10 +108,16 @@ export const clockOut = async (req: Request, res: Response, next: NextFunction) 
         message: 'PIN es requerido',
       })
     }
+    // El turno que muestra la caja (opcional; Codex windows-arreglos r1 #2): un cuid, `null` o ausente. Va al `where`: otro tipo ⇒ 400.
+    if (timeEntryId !== undefined && timeEntryId !== null && !esCuid(timeEntryId)) {
+      throw new BadRequestError('El turno no es válido.')
+    }
 
     const timeEntry = await timeEntryService.clockOut({
       venueId,
       pin,
+      huella: huellaDelCuerpo(req.body),
+      ...(timeEntryId ? { timeEntryId } : {}),
       checkOutPhotoUrl,
       latitude,
       longitude,
@@ -117,6 +130,18 @@ export const clockOut = async (req: Request, res: Response, next: NextFunction) 
       timeEntry,
     })
   } catch (error) {
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
+    // «Ese turno ya se cerró» (Codex windows-arreglos r2 #2): la hora del cierre va también ARRIBA, junto a `code`, para que la caja
+    // la lea sin depender de `lastEntry`. Campo nuevo y opcional: sin hora conocida, no va.
+    if (error instanceof AppError && error.code === 'TURNO_YA_CERRADO') {
+      const details = error.details as { clockOutTime?: string } | undefined
+      return res.status(409).json({
+        message: error.message,
+        code: error.code,
+        ...(details?.clockOutTime ? { clockOutTime: details.clockOutTime, details } : {}),
+      })
+    }
     // Un AppError operacional (403 apagado, 401 PIN, 400 ya adentro) ya lo registra el handler
     // global como warn; duplicarlo aquí a nivel error llenaba las alertas de falsos incendios (Codex #6).
     if (!(error instanceof AppError)) logger.error('Error in clockOut controller:', error)
@@ -140,13 +165,15 @@ export const startBreak = async (req: Request, res: Response, next: NextFunction
       })
     }
 
-    const result = await timeEntryService.startBreak(venueId, pin, breakType)
+    const result = await timeEntryService.startBreak(venueId, pin, breakType, huellaDelCuerpo(req.body))
 
     res.status(200).json({
       success: true,
       timeEntry: result,
     })
   } catch (error) {
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
     // Un AppError operacional (403 apagado, 401 PIN, 400 ya adentro) ya lo registra el handler
     // global como warn; duplicarlo aquí a nivel error llenaba las alertas de falsos incendios (Codex #6).
     if (!(error instanceof AppError)) logger.error('Error in startBreak controller:', error)
@@ -170,13 +197,15 @@ export const endBreak = async (req: Request, res: Response, next: NextFunction) 
       })
     }
 
-    const result = await timeEntryService.endBreak(venueId, pin)
+    const result = await timeEntryService.endBreak(venueId, pin, huellaDelCuerpo(req.body))
 
     res.status(200).json({
       success: true,
       timeEntry: result,
     })
   } catch (error) {
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
     // Un AppError operacional (403 apagado, 401 PIN, 400 ya adentro) ya lo registra el handler
     // global como warn; duplicarlo aquí a nivel error llenaba las alertas de falsos incendios (Codex #6).
     if (!(error instanceof AppError)) logger.error('Error in endBreak controller:', error)
