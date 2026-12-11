@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T01:50:00.785Z",
-  "approvedHash": "3e32f13a787ba38c19620b7d1a1e1f73d4ffb3019c7c5620d2512df126187791",
+  "approvedAt": "2026-12-11T02:45:56.440Z",
+  "approvedHash": "38e9ad0e4bf290347660f4613a6a61329c5130d5ac37ad6003c884648d1092fc",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -206,6 +206,14 @@
       "requiredPermissions": [
         "inventory:log-waste"
       ]
+    },
+    "android/inventario/transferencias": {
+      "sha256": "494585299876950bba6f92dc93cc3abb6a3974306e3fddb1e1503f0eab81d516",
+      "requiredPermissions": [
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
     },
     "android/lealtad/ajustar-sellos": {
       "sha256": "33a087ff060d7bdd3b5cc749ff188b9495f3a1a9104fc0b9caf352712dea614c",
@@ -1750,6 +1758,14 @@
       "requiredPermissions": [
         "inventory:log-waste"
       ]
+    },
+    "windows/inventario/transferencias": {
+      "sha256": "5f9b8a9cec1b7baa892c5e82d2a1c449fad352922689b154be53e3a03bcd25d3",
+      "requiredPermissions": [
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
     },
     "windows/lealtad/ajustar-sellos": {
       "sha256": "96fc1afb70a25ca52f4747e6e9b671fe5ea6474aaf89ebcadc415890327efc30",
