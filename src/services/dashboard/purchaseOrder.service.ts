@@ -2381,6 +2381,17 @@ async function applyProductItemReceiveStatusInTx(
   // Recibir 3 sobre 5 ya aplicados devuelve 2 al almacén, no suma 3. Puede ser negativo.
   const delta = nuevaCantidad.minus(yaAplicado)
 
+  // hz:78d02b29:D1 (hermano de hz:e178c47d:D1 en insumos): si el producto se archivó después de pedirlo, la existencia y su costo
+  // entraban a un producto que ya no se ve. Se lee con su fila compartida: un archivado en curso termina antes o espera a esta
+  // recepción. Sólo frena lo que SUMA: «No se tramitará» o devolver lo ya recibido siguen pasando.
+  if (delta.greaterThan(0)) {
+    const [fila] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`
+      SELECT "deletedAt" FROM "Product" WHERE id = ${producto.id} AND "venueId" = ${venueId} FOR SHARE`
+    if (fila?.deletedAt) {
+      throw new AppError(`No se puede recibir: «${producto.name}» se borró del menú. Márcalo «No se tramitará» o quítalo de la orden.`, 409)
+    }
+  }
+
   await tx.purchaseOrderItem.update({
     where: { id: item.id },
     data: { quantityReceived: nuevaCantidad, receiveStatus: data.receiveStatus, notes: data.notes ?? undefined },
