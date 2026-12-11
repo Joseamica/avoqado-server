@@ -765,7 +765,8 @@ export async function receiveInterVenueTransfer(
       }
       // Sin versión (apps viejas, iOS, MCP) no hay aviso de «cambió» que anteponer: los decimales se rechazan antes de leer el
       // traslado, como en develop (hz:77bc0e80:D41). Con versión van después de ella (Codex r3 #5).
-      if (input.expectedVersion === undefined) for (const it of input.items) rechazarSiExcedeLaPrecision(prendido, it.quantity)
+      if (input.expectedVersion === undefined)
+        for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
 
       const transfer = await tx.interVenueTransfer.findFirst({
         where: { id: transferId, destinationVenueId },
@@ -1085,7 +1086,8 @@ export async function resolveInterVenueTransferVariance(
       return
     }
     // Sin versión, los decimales antes de leer el traslado (hz:77bc0e80:D41); con versión, después de ella (Codex r3 #5).
-    if (input.expectedVersion === undefined) for (const it of input.items) rechazarSiExcedeLaPrecision(prendido, it.quantity)
+    if (input.expectedVersion === undefined)
+      for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     const transfer = await tx.interVenueTransfer.findFirst({
       where: { id: transferId, destinationVenueId },
       include: {
