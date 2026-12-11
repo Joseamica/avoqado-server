@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T00:19:25.180Z",
-  "approvedHash": "d3222c6ece397b2711d83497b3e186e6d225a2fc2a2f870c012307d966e99a5d",
+  "approvedAt": "2026-12-11T01:01:23.243Z",
+  "approvedHash": "69c4dce2db7cef4776f6a3f4f2aa7689e1d0359dc1d7aaaf43a450c777484870",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -118,7 +118,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "28e74f254b8a0c1f2ab755516410fe4f9cd810db447bfd0163db015e196a54d0",
+      "sha256": "f90cf6bb2b218212e2946405ed22acbca847477ccf42bd2cb5b231d32445c730",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1662,7 +1662,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "27d9ec1f4d0f6f5cf23e86626926f22fda915b336d1dc9584cbe38195779f9af",
+      "sha256": "0d635b538626e3ec8c3ce82be5475ffffaa6d75437063996969ee7568a150187",
       "requiredPermissions": [
         "discounts:apply"
       ]
