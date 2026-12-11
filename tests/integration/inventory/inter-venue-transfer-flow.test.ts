@@ -277,13 +277,45 @@ describe('inter-venue raw-material transfer flow', () => {
   // hz:35560d5d:D1 — el panel y el POS repiten la MISMA llave mientras un envío siga en duda. Con la misma captura, el servicio
   // devuelve lo ya registrado; con otras cantidades, 409 en llano con el código que los dos reconocen, y no se mueve nada.
   it('la misma llave con otras cantidades contesta 409 IDEMPOTENCY_KEY_REUSED en llano y no mueve nada', async () => {
+    // Insumos propios: no gasta la existencia que comparten las pruebas de abajo.
+    const insumo = (venueId: string, nombre: string, existencia: number) =>
+      prisma.rawMaterial.create({
+        data: {
+          venueId,
+          name: nombre,
+          sku: `${nombre.toUpperCase().replace(/ /g, '-')}-${suffix}`,
+          unit: Unit.KILOGRAM,
+          unitType: UnitType.WEIGHT,
+          currentStock: existencia,
+          minimumStock: 0,
+          reorderPoint: 0,
+          costPerUnit: 10,
+          avgCostPerUnit: 10,
+        },
+      })
+    const [origen, destino] = await Promise.all([
+      insumo(sourceVenueId, 'Comino origen', 1),
+      insumo(destinationVenueId, 'Comino destino', 0),
+    ])
+    await prisma.stockBatch.create({
+      data: {
+        rawMaterialId: origen.id,
+        venueId: sourceVenueId,
+        batchNumber: `COMINO-${suffix}`,
+        initialQuantity: 1,
+        remainingQuantity: 1,
+        unit: Unit.KILOGRAM,
+        costPerUnit: 10,
+        receivedDate: new Date('2026-04-01T00:00:00Z'),
+      },
+    })
     const transfer = await createInterVenueTransfer(
       destinationVenueId,
       {
         mode: InterVenueTransferMode.PULL,
         sourceVenueId,
         destinationVenueId,
-        items: [{ sourceRawMaterialId, destinationRawMaterialId, quantity: 1 }],
+        items: [{ sourceRawMaterialId: origen.id, destinationRawMaterialId: destino.id, quantity: 1 }],
       },
       'staff-requester',
     )
@@ -294,9 +326,16 @@ describe('inter-venue raw-material transfer flow', () => {
     const salida = { idempotencyKey: 'a1d1c0de-0d15-4a7c-9b1e-000000000001', items: [{ itemId, quantity: 1 }] }
     await dispatchInterVenueTransfer(sourceVenueId, transfer.id, salida, 'staff-dispatcher')
     await expect(
-      dispatchInterVenueTransfer(sourceVenueId, transfer.id, { ...salida, items: [{ itemId, quantity: 0.5, shortfallReason: 'faltó' }] }, 'staff-dispatcher'),
+      dispatchInterVenueTransfer(
+        sourceVenueId,
+        transfer.id,
+        { ...salida, items: [{ itemId, quantity: 0.5, shortfallReason: 'faltó' }] },
+        'staff-dispatcher',
+      ),
     ).rejects.toMatchObject(repetida)
-    expect(await prisma.rawMaterialMovement.count({ where: { reference: transfer.id, type: RawMaterialMovementType.TRANSFER_OUT } })).toBe(1)
+    expect(await prisma.rawMaterialMovement.count({ where: { reference: transfer.id, type: RawMaterialMovementType.TRANSFER_OUT } })).toBe(
+      1,
+    )
 
     const recepcion = { idempotencyKey: 'a1d1c0de-0d15-4a7c-9b1e-000000000002', items: [{ itemId, quantity: 0.5 }] }
     await receiveInterVenueTransfer(destinationVenueId, transfer.id, recepcion, 'staff-receiver')
