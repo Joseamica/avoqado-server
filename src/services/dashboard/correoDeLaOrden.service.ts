@@ -84,7 +84,7 @@ type Intento = { estado: EstadoDelCorreo; correo: string; fecha: string }
 
 /**
  * Lo que la ficha de la orden enseña del correo: a dónde iría, si se puede mandar, cómo terminó el último intento y lo que pudo
- * llegarle (para «le llegará otra vez» o «podría recibirlo dos veces»). Campo nuevo y opcional.
+ * llegarle («Ya se le había mandado…» o «No sabemos si salió…»; la ventana de mandar no avisa: founder, 10-dic, «B»). Campo nuevo y opcional.
  */
 export interface CorreoDeLaOrden {
   correo: string | null
@@ -147,9 +147,9 @@ function intentos(filas: FilaDelCorreo[]): Intento[] {
 export const ultimoIntento = (filas: FilaDelCorreo[]): Intento | null => intentos(filas)[0] ?? null
 
 /**
- * Lo que pudo llegarle al proveedor: el último intento que salió, aunque después otro no saliera (Codex r9 #3, «le llegará otra vez»)
- * y aunque ya no esté entre las filas leídas (`salioAntes`, la fila «enviado» más nueva; Codex r11 #5); si ninguno salió, el último en
- * duda («podría recibirlo dos veces», Codex r11 #2).
+ * Lo que pudo llegarle al proveedor, para la ficha: el último intento que salió, aunque después otro no saliera (Codex r9 #3, «Ya se
+ * le había mandado…») y aunque ya no esté entre las filas leídas (`salioAntes`, la fila «enviado» más nueva; Codex r11 #5); si ninguno
+ * salió, el último en duda («No sabemos si salió…», Codex r11 #2).
  */
 export function pudoLlegar(filas: FilaDelCorreo[], salioAntes?: FilaDelCorreo | null): Intento | null {
   const todos = intentos(filas)

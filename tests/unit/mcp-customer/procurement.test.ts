@@ -417,46 +417,24 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     expect(mockMandarCorreo).not.toHaveBeenCalled()
   })
 
-  it('si ya se le mandó, la vista previa avisa que le llegará otra vez', async () => {
-    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
+  it('founder 10-dic «B», como Square: la vista previa no avisa de un correo anterior; lo trae como dato, igual que la ficha', async () => {
     const salio = { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION }
-    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: salio, pudoLlegar: salio })
-
-    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
-    expect(preview.preview).toContain('le llegará otra vez')
-  })
-
-  it('Codex r10 #4: avisa del que ya salió aunque el último no saliera', async () => {
-    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
-    mockCorreoDeLaOrden.mockResolvedValueOnce({
-      ...puede,
-      ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: '2026-12-09T21:00:00.000Z' },
-      pudoLlegar: { estado: 'ENVIADO', correo: puede.correo, fecha: VERSION },
-    })
-
-    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
-    expect(preview.preview).toContain(`Ya se le mandó el ${VERSION}: le llegará otra vez`)
-  })
-
-  it('Codex r8 #2: si no se supo cómo terminó el anterior, la vista previa avisa que podría recibirlo dos veces', async () => {
-    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
     const enDuda = { estado: 'EN_DUDA', correo: puede.correo, fecha: VERSION }
-    mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo: enDuda, pudoLlegar: enDuda })
+    const noSalio = { estado: 'NO_SALIO', correo: puede.correo, fecha: '2026-12-09T21:00:00.000Z' }
+    for (const [ultimo, llego] of [
+      [salio, salio],
+      [enDuda, enDuda],
+      [noSalio, salio],
+      [noSalio, enDuda],
+    ]) {
+      prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
+      mockCorreoDeLaOrden.mockResolvedValueOnce({ ...puede, ultimo, pudoLlegar: llego })
 
-    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
-    expect(preview.preview).toContain('podría recibirlo dos veces')
-  })
+      const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
 
-  it('Codex r11 #2: el aviso de duda se conserva aunque el último intento no saliera', async () => {
-    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
-    mockCorreoDeLaOrden.mockResolvedValueOnce({
-      ...puede,
-      ultimo: { estado: 'NO_SALIO', correo: puede.correo, fecha: '2026-12-09T21:00:00.000Z' },
-      pudoLlegar: { estado: 'EN_DUDA', correo: puede.correo, fecha: VERSION },
-    })
-
-    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
-    expect(preview.preview).toContain(`No supimos si le llegó el del ${VERSION}: podría recibirlo dos veces`)
+      expect(preview.preview).toBe('OC-7 · ¿Mandar el pedido a Harinas del Centro por correo (compras@harinas.mx)?')
+      expect(preview).toMatchObject({ ultimoCorreo: ultimo, pudoLlegar: llego })
+    }
   })
 
   it('confirmar manda con la llave y la versión de la vista previa; repetir usa las mismas', async () => {

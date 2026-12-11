@@ -457,7 +457,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
   // hz:99a60f18:D1 (founder «A», como Square): el correo al proveedor es un paso aparte, confirmado por quien lo manda.
   server.tool(
     'send_purchase_order_email',
-    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go and whether it was already emailed (or may have been). Send only after the operator approves, passing confirm:true with confirmationKey, previewToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain, repeat with the same arguments: the supplier never gets it twice for the same confirmation. Does not change the order.',
+    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go and returns, as data, how the last email of the order ended (ultimoCorreo) and the one that may have reached the supplier (pudoLlegar), like the order screen shows them; the question itself does not warn (like Square). Send only after the operator approves, passing confirm:true with confirmationKey, previewToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain, repeat with the same arguments: the supplier never gets it twice for the same confirmation. Does not change the order.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
@@ -517,14 +517,6 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const key = randomUUID()
       const version = po.updatedAt.toISOString()
       const destino = correo.correo ?? ''
-      // Codex r8 #2, r10 #4 y r11 #2: el que ya salió, aunque después otro no saliera; si no, el último en duda (pudo haberle llegado).
-      const llego = correo.pudoLlegar
-      const ultimo =
-        llego?.estado === 'ENVIADO'
-          ? ` Ya se le mandó el ${llego.fecha}: le llegará otra vez.`
-          : llego?.estado === 'EN_DUDA'
-            ? ` No supimos si le llegó el del ${llego.fecha}: podría recibirlo dos veces.`
-            : ''
       const firmados = { venueId, purchaseOrderId, confirmationKey: key, orderVersion: version, supplierEmail: destino }
       return text({
         ok: false,
@@ -534,7 +526,10 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         orderVersion: version,
         supplierEmail: destino,
         previewToken: issueConfirmation(scope, tool, firmados),
-        preview: `${po.orderNumber} · ¿Mandar el pedido a ${po.supplier.name} por correo (${correo.correo})?${ultimo}`,
+        // Founder, 10-dic, «B» (como Square): la pregunta no avisa de un correo anterior; va como dato, igual que en la ficha de la orden.
+        ultimoCorreo: correo.ultimo,
+        pudoLlegar: correo.pudoLlegar,
+        preview: `${po.orderNumber} · ¿Mandar el pedido a ${po.supplier.name} por correo (${correo.correo})?`,
       })
     },
   )
