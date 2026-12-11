@@ -41,7 +41,9 @@ describe('la orden de compra de la tablet (hz:99a60f18:D1)', () => {
     const supplier = await prisma.supplier.create({
       data: { venueId: venue.id, name: `Proveedor ${sufijo}`, email: 'compras@proveedor-d1.mx' },
     })
-    const categoria = await prisma.menuCategory.create({ data: { venueId: venue.id, name: `Bebidas ${sufijo}`, slug: `bebidas-${sufijo}` } })
+    const categoria = await prisma.menuCategory.create({
+      data: { venueId: venue.id, name: `Bebidas ${sufijo}`, slug: `bebidas-${sufijo}` },
+    })
     // Mercancía de reventa: se compra y se vende tal cual, por cantidad, en piezas.
     const refresco = await prisma.product.create({
       data: {
