@@ -278,46 +278,56 @@ describe('inter-venue raw-material transfer flow', () => {
   // hz:35560d5d:D1 — el panel y el POS repiten la MISMA llave mientras un envío siga en duda. Con la misma captura, el servicio
   // devuelve lo ya registrado; con otras cantidades, 409 en llano con el código que los dos reconocen, y no se mueve nada.
   // Insumos y traslado propios (hz:35560d5d:D1): no gastan la existencia que comparten las demás pruebas.
-  async function trasladoNuevo(nombre: string, cantidad: number) {
-    const insumo = (venueId: string, cual: string, existencia: number) =>
-      prisma.rawMaterial.create({
+  // Con `otro`, el traslado lleva un segundo insumo de la misma cantidad (Codex r4 #1 y #2).
+  async function trasladoNuevo(nombre: string, cantidad: number, otro?: string) {
+    const par = async (nombre: string) => {
+      const insumo = (venueId: string, cual: string, existencia: number) =>
+        prisma.rawMaterial.create({
+          data: {
+            venueId,
+            name: `${nombre} ${cual}`,
+            sku: `${nombre.toUpperCase()}-${cual.toUpperCase()}-${suffix}`,
+            unit: Unit.KILOGRAM,
+            unitType: UnitType.WEIGHT,
+            currentStock: existencia,
+            minimumStock: 0,
+            reorderPoint: 0,
+            costPerUnit: 10,
+            avgCostPerUnit: 10,
+          },
+        })
+      const [origen, destino] = await Promise.all([insumo(sourceVenueId, 'origen', cantidad), insumo(destinationVenueId, 'destino', 0)])
+      await prisma.stockBatch.create({
         data: {
-          venueId,
-          name: `${nombre} ${cual}`,
-          sku: `${nombre.toUpperCase()}-${cual.toUpperCase()}-${suffix}`,
+          rawMaterialId: origen.id,
+          venueId: sourceVenueId,
+          batchNumber: `${nombre.toUpperCase()}-${suffix}`,
+          initialQuantity: cantidad,
+          remainingQuantity: cantidad,
           unit: Unit.KILOGRAM,
-          unitType: UnitType.WEIGHT,
-          currentStock: existencia,
-          minimumStock: 0,
-          reorderPoint: 0,
           costPerUnit: 10,
-          avgCostPerUnit: 10,
+          receivedDate: new Date('2026-04-01T00:00:00Z'),
         },
       })
-    const [origen, destino] = await Promise.all([insumo(sourceVenueId, 'origen', cantidad), insumo(destinationVenueId, 'destino', 0)])
-    await prisma.stockBatch.create({
-      data: {
-        rawMaterialId: origen.id,
-        venueId: sourceVenueId,
-        batchNumber: `${nombre.toUpperCase()}-${suffix}`,
-        initialQuantity: cantidad,
-        remainingQuantity: cantidad,
-        unit: Unit.KILOGRAM,
-        costPerUnit: 10,
-        receivedDate: new Date('2026-04-01T00:00:00Z'),
-      },
-    })
+      return { origen, destino }
+    }
+    const pares = [await par(nombre), ...(otro ? [await par(otro)] : [])]
     const transfer = await createInterVenueTransfer(
       destinationVenueId,
       {
         mode: InterVenueTransferMode.PULL,
         sourceVenueId,
         destinationVenueId,
-        items: [{ sourceRawMaterialId: origen.id, destinationRawMaterialId: destino.id, quantity: cantidad }],
+        items: pares.map(({ origen, destino }) => ({
+          sourceRawMaterialId: origen.id,
+          destinationRawMaterialId: destino.id,
+          quantity: cantidad,
+        })),
       },
       'staff-requester',
     )
-    return { transfer, itemId: transfer.items[0].id, destino }
+    const itemDe = (destinoId: string) => transfer.items.find(i => i.destinationRawMaterialId === destinoId)!.id
+    return { transfer, itemId: itemDe(pares[0].destino.id), destino: pares[0].destino, otroItemId: pares[1] && itemDe(pares[1].destino.id) }
   }
 
   it('la misma llave con otras cantidades contesta 409 IDEMPOTENCY_KEY_REUSED en llano y no mueve nada', async () => {
@@ -490,7 +500,7 @@ describe('inter-venue raw-material transfer flow', () => {
   // hz:35560d5d:D1, Codex r3 #1: otra recepción del mismo insumo en medio no esconde la repetida. Antes sólo se comparaba con la
   // ÚLTIMA recepción del renglón: A recibe 4 (se pierde la respuesta), B recibe 1, A vuelve a capturar 4 ⇒ entraban 9 de 5.
   it('«¿Son otras?» compara con TODAS las recepciones de los últimos 10 min, no sólo con la última', async () => {
-    const { transfer, itemId, destino } = await trasladoNuevo('Comino', 12)
+    const { transfer, itemId, destino } = await trasladoNuevo('Cardamomo', 12)
     await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
     const version = async () => (await prisma.interVenueTransfer.findUniqueOrThrow({ where: { id: transfer.id } })).version
     const llave = (n: number) => `d4d1c0de-0d15-4a7c-9b1e-0000000000${String(n).padStart(2, '0')}`
@@ -513,6 +523,90 @@ describe('inter-venue raw-material transfer flow', () => {
     await recibir(3, 1) // ENCARGADO B
     await expect(recibir(4, 4)).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_LOOKS_REPEATED' })
     expect(await existenciaDestino()).toBe('5')
+  })
+
+  // hz:35560d5d:D1, Codex r4 #1: las recepciones de OTRO insumo no le gastan el tope de 50 a la búsqueda. Antes se buscaba una sola
+  // vez para todos los insumos: tras 50 recepciones de azúcar, las 4 de harina repetidas entraban sin preguntar.
+  it('«¿Son otras?» busca insumo por insumo: 50 recepciones de otro insumo no esconden la repetida', async () => {
+    const { transfer, itemId, otroItemId, destino } = await trasladoNuevo('Sal', 10, 'Azucar')
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const version = async () => (await prisma.interVenueTransfer.findUniqueOrThrow({ where: { id: transfer.id } })).version
+    const llave = (n: number) => `f6d1c0de-0d15-4a7c-9b1e-0000000000${String(n).padStart(2, '0')}`
+    await dispatchInterVenueTransfer(
+      sourceVenueId,
+      transfer.id,
+      {
+        idempotencyKey: llave(1),
+        expectedVersion: await version(),
+        items: [
+          { itemId, quantity: 10 },
+          { itemId: otroItemId, quantity: 10 },
+        ],
+      },
+      'staff-dispatcher',
+    )
+    const recibir = async (n: number, items: Array<{ itemId: string; quantity: number }>) =>
+      receiveInterVenueTransfer(
+        destinationVenueId,
+        transfer.id,
+        { idempotencyKey: llave(n), expectedVersion: await version(), items },
+        'staff-receiver',
+      )
+    await recibir(2, [{ itemId, quantity: 4 }]) // se pierde la respuesta
+    for (let k = 1; k <= 50; k++) await recibir(2 + k, [{ itemId: otroItemId, quantity: k / 1000 }])
+    await expect(
+      recibir(60, [
+        { itemId, quantity: 4 },
+        { itemId: otroItemId, quantity: 1 },
+      ]),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'RECEIVE_LOOKS_REPEATED',
+      details: { repetidos: [expect.objectContaining({ itemId })] },
+    })
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destino.id } })).currentStock.toString()).toBe('4')
+  }, 120_000)
+
+  // hz:35560d5d:D1, Codex r4 #2: una cantidad que se redondea a 0 (0.0004 con lotes con importe apagado) no «ya se recibió» por un
+  // insumo que nunca entró; antes su ausencia sumaba 0 y coincidía. Sale la regla de la cantidad mínima, no «¿Son otras?».
+  it('«¿Son otras?» no pregunta por un insumo que no estaba en la recepción anterior', async () => {
+    const { transfer, itemId, otroItemId } = await trasladoNuevo('Trigo', 10, 'Avena')
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const version = async () => (await prisma.interVenueTransfer.findUniqueOrThrow({ where: { id: transfer.id } })).version
+    const llave = (n: number) => `a7d1c0de-0d15-4a7c-9b1e-0000000000${String(n).padStart(2, '0')}`
+    await dispatchInterVenueTransfer(
+      sourceVenueId,
+      transfer.id,
+      {
+        idempotencyKey: llave(1),
+        expectedVersion: await version(),
+        items: [
+          { itemId, quantity: 10 },
+          { itemId: otroItemId, quantity: 10 },
+        ],
+      },
+      'staff-dispatcher',
+    )
+    await receiveInterVenueTransfer(
+      destinationVenueId,
+      transfer.id,
+      { idempotencyKey: llave(2), expectedVersion: await version(), items: [{ itemId, quantity: 4 }] },
+      'staff-receiver',
+    )
+    const intento = receiveInterVenueTransfer(
+      destinationVenueId,
+      transfer.id,
+      {
+        idempotencyKey: llave(3),
+        expectedVersion: await version(),
+        items: [
+          { itemId, quantity: 3 },
+          { itemId: otroItemId, quantity: 0.0004 },
+        ],
+      },
+      'staff-receiver',
+    )
+    await expect(intento).rejects.toMatchObject({ statusCode: 400, message: 'La cantidad recibida debe ser de al menos 0.001' })
   })
 
   // hz:35560d5d:D1, Codex r3 #5: con la versión vieja manda «cambió mientras capturabas», aunque la cantidad traiga más decimales de

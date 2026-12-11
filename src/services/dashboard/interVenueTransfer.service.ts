@@ -215,37 +215,30 @@ const VENTANA_DE_REPETIDA_MS = 10 * 60 * 1000
  * de este traslado, de los últimos 10 min, que trajo esa MISMA cantidad de ese insumo. Si la hay, 409 `RECEIVE_LOOKS_REPEATED` con lo
  * que se iba a recibir otra vez, cuándo entró y quién lo recibió (sólo para que la persona lo reconozca). No escribe nada.
  * Se busca entre TODAS las de la ventana, no sólo la última (Codex r3 #1): otra recepción del mismo insumo en medio no la esconde.
+ * Una búsqueda por insumo (Codex r4 #1): las recepciones de otro insumo no le gastan el tope. Y sólo cuenta una recepción que de
+ * verdad trajo ese insumo (r4 #2): una cantidad que se redondea a 0 nunca «ya se recibió».
  */
 async function recepcionRepetida(
   tx: Prisma.TransactionClient,
   transfer: { id: string; items: Array<{ id: string; unit: string; destinationRawMaterialId: string }> },
   items: ReceiveInterVenueTransferInput['items'],
 ): Promise<AppError | null> {
-  const ids = items.map(llega => llega.itemId)
-  const deLosQueLlegan = { allocation: { itemId: { in: ids } } }
-  // ponytail: tope de 50 recepciones de estos insumos en 10 min; más que eso en un solo traslado no pasa en un local.
-  const recientes = await tx.interVenueTransferReceipt.findMany({
-    where: {
-      transferId: transfer.id,
-      receivedAt: { gte: new Date(Date.now() - VENTANA_DE_REPETIDA_MS) },
-      lines: { some: deLosQueLlegan },
-    },
-    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
-    select: {
-      receivedAt: true,
-      receivedByStaffId: true,
-      lines: { where: deLosQueLlegan, select: { quantity: true, allocation: { select: { itemId: true } } } },
-    },
-    take: 50,
-  })
-  if (recientes.length === 0) return null
-  const cantidadEn = (r: (typeof recientes)[number], itemId: string) =>
-    r.lines.filter(l => l.allocation.itemId === itemId).reduce((s, l) => s.add(l.quantity), new Decimal(0))
-  const repetidos = items.flatMap(llega => {
+  const desde = new Date(Date.now() - VENTANA_DE_REPETIDA_MS)
+  const repetidos: Array<{ llega: (typeof items)[number]; ultima: { receivedAt: Date; receivedByStaffId: string } }> = []
+  for (const llega of items) {
     const llegan = new Decimal(llega.quantity).toDecimalPlaces(3)
-    const ultima = recientes.find(r => cantidadEn(r, llega.itemId).equals(llegan))
-    return ultima ? [{ llega, ultima }] : []
-  })
+    if (llegan.lte(0)) continue
+    const deEste = { allocation: { itemId: llega.itemId } }
+    // ponytail: tope de 50 recepciones de ESTE insumo en 10 min; más que eso en un solo traslado no pasa en un local.
+    const recientes = await tx.interVenueTransferReceipt.findMany({
+      where: { transferId: transfer.id, receivedAt: { gte: desde }, lines: { some: deEste } },
+      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+      select: { receivedAt: true, receivedByStaffId: true, lines: { where: deEste, select: { quantity: true } } },
+      take: 50,
+    })
+    const ultima = recientes.find(r => r.lines.reduce((suma, l) => suma.add(l.quantity), new Decimal(0)).equals(llegan))
+    if (ultima) repetidos.push({ llega, ultima })
+  }
   if (repetidos.length === 0) return null
   const renglones = repetidos.map(r => transfer.items.find(i => i.id === r.llega.itemId)).filter(Boolean) as typeof transfer.items
   const [insumos, personas] = await Promise.all([
