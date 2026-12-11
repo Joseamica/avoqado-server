@@ -195,6 +195,8 @@ const MODEL_TO_DOMAIN: Record<string, string> = {
   Staff: 'Staff, Auth, Permissions & Time',
   StaffOrganization: 'Staff, Auth, Permissions & Time',
   StaffVenue: 'Staff, Auth, Permissions & Time',
+  PlantillaDactilar: 'Staff, Auth, Permissions & Time',
+  DactilarDeLaSucursal: 'Staff, Auth, Permissions & Time',
   McpOAuthClient: 'Staff, Auth, Permissions & Time',
   McpAuthCode: 'Staff, Auth, Permissions & Time',
   McpRefreshToken: 'Staff, Auth, Permissions & Time',

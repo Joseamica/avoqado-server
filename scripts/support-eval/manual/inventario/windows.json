@@ -3108,6 +3108,59 @@
       "paginas": ["windows/mesas/colores-de-mesa-por-tiempo"]
     },
     {
+      "id": "accion:nav:MainTab.MORE.route/lector-de-huellas",
+      "tipo": "accion",
+      "nombre": "Lector de huellas",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:165",
+      "quienLaVe": "Sólo en WINDOWS, todos los que entran a Más › Ajustes, en «Hardware y aparatos» (app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:164-170); dice si el lector está «Conectado» y deja elegirlo (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:141). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/activar-lector-de-huellas",
+      "tipo": "accion",
+      "nombre": "Activar en esta caja",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:132",
+      "quienLaVe": "En «Lector de huellas» con la caja sin activar; con internet y teams:update o la autorización de un encargado (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:346-353). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/registrar-huella",
+      "tipo": "accion",
+      "nombre": "Registrar huella",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:124",
+      "quienLaVe": "En «Lector de huellas» con la caja activada y el lector «Conectado» (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:126); con internet y teams:update o la autorización de un encargado al «Aceptar» (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:478-486). La persona acepta el aviso con su PIN. Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/quitar-huella",
+      "tipo": "accion",
+      "nombre": "Quitar (huella)",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:119",
+      "quienLaVe": "En «Lector de huellas», junto a cada persona de «Con huella en esta sucursal»; con internet y teams:update o la autorización de un encargado (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:377-385). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "extra:dedo-en-el-teclado-de-pin",
+      "tipo": "pantalla",
+      "nombre": "Pon tu dedo o escribe tu PIN",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt:118",
+      "quienLaVe": "Cualquiera con huella registrada, en los teclados de PIN de «Cambiar usuario», «Se necesita autorización» y «Autorizar retiro», la pantalla bloqueada y el «Reloj checador», con el lector listo, la caja activada y huellas en la sucursal (app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt:106-110). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/entrar-con-la-huella",
+        "windows/personal/cambiar-de-usuario",
+        "windows/personal/bloqueo-de-pantalla",
+        "windows/personal/checar-entrada-y-salida"
+      ]
+    },
+    {
       "id": "extra:sucursal-sin-ventas",
       "tipo": "pantalla",
       "nombre": "Esta sucursal es un almacén: aquí no se vende.",

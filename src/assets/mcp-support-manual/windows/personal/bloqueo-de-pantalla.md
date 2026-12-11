@@ -7,7 +7,7 @@ task: bloqueo-de-pantalla
 requiredPermissions: []
 versionMin: 2.25.67
 sourceRepo: avoqado-android
-sourceRef: 1b72812d8a290749a4ec75542fac480e9ef09c50
+sourceRef: 8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b
 keywords:
   - bloqueo de pantalla
   - se bloquea la pantalla
@@ -23,6 +23,8 @@ keywords:
   - quitar el bloqueo
   - apagar el bloqueo
   - cerrar sesión
+  - desbloquear con la huella
+  - pon tu dedo o escribe tu PIN
 ---
 
 ## Antes de empezar
@@ -34,14 +36,16 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 1. Para prenderlo: en *Más*, abre *Ajustes* y, en *Este aparato*, *Bloqueo de pantalla*. Prende *Bloquear la pantalla con PIN* y elige en *Se bloquea después de* 1, 2, 5 o 10 min.
 2. Si arriba sale «El bloqueo de pantalla está prendido: escribe tu PIN para activarlo en este aparato», da clic en *Escribir PIN*, escribe tu PIN y da clic en *Activar*. Desde ahí el aparato ya se tapa.
 3. Si nadie la toca ese tiempo, la caja se tapa con «Pantalla bloqueada» y «Escribe tu PIN». No se tapa con un cobro abierto, una ventana abierta, una cuenta con abono o la máquina de efectivo cobrando.
-4. Quien tiene la sesión (la pantalla dice «Ahora está a nombre de …») escribe su PIN con clics o con el dedo y da clic en *Entrar*: sigue donde estaba.
-5. Otra persona puede escribir su propio PIN y dar clic en *Entrar*: el aparato queda a su nombre y con sus permisos, igual que con *Cambiar usuario*.
+4. Quien tiene la sesión (la pantalla dice «Ahora está a nombre de …») escribe su PIN y da clic en *Entrar*, o pone su dedo si arriba dice «Pon tu dedo o escribe tu PIN»: sigue donde estaba.
+5. Otra persona puede escribir su propio PIN y dar clic en *Entrar*, o poner su dedo: el aparato queda a su nombre y con sus permisos, igual que con *Cambiar usuario*.
 6. Para salir del todo, da clic en *Cerrar sesión*, abajo; siempre está a la vista.
 
 ## Problemas frecuentes
 
 - Con la caja tapada, el teclado de la computadora y la pistola no hacen nada (tampoco Esc ni los atajos): el PIN se escribe en el teclado de la pantalla.
 - Si aparece «PIN incorrecto», vuelve a escribirlo.
+- Si con el dedo sale «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN», escribe tu PIN y da clic en *Entrar*: desde ahí tu dedo entra solo en esta computadora.
+- Si aparece «No pude usar tu huella: escribe tu PIN», cambiaron tu PIN o quitaron tu huella: escribe tu PIN de ahora.
 - Si aparece «3 PIN equivocados: espera … s», espera a que acabe la cuenta: mientras, no entra nadie, tampoco quien tiene la sesión.
 - Si aparece «Por ahora sólo entra …: hay 1 operación sin enviar» (o «… operaciones sin enviar»), sólo quien tiene la sesión puede entrar; las demás personas, cuando esas operaciones se manden.
 - Si nadie recuerda el PIN, da clic en *Cerrar sesión* y entra con correo y contraseña. El PIN de cada persona lo cambia un administrador en el panel, en el equipo; con internet ya sólo sirve el nuevo.
@@ -54,6 +58,6 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 
 ## Sin internet
 
-- La caja se tapa igual, y quien tiene la sesión entra con su PIN aunque no haya internet.
+- La caja se tapa igual, y quien tiene la sesión entra con su PIN aunque no haya internet; también con su dedo, si ya lo usó una vez en esta computadora.
 - Otra persona ve «Sin conexión · por ahora sólo entra …» (si el servidor tarda, después de unos segundos de espera): que entre quien tiene la sesión, o espera a que vuelva internet.
 - Prender, apagar o cambiar el tiempo necesita internet: sin él sale «Sin conexión: este ajuste se cambia con internet.». Activar el bloqueo con *Escribir PIN* también: «Sin conexión: para activar el bloqueo se necesita internet.».
