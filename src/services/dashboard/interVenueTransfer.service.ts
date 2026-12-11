@@ -211,27 +211,40 @@ function exigirLaVersionQueVio(actual: number, vista: number | undefined, mensaj
 const VENTANA_DE_REPETIDA_MS = 10 * 60 * 1000
 
 /**
- * «¿Son otras?» (hz:35560d5d:D1; la misma regla que compras, founder 8-dic «A»): por cada insumo que llega, su ÚLTIMA recepción de
- * este traslado; si fue hace menos de 10 min y con esa MISMA cantidad, 409 `RECEIVE_LOOKS_REPEATED` con lo que se iba a recibir otra
- * vez, cuándo entró y quién lo recibió (sólo para que la persona lo reconozca). No escribe nada.
+ * «¿Son otras?» (hz:35560d5d:D1; la misma regla que compras, founder 8-dic «A»): por cada insumo que llega, la recepción más reciente
+ * de este traslado, de los últimos 10 min, que trajo esa MISMA cantidad de ese insumo. Si la hay, 409 `RECEIVE_LOOKS_REPEATED` con lo
+ * que se iba a recibir otra vez, cuándo entró y quién lo recibió (sólo para que la persona lo reconozca). No escribe nada.
+ * Se busca entre TODAS las de la ventana, no sólo la última (Codex r3 #1): otra recepción del mismo insumo en medio no la esconde.
  */
 async function recepcionRepetida(
   tx: Prisma.TransactionClient,
   transfer: { id: string; items: Array<{ id: string; unit: string; destinationRawMaterialId: string }> },
   items: ReceiveInterVenueTransferInput['items'],
 ): Promise<AppError | null> {
+  const ids = items.map(llega => llega.itemId)
+  const deLosQueLlegan = { allocation: { itemId: { in: ids } } }
+  // ponytail: tope de 50 recepciones de estos insumos en 10 min; más que eso en un solo traslado no pasa en un local.
   const recientes = await tx.interVenueTransferReceipt.findMany({
-    where: { transferId: transfer.id, receivedAt: { gte: new Date(Date.now() - VENTANA_DE_REPETIDA_MS) } },
+    where: {
+      transferId: transfer.id,
+      receivedAt: { gte: new Date(Date.now() - VENTANA_DE_REPETIDA_MS) },
+      lines: { some: deLosQueLlegan },
+    },
     orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
-    select: { receivedAt: true, receivedByStaffId: true, lines: { select: { quantity: true, allocation: { select: { itemId: true } } } } },
+    select: {
+      receivedAt: true,
+      receivedByStaffId: true,
+      lines: { where: deLosQueLlegan, select: { quantity: true, allocation: { select: { itemId: true } } } },
+    },
     take: 50,
   })
   if (recientes.length === 0) return null
+  const cantidadEn = (r: (typeof recientes)[number], itemId: string) =>
+    r.lines.filter(l => l.allocation.itemId === itemId).reduce((s, l) => s.add(l.quantity), new Decimal(0))
   const repetidos = items.flatMap(llega => {
-    const ultima = recientes.find(r => r.lines.some(l => l.allocation.itemId === llega.itemId))
-    if (!ultima) return []
-    const cantidad = ultima.lines.filter(l => l.allocation.itemId === llega.itemId).reduce((s, l) => s.add(l.quantity), new Decimal(0))
-    return cantidad.equals(new Decimal(llega.quantity).toDecimalPlaces(3)) ? [{ llega, ultima }] : []
+    const llegan = new Decimal(llega.quantity).toDecimalPlaces(3)
+    const ultima = recientes.find(r => cantidadEn(r, llega.itemId).equals(llegan))
+    return ultima ? [{ llega, ultima }] : []
   })
   if (repetidos.length === 0) return null
   const renglones = repetidos.map(r => transfer.items.find(i => i.id === r.llega.itemId)).filter(Boolean) as typeof transfer.items
@@ -749,9 +762,6 @@ export async function receiveInterVenueTransfer(
           )
         return null
       }
-      // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
-      // Después de buscar la constancia (Codex r1 #8): la repetición de una recepción registrada apagado contesta lo de siempre.
-      for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
 
       const transfer = await tx.interVenueTransfer.findFirst({
         where: { id: transferId, destinationVenueId },
@@ -771,6 +781,10 @@ export async function receiveInterVenueTransfer(
         input.expectedVersion,
         'Este traslado cambió mientras capturabas: ya entró otra recepción o se cerró una diferencia. Revisa «Recibido» y captura sólo lo que falta.',
       )
+      // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
+      // Después de buscar la constancia (Codex r1 #8): la repetición de una recepción registrada apagado contesta lo de siempre. Y
+      // después de la versión (hz:35560d5d:D1, Codex r3 #5): con el traslado cambiado, el aviso es ése y la pantalla relee.
+      for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
       assertTransferTransition(transfer.status, 'RECEIVE')
       if (input.items.length === 0) throw new AppError('La recepción debe contener al menos un insumo', 400)
       // «¿Son otras?»: quien no vio que su entrega entró la vuelve a capturar sobre «Recibido» ya al día y su versión pasa. Sólo con
@@ -1065,9 +1079,6 @@ export async function resolveInterVenueTransferVariance(
       replayed = true
       return
     }
-    // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de escribir nada (su columna guarda 3 y redondearía).
-    // Después de buscar la constancia (Codex r1 #8): la repetición de una resolución registrada apagado contesta lo de siempre.
-    for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     const transfer = await tx.interVenueTransfer.findFirst({
       where: { id: transferId, destinationVenueId },
       include: {
@@ -1085,6 +1096,9 @@ export async function resolveInterVenueTransferVariance(
       input.expectedVersion,
       'Este traslado cambió mientras capturabas: ya entró otra recepción o se cerró una diferencia. Revisa «Recibido» y la diferencia que falta antes de cerrarla.',
     )
+    // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de escribir nada (su columna guarda 3 y redondearía).
+    // Después de buscar la constancia (Codex r1 #8) y de la versión (hz:35560d5d:D1, Codex r3 #5).
+    for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     assertTransferTransition(transfer.status, 'RESOLVE_VARIANCE')
     if (input.items.length === 0) throw new AppError('La resolución debe contener al menos una diferencia', 400)
 

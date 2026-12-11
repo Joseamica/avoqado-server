@@ -17,6 +17,7 @@ import {
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
 import { quarantineBatch } from '@/services/dashboard/fifoBatch.service'
+import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 
 describe('inter-venue raw-material transfer flow', () => {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -484,6 +485,75 @@ describe('inter-venue raw-material transfer flow', () => {
     })
     await recibir(5, 1)
     expect([await recepciones(), await existenciaDestino()]).toEqual([4, '10'])
+  })
+
+  // hz:35560d5d:D1, Codex r3 #1: otra recepción del mismo insumo en medio no esconde la repetida. Antes sólo se comparaba con la
+  // ÚLTIMA recepción del renglón: A recibe 4 (se pierde la respuesta), B recibe 1, A vuelve a capturar 4 ⇒ entraban 9 de 5.
+  it('«¿Son otras?» compara con TODAS las recepciones de los últimos 10 min, no sólo con la última', async () => {
+    const { transfer, itemId, destino } = await trasladoNuevo('Comino', 12)
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const version = async () => (await prisma.interVenueTransfer.findUniqueOrThrow({ where: { id: transfer.id } })).version
+    const llave = (n: number) => `d4d1c0de-0d15-4a7c-9b1e-0000000000${String(n).padStart(2, '0')}`
+    const existenciaDestino = async () =>
+      (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: destino.id } })).currentStock.toString()
+    await dispatchInterVenueTransfer(
+      sourceVenueId,
+      transfer.id,
+      { idempotencyKey: llave(1), expectedVersion: await version(), items: [{ itemId, quantity: 12 }] },
+      'staff-dispatcher',
+    )
+    const recibir = async (n: number, cantidad: number) =>
+      receiveInterVenueTransfer(
+        destinationVenueId,
+        transfer.id,
+        { idempotencyKey: llave(n), expectedVersion: await version(), items: [{ itemId, quantity: cantidad }] },
+        'staff-receiver',
+      )
+    await recibir(2, 4) // ENCARGADA A: se pierde la respuesta
+    await recibir(3, 1) // ENCARGADO B
+    await expect(recibir(4, 4)).rejects.toMatchObject({ statusCode: 409, code: 'RECEIVE_LOOKS_REPEATED' })
+    expect(await existenciaDestino()).toBe('5')
+  })
+
+  // hz:35560d5d:D1, Codex r3 #5: con la versión vieja manda «cambió mientras capturabas», aunque la cantidad traiga más decimales de
+  // los que guarda el inventario (lotes con importe prendido): primero se ve si el traslado cambió, luego las reglas de la captura.
+  it('con la versión vieja contesta TRANSFER_CHANGED antes que la precisión, al recibir y al cerrar la diferencia', async () => {
+    const { transfer, itemId } = await trasladoNuevo('Laurel', 10)
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const version = async () => (await prisma.interVenueTransfer.findUniqueOrThrow({ where: { id: transfer.id } })).version
+    const llave = (n: number) => `e5d1c0de-0d15-4a7c-9b1e-0000000000${String(n).padStart(2, '0')}`
+    await dispatchInterVenueTransfer(
+      sourceVenueId,
+      transfer.id,
+      { idempotencyKey: llave(1), expectedVersion: await version(), items: [{ itemId, quantity: 10 }] },
+      'staff-dispatcher',
+    )
+    const vieja = (await version()) - 1
+    fijarInterruptorDeLotes(new Date())
+    try {
+      await expect(
+        receiveInterVenueTransfer(
+          destinationVenueId,
+          transfer.id,
+          { idempotencyKey: llave(2), expectedVersion: vieja, items: [{ itemId, quantity: 1.2345 }] },
+          'staff-receiver',
+        ),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'TRANSFER_CHANGED' })
+      await expect(
+        resolveInterVenueTransferVariance(
+          destinationVenueId,
+          transfer.id,
+          {
+            idempotencyKey: llave(3),
+            expectedVersion: vieja,
+            items: [{ itemId, quantity: 1.2345, reason: InterVenueTransferVarianceReason.DAMAGED }],
+          },
+          'staff-receiver',
+        ),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'TRANSFER_CHANGED' })
+    } finally {
+      fijarInterruptorDeLotes(null)
+    }
   })
 
   // hz:a66e7173:D2 — el lote de destino que se RETUVO entre la 1.ª y la 2.ª recepción no revive.
