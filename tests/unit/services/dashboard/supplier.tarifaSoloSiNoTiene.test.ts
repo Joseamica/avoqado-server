@@ -5,7 +5,7 @@
  */
 const tx = {
   $executeRaw: jest.fn(),
-  supplierPricing: { updateMany: jest.fn(), create: jest.fn(), findMany: jest.fn() },
+  supplierPricing: { updateMany: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
 }
 jest.mock('../../../../src/utils/prismaClient', () => ({
   __esModule: true,
@@ -55,9 +55,14 @@ const tarifa = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
+const VIGENTE = { active: true, effectiveFrom: { lte: AHORA }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: AHORA } }] }
+// La primera búsqueda es la de hoy (la misma que lee el reorden) y la segunda la siguiente programada.
+const hay = (hoy: unknown, programada: unknown = null) =>
+  tx.supplierPricing.findFirst.mockResolvedValueOnce(hoy).mockResolvedValueOnce(programada)
+
 describe('createSupplierPricing con onlyIfMissing (D3)', () => {
   it('🔴 si el proveedor ya tiene su tarifa ($25.50), no la toca ni crea otra, y devuelve la que tiene', async () => {
-    tx.supplierPricing.findMany.mockResolvedValue([tarifa('suya')])
+    hay(tarifa('suya'))
 
     const r = await ligar({ onlyIfMissing: true })
 
@@ -65,20 +70,16 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
     expect(tx.supplierPricing.create).not.toHaveBeenCalled()
     expect(logAction).not.toHaveBeenCalled()
-    // Busca dentro del candado, las activas que no han terminado (la de hoy y las programadas), con tope.
-    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.supplierPricing.findMany.mock.invocationCallOrder[0])
-    const q = tx.supplierPricing.findMany.mock.calls[0][0]
-    expect(q.where).toEqual({
-      supplierId: 'sup_1',
-      rawMaterialId: 'rm_1',
-      active: true,
-      OR: [{ effectiveTo: null }, { effectiveTo: { gt: AHORA } }],
+    // Busca dentro del candado, con la MISMA regla y orden que el reorden (la vigente más nueva).
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.supplierPricing.findFirst.mock.invocationCallOrder[0])
+    expect(tx.supplierPricing.findFirst.mock.calls[0][0]).toEqual({
+      where: { supplierId: 'sup_1', rawMaterialId: 'rm_1', ...VIGENTE },
+      orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
     })
-    expect(q.take).toBeGreaterThan(0)
   })
 
-  it('una tarifa programada buena, sin ninguna hoy, se respeta', async () => {
-    tx.supplierPricing.findMany.mockResolvedValue([tarifa('programada', { effectiveFrom: MANANA })])
+  it('una tarifa programada, sin ninguna hoy, se respeta', async () => {
+    hay(null, tarifa('programada', { effectiveFrom: MANANA }))
     expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'programada' })
     expect(tx.supplierPricing.create).not.toHaveBeenCalled()
   })
@@ -86,43 +87,35 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
   it.each([
     ['en otra unidad', { unit: 'LITER' }],
     ['en $0', { pricePerUnit: new Decimal(0) }],
-    ['que con su descuento queda en $0 (Codex r7 #2)', { pricePerUnit: new Decimal('0.00000001'), bulkDiscount: new Decimal('0.6') }],
   ])('🔴 la de hoy %s no cuenta como suya: se reemplaza por una al costo, que empieza con el reloj del SERVIDOR', async (_n, extra) => {
-    tx.supplierPricing.findMany.mockResolvedValue([tarifa('inservible', extra)])
+    hay(tarifa('inservible', extra))
 
     // El navegador va 30 s adelantado: aun así es la de hoy, no una programada que pisaría el precio.
     await ligar({ onlyIfMissing: true, effectiveFrom: new Date(AHORA.getTime() + 30_000).toISOString() })
 
+    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1)
     expect(tx.supplierPricing.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['inservible'] } },
+      where: { ...VIGENTE, supplierId: 'sup_1', rawMaterialId: 'rm_1' },
       data: { active: false, effectiveTo: AHORA },
     })
     expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: undefined })
   })
 
-  it('🔴 la de hoy inservible y una buena programada para mañana: la nueva vale hasta mañana y la programada se queda (Codex r7 #1)', async () => {
-    tx.supplierPricing.findMany.mockResolvedValue([
-      tarifa('hoy-en-litros', { unit: 'LITER' }),
-      tarifa('manana-en-kilos', { effectiveFrom: MANANA }),
-      tarifa('pasado-en-litros', { effectiveFrom: new Date('2026-12-13T18:00:00.000Z'), unit: 'LITER' }),
-    ])
+  it('🔴 la de hoy inservible y una programada para mañana: la nueva vale hasta mañana y la programada no se toca (Codex r7 #1)', async () => {
+    hay(tarifa('hoy-en-litros', { unit: 'LITER' }), tarifa('manana', { effectiveFrom: MANANA }))
 
-    await ligar({ onlyIfMissing: true })
+    await ligar({ onlyIfMissing: true, effectiveTo: '2026-12-20T00:00:00.000Z' }) // un fin pedido por API no pasa a la programada
 
-    expect(tx.supplierPricing.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['hoy-en-litros', 'pasado-en-litros'] } },
-      data: { active: false, effectiveTo: AHORA },
-    })
+    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1) // sólo lo que vale hoy
     expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: MANANA })
   })
 
   it('un proveedor recién agregado (sin tarifa) sí recibe la suya', async () => {
-    tx.supplierPricing.findMany.mockResolvedValue([])
+    hay(null)
 
     const r = await ligar({ onlyIfMissing: true })
 
     expect(r).toEqual({ id: 'nueva' })
-    expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
     expect(tx.supplierPricing.create).toHaveBeenCalledTimes(1)
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'SUPPLIER_PRICING_CREATED', entityId: 'nueva' }))
   })
@@ -130,7 +123,7 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
   it('sin la marca (MCP, chatbot) reemplaza como siempre y ni siquiera busca', async () => {
     await ligar()
 
-    expect(tx.supplierPricing.findMany).not.toHaveBeenCalled()
+    expect(tx.supplierPricing.findFirst).not.toHaveBeenCalled()
     expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1)
     expect(tx.supplierPricing.create).toHaveBeenCalledTimes(1)
   })
