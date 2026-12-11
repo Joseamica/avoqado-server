@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/despachar-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1ee29c3f18340af89b929fd71fc99b069921be2e",
+  "sourceRef": "3f2253d2bd1010ff0f6f68cf8abbd366be16e610",
   "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
@@ -43,7 +43,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 387,
+      "linea": 389,
       "cita": "title = \"¿Despachar traslado?\","
     },
     {
@@ -93,12 +93,12 @@
     {
       "ruta": "Confirmar «Cancelar traslado»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 417
+      "linea": 419
     },
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 451
+      "linea": 453
     },
     {
       "ruta": "«Existencia insuficiente para despachar…»",
@@ -119,7 +119,7 @@
   "aparato": {
     "estado": "PROBADO",
     "aparato": "Tablet SAMSUNG del laboratorio del Alien (POS de ANDROID)",
-    "version": "2.25.77-dev, copia de QA com.avoqado.pos.d6qa compilada en 1ee29c3f1 (rama fix/d6-confirmar-despacho), contra el SERVIDOR de la rama fix/d6-traslado-nombre-sin-existencia en el 3008 sobre una copia de la base local",
+    "version": "2.25.77-dev, copia de QA com.avoqado.pos.d6qa compilada en 1ee29c3f1 (3f2253d2 sólo agrega olvidar la confirmación si el traslado deja de ser despachable) (rama fix/d6-confirmar-despacho), contra el SERVIDOR de la rama fix/d6-traslado-nombre-sin-existencia en el 3008 sobre una copia de la base local",
     "apkSha256": "deb59ebf74832403a6e9deefbe1d9fbf8de49485dcc66db480dab06705477619",
     "fecha": "2026-12-10",
     "fotos": [
