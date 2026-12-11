@@ -406,3 +406,53 @@ it('an approved order whose total changes after preview cannot receive stock fro
   expect((await prisma.purchaseOrderInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } })).inventoryReceivedAt).toBeNull()
   expect((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: order.purchaseOrderId } })).status).toBe('APPROVED')
 })
+
+// hz:02084675:D1 · por el asistente REAL (catálogo + herramienta + servicio + base): antes el catálogo le quitaba su token y nunca
+// preparaba ni recibía. Los candados del MCP (plan y permisos) se prueban en sus pruebas unitarias.
+jest.mock('@/mcp/planGate', () => ({ planGateMessage: async () => null }))
+jest.mock('@/mcp/guard', () => ({ createGuard: () => ({ venueFilter: () => ({}), requirePermission: () => undefined }) }))
+jest.mock('@/mcp/audit', () => ({ auditMcpWrite: async () => undefined, mcpProvenance: async () => ({ source: 'customer-mcp' }) }))
+
+it('hz:02084675:D1 · el asistente prepara y recibe la factura con UN «sí» cada vez; la huella del panel no confirma', async () => {
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+  const { configureToolCatalog } = await import('@/mcp/catalog')
+  const { registerProcurementTools } = await import('@/mcp/tools/procurement')
+  const f = await seed()
+  const scope = { staffId: f.staff.id, activeOrg: 'org', allowedVenueIds: [f.venue.id], scopes: ['mcp:read', 'mcp:write'] } as any
+  const server = new McpServer({ name: 'd1', version: '1' })
+  configureToolCatalog(server, scope, 'manual')
+  registerProcurementTools(server, scope)
+  const client = new Client({ name: 't', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+  const call = async (args: Record<string, unknown>) =>
+    JSON.parse(((await client.callTool({ name: 'supplier_invoice_inventory', arguments: args })) as any).content[0].text)
+  const base = { venueId: f.venue.id, invoiceId: f.invoice.id }
+  try {
+    const vista = await call(base)
+    expect(vista).toMatchObject({ requiresConfirmation: true, review: { action: 'PREPARE' } })
+    // La huella sin firma (la que da el panel) no confirma por el asistente.
+    expect(await call({ ...base, confirm: true, confirmationToken: vista.review.confirmationToken })).toMatchObject({ ok: false })
+    expect(await prisma.purchaseOrder.count({ where: { venueId: f.venue.id } })).toBe(0)
+
+    expect(await call({ ...base, confirm: true, confirmationToken: vista.confirmationToken })).toMatchObject({ ok: true })
+    const order = await prisma.purchaseOrder.findFirstOrThrow({ where: { venueId: f.venue.id } })
+    expect(order.status).toBe('PENDING_APPROVAL')
+    await approvePurchaseOrder(f.venue.id, order.id, f.staff.id)
+
+    const recibir = await call(base)
+    expect(recibir).toMatchObject({ requiresConfirmation: true, review: { action: 'RECEIVE' } })
+    expect(await call({ ...base, confirm: true, confirmationToken: recibir.confirmationToken })).toMatchObject({ ok: true })
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('3000')
+    expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(1)
+    // Repetir el mismo «sí» no suma otra vez.
+    await call({ ...base, confirm: true, confirmationToken: recibir.confirmationToken }).catch(() => null)
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('3000')
+    expect(await prisma.stockBatch.count({ where: { venueId: f.venue.id } })).toBe(1)
+  } finally {
+    await client.close()
+    await server.close()
+  }
+})
