@@ -330,21 +330,35 @@ export async function createSupplierPricing(
     const desde = new Date(data.effectiveFrom)
     const ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
+    // D3: con `onlyIfMissing` (guardar un insumo en el panel) da de alta sólo si hoy no hay una tarifa que el reorden pueda usar;
+    // `hasta` es dónde termina la nueva si queda una programada buena.
+    // Empieza con el reloj del SERVIDOR: un navegador adelantado mandaría la de «hoy» como programada y pisaría el precio.
+    let hasta: Date | undefined
+    let inicio = desde
     if (data.onlyIfMissing) {
-      // D3: guardar un insumo en el panel ya no pisa el precio propio de cada proveedor ni su tarifa programada. Una tarifa que el
-      // reorden no puede usar ($0 o en otra unidad que el insumo, `tarifaUsable`) no cuenta: volver a elegir al proveedor la corrige,
-      // como dice la guía del reorden.
-      const suya = await tx.supplierPricing.findFirst({
-        where: {
-          ...deEsteInsumo,
-          OR: [{ effectiveTo: null }, { effectiveTo: { gt: ahora } }],
-          pricePerUnit: { gt: 0 },
-          unit: rawMaterial.unit,
-        },
+      inicio = ahora
+      // No pisa el precio propio del proveedor ni su tarifa programada. Una que el reorden no puede usar (otra unidad, o $0 aun con
+      // su descuento: `tarifaUsable`) no cuenta: volver a elegir al proveedor la corrige, como dice la guía del reorden. Se mira la
+      // de HOY: una buena programada para mañana no deja hoy al insumo con la inservible (Codex r7).
+      const activas = await tx.supplierPricing.findMany({
+        where: { ...deEsteInsumo, OR: [{ effectiveTo: null }, { effectiveTo: { gt: ahora } }] },
+        orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
+        take: 100, // un proveedor tiene pocas por insumo (la de hoy y alguna programada)
       })
+      const usable = (t: SupplierPricing) =>
+        t.unit === rawMaterial.unit &&
+        new Decimal(t.pricePerUnit).gt(0) &&
+        (!t.bulkDiscount || new Decimal(t.pricePerUnit).mul(new Decimal(1).sub(t.bulkDiscount)).toDecimalPlaces(8).gt(0))
+      const deHoy = activas.filter(t => t.effectiveFrom <= ahora)
+      const futuras = activas.filter(t => t.effectiveFrom > ahora)
+      const suya = deHoy.length ? deHoy.filter(usable).pop() : futuras.find(usable)
       if (suya) return { pricing: suya, creada: false }
-    }
-    if (desde > ahora) {
+      // Se van la de hoy (inservible) y las programadas inservibles; las programadas buenas se quedan y la nueva termina cuando
+      // empieza la primera.
+      const fuera = activas.filter(t => t.effectiveFrom <= ahora || !usable(t)).map(t => t.id)
+      hasta = futuras.find(usable)?.effectiveFrom
+      if (fuera.length) await tx.supplierPricing.updateMany({ where: { id: { in: fuera } }, data: { active: false, effectiveTo: ahora } })
+    } else if (desde > ahora) {
       // D46 (hz:77bc0e80:D46): una tarifa programada no apaga la de hoy (el insumo se quedaba sin precio hasta esa fecha). Reemplaza a
       // lo programado para esa fecha o después, y la que vale hoy termina cuando empieza la nueva.
       await tx.supplierPricing.updateMany({
@@ -368,8 +382,8 @@ export async function createSupplierPricing(
         unit: data.unit as Unit,
         minimumQuantity: data.minimumQuantity,
         bulkDiscount: data.bulkDiscount,
-        effectiveFrom: new Date(data.effectiveFrom),
-        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
+        effectiveFrom: inicio,
+        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : hasta,
       },
       include: {
         supplier: true,
