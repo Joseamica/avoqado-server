@@ -8030,7 +8030,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
@@ -8136,7 +8136,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -8628,7 +8628,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
@@ -9008,7 +9008,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -9088,7 +9088,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -9102,7 +9102,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -9132,7 +9132,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -9190,13 +9190,13 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesViewModel.kt": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/timeclock/data/repository/TimeEntryRepositoryImpl.kt": [
@@ -9338,7 +9338,7 @@
       },
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
@@ -9406,7 +9406,7 @@
     "avoqado-tpv:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       },
       {
         "pagina": "tpv/mesas/mover-mesa",
@@ -9438,7 +9438,7 @@
     "avoqado-tpv:avoqado-server/src/services/shared/cuentaConVales.ts": [
       {
         "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
-        "sourceRef": "4c92a98fab1256782524e72748f44bfe99e2052d"
+        "sourceRef": "431e1b5b15bc36589e2e83b1158b6fa773294713"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/terminal-payment.service.ts": [
