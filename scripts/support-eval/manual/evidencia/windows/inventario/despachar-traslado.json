@@ -1,49 +1,55 @@
 {
   "pagina": "windows/inventario/despachar-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd",
-  "version": "2.25.76",
+  "sourceRef": "7c6c77046c2c92045909220af3b783a14683d4a0",
+  "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 79,
+      "linea": 83,
       "cita": "INTER_VENUE(\"Traslados\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 130,
+      "linea": 132,
       "cita": "label = { Text(\"Requiere mi acción\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 359,
+      "linea": 376,
       "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 193,
+      "linea": 194,
       "cita": "fun approve(id: String) = mutate(\"Traslado aprobado\") { api.approve(id) }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 197,
+      "linea": 198,
       "cita": "/** Despacho v1: manda TODO lo solicitado (short-ship se hace en dashboard). */"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 362,
-      "cita": "PrimaryButton(text = \"Despachar\", onClick = { viewModel.dispatchAll(d.id) }, isLoading = isMutating)"
+      "linea": 379,
+      "cita": "PrimaryButton(text = \"Despachar\", onClick = { confirmDispatch = true }, isLoading = isMutating)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 390,
+      "cita": "title = \"¿Despachar traslado?\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 208,
+      "linea": 209,
       "cita": "mutate(\"Traslado despachado\", movesStock = true) { api.dispatch(id, body) }"
     }
   ],
@@ -56,7 +62,7 @@
     {
       "permiso": "inventory-transfers:approve",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 499
+      "linea": 534
     },
     {
       "permiso": "inventory-transfers:dispatch",
@@ -68,14 +74,14 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 585
+      "linea": 592
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Cualquier fallo sólo enseña el error; no hay cola",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 323
+      "linea": 324
     }
   ],
   "rutas": [
@@ -87,17 +93,17 @@
     {
       "ruta": "Confirmar «Cancelar traslado»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 373
+      "linea": 420
     },
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 407
+      "linea": 454
     },
     {
       "ruta": "«Existencia insuficiente para despachar…»",
       "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
-      "linea": 532
+      "linea": 536
     },
     {
       "ruta": "«Stock insuficiente para el traslado»",
