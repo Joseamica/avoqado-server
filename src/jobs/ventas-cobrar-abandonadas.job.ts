@@ -11,6 +11,7 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
 import { ORDER_LOCK_WAIT_BUDGET } from '../services/shared/paymentShiftClaim'
+import { aprobadoVinculadoDeLaFilaSql } from '../services/tpv/evidenciaPositivaSql'
 
 /**
  * 🔴 hz:e82938e1:D36 — decisión del founder «A con ENSAYO» (20-nov-2026). «Cobrar» de la TPV crea la venta en el SERVIDOR al ir a
@@ -70,7 +71,8 @@ import { ORDER_LOCK_WAIT_BUDGET } from '../services/shared/paymentShiftClaim'
 
 export type ModoDeLaLimpieza = 'ENSAYO' | 'ACTIVO' | 'APAGADO'
 export const CAMINO_LIMPIEZA_COBRAR = 'LIMPIEZA_VENTA_COBRAR_ABANDONADA'
-export const MOTIVO_LIMPIEZA_COBRAR = 'Venta de Cobrar abandonada antes de cobrar, sin cliente ni cobro (limpieza tras 24 h)'
+/** Vale para las dos: la de la TPV va sin cliente; la del POS puede llevarlo (Codex r2). */
+export const MOTIVO_LIMPIEZA_COBRAR = 'Venta de Cobrar que nadie cobró: sin pagos y sin movimiento en 24 h (limpieza automática)'
 export const VARIABLE_DEL_MODO = 'LIMPIEZA_VENTAS_COBRAR'
 
 /** El servicio de Render del SERVIDOR real (producción). Render pone su nombre en `RENDER_SERVICE_NAME` (`src/config/env.ts`). */
@@ -98,6 +100,8 @@ export function modoDeLaLimpiezaDeCobrar(
 
 const PLAZO_HORAS = 24
 /** Por vuelta: cada hora sigue donde se quedó la anterior. */
+// ponytail: la TPV y el POS comparten el lote y su cursor (Codex r2 #3): con más de 100 candidatas más viejas de un origen, las del
+// otro esperan una vuelta más (una hora). Si el atraso crece, un cupo y un cursor por origen.
 const LOTE = 100
 /** ENSAYO: cuántos negocios van al log, uno por línea (los de más ventas); el total siempre es de todos. */
 const NEGOCIOS_EN_EL_LOG = 500
@@ -122,7 +126,7 @@ export const LLAVE_DE_COBRAR = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}
  *    del efectivo cobrado sin red).
  * `sinDesenlace` es `unresolvedFinancialOutcomeSql('r')`; se pasa de afuera porque su módulo arrastra los sockets de la terminal.
  */
-const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql): Prisma.Sql => Prisma.sql`
+const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql, aprobadoDelBanco: Prisma.Sql): Prisma.Sql => Prisma.sql`
   ((o.source = 'TPV' AND o.type = 'TAKEOUT' AND o.status = 'PENDING'
     AND o."customerId" IS NULL
     AND NOT EXISTS (SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id)
@@ -131,7 +135,7 @@ const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql): Prisma.Sql 
     AND EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id)
     AND NOT EXISTS (SELECT 1 FROM "TerminalPaymentRequest" r WHERE r."venueId" = o."venueId" AND r."orderId" = o.id
       AND (r.status::text NOT IN ('FAILED', 'CANCELLED') OR r."updatedAt" >= ${utcTs(umbral)}
-        OR (r."resultJson" -> 'claimedSuccess') IS NOT NULL OR ${sinDesenlace}))))
+        OR (r."resultJson" -> 'claimedSuccess') IS NOT NULL OR EXISTS (${aprobadoDelBanco}) OR ${sinDesenlace}))))
   AND o."tableId" IS NULL AND o."reservationId" IS NULL
   AND o."externalId" ~* ${LLAVE_DE_COBRAR}
   AND o."paymentStatus" = 'PENDING'
@@ -145,10 +149,14 @@ const abandonadaDeCobrar = (umbral: Date, sinDesenlace: Prisma.Sql): Prisma.Sql 
   AND o."createdAt" < ${utcTs(umbral)}
   AND o."updatedAt" < ${utcTs(umbral)}`
 
-/** La regla con la lista blanca de «no se cobró» de la terminal (import diferido: el módulo carga los sockets). */
+/**
+ * La regla con la lista blanca de «no se cobró» de la terminal (import diferido: el módulo carga los sockets) y el veto del APROBADO
+ * del banco ya guardado para un intento ligado a la solicitud (`aprobadoVinculadoDeLaFilaSql`, el mismo del circuito de cobro): el
+ * aviso de AngelPay se guarda antes de registrar el pago, y en ese hueco la solicitud todavía dice FAILED (Codex r2 #1).
+ */
 async function reglaDeAbandonada(umbral: Date): Promise<Prisma.Sql> {
   const { unresolvedFinancialOutcomeSql } = await import('../services/terminal-payment.service')
-  return abandonadaDeCobrar(umbral, unresolvedFinancialOutcomeSql('r'))
+  return abandonadaDeCobrar(umbral, unresolvedFinancialOutcomeSql('r'), aprobadoVinculadoDeLaFilaSql('r'))
 }
 
 export interface Candidata {

@@ -157,6 +157,8 @@ afterAll(async () => {
   await prisma.orderDiscount.deleteMany({ where: { order: { venueId } } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
   await prisma.discount.deleteMany({ where: { venueId } })
+  await prisma.providerEventLog.deleteMany({ where: { venueId } })
+  await prisma.terminalPaymentAttemptLink.deleteMany({ where: { venueId } })
   await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
@@ -519,7 +521,7 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
       resultJson?: object
     },
   ) {
-    await prisma.terminalPaymentRequest.create({
+    const creada = await prisma.terminalPaymentRequest.create({
       data: {
         requestId: `d1-${orderId}-${Math.random()}`,
         venueId,
@@ -536,6 +538,7 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
       },
     })
     await otraVezVieja(orderId)
+    return creada
   }
   /** Lo que el POS ve cuando la terminal estaba ocupada y cuando la cajera canceló y la terminal lo aceptó. */
   const dosFallidos = async (id: string) => {
@@ -598,6 +601,30 @@ describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64
     const id = await ventaDelPos('pos-duda')
     await intento(id, { status: 'FAILED', failureCode: 'REJECTED_TERMINAL_BUSY' })
     await intento(id, fila)
+
+    await activo().correrAhora()
+    expect(await estado(id)).toBe('CONFIRMED')
+  })
+
+  it('🔴 Codex r2 #1: con el APROBADO del banco ya guardado para un intento ligado (el pago todavía sin registrar) NO se toca', async () => {
+    const id = await ventaDelPos('pos-aprobado-guardado')
+    await intento(id, { status: 'FAILED', failureCode: 'REJECTED_TERMINAL_BUSY' })
+    const solicitud = await intento(id, { status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW' })
+    const attemptId = randomUUID()
+    await prisma.terminalPaymentAttemptLink.create({
+      data: { attemptId, requestId: solicitud.requestId, venueId, terminalId: solicitud.terminalId },
+    })
+    await prisma.providerEventLog.create({
+      data: {
+        provider: 'PAYMENT_PROCESSOR',
+        venueId,
+        attemptId,
+        type: 'send_transaction',
+        status: 'PENDING',
+        payload: { event: 'send_transaction', payload: { status: 'approved', amount: '10000', integratorReference: attemptId } },
+      },
+    })
+    await otraVezVieja(id)
 
     await activo().correrAhora()
     expect(await estado(id)).toBe('CONFIRMED')
