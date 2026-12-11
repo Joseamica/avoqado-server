@@ -60,11 +60,23 @@ describe('recepción por MCP', () => {
     expect(out.review.lines[0].baseQuantity).toBe('3000')
     expect(confirm).not.toHaveBeenCalled()
   })
-  it('aplica sólo con token de revisión y confirma al usuario conectado como actor', async () => {
-    await call({ venueId: 'venue', invoiceId: 'invoice', confirm: true, confirmationToken: 'a'.repeat(64), includeIeps: false })
+  it('aplica sólo con el token firmado de SU vista previa y confirma al usuario conectado como actor', async () => {
+    const vista = await call({ venueId: 'venue', invoiceId: 'invoice', includeIeps: false })
+    expect(vista.confirmationToken).not.toBe('a'.repeat(64))
+    await call({ venueId: 'venue', invoiceId: 'invoice', confirm: true, confirmationToken: vista.confirmationToken, includeIeps: false })
     expect(confirm).toHaveBeenCalledWith('venue', 'invoice', 'a'.repeat(64), 'staff', false)
     expect(permission).toHaveBeenCalledWith('inventory:update', 'venue')
     expect(audit).toHaveBeenCalled()
+  })
+  it('hz:02084675:D1: la huella sin firma (la del panel), otra factura u otra compra desde la vista previa NO aplican', async () => {
+    const vista = await call({ venueId: 'venue', invoiceId: 'invoice' })
+    expect((await call({ venueId: 'venue', invoiceId: 'invoice', confirm: true, confirmationToken: 'a'.repeat(64) })).ok).toBe(false)
+    expect((await call({ venueId: 'venue', invoiceId: 'otra', confirm: true, confirmationToken: vista.confirmationToken })).ok).toBe(false)
+    preview.mockResolvedValueOnce({ action: 'RECEIVE', confirmationToken: 'b'.repeat(64), lines: [] })
+    expect((await call({ venueId: 'venue', invoiceId: 'invoice', confirm: true, confirmationToken: vista.confirmationToken })).ok).toBe(
+      false,
+    )
+    expect(confirm).not.toHaveBeenCalled()
   })
   it('sin token, confirm:true sigue siendo una revisión', async () => {
     expect((await call({ venueId: 'venue', invoiceId: 'invoice', confirm: true })).requiresConfirmation).toBe(true)

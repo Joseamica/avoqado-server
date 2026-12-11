@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { issueConfirmation, validConfirmation } from '../confirmation'
+import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { mismoNombre } from '../../utils/mismoNombre'
@@ -338,19 +338,30 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const { previewSupplierInvoiceInventory, confirmSupplierInvoiceInventory } = await import(
         '../../services/dashboard/supplierInvoiceInventory.service'
       )
+      // La huella de la revisión (review.confirmationToken) no lleva firma: el panel da la misma. El asistente confirma con un token
+      // firmado para ESTA persona, que vence y está atado a la huella que se vio; si la factura cambió, la huella es otra (hz:02084675:D1).
+      const firmado = (huella: string) => ({ venueId, invoiceId, includeIeps, huella })
       if (!confirmed || !confirmationToken) {
         const review = await previewSupplierInvoiceInventory(venueId, invoiceId, includeIeps)
         return text({
           ok: false,
           requiresConfirmation: true,
           review,
+          confirmationToken: issueConfirmation(scope, 'supplier_invoice_inventory', firmado(review.confirmationToken)),
           message:
             review.action === 'PREPARE'
               ? `Confirma los artículos, unidades y costos. ${review.supplierWillBeCreated ? `El proveedor se registrará automáticamente con el RFC ${review.supplierRfc} del XML. ` : ''}Se creará una compra pendiente de autorización; todavía no se sumará inventario.`
               : 'Confirma las cantidades base y costos mostrados. La mercancía se sumará una sola vez al inventario.',
         })
       }
-      const result = await confirmSupplierInvoiceInventory(venueId, invoiceId, confirmationToken, scope.staffId, includeIeps)
+      const vigente = await previewSupplierInvoiceInventory(venueId, invoiceId, includeIeps)
+      if (!validConfirmation(confirmationToken, scope, 'supplier_invoice_inventory', firmado(vigente.confirmationToken))) {
+        return text({
+          ok: false,
+          error: `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos), no es de esta factura o la compra cambió desde que se vio. Pide una vista previa nueva y confírmala tal cual.`,
+        })
+      }
+      const result = await confirmSupplierInvoiceInventory(venueId, invoiceId, vigente.confirmationToken, scope.staffId, includeIeps)
       await auditMcpWrite(scope, {
         venueId,
         action: 'SUPPLIER_INVOICE_INVENTORY_CONFIRMED',
@@ -407,15 +418,17 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'resend_purchase_order_email',
-    'Check or request a new email for one confirmed automatic purchase order. Preview first, then send only after the operator approves. Pass confirm:true with the confirmationKey and confirmationToken from that preview. If the result is uncertain, repeat with the same confirmation arguments. The order and its spend stay as recorded.',
+    'Check or request a new email for one confirmed automatic purchase order. Preview first, then send only after the operator approves. Pass confirm:true with the confirmationKey and previewToken from that preview. If the result is uncertain, repeat with the same confirmation arguments. The order and its spend stay as recorded.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
       confirmationKey: z.string().uuid().optional(),
-      confirmationToken: z.string().optional(),
+      // Se llama previewToken (y no confirmationToken) a propósito: el catálogo le pone su propia confirmación a toda escritura con
+      // `confirm` que no traiga previewToken, y le quitaba este token al confirmar: el reenvío nunca salía (hz:db2bd45c:D5).
+      previewToken: z.string().optional(),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, purchaseOrderId, confirmationKey, confirmationToken, confirm }) => {
+    async ({ venueId, purchaseOrderId, confirmationKey, previewToken, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
       guard.requirePermission('mcp:write', venueId)
@@ -423,8 +436,8 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const tool = 'resend_purchase_order_email'
-      if (confirm && (confirmationKey || confirmationToken)) {
-        if (!confirmationKey || !validConfirmation(confirmationToken, scope, tool, { venueId, purchaseOrderId, confirmationKey })) {
+      if (confirm && (confirmationKey || previewToken)) {
+        if (!confirmationKey || !validConfirmation(previewToken, scope, tool, { venueId, purchaseOrderId, confirmationKey })) {
           return text({ ok: false, error: 'La confirmación no corresponde a este folio y sucursal o ya venció. Solicita la vista previa.' })
         }
         const result = await resendAutoReorderEmail(venueId, purchaseOrderId, scope.staffId, confirmationKey, await mcpProvenance(scope))
@@ -445,7 +458,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         requiresConfirmation: true,
         purchaseOrderId,
         confirmationKey: key,
-        confirmationToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key }),
+        previewToken: issueConfirmation(scope, tool, { venueId, purchaseOrderId, confirmationKey: key }),
         preview: `${order.orderNumber} · ¿Reenviar el pedido a ${resend.supplierName}? Si ya lo recibió, le llegará otra vez.`,
       })
     },
