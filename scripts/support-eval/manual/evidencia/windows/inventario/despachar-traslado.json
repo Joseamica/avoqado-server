@@ -1,7 +1,7 @@
 {
   "pagina": "windows/inventario/despachar-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "3f2253d2bd1010ff0f6f68cf8abbd366be16e610",
+  "sourceRef": "7c6c77046c2c92045909220af3b783a14683d4a0",
   "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 362,
+      "linea": 376,
       "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 365,
+      "linea": 379,
       "cita": "PrimaryButton(text = \"Despachar\", onClick = { confirmDispatch = true }, isLoading = isMutating)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 389,
+      "linea": 390,
       "cita": "title = \"¿Despachar traslado?\","
     },
     {
@@ -93,12 +93,12 @@
     {
       "ruta": "Confirmar «Cancelar traslado»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 419
+      "linea": 420
     },
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 453
+      "linea": 454
     },
     {
       "ruta": "«Existencia insuficiente para despachar…»",

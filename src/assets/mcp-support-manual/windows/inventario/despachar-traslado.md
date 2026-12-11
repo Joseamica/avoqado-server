@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 3f2253d2bd1010ff0f6f68cf8abbd366be16e610
+sourceRef: 7c6c77046c2c92045909220af3b783a14683d4a0
 versionMin: 2.22.2
 keywords:
   - aprobar traslado
@@ -36,7 +36,7 @@ Aprobar y despachar se hacen en la computadora de la sucursal **a la que le pide
 1. En *Inventario*, abre *Traslados* y toca el traslado. Con *Requiere mi acción* ves los que te toca atender.
 2. Si está en *Solicitado*, toca *Aprobar*. Sale «Traslado aprobado»; todavía no se mueve inventario.
 3. Ten la mercancía lista y completa: el POS despacha **todo** lo solicitado.
-4. Toca *Despachar*. Si sale «¿Despachar traslado?», revisa cada insumo y su cantidad y confirma, o ciérrala sin enviar. Si no sale (versiones anteriores), ese toque ya envió todo.
+4. Toca *Despachar*. Si sale «¿Despachar traslado?», revisa cada insumo y su cantidad y confirma, o ciérrala sin enviar. Si no sale (versiones anteriores), ese toque ya pide el envío de todo: mira el paso 5.
 5. Si sale «Traslado despachado», queda *En tránsito* y los insumos ya salieron de tu inventario. La otra sucursal los recibe.
 
 ## Si no vas a mandar todo
