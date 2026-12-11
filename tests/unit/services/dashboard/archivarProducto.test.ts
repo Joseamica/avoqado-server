@@ -121,7 +121,7 @@ describe('borrar desde el dashboard (y la acción del chatbot) ARCHIVA', () => {
     await expect(deleteProduct('v1', 'p1', 'staff-1')).rejects.toMatchObject({
       statusCode: 400,
       message:
-        'No se puede borrar «Masaje»: viene en la orden OC-12 (Enviada). Recíbela, márcalo «No recibido» o quítalo de la orden antes de borrarlo.',
+        'No se puede borrar «Masaje»: viene en la orden OC-12 (Enviada). Recíbela, márcalo «No se tramitará» o quítalo de la orden antes de borrarlo.',
     })
     expect(mockPedidoEnOrdenesAbiertas).toHaveBeenCalledWith('v1', { productIds: ['p1'] })
     expect(prismaMock.product.updateMany).not.toHaveBeenCalled()

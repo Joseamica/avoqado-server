@@ -1315,7 +1315,7 @@ export async function negarSiVieneEnCompraAbierta(venueId: string, productId: st
       ? `viene en la orden ${folios[0]} (${etiquetaDelEstadoDeLaOrden(enCamino.ordenes[0].status)})`
       : `viene en ${enCamino.totalDeOrdenes} órdenes abiertas (${folios.join(', ')}${resto > 0 ? ` y ${resto} más` : ''})`
   throw new BadRequestError(
-    `No se puede borrar «${nombre}»: ${donde}. Recíbela, márcalo «No recibido» o quítalo de la orden antes de borrarlo.`,
+    `No se puede borrar «${nombre}»: ${donde}. Recíbela, márcalo «No se tramitará» o quítalo de la orden antes de borrarlo.`,
   )
 }
 

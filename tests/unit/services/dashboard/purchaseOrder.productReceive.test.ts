@@ -309,7 +309,7 @@ describe('recepción de mercancía de reventa', () => {
       expect(logAction).not.toHaveBeenCalled()
     })
 
-    it('«No recibido» de un producto archivado sí pasa (es la salida que ofrece el aviso)', async () => {
+    it('«No se tramitará» de un producto archivado sí pasa (es la salida que ofrece el aviso)', async () => {
       productoArchivadoEn = new Date('2026-12-10T18:00:00Z')
       mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeProductItem())
 
