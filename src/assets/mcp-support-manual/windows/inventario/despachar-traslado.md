@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 503b1525efbaafc5de772615acd9305a88eb1e14
+sourceRef: f32771f9ad5e9c997defb2bbc4cc77529baa8509
 versionMin: 2.22.2
 keywords:
   - aprobar traslado

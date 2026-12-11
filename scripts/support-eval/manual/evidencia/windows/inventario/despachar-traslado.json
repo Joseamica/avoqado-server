@@ -1,55 +1,55 @@
 {
   "pagina": "windows/inventario/despachar-traslado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "503b1525efbaafc5de772615acd9305a88eb1e14",
+  "sourceRef": "f32771f9ad5e9c997defb2bbc4cc77529baa8509",
   "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 83,
+      "linea": 85,
       "cita": "INTER_VENUE(\"Traslados\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 132,
+      "linea": 133,
       "cita": "label = { Text(\"Requiere mi acción\") },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 378,
+      "linea": 382,
       "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 219,
+      "linea": 229,
       "cita": "fun approve(id: String) = mutate(\"Traslado aprobado\") { api.approve(id) }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 232,
+      "linea": 242,
       "cita": "/** Despacho v1: manda TODO lo solicitado (short-ship se hace en dashboard). */"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 384,
+      "linea": 388,
       "cita": "viewModel.abrirDespacho()"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 399,
+      "linea": 403,
       "cita": "title = \"¿Despachar traslado?\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 245,
+      "linea": 255,
       "cita": "mutate(\"Traslado despachado\", movesStock = true, transferId = id, sinRed = SIN_RED_AL_DESPACHAR) {"
     }
   ],
@@ -62,7 +62,7 @@
     {
       "permiso": "inventory-transfers:approve",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt",
-      "linea": 237
+      "linea": 268
     },
     {
       "permiso": "inventory-transfers:dispatch",
@@ -81,24 +81,24 @@
     {
       "afirmacion": "Sin conexión dice que toque otra vez «Despachar» al volver la red; no hay cola",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 435
+      "linea": 445
     }
   ],
   "rutas": [
     {
       "ruta": "Aprobar y despachar sólo en el origen; cancelar antes del envío",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt",
-      "linea": 220
+      "linea": 251
     },
     {
       "ruta": "Confirmar «Cancelar traslado»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 429
+      "linea": 433
     },
     {
       "ruta": "Motivo de mínimo 3 caracteres",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
-      "linea": 463
+      "linea": 467
     },
     {
       "ruta": "«Existencia insuficiente para despachar…»",
@@ -118,7 +118,7 @@
     {
       "ruta": "El despacho lleva su llave y la versión que vio: «Despachar» otra vez no sale dos veces",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
-      "linea": 228
+      "linea": 238
     },
     {
       "ruta": "«Este traslado cambió mientras capturabas…»: no sale nada",

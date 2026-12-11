@@ -12,7 +12,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: af2fd3b80e4c77c83f45bcccba4c092efd043005
+sourceRef: aa7b0bb65a236af9656fe560d18c499f585f13fa
 keywords:
   - aprobar traslado
   - despachar traslado
