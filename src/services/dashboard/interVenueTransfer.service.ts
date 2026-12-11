@@ -13,6 +13,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
+import { utcTs } from '@/utils/sqlDates'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
@@ -215,30 +216,35 @@ const VENTANA_DE_REPETIDA_MS = 10 * 60 * 1000
  * de este traslado, de los últimos 10 min, que trajo esa MISMA cantidad de ese insumo. Si la hay, 409 `RECEIVE_LOOKS_REPEATED` con lo
  * que se iba a recibir otra vez, cuándo entró y quién lo recibió (sólo para que la persona lo reconozca). No escribe nada.
  * Se busca entre TODAS las de la ventana, no sólo la última (Codex r3 #1): otra recepción del mismo insumo en medio no la esconde.
- * Una búsqueda por insumo (Codex r4 #1): las recepciones de otro insumo no le gastan el tope. Y sólo cuenta una recepción que de
- * verdad trajo ese insumo (r4 #2): una cantidad que se redondea a 0 nunca «ya se recibió».
+ * Cada insumo se compara sólo con las recepciones que de verdad lo trajeron (Codex r4 #1 y #2): las de otro insumo no lo esconden y
+ * una cantidad que se redondea a 0 nunca «ya se recibió». Todo en UNA consulta, no una por insumo (Codex r5 #1): un traslado grande
+ * no espera cien búsquedas con el traslado bloqueado. Devuelve a lo más una fila por insumo que llega.
  */
-async function recepcionRepetida(
+export async function recepcionRepetida(
   tx: Prisma.TransactionClient,
   transfer: { id: string; items: Array<{ id: string; unit: string; destinationRawMaterialId: string }> },
   items: ReceiveInterVenueTransferInput['items'],
 ): Promise<AppError | null> {
   const desde = new Date(Date.now() - VENTANA_DE_REPETIDA_MS)
-  const repetidos: Array<{ llega: (typeof items)[number]; ultima: { receivedAt: Date; receivedByStaffId: string } }> = []
-  for (const llega of items) {
-    const llegan = new Decimal(llega.quantity).toDecimalPlaces(3)
-    if (llegan.lte(0)) continue
-    const deEste = { allocation: { itemId: llega.itemId } }
-    // ponytail: tope de 50 recepciones de ESTE insumo en 10 min; más que eso en un solo traslado no pasa en un local.
-    const recientes = await tx.interVenueTransferReceipt.findMany({
-      where: { transferId: transfer.id, receivedAt: { gte: desde }, lines: { some: deEste } },
-      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
-      select: { receivedAt: true, receivedByStaffId: true, lines: { where: deEste, select: { quantity: true } } },
-      take: 50,
-    })
-    const ultima = recientes.find(r => r.lines.reduce((suma, l) => suma.add(l.quantity), new Decimal(0)).equals(llegan))
-    if (ultima) repetidos.push({ llega, ultima })
-  }
+  const llegan = items.filter(llega => new Decimal(llega.quantity).toDecimalPlaces(3).gt(0))
+  if (llegan.length === 0) return null
+  // Por insumo, la recepción más reciente de la ventana cuyos renglones de ESE insumo (uno por lote) suman lo que llega.
+  const filas = await tx.$queryRaw<Array<{ itemId: string; receivedAt: Date; receivedByStaffId: string }>>`
+    SELECT DISTINCT ON (a."itemId") a."itemId" AS "itemId", r."receivedAt" AS "receivedAt", r."receivedByStaffId" AS "receivedByStaffId"
+    FROM "InterVenueTransferReceipt" r
+    JOIN "InterVenueTransferReceiptLine" l ON l."receiptId" = r.id
+    JOIN "InterVenueTransferAllocation" a ON a.id = l."allocationId"
+    JOIN unnest(${llegan.map(llega => llega.itemId)}::text[], ${llegan.map(llega => new Decimal(llega.quantity).toDecimalPlaces(3).toString())}::numeric[])
+      AS llega("itemId", cantidad) ON llega."itemId" = a."itemId"
+    WHERE r."transferId" = ${transfer.id} AND r."receivedAt" >= ${utcTs(desde)}
+    GROUP BY a."itemId", r.id, r."receivedAt", r."receivedByStaffId", llega.cantidad
+    HAVING SUM(l.quantity) = llega.cantidad
+    ORDER BY a."itemId", r."receivedAt" DESC, r.id DESC
+  `
+  const repetidos = llegan.flatMap(llega => {
+    const ultima = filas.find(f => f.itemId === llega.itemId)
+    return ultima ? [{ llega, ultima }] : []
+  })
   if (repetidos.length === 0) return null
   const renglones = repetidos.map(r => transfer.items.find(i => i.id === r.llega.itemId)).filter(Boolean) as typeof transfer.items
   const [insumos, personas] = await Promise.all([
