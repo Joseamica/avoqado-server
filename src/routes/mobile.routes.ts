@@ -127,7 +127,17 @@ import {
   pinOverrideRateLimiter,
   pinSwitchUserRateLimiter,
   pinScreenLockLearnRateLimiter,
+  pinAltaDactilarRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
+import * as dactilarMobileController from '../controllers/mobile/dactilar.mobile.controller'
+import {
+  empezarAltaSchema,
+  guardarAltaSchema,
+  huellasSchema,
+  permisoSchema,
+  personasSchema,
+  quitarSchema,
+} from '../schemas/mobile/dactilar.mobile.schema'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
 import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
@@ -1456,6 +1466,159 @@ router.post(
 )
 
 // ============================================================================
+// HUELLA EN LUGAR DEL PIN (hz:45c542ef:D1) — el lector de huellas de la caja (POS de WINDOWS en fase 1)
+// Todas: JWT → membresía → sin `DACTILAR_PLANTILLA_KEY`, 422 HUELLA_NO_DISPONIBLE antes de todo. Sólo una caja activada de la
+// sucursal, no retirada y con el secreto que recibió al activarse (encabezado `X-Dactilar-Caja`), recibe huellas o registra
+// (HUELLA_APARATO). Una sesión de otra sucursal contesta HUELLA_SESION en todas (Codex windows r2 #3): falla la sesión, no la
+// caja, y la caja no debe borrar su secreto. Activar no lo pide: lo entrega. Registrar y quitar piden internet; nada se encola.
+// ============================================================================
+const dactilar = [authenticateTokenMiddleware, requireVenueMembership, dactilarMobileController.exigirDactilar]
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/caja:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — activar el lector en esta caja y recibir su secreto
+ *     description: "Con `teams:update` efectivo o la autorización de un gerente que lo tenga (de un uso, sin llave de operación). 200 `{ activadaAt, secreto }`: la caja guarda el secreto y lo manda en `X-Dactilar-Caja` en las demás rutas. Sale UNA vez; activar otra vez da la misma fecha y otro secreto (el anterior ya no sirve)."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ activadaAt, secreto }" }
+ *       422: { description: "HUELLA_NO_DISPONIBLE, HUELLA_APARATO, HUELLA_SESION (la sesión es de otra sucursal: la caja no borra su secreto) o HUELLA_AUTORIZO (quien autorizó ya no tiene teams:update)" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('teams:update'), dactilarMobileController.activarCaja)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/altas:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — empezar el alta (la persona acepta el permiso con su PIN)
+ *     description: |
+ *       Revisa la caja (con su `X-Dactilar-Caja`), el aviso que la persona vio (`consentimientoSha256`, el de
+ *       `GET …/dactilar/permiso`), la persona y su PIN ANTES de gastar la autorización del gerente (`teams:update`); el PIN se
+ *       compara sólo ahí. Contesta una llave de alta cifrada que vale 3 min, con el texto aceptado. Limitador propio por sesión
+ *       (10 cada 15 min, devuelve los aciertos). Tu propia huella: la autorización de OTRO gerente se gasta aunque la sesión
+ *       tenga `teams:update`; sin ella, HUELLA_TU_MISMO.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [staffVenueId, pinDeLaPersona, consentimientoVersion, consentimientoSha256]
+ *             properties:
+ *               staffVenueId: { type: string }
+ *               pinDeLaPersona: { type: string, description: "4 a 10 dígitos" }
+ *               consentimientoVersion: { type: string }
+ *               consentimientoSha256: { type: string, description: "sha256 (64 hex en minúsculas) del texto que la caja mostró" }
+ *     responses:
+ *       201: { description: "{ llave, revision, venceAt, version }" }
+ *       403: { description: "Sin teams:update ni autorización" }
+ *       404: { description: "La persona no es de esta sucursal o está dada de baja" }
+ *       422: { description: "HUELLA_APARATO, HUELLA_SESION (la sesión es de otra sucursal), HUELLA_PERMISO_CAMBIO (el aviso cambió: mostrarlo otra vez), HUELLA_SIN_PIN, HUELLA_PIN_DE_LA_PERSONA, HUELLA_TU_MISMO" }
+ *       429: { description: "Demasiados intentos" }
+ */
+router.post(
+  '/venues/:venueId/dactilar/altas',
+  ...dactilar,
+  pinAltaDactilarRateLimiter,
+  validateRequest(empezarAltaSchema),
+  dactilarMobileController.revisarPersonaDelAlta,
+  checkPermission('teams:update', { gastarAutorizacionAunqueTenga: dactilarMobileController.gastarAutorizacionDelAltaPropia }),
+  dactilarMobileController.empezarAlta,
+)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/altas/guardar:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — guardar el alta con su llave
+ *     description: |
+ *       Sin checkPermission: el permiso se gastó al empezar y se vuelve a revisar dentro (quien autorizó). Con `X-Dactilar-Caja`.
+ *       Reintentar con la misma llave es seguro: 200 si ya estaba guardada; HUELLA_CAMBIO si alguien la quitó o la registró otra vez.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "Ya estaba guardada con esta llave" }
+ *       201: { description: "{ staffVenueId, staffId, revision, cambio, version }" }
+ *       422: { description: "HUELLA_APARATO (también si la sesión se cerró o el secreto ya no es el de la caja), HUELLA_SESION (la sesión es de otra sucursal), HUELLA_LLAVE (también si la caja se reactivó), HUELLA_CAMBIO, HUELLA_LISTA_VIEJA, HUELLA_TOPE, HUELLA_FORMATO, HUELLA_AUTORIZO" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.post(
+  '/venues/:venueId/dactilar/altas/guardar',
+  ...dactilar,
+  validateRequest(guardarAltaSchema),
+  dactilarMobileController.guardarAlta,
+)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/personas:
+ *   get:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — personas de la sucursal para registrar (50 por página, sin PIN)
+ *     description: "Con `X-Dactilar-Caja`."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ personas, total, pagina }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
+ */
+router.get('/venues/:venueId/dactilar/personas', ...dactilar, validateRequest(personasSchema), dactilarMobileController.personas)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/permiso:
+ *   get:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — el texto del permiso que la persona acepta con su PIN
+ *     description: "Con `X-Dactilar-Caja`. La caja manda el `sha256` al empezar el alta (`consentimientoSha256`); el texto trae la versión del aviso de privacidad publicado."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ version, texto, sha256 }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
+ */
+router.get('/venues/:venueId/dactilar/permiso', ...dactilar, validateRequest(permisoSchema), dactilarMobileController.permiso)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar:
+ *   get:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — la lista de huellas de la sucursal para esta caja
+ *     description: "Con `X-Dactilar-Caja`. Con `?version=` igual a la vigente, `{ version, sinCambios: true }`; si no, `{ version, total, huellas }`: `total` son las huellas vigentes de la sucursal; si trae menos `huellas` que `total` (una plantilla que no se pudo descifrar, o más del tope) la lista está incompleta y la caja no la sella."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "La lista o «sin cambios»" }
+ *       422: { description: "HUELLA_APARATO (de la caja: sin activar, retirada, con otro secreto, o la sesión se cerró) o HUELLA_SESION (la sesión es de otra sucursal: ahora no; la caja conserva su secreto)" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.get('/venues/:venueId/dactilar', ...dactilar, validateRequest(huellasSchema), dactilarMobileController.huellas)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/{staffVenueId}:
+ *   delete:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — quitar desde la caja la huella que se vio (`?revision=`)
+ *     description: "Con `X-Dactilar-Caja`."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ quitada: true } o { quitada: false, motivo: 'ya-no-estaba' | 'cambio' }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.delete(
+  '/venues/:venueId/dactilar/:staffVenueId',
+  ...dactilar,
+  validateRequest(quitarSchema), // antes del permiso: una petición sin `revision` no gasta la autorización del gerente
+  checkPermission('teams:update'),
+  dactilarMobileController.quitar,
+)
+
+// ============================================================================
 // TIME CLOCK (Reloj Checador)
 // PIN-based identification - no JWT required
 // ============================================================================
@@ -1600,6 +1763,9 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *             properties:
  *               pin:
  *                 type: string
+ *               timeEntryId:
+ *                 type: string
+ *                 description: "Opcional: el turno que muestra la caja (`currentEntry.id` de identify). Si ya no es el abierto, 409 y no se cierra nada."
  *               checkOutPhotoUrl:
  *                 type: string
  *               latitude:
@@ -1613,6 +1779,8 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *         description: Not clocked in
  *       401:
  *         description: Invalid PIN
+ *       409:
+ *         description: "TURNO_YA_CERRADO: con `timeEntryId`, ese turno ya no es el abierto (ya se cerró, o hay otro). Opcional: `clockOutTime` (ISO), la hora en que se cerró ese turno, si se conoce."
  */
 router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEntryMobileController.clockOut)
 

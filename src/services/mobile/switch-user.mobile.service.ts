@@ -44,6 +44,7 @@ import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { getRoleDisplayNamesForVenues } from '../dashboard/venueRoleConfig.dashboard.service'
 import * as jwtService from '../../jwt.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { ParaLaHuella, revisarPinDeLaHuella } from './dactilar/pinDeLaHuella'
 import { versionAlMenos } from '../dashboard/receiptLayout/readiness.service'
 import crypto from 'crypto'
 
@@ -79,6 +80,10 @@ export interface SwitchUserParams {
   /** Bloqueo de pantalla: la persona que NO puede entrar por esta búsqueda (la titular de la sesión). Si su PIN cambió a la
    *  mitad, sin esto la búsqueda la encontraría a ella misma y la «relevaría». */
   excluirStaffId?: string | null
+  /** Huella en lugar del PIN (hz:45c542ef:D1): la caja reconoció un dedo y manda el PIN guardado de ESA persona. El PIN sólo vale como
+   *  ella y con su huella vigente (`revisarPinDeLaHuella`); un PIN ajeno o inexistente da `HUELLA_PIN_VIEJO` (422), nunca el 401 de
+   *  «PIN incorrecto». Sin ella (o `null`): la búsqueda, el estado y el texto de siempre. */
+  huella?: ParaLaHuella | null
   /** hz:4e87da3e:D2 · la app que pide el relevo (`x-device-platform`, `x-app-version`, tal como llegan). OBLIGATORIO para que
    *  ningún llamador olvide el corte (C1): decide si la sesión de quien sale se cierra ya o al primer uso de quien entra. */
   app: { plataforma: unknown; version: unknown }
@@ -167,7 +172,7 @@ export async function validarSesionDelAparato(p: {
 }
 
 export async function switchUserByPin(params: SwitchUserParams) {
-  const { venueId, pin, staffSalienteId, excluirStaffId } = params
+  const { venueId, pin, staffSalienteId, excluirStaffId, huella } = params
   const { sesionId: sesionActualId, aparato, saliente } = await validarSesionDelAparato(params)
 
   // Si el relevo cruza de sucursal (sesión de contraseña que nació en otra), quien entrega la tablet tiene que estar
@@ -188,7 +193,15 @@ export async function switchUserByPin(params: SwitchUserParams) {
   // persona activos. Comprobar `staff.active` aquí no es adorno — `validateStaffVenue()` no lo
   // hace, y sin él alguien dado de baja sigue entrando mientras su StaffVenue siga activo.
   const staffVenue = await prisma.staffVenue.findFirst({
-    where: { venueId, pin, active: true, staff: { active: true }, ...(excluirStaffId ? { staffId: { not: excluirStaffId } } : {}) },
+    where: {
+      venueId,
+      pin,
+      active: true,
+      staff: { active: true },
+      ...(excluirStaffId ? { staffId: { not: excluirStaffId } } : {}),
+      // Con huella, el PIN sólo vale si es de ESA persona: la búsqueda ya no encuentra a otra con el mismo PIN.
+      ...(huella ? { id: huella.paraStaffVenueId } : {}),
+    },
     include: {
       permissionSet: true,
       staff: { select: { id: true, firstName: true, lastName: true, email: true, photoUrl: true, phone: true, createdAt: true } },
@@ -211,6 +224,9 @@ export async function switchUserByPin(params: SwitchUserParams) {
       },
     },
   })
+
+  // Huella en lugar del PIN: el MISMO rechazo para el PIN ajeno, el inexistente, la huella quitada y la revisión vieja.
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
 
   if (!staffVenue) {
     logger.warn(`🔐 [SWITCH-USER] PIN rechazado | venue=${venueId}`)

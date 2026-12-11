@@ -733,6 +733,8 @@ type ParametrosDeSalidaNoUsada = {
   latitude?: number | null
   longitude?: number | null
   accuracy?: number | null
+  /** El turno que mandó la caja con su salida (POS, Codex windows-arreglos r2 #2): la evidencia sólo va a ESE turno, nunca a otro. */
+  timeEntryId?: string | null
   ahora?: Date
 }
 
@@ -748,6 +750,7 @@ export async function anotarSalidaQueNoSeUsoEn(
   const ahora = params.ahora ?? new Date()
   const e = await db.timeEntry.findFirst({
     where: {
+      ...(params.timeEntryId ? { id: params.timeEntryId } : {}),
       staffId: params.staffId,
       venueId: params.venueId,
       salidaOlvidada: true,
