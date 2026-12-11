@@ -528,12 +528,12 @@ export async function dispatchInterVenueTransfer(
         FOR UPDATE
       `
         const rawMaterial = await lockRawMaterial(tx, item.sourceRawMaterialId, sourceVenueId)
-        if (new Decimal(rawMaterial.currentStock).lessThan(quantity)) {
-          throw new AppError(
-            // Con el nombre, no el id: quien despacha desde el POS o el panel lo ve tal cual (hz:35560d5d:D6).
-            `Existencia insuficiente para despachar «${rawMaterial.name}»: hay ${new Decimal(rawMaterial.currentStock).toString()} y el traslado envía ${quantity.toString()}`,
-            409,
-          )
+        // Con el nombre y sin cifras (hz:35560d5d:D6): quien despacha lo ve tal cual en el POS o el panel. Sin cifras porque, con
+        // dos renglones del mismo insumo, la existencia que se lee aquí ya trae restado el renglón anterior (que se deshace).
+        // También cuando faltan lotes activos aunque la existencia alcance (inventario viejo sin conciliar).
+        const enLotes = batches.reduce((suma, lote) => suma.add(lote.remainingQuantity), new Decimal(0))
+        if (new Decimal(rawMaterial.currentStock).lessThan(quantity) || enLotes.lessThan(quantity)) {
+          throw new AppError(`Existencia insuficiente para despachar «${rawMaterial.name}»`, 409)
         }
         const allocations = allocateDispatchFIFO(batches, quantity)
         let stock = new Decimal(rawMaterial.currentStock)

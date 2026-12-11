@@ -138,9 +138,17 @@ describe('E11 · salida (dispatchInterVenueTransfer)', () => {
     insumo = { ...insumo, name: 'Harina de trigo', currentStock: D('0.5') }
     lotesBloqueados = [lote]
     const error = await despachar().catch((e: Error) => e)
-    expect((error as Error).message).toBe('Existencia insuficiente para despachar «Harina de trigo»: hay 0.5 y el traslado envía 1')
+    expect((error as Error).message).toBe('Existencia insuficiente para despachar «Harina de trigo»')
     expect((error as Error).message).not.toContain(RM)
     expect(consultas().find(sql => sql.includes('FROM "RawMaterial"'))).toContain('SELECT id, name,')
+    expect(tx.interVenueTransferAllocation.create).not.toHaveBeenCalled()
+  })
+
+  it('la existencia alcanza pero los lotes activos no: el mismo mensaje con el nombre, no el «Stock insuficiente» sin insumo (hz:35560d5d:D6)', async () => {
+    insumo = { ...insumo, name: 'Harina de trigo', currentStock: D(5) }
+    lotesBloqueados = [{ ...lote, remainingQuantity: D('0.5') }]
+    const error = await despachar().catch((e: Error) => e)
+    expect((error as Error).message).toBe('Existencia insuficiente para despachar «Harina de trigo»')
     expect(tx.interVenueTransferAllocation.create).not.toHaveBeenCalled()
   })
 
