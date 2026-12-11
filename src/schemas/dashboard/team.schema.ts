@@ -26,6 +26,17 @@ export const TeamMemberParamsSchema = z.object({
   }),
 })
 
+// Huella en lugar del PIN (hz:45c542ef:D1): quitar la huella de la ficha con la revisión que se vio. Sin `revision` no hay nada que quitar.
+export const QuitarDactilarSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+    teamMemberId: cuidOrUuid, // Accept both CUID and UUID for legacy compatibility
+  }),
+  query: z.object({
+    revision: z.string({ required_error: 'Falta la revisión de la huella que viste.' }).cuid({ message: 'La revisión no es válida.' }),
+  }),
+})
+
 export const InvitationParamsSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),

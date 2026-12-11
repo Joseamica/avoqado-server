@@ -1,19 +1,19 @@
 {
   "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "893df2a8d057c942071e6d66c12cc135cf0e807c",
+  "version": "2.25.77",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 259,
+      "linea": 262,
       "cita": "if (onTarjetaDeRegalo != null) ShortcutItem("
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 261,
+      "linea": 264,
       "cita": "name = com.avoqado.pos.giftcards.domain.TextosDeTarjetas.MOSAICO,"
     },
     {
@@ -37,49 +37,49 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 97,
+      "linea": 106,
       "cita": "placeholder = TextosDeTarjetas.OTRO_MONTO"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 104,
+      "linea": 113,
       "cita": "Text(TextosDeTarjetas.COMO_LA_ENTREGAS)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 105,
+      "linea": 114,
       "cita": "\"PRINTED\" to TextosDeTarjetas.IMPRIMIR, \"HANDED_TO_BUYER\" to TextosDeTarjetas.ENTREGAR_AL_COMPRADOR,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 106,
+      "linea": 115,
       "cita": "\"WHATSAPP\" to TextosDeTarjetas.WHATSAPP, \"EMAIL\" to TextosDeTarjetas.CORREO)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 139,
+      "linea": 148,
       "cita": "placeholder = TextosDeTarjetas.DE_PARTE_DE"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 86,
+      "linea": 95,
       "cita": "const val OBLIGATORIO_CON_ENTREGA = \"Obligatorio con WhatsApp o correo\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 60,
+      "linea": 68,
       "cita": "primaryActionText = if (viewModel.bloqueado) TextosDeTarjetas.REINTENTAR else TextosDeTarjetas.cobrar("
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 147,
+      "linea": 156,
       "cita": "CobroDeCuentaScreen(orderId = id"
     },
     {
@@ -97,55 +97,55 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 97,
+      "linea": 99,
       "cita": "if (modo == TextosDeTarjetas.ESCANEAR) PrimaryButton(text = TextosDeTarjetas.ESCANEAR"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 99,
+      "linea": 101,
       "cita": "placeholder = TextosDeTarjetas.TECLEAR_CODIGO"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 73,
+      "linea": 75,
       "cita": "else TextosDeTarjetas.VERIFICAR,"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 354,
+      "linea": 848,
       "cita": "Text(com.avoqado.pos.giftcards.domain.TextosDeTarjetas.FILA_COBRO"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 236,
+      "linea": 544,
       "cita": "IdentificarTarjetaSheet(venue, viewModel.ajustesDelSaldo(),"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 239,
+      "linea": 554,
       "cita": "} else MontoConSaldoSheet(tarjeta"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
-      "linea": 24,
+      "linea": 26,
       "cita": "AvoqadoFullscreenHeader(title = TextosDeTarjetas.MONTO_CON_SALDO"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
-      "linea": 25,
+      "linea": 27,
       "cita": "primaryActionText = TextosDeTarjetas.PAGAR_CON_SALDO,"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
-      "linea": 26,
+      "linea": 30,
       "cita": "cents in 1..oferta.montoCents),"
     }
   ],
@@ -191,17 +191,17 @@
     {
       "afirmacion": "Si aparece: sin red, Cobrar de la venta de tarjetas se apaga",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
-      "linea": 190
+      "linea": 199
     },
     {
       "afirmacion": "Si aparece: sin red, Verificar y Escanear se apagan",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 69
+      "linea": 71
     },
     {
       "afirmacion": "Si aparece: sin red, Pagar con saldo se apaga",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
-      "linea": 55
+      "linea": 66
     }
   ],
   "rutas": [
@@ -223,52 +223,52 @@
     {
       "ruta": "Si aparece «Comprobando el cobro con saldo…» (desenlace incierto)",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
-      "linea": 40
+      "linea": 58
     },
     {
       "ruta": "Si aparece «Teléfono» (sólo con la capacidad porTelefono)",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 84
+      "linea": 86
     },
     {
       "ruta": "Si aparece: el código llega por WhatsApp",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 65
+      "linea": 74
     },
     {
       "ruta": "Si aparece «Teléfono»: Pedir código con 10 dígitos y luego Verificar con 6",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 74
+      "linea": 76
     },
     {
       "ruta": "Si aparece «Teléfono»: Verificar consulta con teléfono y código",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 77
+      "linea": 79
     },
     {
       "ruta": "Si aparece «Teléfono»: campo del código de 6 dígitos",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/IdentificarTarjetaSheet.kt",
-      "linea": 94
+      "linea": 96
     },
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo, la venta necesita artículos del catálogo.»: la fila sale en gris (T10) con ese texto cuando la venta no tiene cuenta creada ni productos del catálogo",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TablaDeLaCaja.kt",
-      "linea": 32
+      "linea": 35
     },
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo, la venta necesita artículos del catálogo.»: el texto, letra por letra",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 110
+      "linea": 119
     },
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: «hay cuenta o artículos» = una cuenta ya creada o algún producto del catálogo (un monto tecleado no cuenta)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 1987
+      "linea": 4391
     },
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: el motivo sale debajo de la fila «Tarjeta de regalo» apagada",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 356
+      "linea": 850
     }
   ],
   "aparato": {

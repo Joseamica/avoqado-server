@@ -6,7 +6,7 @@ category: personal
 task: checar-entrada-y-salida
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: 8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b
 keywords:
   - checar entrada
   - checador
@@ -17,6 +17,8 @@ keywords:
   - olvidé marcar mi salida
   - no me deja checar entrada
   - salida olvidada
+  - checar con la huella
+  - pon tu dedo o escribe tu PIN
 ---
 
 ## Antes de empezar
@@ -26,7 +28,7 @@ Cada persona checa con su propio PIN. Si *Reloj checador* no sale en *Más*, lo 
 ## Pasos
 
 1. En *Más*, toca *Reloj checador*.
-2. Escribe tu PIN (de 4 a 10 dígitos) y toca *Identificar*.
+2. Escribe tu PIN (de 4 a 10 dígitos) y toca *Identificar*. Si arriba del teclado dice «Pon tu dedo o escribe tu PIN», también puedes poner tu dedo registrado: te identifica solo.
 3. Al llegar, toca *Entrada*.
 4. Para un descanso, toca *Iniciar descanso* y elige el tipo; al regresar, toca *Terminar descanso*.
 5. Al irte, toca *Salida*.
@@ -36,6 +38,8 @@ Cada persona checa con su propio PIN. Si *Reloj checador* no sale en *Más*, lo 
 
 - Si ayer (u otro día) no marcaste tu salida, tu turno se cerró solo al terminar el día como «Salida olvidada» y lo revisa tu gerente en Asistencia: hoy toca *Entrada* normal. Si al tocar *Salida* te dice que tu entrada de otro día se cerró como salida olvidada, haz lo mismo: marca tu entrada.
 - Si el nombre que saluda no es el tuyo, toca *Cambiar usuario* y escribe tu PIN.
+- Si con el dedo sale «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN», escribe tu PIN y toca *Identificar*: desde ahí tu dedo te identifica en esta computadora.
+- Si aparece «No pude usar tu huella: escribe tu PIN», cambiaron tu PIN o quitaron tu huella: escribe tu PIN de ahora.
 
 ## Sin internet
 

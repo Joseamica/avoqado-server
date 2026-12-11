@@ -54,6 +54,8 @@ process.env.SESSION_SUCCESSOR_ENC_KEY = process.env.SESSION_SUCCESSOR_ENC_KEY ||
 // Tarjetas de regalo: las mismas llaves de prueba que el setup de unit (hex de 32 bytes).
 process.env.GIFT_CARD_CODE_KEY = process.env.GIFT_CARD_CODE_KEY || 'c'.repeat(64)
 process.env.GIFT_CARD_HMAC_KEY = process.env.GIFT_CARD_HMAC_KEY || 'd'.repeat(64)
+// Huella en lugar del PIN (hz:45c542ef:D1): sin ella las rutas y el servicio de `/dactilar` contestan HUELLA_NO_DISPONIBLE.
+process.env.DACTILAR_PLANTILLA_KEY = process.env.DACTILAR_PLANTILLA_KEY || 'e'.repeat(64)
 // Some app-level integration suites import module-load singletons. A dummy key
 // lets those deterministic paths initialize without authorizing a real request.
 process.env.OPENAI_API_KEY = 'sk-test-dummy-for-jest'
