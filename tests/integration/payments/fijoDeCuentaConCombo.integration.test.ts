@@ -147,50 +147,73 @@ async function revisarFactura(orderId: string) {
   expect(factura.motivos).toEqual([])
 }
 
-describe('🔴 hz:39c8d06e:D5 — un fijo de toda la cuenta no cae en el combo: guarda lo que les cabe a los demás productos', () => {
-  it('la ficha: 50 % de la cuenta, $170 fijos y 80 % a A ⇒ el fijo guarda $100 y luego $60, la mesa cobra el combo ($100) y la factura sale', async () => {
+const fijoAl = (productId: string, value: number) =>
+  prisma.discount.create({
+    data: {
+      venueId,
+      name: `$${value} producto ${randomUUID().slice(0, 6)}`,
+      type: 'FIXED_AMOUNT',
+      value,
+      scope: 'ITEM',
+      targetItemIds: [productId],
+      isStackable: true,
+    },
+  })
+const importe = async (orderId: string, discountId: string) => Number((await filaDe(orderId, discountId)).amount)
+
+describe('🔴 hz:39c8d06e:D5 — un fijo de toda la cuenta no cae en el combo: cede el % y, si ni así cabe, guarda lo que reparte', () => {
+  it('la ficha: 50 % y $170 fijos ⇒ el fijo conserva $170, el 50 % cede a $30 y la mesa cobra el combo ($100); el 80 % a A ya no rebaja nada', async () => {
     const orderId = await cuenta()
     const cincuenta = await deCuenta('PERCENTAGE', 50)
     const fijo = await deCuenta('FIXED_AMOUNT', 170)
     const ochenta = await aA(80)
     expect(await aplicar(orderId, cincuenta.id)).toMatchObject({ success: true, amount: 100 })
 
-    // Hoy: «−$170» y la mesa cobra $30, pero el reparto sólo pone $100 (en A y B) y la factura no sale.
-    expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 100 })
+    // Hoy: el fijo dice −$170 y la mesa cobra $30, pero su reparto sólo pone $100 (en A y B) y la factura no sale.
+    expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 170 })
     expect((await filaDe(orderId, fijo.id)).reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: false, guardaLoQueCabe: true })
+    expect(await importe(orderId, cincuenta.id)).toBe(30)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 200, total: 100 })
     await revisarFactura(orderId)
 
-    // Hoy: la mesa queda en $0 con el combo sin rebaja en el reparto. Con el cambio sigue en $100 y cada fila reparte lo que guarda.
-    expect(await aplicar(orderId, ochenta.id)).toMatchObject({ success: true })
-    expect(Number((await filaDe(orderId, fijo.id)).amount)).toBe(60)
-    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 200, total: 100 })
-    await revisarFactura(orderId)
-  })
-
-  it('A y B ya en $0 (100 % de la cuenta): un fijo de cuenta no rebaja nada ⇒ se rechaza sin fila ni uso (hoy guardaba $50 sobre el combo)', async () => {
-    const orderId = await cuenta()
-    const cien = await deCuenta('PERCENTAGE', 100)
-    const fijo = await deCuenta('FIXED_AMOUNT', 50)
-    expect(await aplicar(orderId, cien.id)).toMatchObject({ success: true, amount: 200 })
-
-    expect(await aplicar(orderId, fijo.id)).toMatchObject({
+    // Hoy: la mesa quedaba en $0 con el combo sin rebaja en el reparto. Ahora A y B ya no tienen lugar: no se aplica ni gasta un uso.
+    expect(await aplicar(orderId, ochenta.id)).toMatchObject({
       success: false,
-      error: `El descuento "${fijo.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+      error: `El descuento "${ochenta.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
     })
-    expect(await prisma.orderDiscount.count({ where: { orderId, discountId: fijo.id } })).toBe(0)
-    expect((await prisma.discount.findUniqueOrThrow({ where: { id: fijo.id } })).currentUses).toBe(0)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 200, total: 100 })
+    await revisarFactura(orderId)
   })
 
-  it('una ronda nueva le hace lugar pero el fijo bajado no vuelve a crecer (guarda lo que le cupo, como el de producto)', async () => {
+  it('si ningún % puede ceder (un fijo de $100 ya cubre A), el fijo de cuenta guarda lo que cabe en B ($100); con A y B cubiertos, se rechaza', async () => {
     const orderId = await cuenta()
-    await aplicar(orderId, (await deCuenta('PERCENTAGE', 50)).id)
+    expect(await aplicar(orderId, (await fijoAl(aId, 100)).id)).toMatchObject({ success: true, amount: 100 })
+    const fijo = await deCuenta('FIXED_AMOUNT', 170)
+    expect(await aplicar(orderId, fijo.id)).toMatchObject({ success: true, amount: 100 })
+    expect(await importe(orderId, fijo.id)).toBe(100)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 200, total: 100 })
+    await revisarFactura(orderId)
+
+    const otro = await deCuenta('FIXED_AMOUNT', 50)
+    expect(await aplicar(orderId, otro.id)).toMatchObject({
+      success: false,
+      error: `El descuento "${otro.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+    })
+    expect(await prisma.orderDiscount.count({ where: { orderId, discountId: otro.id } })).toBe(0)
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: otro.id } })).currentUses).toBe(0)
+  })
+
+  it('una ronda nueva: el fijo conserva sus $170 y el 50 % se vuelve a calcular; todo cuadra', async () => {
+    const orderId = await cuenta()
+    const cincuenta = await deCuenta('PERCENTAGE', 50)
+    await aplicar(orderId, cincuenta.id)
     const fijo = await deCuenta('FIXED_AMOUNT', 170)
     await aplicar(orderId, fijo.id)
     const version = (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })).version
     await addItemsToOrder(venueId, orderId, [{ productId: bId, quantity: 1 }], version, true)
-    expect(Number((await filaDe(orderId, fijo.id)).amount)).toBe(100)
+    expect(await importe(orderId, fijo.id)).toBe(170)
+    expect(await importe(orderId, cincuenta.id)).toBe(130)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 400, descuento: 300, total: 100 })
     await revisarFactura(orderId)
   })
 
@@ -202,14 +225,14 @@ describe('🔴 hz:39c8d06e:D5 — un fijo de toda la cuenta no cae en el combo: 
     await revisarFactura(orderId)
   })
 
-  it('el cupón fijo de la TPV hace lo mismo: 50 % y luego el cupón de $170 ⇒ guarda $100 y la mesa cobra el combo', async () => {
+  it('el cupón fijo (TPV y Mesas del POS) hace lo mismo: 50 % y luego el cupón de $170 ⇒ guarda $170, el 50 % cede y la mesa cobra el combo', async () => {
     const orderId = await cuenta()
     await aplicar(orderId, (await deCuenta('PERCENTAGE', 50)).id)
     const cupon = await deCuenta('FIXED_AMOUNT', 170)
     const codigo = `D5${randomUUID().slice(0, 6).toUpperCase()}`
     await prisma.couponCode.create({ data: { discountId: cupon.id, code: codigo } })
 
-    expect(await applyCouponCode(venueId, orderId, codigo, staffVenueId)).toMatchObject({ success: true, amount: 100, newOrderTotal: 100 })
+    expect(await applyCouponCode(venueId, orderId, codigo, staffVenueId)).toMatchObject({ success: true, amount: 170, newOrderTotal: 100 })
     expect((await filaDe(orderId, cupon.id)).reparto).toMatchObject({ alcance: 'CUENTA', guardaLoQueCabe: true })
     await revisarFactura(orderId)
   })

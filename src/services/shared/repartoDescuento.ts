@@ -569,7 +569,11 @@ export function importesDeLasFilas(
   // siguiente pasada se lo regresaba. Una sola pasada (Codex r2 #2: repetirla hasta un punto fijo podía dar decenas de miles de
   // vueltas). Lo que esto no cierra (un centavo que se mueve entre un % topado y un fijo en una cuenta llena) es el límite aceptado de
   // D1 (founder, 9-dic); el cálculo único para todos es hz:2a215c44:D5.
-  const fijos = filas.filter(f => !montosRederivados.has(f.id) && leerReparto(f.reparto)?.guardaLoQueCabe === true)
+  const marcado = (f: FilaParaReparto, alcance: AlcanceDeDescuento) => {
+    const r = leerReparto(f.reparto)
+    return !montosRederivados.has(f.id) && r?.guardaLoQueCabe === true && r.alcance === alcance
+  }
+  const fijos = filas.filter(f => marcado(f, 'DIRIGIDO'))
   if (fijos.length > 0) {
     const { finales } = calcular(
       renglones,
@@ -583,9 +587,22 @@ export function importesDeLasFilas(
   }
   const bajados = new Set(fijos.filter(f => montosRederivados.has(f.id)).map(f => f.id))
   let descuento = filas.reduce((s, f) => s + Number(montosRederivados.get(f.id) ?? f.amount), 0)
+  // 🔴 hz:39c8d06e:D5: el exceso se mide contra lo que las filas ALCANZAN. Si ninguna puede caer en un combo (el % re-derivado va sin
+  // promociones, D5 de hz:518a5782, y el fijo de cuenta del motor y del cupón nace «sin promociones»), sus renglones no cuentan: antes
+  // con un combo el exceso no saltaba, el fijo guardaba lo que no podía repartir y la factura con IVA mezclado no salía.
+  const promo = new Set(renglones.filter(x => x.orderPromotionId).map(x => x.id))
+  const alcanzaPromo = (f: FilaParaReparto) => {
+    const r = leerReparto(f.reparto)
+    if (!r) return true // vieja sin reparto (D8): como hoy
+    if (r.alcance === 'DIRIGIDO') return Object.keys(r.renglones).some(id => promo.has(id))
+    if (montosRederivados.has(f.id) && seRecalculaComoPorcentajeDeCuenta(f)) return false
+    return r.base && r.base.length > 0 ? r.base.some(id => promo.has(id)) : r.conPromociones === true
+  }
+  const algunaAlcanzaPromo = filas.some(alcanzaPromo)
+  const fueraDeAlcance = algunaAlcanzaPromo ? 0 : renglones.filter(x => promo.has(x.id)).reduce((s, x) => s + aCentavos(x.total), 0)
   let exceso =
     filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
-    renglones.reduce((s, x) => s + aCentavos(x.total), 0)
+    (renglones.reduce((s, x) => s + aCentavos(x.total), 0) - fueraDeAlcance)
   // El exceso sale sólo de lo que se re-deriva, nunca de un fijo (aunque D6 lo haya bajado).
   for (const fila of filas.filter(f => montosRederivados.has(f.id) && !bajados.has(f.id)).sort((a, b) => cronologico(b, a))) {
     if (exceso <= 0) break
@@ -594,6 +611,26 @@ export function importesDeLasFilas(
     montosRederivados.set(fila.id, (cents - quita) / 100)
     descuento -= quita / 100
     exceso -= quita
+  }
+  // hz:39c8d06e:D5: el fijo de TODA la cuenta conserva su importe mientras un % pueda ceder (W7 A1, arriba); sólo si ni así cabe en los
+  // renglones que alcanza, baja a lo que reparte, nunca sube (como el fijo de producto, D1/D6). Va DESPUÉS del exceso: antes de él, un %
+  // de producto más nuevo lo encogía para siempre (revisión independiente de D5, H2). Lo que baja aquí es lo que ningún % podía soltar,
+  // así que la siguiente pasada no se lo regresa. 🔴 Salvo con un combo Y otra fila que sí cae en él (el fijo a mano del POS, la lealtad):
+  // ésa se reparte también sobre los demás productos y les quita el lugar que el exceso creía libre en el combo; bajar el fijo ahí
+  // cambiaba los importes en cada recálculo (medido: 314 de 6,000 cuentas al azar). Ahí se queda como hoy (límite anotado, D5).
+  const fijosDeCuenta = promo.size > 0 && algunaAlcanzaPromo ? [] : filas.filter(f => marcado(f, 'CUENTA'))
+  if (fijosDeCuenta.length > 0) {
+    const { finales } = calcular(
+      renglones,
+      filas.map(f => (montosRederivados.has(f.id) ? { ...f, amount: montosRederivados.get(f.id)! } : f)),
+      { rederivadas: new Set(montosRederivados.keys()) },
+    )
+    for (const fila of fijosDeCuenta) {
+      const reparte = Object.values(finales.get(fila.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+      if (reparte >= aCentavos(fila.amount)) continue
+      montosRederivados.set(fila.id, reparte / 100)
+      descuento -= (aCentavos(fila.amount) - reparte) / 100
+    }
   }
   return { montosRederivados, descuento: aPesosRedondeados(descuento) }
 }

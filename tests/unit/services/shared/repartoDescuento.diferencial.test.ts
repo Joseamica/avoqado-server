@@ -346,7 +346,20 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       const exacto = importesDeDevelopEnCentavos(renglones, filas)
       const techo = renglones.reduce((s, r) => s + aCentavos(r.total), 0)
       const suma = filas.reduce((s, f) => s + aCentavos(exacto.montosRederivados.get(f.id) ?? f.amount), 0)
-      if (suma > techo) continue
+      // hz:39c8d06e:D5: el exceso se mide contra lo que las filas ALCANZAN: con un combo en el que ninguna puede caer, sin él. Esas
+      // cuentas ya no son «sin exceso» (las cubre repartoDescuento.fijoDeCuenta.aleatorio.test.ts).
+      const promo = new Set(renglones.filter(x => x.orderPromotionId).map(x => x.id))
+      const alcanzaPromo = (f: (typeof filas)[number]) => {
+        const r = leerReparto(f.reparto)
+        if (!r) return true
+        if (r.alcance === 'DIRIGIDO') return Object.keys(r.renglones).some(id => promo.has(id))
+        if (exacto.montosRederivados.has(f.id) && seRecalculaComoPorcentajeDeCuenta(f)) return false
+        return r.base && r.base.length > 0 ? r.base.some(id => promo.has(id)) : r.conPromociones === true
+      }
+      const fueraDeAlcance = filas.some(alcanzaPromo)
+        ? 0
+        : renglones.filter(x => promo.has(x.id)).reduce((s, x) => s + aCentavos(x.total), 0)
+      if (suma > techo - fueraDeAlcance) continue
       sinExceso++
       const nuevo = importesDeLasFilas(renglones, filas)
       // D1 (Codex r3 #1): la ÚNICA otra diferencia permitida es un % dirigido que no cabe en SU ámbito (aunque la cuenta no se
