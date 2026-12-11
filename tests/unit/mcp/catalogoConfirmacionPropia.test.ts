@@ -193,9 +193,8 @@ it('«Devolver a la tarjeta» (dinero) por el catálogo real: vista previa → c
   mockRefund.mockResolvedValueOnce({ cardRefundId: 'r1', status: 'SUCCEEDED', replay: true })
   await call('online_order_card_refund', confirmar)
   expect(mockRefund.mock.calls[1][0].idempotencyKey).toBe(mockRefund.mock.calls[0][0].idempotencyKey)
-  expect(auditMcpWrite).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ data: expect.objectContaining({ replay: true }) }))
-})
-  await call('online_order_card_refund', confirmar)
-  expect(mockRefund.mock.calls[1][0].idempotencyKey).toBe(mockRefund.mock.calls[0][0].idempotencyKey)
-  expect(auditMcpWrite).toHaveBeenCalledTimes(1)
+  expect(auditMcpWrite).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ data: expect.objectContaining({ replay: true }) }),
+  )
 })
