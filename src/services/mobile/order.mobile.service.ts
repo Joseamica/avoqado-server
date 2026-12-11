@@ -718,8 +718,11 @@ export interface OrderDetailResponse {
   covers: number | null
   /** Cumplimiento: DINE_IN | TAKEOUT | DELIVERY | PICKUP. */
   orderType: string
-  /** Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita). */
-  discounts: Array<{ id: string; name: string; amount: number; congeladoPorVales: boolean }>
+  /**
+   * Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita).
+   * hz:39c8d06e:D2: `discountId` = el del catálogo (null en el manual); la caja lo quita de «Disponibles».
+   */
+  discounts: Array<{ id: string; discountId: string | null; name: string; amount: number; congeladoPorVales: boolean }>
   /** Cobros por servicio aplicados — SUMAN al total (ingreso gravable). */
   serviceChargeAmount: number
   serviceCharges: Array<{ id: string; serviceChargeId: string | null; name: string; amount: number; isAutomatic: boolean }>
@@ -3474,7 +3477,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, name: true, amount: true, reparto: true },
+        select: { id: true, discountId: true, name: true, amount: true, reparto: true },
       },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
@@ -3562,6 +3565,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D15: `congeladoPorVales` = la rebaja quedó fija al cobrar vales (Mesas pinta su «Quitar» en gris). Una app vieja lo ignora.
     discounts: (flattenedOrder.orderDiscounts || []).map((d: any) => ({
       id: d.id,
+      discountId: d.discountId ?? null,
       name: d.name,
       amount: Number(d.amount),
       congeladoPorVales: esFilaDeValeV7(d.reparto),
