@@ -10,8 +10,8 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: SOURCEREF
-versionMin: 2.25.78
+sourceRef: c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac
+versionMin: 2.25.79
 keywords:
   - enviar orden de compra
   - mandar la orden al proveedor
@@ -36,12 +36,13 @@ keywords:
 
 1. En *Inventario*, abre *Órdenes de compra* y toca la orden en borrador.
 2. Toca *Enviar orden*. La orden queda enviada y, si el proveedor tiene correo, sale «¿Mandar el pedido a (proveedor) por correo?» con el correo al que se le manda.
-3. Toca *Mandar* para que le llegue el pedido con los artículos, precios y totales que ves en la orden (con la *Comisión*, si se le agregó en el panel), o *Ahora no* si se lo pasas de otra forma. Si no tiene correo, sólo sale «¡Orden enviada!». Si sale «¡Orden enviada!» con «Para mandársela por correo, toca «Mandar por correo»», la pregunta no salió: abre la orden y sigue en el paso 5.
+3. Toca *Mandar* para que le llegue el pedido con los artículos, precios y totales que ves en la orden (con la *Comisión*, si se le agregó en el panel), o *Ahora no* si se lo pasas de otra forma.
 4. Si sale «¡Correo enviado!», el correo salió hacia el proveedor. En la orden se ve «Correo enviado a (correo)» con el día y la hora.
-5. Para mandárselo después (u otra vez), abre la orden y toca *Mandar por correo*. Antes, mira la orden: si ya dice «Correo enviado a (correo)» con el día y la hora, al mandarlo le llega otra vez (la ventana no lo vuelve a avisar).
+5. Para mandárselo después (u otra vez), abre la orden y toca *Mandar por correo*. Si la orden ya dice «Correo enviado a (correo)», le llega otra vez: la ventana no lo vuelve a avisar.
 
 ## Problemas frecuentes
 
+- Si al tocar *Enviar orden* sólo sale «¡Orden enviada!», el proveedor no tiene correo. Si sale con «Para mandársela por correo, toca «Mandar por correo»», la pregunta no salió: abre la orden y sigue en el paso 5.
 - Si sale «El correo no se confirmó» con «No sabemos si el correo salió. Toca «Reintentar»: si ya le llegó, no se le manda otro.» o con «El servidor no contestó. Toca «Reintentar»: si el correo ya salió, no se le manda otro.», toca *Reintentar*: no le llega dos veces.
 - Si al reintentar sale «El correo no se confirmó» con «No sabemos si salió el correo de tu primer intento, y ya no se puede repetir igual…», mientras tanto cambió lo que lleva el correo (la orden o el proveedor) o pasó mucho tiempo: ya no hay *Reintentar*. Cierra la ventana y revisa la orden (si no se ve al día, sal de la orden y vuelve a abrirla). Si el proveedor no lo recibió, toca *Mandar por correo* para mandarle la orden como está ahora.
 - Si cerraste esa ventana sin reintentar, la orden dice «No sabemos si salió el correo a (correo)». Si tocas *Mandar por correo* sin cerrar la app, la ventana dice «… Si ya le llegó, no se le manda otro.»: es el mismo envío y no le llega dos veces. Si no (cerraste la app o pasó mucho tiempo), es un envío nuevo: si el primero sí había salido, al proveedor le llegan dos.

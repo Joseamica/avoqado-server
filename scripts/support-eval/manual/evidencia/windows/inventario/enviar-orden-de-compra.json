@@ -1,80 +1,80 @@
 {
   "pagina": "windows/inventario/enviar-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "0000000000000000000000000000000000000000",
-  "version": "2.25.78-escritorio",
+  "sourceRef": "c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac",
+  "version": "2.25.79-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 341,
+      "linea": 348,
       "cita": "text = \"Inventario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 82,
+      "linea": 87,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 262,
+      "linea": 264,
       "cita": "text = \"Enviar orden\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 844,
-      "cita": "if (devuelta?.correoAlProveedor?.puedeMandar == true) ofrecerCorreo(devuelta)"
+      "linea": 957,
+      "cita": "val ofrecido = version != null && !releida && devuelta != null && ofrecerCorreo(devuelta)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 395,
-      "cita": "title = if (c.error == null) \"¿Mandar el pedido a ${c.proveedor} por correo?\" else \"No se mandó el correo\","
+      "linea": 399,
+      "cita": "c.error == null -> \"¿Mandar el pedido a ${c.proveedor} por correo?\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 402,
+      "linea": 409,
       "cita": "text = if (c.error == null) \"Mandar\" else \"Reintentar\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 411,
+      "linea": 418,
       "cita": ") { Text(if (c.error == null) \"Ahora no\" else \"Cerrar\") }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 845,
-      "cita": "else _avisoDeExito.value = AvisoDeExito(\"¡Orden enviada!\", devuelta?.supplierName?.takeIf { it.isNotBlank() })"
+      "linea": 962,
+      "cita": "\"¡Orden enviada!\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 498,
+      "linea": 573,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Correo enviado!\", desenlace.correo.ifBlank { actual.correo })"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 159,
+      "linea": 176,
       "cita": "\"ENVIADO\" -> \"Correo enviado a $correo · $cuando\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 453,
+      "linea": 462,
       "cita": "androidx.compose.material3.TextButton(onClick = onMandar) { Text(\"Mandar por correo\") }"
     },
     {
       "paso": 5,
-      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 420,
-      "cita": "c.yaSeLeMando?.let { append(\"\\n\\n$it: le llegará otra vez.\") }"
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
+      "linea": 176,
+      "cita": "\"ENVIADO\" -> \"Correo enviado a $correo · $cuando\""
     }
   ],
   "permisos": [
@@ -86,78 +86,118 @@
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4096
+      "linea": 4280
     },
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4107
+      "linea": 4291
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 164
+      "linea": 172
     },
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 596
+      "linea": 603
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "«Enviar orden» sin red: «Sin conexión. Revisa la orden cuando vuelva la red e inténtalo otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 118
+      "linea": 123
     },
     {
       "afirmacion": "Enviar otra vez una orden ya enviada no se repite (el SERVIDOR acepta Enviada → Enviada)",
       "archivo": "avoqado-server/src/services/mobile/purchase-order.mobile.service.ts",
-      "linea": 338
+      "linea": 344
     },
     {
       "afirmacion": "El correo sin red: «Sin conexión. Toca «Reintentar»…»; la misma llave no lo manda dos veces",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 102
+      "linea": 118
     },
     {
       "afirmacion": "Respuesta perdida: «No sabemos si el correo salió…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 103
+      "linea": 119
     }
   ],
   "rutas": [
     {
       "ruta": "«La orden cambió desde que la abriste…»",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 139
+      "linea": 236
     },
     {
       "ruta": "Proveedor sin correo",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 44
+      "linea": 50
     },
     {
       "ruta": "Correo del proveedor no válido",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 217
+      "linea": 328
     },
     {
       "ruta": "Orden del reorden automático",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 39
+      "linea": 45
     },
     {
       "ruta": "Compra registrada con la factura del proveedor",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 40
+      "linea": 46
     },
     {
-      "ruta": "«Todavía no se le manda por correo»",
+      "ruta": "«Enviar orden» con la orden editada en el panel: «…Revísala y vuelve a tocar «Enviar orden».»",
+      "archivo": "avoqado-server/src/services/mobile/purchase-order.mobile.service.ts",
+      "linea": 376
+    },
+    {
+      "ruta": "La ficha con un correo que no salió: «El correo a … no salió»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
+      "linea": 178
+    },
+    {
+      "ruta": "«El correo del proveedor cambió desde que lo viste…»",
+      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
+      "linea": 241
+    },
+    {
+      "ruta": "Ventana con la duda: «El correo no se confirmó»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
-      "linea": 440
+      "linea": 400
+    },
+    {
+      "ruta": "La ficha en duda: «No sabemos si salió el correo a…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
+      "linea": 177
+    },
+    {
+      "ruta": "Volver a mandar la misma confirmación: «… Si ya le llegó, no se le manda otro.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 531
+    },
+    {
+      "ruta": "La ficha con uno anterior que sí salió: «Ya se le había mandado a…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
+      "linea": 163
+    },
+    {
+      "ruta": "Sin permiso de editar el inventario no sale «Mandar por correo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 365
+    },
+    {
+      "ruta": "La línea «Comisión» de la orden",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
+      "linea": 160
     }
   ],
   "aparato": {
