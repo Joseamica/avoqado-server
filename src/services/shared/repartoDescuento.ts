@@ -60,9 +60,10 @@ export type RepartoDescuento = {
    */
   sobreLoRebajado?: boolean
   /**
-   * hz:2a215c44:D6: sólo DIRIGIDO. Un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más).
-   * Si un recálculo le quita lugar (una ronda le da un centavo más a un % que se sirve antes), `importesDeLasFilas` lo baja a lo que
-   * reparte; nunca lo sube. Ausente = conserva su importe como siempre (el 2×1 de «Monto fijo», R10, y los fijos de antes de D6).
+   * hz:2a215c44:D6: un FIJO de producto, categoría o extras del motor (D1: guarda lo que el reparto le pone, nunca más) y, desde
+   * hz:39c8d06e:D5, el fijo de TODA la cuenta del motor y el cupón fijo de la TPV (sin promociones: nunca cae en un combo). Si un
+   * recálculo le quita lugar, `importesDeLasFilas` lo baja a lo que reparte; nunca lo sube. Ausente = conserva su importe como siempre
+   * (el 2×1 de «Monto fijo», R10, los fijos de antes de D6 y los de cuenta de antes de D5).
    */
   guardaLoQueCabe?: boolean
 }
@@ -172,6 +173,8 @@ export function nuevoRepartoDeCuenta(o: {
   base?: string[] | null
   tope?: number | null
   sobreLoRebajado?: boolean
+  /** hz:39c8d06e:D5: un FIJO de toda la cuenta sin promociones guarda lo que le cabe (ver `RepartoDescuento.guardaLoQueCabe`). */
+  guardaLoQueCabe?: boolean
 }): RepartoDescuento {
   const base = o.base && o.base.length > 0 ? [...new Set(o.base)].sort(porId) : null
   return {
@@ -183,6 +186,7 @@ export function nuevoRepartoDeCuenta(o: {
     renglones: {},
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.sobreLoRebajado !== false ? { sobreLoRebajado: true } : {}),
+    ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
   }
 }
 
@@ -638,6 +642,9 @@ function calcular(
       } else if (previo?.alcance === 'DIRIGIDO') {
         // D6: el fijo que `importesDeLasFilas` bajó a lo que reparte sigue DIRIGIDO a sus mismos renglones (sin ámbito no se re-deriva).
         dirigidas.push([fila, previo])
+      } else if (previo?.guardaLoQueCabe) {
+        // hz:39c8d06e:D5: el fijo de CUENTA que bajó a lo que reparte conserva su regla (sin promociones, su base): no es un %.
+        deCuenta.push([fila, previo])
       } else {
         // La regla del recálculo (fuera la promoción, dentro el «Otro importe»: D5, founder 8-dic «A»), conservando lo que el
         // escritor declaró: su tope (R6), su marca de D16 (B2b) y la de hz:feb65e93:D1. Sus destinos son los mismos renglones sobre los

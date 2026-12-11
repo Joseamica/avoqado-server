@@ -545,6 +545,8 @@ export async function applyCouponCode(
             nuevoRepartoDeCuenta({
               conPromociones: false,
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
+              // hz:39c8d06e:D5: un cupón FIJO no cae en un combo: la ronda de abajo lo baja a lo que les cabe a los demás productos.
+              guardaLoQueCabe: discount.type === 'FIXED_AMOUNT',
             }),
           ),
         },

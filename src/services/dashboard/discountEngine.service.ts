@@ -1043,16 +1043,22 @@ function cuentaConLaFilaNueva(
           ambito: discount.ambito ?? null,
           ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
           tope: discount.tope ?? null,
-          // hz:2a215c44:D6: el fijo de D1 (abajo, `fijoDirigido`) lo declara, para que un recálculo lo baje si pierde lugar. El 2×1 no.
+          // hz:2a215c44:D6: el fijo de D1 (abajo, `fijoQueCabe`) lo declara, para que un recálculo lo baje si pierde lugar. El 2×1 no.
           guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
         })
-      : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
+      : nuevoRepartoDeCuenta({
+          conPromociones: false,
+          base: discount.idsBase ?? null,
+          tope: discount.tope ?? null,
+          // hz:39c8d06e:D5: el fijo de TODA la cuenta tampoco cae en un combo: guarda lo que les cabe a los demás productos.
+          guardaLoQueCabe: discount.type === 'FIXED_AMOUNT',
+        })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
     ...(discount.reduceImpuesto && order.contratoDePrecio === 'IVA_APARTE' ? { reduceImpuesto: true } : {}),
   }
   // Una cuenta sin renglones (anterior a B2, un cobro sin productos) no tiene de dónde re-derivar: guarda lo evaluado, como antes.
   if (renglones.length === 0)
-    return { pedido, repartoNuevo, descuento: alreadyDiscounted + pedido, noRebajaNada: false, fijoDirigido: false }
+    return { pedido, repartoNuevo, descuento: alreadyDiscounted + pedido, noRebajaNada: false, fijoQueCabe: false }
   const evaluado = {
     id: '~nueva',
     type: discount.type,
@@ -1068,9 +1074,11 @@ function cuentaConLaFilaNueva(
   // Lo que le cabe se mide con las demás filas como quedan SIN él (Codex r3 #1, r4 #1): con su importe, el tope de exceso recortaba otro %
   // y le abría un lugar que desaparecía al guardar menos. El 2×1 (también el de «Monto fijo»), las cortesías y el fijo de cuenta siguen
   // como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
-  const fijoDirigido = discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO' && !discount.dosPorUno
+  // hz:39c8d06e:D5: el fijo de TODA la cuenta del motor, igual (nace sin promociones: con un combo en la cuenta, «lo que queda» de la
+  // cabecera contaba el combo y guardaba más de lo que repartía; la mesa en $0 con el combo debiendo y la factura sin cuadrar).
+  const fijoQueCabe = discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno
   let cabe = pedido
-  if (fijoDirigido) {
+  if (fijoQueCabe) {
     const { montosRederivados: sinEl } = importesDeLasFilas(renglones, [...filas, { ...evaluado, amount: 0 }])
     const conMontos = [...filas.map(f => (sinEl.has(f.id) ? { ...f, amount: sinEl.get(f.id)! } : f)), evaluado]
     const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(sinEl.keys()) }).get(evaluado.id)
@@ -1080,14 +1088,14 @@ function cuentaConLaFilaNueva(
   const enMemoria = [...filas, provisional]
   const { montosRederivados: montos, descuento } = importesDeLasFilas(renglones, enMemoria)
   // Lo que la fila nueva REPARTIRÍA tras el recálculo (no sólo su importe): un % de cuenta cuyos renglones ya están cubiertos guarda su
-  // importe pero no rebaja ningún producto (Codex r8 #2). Un fijo dirigido que no cabe tampoco rebaja nada (D1).
-  let noRebajaNada = fijoDirigido && aCentavos(cabe) <= 0
+  // importe pero no rebaja ningún producto (Codex r8 #2). Un fijo (dirigido, D1, o de toda la cuenta, D5) que no cabe tampoco rebaja nada.
+  let noRebajaNada = fijoQueCabe && aCentavos(cabe) <= 0
   if (montos.has(provisional.id)) {
     const conMontos = enMemoria.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
     const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
     noRebajaNada = Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0) <= 0
   }
-  return { pedido: cabe, repartoNuevo, descuento, noRebajaNada, fijoDirigido }
+  return { pedido: cabe, repartoNuevo, descuento, noRebajaNada, fijoQueCabe }
 }
 
 // 🔴 S9 (P2-5; Codex r1 P1, ruling del controlador): la cuenta de un folio anulado y revivido conserva el precio que vio la clienta.
@@ -1399,7 +1407,7 @@ async function applyEvaluatedDiscount(
   const recalcula = renglones.length > 0
   // hz:2a215c44:D1: un FIJO dirigido ya viene con lo que le cabe (`pedido`, medido en `cuentaConLaFilaNueva`); si no le cabe nada, tampoco
   // se pone en el lote (un % en $0 sí, porque puede crecer, D5; un fijo nunca crecería).
-  const { pedido, repartoNuevo, noRebajaNada, fijoDirigido } = cuentaConLaFilaNueva(
+  const { pedido, repartoNuevo, noRebajaNada, fijoQueCabe } = cuentaConLaFilaNueva(
     order,
     discount,
     renglones,
@@ -1407,7 +1415,7 @@ async function applyEvaluatedDiscount(
   )
   const guardar = pedido
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
-  if (noRebajaNada && (!enLote || fijoDirigido)) {
+  if (noRebajaNada && (!enLote || fijoQueCabe)) {
     return {
       success: false,
       amount: 0,
@@ -1447,7 +1455,7 @@ async function applyEvaluatedDiscount(
   // por centavos). El fijo se queda con lo que de verdad repartió: bajarlo a eso no mueve el reparto de nadie (no cupo, así que sus
   // renglones ya están llenos), y la cabecera baja lo mismo. Si no repartió nada, a mano se deshace todo (sin fila ni uso).
   const repartio = Object.values(sincronizado.repartos.get(orderDiscount.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
-  const medido = recalcula && fijoDirigido ? Math.max(0, aCentavos(guardar) - repartio) : 0
+  const medido = recalcula && fijoQueCabe ? Math.max(0, aCentavos(guardar) - repartio) : 0
   // hz:2a215c44:D6: la regla única (`importesDeLasFilas`) ya baja el fijo marcado a lo que reparte, y `descuento` ya lo trae; aquí sólo
   // se resta lo que ella no bajó (sin esto, la cabecera restaba dos veces ese centavo).
   const sobra = medido > 0 ? Math.max(0, aCentavos(montosRederivados.get(orderDiscount.id) ?? guardar) - repartio) : 0
