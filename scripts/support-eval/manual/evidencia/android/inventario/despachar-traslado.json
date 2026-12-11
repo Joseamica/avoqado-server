@@ -129,17 +129,17 @@
   "aparato": {
     "estado": "PROBADO",
     "aparato": "Tablet SAMSUNG del laboratorio del Alien (POS de ANDROID)",
-    "version": "2.25.77-dev, copia de QA com.avoqado.pos.d6qa compilada en 1ee29c3f1 (3f2253d2 y 7c6c7704 sólo agregan olvidar la confirmación si el traslado deja de ser despachable) (rama fix/d6-confirmar-despacho), contra el SERVIDOR de la rama fix/d6-traslado-nombre-sin-existencia en el 3008 sobre una copia de la base local",
-    "apkSha256": "deb59ebf74832403a6e9deefbe1d9fbf8de49485dcc66db480dab06705477619",
-    "fecha": "2026-12-10",
+    "version": "2.25.79-dev, copia de QA com.avoqado.pos.dev compilada en la nube del sourceRef f32771f9a (rama fix/d1-traslado-misma-llave), contra el SERVIDOR de fix/d1-traslado-misma-llave (c93d402fa) en el 3007 sobre una copia desechable de la base local (av-db-25-d1-traslado), con Toxiproxy delante",
+    "apkSha256": "8a23dd1fd0fd103c31c4b9b76033799ac2405a226d6df96f8a01e0141a4f41fa",
+    "fecha": "2026-12-11",
     "fotos": [
-      "docs/audit/2026-12-10-d6-confirmar-despacho/08-r2-cantidad-exacta.png",
-      "docs/audit/2026-12-10-d6-confirmar-despacho/03-despachado.png",
-      "docs/audit/2026-12-10-d6-confirmar-despacho/04-sin-existencia.png",
-      "docs/audit/2026-12-10-d6-confirmar-despacho/06-lento-esperando.png",
-      "docs/audit/2026-12-10-d6-confirmar-despacho/10-r2-confirmar-cancelado.png"
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/27-samsung-despachar-respuesta-perdida.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/28-samsung-despachar-otra-vez.png"
     ],
-    "filasCreadas": []
+    "filasCreadas": [
+      "Traslado TR-20261211-53B7FCE1 (FULLTEST-D1 Azucar tablet, 4 kg) despachado desde «Avoqado Empty»: 1 TRANSFER_OUT, origen 50 → 46 kg, INTER_VENUE_TRANSFER_DISPATCHED × 1, aunque llegaron 3 POST con la misma llave"
+    ],
+    "nota": "11-dic: «Despachar» → «¿Despachar traslado? … Ya en tránsito no se puede cancelar.» → «Despachar» con la respuesta perdida: «No se pudo completar · Sin conexión. Cuando vuelva la red, toca otra vez «Despachar»: no sale dos veces.»; al repetirlo, «En tránsito · Enviado 4 kg» y una sola salida. La prueba anterior (10-dic, D6: cantidad exacta, sin existencia, red lenta, confirmar cancelado) sigue en docs/audit/2026-12-10-d6-confirmar-despacho/."
   },
   "codex": {
     "lote": 18,

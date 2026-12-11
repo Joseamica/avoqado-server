@@ -164,9 +164,24 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "Tablet SAMSUNG del laboratorio del Alien (POS de ANDROID)",
+    "version": "2.25.79-dev, copia de QA com.avoqado.pos.dev compilada en la nube del sourceRef f32771f9a (rama fix/d1-traslado-misma-llave), contra el SERVIDOR de fix/d1-traslado-misma-llave (c93d402fa) en el 3007 sobre una copia desechable de la base local (av-db-25-d1-traslado), con Toxiproxy delante",
+    "apkSha256": "8a23dd1fd0fd103c31c4b9b76033799ac2405a226d6df96f8a01e0141a4f41fa",
+    "fecha": "2026-12-11",
+    "fotos": [
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/20-samsung-respuesta-perdida.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/21-samsung-confirmar-otra-vez.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/22-samsung-son-otras.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/23-samsung-si-llegaron-otras.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/24-samsung-servidor-colgado.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/25-samsung-sin-red.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/26-samsung-red-lenta-en-el-aire.png"
+    ],
+    "filasCreadas": [
+      "Traslado TR-20261211-39CD852E (FULLTEST-D1 Harina tablet, 6 kg): 4 InterVenueTransferReceipt (2 + 2 + 1 + 1 kg), 4 TRANSFER_IN, existencias 0 → 6 kg, COMPLETED versión 6, INTER_VENUE_TRANSFER_RECEIVED × 4"
+    ],
+    "nota": "11-dic: «Recibir…» → captura 2 kg → «Confirmar recepción» con la respuesta perdida: la cantidad se apaga al enviar y sale «No se pudo completar · Sin conexión. Cuando vuelva la red, toca otra vez «Confirmar recepción»: no se suma dos veces.»; al tocarla otra vez queda 1 sola recepción. Los mismos 2 kg otra vez: «¿Son otras? Hace 2 min ya se registraron 2 kg de … por Main Owner.» con «Sí, llegaron otras» y «Volver» («Volver» no escribe; «Sí» registra). Servidor colgado (~40–47 s) y sin WiFi: el mismo aviso, nada escrito; al volver se registra una vez. Red lenta 3 s ± 1 s: ruedita en el botón y la cantidad en gris. Reporte: docs/audit/2026-12-11-d1-traslado-llave/full-testing/report.md"
   },
   "codex": {
     "lote": 18,

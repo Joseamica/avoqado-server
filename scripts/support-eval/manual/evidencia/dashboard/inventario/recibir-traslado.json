@@ -171,9 +171,26 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "http://localhost:3007 (SERVIDOR fix/d1-traslado-misma-llave c93d402fa, base desechable av-db-25-d1-traslado) detrás de Toxiproxy; panel en Vite :5900 (MacBook) y :5177 (Mac mini)",
+    "fecha": "2026-12-11",
+    "fotos": [
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/03-respuesta-perdida-en-vuelo.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/04-respuesta-perdida-error.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/05b-reintento-toast.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/06-son-otras.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/07-tras-volver.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/08-si-llegaron-otras.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/09-red-lenta-en-el-aire.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/11-atras-en-el-aire-ventana-nueva.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/12-ventana-vieja-traslado-cambio.png"
+    ],
+    "filasCreadas": [
+      "TR-20261211-89C44C50: 2 recepciones (1 kg tras respuesta perdida + 1 kg tras «Sí, llegaron otras»), sin duplicados",
+      "TR-20261211-28DB3EE6: 2 recepciones (2 kg con red lenta, 1 kg con «Volver» en el aire); la ventana vieja recibió 409 TRANSFER_CHANGED y no escribió"
+    ],
+    "nota": "11-dic: respuesta perdida → «No supimos si se guardó. Vuelve a tocar «Confirmar»…» y al repetir 1 sola recepción; «¿Son otras? Hace 2 min, a las 10:18 a.m., Main Owner ya recibió 1 kg…» con «Volver» y «Sí, llegaron otras»; red lenta 3 s ± 1 s (3.3 s, campos apagados); «Volver» con el envío en el aire: la respuesta vieja no cierra la ventana nueva y ésta, al confirmar sobre la versión vieja, se cierra con «…cambió mientras capturabas…». Reporte: docs/audit/2026-12-11-d1-traslado-llave/full-testing/report.md"
   },
   "codex": {
     "lote": 18,

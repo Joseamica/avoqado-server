@@ -129,7 +129,8 @@
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
-    "filasCreadas": []
+    "filasCreadas": [],
+    "nota": "No se probó en el POS de WINDOWS: el mismo código de ANDROID (sourceRef f32771f9a) se probó el 11-dic en la SAMSUNG con respuesta perdida, servidor colgado, sin red y red lenta (evidencia de android/inventario/…). Falta el recorrido en el escritorio del Alien."
   },
   "codex": {
     "lote": 18,
