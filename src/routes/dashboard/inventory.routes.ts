@@ -5,7 +5,7 @@ import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
 import { venueHasFeatureAccess } from '../../services/access/basePlan.service'
-import { simCustodyIdempotency, conClave } from '../../middlewares/simCustodyIdempotency.middleware'
+import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
 import { checkInterVenueTransferCancelPermission } from '../../middlewares/interVenueTransferCancelPermission.middleware'
 import * as autoReorderController from '../../controllers/dashboard/auto-reorder.controller'
 
@@ -1921,24 +1921,25 @@ router.post(
   validateRequest(TransferDecisionSchema),
   interVenueTransferController.cancelTransfer,
 )
+// hz:35560d5d:D1: la `Idempotency-Key` de despachar, recibir y cerrar diferencia la resuelve SÓLO el servicio (candado del traslado y
+// único por traslado; el controlador exige el header). El control HTTP genérico era un segundo dueño: tras una caída dejaba la llave
+// «en curso» 24 h, guardaba por la plantilla de la ruta (la misma llave en otro traslado contestaba lo del primero) y su 409 tenía
+// otro formato. Prueba: tests/unit/routes/interVenueTransfer.unSoloDuenoDeLaLlave.test.ts.
 router.post(
   '/inter-venue-transfers/:transferId/dispatch',
   checkPermission('inventory-transfers:dispatch'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(DispatchInterVenueTransferSchema),
   interVenueTransferController.dispatchTransfer,
 )
 router.post(
   '/inter-venue-transfers/:transferId/receive',
   checkPermission('inventory-transfers:receive'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(ReceiveInterVenueTransferSchema),
   interVenueTransferController.receiveTransfer,
 )
 router.post(
   '/inter-venue-transfers/:transferId/resolve-variance',
   checkPermission('inventory-transfers:receive'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(ResolveInterVenueTransferVarianceSchema),
   interVenueTransferController.resolveVariance,
 )

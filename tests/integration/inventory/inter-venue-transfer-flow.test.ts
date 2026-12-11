@@ -274,6 +274,56 @@ describe('inter-venue raw-material transfer flow', () => {
     expect(completed?.status).toBe('COMPLETED_WITH_VARIANCE')
   })
 
+  // hz:35560d5d:D1 — el panel y el POS repiten la MISMA llave mientras un envío siga en duda. Con la misma captura, el servicio
+  // devuelve lo ya registrado; con otras cantidades, 409 en llano con el código que los dos reconocen, y no se mueve nada.
+  it('la misma llave con otras cantidades contesta 409 IDEMPOTENCY_KEY_REUSED en llano y no mueve nada', async () => {
+    const transfer = await createInterVenueTransfer(
+      destinationVenueId,
+      {
+        mode: InterVenueTransferMode.PULL,
+        sourceVenueId,
+        destinationVenueId,
+        items: [{ sourceRawMaterialId, destinationRawMaterialId, quantity: 1 }],
+      },
+      'staff-requester',
+    )
+    await approveInterVenueTransfer(sourceVenueId, transfer.id, 'staff-approver')
+    const itemId = transfer.items[0].id
+    const repetida = { statusCode: 409, code: 'IDEMPOTENCY_KEY_REUSED', message: expect.not.stringContaining('Idempotency') }
+
+    const salida = { idempotencyKey: 'a1d1c0de-0d15-4a7c-9b1e-000000000001', items: [{ itemId, quantity: 1 }] }
+    await dispatchInterVenueTransfer(sourceVenueId, transfer.id, salida, 'staff-dispatcher')
+    await expect(
+      dispatchInterVenueTransfer(sourceVenueId, transfer.id, { ...salida, items: [{ itemId, quantity: 0.5, shortfallReason: 'faltó' }] }, 'staff-dispatcher'),
+    ).rejects.toMatchObject(repetida)
+    expect(await prisma.rawMaterialMovement.count({ where: { reference: transfer.id, type: RawMaterialMovementType.TRANSFER_OUT } })).toBe(1)
+
+    const recepcion = { idempotencyKey: 'a1d1c0de-0d15-4a7c-9b1e-000000000002', items: [{ itemId, quantity: 0.5 }] }
+    await receiveInterVenueTransfer(destinationVenueId, transfer.id, recepcion, 'staff-receiver')
+    await expect(
+      receiveInterVenueTransfer(destinationVenueId, transfer.id, { ...recepcion, items: [{ itemId, quantity: 0.25 }] }, 'staff-receiver'),
+    ).rejects.toMatchObject(repetida)
+    // La misma captura otra vez: devuelve lo registrado, sin otra recepción ni otra entrada al inventario.
+    await receiveInterVenueTransfer(destinationVenueId, transfer.id, recepcion, 'staff-receiver')
+    expect(await prisma.interVenueTransferReceipt.count({ where: { transferId: transfer.id } })).toBe(1)
+    expect(await prisma.rawMaterialMovement.count({ where: { reference: transfer.id, type: RawMaterialMovementType.TRANSFER_IN } })).toBe(1)
+
+    const diferencia = {
+      idempotencyKey: 'a1d1c0de-0d15-4a7c-9b1e-000000000003',
+      items: [{ itemId, quantity: 0.25, reason: InterVenueTransferVarianceReason.DAMAGED }],
+    }
+    await resolveInterVenueTransferVariance(destinationVenueId, transfer.id, diferencia, 'staff-receiver')
+    await expect(
+      resolveInterVenueTransferVariance(
+        destinationVenueId,
+        transfer.id,
+        { ...diferencia, items: [{ itemId, quantity: 0.1, reason: InterVenueTransferVarianceReason.DAMAGED }] },
+        'staff-receiver',
+      ),
+    ).rejects.toMatchObject(repetida)
+    expect(await prisma.interVenueTransferVarianceResolution.count({ where: { transferId: transfer.id } })).toBe(1)
+  })
+
   // hz:a66e7173:D2 — el lote de destino que se RETUVO entre la 1.ª y la 2.ª recepción no revive.
   it('🔴 a 2nd receipt into a QUARANTINED destination lot keeps it held and out of available stock', async () => {
     const transfer = await createInterVenueTransfer(

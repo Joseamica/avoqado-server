@@ -191,6 +191,14 @@ async function loadVenuePair(sourceVenueId: string, destinationVenueId: string) 
   return { organizationId: venues[0].organizationId }
 }
 
+/**
+ * hz:35560d5d:D1: el panel y el POS repiten la MISMA llave mientras un envío siga en duda. Si llega con otras cantidades, lo primero
+ * sí había entrado: se dice en llano, con el código que los dos reconocen (`IDEMPOTENCY_KEY_REUSED`, como reembolsos y pagos manuales).
+ */
+function llaveYaUsada(mensaje: string): AppError {
+  return new AppError(mensaje, 409, true, 'IDEMPOTENCY_KEY_REUSED')
+}
+
 async function lockTransfer(tx: Prisma.TransactionClient, transferId: string): Promise<void> {
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM "InterVenueTransfer" WHERE id = ${transferId} FOR UPDATE
@@ -490,7 +498,7 @@ export async function dispatchInterVenueTransfer(
       })
       if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de origen', 404)
       if (transfer.dispatchIdempotencyKey === input.idempotencyKey) {
-        if (transfer.dispatchRequestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra salida', 409)
+        if (transfer.dispatchRequestHash !== hash) throw llaveYaUsada('Este traslado ya se había despachado con otras cantidades. Revisa cómo quedó antes de seguir.')
         return true
       }
       assertTransferTransition(transfer.status, 'DISPATCH')
@@ -650,7 +658,7 @@ export async function receiveInterVenueTransfer(
         where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
       })
       if (prior) {
-        if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra recepción', 409)
+        if (prior.requestHash !== hash) throw llaveYaUsada('Esta recepción ya se había registrado con otras cantidades. Revisa cómo quedó el traslado antes de registrar otra.')
         return null
       }
       // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
@@ -953,7 +961,7 @@ export async function resolveInterVenueTransferVariance(
       where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
     })
     if (prior) {
-      if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra resolución', 409)
+      if (prior.requestHash !== hash) throw llaveYaUsada('Esta diferencia ya se había cerrado con otras cantidades. Revisa cómo quedó el traslado antes de cerrar otra.')
       replayed = true
       return
     }
