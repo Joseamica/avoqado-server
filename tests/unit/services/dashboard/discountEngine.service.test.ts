@@ -1997,10 +1997,11 @@ describe('Discount Engine Service', () => {
           data: expect.objectContaining({
             isComp: true,
             compReason: 'Cold food',
-            authorizedById: 'manager-1',
           }),
         }),
       )
+      // hz:f0b1dac7:D3: el autorizador se escribe después del recálculo (en un regalo nunca queda el del cliente).
+      expect(prismaMock.orderDiscount.update).toHaveBeenCalledWith(expect.objectContaining({ data: { authorizedById: 'manager-1' } }))
     })
 
     it('should reject invalid percentage (> 100)', async () => {

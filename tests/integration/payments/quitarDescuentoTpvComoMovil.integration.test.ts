@@ -109,7 +109,7 @@ const manual = (orderId: string, tipo: 'FIXED_AMOUNT' | 'PERCENTAGE', valor: num
 
 describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mismas filas, misma cabecera)', () => {
   it.each(CAMINOS)(
-    'Codex r2 #1: $100 con fijo $50 + 10 %% (nace $5 sobre lo que queda) + fijo $45; quitar el $45 ⇒ el %% vuelve a $10 y se cobran $40 (%s)',
+    'Codex r2 #1: $100 con fijo $50 + 10 %% (nace $10, como lo deja la ronda; hz:f0b1dac7:D3) + fijo $45 (cabe $40); quitar el $45 ⇒ el %% sigue en $10 y se cobran $40 (%s)',
     async camino => {
       const orderId = await cuenta([['Combo', 100]])
       for (const [tipo, valor, nombre] of [
@@ -120,9 +120,10 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
         expect(await manual(orderId, tipo, valor, nombre)).toMatchObject({ success: true })
       expect(await montos(orderId)).toEqual([
         ['Cincuenta', '50.00'],
-        ['Diez', '5.00'],
-        ['Cuarenta y cinco', '45.00'],
+        ['Diez', '10.00'],
+        ['Cuarenta y cinco', '40.00'],
       ])
+      expect(await cabecera(orderId)).toEqual({ subtotal: '100.00', descuento: '100.00', total: '0.00', saldo: '0.00' })
 
       await quitar[camino](orderId, (await fila(orderId, 'Cuarenta y cinco')).id)
 

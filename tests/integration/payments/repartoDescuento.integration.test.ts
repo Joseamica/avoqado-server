@@ -385,8 +385,10 @@ describe('terminal', () => {
     const orderId = await cuentaDeCafe()
     const v1 = (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })).version
     await applyDiscountHeredado(venueId, orderId, { type: 'FIXED_AMOUNT', value: 5, reason: 'Heredado', staffId, expectedVersion: v1 })
-    await applyManualDiscount(orderId, 'PERCENTAGE', 10, '10 % cuenta', staffVenueId, undefined, undefined, venueId) // 10 % de 95
-    expect(await cabecera(orderId)).toEqual({ subtotal: 100, descuento: 14.5, total: 85.5, saldo: 85.5 }) // igual que hoy
+    // hz:f0b1dac7:D3: el % nace como lo deja la ronda (10 % de los $100 del café), no sobre lo que quedaba ($9.50): antes el
+    // siguiente recálculo lo cambiaba a $10.
+    await applyManualDiscount(orderId, 'PERCENTAGE', 10, '10 % cuenta', staffVenueId, undefined, undefined, venueId)
+    expect(await cabecera(orderId)).toEqual({ subtotal: 100, descuento: 15, total: 85, saldo: 85 })
     const v2 = (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })).version
 
     await addItemsToOrder(venueId, orderId, [{ productId: panId, quantity: 1 }], v2)
