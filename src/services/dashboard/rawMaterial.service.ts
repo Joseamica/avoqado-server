@@ -16,6 +16,7 @@ import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { tarifaVigente } from './supplier.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, esUnidadDeTemperatura } from '../shared/renglonDeCompra'
@@ -630,6 +631,23 @@ export async function deleteRawMaterial(venueId: string, rawMaterialId: string, 
       existing.modifiers.length === 1
         ? `No se puede borrar «${existing.name}»: lo usa el extra ${extras}. Quítalo de ese extra primero.`
         : `No se puede borrar «${existing.name}»: lo usan los extras ${extras}. Quítalo de esos extras primero.`,
+    )
+  }
+
+  // hz:e178c47d:D1: con una compra en camino, borrarlo escondía la mercancía al recibirla (el saldo y su costo quedaban en un insumo
+  // que ya no se ve). «Abierta» es la misma que el aviso de «ya pedido». Se importa al usarse: ese módulo carga el de compras.
+  // Si una orden se crea justo en este instante, la recepción lo frena igual (insumo borrado → 409 en `applyItemReceiveStatusInTx`).
+  const { pedidoEnOrdenesAbiertas } = await import('./purchaseOrderOnOrder.service')
+  const enCamino = (await pedidoEnOrdenesAbiertas(venueId, { rawMaterialIds: [rawMaterialId] }))[0]
+  if (enCamino && enCamino.totalDeOrdenes > 0) {
+    const folios = enCamino.ordenes.map(o => o.orderNumber)
+    const resto = enCamino.totalDeOrdenes - folios.length
+    const donde =
+      enCamino.totalDeOrdenes === 1
+        ? `viene en la orden ${folios[0]} (${etiquetaDelEstadoDeLaOrden(enCamino.ordenes[0].status)})`
+        : `viene en ${enCamino.totalDeOrdenes} órdenes abiertas (${folios.join(', ')}${resto > 0 ? ` y ${resto} más` : ''})`
+    throw new BadRequestError(
+      `No se puede borrar «${existing.name}»: ${donde}. Recíbela, márcalo «No recibido» o quítalo de la orden antes de borrarlo.`,
     )
   }
 

@@ -8,11 +8,16 @@ jest.mock('@/utils/prismaClient', () => ({
 jest.mock('@/services/dashboard/fifoBatch.service', () => ({ createStockBatch: jest.fn(), deductStockFIFO: jest.fn() }))
 jest.mock('@/services/dashboard/notification.service', () => ({ sendLowStockAlertNotification: jest.fn() }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+jest.mock('@/services/dashboard/purchaseOrderOnOrder.service', () => ({ pedidoEnOrdenesAbiertas: jest.fn() }))
+import { pedidoEnOrdenesAbiertas } from '@/services/dashboard/purchaseOrderOnOrder.service'
 
 // hz:fadcb147:D40 (Codex r3 #3): la guía manda a borrar el insumo viejo tras reemplazarlo. Si un extra activo lo sigue
 // usando, borrarlo lo esconde y la venta del extra seguiría descontándolo: se niega, como con las recetas.
 describe('deleteRawMaterial · un insumo que usa un extra no se borra', () => {
-  beforeEach(() => jest.resetAllMocks())
+  beforeEach(() => {
+    jest.resetAllMocks()
+    ;(pedidoEnOrdenesAbiertas as jest.Mock).mockResolvedValue([])
+  })
 
   const insumo = (modifiers: { name: string }[]) => ({ id: 'rm1', venueId: 'v1', name: 'Leche', recipeLines: [], modifiers })
 
@@ -37,5 +42,47 @@ describe('deleteRawMaterial · un insumo que usa un extra no se borra', () => {
     expect(prisma.rawMaterial.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'rm1' }, data: expect.objectContaining({ active: false, deletedBy: 's1' }) }),
     )
+  })
+})
+
+// hz:e178c47d:D1: borrar un insumo que viene en camino escondía la mercancía al recibirla. Se niega y dice qué orden lo trae.
+describe('deleteRawMaterial · un insumo con una compra en camino no se borra', () => {
+  beforeEach(() => jest.resetAllMocks())
+
+  const insumo = { id: 'rm1', venueId: 'v1', name: 'Leche', recipeLines: [], modifiers: [] }
+
+  it('con una orden abierta que lo trae, se niega y dice el folio y su estado', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(insumo)
+    ;(pedidoEnOrdenesAbiertas as jest.Mock).mockResolvedValue([
+      { rawMaterialId: 'rm1', productId: null, totalDeOrdenes: 1, ordenes: [{ id: 'po1', orderNumber: 'OC-12', status: 'SENT' }] },
+    ])
+
+    await expect(deleteRawMaterial('v1', 'rm1', 's1')).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('No se puede borrar «Leche»: viene en la orden OC-12'),
+    })
+    expect(pedidoEnOrdenesAbiertas).toHaveBeenCalledWith('v1', { rawMaterialIds: ['rm1'] })
+    expect(prisma.rawMaterial.update).not.toHaveBeenCalled()
+  })
+
+  it('con varias órdenes, dice cuántas', async () => {
+    ;(prisma.rawMaterial.findFirst as jest.Mock).mockResolvedValue(insumo)
+    ;(pedidoEnOrdenesAbiertas as jest.Mock).mockResolvedValue([
+      {
+        rawMaterialId: 'rm1',
+        productId: null,
+        totalDeOrdenes: 4,
+        ordenes: [
+          { id: 'po1', orderNumber: 'OC-12', status: 'SENT' },
+          { id: 'po2', orderNumber: 'OC-13', status: 'DRAFT' },
+          { id: 'po3', orderNumber: 'OC-14', status: 'APPROVED' },
+        ],
+      },
+    ])
+
+    await expect(deleteRawMaterial('v1', 'rm1', 's1')).rejects.toMatchObject({
+      message: expect.stringContaining('viene en 4 órdenes abiertas (OC-12, OC-13, OC-14 y 1 más)'),
+    })
+    expect(prisma.rawMaterial.update).not.toHaveBeenCalled()
   })
 })
