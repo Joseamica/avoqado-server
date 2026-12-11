@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5991d001c657bb12fb7846cecb73e9a658228297
+sourceRef: af2fd3b80e4c77c83f45bcccba4c092efd043005
 keywords:
   - recibir traslado
   - llegó un traslado

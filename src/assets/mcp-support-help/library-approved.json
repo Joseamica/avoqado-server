@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T15:55:00.766Z",
-  "approvedHash": "7ee656d8c94df9e8af62f7a793646bf776c84f4c974cd32957cab4b4323d651f",
+  "approvedAt": "2026-12-11T16:01:40.279Z",
+  "approvedHash": "33c281c45b74464dcea98d68fe07c519d28101c1ee8f79d4ebff58b772ccec86",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -165,7 +165,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/despachar-traslado": {
-      "sha256": "29fd13cfe7402ccdf177c4149ad7996185bd886d0b8366d1152ff5a8074b35dc",
+      "sha256": "bb08ef3231f9641c0760ec5a20e8f912c17f9b5638b19a24d326f8aaad6e2ad8",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
@@ -193,7 +193,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-traslado": {
-      "sha256": "27e50b866397633a618bce2836d0e48ea5cd7f121d88b826bc1480ed4fa0e3d6",
+      "sha256": "f6c57c3a8241fa8ca9af1f76b615b42e7c08158a3989c6713ddb02df2c965cdc",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive"
@@ -842,7 +842,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/despachar-traslado": {
-      "sha256": "c4c4896360cd4e540bad17e0bd3aa6fe82a8c2f42e3517502ca60f0433b6c932",
+      "sha256": "be78882a1e09979e23c683cc4fd384f5d0b7243a702f82df182fe1e7dbe894ce",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -896,7 +896,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-traslado": {
-      "sha256": "24abf85432503b338fcd8dbad3d9758739155ddd285e22ab1c0ac20a3e6ea470",
+      "sha256": "58a0bd4eea01c37223549ad8441c2ce1403b1576836de7a2ba8939eb2139e399",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -1717,7 +1717,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/despachar-traslado": {
-      "sha256": "339724e2548608a346b63ae10c2c06caf58b4abd06fb2fa1f53357e04c8752a3",
+      "sha256": "faa360662fd39ac37214f70d99c6f67620cdc93e4db05878b8e63c789b201996",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
@@ -1745,7 +1745,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-traslado": {
-      "sha256": "9af9fa0c77bd2876c179ca4c5b7e890dc2373689e3455bc12ff6b3a96a7ce2d5",
+      "sha256": "e253f51f6906187a1e49b409ebdaaeb04d7507315cb1520eadf0a19778d79cba",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive"

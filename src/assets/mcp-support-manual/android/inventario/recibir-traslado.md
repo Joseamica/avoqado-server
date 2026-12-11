@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6beccdfba795ef27cf25c6fc98cc48e285f324aa
+sourceRef: 503b1525efbaafc5de772615acd9305a88eb1e14
 versionMin: 2.22.2
 keywords:
   - recibir traslado
