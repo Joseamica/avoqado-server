@@ -37,7 +37,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers().setSystemTime(AHORA)
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
-  mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1' })
+  mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM' })
   tx.supplierPricing.create.mockResolvedValue({ id: 'nueva' })
 })
 afterEach(() => jest.useRealTimers())
@@ -59,7 +59,21 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
       rawMaterialId: 'rm_1',
       active: true,
       OR: [{ effectiveTo: null }, { effectiveTo: { gt: AHORA } }],
+      pricePerUnit: { gt: 0 },
+      unit: 'KILOGRAM',
     })
+  })
+
+  it('🔴 una tarifa que el reorden no puede usar ($0 o en otra unidad) no cuenta como suya: se reemplaza', async () => {
+    // Es lo que la guía del reorden pide («vuelve a elegir a su proveedor y guarda»): la búsqueda sólo encuentra tarifas usables,
+    // así que con una inservible no encuentra nada y da de alta la nueva (desactivando la vieja, como siempre).
+    tx.supplierPricing.findFirst.mockResolvedValue(null)
+
+    await ligar({ onlyIfMissing: true })
+
+    expect(tx.supplierPricing.findFirst.mock.calls[0][0].where).toMatchObject({ pricePerUnit: { gt: 0 }, unit: 'KILOGRAM' })
+    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1)
+    expect(tx.supplierPricing.create).toHaveBeenCalledTimes(1)
   })
 
   it('un proveedor recién agregado (sin tarifa) sí recibe la suya', async () => {

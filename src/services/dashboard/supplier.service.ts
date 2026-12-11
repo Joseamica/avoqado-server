@@ -331,9 +331,16 @@ export async function createSupplierPricing(
     const ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
     if (data.onlyIfMissing) {
-      // D3: guardar un insumo en el panel ya no pisa el precio propio de cada proveedor ni su tarifa programada.
+      // D3: guardar un insumo en el panel ya no pisa el precio propio de cada proveedor ni su tarifa programada. Una tarifa que el
+      // reorden no puede usar ($0 o en otra unidad que el insumo, `tarifaUsable`) no cuenta: volver a elegir al proveedor la corrige,
+      // como dice la guía del reorden.
       const suya = await tx.supplierPricing.findFirst({
-        where: { ...deEsteInsumo, OR: [{ effectiveTo: null }, { effectiveTo: { gt: ahora } }] },
+        where: {
+          ...deEsteInsumo,
+          OR: [{ effectiveTo: null }, { effectiveTo: { gt: ahora } }],
+          pricePerUnit: { gt: 0 },
+          unit: rawMaterial.unit,
+        },
       })
       if (suya) return { pricing: suya, creada: false }
     }
