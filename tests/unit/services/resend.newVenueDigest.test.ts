@@ -58,7 +58,8 @@ describe('sendNewVenueOnboardingDigest', () => {
   beforeEach(() => {
     jest.resetModules()
     mockSend.mockReset()
-    delete process.env.RESEND_API_KEY
+    // Vacía, no `delete`: al cargar Prisma se relee el `.env` y revive una llave borrada; una vacía no la pisa.
+    process.env.RESEND_API_KEY = ''
     delete process.env.ONBOARDING_NOTIFICATIONS_EMAIL
   })
 

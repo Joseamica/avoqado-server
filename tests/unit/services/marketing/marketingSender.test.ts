@@ -126,7 +126,8 @@ describe('emailService.sendEmailWithResult', () => {
   it('🔴 transient:true cuando el servicio no está disponible (config, no destinatario) — reintentable', async () => {
     await jest.isolateModulesAsync(async () => {
       const previousKey = process.env.RESEND_API_KEY
-      delete process.env.RESEND_API_KEY
+      // Vacía, no `delete`: al cargar Prisma se relee el `.env` y revive una llave borrada; una vacía no la pisa.
+      process.env.RESEND_API_KEY = ''
 
       try {
         const freshModule = await import('@/services/email.service')

@@ -78,21 +78,41 @@ const almacenPorIp = new AlmacenPorVentana()
 const almacenPorNegocio = new AlmacenPorVentana()
 
 /**
- * Resta la petición que salió bien, en la MISMA ventana en la que se contó. La ficha es el `Date` propio que devolvió el almacén al
+ * Resta la petición en la MISMA ventana en la que se contó, cuando le toca devolverse. La ficha es el `Date` propio que devolvió el almacén al
  * contarla (`resetTime`, atado a su registro); al terminar, `devolverEnVentana` resta sólo en ese registro, en el mismo tramo síncrono.
  * No hay promesa que pueda quedarse sin manejar (Codex r3 #3).
+ *
+ * Se devuelve cuando:
+ *  - `tambienSiSalioBien(req)` y la respuesta fue < 400 (el checador y el login de la TPV, desde na526456; la autorización de gerente
+ *    para registrar huellas, `teams:update`, desde la revisión final de la huella #1); o
+ *  - el controlador marcó `res.locals.pinAcerto` (hz:45c542ef:D1, Codex plan-c-r3 #15): la huella de esa persona se rechazó, pero el PIN
+ *    que llegó era el CORRECTO de ella. Un PIN ajeno o inventado no lo marca y gasta intento como hoy.
  */
-function devolverSiSalioBien(almacen: AlmacenPorVentana, llave: (req: Request) => string, propiedad: string): RequestHandler {
+function devolverEnSuVentana(
+  almacen: AlmacenPorVentana,
+  llave: (req: Request) => string,
+  propiedad: string,
+  tambienSiSalioBien: (req: Request) => boolean,
+): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     const ventana = (req as unknown as Record<string, RateLimitInfo | undefined>)[propiedad]?.resetTime as Date | undefined
     if (ventana === undefined) return next() // el limitador se saltó (sin negocio en la ruta): no contó nada
     const clave = llave(req)
+    const devolverLoQueSalgaBien = tambienSiSalioBien(req)
     res.once('finish', () => {
-      if (res.statusCode < 400) almacen.devolverEnVentana(clave, ventana)
+      if ((devolverLoQueSalgaBien && res.statusCode < 400) || res.locals?.pinAcerto === true) almacen.devolverEnVentana(clave, ventana)
     })
     next()
   }
 }
+
+/** Resta la petición que salió bien (y la del PIN correcto con la huella rechazada), en la MISMA ventana en la que se contó. */
+const devolverSiSalioBien = (almacen: AlmacenPorVentana, llave: (req: Request) => string, propiedad: string) =>
+  devolverEnSuVentana(almacen, llave, propiedad, () => true)
+
+/** Resta SÓLO la del PIN correcto con la huella rechazada: lo que sale bien SIGUE contando (cambiar de usuario). */
+const devolverSiElPinAcerto = (almacen: AlmacenPorVentana, llave: (req: Request) => string, propiedad: string) =>
+  devolverEnSuVentana(almacen, llave, propiedad, () => false)
 
 /**
  * Per-IP rate limiter
@@ -266,16 +286,28 @@ export const pinMasterRateLimiter = [masterIpRateLimiter, masterVenueRateLimiter
  * sesión" a alguien que nunca intentó entrar. Aquí el mensaje dice lo que pasó.
  *
  * Los topes son los mismos; lo que cambia es que el presupuesto ya no se comparte.
+ *
+ * 🔴 La autorización para registrar huellas (`permission: 'teams:update'`) que sale bien (< 400) se devuelve en su ventana
+ * (hz:45c542ef:D1, revisión final #1, acota Codex código r1 #10): registrar a un equipo pide una autorización de gerente por
+ * persona, y contarlas dejaba a todo el local —también a las apps viejas— con «Demasiados intentos de autorización» a la undécima
+ * alta. Las DEMÁS autorizaciones cuentan lo que sale bien, como siempre (un tope de volumen para lo que mueve dinero). Un PIN
+ * equivocado gasta en todas: 10 por IP y 20 por negocio cada 15 min en producción. Y en todas se devuelve el PIN correcto del
+ * gerente con su huella rechazada (`res.locals.pinAcerto`).
  */
+const llaveOverridePorIp = (req: Request) => `pin-override:ip:${req.ip || req.socket.remoteAddress || 'unknown'}`
+const llaveOverridePorNegocio = (req: Request) => `pin-override:venue:${req.params.venueId || 'unknown'}`
+const almacenOverridePorIp = new AlmacenPorVentana()
+const almacenOverridePorNegocio = new AlmacenPorVentana()
+
 const overrideIpRateLimiter: RateLimitRequestHandler = rateLimit({
   windowMs: RATE_LIMIT_CONFIG.IP.windowMs,
   max: RATE_LIMIT_CONFIG.IP.max,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => {
-    const ip = req.ip || req.socket.remoteAddress || 'unknown'
-    return `pin-override:ip:${ip}`
-  },
+  // Almacén propio sólo para poder devolver el intento del PIN correcto con la huella rechazada (hz:45c542ef:D1); cuenta igual.
+  store: almacenOverridePorIp,
+  requestPropertyName: 'topeOverridePorIp',
+  keyGenerator: llaveOverridePorIp,
   handler: (req: Request, res: Response) => {
     logger.warn('🚨 Rate limit de autorización por PIN excedido (por IP)', {
       ipAddress: req.ip || req.socket.remoteAddress || 'unknown',
@@ -297,7 +329,9 @@ const overrideVenueRateLimiter: RateLimitRequestHandler = rateLimit({
   max: RATE_LIMIT_CONFIG.VENUE.max,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => `pin-override:venue:${req.params.venueId || 'unknown'}`,
+  store: almacenOverridePorNegocio,
+  requestPropertyName: 'topeOverridePorNegocio',
+  keyGenerator: llaveOverridePorNegocio,
   skip: (req: Request) => !req.params.venueId,
   handler: (req: Request, res: Response) => {
     logger.warn('🚨 Rate limit de autorización por PIN excedido (por venue)', {
@@ -314,7 +348,18 @@ const overrideVenueRateLimiter: RateLimitRequestHandler = rateLimit({
   },
 })
 
-export const pinOverrideRateLimiter = [overrideIpRateLimiter, overrideVenueRateLimiter]
+/** Los dos limitadores, sin la devolución: los comparte `noInstrumentPinRateLimiter` (misma cubeta física, mismas instancias). */
+const overrideLimiters = [overrideIpRateLimiter, overrideVenueRateLimiter]
+
+/** ¿Es la autorización para registrar huellas? Se lee el cuerpo sin validar (el limitador va antes): sólo decide qué se devuelve. */
+const esAutorizacionDeHuellas = (req: Request) => (req.body as { permission?: unknown } | undefined)?.permission === 'teams:update'
+
+/** La autorización de gerente: sus dos topes; la de registrar huellas que sale bien no gasta (y nadie gasta el PIN correcto con su huella rechazada). */
+export const pinOverrideRateLimiter: RequestHandler[] = [
+  ...overrideLimiters,
+  devolverEnSuVentana(almacenOverridePorIp, llaveOverridePorIp, 'topeOverridePorIp', esAutorizacionDeHuellas),
+  devolverEnSuVentana(almacenOverridePorNegocio, llaveOverridePorNegocio, 'topeOverridePorNegocio', esAutorizacionDeHuellas),
+]
 
 /**
  * La declaración del cajero «no se presentó tarjeta» (plan 16-sep, Task 4) — LA MISMA cubeta que la autorización por PIN
@@ -331,8 +376,11 @@ export const pinOverrideRateLimiter = [overrideIpRateLimiter, overrideVenueRateL
  */
 const sinSupervisorPin = (req: Request) => typeof (req.body as { supervisorPin?: unknown } | undefined)?.supervisorPin !== 'string'
 
-/** La declaración sin PIN no toca la cubeta; con PIN comparte EXACTAMENTE la del override de gerente (mismas instancias ⇒ mismo Store). */
-export const noInstrumentPinRateLimiter: RequestHandler[] = pinOverrideRateLimiter.map(
+/**
+ * La declaración sin PIN no toca la cubeta; con PIN comparte EXACTAMENTE la del override de gerente (mismas instancias ⇒ mismo
+ * Store) y cuenta todo lo que pasa, también lo que sale bien (revisión final de la huella #1: como en develop).
+ */
+export const noInstrumentPinRateLimiter: RequestHandler[] = overrideLimiters.map(
   limiter => (req: Request, res: Response, next: NextFunction) => (sinSupervisorPin(req) ? next() : limiter(req, res, next)),
 )
 
@@ -369,11 +417,18 @@ function llaveDeRelevo(req: Request): string {
   return `pin-switch:ip:${req.ip || req.socket.remoteAddress || 'unknown'}`
 }
 
+const llaveRelevoPorNegocio = (req: Request) => `pin-switch:venue:${req.params.venueId || 'unknown'}`
+const almacenRelevoPorSesion = new AlmacenPorVentana()
+const almacenRelevoPorNegocio = new AlmacenPorVentana()
+
 const switchUserDeviceRateLimiter: RateLimitRequestHandler = rateLimit({
   windowMs: RATE_LIMIT_CONFIG.IP.windowMs,
   max: RATE_LIMIT_CONFIG.IP.max,
   standardHeaders: true,
   legacyHeaders: false,
+  // Almacén propio sólo para poder devolver el intento del PIN correcto con la huella rechazada (hz:45c542ef:D1); cuenta igual.
+  store: almacenRelevoPorSesion,
+  requestPropertyName: 'topeRelevoPorSesion',
   keyGenerator: llaveDeRelevo,
   handler: (req: Request, res: Response) => {
     logger.warn('🚨 Rate limit de cambio de usuario excedido (por aparato)', {
@@ -396,7 +451,9 @@ const switchUserVenueRateLimiter: RateLimitRequestHandler = rateLimit({
   max: RATE_LIMIT_CONFIG.VENUE.max,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req: Request) => `pin-switch:venue:${req.params.venueId || 'unknown'}`,
+  store: almacenRelevoPorNegocio,
+  requestPropertyName: 'topeRelevoPorNegocio',
+  keyGenerator: llaveRelevoPorNegocio,
   skip: (req: Request) => !req.params.venueId,
   handler: (req: Request, res: Response) => {
     logger.warn('🚨 Rate limit de cambio de usuario excedido (por venue)', {
@@ -413,7 +470,13 @@ const switchUserVenueRateLimiter: RateLimitRequestHandler = rateLimit({
   },
 })
 
-export const pinSwitchUserRateLimiter = [switchUserDeviceRateLimiter, switchUserVenueRateLimiter]
+/** Cambiar de usuario y destapar el candado: sus dos topes, y la devolución del intento sólo cuando la huella se rechazó con el PIN correcto. */
+export const pinSwitchUserRateLimiter: RequestHandler[] = [
+  switchUserDeviceRateLimiter,
+  switchUserVenueRateLimiter,
+  devolverSiElPinAcerto(almacenRelevoPorSesion, llaveDeRelevo, 'topeRelevoPorSesion'),
+  devolverSiElPinAcerto(almacenRelevoPorNegocio, llaveRelevoPorNegocio, 'topeRelevoPorNegocio'),
+]
 
 /**
  * Bloqueo de pantalla — «aprender el PIN» (`POST …/auth/screen-lock/learn`): cubeta PROPIA y SÓLO por sesión, 5 cada 15 min
@@ -444,4 +507,35 @@ export const pinScreenLockLearnRateLimiter: RateLimitRequestHandler = rateLimit(
     })
   },
 })
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1, Codex plan-c-r3 #14/#15): «empezar el alta» (`POST …/dactilar/altas`), donde la persona
+ * acepta el permiso tecleando su PIN. Cubeta PROPIA por sesión (la llave de `llaveDeRelevo`, con su prefijo), 10 cada 15 min en
+ * producción, y devuelve lo que sale bien (`devolverSiSalioBien`): registrar a todo el equipo no gasta intentos, y nunca toca la
+ * cubeta de «Cambiar usuario» ni la del override. Un PIN equivocado (422) sí gasta.
+ */
+const llaveDeAltaDactilar = (req: Request) => `pin-alta-dactilar:${llaveDeRelevo(req)}`
+const almacenAltaDactilar = new AlmacenPorVentana()
+const altaDactilarRateLimiter: RateLimitRequestHandler = rateLimit({
+  windowMs: RATE_LIMIT_CONFIG.IP.windowMs,
+  max: RATE_LIMIT_CONFIG.IP.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: almacenAltaDactilar,
+  requestPropertyName: 'topeAltaDactilar',
+  keyGenerator: llaveDeAltaDactilar,
+  handler: (req: Request, res: Response) => {
+    logger.warn('🚨 Rate limit de registrar huella excedido (por sesión)', { venueId: req.params.venueId || 'unknown', endpoint: req.path })
+    res.status(429).json({
+      error: 'RATE_LIMIT_EXCEEDED',
+      code: 'RATE_LIMIT_EXCEEDED',
+      message: 'Demasiados intentos. Espera 15 minutos.',
+      retryAfter: 15 * 60,
+    })
+  },
+})
+export const pinAltaDactilarRateLimiter: RequestHandler[] = [
+  altaDactilarRateLimiter,
+  devolverSiSalioBien(almacenAltaDactilar, llaveDeAltaDactilar, 'topeAltaDactilar'),
+]
+
 export { llaveDeRelevo as __llaveDeRelevoParaPruebas }

@@ -888,8 +888,13 @@ export function savedGuidesNeed(
  * grande (ANDROID) a 184 (221 con el 20 %), así que sube a 230 (191 entre 1.2). Ninguna app pasa de 220, así que con 220 y con
  * 230 la petición de hoy es la misma; las 4 guías de más agregan ~280 tokens (~US$0.00003 por mensaje sin caché), lejos del tope
  * de la barra 7.
+ * Huella en lugar del PIN (hz:45c542ef:D1, 8-dic): «Registrar huellas» y «Entrar con la huella» llevan WINDOWS a 178 (214 con
+ * el 20 %), así que sube a 220 (183 entre 1.2). Las 2 guías de más agregan ~140 tokens (~US$0.000016 por mensaje sin caché),
+ * lejos del tope de la barra 7.
+ *   (Con «Caja que no falla», la huella cabe en 230; si una app pasa de 230 tras unir, la prueba lo dice.) * Huella + guías de traslados y de reintentar tarjeta (10-dic, hz:45c542ef:D1): la app más grande llega a 193 (231 con el 20 %),
+ * así que sube a 240 (200 entre 1.2); ~70 tokens más por cada 10 guías, lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 230
+export const UNDERSTAND_INDEX_CAP = 240
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))
