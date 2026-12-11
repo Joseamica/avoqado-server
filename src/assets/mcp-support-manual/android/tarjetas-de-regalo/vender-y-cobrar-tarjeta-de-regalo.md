@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.22
 sourceRepo: avoqado-android
-sourceRef: 893df2a8d057c942071e6d66c12cc135cf0e807c
+sourceRef: 1bc8b56ea16f380ec6a7886fe1663fbdb3866d03
 deviceTested: 2026-11-18
 keywords:
   - tarjeta de regalo
@@ -20,6 +20,7 @@ keywords:
   - certificado de regalo
   - cobro con saldo sin confirmar
   - comprobando el cobro con saldo
+  - pide a alguien con permiso de tarjetas de regalo
 ---
 
 ## Antes de empezar
@@ -39,8 +40,9 @@ Si en *Atajos* no sale *Tarjeta de regalo*, este aparato no tiene las tarjetas d
 
 - Si aparece «Las tarjetas de regalo están apagadas. Pídele a un administrador o al dueño que las prenda.», todavía no se pueden vender en este negocio.
 - Si aparece «La tarjeta se vende en su propia cuenta. Cobra o guarda esta venta primero.», cobra o guarda la venta del carrito y vuelve a *Vender tarjeta*.
-- Si aparece «Comprobando el cobro con saldo…», no vuelvas a cobrar con la tarjeta. Si tocas *Lo reviso después*, el aparato lo revisa solo cuando vuelve la conexión: sale «Cobro con saldo recuperado» (sí se cobró) o «Hay una venta por recuperar» (no se cobró: toca *Recuperar venta*).
+- Si aparece «Comprobando el cobro con saldo…», no vuelvas a cobrar con la tarjeta. Si tocas *Lo reviso después*, el aparato lo revisa solo cuando vuelve la conexión: sale «Cobro con saldo recuperado» (sí se cobró) o «Hay una venta por recuperar» (no se cobró: toca *Recuperar venta*). «Cobro con saldo recuperado» le sale a quien esté en esa sucursal, aunque la app se haya cerrado o haya entrado otra persona, hasta que alguien toque *Entendido*.
 - Si arriba del carrito sale «Cobro con saldo sin confirmar: se pidieron $…», un cobro con tarjeta de regalo de este aparato sigue sin respuesta y todavía puede cobrarse: no vuelvas a cobrar esa venta, ni con la tarjeta ni en efectivo. Se quita sola cuando el cobro se confirma o se rechaza. Esa franja llega con una versión nueva de la app; si no la ves, igual no cobres otra vez esa venta.
+- Si esa franja además dice «Pide a alguien con permiso de tarjetas de regalo que entre para revisarlo.», quien tiene la sesión no puede revisar ese cobro: que entre por *Cambiar usuario* alguien con permiso de cobrar con tarjetas de regalo (de fábrica, cajero, gerente, administrador o dueño). El aparato lo revisa solo en cuanto esa persona entra.
 - Si aparece *Teléfono* al consultar, también puedes buscarla por el teléfono del cliente: toca *Teléfono*, escribe sus 10 dígitos y toca *Pedir código*; luego escribe el *Código de 6 dígitos* que le llega por WhatsApp (sólo si ese teléfono tiene tarjetas de regalo) y toca *Verificar*.
 - Si en el cobro la fila *Tarjeta de regalo* sale apagada con «Para pagar con tarjeta de regalo, la venta necesita artículos del catálogo.», la venta sólo trae montos tecleados: con saldo se pagan ventas con productos del catálogo.
 
