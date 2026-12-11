@@ -524,6 +524,8 @@ export async function applyCouponCode(
 
       // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
       await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
+      // Bajo el candado: los renglones de la cuenta (la cortesía queda en ellos, hz:6bbbf4a8:D1) y la regla de la ronda (abajo).
+      const renglones = await renglonesParaReparto(tx, orderId)
       // Create order discount record
       const orderDiscount = await tx.orderDiscount.create({
         data: {
@@ -546,6 +548,9 @@ export async function applyCouponCode(
               // 🔴 hz:6bbbf4a8:D1: la cortesía regala toda la cuenta, el combo incluido (su importe ya lo cuenta), como «Cortesía en la
               // cuenta» del POS y la cola sin red; repartida sin él, guardaba más de lo que repartía y la factura no cuadraba.
               conPromociones: discount.type === 'COMP',
+              // Codex r1 #2 y #1: queda en los renglones que regaló (una ronda posterior no la mueve) y baja si pierde lugar.
+              base: discount.type === 'COMP' ? renglones.map(r => r.id) : null,
+              guardaLoQueCabe: discount.type === 'COMP',
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
             }),
           ),
@@ -557,7 +562,6 @@ export async function applyCouponCode(
       // 8-dic «A»), igual que el motor y el POS. Antes se guardaba el % sobre lo que quedaba de la CABECERA (que cuenta los combos) y la
       // siguiente ronda lo re-derivaba sin la promoción: un 50 % sobre $100 + combo $100 guardaba $100 y luego la cuenta SUBÍA $50.
       // Ahora lo que se ve al aplicar es lo que deja la ronda. Sin renglones (cuenta sin productos) se queda lo calculado arriba.
-      const renglones = await renglonesParaReparto(tx, orderId)
       const recalcula = renglones.length > 0
       const filas = recalcula ? await filasDeLaOrden(tx, orderId) : []
       const { montosRederivados, descuento } = recalcula

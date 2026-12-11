@@ -1991,6 +1991,25 @@ describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo re
     expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 120, reparte: 120, renglones: { a: 4000, b: 4000, combo: 4000 } })
   })
 
+  it('Codex r1 #1 y #2: el cupón y el catálogo nacen ligados a los renglones que regalan (combo incluido) y «guardan lo que les cabe»', async () => {
+    const nuevas = mesa()
+    await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)
+    expect(nuevas[0].reparto).toMatchObject({ base: ['a', 'b', 'combo'], guardaLoQueCabe: true })
+    const otras = mesa()
+    await tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff', {})
+    expect(otras[0].reparto).toMatchObject({ base: ['a', 'b', 'combo'], guardaLoQueCabe: true })
+  })
+
+  it('Codex r1 #3: la cortesía AUTOMÁTICA no toca el combo (invariante 7 de promociones: nada automático se encima a una promoción)', async () => {
+    const nuevas = mesa()
+    const automatica = { ...cortesia, isAutomatic: true }
+    tx.discount.findFirst.mockResolvedValue(automatica)
+    tx.discount.findMany.mockResolvedValue([automatica])
+    await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')
+    expect(nuevas).toHaveLength(1)
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 200, reparte: 200, renglones: { a: 10000, b: 10000 } })
+  })
+
   it('control — el cupón de % sigue sin tocar el combo (D5, founder 8-dic «A»)', async () => {
     const nuevas = mesa()
     const diez = { ...cortesia, type: 'PERCENTAGE', value: 10 }

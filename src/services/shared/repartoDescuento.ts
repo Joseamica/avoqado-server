@@ -172,6 +172,8 @@ export function nuevoRepartoDeCuenta(o: {
   base?: string[] | null
   tope?: number | null
   sobreLoRebajado?: boolean
+  /** hz:6bbbf4a8:D1: la cortesía de toda la cuenta (como el fijo de D6) baja a lo que reparte si pierde lugar; nunca sube. */
+  guardaLoQueCabe?: boolean
 }): RepartoDescuento {
   const base = o.base && o.base.length > 0 ? [...new Set(o.base)].sort(porId) : null
   return {
@@ -183,6 +185,7 @@ export function nuevoRepartoDeCuenta(o: {
     renglones: {},
     ...(o.tope != null ? { tope: o.tope } : {}),
     ...(o.sobreLoRebajado !== false ? { sobreLoRebajado: true } : {}),
+    ...(o.guardaLoQueCabe ? { guardaLoQueCabe: true } : {}),
   }
 }
 
