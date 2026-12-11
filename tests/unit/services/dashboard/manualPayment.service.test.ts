@@ -47,6 +47,8 @@ import { Prisma } from '@prisma/client'
 jest.mock('@/services/shared/cuentaCancelada', () => ({
   ...jest.requireActual('@/services/shared/cuentaCancelada'),
   notarDineroEnFolioCerradoEnTx: jest.fn().mockResolvedValue(undefined),
+  // hz:1c778b64:D1: ninguna cuenta de esta suite la anuló la limpieza automática (se prueba en `manualPayment.folioCancelado.test.ts`).
+  anuladaPorLaLimpiezaEnTx: jest.fn().mockResolvedValue(false),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
