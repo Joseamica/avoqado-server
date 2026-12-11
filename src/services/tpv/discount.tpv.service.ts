@@ -543,7 +543,9 @@ export async function applyCouponCode(
           reparto: comoJson(
             // hz:9520ac8a:D2: nace como la deja la ronda (D5: el % de cuenta no cuenta los combos); el recálculo de abajo la confirma.
             nuevoRepartoDeCuenta({
-              conPromociones: false,
+              // 🔴 hz:6bbbf4a8:D1: la cortesía regala toda la cuenta, el combo incluido (su importe ya lo cuenta), como «Cortesía en la
+              // cuenta» del POS y la cola sin red; repartida sin él, guardaba más de lo que repartía y la factura no cuadraba.
+              conPromociones: discount.type === 'COMP',
               tope: discount.type === 'PERCENTAGE' && discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null,
             }),
           ),

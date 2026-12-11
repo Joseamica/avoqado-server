@@ -1873,3 +1873,136 @@ describe('D4 — un descuento con cupón sólo se da con su código', () => {
     expect(r.applied).toBe(1)
   })
 })
+
+// 🔴 hz:6bbbf4a8:D1: la cortesía de TODA la cuenta regala toda la cuenta, el combo incluido, igual que «Cortesía en la cuenta» del POS, la
+// cortesía del catálogo en Mesas del POS (D13 «b», founder 5-dic), la cortesía a mano del motor (`conPromociones: true`) y la cola sin red
+// de la TPV. Antes, en la TPV, el cupón guardaba lo que quedaba de la cuenta CON el combo pero lo repartía SIN él (desde 11fc4fef5, 9-dic),
+// y la del catálogo se medía sin el combo pero contra lo que valían A y B ANTES de otros descuentos: guardaban más de lo que repartían, y
+// la factura con IVA mezclado se bloqueaba (el lector fiscal rechaza un reparto incompleto).
+describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo reparte lo mismo que guarda', () => {
+  const renglon = (id: string, orderPromotionId: string | null = null) => ({
+    id,
+    productId: `p-${id}`,
+    product: { id: `p-${id}`, categoryId: 'c1', taxRate: 0 },
+    quantity: 1,
+    unitPrice: 100,
+    total: 100,
+    taxAmount: 0,
+    orderPromotionId,
+    modifiers: [],
+  })
+  // A y B de $100 y un combo de $100 (renglón de promoción).
+  const items = [renglon('a'), renglon('b'), renglon('combo', 'op')]
+  const cincuentaDeCuenta = {
+    id: 'previa',
+    discountId: 'previa',
+    type: 'PERCENTAGE',
+    value: 50,
+    amount: 100,
+    taxReduction: 0,
+    appliedToItemIds: [],
+    createdAt: new Date(0),
+    reparto: { v: 1, alcance: 'CUENTA', conPromociones: false, espejo: false, renglones: { a: 5000, b: 5000 }, sobreLoRebajado: true },
+  }
+  const cortesia = { ...discount, id: 'cortesia', name: 'Cortesía', type: 'COMP', value: 100, scope: 'ORDER', isAutomatic: false }
+
+  function mesa(previas: any[] = []) {
+    const yaDescontado = previas.reduce((s, f) => s + f.amount, 0)
+    tx.order.findUnique.mockResolvedValue({
+      ...order(),
+      subtotal: 300,
+      discountAmount: yaDescontado,
+      taxAmount: 0,
+      total: 300 - yaDescontado,
+      orderDiscounts: previas,
+      items,
+    })
+    tx.orderItem.findMany.mockResolvedValue(items.map(x => ({ ...x, discountAmount: 0, product: { categoryId: 'c1' } })))
+    tx.discount.findFirst.mockResolvedValue(cortesia)
+    tx.discount.findMany.mockResolvedValue([cortesia])
+    const cupon = {
+      id: 'coupon',
+      code: 'GRATIS',
+      active: true,
+      discount: cortesia,
+      minPurchaseAmount: null,
+      maxUses: null,
+      currentUses: 0,
+      maxUsesPerCustomer: 1,
+      validFrom: null,
+      validUntil: null,
+      _count: { redemptions: 0 },
+    }
+    tx.couponCode.findFirst.mockResolvedValue(cupon)
+    const nuevas: any[] = []
+    tx.orderDiscount.create.mockImplementation(async ({ data }: any) => {
+      const fila = { id: `n${nuevas.length}`, createdAt: new Date(nuevas.length + 1), appliedToItemIds: [], ...data }
+      nuevas.push(fila)
+      return fila
+    })
+    tx.orderDiscount.findMany.mockImplementation(async () => [...previas, ...nuevas])
+    return nuevas
+  }
+  /** Lo que la fila guarda y lo que reparte al final (la última escritura de la sincronización sobre ella). */
+  function guardaYReparte(fila: any) {
+    const escrituras = tx.orderDiscount.update.mock.calls.filter(([a]: any) => a.where.id === fila.id).map(([a]: any) => a.data)
+    const ultima = [...escrituras].reverse()
+    const amount = Number(ultima.find((d: any) => d.amount !== undefined)?.amount ?? fila.amount)
+    const renglones = (ultima.find((d: any) => d.reparto)?.reparto ?? fila.reparto).renglones as Record<string, number>
+    return { guarda: amount, reparte: Object.values(renglones).reduce((s, c) => s + c, 0) / 100, renglones }
+  }
+
+  it('cupón de cortesía: guarda $300 y los reparte en A, B y el combo (antes repartía $200: la mesa en $0 y la factura bloqueada)', async () => {
+    const nuevas = mesa()
+    expect(await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)).toMatchObject({ success: true, amount: 300 })
+    expect(nuevas[0].reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: true })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 300, reparte: 300, renglones: { a: 10000, b: 10000, combo: 10000 } })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 300 }) }))
+  })
+
+  it('cupón de cortesía tras un 50 % de la cuenta: guarda los $200 que quedan y los reparte (el combo completo)', async () => {
+    const nuevas = mesa([cincuentaDeCuenta])
+    expect(await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)).toMatchObject({ success: true, amount: 200 })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 200, reparte: 200, renglones: { a: 5000, b: 5000, combo: 10000 } })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 300 }) }))
+  })
+
+  it('cortesía del catálogo: regala también el combo (antes guardaba $200 y la mesa cobraba el combo, distinto que sin red y que el POS)', async () => {
+    const nuevas = mesa()
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff', {})).toMatchObject({ success: true, amount: 300 })
+    expect(nuevas[0].reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: true })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 300, reparte: 300, renglones: { a: 10000, b: 10000, combo: 10000 } })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 300 }) }))
+  })
+
+  it('cortesía del catálogo tras un 50 % de la cuenta: guarda los $200 que quedan y los reparte (antes guardaba $200 y repartía $100)', async () => {
+    const nuevas = mesa([cincuentaDeCuenta])
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff', {})).toMatchObject({ success: true, amount: 200 })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 200, reparte: 200, renglones: { a: 5000, b: 5000, combo: 10000 } })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 300 }) }))
+  })
+
+  it('cortesía del catálogo CON tope de $120: rebaja hasta su tope, repartida también en el combo (como la cortesía con tope de Mesas)', async () => {
+    const nuevas = mesa()
+    const conTope = { ...cortesia, maxDiscountAmount: 120 }
+    tx.discount.findFirst.mockResolvedValue(conTope)
+    tx.discount.findMany.mockResolvedValue([conTope])
+    expect(await tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff', {})).toMatchObject({ success: true, amount: 120 })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 120, reparte: 120, renglones: { a: 4000, b: 4000, combo: 4000 } })
+  })
+
+  it('control — el cupón de % sigue sin tocar el combo (D5, founder 8-dic «A»)', async () => {
+    const nuevas = mesa()
+    const diez = { ...cortesia, type: 'PERCENTAGE', value: 10 }
+    tx.couponCode.findFirst.mockResolvedValue({ ...(await tx.couponCode.findFirst()), discount: diez })
+    expect(await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)).toMatchObject({ success: true, amount: 20 })
+    expect(nuevas[0].reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: false })
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 20, reparte: 20, renglones: { a: 1000, b: 1000 } })
+  })
+
+  it('control — sin permiso de cortesía, el cupón y el catálogo siguen rechazándose (403)', async () => {
+    mesa()
+    await expect(tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', false)).rejects.toThrow('No tienes permiso para dar cortesías')
+    await expect(tpv.applyPredefinedDiscount('venue', 'order', 'cortesia', 'staff')).rejects.toThrow('No tienes permiso para dar cortesías')
+  })
+})

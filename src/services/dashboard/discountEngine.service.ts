@@ -574,7 +574,10 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   // de las líneas — órdenes legacy y contextos parciales dependen de eso).
   const renglonesDeLaCuenta = context.items // D4: el ámbito se anota sobre todos, también las líneas de promoción
   const conPromociones = context.items.some(i => i.orderPromotionId)
-  if (conPromociones) {
+  // 🔴 hz:6bbbf4a8:D1: la cortesía de TODA la cuenta sí regala el combo (como «Cortesía en la cuenta» del POS, D13 «b» y la cola sin red):
+  // su base es la cuenta entera y se reparte «con promociones» (`cuentaConLaFilaNueva`).
+  const regalaLaCuenta = discount.type === 'COMP' && ALCANCE_DE_CUENTA.has(discount.scope)
+  if (conPromociones && !regalaLaCuenta) {
     const elegibles = context.items.filter(i => !i.orderPromotionId)
     context = {
       ...context,
@@ -608,7 +611,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
-    idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones ? context.items.map(i => i.id) : null,
+    idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones && !regalaLaCuenta ? context.items.map(i => i.id) : null,
     ambito,
     // D4 (hz:518a5782; Codex r1 #1): qué renglón entraba a su ámbito, con ESTA lectura (la de los pesos); el recálculo lo conserva.
     ambitoPorRenglon: ambito ? ambitoDeLosRenglones(renglonesDeLaCuenta, ambito) : null,
@@ -1046,7 +1049,12 @@ function cuentaConLaFilaNueva(
           // hz:2a215c44:D6: el fijo de D1 (abajo, `fijoDirigido`) lo declara, para que un recálculo lo baje si pierde lugar. El 2×1 no.
           guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
         })
-      : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
+      : nuevoRepartoDeCuenta({
+          // hz:6bbbf4a8:D1: la cortesía de toda la cuenta va también al combo (su importe ya lo cuenta, `calculateDiscountAmount`).
+          conPromociones: discount.type === 'COMP',
+          base: discount.idsBase ?? null,
+          tope: discount.tope ?? null,
+        })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
     ...(discount.reduceImpuesto && order.contratoDePrecio === 'IVA_APARTE' ? { reduceImpuesto: true } : {}),
   }
