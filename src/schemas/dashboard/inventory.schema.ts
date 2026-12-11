@@ -430,6 +430,8 @@ export const CreateSupplierPricingSchema = z.object({
       bulkDiscount: z.number().min(0).lt(1, 'El descuento por volumen debe ser menor al 100 %').optional(),
       effectiveFrom: z.string().datetime(),
       effectiveTo: z.string().datetime().optional(),
+      // D3 (hz:e0204fcf:D3): el panel liga proveedores al guardar un insumo sin pisar el precio de los que ya tenían.
+      onlyIfMissing: z.boolean().optional(),
     })
     .refine(
       data => {

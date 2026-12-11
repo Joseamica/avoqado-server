@@ -295,6 +295,8 @@ export async function createSupplierPricing(
     bulkDiscount?: number
     effectiveFrom: string
     effectiveTo?: string
+    /** D3 (hz:e0204fcf:D3): sólo si el proveedor no tiene ya tarifa (vigente o programada). La manda el panel al guardar un insumo. */
+    onlyIfMissing?: boolean
   },
   actor?: { staffId?: string; source?: string },
 ): Promise<SupplierPricing> {
@@ -322,13 +324,38 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  const pricing = await prisma.$transaction(async tx => {
+  const resultado = await prisma.$transaction(async tx => {
     // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
     const desde = new Date(data.effectiveFrom)
     const ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
-    if (desde > ahora) {
+    // Con `onlyIfMissing` empieza con el reloj del SERVIDOR: un navegador adelantado la mandaría como programada y pisaría el precio.
+    let inicio = desde
+    let hasta: Date | undefined // con `onlyIfMissing`, dónde termina la nueva si hay una programada
+    if (data.onlyIfMissing) {
+      inicio = ahora
+      // D3: guardar un insumo en el panel no pisa el precio propio del proveedor ni su tarifa programada. Decide con la MISMA tarifa
+      // que el reorden lee hoy (la vigente más nueva): si está en otra unidad o en $0 no cuenta, y volver a elegir al proveedor la
+      // corrige, como dice la guía del reorden (Codex r7 y r8: un cálculo propio aquí no coincidía con el del reorden).
+      const deHoy = await tx.supplierPricing.findFirst({
+        where: { supplierId, rawMaterialId: data.rawMaterialId, ...tarifaVigente(ahora) },
+        orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
+      })
+      const proxima = await tx.supplierPricing.findFirst({
+        where: { ...deEsteInsumo, effectiveFrom: { gt: ahora } },
+        orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
+      })
+      const suya = deHoy ? (deHoy.unit === rawMaterial.unit && new Decimal(deHoy.pricePerUnit).gt(0) ? deHoy : null) : proxima
+      if (suya) return { pricing: suya, creada: false }
+      // Corrige la de hoy y no toca lo programado: se va lo que vale hoy y la nueva dura hasta que empieza la siguiente programada,
+      // que es la decisión del proveedor (D46: dos activas no se pisan, valen por fecha).
+      await tx.supplierPricing.updateMany({
+        where: { ...tarifaVigente(ahora), supplierId, rawMaterialId: data.rawMaterialId },
+        data: { active: false, effectiveTo: ahora },
+      })
+      if (proxima && !(data.effectiveTo && new Date(data.effectiveTo) < proxima.effectiveFrom)) hasta = proxima.effectiveFrom
+    } else if (inicio > ahora) {
       // D46 (hz:77bc0e80:D46): una tarifa programada no apaga la de hoy (el insumo se quedaba sin precio hasta esa fecha). Reemplaza a
       // lo programado para esa fecha o después, y la que vale hoy termina cuando empieza la nueva.
       await tx.supplierPricing.updateMany({
@@ -344,7 +371,7 @@ export async function createSupplierPricing(
       await tx.supplierPricing.updateMany({ where: deEsteInsumo, data: { active: false, effectiveTo: ahora } })
     }
 
-    return tx.supplierPricing.create({
+    const creada = await tx.supplierPricing.create({
       data: {
         supplierId,
         rawMaterialId: data.rawMaterialId,
@@ -352,15 +379,18 @@ export async function createSupplierPricing(
         unit: data.unit as Unit,
         minimumQuantity: data.minimumQuantity,
         bulkDiscount: data.bulkDiscount,
-        effectiveFrom: new Date(data.effectiveFrom),
-        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
+        effectiveFrom: inicio,
+        effectiveTo: hasta ?? (data.effectiveTo ? new Date(data.effectiveTo) : undefined),
       },
       include: {
         supplier: true,
         rawMaterial: true,
       },
     })
+    return { pricing: creada, creada: true }
   })
+  const pricing = resultado.pricing
+  if (!resultado.creada) return pricing
 
   // Un precio de compra nuevo (o programado) cambia lo que el reorden va a pedir: queda quién lo puso y desde cuándo vale.
   logAction({
@@ -374,7 +404,7 @@ export async function createSupplierPricing(
       rawMaterialId: data.rawMaterialId,
       pricePerUnit: data.pricePerUnit,
       unit: data.unit,
-      effectiveFrom: data.effectiveFrom,
+      effectiveFrom: pricing.effectiveFrom ?? data.effectiveFrom, // la que se guardó (con `onlyIfMissing`, el reloj del servidor)
       ...(actor?.source ? { source: actor.source } : {}),
     },
   })
