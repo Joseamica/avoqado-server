@@ -1936,6 +1936,9 @@ export async function applyManualDiscount(
       }
     }
 
+    // hz:f0b1dac7:D3 (Codex r1 #1): el 100 % de toda la cuenta es la cortesía de toda la cuenta. Así la manda el botón «Cortesía» de
+    // «Órdenes» en las TPV 2.12–2.20; se guarda como cortesía (esas TPV la pintan como 100 %) y regala también el combo (hz:6bbbf4a8:D1).
+    const cortesia = type === 'COMP' || (type === 'PERCENTAGE' && value === 100)
     let amount = 0
     switch (type) {
       case 'PERCENTAGE':
@@ -1964,37 +1967,47 @@ export async function applyManualDiscount(
     const orderDiscount = await tx.orderDiscount.create({
       data: {
         orderId,
-        type,
+        type: cortesia ? 'COMP' : type,
         name,
         value,
         amount,
         taxReduction: 0, // Manual discounts don't adjust tax by default
         isAutomatic: false,
         isManual: true,
-        isComp: type === 'COMP',
+        isComp: cortesia,
         compReason,
         appliedById,
         // `authorizedById` se escribe abajo, cuando el recálculo dice si es un regalo (el del cliente nunca queda en un regalo).
         // hz:f0b1dac7:D3: el % de toda la cuenta deja fuera los combos (founder 8-dic «A», D5 de hz:518a5782), como el cupón y el POS;
         // el fijo y la cortesía de toda la cuenta sí los rebajan (founder 11-dic «B», hz:6bbbf4a8:D1).
-        reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: type !== 'PERCENTAGE' })),
+        reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: cortesia || type !== 'PERCENTAGE' })),
       },
     })
     // hz:f0b1dac7:D3: el importe del % sale de la MISMA regla que la siguiente ronda (`importesDeLasFilas`), como el cupón
-    // (hz:9520ac8a:D2). Antes guardaba el % con el combo y el siguiente recálculo lo bajaba: la cuenta subía después.
-    const renglones = await renglonesParaReparto(tx, orderId)
+    // (hz:9520ac8a:D2). Antes guardaba el % con el combo y el siguiente recálculo lo bajaba: la cuenta subía después. El fijo no
+    // recalcula las demás filas, como siempre (Codex r1 #2).
+    const renglones = type === 'FIXED_AMOUNT' ? [] : await renglonesParaReparto(tx, orderId)
     const recalcula = renglones.length > 0
-    const filas = recalcula ? await filasDeLaOrden(tx, orderId) : []
-    const { montosRederivados, descuento } = recalcula
+    let filas = recalcula ? await filasDeLaOrden(tx, orderId) : []
+    const { montosRederivados, descuento: rederivado } = recalcula
       ? importesDeLasFilas(renglones, filas)
       : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + amount }
-    if (montosRederivados.has(orderDiscount.id)) {
-      amount = montosRederivados.get(orderDiscount.id)!
-      // Rechazar deshace la transacción: no queda la fila.
-      if (aCentavos(amount) <= 0) throw new BadRequestError('El descuento no rebaja nada en esta cuenta, así que no se aplicó.')
+    let descuento = rederivado
+    if (montosRederivados.has(orderDiscount.id)) amount = montosRederivados.get(orderDiscount.id)!
+    // Codex r1 #2: la cortesía completa lo que la ronda deja: un % guardado antes del arreglo (con el combo) baja en la ronda, y la
+    // cuenta debe seguir en $0 ahora y después.
+    const falta = cortesia && recalcula ? aCentavos(subtotal) - aCentavos(descuento) : 0
+    if (falta > 0) {
+      amount = (aCentavos(amount) + falta) / 100
+      descuento = (aCentavos(descuento) + falta) / 100
+      await tx.orderDiscount.update({ where: { id: orderDiscount.id }, data: { amount } })
+      filas = filas.map(f => (f.id === orderDiscount.id ? { ...f, amount: new Prisma.Decimal(amount) } : f))
     }
+    // Codex r1 #3: lo que no rebaja ni un centavo no se guarda (un % que la columna redondea a 0, un fijo de $0.001). Rechazar deshace
+    // la transacción: no queda la fila.
+    if (aCentavos(amount) <= 0) throw new BadRequestError('El descuento no rebaja nada en esta cuenta, así que no se aplicó.')
     // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es regalar la cuenta, aunque sea un % o un fijo.
-    // Se decide con el resultado del recálculo, no con una predicción (como el POS): un 100 % con un combo no regala la cuenta. La
+    // Se decide con el resultado del recálculo, no con una predicción (como el POS): un 99 % con un combo no regala la cuenta. La
     // propina y el cargo por servicio no cuentan (Codex r1 #2).
     const regala = aCentavos(subtotal) - aCentavos(descuento) <= 0 && type !== 'COMP'
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()

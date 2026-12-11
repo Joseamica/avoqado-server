@@ -1,7 +1,7 @@
 /**
  * hz:f0b1dac7:D3 — el recorrido de una terminal vieja («Órdenes», TPV ≤ 2.20) por HTTP: `POST /tpv/venues/:v/orders/:o/discounts/manual`
  * con el permiso, el validador y el controlador reales. El % de toda la cuenta guarda lo que le deja la ronda (sin el combo, founder
- * 8-dic «A»): la cuenta no sube después y una cortesía la deja en $0. Lo que la terminal lee al rechazo es `message` (o `error`).
+ * 8-dic «A»): la cuenta no sube después, y su «Cortesía» (100 %) regala toda la cuenta, combo incluido. Lo que la terminal lee al rechazo es `message` (o `error`).
  */
 import { randomUUID } from 'crypto'
 import type { NextFunction, Request, Response } from 'express'
@@ -92,7 +92,7 @@ async function cuentaConCombo(soloCombo = false) {
 }
 
 describe('POST /tpv/.../discounts/manual con un combo en la cuenta (hz:f0b1dac7:D3)', () => {
-  it('🔴 50 % ⇒ $50 (sólo el platillo); otra ronda no lo mueve; la cortesía después deja la cuenta en $0', async () => {
+  it('🔴 50 % ⇒ $50 (sólo el platillo); otra ronda no lo mueve; la «Cortesía» (100 %) después deja la cuenta en $0', async () => {
     const c = await cuentaConCombo()
     const mitad = await c.manual({ type: 'PERCENTAGE', value: 50, reason: 'Mitad' })
     expect(mitad.status).toBe(200)
@@ -101,9 +101,19 @@ describe('POST /tpv/.../discounts/manual con un combo en la cuenta (hz:f0b1dac7:
     await prisma.$transaction(tx => recalculateOrderTotals(c.orderId, 0, 0, tx))
     expect(await c.cabecera()).toEqual({ descuento: 50, total: 150, saldo: 150 })
 
-    const cortesia = await c.manual({ type: 'COMP', value: 0, reason: 'Cortesía' })
+    // El botón «Cortesía» de «Órdenes» (TPV 2.12–2.20) manda 100 % con el motivo «Cortesia» (Codex r1 #1).
+    const cortesia = await c.manual({ type: 'PERCENTAGE', value: 100, reason: 'Cortesia' })
     expect(cortesia.status).toBe(200)
     expect(cortesia.body.data).toEqual({ amount: 150, newOrderTotal: 0 })
+    await prisma.$transaction(tx => recalculateOrderTotals(c.orderId, 0, 0, tx))
+    expect(await c.cabecera()).toEqual({ descuento: 200, total: 0, saldo: 0 })
+  })
+
+  it('🔴 la «Cortesía» (100 %) sola regala la cuenta con el combo: $0, y otra ronda no la mueve', async () => {
+    const c = await cuentaConCombo()
+    const cortesia = await c.manual({ type: 'PERCENTAGE', value: 100, reason: 'Cortesia' })
+    expect(cortesia.status).toBe(200)
+    expect(cortesia.body.data).toEqual({ amount: 200, newOrderTotal: 0 })
     await prisma.$transaction(tx => recalculateOrderTotals(c.orderId, 0, 0, tx))
     expect(await c.cabecera()).toEqual({ descuento: 200, total: 0, saldo: 0 })
   })
