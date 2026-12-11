@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-11T07:06:13.075Z",
-  "approvedHash": "d743d3d363ca0c5a1f9e3a4414a12a42f85c5e2e999eb17380ff7a663322861f",
+  "approvedAt": "2026-12-11T07:07:21.484Z",
+  "approvedHash": "96489da968f35ebf867b9bdeb295091bd268c9eb89fbccbe18d35d803f956170",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -118,7 +118,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "28e74f254b8a0c1f2ab755516410fe4f9cd810db447bfd0163db015e196a54d0",
+      "sha256": "f90cf6bb2b218212e2946405ed22acbca847477ccf42bd2cb5b231d32445c730",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -207,6 +207,14 @@
         "inventory:log-waste"
       ]
     },
+    "android/inventario/transferencias": {
+      "sha256": "494585299876950bba6f92dc93cc3abb6a3974306e3fddb1e1503f0eab81d516",
+      "requiredPermissions": [
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
+    },
     "android/lealtad/ajustar-sellos": {
       "sha256": "33a087ff060d7bdd3b5cc749ff188b9495f3a1a9104fc0b9caf352712dea614c",
       "requiredPermissions": [
@@ -284,7 +292,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cobrar-mesa-con-un-cambio-rechazado": {
-      "sha256": "e7e26839a02b8f1939ff1098f883604fd7817f260bc3a4e463bb1f8ebf71eab3",
+      "sha256": "3bec10b8b5835063a5f9b46100ca041073a07dbaa0056b2f2f02f28fcfe7add7",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -461,7 +469,7 @@
       ]
     },
     "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "45473203f4549310512bf02de2c0575537fbb4768ba75f145416a70aeec130ac",
+      "sha256": "d6737a41fcfe8744eb09d122c54e0c149c1c3fbbc0d054e3b453be65fcaced61",
       "requiredPermissions": [
         "giftCards:read"
       ]
@@ -1057,7 +1065,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "fbf8a91f99af0c11aae6e52bcd88921efbf599b3a26927de82d0563c0bf58750",
+      "sha256": "479bf5c05d6d4473611a6ada53a0685bc96b64a187d93806775e2d4dc4e72849",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1662,7 +1670,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "27d9ec1f4d0f6f5cf23e86626926f22fda915b336d1dc9584cbe38195779f9af",
+      "sha256": "0d635b538626e3ec8c3ce82be5475ffffaa6d75437063996969ee7568a150187",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1750,6 +1758,14 @@
       "requiredPermissions": [
         "inventory:log-waste"
       ]
+    },
+    "windows/inventario/transferencias": {
+      "sha256": "5f9b8a9cec1b7baa892c5e82d2a1c449fad352922689b154be53e3a03bcd25d3",
+      "requiredPermissions": [
+        "inventory:create"
+      ],
+      "featureCode": "INVENTORY_TRACKING",
+      "gateKind": "FEATURE"
     },
     "windows/lealtad/ajustar-sellos": {
       "sha256": "96fc1afb70a25ca52f4747e6e9b671fe5ea6474aaf89ebcadc415890327efc30",
@@ -1995,7 +2011,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "0d3f67480627ee6ab8d31b50ba3fe399f44c881ced6b0e8bd2f1d949706f80d5",
+      "sha256": "5280196ec36a6b77dd52ea9cd67a49cb5467b74d9a40f2298a864fc6e8863ea5",
       "requiredPermissions": [
         "giftCards:read"
       ]

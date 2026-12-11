@@ -7,6 +7,7 @@ import logger from '@/config/logger'
 import * as pushService from '../mobile/push.mobile.service'
 import emailService from '../email.service'
 import * as whatsappService from '../whatsapp.service'
+import { escapeHtml } from '../../controllers/public/publicHtml'
 
 // ===== TYPES =====
 
@@ -166,7 +167,7 @@ async function dispatchToChannels(
             await emailService.sendEmail({
               to: recipient.email,
               subject: notification.title,
-              html: `<p>${notification.message}</p>`,
+              html: `<p>${escapeHtml(notification.message)}</p>`,
               text: notification.message,
             })
             logger.info(`Email sent for notification ${notification.id} to ${recipient.email}`)

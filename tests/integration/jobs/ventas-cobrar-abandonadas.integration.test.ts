@@ -55,7 +55,10 @@ async function venta(
     createdAt: Date
     updatedAt: Date
     sinProductos: boolean
-    source: 'TPV' | 'KIOSK'
+    source: 'TPV' | 'KIOSK' | 'AVOQADO_ANDROID' | 'AVOQADO_IOS'
+    status: 'PENDING' | 'CONFIRMED'
+    payLater: boolean | null
+    type: 'TAKEOUT' | 'DINE_IN'
     /** Por omisión, la llave de Cobrar (UUID); `null` = sin llave. */
     externalId: string | null
     reservationId: string
@@ -65,9 +68,10 @@ async function venta(
     data: {
       venueId,
       orderNumber: `D36-${clave}-${Date.now()}`,
-      type: 'TAKEOUT',
+      type: extra.type ?? 'TAKEOUT',
       source: extra.source ?? 'TPV',
-      status: 'PENDING',
+      status: extra.status ?? 'PENDING',
+      payLater: extra.payLater ?? null,
       paymentStatus: 'PENDING',
       customerId: extra.customerId ?? null,
       externalId: extra.externalId === undefined ? randomUUID() : extra.externalId,
@@ -153,6 +157,8 @@ afterAll(async () => {
   await prisma.orderDiscount.deleteMany({ where: { order: { venueId } } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
   await prisma.discount.deleteMany({ where: { venueId } })
+  await prisma.providerEventLog.deleteMany({ where: { venueId } })
+  await prisma.terminalPaymentAttemptLink.deleteMany({ where: { venueId } })
   await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
@@ -490,5 +496,177 @@ describe('limpieza de Cobrar: lo que no se puede gastar dos veces (21-nov)', () 
 
     expect((await getOrders(venueId)).map(o => o.id)).not.toContain(borrada)
     expect((await getOrders(venueId, undefined, { onlyPayLater: true })).map(o => o.id)).not.toContain(fiado)
+  })
+})
+
+/**
+ * hz:1c778b64:D1 (founder «a», 10-dic): la venta de «Cobrar» del POS cuyos intentos con la terminal terminaron TODOS en «no se cobró»
+ * comprobado, sin pagos ni descuentos y quieta más de 24 h, también se anula. Medido en producción: de 702 ventas del POS cobradas
+ * después de un fallo, ninguna tardó más de 4 min; 23 seguían abiertas para siempre en «Cuentas por cobrar».
+ */
+describe('limpieza de Cobrar: ventas del POS con la tarjeta fallida (hz:1c778b64:D1)', () => {
+  /** Como la crea el POS al tocar «Cobrar»: CONFIRMED, llave UUID y «se cobra ahora» (`payLater = false`). */
+  const ventaDelPos = (clave: string, extra: Parameters<typeof venta>[1] = {}) =>
+    venta(clave, { source: 'AVOQADO_ANDROID', status: 'CONFIRMED', payLater: false, type: 'DINE_IN', ...extra })
+
+  async function intento(
+    orderId: string,
+    fila: {
+      status: 'FAILED' | 'CANCELLED' | 'PENDING' | 'UNKNOWN'
+      failureCode?: string
+      cancelDisposition?: string
+      createdAt?: Date
+      /** Su último movimiento (por omisión, cuando nació): un rechazo que llega hoy a un intento viejo lo mueve. */
+      updatedAt?: Date
+      resultJson?: object
+    },
+  ) {
+    const creada = await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: `d1-${orderId}-${Math.random()}`,
+        venueId,
+        terminalId: `terminal-d1-${Math.random()}`,
+        orderId,
+        amountCents: 10000,
+        expiresAt: new Date(Date.now() + 60_000),
+        status: fila.status,
+        failureCode: fila.failureCode ?? null,
+        cancelDisposition: fila.cancelDisposition ?? null,
+        createdAt: fila.createdAt ?? HACE_DOS_DIAS(),
+        updatedAt: fila.updatedAt ?? fila.createdAt ?? HACE_DOS_DIAS(),
+        ...(fila.resultJson ? { resultJson: fila.resultJson } : {}),
+      },
+    })
+    await otraVezVieja(orderId)
+    return creada
+  }
+  /** Lo que el POS ve cuando la terminal estaba ocupada y cuando la cajera canceló y la terminal lo aceptó. */
+  const dosFallidos = async (id: string) => {
+    await intento(id, { status: 'FAILED', failureCode: 'REJECTED_TERMINAL_BUSY' })
+    await intento(id, { status: 'CANCELLED', cancelDisposition: 'ACCEPTED' })
+  }
+
+  it('🔴 con todos sus intentos fallidos (terminal ocupada, cancel aceptado) y 2 días quieta se ANULA, con la bitácora de la limpieza', async () => {
+    const id = await ventaDelPos('pos-fallida')
+    await dosFallidos(id)
+
+    const ensayo = await new VentasCobrarAbandonadasJob({ modo: 'ENSAYO' }).correrAhora()
+    expect(ensayo.negocios.find(n => n.venueId === venueId)).toEqual({ venueId, cuantas: 1 })
+    await activo().correrAhora()
+
+    expect(await estado(id)).toBe('CANCELLED')
+    expect(await prisma.orderItem.count({ where: { orderId: id } })).toBe(1)
+    const bitacora = await prisma.activityLog.findMany({ where: { entityId: id, action: 'ORDER_CANCELLED' } })
+    expect(bitacora).toHaveLength(1)
+    expect(bitacora[0].data).toMatchObject({ camino: CAMINO_LIMPIEZA_COBRAR })
+  })
+
+  it('también la del POS con cliente (en el POS el cliente no la vuelve «Pagar después») y la cerrada por silencio de 10 s', async () => {
+    const cliente = await prisma.customer.create({ data: { venueId } })
+    const conCliente = await ventaDelPos('pos-cliente', { customerId: cliente.id })
+    await intento(conCliente, { status: 'FAILED', failureCode: 'BANK_DECLINED' })
+    const silencio = await ventaDelPos('pos-silencio', { source: 'AVOQADO_IOS' })
+    await intento(silencio, { status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW' })
+
+    await activo().correrAhora()
+
+    expect(await estado(conCliente)).toBe('CANCELLED')
+    expect(await estado(silencio)).toBe('CANCELLED')
+  })
+
+  it.each([
+    ['un intento FAILED sin código acreditado (no se sabe si se cobró)', { status: 'FAILED' as const }],
+    ['un cancel que la terminal NO aceptó', { status: 'CANCELLED' as const, cancelDisposition: 'TIMEOUT' }],
+    ['un intento en vuelo', { status: 'PENDING' as const }],
+    ['un intento «sin respuesta» (UNKNOWN)', { status: 'UNKNOWN' as const }],
+    [
+      'un intento de la última hora (la cajera la puede estar cobrando desde «Pedidos»)',
+      { status: 'FAILED' as const, failureCode: 'BANK_DECLINED', createdAt: HACE_UNA_HORA() },
+    ],
+    // Codex r1 #3: el rechazo del banco llega HOY a un intento de hace 2 días; la cajera acaba de ver «puedes volver a cobrar».
+    [
+      'un intento viejo que se movió en la última hora (su rechazo acaba de llegar)',
+      { status: 'FAILED' as const, failureCode: 'BANK_DECLINED', updatedAt: HACE_UNA_HORA() },
+    ],
+    // Codex r1 #1: la terminal afirmó que cobró; la afirmación se guarda antes que el estado y un negativo no le gana.
+    [
+      'un intento cerrado «no cobrado» con la afirmación de cobro de la terminal',
+      {
+        status: 'FAILED' as const,
+        failureCode: 'NO_EVIDENCE_AFTER_WINDOW',
+        resultJson: { claimedSuccess: { approvedAt: '2026-12-08T10:00:00Z' } },
+      },
+    ],
+  ])('🔴 con %s junto a otro rechazado NO se toca', async (_caso, fila) => {
+    const id = await ventaDelPos('pos-duda')
+    await intento(id, { status: 'FAILED', failureCode: 'REJECTED_TERMINAL_BUSY' })
+    await intento(id, fila)
+
+    await activo().correrAhora()
+    expect(await estado(id)).toBe('CONFIRMED')
+  })
+
+  it('🔴 Codex r2 #1: con el APROBADO del banco ya guardado para un intento ligado (el pago todavía sin registrar) NO se toca', async () => {
+    const id = await ventaDelPos('pos-aprobado-guardado')
+    await intento(id, { status: 'FAILED', failureCode: 'REJECTED_TERMINAL_BUSY' })
+    const solicitud = await intento(id, { status: 'FAILED', failureCode: 'NO_EVIDENCE_AFTER_WINDOW' })
+    const attemptId = randomUUID()
+    await prisma.terminalPaymentAttemptLink.create({
+      data: { attemptId, requestId: solicitud.requestId, venueId, terminalId: solicitud.terminalId },
+    })
+    await prisma.providerEventLog.create({
+      data: {
+        provider: 'PAYMENT_PROCESSOR',
+        venueId,
+        attemptId,
+        type: 'send_transaction',
+        status: 'PENDING',
+        payload: { event: 'send_transaction', payload: { status: 'approved', amount: '10000', integratorReference: attemptId } },
+      },
+    })
+    await otraVezVieja(id)
+
+    await activo().correrAhora()
+    expect(await estado(id)).toBe('CONFIRMED')
+  })
+
+  it('🔴 sin ningún intento a la terminal NO se toca (D14, 5-dic: sin rastro no se sabe si se cobró en efectivo sin red)', async () => {
+    const id = await ventaDelPos('pos-sin-intento')
+    await activo().correrAhora()
+    expect(await estado(id)).toBe('CONFIRMED')
+  })
+
+  it('🔴 un «Pagar después», una con descuento o una con un pago NO se tocan', async () => {
+    const pagarDespues = await ventaDelPos('pos-pagar-despues', { payLater: true })
+    await dosFallidos(pagarDespues)
+    const conDescuento = await ventaDelPos('pos-descuento')
+    await dosFallidos(conDescuento)
+    const d = await prisma.discount.create({ data: { venueId, name: 'Descuento D1', type: 'FIXED_AMOUNT', value: 10 } })
+    await prisma.orderDiscount.create({
+      data: { orderId: conDescuento, discountId: d.id, type: 'FIXED_AMOUNT', name: 'Descuento D1', value: 10, amount: 10 },
+    })
+    await otraVezVieja(conDescuento)
+    const conPago = await ventaDelPos('pos-pago')
+    await dosFallidos(conPago)
+    await prisma.payment.create({
+      data: {
+        venueId,
+        orderId: conPago,
+        amount: 100,
+        method: 'CASH',
+        status: 'PENDING',
+        type: 'REGULAR',
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 100,
+      },
+    })
+    await otraVezVieja(conPago)
+
+    await activo().correrAhora()
+
+    expect(await estado(pagarDespues)).toBe('CONFIRMED')
+    expect(await estado(conDescuento)).toBe('CONFIRMED')
+    expect(await estado(conPago)).toBe('CONFIRMED')
   })
 })

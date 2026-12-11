@@ -1250,7 +1250,9 @@
       "nombre": "Crear transferencia",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt:140",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583); se guarda con «Crear transferencia» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt:261).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-transferencia",
@@ -1258,7 +1260,9 @@
       "nombre": "Enviar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:219",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia»; ahí también «Completar» y «Cancelar» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231, :210).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/completar-transferencia",
@@ -1266,7 +1270,9 @@
       "nombre": "Completar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/cancelar-transferencia",
@@ -1274,7 +1280,9 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:210",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/solicitar-traslado-entre-sucursales",
