@@ -19,7 +19,8 @@ export const MCP_FEEDBACK_MAX_PER_HOUR = 10
 export const MCP_FEEDBACK_MAX_TOTAL_PER_HOUR = 100
 
 function destinatario(): string | null {
-  return process.env.MCP_FEEDBACK_EMAIL_TO?.trim() || process.env.ORDER_NOTIFICATIONS_EMAIL?.trim() || null
+  // Own inbox only: never fall back to the operational inbox (SPEI approvals live there; Codex r2/r3).
+  return process.env.MCP_FEEDBACK_EMAIL_TO?.trim() || null
 }
 
 /** Every line the client wrote is quoted with «> », so none can pass for a system field; the text itself is kept as approved (Codex r3). */

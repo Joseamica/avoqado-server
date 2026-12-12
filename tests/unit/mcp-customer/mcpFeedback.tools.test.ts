@@ -115,14 +115,16 @@ it('confirmado guarda una fila y manda el correo en texto plano', async () => {
   expect(correo.idempotencyKey).toBe('mcp-feedback:cfeedback0000000000000001')
 })
 
-it('sin destino propio usa el correo de avisos de órdenes', async () => {
+it('sin buzón propio guarda el reporte y no lo manda al buzón de avisos', async () => {
   delete process.env.MCP_FEEDBACK_EMAIL_TO
   process.env.ORDER_NOTIFICATIONS_EMAIL = 'ordenes@example.com'
   try {
     await connect()
-    await confirmar(REPORTE)
+    const r = await confirmar(REPORTE)
     await new Promise(res => setImmediate(res))
-    expect((emailService.sendEmail as jest.Mock).mock.calls[0][0].to).toBe('ordenes@example.com')
+    expect(r.ok).toBe(true)
+    expect(prismaMock.mcpFeedback.create).toHaveBeenCalledTimes(1)
+    expect(emailService.sendEmail).not.toHaveBeenCalled()
   } finally {
     delete process.env.ORDER_NOTIFICATIONS_EMAIL
   }
