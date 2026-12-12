@@ -87,11 +87,12 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
     const venueId: string = req.params.venueId // 3. Extraer de req (Controller, ya validado)
 
     // 4. Llamada al servicio con datos limpios (Controller delega)
-    // SUPERADMIN can access any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    // La ruta ya pasó `checkPermission('venues:read')` contra ESTA sucursal (`:venueId`), así que se busca por la sucursal y no
+    // por la organización de la sesión: un dueño con dos organizaciones que abre por liga una sucursal de la otra recibía 404
+    // («Este registro ya no existe» en Documentación Fiscal, hz:0817eb11:D4).
     // Las ligas del KYC (INE, carátula bancaria…) sólo para el dueño, un administrador o el superadmin (hz:9ec1f8a5:D2)
     const conDocumentosKyc = await puedeVerDocumentosKyc(venueId, req.authContext)
-    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck, conDocumentosKyc })
+    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck: true, conDocumentosKyc })
 
     res.status(200).json(toLegacyVenuePayload(venue)) // 5. Enviar respuesta HTTP (Controller)
   } catch (error) {
@@ -987,8 +988,8 @@ export async function getVenueStatusHistory(req: Request<{ venueId: string }>, r
 
     const venueId: string = req.params.venueId
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck })
+    // Igual que la ficha: `checkPermission('venues:read')` ya resolvió el acceso a ESTA sucursal (hz:0817eb11:D4).
+    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck: true })
 
     // Return current status info (history would require a separate audit log table)
     res.status(200).json({
