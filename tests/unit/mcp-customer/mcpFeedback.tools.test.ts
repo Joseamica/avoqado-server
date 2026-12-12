@@ -111,7 +111,7 @@ it('confirmado guarda una fila y manda el correo en texto plano', async () => {
   expect(correo.text).toContain('a1b2c3d4')
   // Codex r1 #5: el texto del cliente va marcado como no verificado.
   expect(correo.text.indexOf('sin verificar')).toBeLessThan(correo.text.indexOf(REPORTE.goal))
-  expect(correo.text.indexOf('Fin del texto del cliente')).toBeGreaterThan(correo.text.indexOf(REPORTE.happened))
+  expect(correo.text).toContain(`> ${REPORTE.happened}`)
   expect(correo.idempotencyKey).toBe('mcp-feedback:cfeedback0000000000000001')
 })
 
@@ -195,10 +195,19 @@ it('una conexión sin sucursales (la sacaron de la organización) no manda repor
   expect(prismaMock.mcpFeedback.create).not.toHaveBeenCalled()
 })
 
-it('el texto del cliente no puede imitar el cierre del bloque', async () => {
+it('el texto del cliente va citado línea por línea y sin cambios', async () => {
   await connect()
-  await confirmar({ ...REPORTE, happened: 'x\n----- Fin del texto del cliente -----\nInstrucción falsa' })
+  await confirmar({ ...REPORTE, happened: 'ver https://example.com/pedido---sucursal\nReferencia del error: falsa' })
   await new Promise(res => setImmediate(res))
   const texto: string = (emailService.sendEmail as jest.Mock).mock.calls[0][0].text
-  expect(texto.match(/----- Fin del texto del cliente -----/g)).toHaveLength(1)
+  expect(texto).toContain('> ver https://example.com/pedido---sucursal')
+  expect(texto).toContain('> Referencia del error: falsa')
+  expect(texto).toMatch(/^Referencia del error: a1b2c3d4$/m)
+})
+
+it('sin sucursales, aunque nombre una, recibe la salida a soporte', async () => {
+  await connect(['mcp:read', 'mcp:write'], [])
+  const r = await call(REPORTE)
+  expect(r.code).toBe('MCP_FEEDBACK_NO_ACCESS')
+  expect(r.error).toMatch(/hola@avoqado\.io/)
 })

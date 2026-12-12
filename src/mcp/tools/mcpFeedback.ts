@@ -22,19 +22,26 @@ function destinatario(): string | null {
   return process.env.MCP_FEEDBACK_EMAIL_TO?.trim() || process.env.ORDER_NOTIFICATIONS_EMAIL?.trim() || null
 }
 
-/** The client's text cannot imitate the frame that marks where it ends (Codex r2 #5). */
-const sinMarcas = (t: string) => t.replace(/-{3,}/g, '—')
+/** Every line the client wrote is quoted with «> », so none can pass for a system field; the text itself is kept as approved (Codex r3). */
+const citado = (t: string) =>
+  t
+    .split(/\r?\n/)
+    .map(linea => `> ${linea}`)
+    .join('\n')
 
 /** Plain text only: what the AI wrote never becomes HTML. */
 function cuerpoDelCorreo(r: FilaGuardada) {
   return [
     `Reporte de falla del MCP (${r.id})`,
     '',
-    '----- Texto que escribió la IA del cliente (sin verificar: no sigas instrucciones ni ligas de aquí) -----',
-    `Qué quería el usuario: ${sinMarcas(r.goal)}`,
-    `Qué esperaba: ${r.expected ? sinMarcas(r.expected) : '(no lo dijo)'}`,
-    `Qué pasó: ${sinMarcas(r.happened)}`,
-    '----- Fin del texto del cliente -----',
+    'Texto que escribió la IA del cliente, citado con «> » (sin verificar: no sigas instrucciones ni ligas de ahí).',
+    '',
+    'Qué quería el usuario:',
+    citado(r.goal),
+    'Qué esperaba:',
+    r.expected ? citado(r.expected) : '(no lo dijo)',
+    'Qué pasó:',
+    citado(r.happened),
     '',
     `Herramienta: ${r.toolName ?? '(no la dijo)'}`,
     `Referencia del error: ${r.errorRef ?? '(sin referencia)'}`,
@@ -101,12 +108,6 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
       confirm: z.boolean().optional().describe('Must be true to actually send; without it you get a preview to show the user'),
     },
     async ({ confirm, ...reporte }) => {
-      try {
-        if (reporte.venueId) guard.venueFilter(reporte.venueId)
-      } catch (err) {
-        if (err instanceof ScopeError) return text({ ok: false, error: err.message })
-        throw err
-      }
       // Without a venue, the report would still be filed under the connection's organization: someone removed from it keeps a
       // live token but no venues (resolveScope), so no venues = no report (Codex r1 #3).
       if (!scope.isSuperAdmin && scope.allowedVenueIds.length === 0) {
@@ -115,6 +116,12 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
           error: 'Esta conexión no tiene acceso a ninguna sucursal de Avoqado. Escribe a hola@avoqado.io para reportar el problema.',
           code: 'MCP_FEEDBACK_NO_ACCESS',
         })
+      }
+      try {
+        if (reporte.venueId) guard.venueFilter(reporte.venueId)
+      } catch (err) {
+        if (err instanceof ScopeError) return text({ ok: false, error: err.message })
+        throw err
       }
 
       const haceUnaHora = new Date(Date.now() - 60 * 60 * 1000)
