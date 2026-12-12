@@ -212,6 +212,11 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
       }
     }
 
+    // hz:89b928ef:D1 (Codex r3): las consultas de arriba pueden tardar; si el token venció mientras tanto, no se abre.
+    if (typeof decoded.exp === 'number' && Date.now() >= decoded.exp * 1000) {
+      return next(new SocketAuthenticationError('Invalid or expired token', socket.id, correlationId))
+    }
+
     // Create socket auth context (extends the existing AuthContext pattern)
     const authContext: SocketAuthContext = {
       userId: decoded.sub,
@@ -292,6 +297,11 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
             }
             if (!sigue) {
               cerrar('no longer SUPERADMIN', { staffId: superadmin })
+              return
+            }
+            // Codex r3: la consulta pudo tardar; si el token venció mientras tanto, se corta en esta misma vuelta.
+            if (Date.now() >= decoded.exp! * 1000) {
+              cerrar('token expired')
               return
             }
           }

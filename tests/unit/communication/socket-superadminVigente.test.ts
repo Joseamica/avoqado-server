@@ -15,8 +15,10 @@ jest.mock('@/services/auth/sessionCache')
 const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET as string
 const filaSuperadmin = prisma.staffVenue.findFirst as jest.Mock
 
+const abiertos: Array<AuthenticatedSocket & { on: jest.Mock }> = []
+
 function socketCon(payload: Record<string, unknown>) {
-  return {
+  const sock = {
     handshake: {
       auth: { token: jwt.sign(payload, ACCESS_TOKEN_SECRET, { algorithm: 'HS256', ...('exp' in payload ? {} : { expiresIn: '30d' }) }) },
       address: '127.0.0.1',
@@ -27,7 +29,16 @@ function socketCon(payload: Record<string, unknown>) {
     disconnect: jest.fn(),
     on: jest.fn(),
   } as unknown as AuthenticatedSocket & { disconnect: jest.Mock; on: jest.Mock }
+  abiertos.push(sock)
+  return sock
 }
+
+// Cierra cada socket de prueba como lo haría Socket.IO («disconnect»), para no dejar su revalidación viva.
+afterEach(() => {
+  for (const sock of abiertos.splice(0)) {
+    for (const [evento, handler] of sock.on.mock.calls) if (evento === 'disconnect') handler()
+  }
+})
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -133,6 +144,47 @@ describe('socket · SUPERADMIN vigente en la revalidación', () => {
 
       expect(sock.disconnect).toHaveBeenCalledWith(true)
       expect(filaSuperadmin).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('🔴 Codex r3: el token vence MIENTRAS la base confirma al superadmin ⇒ se corta en esa misma vuelta', async () => {
+    jest.useFakeTimers()
+    try {
+      filaSuperadmin.mockResolvedValue({ id: 'sv1' })
+      const ahora = Date.now()
+      const exp = Math.floor((ahora + REVALIDATION_INTERVAL_MS) / 1000) + 5 // vigente al empezar la primera vuelta
+      const sock = socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN', exp })
+      await socketAuthenticationMiddleware(sock, jest.fn())
+
+      filaSuperadmin.mockImplementation(async () => {
+        jest.setSystemTime(exp * 1000 + 1) // la consulta termina con el token ya vencido
+        return { id: 'sv1' }
+      })
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS)
+
+      expect(filaSuperadmin).toHaveBeenCalled()
+      expect(sock.disconnect).toHaveBeenCalledWith(true)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('🔴 Codex r3: al conectar, si el token vence mientras se confirma al superadmin, no se abre', async () => {
+    jest.useFakeTimers()
+    try {
+      const exp = Math.floor(Date.now() / 1000) + 60
+      filaSuperadmin.mockImplementation(async () => {
+        jest.setSystemTime(exp * 1000 + 1)
+        return { id: 'sv1' }
+      })
+      const sock = socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN', exp })
+      const next = jest.fn()
+      await socketAuthenticationMiddleware(sock, next)
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'Invalid or expired token' }))
+      expect(sock.authContext).toBeUndefined()
     } finally {
       jest.useRealTimers()
     }
