@@ -381,6 +381,21 @@ describe('rango de quien usa el conjunto', () => {
     expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data).toEqual({ name: 'Otro' })
   })
 
+  // Codex r4 #1: la pestaña vieja manda la lista que tenía al abrir (`basePermissions`). Si quien guarda no la tocó, sólo
+  // renombra: no revive un permiso que el dueño quitó mientras tanto.
+  it('🔴 renombrar desde una pestaña vieja (lista sin tocar desde que se abrió) no revive lo que el dueño quitó', async () => {
+    const vieja = [...mockPermissionSet().permissions, 'reports:read']
+    await update('venue-1', 'ps-1', { name: 'Otro', permissions: vieja, basePermissions: [...vieja].reverse() }, 'ADMIN' as any)
+    expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data).toEqual({ name: 'Otro' })
+  })
+
+  it('si quien guarda sí cambió la lista desde que la abrió, se escribe', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+    const base = mockPermissionSet().permissions
+    await update('venue-1', 'ps-1', { permissions: ['products:read'], basePermissions: base }, 'ADMIN' as any)
+    expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data).toHaveProperty('permissions')
+  })
+
   it('🔴 #1 el ADMIN tampoco cambia un conjunto que usa alguien que es SUPERADMIN en otra sucursal', async () => {
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
     await update('venue-1', 'ps-1', { permissions: ['menu:read'] }, 'ADMIN' as any).catch(() => undefined)

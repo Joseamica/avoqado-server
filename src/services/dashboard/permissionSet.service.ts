@@ -118,7 +118,10 @@ export async function update(venueId: string, id: string, data: UpdatePermission
   }
 
   // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).
-  const pedida = data.permissions && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
+  // Si el editor no tocó la lista desde que la abrió, no hay lista que guardar, aunque la guardada haya cambiado (Codex r4 #1).
+  const sinTocar = data.permissions && data.basePermissions && mismaLista(data.permissions, data.basePermissions)
+  const pedida =
+    data.permissions && !sinTocar && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
   // El editor manda la lista completa aunque sólo cambie el nombre o el color: si la lista no cambia, ni se revisa ni se vuelve a
   // escribir (un renombre no pisa un cambio de permisos que el dueño acaba de hacer; hz:4f44541a:D3, Codex r2 #4 y r3 #4).
   const permissions = pedida && !mismaLista(pedida, existing.permissions) ? pedida : undefined
