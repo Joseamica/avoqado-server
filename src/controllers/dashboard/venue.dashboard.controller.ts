@@ -949,7 +949,8 @@ export async function closeVenue(
     logger.info('Closing venue permanently', { orgId, venueId, userId, reason })
 
     const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
-    const updatedVenue = await venueDashboardService.closeVenue(orgId, venueId, userId, reason, { skipOrgCheck })
+    const esSuperadmin = await esSuperadminDeLaSesion(req.authContext)
+    const updatedVenue = await venueDashboardService.closeVenue(orgId, venueId, userId, reason, { skipOrgCheck, esSuperadmin })
 
     res.status(200).json({
       success: true,

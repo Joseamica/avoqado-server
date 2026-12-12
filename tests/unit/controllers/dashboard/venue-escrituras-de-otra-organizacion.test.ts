@@ -167,4 +167,8 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
       permission: 'billing:payment-methods:manage',
     })
   })
+
+  it('🔴 cerrar: «sin filtro» NO es «superadmin» (Codex r4: una suspensión de Avoqado no se vuelve cierre)', async () => {
+    expect(await opcionesDeLaLlamada('closeVenue', 'closeVenue', sesionDelPanel)).toEqual({ skipOrgCheck: true, esSuperadmin: false })
+  })
 })

@@ -1691,7 +1691,7 @@ export async function closeVenue(
   venueId: string,
   staffId: string,
   reason: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.warn(`⚠️ CLOSING venue ${venueId} permanently (terminal state) by staff ${staffId}`)
 
@@ -1712,6 +1712,12 @@ export async function closeVenue(
     throw new BadRequestError(
       `Cannot close venue from status ${venue.status}. Venue must be in ACTIVE, SUSPENDED, or ADMIN_SUSPENDED status.`,
     )
+  }
+
+  // Una suspensión de Avoqado no se vuelve cierre sin el superadmin: el cierre borra su motivo y no tiene vuelta (Codex r4 de
+  // hz:82a72277:D2; misma regla que reactivateVenue). Ningún cliente llama esta ruta.
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
+    throw new BadRequestError('ADMIN_SUSPENDED venues can only be closed by a superadmin.')
   }
 
   // Update venue status
