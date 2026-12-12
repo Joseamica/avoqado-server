@@ -359,12 +359,12 @@ export async function createSupplierPricing(
         where: { ...deEsteInsumo, effectiveFrom: { gt: ahora } },
         orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
       })
+      // D2 (Codex r2 #7, r3 #2 y r4 #2): a un proveedor dado de baja no se le guarda precio, ni el que el DUEÑO escribió ni el costo
+      // del insumo; el reorden ya no lo usa. Se lee aquí, con su fila tomada: una baja a la vez espera a este guardado o este ve la baja.
+      const vivo = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Supplier" WHERE id = ${supplierId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL FOR SHARE`
+      if (vivo.length === 0) throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
       if (cambiaPrecio) {
-        // D2 (Codex r2 #7 y r3 #2): el editor enseña la tarifa de un proveedor dado de baja; el reorden ya no lo usa, así que no se le
-        // guarda otro precio. Se lee aquí, con su fila tomada: una baja a la vez espera a este guardado o este ve la baja.
-        const vivo = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM "Supplier" WHERE id = ${supplierId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL FOR SHARE`
-        if (vivo.length === 0) throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
         // D2: si otro la cambió mientras el DUEÑO editaba, no se pisa. Si la vigente ya trae justo lo que pide (su guardado anterior sí
         // llegó y perdió la respuesta), no hay nada que cambiar; se compara como lo guarda la columna, a 8 decimales (Codex r1 #7).
         const pedido = new Decimal(data.pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)

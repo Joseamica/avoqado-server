@@ -5,6 +5,7 @@
  */
 const tx = {
   $executeRaw: jest.fn(),
+  $queryRaw: jest.fn(),
   supplierPricing: { updateMany: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
 }
 jest.mock('../../../../src/utils/prismaClient', () => ({
@@ -40,6 +41,7 @@ beforeEach(() => {
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
   mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM' })
   tx.supplierPricing.create.mockResolvedValue({ id: 'nueva' })
+  tx.$queryRaw.mockResolvedValue([{ id: 'sup_1' }]) // el proveedor sigue vivo dentro del candado
 })
 afterEach(() => jest.useRealTimers())
 
@@ -126,5 +128,17 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     expect(tx.supplierPricing.findFirst).not.toHaveBeenCalled()
     expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1)
     expect(tx.supplierPricing.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 D2 (Codex r4 #2): si lo dieron de baja mientras tanto, 400 sin crear ni apagar nada', async () => {
+    tx.$queryRaw.mockResolvedValue([])
+    hay(null)
+
+    await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('dado de baja'),
+    })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+    expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
   })
 })
