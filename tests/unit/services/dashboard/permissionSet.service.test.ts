@@ -188,7 +188,8 @@ describe('PermissionSet Service', () => {
 
       await update('venue-1', 'ps-1', { permissions: ['orders:read'] })
 
-      expect(prismaMock.permissionSet.update.mock.calls[0][0].data).toEqual({ permissions: ['orders:read', 'orders:read-all'] })
+      // Queda igual que estaba: ni lo borra ni vuelve a escribir la lista (hz:4f44541a:D3, Codex r3 #4).
+      expect(prismaMock.permissionSet.update.mock.calls[0][0].data).not.toHaveProperty('permissions')
     })
 
     it('editar quitándolo a propósito: se quita', async () => {
@@ -339,7 +340,8 @@ describe('rango de quien usa el conjunto', () => {
     expect(where).toMatchObject({ venueId: 'venue-1', permissionSetId: 'ps-1' })
     expect(where.OR[0].role.in).toEqual(expect.arrayContaining(['OWNER', 'SUPERADMIN']))
     expect(where.OR[0].role.in).not.toContain('ADMIN')
-    expect(where.OR[1]).toEqual({
+    expect(where.OR[1]).toEqual({ staff: { active: true, venues: { some: { role: 'SUPERADMIN', active: true } } } })
+    expect(where.OR[2]).toEqual({
       staff: { organizations: { some: { organizationId: 'org-1', role: 'OWNER', isActive: true } } },
     })
   })
@@ -368,13 +370,33 @@ describe('rango de quien usa el conjunto', () => {
     await update('venue-1', 'ps-1', { name: 'Otro', permissions: mismaListaEnOtroOrden }, 'ADMIN' as any)
     expect(prismaMock.staffVenue.findFirst).not.toHaveBeenCalled()
     expect(prismaMock.permissionSet.update).toHaveBeenCalled()
+    // 🔴 Codex r3 #4: tampoco se vuelve a escribir la lista (no pisa un cambio que el dueño acaba de hacer).
+    expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data).not.toHaveProperty('permissions')
+  })
+
+  it('🔴 renombrar un conjunto con un permiso que quien guarda no puede dar ya no falla (la lista no cambia; Codex r3 #4)', async () => {
+    const conUnoMayor = { ...mockPermissionSet(), permissions: [...mockPermissionSet().permissions, 'role-permissions:update'] }
+    prismaMock.permissionSet.findFirst.mockResolvedValue(conUnoMayor as any)
+    await update('venue-1', 'ps-1', { name: 'Otro', permissions: conUnoMayor.permissions }, 'MANAGER' as any)
+    expect((prismaMock.permissionSet.update.mock.calls[0][0] as any).data).toEqual({ name: 'Otro' })
+  })
+
+  it('🔴 #1 el ADMIN tampoco cambia un conjunto que usa alguien que es SUPERADMIN en otra sucursal', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+    await update('venue-1', 'ps-1', { permissions: ['menu:read'] }, 'ADMIN' as any).catch(() => undefined)
+    const { where } = prismaMock.staffVenue.findFirst.mock.calls[0][0] as any
+    expect(where.OR).toContainEqual({ staff: { active: true, venues: { some: { role: 'SUPERADMIN', active: true } } } })
   })
 
   it('el DUEÑO cambia cualquier conjunto que no use un superadmin', async () => {
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
     await update('venue-1', 'ps-1', { permissions: ['products:read'] }, 'OWNER' as any)
     const where = (prismaMock.staffVenue.findFirst.mock.calls[0][0] as any).where
-    expect(where.OR).toEqual([{ role: { in: ['SUPERADMIN'] } }]) // la dueña de la organización no le queda arriba
+    // la dueña de la organización no le queda arriba; quien es SUPERADMIN en otra sucursal sí (Codex r3 #1)
+    expect(where.OR).toEqual([
+      { role: { in: ['SUPERADMIN'] } },
+      { staff: { active: true, venues: { some: { role: 'SUPERADMIN', active: true } } } },
+    ])
     expect(prismaMock.permissionSet.update).toHaveBeenCalled()
   })
 })

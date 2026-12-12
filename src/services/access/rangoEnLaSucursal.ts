@@ -13,19 +13,34 @@ import prisma from '@/utils/prismaClient'
 import { canAssignRole } from '@/lib/permissions'
 import { ForbiddenError } from '@/errors/AppError'
 
-/** Ser dueña de la organización SUBE a DUEÑO; nunca baja a quien ya está arriba (una ficha de SUPERADMIN sigue siéndolo; Codex r2 #1). */
-export function rolConLaOrganizacion(esDuenaDeLaOrganizacion: boolean, rolLocal: StaffRole): StaffRole {
-  return esDuenaDeLaOrganizacion && canAssignRole(StaffRole.OWNER, rolLocal) ? StaffRole.OWNER : rolLocal
+/**
+ * El rango con que cuenta una persona, a partir de su ficha local y de sus cargos: quien es SUPERADMIN en cualquier sucursal (fila
+ * activa, persona activa) cuenta como SUPERADMIN, igual que `checkPermission` resuelve a quien pide (Codex r3 #1); ser dueña de la
+ * organización SUBE a DUEÑO y nunca baja a quien ya está arriba (Codex r2 #1).
+ */
+export function rangoSegunSusCargos(rolLocal: StaffRole, cargos: { esDuenaDeLaOrganizacion: boolean; esSuperadmin: boolean }): StaffRole {
+  if (cargos.esSuperadmin) return StaffRole.SUPERADMIN
+  return cargos.esDuenaDeLaOrganizacion && canAssignRole(StaffRole.OWNER, rolLocal) ? StaffRole.OWNER : rolLocal
 }
 
-/** El rol con que cuenta una persona cuya ficha local dice `rolLocal`: la dueña activa de la organización cuenta como DUEÑO. */
+/** Superadmin en cualquier sucursal: misma condición que `esSuperadminReal` (rolVigente.ts) y `checkPermission`. */
+export const FILA_DE_SUPERADMIN = { role: StaffRole.SUPERADMIN, active: true } as const
+
+/** El rol con que cuenta una persona cuya ficha local dice `rolLocal` (ver `rangoSegunSusCargos`). */
 export async function rolEfectivo(staffId: string, organizationId: string | null | undefined, rolLocal: StaffRole): Promise<StaffRole> {
-  if (!organizationId) return rolLocal
-  const enLaOrg = await prisma.staffOrganization.findUnique({
-    where: { staffId_organizationId: { staffId, organizationId } },
-    select: { role: true, isActive: true },
+  const [enLaOrg, superadmin] = await Promise.all([
+    organizationId
+      ? prisma.staffOrganization.findUnique({
+          where: { staffId_organizationId: { staffId, organizationId } },
+          select: { role: true, isActive: true },
+        })
+      : null,
+    prisma.staff.findFirst({ where: { id: staffId, active: true, venues: { some: FILA_DE_SUPERADMIN } }, select: { id: true } }),
+  ])
+  return rangoSegunSusCargos(rolLocal, {
+    esDuenaDeLaOrganizacion: enLaOrg?.role === OrgRole.OWNER && !!enLaOrg.isActive,
+    esSuperadmin: !!superadmin,
   })
-  return rolConLaOrganizacion(enLaOrg?.role === OrgRole.OWNER && enLaOrg.isActive, rolLocal)
 }
 
 /**
@@ -77,6 +92,8 @@ export async function exigirRangoSobreConjunto(venueId: string, permissionSetId:
       permissionSetId,
       OR: [
         { role: { in: arriba } },
+        // Quien es SUPERADMIN en otra sucursal está arriba de todos los demás (Codex r3 #1); `arriba` siempre lo trae aquí.
+        { staff: { active: true, venues: { some: FILA_DE_SUPERADMIN } } },
         ...(venue
           ? [{ staff: { organizations: { some: { organizationId: venue.organizationId, role: OrgRole.OWNER, isActive: true } } } }]
           : []),

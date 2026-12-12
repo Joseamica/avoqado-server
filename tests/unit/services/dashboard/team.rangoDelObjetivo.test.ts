@@ -237,3 +237,25 @@ describe('ronda 2: el rango no baja a nadie y el guardado no pisa un ascenso', (
     expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: OBJETIVO } }))
   })
 })
+
+// Codex r3 #1 (hz:4f44541a:D3): quien es SUPERADMIN en cualquier sucursal (fila activa, persona activa) cuenta como SUPERADMIN
+// aquí aunque su ficha local diga otro puesto, igual que checkPermission resuelve a quien pide.
+describe('ronda 3: un superadmin con ficha local menor', () => {
+  it('🔴 el GERENTE no le cambia el PIN a quien es SUPERADMIN en otra sucursal y aquí figura como GERENTE', async () => {
+    objetivo(StaffRole.MANAGER)
+    prismaMock.staff.findFirst.mockResolvedValue({ id: 'cstobjetivo00000000000000' } as any)
+    await expect(updateTeamMember(VENUE, OBJETIVO, { pin: '5555', callerRole: StaffRole.MANAGER })).rejects.toThrow(RANGO_MAYOR)
+    expect(prismaMock.staffVenue.update).not.toHaveBeenCalled()
+    expect(prismaMock.staff.findFirst).toHaveBeenCalledWith({
+      where: { id: 'cstobjetivo00000000000000', active: true, venues: { some: { role: StaffRole.SUPERADMIN, active: true } } },
+      select: { id: true },
+    })
+  })
+
+  it('sin fila de superadmin activa, cuenta su ficha de aquí (el GERENTE sí toca a otra GERENTE)', async () => {
+    objetivo(StaffRole.MANAGER)
+    prismaMock.staff.findFirst.mockResolvedValue(null)
+    await updateTeamMember(VENUE, OBJETIVO, { pin: '5555', callerRole: StaffRole.MANAGER })
+    expect(prismaMock.staffVenue.update).toHaveBeenCalled()
+  })
+})

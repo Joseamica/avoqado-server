@@ -16,7 +16,7 @@ import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
 import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { ROLE_HIERARCHY, canAssignRole, ungrantablePermissions } from '../../lib/permissions'
-import { exigirRangoSobreMiembro, rolConLaOrganizacion, rolEfectivo } from '../access/rangoEnLaSucursal'
+import { exigirRangoSobreMiembro, FILA_DE_SUPERADMIN, rangoSegunSusCargos, rolEfectivo } from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
@@ -187,6 +187,8 @@ export async function getTeamMembers(
             lastName: true,
             email: true,
             active: true,
+            // ¿Es SUPERADMIN en alguna sucursal? Su rango cuenta como SUPERADMIN (hz:4f44541a:D3, Codex r3 #1).
+            venues: { where: FILA_DE_SUPERADMIN, select: { id: true }, take: 1 },
             // ¿Es la dueña activa de la organización? Su rango cuenta como DUEÑO (hz:4f44541a:D3).
             ...(venueOrg?.organizationId && {
               organizations: {
@@ -286,7 +288,10 @@ export async function getTeamMembers(
       permissionSetId: sv.permissionSet?.id ?? null,
       permissionSetName: sv.permissionSet?.name ?? null,
       currentAssignments: vigentes.get(sv.staff.id) ?? [],
-      effectiveRole: rolConLaOrganizacion(Boolean((sv.staff as { organizations?: unknown[] }).organizations?.length), sv.role),
+      effectiveRole: rangoSegunSusCargos(sv.role, {
+        esDuenaDeLaOrganizacion: Boolean((sv.staff as { organizations?: unknown[] }).organizations?.length),
+        esSuperadmin: sv.staff.active && !!sv.staff.venues?.length,
+      }),
     }
   })
 

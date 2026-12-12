@@ -117,18 +117,18 @@ export async function update(venueId: string, id: string, data: UpdatePermission
     throw new NotFoundError('Conjunto de permisos no encontrado')
   }
 
-  // Validate permissions if provided
-  if (data.permissions) {
+  // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).
+  const pedida = data.permissions && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
+  // El editor manda la lista completa aunque sólo cambie el nombre o el color: si la lista no cambia, ni se revisa ni se vuelve a
+  // escribir (un renombre no pisa un cambio de permisos que el dueño acaba de hacer; hz:4f44541a:D3, Codex r2 #4 y r3 #4).
+  const permissions = pedida && !mismaLista(pedida, existing.permissions) ? pedida : undefined
+  if (permissions && data.permissions) {
     validatePermissions(data.permissions)
     // Privilege-escalation guard: can't grant permissions above the caller's own role.
     assertCanGrant(callerRole, data.permissions)
+    // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3).
+    await exigirRangoSobreConjunto(venueId, id, callerRole)
   }
-  // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).
-  const permissions =
-    data.permissions && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
-  // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3). Nombre y color sí: el editor manda la lista
-  // completa aunque no la toque, así que sólo cuenta si la lista de verdad cambia (Codex r2 #4).
-  if (permissions && !mismaLista(permissions, existing.permissions)) await exigirRangoSobreConjunto(venueId, id, callerRole)
 
   const permissionSet = await prisma.permissionSet.update({
     where: { id },
