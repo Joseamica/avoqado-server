@@ -349,8 +349,9 @@ export async function createSupplierPricing(
     if (data.onlyIfMissing || cambiaPrecio) {
       inicio = ahora
       // D3: guardar un insumo en el panel no pisa el precio propio del proveedor ni su tarifa programada. Decide con la MISMA tarifa
-      // que el reorden lee hoy (la vigente más nueva): si está en otra unidad o en $0 no cuenta, y volver a elegir al proveedor la
-      // corrige, como dice la guía del reorden (Codex r7 y r8: un cálculo propio aquí no coincidía con el del reorden).
+      // que el reorden lee hoy (la vigente más nueva; Codex r7 y r8). D2 (founder «A», Codex r5 #1 y #2): el costo del insumo entra
+      // SÓLO si hoy no tiene ninguna, aunque la suya esté en otra unidad o en $0 (ésa se corrige escribiendo su precio); si sólo tiene
+      // una programada, el costo vale hasta que ésa empieza. Lo decide aquí, no el panel: su copia de la ficha puede venir tarde o vieja.
       const deHoy = await tx.supplierPricing.findFirst({
         where: { supplierId, rawMaterialId: data.rawMaterialId, ...tarifaVigente(ahora) },
         orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
@@ -384,8 +385,7 @@ export async function createSupplierPricing(
         condiciones =
           deHoy && deHoy.unit === data.unit ? { minimumQuantity: deHoy.minimumQuantity, bulkDiscount: deHoy.bulkDiscount } : undefined
       } else {
-        const suya = deHoy ? (deHoy.unit === rawMaterial.unit && new Decimal(deHoy.pricePerUnit).gt(0) ? deHoy : null) : proxima
-        if (suya) return { pricing: suya, creada: false }
+        if (deHoy) return { pricing: deHoy, creada: false }
       }
       // Corrige la de hoy y no toca lo programado: se va lo que vale hoy y la nueva dura hasta que empieza la siguiente programada,
       // que es la decisión del proveedor (D46: dos activas no se pisan, valen por fecha).

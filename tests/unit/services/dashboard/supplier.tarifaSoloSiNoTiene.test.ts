@@ -80,35 +80,36 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     })
   })
 
-  it('una tarifa programada, sin ninguna hoy, se respeta', async () => {
+  it('🔴 sin tarifa hoy y una programada para mañana: hoy queda el costo hasta mañana y la programada no se toca (Codex r5 #2)', async () => {
     hay(null, tarifa('programada', { effectiveFrom: MANANA }))
-    expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'programada' })
-    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+
+    // El navegador va 30 s adelantado: aun así empieza con el reloj del SERVIDOR.
+    await ligar({ onlyIfMissing: true, effectiveFrom: new Date(AHORA.getTime() + 30_000).toISOString() })
+
+    expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: MANANA })
+    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1) // sólo lo que vale hoy (nada); la programada sigue
+    expect(tx.supplierPricing.updateMany.mock.calls[0][0].where).toMatchObject(VIGENTE)
   })
 
   it.each([
     ['en otra unidad', { unit: 'LITER' }],
     ['en $0', { pricePerUnit: new Decimal(0) }],
-  ])('🔴 la de hoy %s no cuenta como suya: se reemplaza por una al costo, que empieza con el reloj del SERVIDOR', async (_n, extra) => {
-    hay(tarifa('inservible', extra))
+  ])(
+    '🔴 la de hoy %s también es suya: no se toca (founder «A»: el precio sólo cambia si el DUEÑO lo escribe; Codex r5 #1)',
+    async (_n, extra) => {
+      hay(tarifa('suya', extra))
 
-    // El navegador va 30 s adelantado: aun así es la de hoy, no una programada que pisaría el precio.
-    await ligar({ onlyIfMissing: true, effectiveFrom: new Date(AHORA.getTime() + 30_000).toISOString() })
+      expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'suya' })
+      expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+      expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+    },
+  )
 
-    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1)
-    expect(tx.supplierPricing.updateMany).toHaveBeenCalledWith({
-      where: { ...VIGENTE, supplierId: 'sup_1', rawMaterialId: 'rm_1' },
-      data: { active: false, effectiveTo: AHORA },
-    })
-    expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: undefined })
-  })
+  it('sin tarifa hoy: un fin pedido por API no pasa a la programada (Codex r7 #1)', async () => {
+    hay(null, tarifa('manana', { effectiveFrom: MANANA }))
 
-  it('🔴 la de hoy inservible y una programada para mañana: la nueva vale hasta mañana y la programada no se toca (Codex r7 #1)', async () => {
-    hay(tarifa('hoy-en-litros', { unit: 'LITER' }), tarifa('manana', { effectiveFrom: MANANA }))
+    await ligar({ onlyIfMissing: true, effectiveTo: '2026-12-20T00:00:00.000Z' })
 
-    await ligar({ onlyIfMissing: true, effectiveTo: '2026-12-20T00:00:00.000Z' }) // un fin pedido por API no pasa a la programada
-
-    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1) // sólo lo que vale hoy
     expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: MANANA })
   })
 
