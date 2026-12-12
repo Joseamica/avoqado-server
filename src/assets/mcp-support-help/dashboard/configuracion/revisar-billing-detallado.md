@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-11-26
+lastVerified: 2026-12-12
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - comprar-addons-suscripciones
@@ -22,6 +22,8 @@ keywords:
   - pago fallido
   - cargo duplicado
   - reintentar un pago
+  - no puedo agregar tarjeta
+  - agregar método de pago apagado
 ---
 
 ## Antes de empezar
@@ -36,12 +38,12 @@ Este módulo suele requerir rol OWNER o ADMIN y permisos de billing. Si el equip
 2. Usa la búsqueda por concepto y los filtros de estado y fecha para encontrar el cargo que buscas.
 3. Descarga la factura, o reintenta un pago fallido, sólo cuando confirmes que el cargo corresponde al local correcto.
 4. Entra a la pestaña **Métodos de pago** para revisar las tarjetas guardadas.
-5. Si hay pagos fallidos o cambios administrativos, agrega la tarjeta nueva y márcala como predeterminada.
+5. Si hay pagos fallidos o cambios administrativos, agrega la tarjeta nueva y márcala como predeterminada. Agregar, marcar como predeterminada o eliminar una tarjeta pide el permiso **Gestionar Métodos de Pago**.
 6. Regresa a **Facturas** y reintenta el pago pendiente con el método nuevo.
 
 ## Problemas frecuentes
 
-Si no ves billing, tu usuario no tiene permisos suficientes o el local no tiene billing habilitado. Si un cargo aparece duplicado, compara fecha, concepto y estado antes de escalar. Si un pago falla, revisa el método predeterminado y la disponibilidad del banco.
+Si no ves billing, tu usuario no tiene permisos suficientes o el local no tiene billing habilitado. Si en **Métodos de pago** ves tus tarjetas pero **Agregar Método de Pago** sale apagado, con el aviso «Para agregar o cambiar tarjetas, pide a tu administrador el permiso «Gestionar Métodos de Pago»», tu puesto puede ver las tarjetas pero no cambiarlas: el dueño o un administrador te lo da en **Configuración > Roles y permisos**. Si un cargo aparece duplicado, compara fecha, concepto y estado antes de escalar. Si un pago falla, revisa el método predeterminado y la disponibilidad del banco.
 
 ## Buenas prácticas de control
 

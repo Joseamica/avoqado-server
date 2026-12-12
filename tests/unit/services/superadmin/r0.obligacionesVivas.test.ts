@@ -32,7 +32,7 @@ const viva = () =>
 beforeEach(() => {
   mockExigir.mockReset().mockResolvedValue(undefined)
   mockBorrarCarpeta.mockReset().mockResolvedValue(undefined)
-  prismaMock.$queryRaw.mockReset().mockResolvedValue([{ stripeCustomerId: null }] as never)
+  prismaMock.$queryRaw.mockReset().mockResolvedValue([{ stripeCustomerId: null, status: 'TRIAL' }] as never)
   prismaMock.$transaction.mockImplementation(async (cb: (tx: never) => Promise<unknown>) => cb(prismaMock as never))
   prismaMock.venue.findUnique.mockResolvedValue({ id: 'cven1' } as never)
   prismaMock.feature.findUnique.mockResolvedValue({ id: 'feature-pro', code: 'PLAN_PRO', monthlyPrice: 1158.84 } as never)
@@ -326,7 +326,7 @@ describe('borrar un venue', () => {
       stripeCustomerId: null,
     } as never)
     prismaMock.venueFeature.findMany.mockResolvedValue([] as never)
-    prismaMock.$queryRaw.mockResolvedValue([{ stripeCustomerId: 'cus_tarde' }] as never)
+    prismaMock.$queryRaw.mockResolvedValue([{ stripeCustomerId: 'cus_tarde', status: 'TRIAL' }] as never)
 
     await expect(deleteVenue('org-1', 'cven1')).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_HAS_BILLING_CUSTOMER' })
     // B9: antes de la fila se lee el `lock_timeout` vigente (el presupuesto de espera); lo que importa es que la fila se
@@ -336,6 +336,24 @@ describe('borrar un venue', () => {
     expect(prismaMock.venue.delete).not.toHaveBeenCalled()
     expect(mockBorrarCarpeta).not.toHaveBeenCalled()
     expect((logAction as jest.Mock).mock.calls.map((c: any[]) => c[0].action)).not.toContain('VENUE_DELETED')
+  })
+
+  // hz:82a72277:D2, Codex r6 #2: Avoqado cierra la demo mientras el dueño la borra. El estado se leía ANTES de bloquear la fila y
+  // el borrado seguía: la sucursal y sus datos desaparecían en vez de quedarse cerrados. Con la fila bloqueada se relee el estado.
+  it('🔴 una demo que se cerró mientras tanto: con la fila bloqueada ya no se borra', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue({
+      id: 'cven1',
+      name: 'Cafe',
+      slug: 'cafe',
+      status: 'TRIAL',
+      stripeCustomerId: null,
+    } as never)
+    prismaMock.venueFeature.findMany.mockResolvedValue([] as never)
+    prismaMock.$queryRaw.mockResolvedValue([{ stripeCustomerId: null, status: 'CLOSED' }] as never)
+
+    await expect(deleteVenue('org-1', 'cven1')).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.venue.delete).not.toHaveBeenCalled()
+    expect(mockBorrarCarpeta).not.toHaveBeenCalled()
   })
 })
 
