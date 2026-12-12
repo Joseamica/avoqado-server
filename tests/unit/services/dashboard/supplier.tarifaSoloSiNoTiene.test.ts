@@ -39,7 +39,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers().setSystemTime(AHORA)
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
-  mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM' })
+  mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(20) })
   tx.supplierPricing.create.mockResolvedValue({ id: 'nueva' })
   tx.$queryRaw.mockResolvedValue([{ id: 'sup_1' }]) // el proveedor sigue vivo dentro del candado
 })
@@ -157,5 +157,20 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(24) })
     await ligar()
     expect(tx.supplierPricing.create.mock.calls[0][0].data.pricePerUnit).toBe(20)
+  })
+
+  it('🔴 Codex r7 #3: si el costo guardado pasó a $0, no se crea con el de la ficha: 400 y nada cambia', async () => {
+    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(0) })
+    hay(null, tarifa('manana', { effectiveFrom: MANANA }))
+
+    await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({ statusCode: 400 })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+    expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('con el costo en $0 pero ya con su tarifa hoy, se conserva sin error', async () => {
+    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(0) })
+    hay(tarifa('suya'))
+    expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'suya' })
   })
 })

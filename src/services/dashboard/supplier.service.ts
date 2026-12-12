@@ -336,11 +336,10 @@ export async function createSupplierPricing(
   }
 
   // D2 (Codex r6 #3): «al costo del insumo» es el que ya quedó guardado (el panel liga DESPUÉS de guardar el insumo), no el de una
-  // ficha abierta antes: una compra recibida u otro dueño pudo cambiarlo mientras tanto.
-  const precio =
-    data.onlyIfMissing && rawMaterial.unit === data.unit && new Decimal(rawMaterial.costPerUnit ?? 0).gt(0)
-      ? rawMaterial.costPerUnit
-      : data.pricePerUnit
+  // ficha abierta antes: una compra recibida u otro dueño pudo cambiarlo mientras tanto. Si ya no sirve (en $0 o en otra unidad), no
+  // se inventa con el de la ficha: se le pide al DUEÑO su precio (Codex r7 #3).
+  const costoGuardado = rawMaterial.unit === data.unit && new Decimal(rawMaterial.costPerUnit ?? 0).gt(0) ? rawMaterial.costPerUnit : null
+  const precio = data.onlyIfMissing ? costoGuardado : data.pricePerUnit
   const resultado = await prisma.$transaction(async tx => {
     // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
@@ -392,6 +391,8 @@ export async function createSupplierPricing(
           deHoy && deHoy.unit === data.unit ? { minimumQuantity: deHoy.minimumQuantity, bulkDiscount: deHoy.bulkDiscount } : undefined
       } else {
         if (deHoy) return { pricing: deHoy, creada: false }
+        if (precio === null)
+          throw new BadRequestError('El insumo no tiene costo: escribe el precio de este proveedor.', 'SUPPLIER_PRICE_REQUIRED')
       }
       // Corrige la de hoy y no toca lo programado: se va lo que vale hoy y la nueva dura hasta que empieza la siguiente programada,
       // que es la decisión del proveedor (D46: dos activas no se pisan, valen por fecha).
