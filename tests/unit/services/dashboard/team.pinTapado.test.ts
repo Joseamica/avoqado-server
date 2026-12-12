@@ -19,8 +19,9 @@ jest.mock('@/services/access/rolVigente', () => ({
 }))
 const esSuperadminRealMock = esSuperadminReal as jest.MockedFunction<typeof esSuperadminReal>
 
-/** Sesión de «Ver como» (modo rol): el token trae al superadmin real en `realUserId`. */
-const VER_COMO = { isImpersonating: true, userId: 'csuperadmin00000000000000', realUserId: 'csuperadmin00000000000000' }
+/** «Ver como» a una persona (modo usuario): el token lleva a la persona simulada en `userId` y al superadmin en `realUserId`. */
+const SUPERADMIN_REAL = 'csuperadmin00000000000000'
+const VER_COMO = { isImpersonating: true, userId: 'cstgerentesimulado0000000', realUserId: SUPERADMIN_REAL }
 
 /** Llama al controlador como lo haría Express y devuelve el cuerpo de la respuesta. */
 async function pedir(controlador: (req: any, res: any, next: any) => Promise<void>, req: Record<string, unknown>) {
@@ -126,7 +127,9 @@ describe('detalle de una persona (GET /team/:id)', () => {
     esSuperadminRealMock.mockResolvedValue(true)
     const r = await pedir(getTeamMemberController, { resolvedRole: StaffRole.MANAGER, authContext: VER_COMO })
     expect(r.pin).toBe(PIN_DEL_GERENTE)
-    expect(esSuperadminRealMock).toHaveBeenCalledWith('csuperadmin00000000000000')
+    // Se pregunta por la persona REAL, nunca por la simulada (Codex r2).
+    expect(esSuperadminRealMock).toHaveBeenCalledWith(SUPERADMIN_REAL)
+    expect(esSuperadminRealMock).not.toHaveBeenCalledWith(VER_COMO.userId)
   })
 
   it('en «Ver como» de alguien que ya no es superadmin, tapado', async () => {
