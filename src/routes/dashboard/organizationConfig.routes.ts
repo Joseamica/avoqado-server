@@ -127,7 +127,7 @@ router.get('/org-goals', orgSettingsReadAccess, async (req: Request, res: Respon
     // goalResolutionService.getOrgGoals expects venueId and does venue->org lookup internally
     // We need to get any venueId from this org to pass to the service
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     const goals = await goalResolutionService.getOrgGoals(venue.id)
     res.json({ success: true, data: goals })
@@ -144,7 +144,7 @@ router.post('/org-goals', orgGoalsWriteAccess, async (req: Request, res: Respons
     const { orgId } = req.params
     const { goal, goalType, period } = req.body
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     const created = await goalResolutionService.createOrgGoal(venue.id, {
       goal: Number(goal),
@@ -165,7 +165,7 @@ router.patch('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, res
     const { orgId, goalId } = req.params
     const { goal, goalType, period, active } = req.body
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     const updated = await goalResolutionService.updateOrgGoal(venue.id, goalId, {
       goal: goal !== undefined ? Number(goal) : undefined,
@@ -186,7 +186,7 @@ router.delete('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, re
   try {
     const { orgId, goalId } = req.params
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     await goalResolutionService.deleteOrgGoal(venue.id, goalId)
     res.json({ success: true, data: { message: 'Org goal deleted' } })
