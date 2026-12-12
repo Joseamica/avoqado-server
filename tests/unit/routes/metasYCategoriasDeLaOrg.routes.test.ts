@@ -51,6 +51,7 @@ jest.mock('@/services/dashboard/orgItemCategory.dashboard.service', () => ({
 import organizationConfigRouter from '@/routes/dashboard/organizationConfig.routes'
 import storesAnalysisRouter from '@/routes/dashboard/storesAnalysis.routes'
 import orgItemCategoryRouter from '@/routes/dashboard/orgItemCategory.routes'
+import serializedInventoryRouter from '@/routes/dashboard/serializedInventory.routes'
 import * as metas from '@/services/dashboard/commission/goal-resolution.service'
 import * as categorias from '@/services/dashboard/orgItemCategory.dashboard.service'
 
@@ -62,6 +63,7 @@ app.use(express.json())
 app.use('/dashboard/organizations/:orgId', organizationConfigRouter)
 app.use('/dashboard/venues/:venueId/stores-analysis', storesAnalysisRouter)
 app.use('/dashboard/venues/:venueId/org-item-categories', orgItemCategoryRouter)
+app.use('/dashboard/venues/:venueId/serialized-inventory', serializedInventoryRouter)
 app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(error.statusCode ?? 500).json({ message: error.message, code: error.code })
 })
@@ -136,6 +138,20 @@ describe.each(ESCRITURAS)('%s · %s %s', (_puerta, metodo, ruta, escritor, que) 
     expect(escritor).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['una terminal (PIN de la TPV)', { terminalSerialNumber: 'AVQD-1' }],
+    ['el POS (PIN)', { origen: 'POS' }],
+    ['la ayuda por WhatsApp', { venueId: 'support-personal' }],
+  ])('🔴 la dueña de la org desde %s → 403 y no se escribe nada (Codex r1 #3)', async (_desde, extra) => {
+    persona({ fichaOwner: true, duenaDeLaOrg: true })
+
+    const r = await pedir(metodo, ruta, sesion(extra))
+
+    expect(r.status).toBe(403)
+    expect(r.body.code).toBe('PANEL_SESSION_REQUIRED')
+    expect(escritor).not.toHaveBeenCalled()
+  })
+
   it('un superadmin de verdad sí', async () => {
     persona({ fichaOwner: false, duenaDeLaOrg: false })
 
@@ -179,6 +195,19 @@ describe('Lecturas de la org (requireOrgOwner): también la dueña de la organiz
     expect(r.status).toBe(200)
   })
 
+  it('🔴 la ampliación es sólo para LEER: cambiarle el rol a alguien del equipo sigue pidiendo ficha OWNER (Codex r1 #2)', async () => {
+    persona({ fichaOwner: false, duenaDeLaOrg: true })
+
+    const r = await request(app)
+      .patch(`/dashboard/organizations/${ORG}/team/otra-persona/role`)
+      .set('x-test-auth-context', sesion({ role: 'ADMIN' }))
+      .send({ role: 'MANAGER', venueId: VA })
+
+    expect(r.status).toBe(403)
+    expect(r.body.message).toBe('Owner access required for this organization')
+    expect(prismaMock.staffVenue.update).not.toHaveBeenCalled()
+  })
+
   it('🔴 quien no es dueña de nada → 403, como hoy', async () => {
     persona({ fichaOwner: false, duenaDeLaOrg: false })
 
@@ -188,5 +217,19 @@ describe('Lecturas de la org (requireOrgOwner): también la dueña de la organiz
 
     expect(r.status).toBe(403)
     expect(r.body.message).toBe('Owner access required for this organization')
+  })
+})
+
+describe('Reordenar categorías por inventario serializado (Codex r1 #1)', () => {
+  it('🔴 la ruta sin candado que cambiaba el orden de cualquier categoría ya no existe (ningún cliente la usó nunca)', async () => {
+    persona({ fichaOwner: true, duenaDeLaOrg: false })
+
+    const r = await request(app)
+      .put(`/dashboard/venues/${VA}/serialized-inventory/categories/reorder`)
+      .set('x-test-auth-context', sesion({ role: 'CASHIER' }))
+      .send({ categories: [{ id: 'cat-de-otro-negocio', sortOrder: 0 }] })
+
+    expect(r.status).toBe(404)
+    expect(prismaMock.itemCategory.update).not.toHaveBeenCalled()
   })
 })

@@ -13,10 +13,14 @@
 // OWNER de CUALQUIER sucursal. Ahora pasa sólo `esDuenoDeEstaOrganizacionOSuperadmin` (fila ACTIVA de dueño de ESTA
 // org, de una persona activa, o un superadmin de verdad). Va sólo en esas escrituras: los guardias anchos los usan
 // muchas otras rutas, y ampliarlo es otra decisión. Leer (GET y /stats) sigue como estaba.
+//
+// Y sólo desde el panel de la persona (hz:f65dda20:D1, Codex r1 #3): una sesión de aparato abierta por PIN (TPV o POS) o
+// la de la ayuda por WhatsApp no cambia ajustes de todas las sucursales aunque sea de la dueña de la org. Ninguna app
+// llama estas rutas.
 
 import { NextFunction, Request, Response } from 'express'
 import { ForbiddenError } from '../errors/AppError'
-import { esDuenoDeEstaOrganizacionOSuperadmin } from '../services/access/duenoDeEstaOrganizacion'
+import { esDuenoDeEstaOrganizacionOSuperadmin, exigirSesionDePersona } from '../services/access/duenoDeEstaOrganizacion'
 import { logAction } from '../services/dashboard/activity-log.service'
 import prisma from '../utils/prismaClient'
 import { CODIGO_SOLO_DUENO_DE_LA_ORG } from './soloElDuenoBorraDeFabrica.middleware'
@@ -44,6 +48,7 @@ export const soloElDuenoDeLaOrgCambia =
   async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     try {
       const authContext = (req as any).authContext
+      exigirSesionDePersona(authContext)
       const venueId: string | null = req.params.orgId ? null : req.params.venueId || authContext?.venueId || null
       const orgId =
         req.params.orgId ??

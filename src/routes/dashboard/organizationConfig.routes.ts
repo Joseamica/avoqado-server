@@ -48,9 +48,11 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
       },
     })
 
-    // La dueña de ESTA organización también, aunque en las tiendas no tenga ficha OWNER (hereda OWNER en cada sucursal;
-    // hz:f65dda20:D4); sólo desde su propio panel, nunca desde una sesión de aparato.
-    if (!ownerVenue && !(await esDuenoDeLaOrgEnSuSesion((req as any).authContext, orgId))) {
+    // Para LEER, la dueña de ESTA organización también, aunque en las tiendas no tenga ficha OWNER (hereda OWNER en cada
+    // sucursal; hz:f65dda20:D4); sólo desde su propio panel. Las escrituras que todavía pasan por aquí (/team/*) siguen
+    // como estaban: las ordena hz:4f44541a:D4 con su propio candado (Codex r1 de D1, #2).
+    const duenaDeLaOrgLee = req.method === 'GET' && (await esDuenoDeLaOrgEnSuSesion((req as any).authContext, orgId))
+    if (!ownerVenue && !duenaDeLaOrgLee) {
       return res.status(403).json({ success: false, error: 'forbidden', message: 'Owner access required for this organization' })
     }
 
