@@ -89,8 +89,29 @@ export async function enforceImpersonationRules(req: Request): Promise<Impersona
     return { ok: true }
   }
 
+  // Superadmin-only routes are always blocked during impersonation.
+  if (BLOCKED_PREFIXES.some(prefix => path.startsWith(prefix))) {
+    return {
+      ok: false,
+      status: 403,
+      code: IMPERSONATION_ERROR_CODES.BLOCKED_ROUTE,
+      message: 'Esta sección no es accesible mientras impersonas. Sal de impersonación para continuar.',
+    }
+  }
+
+  // Default-deny for non-read methods.
+  if (!READ_METHODS.has(method)) {
+    return {
+      ok: false,
+      status: 403,
+      code: IMPERSONATION_ERROR_CODES.READ_ONLY,
+      message: 'No puedes realizar esta acción en modo impersonación (solo lectura).',
+    }
+  }
+
   // hz:0817eb11:D6: «Ver como» sólo sigue abierto mientras quien ACTÚA siga siendo superadmin en la base. Si le quitaron el
-  // puesto con la sesión abierta, se corta ya (no a los 15 min). Sólo cuesta una consulta durante una sesión de «Ver como».
+  // puesto con la sesión abierta, se corta ya (no a los 15 min). Va después de los chequeos que no tocan la base (ruta bloqueada,
+  // sólo lectura): a lo que de todos modos se rechaza no se le consulta nada.
   let sigueSiendoSuperadmin: boolean
   try {
     sigueSiendoSuperadmin = await esSuperadminReal(getRealUserId(ctx))
@@ -111,26 +132,6 @@ export async function enforceImpersonationRules(req: Request): Promise<Impersona
       code: IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN,
       message: 'Ya no eres SUPERADMIN: sal de «Ver como» e inicia sesión de nuevo.',
       clearCookie: true,
-    }
-  }
-
-  // Superadmin-only routes are always blocked during impersonation.
-  if (BLOCKED_PREFIXES.some(prefix => path.startsWith(prefix))) {
-    return {
-      ok: false,
-      status: 403,
-      code: IMPERSONATION_ERROR_CODES.BLOCKED_ROUTE,
-      message: 'Esta sección no es accesible mientras impersonas. Sal de impersonación para continuar.',
-    }
-  }
-
-  // Default-deny for non-read methods.
-  if (!READ_METHODS.has(method)) {
-    return {
-      ok: false,
-      status: 403,
-      code: IMPERSONATION_ERROR_CODES.READ_ONLY,
-      message: 'No puedes realizar esta acción en modo impersonación (solo lectura).',
     }
   }
 
