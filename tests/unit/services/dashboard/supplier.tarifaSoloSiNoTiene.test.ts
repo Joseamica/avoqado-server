@@ -164,8 +164,7 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     hay(null, tarifa('manana', { effectiveFrom: MANANA }))
 
     await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({ statusCode: 400 })
-    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
-    expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled() // lanza dentro de la transacción: lo apagado se deshace
   })
 
   it('con el costo en $0 pero ya con su tarifa hoy, se conserva sin error', async () => {

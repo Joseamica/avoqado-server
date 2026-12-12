@@ -391,8 +391,6 @@ export async function createSupplierPricing(
           deHoy && deHoy.unit === data.unit ? { minimumQuantity: deHoy.minimumQuantity, bulkDiscount: deHoy.bulkDiscount } : undefined
       } else {
         if (deHoy) return { pricing: deHoy, creada: false }
-        if (precio === null)
-          throw new BadRequestError('El insumo no tiene costo: escribe el precio de este proveedor.', 'SUPPLIER_PRICE_REQUIRED')
       }
       // Corrige la de hoy y no toca lo programado: se va lo que vale hoy y la nueva dura hasta que empieza la siguiente programada,
       // que es la decisión del proveedor (D46: dos activas no se pisan, valen por fecha).
@@ -417,6 +415,9 @@ export async function createSupplierPricing(
       await tx.supplierPricing.updateMany({ where: deEsteInsumo, data: { active: false, effectiveTo: ahora } })
     }
 
+    // Sólo con `onlyIfMissing` y sin costo guardado útil: la transacción se deshace y nada cambia (Codex r7 #3).
+    if (precio === null)
+      throw new BadRequestError('El insumo no tiene costo: escribe el precio de este proveedor.', 'SUPPLIER_PRICE_REQUIRED')
     const creada = await tx.supplierPricing.create({
       data: {
         supplierId,
