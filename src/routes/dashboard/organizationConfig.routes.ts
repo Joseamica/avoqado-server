@@ -8,6 +8,7 @@
  */
 import { Router, Request, Response, NextFunction } from 'express'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
+import { esDuenoDeLaOrgEnSuSesion } from '@/services/access/duenoDeEstaOrganizacion'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { organizationDashboardService } from '../../services/organization-dashboard/organizationDashboard.service'
@@ -47,7 +48,9 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
       },
     })
 
-    if (!ownerVenue) {
+    // La dueña de ESTA organización también, aunque en las tiendas no tenga ficha OWNER (hereda OWNER en cada sucursal;
+    // hz:f65dda20:D4); sólo desde su propio panel, nunca desde una sesión de aparato.
+    if (!ownerVenue && !(await esDuenoDeLaOrgEnSuSesion((req as any).authContext, orgId))) {
       return res.status(403).json({ success: false, error: 'forbidden', message: 'Owner access required for this organization' })
     }
 
@@ -58,6 +61,9 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
 }
 
 const orgOwnerAccess = [authenticateTokenMiddleware, requireOrgOwner]
+// Metas y categorías de la org valen para TODAS las sucursales: las escribe sólo la dueña de la organización (hz:f65dda20:D1).
+const orgGoalsWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
+const orgCategoriesWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_CATEGORIES')]
 
 /**
  * Middleware: Verify the authenticated user is ANY staff member in the target organization.
@@ -120,7 +126,7 @@ router.get('/org-goals', orgOwnerAccess, async (req: Request, res: Response, nex
 /**
  * POST /dashboard/organizations/:orgId/org-goals
  */
-router.post('/org-goals', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/org-goals', orgGoalsWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const { goal, goalType, period } = req.body
@@ -141,7 +147,7 @@ router.post('/org-goals', orgOwnerAccess, async (req: Request, res: Response, ne
 /**
  * PATCH /dashboard/organizations/:orgId/org-goals/:goalId
  */
-router.patch('/org-goals/:goalId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, goalId } = req.params
     const { goal, goalType, period, active } = req.body
@@ -163,7 +169,7 @@ router.patch('/org-goals/:goalId', orgOwnerAccess, async (req: Request, res: Res
 /**
  * DELETE /dashboard/organizations/:orgId/org-goals/:goalId
  */
-router.delete('/org-goals/:goalId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, goalId } = req.params
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
@@ -295,7 +301,7 @@ router.get('/org-categories', orgOwnerAccess, async (req: Request, res: Response
 /**
  * POST /dashboard/organizations/:orgId/org-categories
  */
-router.post('/org-categories', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/org-categories', orgCategoriesWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const { name, description, suggestedPrice } = req.body ?? {}
@@ -328,7 +334,7 @@ router.post('/org-categories', orgOwnerAccess, async (req: Request, res: Respons
 /**
  * PUT /dashboard/organizations/:orgId/org-categories/:categoryId
  */
-router.put('/org-categories/:categoryId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.put('/org-categories/:categoryId', orgCategoriesWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, categoryId } = req.params
     const { name, description, suggestedPrice } = req.body
@@ -350,7 +356,7 @@ router.put('/org-categories/:categoryId', orgOwnerAccess, async (req: Request, r
 /**
  * DELETE /dashboard/organizations/:orgId/org-categories/:categoryId
  */
-router.delete('/org-categories/:categoryId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/org-categories/:categoryId', orgCategoriesWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, categoryId } = req.params
     await prisma.itemCategory.delete({ where: { id: categoryId, organizationId: orgId } })

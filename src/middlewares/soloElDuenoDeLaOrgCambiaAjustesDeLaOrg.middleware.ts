@@ -25,6 +25,11 @@ export const MENSAJES_SOLO_DUENO_AJUSTES_DE_LA_ORG = {
   ORG_TPV_DEFAULTS: 'Sólo el dueño de la organización puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.',
   ORG_ATTENDANCE_CONFIG:
     'Sólo el dueño de la organización puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
+  // hz:f65dda20:D1 — metas de venta y categorías de artículos de la org: valen para TODAS las sucursales. Las cuatro puertas que
+  // las escriben (`/organizations/:orgId/org-goals|org-categories` y, por sucursal, `stores-analysis/org-goals` y
+  // `org-item-categories`) piden esto; leerlas no cambia.
+  ORG_GOALS: 'Sólo el dueño de la organización puede cambiar las metas de todas las sucursales. Pídeselo al dueño.',
+  ORG_CATEGORIES: 'Sólo el dueño de la organización puede cambiar las categorías de todas las sucursales. Pídeselo al dueño.',
   // `PUT /organizations/:orgId` (ronda 3): con escrituras anidadas era la puerta lateral a lo de arriba.
   ORGANIZATION_DETAILS: 'Sólo el dueño de la organización puede cambiar los datos de la organización. Pídeselo al dueño.',
 } as const
