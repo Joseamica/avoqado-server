@@ -100,6 +100,12 @@ const SUCURSAL: Array<{ staffId: string; venueId: string; role: string; active: 
   { staffId: 'admin-b', venueId: VB, role: 'ADMIN', active: true },
   { staffId: 'admin-a-exgerente-b', venueId: VA, role: 'ADMIN', active: true },
   { staffId: 'admin-a-exgerente-b', venueId: VB, role: 'MANAGER', active: false }, // se quitó B a sí mismo
+  { staffId: 'admin-org-gerente-b', venueId: VA, role: 'ADMIN', active: true }, // además ADMIN de la org
+  { staffId: 'admin-org-gerente-b', venueId: VB, role: 'MANAGER', active: true },
+  { staffId: 'cajera-b-admin-org', venueId: VB, role: 'CASHIER', active: true }, // además ADMIN de la org
+  { staffId: 'super-token-viejo', venueId: VA, role: 'ADMIN', active: true },
+  { staffId: 'super-token-viejo', venueId: VB, role: 'MANAGER', active: true },
+  { staffId: 'super-token-viejo', venueId: 'venue-plataforma', role: 'SUPERADMIN', active: true }, // ascendido; su token dice ADMIN
 ]
 /** Filas `StaffOrganization` de la org. */
 const ORGANIZACION: Array<{ staffId: string; role: string; isActive: boolean }> = [
@@ -111,6 +117,8 @@ const ORGANIZACION: Array<{ staffId: string; role: string; isActive: boolean }> 
     role: 'MEMBER',
     isActive: true,
   })), // hz:4f44541a:D5
+  { staffId: 'admin-org-gerente-b', role: 'ADMIN', isActive: true },
+  { staffId: 'cajera-b-admin-org', role: 'ADMIN', isActive: true },
   { staffId: 'dueno-org', role: 'OWNER', isActive: true }, // Isaac: dueño de la org, sin fila de sucursal
   { staffId: 'admin-org', role: 'ADMIN', isActive: true },
   { staffId: 'ex-miembro', role: 'MEMBER', isActive: false }, // sacado de la org
@@ -168,6 +176,8 @@ const ROL_DEL_TOKEN: Record<string, string> = {
   'dueno-a-gerente-b': 'OWNER',
   'admin-ab': 'ADMIN',
   'admin-a-exgerente-b': 'ADMIN',
+  'admin-org-gerente-b': 'ADMIN',
+  'super-token-viejo': 'ADMIN',
 }
 
 /** `VenueRolePermission` por `venueId:rol` (lo que el negocio personalizó); se cambia por prueba. */
@@ -643,6 +653,30 @@ describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la pet
 
     expect(res.status).toBe(403)
     nadaEscritoEnSucursales()
+  })
+
+  it('🔴 ser ADMIN de la org no sube su rango en B: con ficha de GERENTE en B no le quita B a la ADMIN de B → 403', async () => {
+    const res = await cambiarSucursales('admin-org-gerente-b', 'admin-b', [])
+
+    expect(res.status).toBe(403)
+    expect(res.body.error).toBe('role_above')
+    nadaEscritoEnSucursales()
+  })
+
+  it('…ni sube el de la persona en B: el GERENTE de B le quita B a una CAJERA de B que es ADMIN de la org (Codex r1)', async () => {
+    const res = await cambiarSucursales('admin-a-gerente-b', 'cajera-b-admin-org', [])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { staffId_venueId: { staffId: 'cajera-b-admin-org', venueId: VB } } }),
+    )
+  })
+
+  it('el superadmin de verdad con token viejo (dice ADMIN) no pasa por la regla de la sucursal (Codex r1)', async () => {
+    const res = await cambiarSucursales('super-token-viejo', 'admin-b', [])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.update).toHaveBeenCalled()
   })
 
   it('quien es ADMIN también en B sí le quita B a la ADMIN de B (mismo rango)', async () => {

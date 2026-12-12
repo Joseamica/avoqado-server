@@ -15,7 +15,8 @@
  *   3b. y en CADA sucursal que se agrega o se quita, si quien actúa tiene o TUVO ficha ahí, cuenta esa ficha: un ADMIN de
  *      A que en B es gerente no le quita B a la ADMIN de B ni le da B con un rol mayor al suyo de B, como en el «Equipo»
  *      de B (hz:4f44541a:D3). Cuenta también la ficha apagada: si no, bastaba quitarse B uno mismo y repetir. Sin ninguna
- *      ficha ahí sigue la regla del panel de toda la org, como antes (hz:4f44541a:D5) — 403;
+ *      ficha ahí sigue la regla del panel de toda la org, como antes (hz:4f44541a:D5). En la sucursal cuenta SÓLO la ficha
+ *      de cada quien, como en `checkPermission`: el ADMIN de la org con ficha de gerente en B es gerente en B — 403;
  *   4. nadie se quita su último acceso — 409;
  *   5. nadie se da sucursales a sí mismo, salvo el dueño de la org — 403;
  *   6. no se le devuelven sucursales a quien está dado de baja (`Staff.active=false`); quitárselas sí — 409.
@@ -84,7 +85,8 @@ export async function revisarCambioDeSucursales(p: {
   const activas = new Set(rolActivoEn.keys())
   const agrega = p.sucursalesPedidas.some(id => !activas.has(id))
 
-  if (!actorEsDuenoDeLaOrg) {
+  // La dueña de la org y el superadmin de verdad (aunque su token sea viejo: lo resolvió `checkPermission`) no pasan por 3b.
+  if (!actorEsDuenoDeLaOrg && p.nivelDelActorEnSucursal < ROLE_HIERARCHY.SUPERADMIN) {
     const pedidas = new Set(p.sucursalesPedidas)
     const tocadas = [...p.sucursalesPedidas.filter(id => !activas.has(id)), ...[...activas].filter(id => !pedidas.has(id))]
     const fichasDelActor = tocadas.length
@@ -96,11 +98,8 @@ export async function revisarCambioDeSucursales(p: {
       : []
     for (const ficha of fichasDelActor) {
       const rolDelObjetivoAhi = rolActivoEn.get(ficha.venueId) ?? p.rolQueSeDa
-      const nivelAhi = Math.max(ROLE_HIERARCHY[ficha.role as keyof typeof ROLE_HIERARCHY] ?? 0, nivelEnLaOrg(membresiaDelActor?.role))
-      const nivelDelObjetivoAhi = Math.max(
-        ROLE_HIERARCHY[rolDelObjetivoAhi as keyof typeof ROLE_HIERARCHY] ?? 0,
-        nivelEnLaOrg(membresiaDelObjetivo.role),
-      )
+      const nivelAhi = ROLE_HIERARCHY[ficha.role as keyof typeof ROLE_HIERARCHY] ?? 0
+      const nivelDelObjetivoAhi = ROLE_HIERARCHY[rolDelObjetivoAhi as keyof typeof ROLE_HIERARCHY] ?? 0
       if (nivelDelObjetivoAhi > nivelAhi) {
         return rechazo(
           403,
