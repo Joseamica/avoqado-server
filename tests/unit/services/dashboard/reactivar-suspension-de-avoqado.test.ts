@@ -19,11 +19,22 @@ beforeEach(() => {
 })
 
 describe('reactivar una sucursal suspendida', () => {
-  it('🔴 sin filtro de organización pero sin ser superadmin: la suspensión de Avoqado NO se levanta', async () => {
+  it('🔴 sin ser superadmin la suspensión de Avoqado NO se levanta, ni en la propia organización', async () => {
     suspendida(VenueStatus.ADMIN_SUSPENDED)
-    await expect(reactivateVenue('org-a', 'venue-b', 'duena', { skipOrgCheck: true, esSuperadmin: false })).rejects.toThrow(/superadmin/)
+    await expect(reactivateVenue('org-b', 'venue-b', 'duena', { skipOrgCheck: true, esSuperadmin: false })).rejects.toThrow(/superadmin/)
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
   })
+
+  // Rumbo A (Codex r6 #1): la regla va en la MISMA lectura que usa el CAS, no sólo en el controlador: si otro la suspende mientras
+  // tanto, la de otra organización ya no se levanta.
+  it.each([VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED])(
+    '🔴 rumbo A: una %s de OTRA organización no se reactiva desde la liga (404, como antes de D2)',
+    async status => {
+      suspendida(status)
+      await expect(reactivateVenue('org-a', 'venue-b', 'duena', { skipOrgCheck: true, esSuperadmin: false })).rejects.toThrow(/not found/)
+      expect(prismaMock.venue.update).not.toHaveBeenCalled()
+    },
+  )
 
   it('regresión: el superadmin sí la levanta', async () => {
     suspendida(VenueStatus.ADMIN_SUSPENDED)
@@ -31,9 +42,9 @@ describe('reactivar una sucursal suspendida', () => {
     expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
   })
 
-  it('regresión: el dueño sigue reactivando la que él suspendió (SUSPENDED)', async () => {
+  it('regresión: el dueño sigue reactivando la que él suspendió (SUSPENDED) en su organización', async () => {
     suspendida(VenueStatus.SUSPENDED)
-    await reactivateVenue('org-a', 'venue-b', 'duena', { skipOrgCheck: true, esSuperadmin: false })
+    await reactivateVenue('org-b', 'venue-b', 'duena', { skipOrgCheck: true, esSuperadmin: false })
     expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
   })
 })
@@ -45,7 +56,7 @@ describe('cerrar para siempre una sucursal suspendida', () => {
   it('🔴 una suspensión de Avoqado no se convierte en cierre sin el superadmin', async () => {
     suspendida(VenueStatus.ADMIN_SUSPENDED)
     await expect(
-      closeVenue('org-a', 'venue-b', 'admin-de-b', 'ya no abrimos', { skipOrgCheck: true, esSuperadmin: false }),
+      closeVenue('org-b', 'venue-b', 'admin-de-b', 'ya no abrimos', { skipOrgCheck: true, esSuperadmin: false }),
     ).rejects.toThrow(/superadmin/)
     await expect(closeVenue('org-b', 'venue-b', 'admin-de-b', 'ya no abrimos', { skipOrgCheck: false })).rejects.toThrow(/superadmin/)
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
@@ -59,8 +70,24 @@ describe('cerrar para siempre una sucursal suspendida', () => {
 
   it.each([VenueStatus.ACTIVE, VenueStatus.SUSPENDED])('regresión: el negocio sigue cerrando una sucursal %s', async status => {
     suspendida(status)
-    await closeVenue('org-a', 'venue-b', 'duena', 'cierre', { skipOrgCheck: true, esSuperadmin: false })
+    await closeVenue('org-b', 'venue-b', 'duena', 'cierre', { skipOrgCheck: true, esSuperadmin: false })
     expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 rumbo A (Codex r6 #1): una de OTRA organización que se suspendió mientras tanto ya no se cierra desde la liga', async () => {
+    suspendida(VenueStatus.SUSPENDED)
+    await expect(closeVenue('org-a', 'venue-b', 'duena', 'cierre', { skipOrgCheck: true, esSuperadmin: false })).rejects.toThrow(
+      /not found/,
+    )
+    expect(prismaMock.venue.update).not.toHaveBeenCalled()
+  })
+
+  it('regresión: una ACTIVE de otra organización sí se cierra desde la liga; el superadmin, en cualquier estado', async () => {
+    suspendida(VenueStatus.ACTIVE)
+    await closeVenue('org-a', 'venue-b', 'duena', 'cierre', { skipOrgCheck: true, esSuperadmin: false })
+    suspendida(VenueStatus.SUSPENDED)
+    await closeVenue('org-a', 'venue-b', 'avoqado', 'cierre', { skipOrgCheck: true, esSuperadmin: true })
+    expect(prismaMock.venue.update).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -68,10 +95,42 @@ describe('cerrar para siempre una sucursal suspendida', () => {
 // suspensión del negocio) se guardaba encima y borraba la de Avoqado. Ahora se escribe sólo si el estado sigue siendo el leído, como
 // el SUPERADMIN (venueAdministration.updateVenueStatus).
 describe('cambiar el estado sólo si nadie lo cambió mientras tanto', () => {
-  const cambioDeEnMedio = () =>
-    prismaMock.venue.update.mockRejectedValueOnce(
-      new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' }),
-    )
+  beforeEach(() => prismaMock.venue.findUnique.mockReset())
+
+  const p2025 = () =>
+    new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' })
+  const cambioDeEnMedio = () => {
+    prismaMock.venue.update.mockRejectedValueOnce(p2025())
+    prismaMock.venue.findUnique.mockResolvedValueOnce({ id: 'venue-b', status: VenueStatus.ADMIN_SUSPENDED } as never)
+  }
+
+  // Codex r6 #4: dos personas tocan el mismo botón a la vez («Reactivar Establecimiento»). Antes de r5 las dos salían bien; con el
+  // CAS la segunda recibía 409 y su pantalla se quedaba en «Establecimiento Suspendido». Si el estado ya es el que pidió, sale bien.
+  it.each([
+    [
+      'reactivar',
+      VenueStatus.SUSPENDED,
+      VenueStatus.ACTIVE,
+      () => reactivateVenue('org-b', 'venue-b', 'otra-admin', { skipOrgCheck: false }),
+    ],
+    [
+      'cerrar',
+      VenueStatus.ACTIVE,
+      VenueStatus.CLOSED,
+      () => closeVenue('org-b', 'venue-b', 'otra-admin', 'cierre', { skipOrgCheck: false }),
+    ],
+    [
+      'suspender',
+      VenueStatus.ACTIVE,
+      VenueStatus.SUSPENDED,
+      () => suspendVenue('org-b', 'venue-b', 'otra-admin', 'x', { skipOrgCheck: false }),
+    ],
+  ])('🔴 %s dos veces a la vez: la segunda también sale bien (ya quedó como pidió)', async (_, leido, final, accion) => {
+    suspendida(leido)
+    prismaMock.venue.update.mockRejectedValueOnce(p2025())
+    prismaMock.venue.findUnique.mockResolvedValueOnce({ id: 'venue-b', status: final } as never)
+    await expect(accion()).resolves.toMatchObject({ status: final })
+  })
 
   it.each([
     ['cerrar', () => closeVenue('org-a', 'venue-b', 'admin-de-b', 'cierre', { skipOrgCheck: true })],
@@ -86,7 +145,7 @@ describe('cambiar el estado sólo si nadie lo cambió mientras tanto', () => {
   it('🔴 reactivar también escribe con el estado leído', async () => {
     suspendida(VenueStatus.SUSPENDED)
     cambioDeEnMedio()
-    await expect(reactivateVenue('org-a', 'venue-b', 'duena', { skipOrgCheck: true })).rejects.toThrow(/cambió/)
+    await expect(reactivateVenue('org-b', 'venue-b', 'duena', { skipOrgCheck: true })).rejects.toThrow(/cambió/)
     expect(prismaMock.venue.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'venue-b', status: VenueStatus.SUSPENDED } }),
     )
@@ -102,6 +161,8 @@ describe('cambiar el estado sólo si nadie lo cambió mientras tanto', () => {
 // Rumbo A de D2 (founder, tras la parada de Codex r5): la liga abre una sucursal de OTRA organización sólo si está operativa, con la
 // misma lista que el selector de sucursal (`switchVenueForStaff`).
 describe('¿la sucursal de la liga está operativa?', () => {
+  beforeEach(() => prismaMock.venue.findUnique.mockReset())
+
   it.each(OPERATIONAL_VENUE_STATUSES)('%s sí', async status => {
     prismaMock.venue.findUnique.mockResolvedValue({ status } as never)
     await expect(sucursalOperativa('venue-b')).resolves.toBe(true)

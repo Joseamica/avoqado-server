@@ -554,11 +554,16 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       // (`getOrCreateStripeCustomer` lo reclama con un UPDATE condicional) espera, y ya no encuentra el negocio.
       const [bloqueada] = await tomarCandado(
         tx,
-        () => tx.$queryRaw<{ stripeCustomerId: string | null }[]>`
-      SELECT "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
+        () => tx.$queryRaw<{ status: VenueStatus; stripeCustomerId: string | null }[]>`
+      SELECT "status", "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
         { presupuesto },
       )
       if (bloqueada?.stripeCustomerId) throw negocioConCuentaDeCobro()
+      // El estado se leyó antes de bloquear: si Avoqado la cerró mientras tanto, ya no es demo y se conserva (Codex r6 #2 de
+      // hz:82a72277:D2).
+      if (bloqueada && !canDeleteVenue(bloqueada.status)) {
+        throw new BadRequestError('Este negocio ya no es de demostración: no se puede borrar. Vuelve a cargarlo.')
+      }
       // Pago al personal (fase 3, B9): con la fila ya bloqueada, en OTRA sentencia, ve el primer devengo que confirmó quien
       // esperábamos. Una sede con historia de pago al personal no se borra.
       if (await historiaDeSede(tx, venueId)) throw sedeConPagoAlPersonalError('borrar')
@@ -1591,14 +1596,36 @@ export async function sucursalOperativa(venueId: string): Promise<boolean> {
  * SUPERADMIN). Si Avoqado suspende la sucursal entre la lectura y la escritura, el cambio del negocio no se guarda encima de la
  * suspensión (Codex r5 de hz:82a72277:D2).
  */
-async function guardarEstadoSiNoCambio(venueId: string, estadoLeido: VenueStatus, data: Prisma.VenueUpdateInput): Promise<Venue> {
+async function guardarEstadoSiNoCambio(
+  venueId: string,
+  estadoLeido: VenueStatus,
+  data: Prisma.VenueUpdateInput & { status: VenueStatus },
+): Promise<Venue> {
   try {
     return await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      // Dos personas con el mismo botón a la vez: si ya quedó como pidió, sale bien, como antes del CAS (Codex r6 #4 de D2).
+      const ahora = await prisma.venue.findUnique({ where: { id: venueId } })
+      if (ahora?.status === data.status) return ahora
       throw new ConflictError('El estado de la sucursal cambió mientras tanto. Vuelve a cargarla e inténtalo otra vez.')
     }
     throw error
+  }
+}
+
+/**
+ * Rumbo A de hz:82a72277:D2, en la MISMA lectura que después usa el CAS (Codex r6 #1): el controlador ya lo revisó con
+ * `sucursalOperativa`, pero si otro la suspende entre esa lectura y ésta, una sucursal de OTRA organización ya no operativa da el
+ * 404 de antes de D2. El superadmin, siempre (como el selector).
+ */
+function exigirOperativaSiEsDeOtraOrganizacion(
+  venue: { id: string; organizationId: string; status: VenueStatus },
+  orgId: string,
+  esSuperadmin?: boolean,
+): void {
+  if (venue.organizationId !== orgId && !esSuperadmin && !OPERATIONAL_VENUE_STATUSES.includes(venue.status)) {
+    throw new NotFoundError(`Venue with ID ${venue.id} not found`)
   }
 }
 
@@ -1729,6 +1756,7 @@ export async function closeVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin)
 
   // Validate transition - can only close from SUSPENDED or ADMIN_SUSPENDED
   if (!VALID_STATUS_TRANSITIONS[venue.status].includes(VenueStatus.CLOSED)) {
@@ -1784,6 +1812,7 @@ export async function reactivateVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin)
 
   // Can only reactivate SUSPENDED venues (user-initiated)
   // ADMIN_SUSPENDED sólo la levanta el superadmin: lo dice `esSuperadmin`, NO `skipOrgCheck` (que desde hz:82a72277:D2 también
