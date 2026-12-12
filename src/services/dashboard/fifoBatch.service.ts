@@ -397,14 +397,14 @@ export async function createStockBatch(
   return batch
 }
 
-/**
- * El lote, sin bitácora: para un cuerpo que repite el bloqueo mutuo (`withDeadlockRetry`), que no puede llamar a la bitácora
- * (hz:a66e7173:D1). Quien llama escribe su registro tras confirmar, si lo necesita.
- */
 /** El mismo aviso en toda recepción de compra a un insumo borrado (el botón del panel se llama «No se tramitará»). */
 export const insumoBorradoNoSeRecibe = (nombre: string) =>
   new AppError(`No se puede recibir: «${nombre}» se borró del inventario. Márcalo «No se tramitará» o quítalo de la orden.`, 409)
 
+/**
+ * El lote, sin bitácora: para un cuerpo que repite el bloqueo mutuo (`withDeadlockRetry`), que no puede llamar a la bitácora
+ * (hz:a66e7173:D1). Quien llama escribe su registro tras confirmar, si lo necesita.
+ */
 export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data: DatosDeLote, client: Prisma.TransactionClient) {
   // Verify raw material exists
   const rawMaterial = await client.rawMaterial.findFirst({
