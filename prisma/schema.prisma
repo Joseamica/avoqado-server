@@ -19311,6 +19311,25 @@ model McpToolCall {
   @@map("mcp_tool_calls")
 }
 
+// Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).
+model McpFeedback {
+  id        String   @id @default(cuid())
+  staffId   String // quien lo mandó (de la conexión OAuth)
+  orgId     String?
+  venueId   String? // sucursal de la que hablaba, si la dio
+  clientId  String? // app OAuth (ChatGPT, Claude…)
+  toolName  String? // herramienta que falló
+  errorRef  String? // la `ref` del error genérico (instrument.ts) para unirlo con McpToolCall y BetterStack
+  goal      String // qué quería lograr el usuario
+  expected  String?
+  happened  String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([staffId, createdAt])
+  @@map("mcp_feedback")
+}
+
 // ─── Facturación CFDI 4.0 ───────────────────────────────────────────────
 enum CsdStatus {
   NONE

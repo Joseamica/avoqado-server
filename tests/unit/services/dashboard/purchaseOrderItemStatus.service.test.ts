@@ -141,6 +141,37 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
       expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
     })
 
+    // hz:e178c47d:D1: el GERENTE borra el insumo con la compra en camino y el COMPRADOR la recibe. Sin freno, el saldo subía
+    // en un insumo que ya no se ve en ningún lado (el costo de esa mercancía quedaba escondido).
+    it('🔴 un insumo borrado mientras tanto da 409 al recibir y no crea lote, saldo ni movimiento', async () => {
+      const vivo = makeItem()
+      const borrado = makeItem()
+      borrado.rawMaterial = { ...borrado.rawMaterial, deletedAt: new Date('2026-12-11T12:00:00Z') } as any
+      // La primera lectura (antes del candado del insumo) lo ve vivo; la relectura con el insumo bloqueado, ya borrado.
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(vivo).mockResolvedValue(borrado)
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 4,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('«Carne» se borró del inventario') })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+    })
+
+    it('un insumo borrado se puede cerrar como «No recibido» (no entra nada)', async () => {
+      const item = makeItem()
+      item.rawMaterial = { ...item.rawMaterial, deletedAt: new Date('2026-12-11T12:00:00Z') } as any
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED } as any)
+
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
     // D32: la caducidad del lote son shelfLifeDays × 24 h desde la recepción, sin importar la zona horaria del proceso
     // (con setDate en America/Los_Angeles, cruzar el fin del horario de verano agregaba una hora).
     it('lote perecedero: expirationDate = recepción + shelfLifeDays exactos, también cruzando el cambio de horario', async () => {

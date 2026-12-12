@@ -30,11 +30,24 @@ describe('requireOnboardingOrgOwner', () => {
     await requireOnboardingOrgOwner(req, res, next)
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'ORG_OWNER_REQUIRED' }))
-    // La consulta exige las cuatro condiciones: quién, cuál organización, activo y OWNER.
+    // La consulta exige las cinco condiciones: quién, cuál organización, fila activa, OWNER y PERSONA activa (hz:0817eb11:D5).
     expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith({
-      where: { staffId: 'staff-otro', organizationId: 'org-ajena', isActive: true, role: 'OWNER' },
+      where: { staffId: 'staff-otro', organizationId: 'org-ajena', isActive: true, role: 'OWNER', staff: { active: true } },
       select: { id: true },
     })
+  })
+
+  it('🔴 hz:0817eb11:D5: el dueño dado de baja (Staff.active=false) con su fila de organización viva NO pasa', async () => {
+    // La baja no toca la fila `StaffOrganization`: sólo la persona. Con un token todavía vivo, el candado debe preguntarle a la
+    // base por la persona, igual que `requireOrgOwner` y `checkOwnerAccess`. El mock imita a la base: sólo contesta si el
+    // `where` pide persona activa, y la persona de este caso no lo está.
+    prismaMock.staffOrganization.findFirst.mockImplementation((async (args: { where?: { staff?: { active?: boolean } } }) =>
+      args?.where?.staff?.active === true ? null : { id: 'so-baja' }) as never)
+    const { req, res, next } = ctx({ userId: 'dueno-de-baja', role: 'OWNER' }, { organizationId: 'org-1' })
+
+    await requireOnboardingOrgOwner(req, res, next)
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'ORG_OWNER_REQUIRED' }))
   })
 
   it('OWNER activo de ESA organización pasa', async () => {

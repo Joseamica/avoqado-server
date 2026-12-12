@@ -29,6 +29,7 @@ import {
   costoDeCompraPorUnidadDelInsumo,
   costosDeLaEntrada,
   crearLoteEnTx,
+  insumoBorradoNoSeRecibe,
   importeAlNacer,
   leerSaldoConCandado,
   pagarDeudaAlEntrar,
@@ -2713,6 +2714,11 @@ export async function applyItemReceiveStatusInTx(
     saldoDelInsumo = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? saldoDelInsumo
     const fresco = await loadItem()
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    // hz:e178c47d:D1: leído con el insumo bloqueado, así que un borrado en curso ya terminó o espera. Sin esto, el saldo y el costo
+    // de la mercancía entraban a un insumo que ya no se ve en ningún lado. Cerrar el renglón sin mercancía («No recibido») sí pasa.
+    if (fresco.rawMaterial.deletedAt) {
+      throw insumoBorradoNoSeRecibe(fresco.rawMaterial.name)
+    }
     huella = huellaDe(fresco.batches)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
     if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {

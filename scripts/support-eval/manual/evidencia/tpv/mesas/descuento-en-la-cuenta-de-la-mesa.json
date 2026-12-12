@@ -160,7 +160,12 @@
     {
       "ruta": "Descuento que no rebaja nada: no se aplica ni gasta un uso (hz:518a5782:D5)",
       "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
-      "linea": 1230
+      "linea": 1435
+    },
+    {
+      "ruta": "Fijo o cortesía automáticos de toda la cuenta: a lo más lo que les queda a los demás productos, sin el combo (hz:6bbbf4a8:D2)",
+      "archivo": "avoqado-server/src/services/dashboard/discountEngine.service.ts",
+      "linea": 1094
     }
   ],
   "aparato": {

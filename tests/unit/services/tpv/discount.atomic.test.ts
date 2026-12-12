@@ -871,12 +871,31 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
     })
     expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 50 }) }))
   })
-  it('manual: fila de CUENTA con promociones, repartida; el importe es el de hoy', async () => {
+  // hz:f0b1dac7:D3: el % manual de toda la cuenta (ruta vieja de la TPV) recalcula como el cupón: no cuenta el combo. Antes guardaba $10
+  // (10 % de los $100 con el combo) y la siguiente ronda lo bajaba a $6: la cuenta subía.
+  it('manual %: fila de CUENTA sin promociones (como la ronda); guarda lo que le deja la ronda', async () => {
     tx.orderItem.findMany.mockResolvedValue([
       { id: 'n', total: 60, discountAmount: 0, orderPromotionId: null, taxAmount: 0 },
       { id: 'p', total: 40, discountAmount: 10, orderPromotionId: 'op', taxAmount: 0 },
     ])
-    await tpv.applyManualDiscount('venue', 'order', 'PERCENTAGE', 10, 'Ten', 'staff')
+    const r = await tpv.applyManualDiscount('venue', 'order', 'PERCENTAGE', 10, 'Ten', 'staff')
+    expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
+      amount: 10,
+      reparto: { alcance: 'CUENTA', conPromociones: false },
+    })
+    expect(tx.orderDiscount.update).toHaveBeenCalledWith({
+      where: { id: 'od-nueva' },
+      data: expect.objectContaining({ amount: 6, reparto: expect.objectContaining({ renglones: { n: 600 } }) }),
+    })
+    expect(r).toMatchObject({ success: true, amount: 6 })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 6 }) }))
+  })
+  it('manual fijo: fila de CUENTA con promociones (founder 11-dic «B»), repartida; el importe es el de hoy', async () => {
+    tx.orderItem.findMany.mockResolvedValue([
+      { id: 'n', total: 60, discountAmount: 0, orderPromotionId: null, taxAmount: 0 },
+      { id: 'p', total: 40, discountAmount: 10, orderPromotionId: 'op', taxAmount: 0 },
+    ])
+    await tpv.applyManualDiscount('venue', 'order', 'FIXED_AMOUNT', 10, 'Diez', 'staff')
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
       amount: 10,
       reparto: { alcance: 'CUENTA', conPromociones: true },
@@ -2053,6 +2072,26 @@ describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo re
     expect(await tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', true)).toMatchObject({ success: true, amount: 20 })
     expect(nuevas[0].reparto).toMatchObject({ alcance: 'CUENTA', conPromociones: false })
     expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 20, reparte: 20, renglones: { a: 1000, b: 1000 } })
+  })
+
+  it('hz:6bbbf4a8:D2 — fijo AUTOMÁTICO de $250 tras un 50 % de la cuenta: guarda al aplicarse los $100 que les caben a A y B (antes $200: la mesa en $0 y el combo sin cobrar)', async () => {
+    const nuevas = mesa([cincuentaDeCuenta])
+    const fijoAutomatico = { ...cortesia, id: 'fijo', name: 'Fijo', type: 'FIXED_AMOUNT', value: 250, isAutomatic: true }
+    tx.discount.findFirst.mockResolvedValue(fijoAutomatico)
+    tx.discount.findMany.mockResolvedValue([fijoAutomatico])
+    await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')
+    expect(nuevas).toHaveLength(1)
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 100, reparte: 100, renglones: { a: 5000, b: 5000 } })
+  })
+
+  it('hz:6bbbf4a8:D2 — cortesía AUTOMÁTICA tras un 50 % de la cuenta: regala al aplicarse los $100 que les quedan a A y B (antes guardaba $200)', async () => {
+    const nuevas = mesa([cincuentaDeCuenta])
+    const automatica = { ...cortesia, isAutomatic: true }
+    tx.discount.findFirst.mockResolvedValue(automatica)
+    tx.discount.findMany.mockResolvedValue([automatica])
+    await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')
+    expect(nuevas).toHaveLength(1)
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 100, reparte: 100, renglones: { a: 5000, b: 5000 } })
   })
 
   it('control — sin permiso de cortesía, el cupón y el catálogo siguen rechazándose (403)', async () => {

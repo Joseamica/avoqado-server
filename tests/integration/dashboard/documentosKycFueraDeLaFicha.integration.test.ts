@@ -42,7 +42,7 @@ beforeAll(async () => {
   const persona = async (rol: 'OWNER' | 'WAITER') => {
     const id = (await prisma.staff.create({ data: { email: `${rol}-${suf}@staff.test`, firstName: rol, lastName: 'KYC', active: true } }))
       .id
-    await prisma.staffVenue.create({ data: { staffId: id, venueId, role: rol, active: true } })
+    await prisma.staffVenue.create({ data: { staffId: id, venueId, role: rol, active: true, pin: rol === 'OWNER' ? '4821' : '7310' } })
     return id
   }
   duenoId = await persona('OWNER')
@@ -76,6 +76,25 @@ describe('ligas del KYC y posConfig fuera de la ficha de la sucursal', () => {
   it('una lectura cualquiera de la sucursal no las trae (omit global)', async () => {
     const v: Record<string, unknown> | null = await prisma.venue.findUnique({ where: { id: venueId } })
     for (const campo of [...Object.keys(DOCS), 'posConfig']) expect(v?.[campo]).toBeUndefined()
+  })
+
+  it('🔴 nadie recibe en la ficha el PIN del personal, ni el MESERO ni el DUEÑO (hz:82a72277:D1)', async () => {
+    for (const [id, rol] of [
+      [meseroId, 'WAITER'],
+      [duenoId, 'OWNER'],
+    ] as const) {
+      const v = (await ficha(id, rol)) as unknown as { staff: Array<Record<string, unknown>> }
+      expect(v.staff).toHaveLength(2)
+      for (const fila of v.staff) {
+        expect(fila).not.toHaveProperty('pin')
+        expect(fila.role).toBeDefined() // lo demás de la fila sigue viajando
+      }
+    }
+  })
+
+  it('regresión: el PIN sigue guardado (el login por PIN lo lee pidiéndolo)', async () => {
+    const fila = await prisma.staffVenue.findFirst({ where: { venueId, staffId: meseroId }, select: { pin: true } })
+    expect(fila?.pin).toBe('7310')
   })
 
   it('regresión: la revisión del superadmin sigue recibiendo las ligas', async () => {

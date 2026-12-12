@@ -38,6 +38,8 @@ import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import { toLegacyVenuePayload } from '../../utils/legacyProductPayload'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+import { esSesionDelPanel } from '../../services/access/duenoDeEstaOrganizacion'
+import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { resolveRequestVenueId } from '../../middlewares/checkPermission.middleware'
 import { ForbiddenError } from '../../errors/AppError'
 
@@ -77,6 +79,20 @@ export async function createVenue(req: Request<{}, any, CreateVenueDto>, res: Re
   }
 }
 
+/**
+ * ¿La ficha se busca sin el filtro de la organización de la sesión? (hz:0817eb11:D4)
+ *
+ * El superadmin, siempre. Y la sesión del PANEL de la propia persona: su ruta ya pasó `checkPermission('venues:read')` contra
+ * ESTA sucursal (`:venueId`), y el panel cambia de sucursal desde la liga sin cambiar la sesión, así que un dueño con dos
+ * organizaciones recibía 404 («Este registro ya no existe» en Documentación Fiscal). Una sesión de alcance limitado (PIN de la
+ * TPV o del POS, la ayuda por WhatsApp, «Ver como») o una sin sucursal todavía (`pending`, `pending-invitation`) conserva el
+ * filtro: `checkPermission` mira la CUENTA, no el alcance de esa sesión (Codex r1 y r2 de D4).
+ */
+async function sinFiltroDeOrganizacion(sesion: Request['authContext']): Promise<boolean> {
+  if (sesion && esSesionDelPanel(sesion) && esSucursalReal(sesion.venueId)) return true
+  return esSuperadminDeLaSesion(sesion)
+}
+
 export async function getVenueById(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
@@ -87,8 +103,7 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
     const venueId: string = req.params.venueId // 3. Extraer de req (Controller, ya validado)
 
     // 4. Llamada al servicio con datos limpios (Controller delega)
-    // SUPERADMIN can access any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     // Las ligas del KYC (INE, carátula bancaria…) sólo para el dueño, un administrador o el superadmin (hz:9ec1f8a5:D2)
     const conDocumentosKyc = await puedeVerDocumentosKyc(venueId, req.authContext)
     const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck, conDocumentosKyc })
@@ -987,8 +1002,7 @@ export async function getVenueStatusHistory(req: Request<{ venueId: string }>, r
 
     const venueId: string = req.params.venueId
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck })
+    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck: await sinFiltroDeOrganizacion(req.authContext) })
 
     // Return current status info (history would require a separate audit log table)
     res.status(200).json({
