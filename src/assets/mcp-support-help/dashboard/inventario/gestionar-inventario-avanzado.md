@@ -159,13 +159,16 @@ Si el aviso de **Ejecutar ahora** dice que un artículo «quedó fuera por el to
 **Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:
 el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, o haz esa compra manual.
 
-Cada proveedor de un insumo tiene su propio precio, el que usan el re-orden y las órdenes de compra. Para verlo o cambiarlo, abre el
+Cada proveedor de un insumo tiene su propio precio, el que usa el re-orden automático (en una orden de compra que haces a mano, el
+precio se escribe en la orden). Para verlo o cambiarlo, abre el
 insumo en **Inventario > Ingredientes** (tres puntos, **Editar**): en **Proveedores** sale un renglón por proveedor con su precio por
 unidad del insumo. Cambia el que quieras y toca **Guardar**; sólo se guarda el precio que tocaste, y cambiarlo no cambia el costo del
 insumo. Si el renglón dice «Este precio está en otra unidad», escribe el precio por la unidad del insumo. Un precio de $0 no se puede
 guardar. Si al guardar sale «El insumo se guardó, pero no el precio de:» con el nombre de un proveedor, ese precio no cambió: el
-aviso dice por qué (por ejemplo, alguien más lo cambió mientras editabas y ahora es otro). Abre el insumo otra vez, revisa el precio
-y vuelve a guardarlo si hace falta.
+aviso dice por qué (por ejemplo, alguien más lo cambió mientras editabas y ahora es otro). Si sale «no supimos si quedó el precio
+de:», se perdió la conexión al guardarlo. En los dos casos abre el insumo otra vez, revisa el precio y vuelve a guardarlo si hace
+falta. Para cambiar estos precios, tu puesto necesita el permiso de crear en Inventario; sin él, los renglones se ven pero no se
+pueden editar.
 
 Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
 (**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Si no

@@ -120,3 +120,53 @@ describe('createSupplierPricing con replacesPricingId (D2)', () => {
     await expect(cambiar()).rejects.toMatchObject({ statusCode: 409 })
   })
 })
+
+// Codex r1 #2 y #8: un precio ESCRITO para un proveedor que el DUEÑO vio sin precio va con `replacesPricingId: null` («no había
+// ninguna»). Dentro del candado: si alguien le puso uno mientras tanto, 409 en vez de devolver ese otro precio como si fuera éxito.
+describe('createSupplierPricing con replacesPricingId: null (D2, Codex r1)', () => {
+  it('🔴 #2: si otro lo ligó primero a $25.50, 409 con ese precio, sin crear', async () => {
+    hay(tarifa('de-otro'))
+    await expect(cambiar({ replacesPricingId: null })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SUPPLIER_PRICE_CHANGED',
+      details: { pricePerUnit: 25.5 },
+    })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 #2: si sólo tiene $32 programados para mañana, queda su precio desde hoy hasta mañana y la programada intacta', async () => {
+    hay(null, tarifa('manana', { pricePerUnit: new Decimal(32), effectiveFrom: MANANA }))
+    expect(await cambiar({ replacesPricingId: null })).toMatchObject({ id: 'nueva' })
+    expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ pricePerUnit: 30, effectiveFrom: AHORA, effectiveTo: MANANA })
+  })
+
+  it('🔴 #8: una tarifa en otra unidad que llegó mientras tanto no se reemplaza: 409', async () => {
+    hay(tarifa('litros', { unit: 'LITER' }))
+    await expect(cambiar({ replacesPricingId: null })).rejects.toMatchObject({ statusCode: 409 })
+    expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('reintento: ya quedó la suya ($30, kg), éxito sin crear', async () => {
+    hay(tarifa('la-mia', { pricePerUnit: new Decimal(30) }))
+    expect(await cambiar({ replacesPricingId: null })).toMatchObject({ id: 'la-mia' })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('createSupplierPricing al cambiar el precio (Codex r1 #7 y #10)', () => {
+  it('🔴 #7: el reintento con más de 8 decimales reconoce lo que la base guardó redondeado', async () => {
+    hay(tarifa('la-mia', { pricePerUnit: new Decimal('28.12345679') }))
+    expect(await cambiar({ pricePerUnit: 28.123456789 })).toMatchObject({ id: 'la-mia' })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+  })
+
+  it('🔴 #10: cambiar sólo el precio conserva el mínimo y el descuento por volumen de la tarifa que reemplaza', async () => {
+    hay(tarifa('vista', { minimumQuantity: new Decimal(100), bulkDiscount: new Decimal(0.2) }))
+    await cambiar()
+    expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({
+      pricePerUnit: 30,
+      minimumQuantity: new Decimal(100),
+      bulkDiscount: new Decimal(0.2),
+    })
+  })
+})

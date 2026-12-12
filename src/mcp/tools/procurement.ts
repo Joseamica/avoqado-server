@@ -290,11 +290,11 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     },
   )
 
-  // D2 (hz:b3f543f2:D2): el precio de compra de UN proveedor para UN insumo, el que usan el reorden y las órdenes de compra. Lo mismo
+  // D2 (hz:b3f543f2:D2): el precio de compra de UN proveedor para UN insumo, el que usa el reorden automático. Lo mismo
   // que el renglón de precio del editor de insumos del panel: sólo se cambia la tarifa que se vio; la programada no se toca.
   server.tool(
     'set_supplier_price',
-    'Set what ONE supplier charges for ONE raw material (ingredient), per the raw material base unit. It is the price automatic reorder and purchase orders use; it does not change the raw material cost. Get exact ids with list_suppliers and list_raw_materials. Shows the current → new price, then confirm with the returned arguments and token. If someone changed that price after the preview it is not overwritten: ask for a new preview. A price scheduled for a future date is kept. Requires inventory:create, mcp:write and PREMIUM (INVENTORY_TRACKING).',
+    'Set what ONE supplier charges for ONE raw material (ingredient), per the raw material base unit. It is the price automatic reorder uses (a manual purchase order keeps the price typed on it); it does not change the raw material cost. Get exact ids with list_suppliers and list_raw_materials. Shows the current → new price, then confirm with the returned arguments and token. If someone changed that price after the preview it is not overwritten: ask for a new preview. A price scheduled for a future date is kept. Requires inventory:create, mcp:write and PREMIUM (INVENTORY_TRACKING).',
     {
       venueId: z.string().min(1),
       supplierId: z.string().min(1),
@@ -337,9 +337,11 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
           message: `Cambiar lo que cobra "${supplier.name}" por "${rawMaterial.name}". Confirma los valores mostrados.`,
         })
       const stale = () => text({ ok: false, needsInput: true, error: 'Ese precio cambió desde la vista previa. Solicita una nueva.' })
-      if (expectedPricingId !== version) return stale()
+      // Codex r1 #6: si la confirmación anterior sí se guardó y se perdió la respuesta, ya vale lo pedido: no hay nada que repetir.
+      const yaQuedo = vigente?.unit === rawMaterial.unit && num(vigente.pricePerUnit) === pricePerUnit
+      if (expectedPricingId !== version) return yaQuedo ? text({ ok: true, venueId, supplierId, rawMaterialId, change }) : stale()
       try {
-        const queda = await createSupplierPricing(
+        await createSupplierPricing(
           venueId,
           supplierId,
           {
@@ -348,12 +350,11 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             unit: rawMaterial.unit,
             minimumQuantity: 1,
             effectiveFrom: new Date().toISOString(),
-            // Sin precio vigente: sólo si nadie le puso uno (vigente o programado) mientras tanto.
-            ...(vigente ? { replacesPricingId: vigente.id } : { onlyIfMissing: true }),
+            // La tarifa que se vio, o null si no tenía: el SERVIDOR lo comprueba dentro de su candado (Codex r1 #8).
+            replacesPricingId: vigente?.id ?? null,
           },
           { staffId: scope.staffId, source: 'customer-mcp' },
         )
-        if (num(queda.pricePerUnit) !== pricePerUnit || queda.unit !== rawMaterial.unit) return stale()
       } catch (error) {
         if ((error as { code?: string }).code === 'SUPPLIER_PRICE_CHANGED') return stale()
         throw error

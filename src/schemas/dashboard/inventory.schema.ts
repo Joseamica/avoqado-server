@@ -432,12 +432,17 @@ export const CreateSupplierPricingSchema = z.object({
       effectiveTo: z.string().datetime().optional(),
       // D3 (hz:e0204fcf:D3): el panel liga proveedores al guardar un insumo sin pisar el precio de los que ya tenían.
       onlyIfMissing: z.boolean().optional(),
-      // D2 (hz:b3f543f2:D2): el DUEÑO cambió el precio de un proveedor ya ligado; es la tarifa que vio en el editor.
-      replacesPricingId: cuidLikeId().optional(),
+      // D2 (hz:b3f543f2:D2): el DUEÑO escribió el precio de un proveedor; es la tarifa que vio en el editor, o `null` si no tenía.
+      replacesPricingId: cuidLikeId().nullable().optional(),
     })
-    .refine(data => !(data.onlyIfMissing && data.replacesPricingId), {
+    .refine(data => !(data.onlyIfMissing && data.replacesPricingId !== undefined), {
       message: 'Elige agregar el proveedor o cambiar su precio, no las dos cosas',
       path: ['replacesPricingId'],
+    })
+    // Codex r1 #9: cambiar el precio vale desde ahora y sin fecha final (con una ya pasada cerraba la vigente y dejaba una vencida).
+    .refine(data => !(data.replacesPricingId !== undefined && data.effectiveTo), {
+      message: 'Cambiar el precio vale desde ahora y sin fecha final',
+      path: ['effectiveTo'],
     })
     .refine(
       data => {

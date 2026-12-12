@@ -6,6 +6,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
 import { utcTs } from '../../utils/sqlDates'
 import { mismoNombre } from '../../utils/mismoNombre'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 /** Filters a supplier listing can be narrowed by. Shared by the screen and its export. */
 export interface SupplierFilters {
@@ -299,9 +300,11 @@ export async function createSupplierPricing(
     onlyIfMissing?: boolean
     /**
      * D2 (hz:b3f543f2:D2): el DUEÑO cambió en el editor de insumos el precio de un proveedor ya ligado; es la tarifa que vio. Sólo se
-     * cambia si sigue siendo la vigente (si no, 409 con el precio que quedó); la programada no se toca.
+     * cambia si sigue siendo la vigente (si no, 409 con el precio que quedó); la programada no se toca. `null`: lo vio SIN precio
+     * vigente (lo acaba de elegir, o el MCP no encontró ninguno): si alguien le puso uno mientras tanto, también 409 (Codex r1 #2 y #8).
+     * Vale desde ahora y conserva el mínimo y el descuento por volumen de la que reemplaza: sólo cambia el precio (Codex r1 #10).
      */
-    replacesPricingId?: string
+    replacesPricingId?: string | null
   },
   actor?: { staffId?: string; source?: string },
 ): Promise<SupplierPricing> {
@@ -338,7 +341,9 @@ export async function createSupplierPricing(
     // Con `onlyIfMissing` empieza con el reloj del SERVIDOR: un navegador adelantado la mandaría como programada y pisaría el precio.
     let inicio = desde
     let hasta: Date | undefined // con `onlyIfMissing`, dónde termina la nueva si hay una programada
-    if (data.onlyIfMissing || data.replacesPricingId) {
+    let condiciones: { minimumQuantity: Decimal; bulkDiscount: Decimal | null } | undefined // D2: las de la tarifa que reemplaza
+    const cambiaPrecio = data.replacesPricingId !== undefined
+    if (data.onlyIfMissing || cambiaPrecio) {
       inicio = ahora
       // D3: guardar un insumo en el panel no pisa el precio propio del proveedor ni su tarifa programada. Decide con la MISMA tarifa
       // que el reorden lee hoy (la vigente más nueva): si está en otra unidad o en $0 no cuenta, y volver a elegir al proveedor la
@@ -351,12 +356,12 @@ export async function createSupplierPricing(
         where: { ...deEsteInsumo, effectiveFrom: { gt: ahora } },
         orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
       })
-      if (data.replacesPricingId) {
+      if (cambiaPrecio) {
         // D2: si otro la cambió mientras el DUEÑO editaba, no se pisa. Si la vigente ya trae justo lo que pide (su guardado anterior sí
-        // llegó y perdió la respuesta), no hay nada que cambiar.
-        if (deHoy && deHoy.unit === data.unit && new Decimal(deHoy.pricePerUnit).eq(data.pricePerUnit))
-          return { pricing: deHoy, creada: false }
-        if (deHoy?.id !== data.replacesPricingId) {
+        // llegó y perdió la respuesta), no hay nada que cambiar; se compara como lo guarda la columna, a 8 decimales (Codex r1 #7).
+        const pedido = new Decimal(data.pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
+        if (deHoy && deHoy.unit === data.unit && new Decimal(deHoy.pricePerUnit).eq(pedido)) return { pricing: deHoy, creada: false }
+        if ((deHoy?.id ?? null) !== data.replacesPricingId) {
           throw new AppError(
             deHoy
               ? `El precio de este proveedor cambió mientras editabas: ahora es $${new Decimal(deHoy.pricePerUnit).toFixed(2)}. Vuelve a abrir el insumo.`
@@ -367,6 +372,7 @@ export async function createSupplierPricing(
             deHoy ? { pricingId: deHoy.id, pricePerUnit: new Decimal(deHoy.pricePerUnit).toNumber(), unit: deHoy.unit } : null,
           )
         }
+        condiciones = deHoy ? { minimumQuantity: deHoy.minimumQuantity, bulkDiscount: deHoy.bulkDiscount } : undefined
       } else {
         const suya = deHoy ? (deHoy.unit === rawMaterial.unit && new Decimal(deHoy.pricePerUnit).gt(0) ? deHoy : null) : proxima
         if (suya) return { pricing: suya, creada: false }
@@ -400,8 +406,8 @@ export async function createSupplierPricing(
         rawMaterialId: data.rawMaterialId,
         pricePerUnit: data.pricePerUnit,
         unit: data.unit as Unit,
-        minimumQuantity: data.minimumQuantity,
-        bulkDiscount: data.bulkDiscount,
+        minimumQuantity: condiciones?.minimumQuantity ?? data.minimumQuantity,
+        bulkDiscount: condiciones ? condiciones.bulkDiscount : data.bulkDiscount,
         effectiveFrom: inicio,
         effectiveTo: hasta ?? (data.effectiveTo ? new Date(data.effectiveTo) : undefined),
       },

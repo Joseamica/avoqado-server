@@ -82,8 +82,9 @@ describe('set_supplier_price', () => {
     const preview = await call({})
     expect(preview).toMatchObject({ expectedPricingId: 'sin-precio', change: { from: null } })
     await call({ confirm: true, expectedPricingId: 'sin-precio' })
-    expect(mockCreate.mock.calls[0][2]).toMatchObject({ onlyIfMissing: true })
-    expect(mockCreate.mock.calls[0][2].replacesPricingId).toBeUndefined()
+    // Codex r1 #8: «no tenía» se comprueba dentro del candado del SERVIDOR (null), no con onlyIfMissing, que corrige una inservible.
+    expect(mockCreate.mock.calls[0][2]).toMatchObject({ replacesPricingId: null })
+    expect(mockCreate.mock.calls[0][2].onlyIfMissing).toBeUndefined()
   })
 
   it('si el precio cambió después de la vista previa, pide otra y no escribe', async () => {
@@ -99,11 +100,11 @@ describe('set_supplier_price', () => {
     expect(out.needsInput).toBe(true)
   })
 
-  it('sin precio vigente pero con uno PROGRAMADO: no lo pisa y lo dice', async () => {
-    tarifas.findFirst.mockResolvedValue(null)
-    mockCreate.mockResolvedValue({ id: 'prog', pricePerUnit: 30, unit: 'KILOGRAM' })
-    const out = await call({ confirm: true, expectedPricingId: 'sin-precio' })
-    expect(out.needsInput).toBe(true)
+  it('🔴 Codex r1 #6: repetir la confirmación cuando la primera sí se guardó ($28 ya vigente) contesta éxito sin escribir otra vez', async () => {
+    tarifas.findFirst.mockResolvedValue({ id: 'tB2', pricePerUnit: 28, unit: 'KILOGRAM' })
+    const out = await call({ confirm: true, expectedPricingId: 'tB' })
+    expect(out.ok).toBe(true)
+    expect(mockCreate).not.toHaveBeenCalled()
   })
 
   it('un insumo de otra sucursal no se encuentra', async () => {
