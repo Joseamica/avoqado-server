@@ -111,7 +111,13 @@ export async function listVenueAccessCandidates(destVenueId: string, sourceVenue
       firstName: true,
       lastName: true,
       email: true,
-      venues: { select: { venueId: true, role: true, pin: true, active: true } },
+      // Sólo filas de esta organización: el PIN o el rol que la persona tiene en OTRO negocio no se sugiere ni se ve.
+      // La sucursal de origen pedida se conserva (la migración de terminal del superadmin puede venir de otra organización;
+      // la ruta del dueño ya exige que el origen sea de la suya).
+      venues: {
+        where: { OR: [{ venue: { organizationId: venue.organizationId } }, ...(sourceVenueId ? [{ venueId: sourceVenueId }] : [])] },
+        select: { venueId: true, role: true, pin: true, active: true },
+      },
     },
     orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
   })

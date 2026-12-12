@@ -83,3 +83,70 @@ describe('listVenueAccessCandidates', () => {
     await expect(listVenueAccessCandidates('nope')).rejects.toThrow('Sucursal no encontrada')
   })
 })
+
+// hz:4f44541a:D1 — una persona que trabaja en dos organizaciones: el dueño de una no debe ver el PIN que usa en la otra.
+describe('listVenueAccessCandidates · filas de otra organización', () => {
+  type Fila = { venueId: string; orgId: string; role: string; pin: string | null; active: boolean }
+
+  // Simula a Prisma aplicando el `where` de `venues`: cada fila sabe de qué organización es su sucursal.
+  function personaCon(filas: Fila[]) {
+    m.staff.findMany.mockImplementation(async (args: any) => {
+      const where = args?.select?.venues?.where
+      const pasa = (f: Fila) =>
+        !where ||
+        where.OR.some((c: any) => (c.venue && c.venue.organizationId === f.orgId) || (c.venueId !== undefined && c.venueId === f.venueId))
+      return [
+        {
+          id: 's9',
+          firstName: 'Persona',
+          lastName: 'Prueba',
+          email: 'p@x.com',
+          venues: filas.filter(pasa).map(({ orgId: _orgId, ...f }) => f),
+        },
+      ]
+    })
+  }
+
+  it('no sugiere el PIN ni el rol de una sucursal de otra organización', async () => {
+    personaCon([{ venueId: 'ajena', orgId: 'org-2', role: 'ADMIN', pin: '7777', active: true }])
+    const r = await listVenueAccessCandidates('dest')
+    expect(r[0].suggestedPin).toBeNull()
+    expect(r[0].rolesHeld).toEqual([])
+  })
+
+  it('con filas en las dos organizaciones, sugiere sólo el PIN de la propia', async () => {
+    personaCon([
+      { venueId: 'ajena-1', orgId: 'org-2', role: 'ADMIN', pin: '7777', active: true },
+      { venueId: 'ajena-2', orgId: 'org-2', role: 'ADMIN', pin: '7777', active: true },
+      { venueId: 'propia', orgId: 'org-1', role: 'WAITER', pin: '1234', active: true },
+    ])
+    const r = await listVenueAccessCandidates('dest')
+    expect(r[0].suggestedPin).toBe('1234')
+    expect(r[0].rolesHeld).toEqual(['WAITER'])
+  })
+
+  // Regresión: lo de la misma organización sigue igual.
+  it('sigue sugiriendo el PIN de la sucursal de origen de la misma organización', async () => {
+    personaCon([
+      { venueId: 'src', orgId: 'org-1', role: 'MANAGER', pin: '3987', active: true },
+      { venueId: 'ajena', orgId: 'org-2', role: 'ADMIN', pin: '7777', active: true },
+    ])
+    const r = await listVenueAccessCandidates('dest', 'src')
+    expect(r[0]).toEqual(expect.objectContaining({ inSourceVenue: true, currentRoleAtSource: 'MANAGER', suggestedPin: '3987' }))
+    expect(r[0].rolesHeld).toEqual(['MANAGER'])
+  })
+
+  it('sigue marcando a quien ya tiene acceso en el destino', async () => {
+    personaCon([{ venueId: 'dest', orgId: 'org-1', role: 'CASHIER', pin: '1010', active: true }])
+    const r = await listVenueAccessCandidates('dest')
+    expect(r[0]).toEqual(expect.objectContaining({ alreadyAtDestination: true, currentRoleAtDestination: 'CASHIER', suggestedPin: '1010' }))
+  })
+
+  // La migración de terminal del SUPERADMIN puede venir de una sucursal de otra organización: esa fila de origen se conserva
+  // (la ruta del dueño exige que el origen sea de su organización, así que ahí nunca es de otra).
+  it('conserva la fila de la sucursal de origen pedida explícitamente aunque sea de otra organización', async () => {
+    personaCon([{ venueId: 'src-ajena', orgId: 'org-2', role: 'WAITER', pin: '5555', active: true }])
+    const r = await listVenueAccessCandidates('dest', 'src-ajena')
+    expect(r[0]).toEqual(expect.objectContaining({ inSourceVenue: true, currentRoleAtSource: 'WAITER', suggestedPin: '5555' }))
+  })
+})
