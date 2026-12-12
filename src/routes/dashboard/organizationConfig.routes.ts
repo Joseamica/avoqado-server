@@ -8,6 +8,7 @@
  */
 import { Router, Request, Response, NextFunction } from 'express'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
+import { exigirSesionDePersona } from '@/services/access/duenoDeEstaOrganizacion'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { organizationDashboardService } from '../../services/organization-dashboard/organizationDashboard.service'
@@ -64,14 +65,29 @@ const orgOwnerAccess = [authenticateTokenMiddleware, requireOrgOwner]
  * (y la lista trae sus PIN), así que pasa sólo la dueña de ESTA organización o un superadmin de verdad. Con
  * `requireOrgOwner` la dueña de la tienda A le cambiaba el PIN al ADMIN de la tienda B y lo usaba en sus cajas.
  */
-const orgTeamAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_TEAM')]
+const orgTeamAccess = [authenticateTokenMiddleware, soloDesdeElPanel, soloElDuenoDeLaOrgCambia('ORG_TEAM')]
+
+/**
+ * Y desde el panel de la persona, nunca desde una sesión de caja abierta con PIN (TPV o POS): la dueña de la org que
+ * entra con su PIN de cajera en una tienda no administra desde ahí el equipo de todas (Codex r1 de D4, #5).
+ */
+function soloDesdeElPanel(req: Request, _res: Response, next: NextFunction) {
+  try {
+    exigirSesionDePersona((req as any).authContext)
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
 
 /**
  * Rango (D4): con `orgTeamAccess` quien llama es la dueña de la org o un superadmin, así que el único rango mayor es un
- * superadmin de verdad que también trabaja en la org. A él sólo lo cambia otro superadmin.
+ * superadmin. A él sólo lo cambia otro superadmin. Cuenta también una ficha de superadmin APAGADA: el cambio de estado
+ * prende todas las fichas de la persona en la org, y con eso le devolvería el rango (Codex r1 de D4, #6).
  */
 async function esDeRangoMayor(authContext: unknown, staffId: string): Promise<boolean> {
-  return !(await esSuperadminDeLaSesion(authContext as any)) && (await esSuperadminReal(staffId))
+  if (await esSuperadminDeLaSesion(authContext as any)) return false
+  return !!(await prisma.staffVenue.findFirst({ where: { staffId, role: StaffRole.SUPERADMIN }, select: { id: true } }))
 }
 const RANGO_MAYOR = { success: false, error: 'forbidden', message: 'No puedes cambiar a alguien con un rol mayor al tuyo.' }
 
@@ -628,7 +644,6 @@ router.patch('/team/:staffId/role', orgTeamAccess, async (req: Request, res: Res
     if (!canAssignRole(callerRole, role)) {
       return res.status(403).json({ success: false, error: 'forbidden', message: `No puedes asignar el rol ${role}` })
     }
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
@@ -637,6 +652,7 @@ router.patch('/team/:staffId/role', orgTeamAccess, async (req: Request, res: Res
     if (!staffOrg) {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
     }
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Get all org venue IDs
     const orgVenues = await prisma.venue.findMany({
@@ -683,7 +699,6 @@ router.patch('/team/:staffId/status', orgTeamAccess, async (req: Request, res: R
     if (typeof active !== 'boolean') {
       return res.status(400).json({ success: false, error: 'validation', message: 'El campo active debe ser booleano' })
     }
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
@@ -692,6 +707,7 @@ router.patch('/team/:staffId/status', orgTeamAccess, async (req: Request, res: R
     if (!staffOrg) {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
     }
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Get all org venue IDs
     const orgVenues = await prisma.venue.findMany({
@@ -937,7 +953,6 @@ router.patch('/team/:staffId/pin', orgTeamAccess, async (req: Request, res: Resp
     if (motivoPin) {
       return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
@@ -946,6 +961,7 @@ router.patch('/team/:staffId/pin', orgTeamAccess, async (req: Request, res: Resp
     if (!staffOrg) {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
     }
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Get all org venue IDs
     const orgVenues = await prisma.venue.findMany({
@@ -1108,11 +1124,18 @@ router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: R
     })
     const orgVenueIds = orgVenues.map(v => v.id)
 
+    // Sólo lo de ESTA organización (Codex r1 de D4, #8): antes entraba todo evento sin sucursal de la persona, también los
+    // de otra organización donde trabaja. Las escrituras viejas de esta pantalla no llevan `organizationId`, pero sí
+    // `data.orgId`.
     const logs = await prisma.activityLog.findMany({
       where: {
         entity: 'Staff',
         entityId: staffId,
-        OR: [{ venueId: { in: orgVenueIds } }, { venueId: null }],
+        OR: [
+          { organizationId: orgId },
+          { organizationId: null, venueId: { in: orgVenueIds } },
+          { organizationId: null, venueId: null, data: { path: ['orgId'], equals: orgId } },
+        ],
       },
       include: {
         staff: {

@@ -43,6 +43,8 @@ const FICHAS = [
   { staffId: 'super-1', venueId: 'venue-plataforma', role: 'SUPERADMIN', active: true },
   { staffId: 'super-en-org', venueId: 'venue-plataforma', role: 'SUPERADMIN', active: true },
   { staffId: 'super-en-org', venueId: VA, role: 'OWNER', active: true },
+  { staffId: 'ex-super-en-org', venueId: VA, role: 'SUPERADMIN', active: false }, // su ficha de superadmin está APAGADA
+  { staffId: 'ex-super-en-org', venueId: VB, role: 'CASHIER', active: false },
 ]
 /** Filas `StaffOrganization` de ORG. */
 const MIEMBROS = [
@@ -51,13 +53,17 @@ const MIEMBROS = [
   { staffId: 'ex-dueno-org', role: 'OWNER', isActive: false },
   { staffId: 'admin-b', role: 'MEMBER', isActive: true },
   { staffId: 'super-en-org', role: 'MEMBER', isActive: true },
+  { staffId: 'ex-super-en-org', role: 'MEMBER', isActive: true },
+  { staffId: 'dueno-org-baja', role: 'OWNER', isActive: true }, // fila de dueña viva, pero la persona está dada de baja
 ]
+const DADOS_DE_BAJA = new Set(['dueno-org-baja'])
 const ROL_DEL_TOKEN: Record<string, string> = {
   'dueno-suc': 'OWNER',
   'dueno-org': 'OWNER',
   'ex-dueno-org': 'OWNER',
   'super-1': 'SUPERADMIN',
   'ex-super': 'SUPERADMIN', // el token dice superadmin; la base ya no
+  'dueno-org-baja': 'OWNER',
 }
 
 function coincide(filtro: unknown, valor: string): boolean {
@@ -79,8 +85,8 @@ function app() {
   return a
 }
 
-const como = (userId: string) => ({
-  'x-test-auth-context': JSON.stringify({ userId, orgId: ORG, venueId: VA, role: ROL_DEL_TOKEN[userId] ?? 'CASHIER' }),
+const como = (userId: string, extra: Record<string, unknown> = {}) => ({
+  'x-test-auth-context': JSON.stringify({ userId, orgId: ORG, venueId: VA, role: ROL_DEL_TOKEN[userId] ?? 'CASHIER', ...extra }),
 })
 const BASE = `/dashboard/organizations/${ORG}/team`
 
@@ -101,11 +107,33 @@ beforeEach(() => {
   prismaMock.staffOrganization.findFirst.mockImplementation((({ where }: any) => {
     const fila =
       where?.organizationId === ORG
-        ? MIEMBROS.find(m => m.staffId === where?.staffId && (where?.isActive !== true || m.isActive) && coincide(where?.role, m.role))
+        ? MIEMBROS.find(
+            m =>
+              m.staffId === where?.staffId &&
+              (where?.isActive !== true || m.isActive) &&
+              (where?.staff?.active !== true || !DADOS_DE_BAJA.has(m.staffId)) &&
+              coincide(where?.role, m.role),
+          )
         : undefined
     return Promise.resolve(fila ? { id: `so-${fila.staffId}`, ...fila } : null)
   }) as any)
-  prismaMock.staffOrganization.findMany.mockResolvedValue([] as any)
+  // La lista: el ADMIN de B con su PIN.
+  prismaMock.staffOrganization.findMany.mockResolvedValue([
+    {
+      role: 'MEMBER',
+      staff: {
+        id: 'admin-b',
+        firstName: 'Ana',
+        lastName: 'B',
+        email: 'ana@ejemplo.com',
+        phone: null,
+        photoUrl: null,
+        employeeCode: null,
+        active: true,
+        venues: [{ id: 'sv-admin-b', role: 'ADMIN', active: true, pin: '5555', venue: { id: VB, name: 'Tienda B', slug: 'b' } }],
+      },
+    },
+  ] as any)
   prismaMock.staffVenue.findMany.mockImplementation((({ where }: any) =>
     Promise.resolve(
       FICHAS.filter(f => f.staffId === where?.staffId && coincide(where?.venueId, f.venueId)).map(f => ({
@@ -164,6 +192,12 @@ describe('🔴 la dueña de UNA sucursal ya no administra el equipo de toda la o
     expect(res.status).toBe(403)
   })
 
+  it('la dueña de la organización dada de baja (persona apagada) tampoco pasa', async () => {
+    const res = await request(app()).get(BASE).set(como('dueno-org-baja'))
+
+    expect(res.status).toBe(403)
+  })
+
   it('quien dejó de ser dueña de la organización (fila apagada) tampoco pasa', async () => {
     const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('ex-dueno-org')).send({ active: false })
 
@@ -176,6 +210,25 @@ describe('la dueña de la organización sí, aunque en las tiendas sea ADMIN o n
     const res = await llamar('dueno-org')
 
     expect(res.status).toBe(200)
+  })
+
+  it('la lista sí le trae los PIN a la dueña de la organización', async () => {
+    const res = await request(app()).get(BASE).set(como('dueno-org'))
+
+    expect(res.status).toBe(200)
+    expect(res.body.data[0].venues[0]).toEqual(expect.objectContaining({ id: VB, pin: '5555' }))
+  })
+
+  it('le agrega la tienda A al ADMIN de B', async () => {
+    const res = await request(app())
+      .patch(`${BASE}/admin-b/venues`)
+      .set(como('dueno-org'))
+      .send({ venueIds: [VA, VB] })
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { staffId_venueId: { staffId: 'admin-b', venueId: VA } } }),
+    )
   })
 
   it('el PIN se escribe en las fichas de la organización', async () => {
@@ -195,6 +248,40 @@ describe('la dueña de la organización sí, aunque en las tiendas sea ADMIN o n
   })
 })
 
+describe('🔴 sólo desde el panel: una sesión de caja abierta con PIN no administra el equipo de la organización', () => {
+  it.each([
+    ['la TPV', { terminalSerialNumber: 'AVQD-0001' }],
+    ['el POS', { origen: 'POS' }],
+  ])('la dueña de la organización desde %s → 403 PANEL_SESSION_REQUIRED y nada escrito', async (_n, sesion) => {
+    const res = await request(app()).patch(`${BASE}/admin-b/pin`).set(como('dueno-org', sesion)).send({ pin: '4321' })
+
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('PANEL_SESSION_REQUIRED')
+    expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('«Actividad» trae sólo lo de esta organización', () => {
+  it('los eventos sin sucursal entran sólo si son de esta organización (antes entraban los de cualquier otra)', async () => {
+    const res = await request(app()).get(`${BASE}/admin-b/activity`).set(como('dueno-org'))
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.activityLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          entity: 'Staff',
+          entityId: 'admin-b',
+          OR: [
+            { organizationId: ORG },
+            { organizationId: null, venueId: { in: [VA, VB] } },
+            { organizationId: null, venueId: null, data: { path: ['orgId'], equals: ORG } },
+          ],
+        },
+      }),
+    )
+  })
+})
+
 describe('🔴 rango: a un superadmin sólo lo cambia otro superadmin', () => {
   it.each([
     ['PIN', 'pin', { pin: '4321' }],
@@ -206,6 +293,19 @@ describe('🔴 rango: a un superadmin sólo lo cambia otro superadmin', () => {
     expect(res.status).toBe(403)
     expect(res.body.message).toBe('No puedes cambiar a alguien con un rol mayor al tuyo.')
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('tampoco le prende las fichas a quien tiene una ficha de superadmin APAGADA (le devolvería el rango)', async () => {
+    const res = await request(app()).patch(`${BASE}/ex-super-en-org/status`).set(como('dueno-org')).send({ active: true })
+
+    expect(res.status).toBe(403)
+    expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('con alguien que no es de la organización dice 404, no su rango', async () => {
+    const res = await request(app()).patch(`${BASE}/super-1/pin`).set(como('dueno-org')).send({ pin: '4321' })
+
+    expect(res.status).toBe(404)
   })
 
   it('otro superadmin sí', async () => {
