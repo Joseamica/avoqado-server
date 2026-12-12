@@ -3,7 +3,7 @@ import { StaffRole } from '@prisma/client'
 import { upsertVenueAssignment } from '@/services/superadmin/staff.superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
-import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
 
 export interface VenueAccessGrant {
   staffId: string
@@ -98,10 +98,20 @@ function mostCommon(arr: string[]): string | null {
  * in that venue's organization, annotated for the picker so the UI can pre-select
  * the role the person had at the source venue and pre-fill their existing PIN.
  */
-export async function listVenueAccessCandidates(destVenueId: string, sourceVenueId?: string): Promise<AccessCandidate[]> {
+export async function listVenueAccessCandidates(
+  destVenueId: string,
+  sourceVenueId?: string,
+  ancla?: { organizationId: string },
+): Promise<AccessCandidate[]> {
   const venue = await prisma.venue.findUnique({ where: { id: destVenueId }, select: { id: true, organizationId: true } })
   if (!venue) {
     throw new NotFoundError('Sucursal no encontrada')
+  }
+  // La ruta del dueño ancla todo a la organización que comprobó: si el destino ya no es de ella (lo trasladaron), no se lista a
+  // nadie, y un origen trasladado no aporta PIN ni puesto. La del superadmin (migración de terminal) no ancla: su origen puede
+  // ser de otra organización a propósito.
+  if (ancla && venue.organizationId !== ancla.organizationId) {
+    throw new ForbiddenError('La sucursal no pertenece a esta organización')
   }
 
   const staff = await prisma.staff.findMany({
@@ -123,7 +133,7 @@ export async function listVenueAccessCandidates(destVenueId: string, sourceVenue
             ...(sourceVenueId ? [{ venueId: sourceVenueId }] : []),
           ],
         },
-        select: { venueId: true, role: true, pin: true, active: true },
+        select: { venueId: true, role: true, pin: true, active: true, venue: { select: { organizationId: true } } },
       },
     },
     orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
@@ -131,9 +141,14 @@ export async function listVenueAccessCandidates(destVenueId: string, sourceVenue
 
   return staff.map(s => {
     const activeVenues = s.venues.filter(v => v.active)
-    const sourceRow = sourceVenueId ? activeVenues.find(v => v.venueId === sourceVenueId) : undefined
+    // PIN y puestos sólo de fichas que HOY son de esta organización (leído en la misma consulta), más el origen pedido por el
+    // superadmin. La ficha del destino cuenta para «Ya tiene acceso» aunque la acaben de trasladar, pero no aporta su PIN.
+    const deEstaOrg = activeVenues.filter(
+      v => v.venue?.organizationId === venue.organizationId || (!ancla && sourceVenueId !== undefined && v.venueId === sourceVenueId),
+    )
+    const sourceRow = sourceVenueId ? deEstaOrg.find(v => v.venueId === sourceVenueId) : undefined
     const destRow = activeVenues.find(v => v.venueId === destVenueId)
-    const pins = activeVenues.map(v => v.pin).filter((p): p is string => !!p)
+    const pins = deEstaOrg.map(v => v.pin).filter((p): p is string => !!p)
     return {
       staffId: s.id,
       name: `${s.firstName} ${s.lastName}`.trim() || s.email,
@@ -143,7 +158,7 @@ export async function listVenueAccessCandidates(destVenueId: string, sourceVenue
       alreadyAtDestination: !!destRow,
       currentRoleAtDestination: destRow?.role ?? null,
       suggestedPin: sourceRow?.pin ?? mostCommon(pins),
-      rolesHeld: [...new Set(activeVenues.map(v => v.role))],
+      rolesHeld: [...new Set(deEstaOrg.map(v => v.role))],
     }
   })
 }

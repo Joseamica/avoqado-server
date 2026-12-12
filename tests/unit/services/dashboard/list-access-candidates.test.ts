@@ -21,8 +21,8 @@ describe('listVenueAccessCandidates', () => {
         lastName: 'Niño',
         email: 'b@x.com',
         venues: [
-          { venueId: 'src', role: 'MANAGER', pin: '3987', active: true },
-          { venueId: 'other', role: 'WAITER', pin: '3987', active: true },
+          { venueId: 'src', role: 'MANAGER', pin: '3987', active: true, venue: { organizationId: 'org-1' } },
+          { venueId: 'other', role: 'WAITER', pin: '3987', active: true, venue: { organizationId: 'org-1' } },
         ],
       },
     ])
@@ -101,7 +101,7 @@ describe('listVenueAccessCandidates · filas de otra organización', () => {
           firstName: 'Persona',
           lastName: 'Prueba',
           email: 'p@x.com',
-          venues: filas.filter(pasa).map(({ orgId: _orgId, ...f }) => f),
+          venues: filas.filter(pasa).map(({ orgId, ...f }) => ({ ...f, venue: { organizationId: orgId } })),
         },
       ]
     })
@@ -150,6 +150,30 @@ describe('listVenueAccessCandidates · filas de otra organización', () => {
     personaCon([{ venueId: 'dest', orgId: 'org-2', role: 'CASHIER', pin: '1010', active: true }])
     const r = await listVenueAccessCandidates('dest')
     expect(r[0]).toEqual(expect.objectContaining({ alreadyAtDestination: true, currentRoleAtDestination: 'CASHIER' }))
+  })
+
+  // Codex r2 #4: si trasladan el destino a otra organización a media consulta, su ficha dice «Ya tiene acceso» pero su PIN y su
+  // puesto ya no se sugieren (son de otro negocio).
+  it('🔴 la ficha del destino trasladado no sugiere su PIN ni su puesto', async () => {
+    personaCon([{ venueId: 'dest', orgId: 'org-2', role: 'CASHIER', pin: '1010', active: true }])
+    const r = await listVenueAccessCandidates('dest')
+    expect(r[0].alreadyAtDestination).toBe(true)
+    expect(r[0].suggestedPin).toBeNull()
+    expect(r[0].rolesHeld).toEqual([])
+  })
+
+  // La ruta del dueño ancla todo a SU organización: el destino debe seguir siendo de ella y un origen trasladado no se usa.
+  it('🔴 anclado a la organización del dueño: el destino ya no es de ella → 403 y no lista a nadie', async () => {
+    m.venue.findUnique.mockResolvedValue({ id: 'dest', organizationId: 'org-2' })
+    m.staff.findMany.mockResolvedValue([])
+    await expect(listVenueAccessCandidates('dest', undefined, { organizationId: 'org-1' })).rejects.toMatchObject({ statusCode: 403 })
+    expect(m.staff.findMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 anclado: el origen trasladado a otra organización no aporta PIN ni puesto', async () => {
+    personaCon([{ venueId: 'src', orgId: 'org-2', role: 'MANAGER', pin: '3987', active: true }])
+    const r = await listVenueAccessCandidates('dest', 'src', { organizationId: 'org-1' })
+    expect(r[0]).toEqual(expect.objectContaining({ inSourceVenue: false, currentRoleAtSource: null, suggestedPin: null }))
   })
 
   it('conserva la fila de la sucursal de origen pedida explícitamente aunque sea de otra organización', async () => {
