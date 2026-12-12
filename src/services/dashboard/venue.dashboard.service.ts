@@ -189,7 +189,9 @@ export async function getVenueById(
       modifierGroups: true,
       menus: true,
       terminals: true,
-      staff: true,
+      // El PIN del personal nunca sale aquí: casi todo el personal tiene venues:read, y con el PIN de su gerente un mesero
+      // autorizaba descuentos o retiros en la caja (hz:82a72277:D1). Ningún cliente lo lee de esta ficha.
+      staff: { omit: { pin: true } },
       inventories: true,
       tables: true,
       features: true,
