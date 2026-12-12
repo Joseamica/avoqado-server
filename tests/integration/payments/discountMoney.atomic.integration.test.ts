@@ -7,6 +7,8 @@ import { bloquearOrdenParaFacturar } from '@/services/fiscal/admisionIva'
 import * as tpv from '@/services/tpv/discount.tpv.service'
 import * as controller from '@/controllers/tpv/discount.tpv.controller'
 import { applyDiscountToOrder, evaluateAutomaticDiscounts } from '@/services/dashboard/discountEngine.service'
+import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 import { logAction } from '@/services/dashboard/activity-log.service'
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
@@ -182,6 +184,8 @@ afterAll(async () => {
   await prisma.orderDiscount.deleteMany({ where: { order: { venueId } } })
   await prisma.orderServiceCharge.deleteMany({ where: { order: { venueId } } })
   await prisma.orderItem.deleteMany({ where: { order: { venueId } } })
+  await prisma.orderPromotion.deleteMany({ where: { order: { venueId } } })
+  await prisma.promotion.deleteMany({ where: { venueId } })
   await prisma.payment.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.couponCode.deleteMany({ where: { discount: { venueId } } })
@@ -324,8 +328,9 @@ describe('new serialized discount behavior', () => {
       }
       expect((await writer!).error).toBeUndefined()
       const after = await snapshot(o.id)
-      // hz:9520ac8a:D2: el cupón recalcula como el motor (D5), así que mide igual que el predefinido y el automático.
-      expect(after.discount).toBe(name === 'manual' ? 65 : 70)
+      // hz:9520ac8a:D2 y hz:f0b1dac7:D3: el cupón y el manual recalculan como el motor (D5): miden igual que el predefinido y el
+      // automático (10 % de los $200 de renglones + los $50 de la cabecera). Antes el manual medía sobre lo que quedaba: $65.
+      expect(after.discount).toBe(70)
       expect(after.version).toBe(o.version)
     },
   )
@@ -840,7 +845,8 @@ describe('existing discount policies', () => {
       const o = await newOrder()
       expect(await tpv.applyManualDiscount(venueId, o.id, type, value, 'Casi', staffVenueId)).toMatchObject({ success: true, amount })
     })
-    it('con permiso de cortesía: pasa y la autoriza quien la aplica', async () => {
+    // hz:f0b1dac7:D3 (Codex r1 #1): el 100 % de toda la cuenta se guarda como la cortesía que es (el botón «Cortesía» de la TPV vieja).
+    it('con permiso de cortesía: pasa, la autoriza quien la aplica y queda como cortesía', async () => {
       const o = await newOrder()
       expect(await tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 100, 'Regalo', staffVenueId, 'id-inventado', {})).toMatchObject({
         success: true,
@@ -848,7 +854,7 @@ describe('existing discount policies', () => {
       })
       expect(await prisma.orderDiscount.findFirst({ where: { orderId: o.id }, select: { authorizedById: true, isComp: true } })).toEqual({
         authorizedById: staffVenueId,
-        isComp: false,
+        isComp: true,
       })
     })
     // Codex r2 #2: el dueño de la organización sin membresía puede regalar con su permiso, pero no elige el nombre del autorizador.
@@ -865,6 +871,163 @@ describe('existing discount policies', () => {
       expect(await prisma.orderDiscount.findFirst({ where: { orderId: o.id }, select: { authorizedById: true } })).toEqual({
         authorizedById: staffVenueId,
       })
+    })
+  })
+  // hz:f0b1dac7:D3: el % manual de toda la cuenta por la ruta vieja de la TPV guarda lo que le deja la ronda (sin el combo, founder
+  // 8-dic «A»), como el cupón (hz:9520ac8a:D2) y el POS. Antes guardaba el % con el combo y el siguiente recálculo lo bajaba: la cuenta SUBÍA.
+  describe('D3: % manual de toda la cuenta con un combo en la cuenta', () => {
+    // Platillo $100 + combo $100 (su renglón trae su promoción), sin IVA aparte ni cargos.
+    async function cuentaConCombo(soloCombo = false) {
+      const o = await prisma.order.create({
+        data: {
+          venueId,
+          orderNumber: randomUUID(),
+          subtotal: soloCombo ? 100 : 200,
+          taxAmount: 0,
+          total: soloCombo ? 100 : 200,
+          remainingBalance: soloCombo ? 100 : 200,
+          items: {
+            create: [
+              ...(soloCombo ? [] : [{ productId, productName: 'Platillo', quantity: 1, unitPrice: 100, total: 100, taxAmount: 0 }]),
+              { productId: otherProductId, productName: 'Combo', quantity: 1, unitPrice: 100, total: 100, taxAmount: 0 },
+            ],
+          },
+        },
+        include: { items: true },
+      })
+      const promo = await prisma.promotion.create({ data: { venueId, name: 'Combo', type: 'BUNDLE', pricingMode: 'FIXED_TOTAL' } })
+      const op = await prisma.orderPromotion.create({
+        data: {
+          orderId: o.id,
+          promotionId: promo.id,
+          instanceId: randomUUID(),
+          snapshotJson: { name: 'Combo' },
+          grossCents: 10000,
+          discountCents: 0,
+          netCents: 10000,
+        },
+      })
+      await prisma.orderItem.update({ where: { id: o.items.find(i => i.productName === 'Combo')!.id }, data: { orderPromotionId: op.id } })
+      return o
+    }
+    const recalcular = (orderId: string) => prisma.$transaction(tx => recalculateOrderTotals(orderId, 0, 0, tx))
+
+    it('🔴 50 % guarda $50 (sólo el platillo) y el siguiente recálculo no sube la cuenta', async () => {
+      const o = await cuentaConCombo()
+      expect(await tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 50, 'Mitad', staffVenueId)).toMatchObject({
+        success: true,
+        amount: 50,
+        newOrderTotal: 150,
+      })
+      const alAplicar = await snapshot(o.id)
+      expect(alAplicar).toMatchObject({ discount: 50, total: 150, remaining: 150 })
+      expect(alAplicar.discounts.map(d => d.amount)).toEqual([50])
+      await recalcular(o.id)
+      expect(await snapshot(o.id)).toMatchObject({ discount: 50, total: 150 })
+    })
+    it('🔴 50 % y luego cortesía de toda la cuenta: queda en $0 y el recálculo no la mueve', async () => {
+      const o = await cuentaConCombo()
+      await tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 50, 'Mitad', staffVenueId)
+      expect(await tpv.applyManualDiscount(venueId, o.id, 'COMP', 0, 'Cortesía', staffVenueId, undefined, {})).toMatchObject({
+        success: true,
+        amount: 150,
+        newOrderTotal: 0,
+      })
+      await recalcular(o.id)
+      expect(await snapshot(o.id)).toMatchObject({ discount: 200, total: 0 })
+    })
+    // Codex r1 #1: el botón «Cortesía» de «Órdenes» (TPV 2.12–2.20) manda 100 %: es la cortesía de toda la cuenta, regala el combo.
+    it('🔴 100 % (la «Cortesía» de la TPV vieja) regala toda la cuenta con el combo, pide permiso y el recálculo no la mueve', async () => {
+      const o = await cuentaConCombo()
+      await expect(tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 100, 'Cortesia', staffVenueId)).rejects.toMatchObject({
+        statusCode: 403,
+      })
+      expect(await snapshot(o.id)).toMatchObject({ discount: 0, total: 200, discounts: [] })
+      expect(await tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 100, 'Cortesia', staffVenueId, undefined, {})).toMatchObject({
+        success: true,
+        amount: 200,
+        newOrderTotal: 0,
+      })
+      expect(
+        await prisma.orderDiscount.findFirst({ where: { orderId: o.id }, select: { type: true, isComp: true, authorizedById: true } }),
+      ).toEqual({ type: 'COMP', isComp: true, authorizedById: staffVenueId })
+      await recalcular(o.id)
+      expect(await snapshot(o.id)).toMatchObject({ discount: 200, total: 0 })
+    })
+    it('🔴 50 % y luego la «Cortesía» de la TPV vieja (100 %): queda en $0 y el recálculo no la mueve', async () => {
+      const o = await cuentaConCombo()
+      await tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 50, 'Mitad', staffVenueId)
+      expect(await tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 100, 'Cortesia', staffVenueId, undefined, {})).toMatchObject({
+        success: true,
+        amount: 150,
+        newOrderTotal: 0,
+      })
+      await recalcular(o.id)
+      expect(await snapshot(o.id)).toMatchObject({ discount: 200, total: 0 })
+    })
+    // Codex r1 #2: una cuenta abierta con un % guardado ANTES del arreglo (con el combo: $100 de $200).
+    async function conPorcentajeViejo() {
+      const o = await cuentaConCombo()
+      await prisma.orderDiscount.create({
+        data: {
+          orderId: o.id,
+          type: 'PERCENTAGE',
+          name: 'Mitad vieja',
+          value: 50,
+          amount: 100,
+          isManual: true,
+          reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true })),
+        },
+      })
+      await prisma.order.update({ where: { id: o.id }, data: { discountAmount: 100, total: 100, remainingBalance: 100 } })
+      return o
+    }
+    it('🔴 con un % guardado antes del arreglo, la cortesía deja $0 al aplicarse y después del recálculo', async () => {
+      const o = await conPorcentajeViejo()
+      expect(await tpv.applyManualDiscount(venueId, o.id, 'COMP', 0, 'Cortesía', staffVenueId, undefined, {})).toMatchObject({
+        success: true,
+        newOrderTotal: 0,
+      })
+      expect(await snapshot(o.id)).toMatchObject({ discount: 200, total: 0, remaining: 0 })
+      await recalcular(o.id)
+      expect(await snapshot(o.id)).toMatchObject({ discount: 200, total: 0 })
+    })
+    it('con un % guardado antes del arreglo, el fijo hace lo de siempre: no toca las demás filas', async () => {
+      const o = await conPorcentajeViejo()
+      expect(await tpv.applyManualDiscount(venueId, o.id, 'FIXED_AMOUNT', 5, 'Cinco', staffVenueId)).toMatchObject({
+        success: true,
+        amount: 5,
+        newOrderTotal: 95,
+      })
+      expect((await snapshot(o.id)).discounts.map(d => d.amount).sort((a, b) => a - b)).toEqual([5, 100])
+    })
+    // Codex r1 #3: un descuento que no rebaja ni un centavo no se guarda (antes respondía 200 con $0 y dejaba la fila).
+    it('🔴 un % o un fijo que no rebaja ni un centavo: 400 y no escribe', async () => {
+      const o = await cuentaConCombo()
+      for (const [type, value] of [
+        ['PERCENTAGE', 0.00001],
+        ['FIXED_AMOUNT', 0.001],
+      ] as const) {
+        await expect(tpv.applyManualDiscount(venueId, o.id, type, value, 'Nada', staffVenueId)).rejects.toMatchObject({ statusCode: 400 })
+      }
+      expect(await snapshot(o.id)).toMatchObject({ discount: 0, total: 200, discounts: [] })
+    })
+    it('un % sobre una cuenta que sólo trae el combo no rebaja nada: 400 y no escribe', async () => {
+      const o = await cuentaConCombo(true)
+      await expect(tpv.applyManualDiscount(venueId, o.id, 'PERCENTAGE', 50, 'Mitad', staffVenueId)).rejects.toMatchObject({
+        statusCode: 400,
+      })
+      expect(await snapshot(o.id)).toMatchObject({ discount: 0, total: 100, discounts: [] })
+    })
+    it('regresión: el fijo de toda la cuenta sí rebaja el combo (founder 11-dic «B»)', async () => {
+      const o = await cuentaConCombo()
+      expect(await tpv.applyManualDiscount(venueId, o.id, 'FIXED_AMOUNT', 150, 'Fijo', staffVenueId)).toMatchObject({
+        success: true,
+        amount: 150,
+        newOrderTotal: 50,
+      })
+      await recalcular(o.id)
+      expect(await snapshot(o.id)).toMatchObject({ discount: 150, total: 50 })
     })
   })
   it('D1: un descuento manual de % sigue sin pedir permiso de cortesía', async () => {

@@ -871,12 +871,31 @@ describe('B2 — el motor guarda a qué renglones aplicó (spec §4.1, D7)', () 
     })
     expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 50 }) }))
   })
-  it('manual: fila de CUENTA con promociones, repartida; el importe es el de hoy', async () => {
+  // hz:f0b1dac7:D3: el % manual de toda la cuenta (ruta vieja de la TPV) recalcula como el cupón: no cuenta el combo. Antes guardaba $10
+  // (10 % de los $100 con el combo) y la siguiente ronda lo bajaba a $6: la cuenta subía.
+  it('manual %: fila de CUENTA sin promociones (como la ronda); guarda lo que le deja la ronda', async () => {
     tx.orderItem.findMany.mockResolvedValue([
       { id: 'n', total: 60, discountAmount: 0, orderPromotionId: null, taxAmount: 0 },
       { id: 'p', total: 40, discountAmount: 10, orderPromotionId: 'op', taxAmount: 0 },
     ])
-    await tpv.applyManualDiscount('venue', 'order', 'PERCENTAGE', 10, 'Ten', 'staff')
+    const r = await tpv.applyManualDiscount('venue', 'order', 'PERCENTAGE', 10, 'Ten', 'staff')
+    expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
+      amount: 10,
+      reparto: { alcance: 'CUENTA', conPromociones: false },
+    })
+    expect(tx.orderDiscount.update).toHaveBeenCalledWith({
+      where: { id: 'od-nueva' },
+      data: expect.objectContaining({ amount: 6, reparto: expect.objectContaining({ renglones: { n: 600 } }) }),
+    })
+    expect(r).toMatchObject({ success: true, amount: 6 })
+    expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ discountAmount: 6 }) }))
+  })
+  it('manual fijo: fila de CUENTA con promociones (founder 11-dic «B»), repartida; el importe es el de hoy', async () => {
+    tx.orderItem.findMany.mockResolvedValue([
+      { id: 'n', total: 60, discountAmount: 0, orderPromotionId: null, taxAmount: 0 },
+      { id: 'p', total: 40, discountAmount: 10, orderPromotionId: 'op', taxAmount: 0 },
+    ])
+    await tpv.applyManualDiscount('venue', 'order', 'FIXED_AMOUNT', 10, 'Diez', 'staff')
     expect(tx.orderDiscount.create.mock.calls[0][0].data).toMatchObject({
       amount: 10,
       reparto: { alcance: 'CUENTA', conPromociones: true },
