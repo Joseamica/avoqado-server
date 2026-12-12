@@ -65,5 +65,5 @@ it('regresión: superadmin de verdad en «Ver como»: el flujo sigue a buscar a 
 
   await getAuthStatus(request(tokenVerComo()), res)
 
-  expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-objetivo' } }))
+  expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-objetivo', active: true } }))
 })

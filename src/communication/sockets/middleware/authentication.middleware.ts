@@ -263,9 +263,24 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
             }
           }
 
-          if (superadmin && !(await esSuperadminReal(superadmin))) {
-            cerrar('no longer SUPERADMIN', { staffId: superadmin })
-            return
+          // hz:89b928ef:D1 (Codex r1 #4): un «no» de la base corta; una FALLA de la base no (la TPV no reconecta sola tras
+          // un cierre del servidor): se vuelve a preguntar en la siguiente vuelta.
+          if (superadmin) {
+            let sigue = true
+            try {
+              sigue = await esSuperadminReal(superadmin)
+            } catch (error) {
+              logger.warn('Socket SUPERADMIN check failed; retrying next revalidation', {
+                correlationId,
+                socketId: socket.id,
+                staffId: superadmin,
+                error: error instanceof Error ? error.message : 'Unknown error',
+              })
+            }
+            if (!sigue) {
+              cerrar('no longer SUPERADMIN', { staffId: superadmin })
+              return
+            }
           }
 
           if (Date.now() >= decoded.exp! * 1000) {

@@ -57,7 +57,31 @@ it('regresión: superadmin de verdad sigue a buscar su perfil', async () => {
 
   await getAuthStatus(request(generateAccessToken('staff-super', 'org-1', 'venue-1', StaffRole.SUPERADMIN)), res)
 
-  expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-super' } }))
+  expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-super', active: true } }))
+  // Codex r1: la rama de D1 no contestó (el resto del flujo con este perfil mínimo no importa aquí).
+  expect(res.json).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' }))
+})
+
+it('🔴 la base no contesta al confirmar al superadmin: 503 SIN borrar la cookie y sin buscar el perfil', async () => {
+  jest.mocked(esSuperadminReal).mockRejectedValue(new Error('db down'))
+  const res = fakeResponse()
+
+  await getAuthStatus(request(generateAccessToken('staff-super', 'org-1', 'venue-1', StaffRole.SUPERADMIN)), res)
+
+  expect(res.status).toHaveBeenCalledWith(503)
+  expect(res.clearCookie).not.toHaveBeenCalled()
+  expect(staffMock.findUnique).not.toHaveBeenCalled()
+})
+
+it('🔴 Codex r1 #2: el perfil sólo se busca de una persona ACTIVA (dada de baja ⇒ «no autenticado»)', async () => {
+  staffMock.findUnique.mockResolvedValue(null) // lo que devuelve la base para `{ id, active: true }` de alguien dado de baja
+  const res = fakeResponse()
+
+  await getAuthStatus(request(generateAccessToken('staff-dueno', 'org-1', 'venue-1', StaffRole.OWNER)), res)
+
+  expect(staffMock.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'staff-dueno', active: true } }))
+  expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ authenticated: false, user: null }))
+  expect(res.clearCookie).toHaveBeenCalledWith('accessToken')
 })
 
 it('regresión: un token de dueño no consulta el superadmin', async () => {

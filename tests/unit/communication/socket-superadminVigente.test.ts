@@ -100,6 +100,25 @@ describe('socket · SUPERADMIN vigente en la revalidación', () => {
     }
   })
 
+  it('🔴 Codex r1 #4: una FALLA de la base en la revalidación no corta el socket; el «no» de la siguiente vuelta sí', async () => {
+    jest.useFakeTimers()
+    try {
+      filaSuperadmin.mockResolvedValue({ id: 'sv1' })
+      const sock = socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN' })
+      await socketAuthenticationMiddleware(sock, jest.fn())
+
+      filaSuperadmin.mockRejectedValue(new Error('db down'))
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS)
+      expect(sock.disconnect).not.toHaveBeenCalled()
+
+      filaSuperadmin.mockResolvedValue(null)
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS)
+      expect(sock.disconnect).toHaveBeenCalledWith(true)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('regresión: un dueño nunca consulta el superadmin en la revalidación', async () => {
     jest.useFakeTimers()
     try {
