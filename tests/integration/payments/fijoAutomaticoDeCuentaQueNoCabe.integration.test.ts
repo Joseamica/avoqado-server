@@ -192,6 +192,8 @@ describe('🔴 hz:6bbbf4a8:D2 — lo automático de toda la cuenta guarda al apl
     const auto = await automatico('FIXED_AMOUNT', 50)
     await applyAutomaticDiscounts(orderId, staffVenueId, venueId)
     expect(await prisma.orderDiscount.count({ where: { orderId, discountId: auto.id } })).toBe(0)
+    // Codex r3: sin fila tampoco gasta un uso (en `develop` contaba uno).
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: auto.id } })).currentUses).toBe(0)
     expect(await cabecera(orderId)).toEqual({ subtotal: 300, descuento: 200, total: 100 })
     await revisarFactura(orderId)
   })
