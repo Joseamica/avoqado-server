@@ -17,6 +17,7 @@ jest.mock('../../../src/services/dashboard/activity-log.service', () => ({ logAc
 const mockStaffVenueUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
 const mockStaffVenueFindFirst = jest.fn()
 const mockStaffVenueFindMany = jest.fn()
+const mockStaffFindUnique = jest.fn()
 const mockVenueFindMany = jest.fn()
 let mockInvitationPermissions: any = null
 
@@ -44,7 +45,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
         staff: {
-          findUnique: jest.fn().mockResolvedValue({
+          findUnique: mockStaffFindUnique.mockResolvedValue({
             id: 'staff-1',
             email: 'ana@test.com',
             password: 'hash',
@@ -112,6 +113,12 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     mockStaffVenueFindFirst.mockResolvedValue(null)
     mockStaffVenueFindMany.mockResolvedValue([])
     mockStaffVenueUpdateMany.mockResolvedValue({ count: 1 })
+  })
+
+  it('una membresía con fecha de salida no cuenta como miembro activo: al aceptar renace con el rol de la invitación (hz:f65dda20:D4)', async () => {
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1')])
+    await aceptar()
+    expect(mockStaffFindUnique.mock.calls[0][0].include.organizations.where).toEqual({ isActive: true, leftAt: null })
   })
 
   it('(a) principal activa con PIN y aceptación sin PIN: conserva el suyo sin reescribirlo', async () => {

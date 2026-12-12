@@ -822,6 +822,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
         return {
           organizationId: membership.organizationId,
           organizationName: membership.organization.name,
+          // Opcional y nuevo: la liga de marca blanca de una org sin sucursales en el perfil (hz:f65dda20:D4).
+          organizationSlug: membership.organization.slug ?? null,
           role: membership.role,
           masterCatalogVisible,
         }

@@ -212,7 +212,9 @@ export async function acceptInvitation(
             },
           },
           organizations: {
-            where: { isActive: true },
+            // Con fecha de salida no es miembro activo, aunque un traslado la haya vuelto a marcar activa: al aceptar
+            // renace con el rol de ESTA invitación y sin la salida (Codex r2, hz:f65dda20:D4).
+            where: { isActive: true, leftAt: null },
             select: { organizationId: true },
           },
         },
