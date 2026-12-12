@@ -2074,6 +2074,26 @@ describe('🔴 hz:6bbbf4a8:D1 — la cortesía de toda la cuenta con un combo re
     expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 20, reparte: 20, renglones: { a: 1000, b: 1000 } })
   })
 
+  it('hz:6bbbf4a8:D2 — fijo AUTOMÁTICO de $250 tras un 50 % de la cuenta: guarda al aplicarse los $100 que les caben a A y B (antes $200: la mesa en $0 y el combo sin cobrar)', async () => {
+    const nuevas = mesa([cincuentaDeCuenta])
+    const fijoAutomatico = { ...cortesia, id: 'fijo', name: 'Fijo', type: 'FIXED_AMOUNT', value: 250, isAutomatic: true }
+    tx.discount.findFirst.mockResolvedValue(fijoAutomatico)
+    tx.discount.findMany.mockResolvedValue([fijoAutomatico])
+    await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')
+    expect(nuevas).toHaveLength(1)
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 100, reparte: 100, renglones: { a: 5000, b: 5000 } })
+  })
+
+  it('hz:6bbbf4a8:D2 — cortesía AUTOMÁTICA tras un 50 % de la cuenta: regala al aplicarse los $100 que les quedan a A y B (antes guardaba $200)', async () => {
+    const nuevas = mesa([cincuentaDeCuenta])
+    const automatica = { ...cortesia, isAutomatic: true }
+    tx.discount.findFirst.mockResolvedValue(automatica)
+    tx.discount.findMany.mockResolvedValue([automatica])
+    await tpv.applyAutomaticDiscounts('venue', 'order', 'staff')
+    expect(nuevas).toHaveLength(1)
+    expect(guardaYReparte(nuevas[0])).toEqual({ guarda: 100, reparte: 100, renglones: { a: 5000, b: 5000 } })
+  })
+
   it('control — sin permiso de cortesía, el cupón y el catálogo siguen rechazándose (403)', async () => {
     mesa()
     await expect(tpv.applyCouponCode('venue', 'order', 'GRATIS', 'staff', false)).rejects.toThrow('No tienes permiso para dar cortesías')

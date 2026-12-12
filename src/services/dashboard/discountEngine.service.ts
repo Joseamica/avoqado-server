@@ -1088,7 +1088,12 @@ function cuentaConLaFilaNueva(
   // Lo que le cabe se mide con las demás filas como quedan SIN él (Codex r3 #1, r4 #1): con su importe, el tope de exceso recortaba otro %
   // y le abría un lugar que desaparecía al guardar menos. El 2×1 (también el de «Monto fijo»), las cortesías y el fijo de cuenta siguen
   // como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
-  const fijoDirigido = discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO' && !discount.dosPorUno
+  // 🔴 hz:6bbbf4a8:D2: lo mismo para el fijo y la cortesía AUTOMÁTICOS de toda la cuenta: no tocan el combo, y topados contra TODA la
+  // cuenta guardaban de más (50 % y $250 sobre A + B + combo: $200 guardados, $100 repartidos) y la cabecera se comía el combo. Al aplicarse
+  // guardan lo que les cabe y así se quedan (como el fijo dirigido). Lo de después (anular, regalar) sigue como hoy: ver la deuda de D2.
+  const fijoDirigido =
+    (discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO' && !discount.dosPorUno) ||
+    ((discount.type === 'FIXED_AMOUNT' || discount.type === 'COMP') && repartoNuevo.alcance === 'CUENTA' && !!discount.isAutomatic)
   let cabe = pedido
   if (fijoDirigido) {
     const { montosRederivados: sinEl } = importesDeLasFilas(renglones, [...filas, { ...evaluado, amount: 0 }])
