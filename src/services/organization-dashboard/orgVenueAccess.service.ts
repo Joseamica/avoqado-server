@@ -34,6 +34,15 @@ export async function grantVenueAccessForOrg(
   if (grants.some(g => !canAssignRole(callerRole, g.role))) {
     throw new ForbiddenError('No puedes dar un puesto mayor al tuyo.')
   }
+  // Ni acceso ni PIN a alguien que ya es SUPERADMIN de verdad (en cualquier sucursal): ese PIN lo identificaría en una terminal
+  // con permisos de toda la plataforma (Codex r2 #1). Sólo otro superadmin lo hace.
+  if (callerRole !== StaffRole.SUPERADMIN) {
+    const superadmin = await prisma.staff.findFirst({
+      where: { id: { in: grants.map(g => g.staffId) }, active: true, venues: { some: { role: StaffRole.SUPERADMIN, active: true } } },
+      select: { id: true },
+    })
+    if (superadmin) throw new ForbiddenError('No puedes cambiar el acceso de alguien con un rol mayor al tuyo.')
+  }
   await assertVenueInOrg(venueId, orgId)
   return grantVenueAccessBatch(venueId, grants, actor)
 }
@@ -41,5 +50,6 @@ export async function grantVenueAccessForOrg(
 export async function listVenueAccessCandidatesForOrg(orgId: string, venueId: string, sourceVenueId?: string) {
   await assertVenueInOrg(venueId, orgId)
   if (sourceVenueId) await assertVenueInOrg(sourceVenueId, orgId)
-  return listVenueAccessCandidates(venueId, sourceVenueId)
+  // Anclada a ESTA organización: si un superadmin traslada una sucursal a media consulta, no se cuela nada de otro negocio (Codex r2 #4).
+  return listVenueAccessCandidates(venueId, sourceVenueId, { organizationId: orgId })
 }

@@ -682,11 +682,16 @@ router.patch('/team/:staffId/status', orgOwnerAccess, async (req: Request, res: 
     })
     const orgVenueIds = orgVenues.map(v => v.id)
 
+    // Un dueño no revive ni apaga una ficha SUPERADMIN (da acceso a toda la plataforma; hz:4f44541a:D1, Codex r2 #2). Su rol
+    // sale de la BASE, como en el cambio de rol de arriba.
+    const quienCambiaEsSuperadmin = await esSuperadminDeLaSesion(authContext)
+
     // Update active status on ALL StaffVenue records
     const result = await prisma.staffVenue.updateMany({
       where: {
         staffId,
         venueId: { in: orgVenueIds },
+        ...(quienCambiaEsSuperadmin ? {} : { role: { not: StaffRole.SUPERADMIN } }),
       },
       data: { active },
     })

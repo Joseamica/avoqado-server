@@ -202,6 +202,30 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       expect(res.body.data.warning).toBeNull()
     })
 
+    // hz:4f44541a:D1 (Codex r2 #2): «Activar» de un dueño no revive una ficha SUPERADMIN apagada (da acceso a toda la plataforma).
+    it('🔴 un DUEÑO activa todas las fichas menos las SUPERADMIN', async () => {
+      prismaMock.staff.findUnique.mockResolvedValue({ id: STAFF_ID, active: true } as any)
+      const dueno = { userId: 'user-2', orgId: ORG_ID, venueId: VENUE_A, role: 'OWNER' }
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-dueno' } as any) // requireOrgOwner
+      const res = await request(server)
+        .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/status`)
+        .set('x-test-auth-context', JSON.stringify(dueno))
+        .send({ active: true })
+      expect(res.status).toBe(200)
+      expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ role: { not: 'SUPERADMIN' } }) }),
+      )
+    })
+
+    it('un SUPERADMIN de verdad sí cambia todas', async () => {
+      prismaMock.staff.findUnique.mockResolvedValue({ id: STAFF_ID, active: true } as any)
+      await request(server)
+        .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/status`)
+        .set(...header)
+        .send({ active: true })
+      expect(prismaMock.staffVenue.updateMany.mock.calls[0][0].where.role).toBeUndefined()
+    })
+
     it('🔴 NUNCA escribe Staff.active: esa persona puede trabajar en otras organizaciones', async () => {
       prismaMock.staff.findUnique.mockResolvedValue({ id: STAFF_ID, active: false } as any)
 
@@ -266,11 +290,17 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 2 } as any)
       const url = `/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/pin`
 
-      const ok = await request(server).patch(url).set(...header).send({ pin: '1234567' })
+      const ok = await request(server)
+        .patch(url)
+        .set(...header)
+        .send({ pin: '1234567' })
       expect(ok.status).toBe(200)
 
       prismaMock.staffVenue.updateMany.mockClear()
-      const ocho = await request(server).patch(url).set(...header).send({ pin: '12345678' })
+      const ocho = await request(server)
+        .patch(url)
+        .set(...header)
+        .send({ pin: '12345678' })
       expect(ocho.status).toBe(400)
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     })
