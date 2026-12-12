@@ -142,4 +142,20 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     expect(tx.supplierPricing.create).not.toHaveBeenCalled()
     expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
   })
+
+  it('🔴 Codex r6 #3: «al costo» es el costo del insumo YA guardado ($24), no el de la ficha abierta ($20)', async () => {
+    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(24) })
+    hay(null, tarifa('manana', { effectiveFrom: MANANA }))
+
+    await ligar({ onlyIfMissing: true })
+
+    expect(Number(tx.supplierPricing.create.mock.calls[0][0].data.pricePerUnit)).toBe(24)
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ pricePerUnit: 24 }) }))
+  })
+
+  it('sin la marca, el precio es el que se mandó aunque el insumo cueste otro', async () => {
+    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(24) })
+    await ligar()
+    expect(tx.supplierPricing.create.mock.calls[0][0].data.pricePerUnit).toBe(20)
+  })
 })

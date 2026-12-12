@@ -335,6 +335,12 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
+  // D2 (Codex r6 #3): «al costo del insumo» es el que ya quedó guardado (el panel liga DESPUÉS de guardar el insumo), no el de una
+  // ficha abierta antes: una compra recibida u otro dueño pudo cambiarlo mientras tanto.
+  const precio =
+    data.onlyIfMissing && rawMaterial.unit === data.unit && new Decimal(rawMaterial.costPerUnit ?? 0).gt(0)
+      ? rawMaterial.costPerUnit
+      : data.pricePerUnit
   const resultado = await prisma.$transaction(async tx => {
     // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
@@ -414,7 +420,7 @@ export async function createSupplierPricing(
       data: {
         supplierId,
         rawMaterialId: data.rawMaterialId,
-        pricePerUnit: data.pricePerUnit,
+        pricePerUnit: precio,
         unit: data.unit as Unit,
         minimumQuantity: condiciones?.minimumQuantity ?? data.minimumQuantity,
         bulkDiscount: condiciones ? condiciones.bulkDiscount : data.bulkDiscount,
@@ -441,7 +447,7 @@ export async function createSupplierPricing(
     data: {
       supplierId,
       rawMaterialId: data.rawMaterialId,
-      pricePerUnit: data.pricePerUnit,
+      pricePerUnit: Number(precio),
       unit: data.unit,
       effectiveFrom: pricing.effectiveFrom ?? data.effectiveFrom, // la que se guardó (con `onlyIfMissing`, el reloj del servidor)
       ...(actor?.source ? { source: actor.source } : {}),
