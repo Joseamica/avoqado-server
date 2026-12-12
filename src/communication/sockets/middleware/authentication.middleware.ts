@@ -252,6 +252,13 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
           socket.disconnect(true)
         }
 
+        // hz:89b928ef:D1 (Codex r2 #3): si la conexión se cayó mientras este middleware esperaba a la base, Socket.IO la
+        // descarta sin emitir «disconnect» y este intervalo quedaría vivo hasta el vencimiento (30 días en la TPV).
+        if (!socket.connected) {
+          clearInterval(intervaloRevalidacion)
+          return
+        }
+
         try {
           // Sólo si el token trae `sid` — un legacy no tiene sesión que consultar, pero
           // SÍ tiene `exp`, que se comprueba abajo sin importar `sid`.
@@ -261,6 +268,12 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
               cerrar('session revoked', { sessionId: decoded.sid })
               return
             }
+          }
+
+          // Codex r2 #2: el vencimiento (sólo el reloj) va antes de esperar a la base.
+          if (Date.now() >= decoded.exp! * 1000) {
+            cerrar('token expired')
+            return
           }
 
           // hz:89b928ef:D1 (Codex r1 #4): un «no» de la base corta; una FALLA de la base no (la TPV no reconecta sola tras
@@ -281,10 +294,6 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
               cerrar('no longer SUPERADMIN', { staffId: superadmin })
               return
             }
-          }
-
-          if (Date.now() >= decoded.exp! * 1000) {
-            cerrar('token expired')
           }
         } catch (error) {
           // Falla CERRADO: si no se puede confirmar que la sesión sigue viva (la base

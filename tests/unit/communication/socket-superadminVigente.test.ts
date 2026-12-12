@@ -18,11 +18,12 @@ const filaSuperadmin = prisma.staffVenue.findFirst as jest.Mock
 function socketCon(payload: Record<string, unknown>) {
   return {
     handshake: {
-      auth: { token: jwt.sign(payload, ACCESS_TOKEN_SECRET, { algorithm: 'HS256', expiresIn: '30d' }) },
+      auth: { token: jwt.sign(payload, ACCESS_TOKEN_SECRET, { algorithm: 'HS256', ...('exp' in payload ? {} : { expiresIn: '30d' }) }) },
       address: '127.0.0.1',
       headers: {},
     },
     id: 'sock-1',
+    connected: true,
     disconnect: jest.fn(),
     on: jest.fn(),
   } as unknown as AuthenticatedSocket & { disconnect: jest.Mock; on: jest.Mock }
@@ -114,6 +115,42 @@ describe('socket · SUPERADMIN vigente en la revalidación', () => {
       filaSuperadmin.mockResolvedValue(null)
       await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS)
       expect(sock.disconnect).toHaveBeenCalledWith(true)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('🔴 Codex r2 #2: token vencido ⇒ se corta por el reloj, sin esperar a la base', async () => {
+    jest.useFakeTimers()
+    try {
+      filaSuperadmin.mockResolvedValue({ id: 'sv1' })
+      const exp = Math.floor(Date.now() / 1000) + 60 // vence antes de la primera vuelta
+      const sock = socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN', exp })
+      await socketAuthenticationMiddleware(sock, jest.fn())
+      filaSuperadmin.mockClear()
+
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS)
+
+      expect(sock.disconnect).toHaveBeenCalledWith(true)
+      expect(filaSuperadmin).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('🔴 Codex r2 #3: una conexión que nunca llegó a abrirse deja de revisarse (sin consultas cada 10 min)', async () => {
+    jest.useFakeTimers()
+    try {
+      filaSuperadmin.mockResolvedValue({ id: 'sv1' })
+      const sock = socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN' })
+      await socketAuthenticationMiddleware(sock, jest.fn())
+      ;(sock as any).connected = false // Socket.IO la descartó al cerrarse el cliente, sin emitir «disconnect»
+      filaSuperadmin.mockClear()
+
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS * 3)
+
+      expect(filaSuperadmin).not.toHaveBeenCalled()
+      expect(sock.disconnect).not.toHaveBeenCalled()
     } finally {
       jest.useRealTimers()
     }
