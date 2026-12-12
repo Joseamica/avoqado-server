@@ -143,7 +143,8 @@ en lugar del proveedor y dicen debajo por qué no:
 - «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Pedidos**.
 - «No se pide: ningún proveedor tiene su precio.» Abre el insumo en **Inventario > Ingredientes**, elige quién lo surte en
   **Proveedores**, revisa en su renglón cuánto te cobra por unidad del insumo y guarda. Al elegirlo, el renglón ya trae escrito el
-  costo por unidad del insumo: cámbialo si el proveedor te cobra otro. Si lo dejas vacío, queda sin precio.
+  costo por unidad del insumo: cámbialo si el proveedor te cobra otro. Si lo dejas vacío, sale «Escribe el precio de este proveedor.»
+  y no se guarda hasta que lo escribas.
 - «No se pide: el precio de su proveedor está en otra unidad o en cero.» Abre el insumo en **Inventario > Ingredientes** y, en
   **Proveedores**, escribe en el renglón de ese proveedor su precio por unidad del insumo y guarda.
 - «No se pide: no hay cantidad que pedir.» La cantidad sale de lo consumido en los últimos 90 días; sin consumo registrado no se
@@ -162,13 +163,14 @@ el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, 
 Cada proveedor de un insumo tiene su propio precio, el que usa el re-orden automático (en una orden de compra que haces a mano, el
 precio se escribe en la orden). Para verlo o cambiarlo, abre el
 insumo en **Inventario > Ingredientes** (tres puntos, **Editar**): en **Proveedores** sale un renglón por proveedor con su precio por
-unidad del insumo. Cambia el que quieras y toca **Guardar**; sólo se guarda el precio que tocaste, y cambiarlo no cambia el costo del
-insumo. Si el renglón dice «Este precio está en otra unidad», escribe el precio por la unidad del insumo. Un precio de $0 no se puede
+unidad del insumo. Cambia el que quieras y toca **Guardar**: se guarda el precio de los proveedores que agregaste o cambiaste, tal como
+se ve en su renglón, y cambiarlo no cambia el costo del insumo. Un proveedor que agregas trae escrito el costo del insumo; cámbialo si
+te cobra otro. Si el renglón dice «Este precio está en otra unidad», escribe el precio por la unidad del insumo. Un precio de $0 no se puede
 guardar. Si al guardar sale «El insumo se guardó, pero no el precio de:» con el nombre de un proveedor, ese precio no cambió: el
 aviso dice por qué (por ejemplo, alguien más lo cambió mientras editabas y ahora es otro). Si sale «no supimos si quedó el precio
 de:», no llegó la confirmación del guardado. En los dos casos abre el insumo otra vez, revisa el precio y vuelve a guardarlo si hace
-falta. Para cambiar estos precios, tu puesto necesita el permiso de crear en Inventario; sin él, los renglones se ven pero no se
-pueden editar.
+falta. Para cambiar estos precios o agregar proveedores, tu puesto necesita el permiso de crear en Inventario; sin él, los renglones
+se ven pero no se pueden editar.
 
 Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
 (**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Si no
