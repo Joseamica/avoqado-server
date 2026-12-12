@@ -15,7 +15,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-11
+lastVerified: 2026-12-12
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-inventario
@@ -142,8 +142,8 @@ en lugar del proveedor y dicen debajo por qué no:
 
 - «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Pedidos**.
 - «No se pide: ningún proveedor tiene su precio.» Abre el insumo en **Inventario > Ingredientes**, elige quién lo surte en
-  **Proveedores**, escribe en su renglón cuánto te cobra por unidad del insumo y guarda. Si dejas el precio vacío, queda con el
-  costo por unidad del insumo.
+  **Proveedores**, revisa en su renglón cuánto te cobra por unidad del insumo y guarda. Al elegirlo, el renglón ya trae escrito el
+  costo por unidad del insumo: cámbialo si el proveedor te cobra otro. Si lo dejas vacío, queda sin precio.
 - «No se pide: el precio de su proveedor está en otra unidad o en cero.» Abre el insumo en **Inventario > Ingredientes** y, en
   **Proveedores**, escribe en el renglón de ese proveedor su precio por unidad del insumo y guarda.
 - «No se pide: no hay cantidad que pedir.» La cantidad sale de lo consumido en los últimos 90 días; sin consumo registrado no se
