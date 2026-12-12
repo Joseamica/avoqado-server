@@ -1601,6 +1601,13 @@ function seAbreDesdeOtraOrganizacion(status: VenueStatus, { oSuspendida = false 
   return OPERATIONAL_VENUE_STATUSES.includes(status) || (oSuspendida && status === VenueStatus.SUSPENDED)
 }
 
+/** Qué deja en la bitácora cada estado que guarda el panel del negocio (hz:54570a1c:D5). */
+const ACCION_DEL_ESTADO = {
+  [VenueStatus.SUSPENDED]: 'VENUE_SUSPENDED',
+  [VenueStatus.CLOSED]: 'VENUE_CLOSED',
+  [VenueStatus.ACTIVE]: 'VENUE_REACTIVATED',
+} as const
+
 /**
  * Guarda el cambio de estado sólo si el estado sigue siendo el que se leyó (CAS, como `venueAdministration.updateVenueStatus` del
  * SUPERADMIN). Si Avoqado suspende la sucursal entre la lectura y la escritura, el cambio del negocio no se guarda encima de la
@@ -1609,10 +1616,21 @@ function seAbreDesdeOtraOrganizacion(status: VenueStatus, { oSuspendida = false 
 async function guardarEstadoSiNoCambio(
   venueId: string,
   estadoLeido: VenueStatus,
-  data: Prisma.VenueUpdateInput & { status: VenueStatus; suspensionReason: string | null },
+  data: Prisma.VenueUpdateInput & { status: keyof typeof ACCION_DEL_ESTADO; statusChangedBy: string; suspensionReason: string | null },
 ): Promise<Venue> {
   try {
-    return await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
+    const guardada = await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
+    // hz:54570a1c:D5: suspender, cerrar y reactivar quedan en la bitácora del dueño, sólo si este CAS guardó (la repetición que sale
+    // bien en el catch no deja otra fila). Fuera de transacción y sin esperarla: nunca tumba el cambio.
+    void logAction({
+      staffId: data.statusChangedBy,
+      venueId,
+      action: ACCION_DEL_ESTADO[data.status],
+      entity: 'Venue',
+      entityId: venueId,
+      data: { previousStatus: estadoLeido, newStatus: data.status, reason: data.suspensionReason },
+    })
+    return guardada
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       // Dos personas con el mismo botón a la vez: si ya quedó EXACTAMENTE como pidió (estado y motivo), sale bien, como antes del
