@@ -679,6 +679,15 @@ describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la pet
     expect(prismaMock.staffVenue.update).toHaveBeenCalled()
   })
 
+  it('una sucursal repetida en la petición se busca una sola vez (Codex r2)', async () => {
+    await cambiarSucursales('admin-a-gerente-b', 'cajero', [VA, VB, VB, VB])
+
+    const deLasFichasDelQueActua = prismaMock.staffVenue.findMany.mock.calls.find(
+      ([arg]: any[]) => arg?.where?.staffId === 'admin-a-gerente-b',
+    )
+    expect(deLasFichasDelQueActua?.[0]).toMatchObject({ where: { venueId: { in: [VB] } }, take: 1 })
+  })
+
   it('quien es ADMIN también en B sí le quita B a la ADMIN de B (mismo rango)', async () => {
     const res = await cambiarSucursales('admin-ab', 'admin-b', [])
 

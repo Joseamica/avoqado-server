@@ -88,7 +88,7 @@ export async function revisarCambioDeSucursales(p: {
   // La dueña de la org y el superadmin de verdad (aunque su token sea viejo: lo resolvió `checkPermission`) no pasan por 3b.
   if (!actorEsDuenoDeLaOrg && p.nivelDelActorEnSucursal < ROLE_HIERARCHY.SUPERADMIN) {
     const pedidas = new Set(p.sucursalesPedidas)
-    const tocadas = [...p.sucursalesPedidas.filter(id => !activas.has(id)), ...[...activas].filter(id => !pedidas.has(id))]
+    const tocadas = [...pedidas].filter(id => !activas.has(id)).concat([...activas].filter(id => !pedidas.has(id))) // sin repetidas (Codex r2)
     const fichasDelActor = tocadas.length
       ? await prisma.staffVenue.findMany({
           where: { staffId: sesion.userId, venueId: { in: tocadas } }, // también la apagada (ver 3b)
