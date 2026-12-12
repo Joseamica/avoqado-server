@@ -115,7 +115,12 @@ export async function listVenueAccessCandidates(
   }
 
   const staff = await prisma.staff.findMany({
-    where: { active: true, organizations: { some: { organizationId: venue.organizationId, isActive: true } } },
+    where: {
+      active: true,
+      organizations: { some: { organizationId: venue.organizationId, isActive: true } },
+      // El dueño no ve ni preselecciona cuentas que son superadmin de verdad: no son personal que él maneje (Codex r3 #3).
+      ...(ancla ? { NOT: { venues: { some: { role: StaffRole.SUPERADMIN, active: true } } } } : {}),
+    },
     select: {
       id: true,
       firstName: true,
@@ -156,7 +161,8 @@ export async function listVenueAccessCandidates(
       inSourceVenue: !!sourceRow,
       currentRoleAtSource: sourceRow?.role ?? null,
       alreadyAtDestination: !!destRow,
-      currentRoleAtDestination: destRow?.role ?? null,
+      // El puesto del destino se precarga sólo si la sucursal sigue siendo de esta organización (Codex r3 #1).
+      currentRoleAtDestination: destRow && destRow.venue?.organizationId === venue.organizationId ? destRow.role : null,
       suggestedPin: sourceRow?.pin ?? mostCommon(pins),
       rolesHeld: [...new Set(deEstaOrg.map(v => v.role))],
     }

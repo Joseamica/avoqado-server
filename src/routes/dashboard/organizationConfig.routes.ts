@@ -685,6 +685,19 @@ router.patch('/team/:staffId/status', orgOwnerAccess, async (req: Request, res: 
     // Un dueño no revive ni apaga una ficha SUPERADMIN (da acceso a toda la plataforma; hz:4f44541a:D1, Codex r2 #2). Su rol
     // sale de la BASE, como en el cambio de rol de arriba.
     const quienCambiaEsSuperadmin = await esSuperadminDeLaSesion(authContext)
+    // Si la persona ES superadmin de verdad, un dueño no la toca: 403 y nada cambia (antes decía «Usuario desactivado» y seguía
+    // activa; Codex r3 #4).
+    if (!quienCambiaEsSuperadmin) {
+      const esSuperadmin = await prisma.staffVenue.findFirst({
+        where: { staffId, role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
+        select: { id: true },
+      })
+      if (esSuperadmin) {
+        return res
+          .status(403)
+          .json({ success: false, error: 'forbidden', message: 'No puedes cambiar a alguien con un rol mayor al tuyo.' })
+      }
+    }
 
     // Update active status on ALL StaffVenue records
     const result = await prisma.staffVenue.updateMany({

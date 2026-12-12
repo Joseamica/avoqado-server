@@ -113,7 +113,13 @@ describe('grantVenueAccessForOrg · nadie toca a un superadmin', () => {
     expect(grantBatch).not.toHaveBeenCalled()
     expect(m.staff.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: { in: ['sa'] }, active: true, venues: { some: { role: 'SUPERADMIN', active: true } } }),
+        // Codex r3 #5: sólo entre miembros de la organización (de alguien de fuera no se revela su puesto: lo rechaza la pertenencia).
+        where: expect.objectContaining({
+          id: { in: ['sa'] },
+          active: true,
+          venues: { some: { role: 'SUPERADMIN', active: true } },
+          organizations: { some: { organizationId: 'org-1', isActive: true } },
+        }),
       }),
     )
   })

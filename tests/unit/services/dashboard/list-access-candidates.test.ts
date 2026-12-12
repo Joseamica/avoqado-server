@@ -47,7 +47,7 @@ describe('listVenueAccessCandidates', () => {
         firstName: 'Ana',
         lastName: 'Lopez',
         email: 'a@x.com',
-        venues: [{ venueId: 'dest', role: 'CASHIER', pin: '1010', active: true }],
+        venues: [{ venueId: 'dest', role: 'CASHIER', pin: '1010', active: true, venue: { organizationId: 'org-1' } }],
       },
     ])
     const r = await listVenueAccessCandidates('dest', 'src')
@@ -149,7 +149,8 @@ describe('listVenueAccessCandidates · filas de otra organización', () => {
   it('🔴 la ficha del destino cuenta aunque la sucursal acabe de cambiar de organización', async () => {
     personaCon([{ venueId: 'dest', orgId: 'org-2', role: 'CASHIER', pin: '1010', active: true }])
     const r = await listVenueAccessCandidates('dest')
-    expect(r[0]).toEqual(expect.objectContaining({ alreadyAtDestination: true, currentRoleAtDestination: 'CASHIER' }))
+    // Codex r3 #1: cuenta como «Ya tiene acceso», pero su puesto de esa sucursal trasladada no se precarga.
+    expect(r[0]).toEqual(expect.objectContaining({ alreadyAtDestination: true, currentRoleAtDestination: null }))
   })
 
   // Codex r2 #4: si trasladan el destino a otra organización a media consulta, su ficha dice «Ya tiene acceso» pero su PIN y su
@@ -160,6 +161,22 @@ describe('listVenueAccessCandidates · filas de otra organización', () => {
     expect(r[0].alreadyAtDestination).toBe(true)
     expect(r[0].suggestedPin).toBeNull()
     expect(r[0].rolesHeld).toEqual([])
+    expect(r[0].currentRoleAtDestination).toBeNull() // Codex r3 #1: tampoco precarga «Puesto»
+  })
+
+  // Codex r3 #3: en la ruta del dueño, una cuenta que es superadmin de verdad no sale en la lista (no es personal que él maneje,
+  // y si saliera preseleccionada frenaría el guardado de todo el grupo).
+  it('🔴 anclado: no lista a quien es superadmin de verdad', async () => {
+    personaCon([{ venueId: 'src', orgId: 'org-1', role: 'MANAGER', pin: '3987', active: true }])
+    await listVenueAccessCandidates('dest', 'src', { organizationId: 'org-1' })
+    const { where } = m.staff.findMany.mock.calls[0][0]
+    expect(where.NOT).toEqual({ venues: { some: { role: 'SUPERADMIN', active: true } } })
+  })
+
+  it('sin ancla (migración del superadmin) no se filtra a nadie', async () => {
+    personaCon([])
+    await listVenueAccessCandidates('dest')
+    expect(m.staff.findMany.mock.calls[0][0].where.NOT).toBeUndefined()
   })
 
   // La ruta del dueño ancla todo a SU organización: el destino debe seguir siendo de ella y un origen trasladado no se usa.

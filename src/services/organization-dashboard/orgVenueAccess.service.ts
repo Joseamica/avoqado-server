@@ -38,7 +38,13 @@ export async function grantVenueAccessForOrg(
   // con permisos de toda la plataforma (Codex r2 #1). Sólo otro superadmin lo hace.
   if (callerRole !== StaffRole.SUPERADMIN) {
     const superadmin = await prisma.staff.findFirst({
-      where: { id: { in: grants.map(g => g.staffId) }, active: true, venues: { some: { role: StaffRole.SUPERADMIN, active: true } } },
+      // Sólo entre miembros de esta organización: de alguien de fuera no se revela su puesto (lo rechaza la pertenencia; Codex r3 #5).
+      where: {
+        id: { in: grants.map(g => g.staffId) },
+        active: true,
+        venues: { some: { role: StaffRole.SUPERADMIN, active: true } },
+        organizations: { some: { organizationId: orgId, isActive: true } },
+      },
       select: { id: true },
     })
     if (superadmin) throw new ForbiddenError('No puedes cambiar el acceso de alguien con un rol mayor al tuyo.')

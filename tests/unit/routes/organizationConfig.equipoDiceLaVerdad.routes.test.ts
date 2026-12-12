@@ -203,10 +203,26 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
     })
 
     // hz:4f44541a:D1 (Codex r2 #2): «Activar» de un dueño no revive una ficha SUPERADMIN apagada (da acceso a toda la plataforma).
+    // Codex r3 #4: si la persona es superadmin de verdad, el dueño recibe 403 y no cambia nada (antes: «Usuario desactivado» y seguía activa).
+    it('🔴 un DUEÑO no activa ni desactiva a un superadmin: 403 y nada se escribe', async () => {
+      prismaMock.staffVenue.findFirst
+        .mockResolvedValueOnce({ id: 'sv-dueno' } as any) // requireOrgOwner
+        .mockResolvedValueOnce({ id: 'sv-sa' } as any) // la persona tiene fila SUPERADMIN activa
+      const dueno = { userId: 'user-2', orgId: ORG_ID, venueId: VENUE_A, role: 'OWNER' }
+      const res = await request(server)
+        .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/status`)
+        .set('x-test-auth-context', JSON.stringify(dueno))
+        .send({ active: false })
+      expect(res.status).toBe(403)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    })
+
     it('🔴 un DUEÑO activa todas las fichas menos las SUPERADMIN', async () => {
       prismaMock.staff.findUnique.mockResolvedValue({ id: STAFF_ID, active: true } as any)
       const dueno = { userId: 'user-2', orgId: ORG_ID, venueId: VENUE_A, role: 'OWNER' }
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-dueno' } as any) // requireOrgOwner
+      prismaMock.staffVenue.findFirst
+        .mockResolvedValueOnce({ id: 'sv-dueno' } as any) // requireOrgOwner
+        .mockResolvedValueOnce(null) // la persona no es superadmin
       const res = await request(server)
         .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/status`)
         .set('x-test-auth-context', JSON.stringify(dueno))
