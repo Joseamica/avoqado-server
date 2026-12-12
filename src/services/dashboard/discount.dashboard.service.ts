@@ -341,9 +341,10 @@ export async function getDiscountById(venueId: string, discountId: string) {
  *
  * @param venueId - Venue ID (multi-tenant filter)
  * @param data - Discount data
- * @param createdById - Staff ID who created the discount
+ * @param createdById - StaffVenue.id (ficha) de quien lo crea; puede faltar (dueño de la organización sin ficha aquí)
+ * @param actorStaffId - Staff.id de quien lo crea, para firmar la bitácora cuando no hay ficha
  */
-export async function createDiscount(venueId: string, data: CreateDiscountRequest, createdById?: string) {
+export async function createDiscount(venueId: string, data: CreateDiscountRequest, createdById?: string, actorStaffId?: string) {
   const invalido = validarCambioDeDescuento(null, data as unknown as Record<string, unknown>)
   if (invalido) throw new BadRequestError(invalido)
 
@@ -445,7 +446,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
   logger.info(`🎟️ Discount created: ${discount.name} (${discount.id}) for venue ${venueId}`)
 
   logAction({
-    staffId: createdById,
+    staffId: createdById ?? actorStaffId,
     venueId,
     action: 'DISCOUNT_CREATED',
     entity: 'Discount',
@@ -612,9 +613,10 @@ export async function deleteDiscount(venueId: string, discountId: string): Promi
  *
  * @param venueId - Venue ID (multi-tenant filter)
  * @param discountId - Discount ID to clone
- * @param createdById - Staff ID who created the clone
+ * @param createdById - StaffVenue.id (ficha) de quien lo clona; puede faltar (dueño de la organización sin ficha aquí)
+ * @param actorStaffId - Staff.id de quien lo clona, para firmar la bitácora cuando no hay ficha
  */
-export async function cloneDiscount(venueId: string, discountId: string, createdById?: string) {
+export async function cloneDiscount(venueId: string, discountId: string, createdById?: string, actorStaffId?: string) {
   const original = await prisma.discount.findFirst({
     where: { id: discountId, venueId },
   })
@@ -683,7 +685,7 @@ export async function cloneDiscount(venueId: string, discountId: string, created
   logger.info(`🎟️ Discount cloned: ${original.name} -> ${clone.name} (${clone.id})`)
 
   logAction({
-    staffId: createdById,
+    staffId: createdById ?? actorStaffId,
     venueId,
     action: 'DISCOUNT_CLONED',
     entity: 'Discount',

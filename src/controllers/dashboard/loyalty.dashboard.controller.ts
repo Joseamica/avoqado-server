@@ -34,16 +34,18 @@ import prisma from '@/utils/prismaClient'
  * Resolve the caller's StaffVenue.id from their Staff.id (authContext.userId) + venue.
  * LoyaltyTransaction.createdById FKs to StaffVenue.id (not Staff.id) — `authContext` has no
  * `staffVenueId` field (see security.ts's AuthContext), so reading it directly always yields
- * `undefined`. Mirrors creditPack.dashboard.controller.ts's getStaffVenueId.
+ * `undefined`.
+ *
+ * hz:0817eb11:D1: un dueño de la organización pasa `checkPermission` sin ficha en esta sucursal. Antes esto lanzaba (500); ahora
+ * el movimiento queda sin ficha de autor y la bitácora se firma con su persona, igual que `adjustStampsHandler` (abajo).
  */
-async function getStaffVenueId(venueId: string, userId: string): Promise<string> {
+async function getStaffVenueId(venueId: string, userId: string): Promise<string | undefined> {
   const prisma = (await import('../../utils/prismaClient')).default
   const sv = await prisma.staffVenue.findUnique({
     where: { staffId_venueId: { staffId: userId, venueId } },
     select: { id: true },
   })
-  if (!sv) throw new Error('Staff no encontrado en este venue')
-  return sv.id
+  return sv?.id
 }
 
 /**
@@ -145,7 +147,7 @@ export async function adjustPoints(req: Request, res: Response) {
 
   const staffId = await getStaffVenueId(venueId, authContext.userId)
 
-  const result = await loyaltyService.adjustPoints(venueId, customerId, points, reason, staffId)
+  const result = await loyaltyService.adjustPoints(venueId, customerId, points, reason, staffId, authContext.userId)
 
   return res.status(200).json(result)
 }
@@ -435,8 +437,8 @@ export async function getStampCardHandler(req: Request, res: Response) {
  * (y /api/v1/mobile/venues/:venueId/customers/:customerId/stamps/adjust)
  *
  * Ajuste manual de sellos: deja la cartilla abierta en `stampsEarned`. A diferencia de `adjustPoints` NO usa
- * `getStaffVenueId`: un dueño de la organización puede no tener fila en StaffVenue y ese helper lanzaría; aquí se
- * ajusta igual, con el autor en la bitácora por `actorStaffId`.
+ * `getStaffVenueId` (lo lee aparte): un dueño de la organización puede no tener fila en StaffVenue; aquí se ajusta igual, con
+ * el autor en la bitácora por `actorStaffId`.
  */
 export async function adjustStampsHandler(req: Request, res: Response) {
   const { venueId, customerId } = req.params

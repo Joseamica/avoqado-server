@@ -26,16 +26,19 @@ import {
  * Resolve the caller's StaffVenue.id from their Staff.id (authContext.userId) + venue.
  * Discount.createdById/DiscountCustomer.assignedById FK to StaffVenue.id (not Staff.id) —
  * `authContext` has no `staffVenueId` field (see security.ts's AuthContext), so reading it
- * directly always yields `undefined`. Mirrors creditPack.dashboard.controller.ts's getStaffVenueId.
+ * directly always yields `undefined`.
+ *
+ * hz:0817eb11:D1: un dueño de la organización pasa `checkPermission` sin tener ficha en esta sucursal. Antes esto lanzaba y el
+ * panel le daba un 500; ahora el registro queda sin ficha de autor (la columna es opcional) y la bitácora se firma con su persona
+ * (`authContext.userId`), igual que el ajuste de sellos y la tool `create_discount` del MCP.
  */
-async function getStaffVenueId(venueId: string, userId: string): Promise<string> {
+async function getStaffVenueId(venueId: string, userId: string): Promise<string | undefined> {
   const prisma = (await import('../../utils/prismaClient')).default
   const sv = await prisma.staffVenue.findUnique({
     where: { staffId_venueId: { staffId: userId, venueId } },
     select: { id: true },
   })
-  if (!sv) throw new Error('Staff no encontrado en este venue')
-  return sv.id
+  return sv?.id
 }
 
 // ==========================================
@@ -95,7 +98,7 @@ export async function createDiscount(req: Request, res: Response, next: NextFunc
     const authContext = (req as any).authContext
     const staffVenueId = authContext?.userId ? await getStaffVenueId(venueId, authContext.userId) : undefined
 
-    const discount = await discountService.createDiscount(venueId, body, staffVenueId)
+    const discount = await discountService.createDiscount(venueId, body, staffVenueId, authContext?.userId)
 
     res.status(201).json(discount)
   } catch (error) {
@@ -146,7 +149,7 @@ export async function cloneDiscount(req: Request, res: Response, next: NextFunct
     const authContext = (req as any).authContext
     const staffVenueId = authContext?.userId ? await getStaffVenueId(venueId, authContext.userId) : undefined
 
-    const discount = await discountService.cloneDiscount(venueId, discountId, staffVenueId)
+    const discount = await discountService.cloneDiscount(venueId, discountId, staffVenueId, authContext?.userId)
 
     res.status(201).json(discount)
   } catch (error) {
