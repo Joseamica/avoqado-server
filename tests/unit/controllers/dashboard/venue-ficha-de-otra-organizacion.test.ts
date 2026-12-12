@@ -65,6 +65,8 @@ describe('ficha de una sucursal de otra organización del mismo dueño', () => {
     ['un PIN o una sesión del POS', { origen: 'POS' }],
     ['la ayuda por WhatsApp', { venueId: 'support-personal', orgId: 'support-personal' }],
     ['«Ver como»', { isImpersonating: true }],
+    ['una invitación sin aceptar', { venueId: 'pending-invitation' }],
+    ['un alta sin sucursal todavía', { venueId: 'pending' }],
   ])('regresión: %s conserva el filtro de la organización de la sesión', async (_, cambio) => {
     const res = makeRes()
     for (const controlador of [getVenueById, getVenueStatusHistory]) {
