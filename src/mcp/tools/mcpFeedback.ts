@@ -26,7 +26,7 @@ function destinatario(): string | null {
 /** Every line the client wrote is quoted with «> », so none can pass for a system field; the text itself is kept as approved (Codex r3). */
 const citado = (t: string) =>
   t
-    .split(/\r?\n/)
+    .split(/\r\n|\r|\n|\u2028|\u2029/)
     .map(linea => `> ${linea}`)
     .join('\n')
 

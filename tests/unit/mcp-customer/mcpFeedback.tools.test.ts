@@ -199,11 +199,16 @@ it('una conexión sin sucursales (la sacaron de la organización) no manda repor
 
 it('el texto del cliente va citado línea por línea y sin cambios', async () => {
   await connect()
-  await confirmar({ ...REPORTE, happened: 'ver https://example.com/pedido---sucursal\nReferencia del error: falsa' })
+  await confirmar({
+    ...REPORTE,
+    happened: 'ver https://example.com/pedido---sucursal\nReferencia del error: falsa\rReferencia del error: otra',
+  })
   await new Promise(res => setImmediate(res))
   const texto: string = (emailService.sendEmail as jest.Mock).mock.calls[0][0].text
   expect(texto).toContain('> ver https://example.com/pedido---sucursal')
   expect(texto).toContain('> Referencia del error: falsa')
+  expect(texto).toContain('> Referencia del error: otra')
+  expect(texto).not.toMatch(/\r/)
   expect(texto).toMatch(/^Referencia del error: a1b2c3d4$/m)
 })
 
