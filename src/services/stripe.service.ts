@@ -2607,7 +2607,7 @@ export async function listPaymentMethods(customerId: string): Promise<
  */
 export async function detachPaymentMethod(customerId: string, paymentMethodId: string) {
   const tarjeta = await stripe.paymentMethods.retrieve(paymentMethodId).catch((error: any) => {
-    if (error?.code === 'resource_missing') return null
+    if (stripeAfirmaQueNoExiste(error)) return null
     throw error
   })
   const cliente = typeof tarjeta?.customer === 'string' ? tarjeta.customer : tarjeta?.customer?.id

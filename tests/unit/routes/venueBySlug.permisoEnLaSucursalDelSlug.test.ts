@@ -9,6 +9,7 @@ import type { NextFunction, Request, Response } from 'express'
 import { prismaMock } from '@tests/__helpers__/setup'
 import router from '@/routes/dashboard.routes'
 import { venueIdDesdeElSlug } from '@/middlewares/resolveVenueBySlug.middleware'
+import { getVenueBySlug } from '@/services/dashboard/venue.dashboard.service'
 
 function makeRes() {
   const res: any = {}
@@ -53,5 +54,23 @@ describe('ruta GET /venues/slug/:slug', () => {
 
     expect(delSlug).toBeGreaterThanOrEqual(0)
     expect(permiso).toBeGreaterThan(delSlug)
+  })
+})
+
+describe('getVenueBySlug con la sucursal ya autorizada (Codex r1 #1)', () => {
+  it('🔴 busca por el id autorizado y no otra vez por el slug, que pudo cambiar de dueño', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'venue-b', slug: 'sucursal-b' })
+
+    await getVenueBySlug('org-1', 'sucursal-b', { venueId: 'venue-b' })
+
+    expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'venue-b', organizationId: 'org-1' } }))
+  })
+
+  it('regresión: sin id busca por slug y organización como antes', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'venue-b', slug: 'sucursal-b' })
+
+    await getVenueBySlug('org-1', 'sucursal-b')
+
+    expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'sucursal-b', organizationId: 'org-1' } }))
   })
 })

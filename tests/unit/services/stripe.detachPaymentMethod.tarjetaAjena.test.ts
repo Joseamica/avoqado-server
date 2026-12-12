@@ -41,6 +41,20 @@ describe('detachPaymentMethod: sólo la tarjeta del cliente de la sucursal', () 
     expect(stripe.paymentMethods.detach).not.toHaveBeenCalled()
   })
 
+  it('🔴 un 404 de Stripe sin `resource_missing` también es 404, no 500 (Codex r1 #2)', async () => {
+    stripe.paymentMethods.retrieve.mockRejectedValue(Object.assign(new Error('Not found'), { type: 'StripeInvalidRequestError', statusCode: 404 }))
+
+    await expect(detachPaymentMethod('cus_mio', 'pm_x')).rejects.toBeInstanceOf(NotFoundError)
+    expect(stripe.paymentMethods.detach).not.toHaveBeenCalled()
+  })
+
+  it('un error de red de Stripe sigue siendo error (no se disfraza de 404)', async () => {
+    stripe.paymentMethods.retrieve.mockRejectedValue(Object.assign(new Error('socket hang up'), { type: 'StripeConnectionError' }))
+
+    await expect(detachPaymentMethod('cus_mio', 'pm_x')).rejects.not.toBeInstanceOf(NotFoundError)
+    expect(stripe.paymentMethods.detach).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['el cliente como id', 'cus_mio'],
     ['el cliente expandido', { id: 'cus_mio' }],
