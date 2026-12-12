@@ -2512,7 +2512,11 @@ async function exigirSinAceptacionNueva(tx: Prisma.TransactionClient, venueId: s
  * @param options - Optional parameters
  * @returns Array of payment methods
  */
-export async function listVenuePaymentMethods(orgId: string, venueId: string, options: { skipOrgCheck?: boolean } = {}) {
+export async function listVenuePaymentMethods(
+  orgId: string,
+  venueId: string,
+  options: { skipOrgCheck?: boolean; puedeElegirPredeterminada?: () => Promise<boolean> } = {},
+) {
   const venue = await prisma.venue.findFirst({
     where: {
       id: venueId,
@@ -2536,8 +2540,9 @@ export async function listVenuePaymentMethods(orgId: string, venueId: string, op
 
   const paymentMethods = await listPaymentMethods(venue.stripeCustomerId)
 
-  // Auto-set first payment method as default if none is set
-  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId) {
+  // Auto-set first payment method as default if none is set. Sólo si quien la abre puede ADMINISTRAR tarjetas en esta sucursal: ver
+  // la lista no puede cambiar qué tarjeta se cobra (Codex r2 de hz:82a72277:D2). Sin la pregunta, no escribe.
+  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId && (await options.puedeElegirPredeterminada?.())) {
     const firstPaymentMethod = paymentMethods[0]
     logger.info('🔄 Auto-setting first payment method as default', {
       venueId,

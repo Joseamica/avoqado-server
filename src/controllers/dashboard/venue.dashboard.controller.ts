@@ -40,7 +40,7 @@ import { toLegacyVenuePayload } from '../../utils/legacyProductPayload'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
 import { esSesionDelPanel } from '../../services/access/duenoDeEstaOrganizacion'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
-import { resolveRequestVenueId } from '../../middlewares/checkPermission.middleware'
+import { resolveRequestVenueId, staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { ForbiddenError } from '../../errors/AppError'
 
 export async function listVenues(req: Request<{}, any, any, ListVenuesQueryDto>, res: Response, next: NextFunction): Promise<void> {
@@ -496,7 +496,12 @@ export async function listVenuePaymentMethods(req: Request<{ venueId: string }>,
 
     const venueId: string = req.params.venueId
     const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
-    const paymentMethods = await venueDashboardService.listVenuePaymentMethods(orgId, venueId, { skipOrgCheck })
+    const userId = req.authContext?.userId
+    const paymentMethods = await venueDashboardService.listVenuePaymentMethods(orgId, venueId, {
+      skipOrgCheck,
+      puedeElegirPredeterminada: async () =>
+        !!userId && staffHasPermissionInVenue({ staffId: userId, venueId, permission: 'billing:payment-methods:manage' }),
+    })
 
     res.status(200).json({
       success: true,

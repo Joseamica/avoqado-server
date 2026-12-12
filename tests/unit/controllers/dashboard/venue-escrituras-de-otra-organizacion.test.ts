@@ -135,4 +135,9 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
       esSuperadmin: true,
     })
   })
+
+  it('🔴 la lista de tarjetas sólo elige la predeterminada con permiso de administrarlas en ESA sucursal (Codex r2)', async () => {
+    const opciones = await opcionesDeLaLlamada('listVenuePaymentMethods', 'listVenuePaymentMethods', sesionDelPanel)
+    expect(opciones).toMatchObject({ skipOrgCheck: true, puedeElegirPredeterminada: expect.any(Function) })
+  })
 })
