@@ -182,7 +182,9 @@ describe('🔴 la dueña de UNA sucursal ya no administra el equipo de toda la o
     expect(res.body.code).toBe('ORG_OWNER_REQUIRED')
     expect(res.body.message).toMatch(/Sólo el dueño de la organización/)
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
     expect(prismaMock.staff.update).not.toHaveBeenCalled()
+    expect(organizationDashboardService.resetUserPassword).not.toHaveBeenCalled()
     expect((logAction as jest.Mock).mock.calls.map(([p]) => p.action)).toEqual(['PERMISSION_DENIED'])
   })
 
@@ -329,11 +331,14 @@ describe('🔴 quien ya no es de la organización (soporte lo sacó) no se cambi
     ['puesto', 'role', { role: 'CASHIER' }],
     ['estado', 'status', { active: true }],
     ['ID interno', 'employee-code', { employeeCode: 'E-9' }],
-  ])('%s → 404, como en la lista, y nada escrito', async (_n, ruta, body) => {
+    ['sucursales', 'venues', { venueIds: [VB] }],
+  ])('%s → 404, como en la lista, en español y nada escrito', async (_n, ruta, body) => {
     const res = await request(app()).patch(`${BASE}/ex-miembro/${ruta}`).set(como('dueno-org')).send(body)
 
     expect(res.status).toBe(404)
+    expect(res.body.message).toBe('Esta persona ya no es parte de esta organización.')
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
     expect(prismaMock.staff.update).not.toHaveBeenCalled()
   })
 
@@ -375,11 +380,27 @@ describe('🔴 rango también en sucursales e ID interno (Codex r2 de D4)', () =
     expect(res.status).toBe(200)
   })
 
-  it('un superadmin de verdad sí, aunque su sesión diga el puesto de su sucursal (Codex r3 #2)', async () => {
-    const res = await request(app()).patch(`${BASE}/super-en-org/employee-code`).set(como('super-y-duena')).send({ employeeCode: 'E-1' })
+  // Codex r4 #1: «Puesto», «Sucursales» y «Dar acceso» deciden por la sesión de superadmin (la sesión dice SUPERADMIN y la
+  // base lo confirma). El rango usa la misma regla; si no, este paso lo dejaba pasar y «Sucursales» lo frenaba después.
+  it.each([
+    ['ID interno', 'employee-code', { employeeCode: 'E-1' }],
+    ['sucursales', 'venues', { venueIds: [VB] }],
+  ])(
+    'un superadmin que entró con su ficha de tienda cuenta como dueña: %s de otro superadmin → 403 (entra como superadmin)',
+    async (_n, ruta, body) => {
+      const res = await request(app()).patch(`${BASE}/super-en-org/${ruta}`).set(como('super-y-duena')).send(body)
+
+      expect(res.status).toBe(403)
+      expect(res.body.message).toBe('No puedes cambiar a alguien con un rol mayor al tuyo.')
+      expect(prismaMock.staff.update).not.toHaveBeenCalled()
+      expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
+    },
+  )
+
+  it('HEAD de «Actividad» es lectura, como GET (Codex r4)', async () => {
+    const res = await request(app()).head(`${BASE}/super-en-org/activity`).set(como('dueno-org'))
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staff.update).toHaveBeenCalled()
   })
 
   it('ni le quita o le da sucursales → 403', async () => {

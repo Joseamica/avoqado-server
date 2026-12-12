@@ -82,12 +82,13 @@ function soloDesdeElPanel(req: Request, _res: Response, next: NextFunction) {
 
 /**
  * Rango (D4): con `orgTeamAccess` quien llama es la dueña de la org o un superadmin, así que el único rango mayor es un
- * superadmin. A él sólo lo cambia otro superadmin DE VERDAD (lo dice la base, no el puesto con que se abrió la sesión:
- * Codex r3 #2). Cuenta también una ficha de superadmin APAGADA: el cambio de estado prende todas las fichas de la persona
+ * superadmin. A él sólo lo cambia otro superadmin con su sesión de superadmin (la sesión lo dice y la base lo confirma), la
+ * misma regla que «Puesto», «Sucursales» y «Dar acceso»: un superadmin que entró con su ficha de tienda cuenta como dueña
+ * (Codex r4 #1). Cuenta también una ficha de superadmin APAGADA: el cambio de estado prende todas las fichas de la persona
  * en la org, y con eso le devolvería el rango (Codex r1 de D4, #6).
  */
-async function esDeRangoMayor(authContext: { userId?: string } | undefined, staffId: string): Promise<boolean> {
-  if (authContext?.userId && (await esSuperadminReal(authContext.userId))) return false
+async function esDeRangoMayor(authContext: Parameters<typeof esSuperadminDeLaSesion>[0], staffId: string): Promise<boolean> {
+  if (await esSuperadminDeLaSesion(authContext)) return false
   return !!(await prisma.staffVenue.findFirst({ where: { staffId, role: StaffRole.SUPERADMIN }, select: { id: true } }))
 }
 const RANGO_MAYOR = { success: false, error: 'forbidden', message: 'No puedes cambiar a alguien con un rol mayor al tuyo.' }
@@ -105,9 +106,10 @@ async function personaDeEstaOrg(req: Request, res: Response, next: NextFunction)
       select: { id: true },
     })
     if (!miembro) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
     }
-    if (req.method !== 'GET' && (await esDeRangoMayor((req as any).authContext, staffId))) return res.status(403).json(RANGO_MAYOR)
+    const soloLee = req.method === 'GET' || req.method === 'HEAD'
+    if (!soloLee && (await esDeRangoMayor((req as any).authContext, staffId))) return res.status(403).json(RANGO_MAYOR)
     next()
   } catch (error) {
     next(error)
