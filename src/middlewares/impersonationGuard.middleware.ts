@@ -1,6 +1,8 @@
 import { Request } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import { getRealUserId } from '../security'
+import { esSuperadminReal } from '../services/access/rolVigente'
 import { IMPERSONATION_ERROR_CODES } from '../types/impersonation'
 
 /**
@@ -85,6 +87,18 @@ export async function enforceImpersonationRules(req: Request): Promise<Impersona
   // Endpoints needed to manage the impersonation session itself always pass.
   if (IMPERSONATION_CONTROL_PATHS.includes(path)) {
     return { ok: true }
+  }
+
+  // hz:0817eb11:D6: «Ver como» sólo sigue abierto mientras quien ACTÚA siga siendo superadmin en la base. Si le quitaron el
+  // puesto con la sesión abierta, se corta ya (no a los 15 min). Sólo cuesta una consulta durante una sesión de «Ver como».
+  if (!(await esSuperadminReal(getRealUserId(ctx)))) {
+    return {
+      ok: false,
+      status: 403,
+      code: IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN,
+      message: 'Ya no eres SUPERADMIN: sal de «Ver como» e inicia sesión de nuevo.',
+      clearCookie: true,
+    }
   }
 
   // Superadmin-only routes are always blocked during impersonation.

@@ -81,3 +81,33 @@ describe('enforceImpersonationRules — path comparison', () => {
     })
   })
 })
+
+// 🔴 hz:0817eb11:D6: «Ver como» sólo sigue abierto mientras quien actúa SIGA siendo superadmin en la base.
+describe('enforceImpersonationRules — la persona real sigue siendo superadmin', () => {
+  beforeEach(() => {
+    _resetImpersonationGuardCacheForTests()
+  })
+
+  it('superadmin de verdad: la lectura pasa', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({ id: 'sv_super' })
+    const result = await enforceImpersonationRules(impersonatingRequest('GET', '/api/v1/dashboard/venues/venue_1/orders'))
+    expect(result).toEqual({ ok: true })
+  })
+
+  it('a quien actúa ya le quitaron el puesto de SUPERADMIN: 403 aunque la sesión no haya vencido', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(null)
+    const result = await enforceImpersonationRules(impersonatingRequest('GET', '/api/v1/dashboard/venues/venue_1/orders'))
+    expect(result).toMatchObject({ ok: false, status: 403, code: IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN, clearCookie: true })
+  })
+
+  it('«Salir», «Extender» y «Estado» siguen pasando al guard (la ruta decide qué hace con quien ya no es superadmin)', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(null)
+    for (const url of [
+      '/api/v1/dashboard/impersonation/stop',
+      '/api/v1/dashboard/impersonation/extend',
+      '/api/v1/dashboard/impersonation/status',
+    ]) {
+      expect(await enforceImpersonationRules(impersonatingRequest('POST', url))).toEqual({ ok: true })
+    }
+  })
+})

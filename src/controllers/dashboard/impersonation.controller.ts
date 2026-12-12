@@ -11,7 +11,7 @@ import {
   getImpersonationStatus,
   resolveImpersonationVenueId,
 } from '../../services/dashboard/impersonation.service'
-import { IMPERSONATION_REASON_MIN_LENGTH } from '../../types/impersonation'
+import { IMPERSONATION_ERROR_CODES, IMPERSONATION_REASON_MIN_LENGTH } from '../../types/impersonation'
 import { getRealRole, getRealUserId, isImpersonatingRequest } from '../../security'
 import logger from '../../config/logger'
 import { exigirSesionDePersona } from '../../services/access/duenoDeEstaOrganizacion'
@@ -229,6 +229,8 @@ export async function extendHandler(req: Request, res: Response, _next: NextFunc
       },
     })
   } catch (err) {
+    // hz:0817eb11:D6: a quien ya no es superadmin se le cierra también la cookie de «Ver como».
+    if (err instanceof ImpersonationError && err.code === IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN) res.clearCookie('accessToken')
     sendImpersonationError(res, err, 'No se pudo extender la impersonación.')
   }
 }
@@ -266,6 +268,7 @@ export async function stopHandler(req: Request, res: Response, _next: NextFuncti
       impersonation: { isImpersonating: false },
     })
   } catch (err) {
+    if (err instanceof ImpersonationError && err.code === IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN) res.clearCookie('accessToken')
     sendImpersonationError(res, err, 'No se pudo terminar la impersonación.')
   }
 }

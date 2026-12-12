@@ -19,7 +19,7 @@ jest.mock('@/services/dashboard/sql-validation.service', () => ({
 jest.mock('@/services/access/rolVigente', () => ({ esSuperadminDeLaSesion: jest.fn(), esSuperadminReal: jest.fn(), rolVigente: jest.fn() }))
 
 import { submitFeedback } from '@/controllers/dashboard/assistant.dashboard.controller'
-import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
+import { rolVigente } from '@/services/access/rolVigente'
 
 const req = (role: string) =>
   ({
@@ -36,28 +36,39 @@ const res = () => {
 beforeEach(() => {
   jest.clearAllMocks()
   prismaMock.chatTrainingData.findUnique.mockResolvedValue({ id: 'td-1', venueId: 'venue-1' } as never)
-  jest.mocked(esSuperadminDeLaSesion).mockResolvedValue(false)
+  jest.mocked(rolVigente).mockResolvedValue('WAITER' as never)
 })
 
-describe('corregir SQL del asistente — quién puede', () => {
-  it('ADMIN (rol del token que no es SUPERADMIN): conserva el SQL corregido', async () => {
+describe('corregir SQL del asistente — quién puede, según el puesto de HOY', () => {
+  it.each(['ADMIN', 'MANAGER', 'SUPERADMIN'])('puesto vigente %s: conserva el SQL corregido', async role => {
+    jest.mocked(rolVigente).mockResolvedValue(role as never)
+    await submitFeedback(req(role), res(), jest.fn() as NextFunction)
+    expect(mockProcessFeedback).toHaveBeenCalledWith(expect.objectContaining({ correctedSql: 'SELECT 1' }))
+  })
+
+  it('el token dice SUPERADMIN y hoy es ADMIN (lo pasaron de puesto): CONSERVA el SQL corregido', async () => {
+    jest.mocked(rolVigente).mockResolvedValue('ADMIN' as never)
+    await submitFeedback(req('SUPERADMIN'), res(), jest.fn() as NextFunction)
+    expect(mockProcessFeedback).toHaveBeenCalledWith(expect.objectContaining({ correctedSql: 'SELECT 1' }))
+  })
+
+  it('🔴 el token dice SUPERADMIN y hoy es mesero: el SQL corregido se descarta', async () => {
+    jest.mocked(rolVigente).mockResolvedValue('WAITER' as never)
+    await submitFeedback(req('SUPERADMIN'), res(), jest.fn() as NextFunction)
+    expect(mockProcessFeedback).toHaveBeenCalledWith(expect.objectContaining({ correctedSql: undefined }))
+  })
+
+  it('🔴 el token dice ADMIN y hoy es mesero (también se corta): el SQL corregido se descarta', async () => {
+    jest.mocked(rolVigente).mockResolvedValue('WAITER' as never)
     await submitFeedback(req('ADMIN'), res(), jest.fn() as NextFunction)
-    expect(mockProcessFeedback).toHaveBeenCalledWith(expect.objectContaining({ correctedSql: 'SELECT 1' }))
-  })
-
-  it('SUPERADMIN confirmado en la base: conserva el SQL corregido', async () => {
-    jest.mocked(esSuperadminDeLaSesion).mockResolvedValue(true)
-    await submitFeedback(req('SUPERADMIN'), res(), jest.fn() as NextFunction)
-    expect(mockProcessFeedback).toHaveBeenCalledWith(expect.objectContaining({ correctedSql: 'SELECT 1' }))
-  })
-
-  it('🔴 el token dice SUPERADMIN y la base ya no: el SQL corregido se descarta', async () => {
-    await submitFeedback(req('SUPERADMIN'), res(), jest.fn() as NextFunction)
     expect(mockProcessFeedback).toHaveBeenCalledWith(expect.objectContaining({ correctedSql: undefined }))
   })
 
-  it('mesero: el SQL corregido se descarta', async () => {
-    await submitFeedback(req('WAITER'), res(), jest.fn() as NextFunction)
-    expect(mockProcessFeedback).toHaveBeenCalledWith(expect.objectContaining({ correctedSql: undefined }))
+  it('🔴 la persona ya no tiene acceso a la sucursal: 403 y no se guarda nada del feedback', async () => {
+    jest.mocked(rolVigente).mockResolvedValue(null)
+    const next = jest.fn() as NextFunction
+    await submitFeedback(req('ADMIN'), res(), next)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403 }))
+    expect(mockProcessFeedback).not.toHaveBeenCalled()
   })
 })
