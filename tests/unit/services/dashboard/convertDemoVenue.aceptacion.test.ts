@@ -18,6 +18,13 @@ jest.mock('@/services/onboarding/demoCleanup.service', () => ({
 jest.mock('@/services/superadmin/kycReview.service', () => ({
   notifySuperadminsNewKycSubmission: jest.fn().mockResolvedValue(undefined),
 }))
+// hz:82a72277:D2: el cliente de Stripe al convertir con tarjeta (sólo ese describe pasa `paymentMethodId`).
+const mockGetOrCreateStripeCustomer = jest.fn()
+jest.mock('@/services/stripe.service', () => ({
+  ...jest.requireActual('@/services/stripe.service'),
+  getOrCreateStripeCustomer: (...a: unknown[]) => mockGetOrCreateStripeCustomer(...a),
+  updatePaymentMethod: jest.fn().mockResolvedValue(undefined),
+}))
 // Ninguna llamada a Stripe en esta suite (sin `paymentMethodId` ni funciones sueltas): si alguna saliera, fallaría aquí.
 jest.mock('stripe', () => jest.fn().mockImplementation(() => ({})))
 
@@ -460,5 +467,37 @@ describe('convertDemoVenue con la v2 del editor', () => {
 
     await expect(convertir({ plan: 'PRO' })).rejects.toMatchObject({ statusCode: 400, message: 'This venue is not in demo mode' })
     expect(mockCleanDemoData).not.toHaveBeenCalled()
+  })
+})
+
+describe('convertDemoVenue con tarjeta de una sucursal de otra organización del mismo dueño (hz:82a72277:D2)', () => {
+  it('🔴 el cliente de Stripe sale de la organización de la SUCURSAL, no de la de la sesión', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue({
+      id: VENUE_ID,
+      name: 'Negocio demo',
+      slug: 'negocio-demo',
+      status: VenueStatus.TRIAL,
+      organizationId: 'clorgdelasucursal00000001',
+    } as never)
+    prismaMock.organization.findUnique.mockResolvedValue({
+      id: 'clorgdelasucursal00000001',
+      name: 'Org B',
+      email: 'b@negocio.test',
+      staffOrganizations: [],
+    } as never)
+    mockGetOrCreateStripeCustomer.mockResolvedValue('cus_b')
+
+    await convertDemoVenue(
+      ORG_ID,
+      VENUE_ID,
+      STAFF_ID,
+      { ...documentos, paymentMethodId: 'pm_1' } as Parameters<typeof convertDemoVenue>[3],
+      {
+        skipOrgCheck: true,
+      },
+    )
+
+    expect(prismaMock.organization.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'clorgdelasucursal00000001' } }))
+    expect(mockGetOrCreateStripeCustomer).toHaveBeenCalledWith(VENUE_ID, 'b@negocio.test', 'Org B', 'Negocio demo', 'negocio-demo')
   })
 })

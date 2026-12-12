@@ -2,6 +2,7 @@ import {
   buildReceiptInfo,
   getDeviceReceiptPayload,
   getDeviceReceiptPayloadWithStatus,
+  leyendaDelQrCompatible,
   RECEIPT_ASSOCIATION_COLUMNS,
   RECEIPT_EMISOR_COLUMNS,
   RECEIPT_VENUE_SELECT,
@@ -88,7 +89,9 @@ describe('getDeviceReceiptPayload', () => {
     mock.receiptLayout.findUnique.mockResolvedValue(null)
     const r = await getDeviceReceiptPayload('v1')
     expect(r.receiptInfo?.rfc).toBe(EMISOR_A.rfc)
-    expect(r.receiptLayout).toMatchObject({ schemaVersion: 1, revision: 0, blocks: CANONICAL_LAYOUT })
+    // D2: la canónica viaja igual, salvo la leyenda de fábrica del QR, que va como la de ANTES (apps viejas).
+    const esperada = CANONICAL_LAYOUT.map(b => (b.type === 'qr' ? { ...b, caption: 'Escanea para tu recibo y factura' } : b))
+    expect(r.receiptLayout).toMatchObject({ schemaVersion: 1, revision: 0, blocks: esperada })
   })
 
   it('🔴 si el venue no se puede leer, la respuesta sale SIN receiptInfo — nunca rota', async () => {
@@ -157,5 +160,22 @@ describe('getDeviceReceiptPayloadWithStatus — el estado explícito (spec §5.7
     const r = await getDeviceReceiptPayload('v1')
     expect(r).not.toHaveProperty('status')
     expect(r.receiptInfo?.principalEmisorId).toBe(EMISOR_A.id)
+  })
+})
+
+describe('D2 · la leyenda del QR que viaja a los aparatos (hz:abdd85a0:D2)', () => {
+  it('🔴 la de fábrica de hoy viaja como la de antes: una app vieja la sigue reconociendo y no promete factura', () => {
+    expect(leyendaDelQrCompatible([{ type: 'qr', caption: 'Escanea para tu ticket y factura' }])).toEqual([
+      { type: 'qr', caption: 'Escanea para tu recibo y factura' },
+    ])
+  })
+  it('la de antes viaja igual, y una leyenda propia o los demás bloques no se tocan', () => {
+    const otros = [
+      { type: 'qr', caption: 'Escanea para tu recibo y factura' },
+      { type: 'qr', caption: 'Síguenos y factura' },
+      { type: 'text', lines: ['Gracias por tu compra'] },
+      null,
+    ]
+    expect(leyendaDelQrCompatible(otros)).toEqual(otros)
   })
 })

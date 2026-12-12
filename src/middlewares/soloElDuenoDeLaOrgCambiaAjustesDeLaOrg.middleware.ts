@@ -13,10 +13,17 @@
 // OWNER de CUALQUIER sucursal. Ahora pasa sólo `esDuenoDeEstaOrganizacionOSuperadmin` (fila ACTIVA de dueño de ESTA
 // org, de una persona activa, o un superadmin de verdad). Va sólo en esas escrituras: los guardias anchos los usan
 // muchas otras rutas, y ampliarlo es otra decisión. Leer (GET y /stats) sigue como estaba.
+//   · ORG_TEAM (hz:4f44541a:D4) — «Usuarios» de la organización (`/organizations/:orgId/team/*`): PIN, puesto, estado,
+//     sucursales, número de empleado, enlace de contraseña y actividad, que escriben las fichas de la persona en TODAS
+//     las sucursales. Aquí también la LISTA (`GET /team`), porque trae los PIN de todas las fichas.
+//
+// Y sólo desde el panel de la persona (hz:f65dda20:D1, Codex r1 #3): una sesión de aparato abierta por PIN (TPV o POS) o
+// la de la ayuda por WhatsApp no cambia ajustes de todas las sucursales aunque sea de la dueña de la org. Ninguna app
+// llama estas rutas.
 
 import { NextFunction, Request, Response } from 'express'
 import { ForbiddenError } from '../errors/AppError'
-import { esDuenoDeEstaOrganizacionOSuperadmin } from '../services/access/duenoDeEstaOrganizacion'
+import { esDuenoDeEstaOrganizacionOSuperadmin, exigirSesionDePersona } from '../services/access/duenoDeEstaOrganizacion'
 import { logAction } from '../services/dashboard/activity-log.service'
 import prisma from '../utils/prismaClient'
 import { CODIGO_SOLO_DUENO_DE_LA_ORG } from './soloElDuenoBorraDeFabrica.middleware'
@@ -25,8 +32,14 @@ export const MENSAJES_SOLO_DUENO_AJUSTES_DE_LA_ORG = {
   ORG_TPV_DEFAULTS: 'Sólo el dueño de la organización puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.',
   ORG_ATTENDANCE_CONFIG:
     'Sólo el dueño de la organización puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
+  // hz:f65dda20:D1 — metas de venta y categorías de artículos de la org: valen para TODAS las sucursales. Las cuatro puertas que
+  // las escriben (`/organizations/:orgId/org-goals|org-categories` y, por sucursal, `stores-analysis/org-goals` y
+  // `org-item-categories`) piden esto; leerlas no cambia.
+  ORG_GOALS: 'Sólo el dueño de la organización puede cambiar las metas de todas las sucursales. Pídeselo al dueño.',
+  ORG_CATEGORIES: 'Sólo el dueño de la organización puede cambiar las categorías de todas las sucursales. Pídeselo al dueño.',
   // `PUT /organizations/:orgId` (ronda 3): con escrituras anidadas era la puerta lateral a lo de arriba.
   ORGANIZATION_DETAILS: 'Sólo el dueño de la organización puede cambiar los datos de la organización. Pídeselo al dueño.',
+  ORG_TEAM: 'Sólo el dueño de la organización puede administrar el equipo de todas las sucursales. Pídeselo al dueño.',
 } as const
 export type AjusteDeLaOrg = keyof typeof MENSAJES_SOLO_DUENO_AJUSTES_DE_LA_ORG
 
@@ -39,6 +52,7 @@ export const soloElDuenoDeLaOrgCambia =
   async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     try {
       const authContext = (req as any).authContext
+      exigirSesionDePersona(authContext)
       const venueId: string | null = req.params.orgId ? null : req.params.venueId || authContext?.venueId || null
       const orgId =
         req.params.orgId ??
