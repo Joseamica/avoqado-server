@@ -414,6 +414,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_customer_tags: 'write',
   set_device_menus: 'write',
   set_device_screen_lock: 'write',
+  send_avoqado_feedback: 'write', // reportes de fallas (hz:ef2024dc:D1): sólo /mcp libre
   set_device_cash_register: 'write',
   update_customer_contact: 'write',
   set_feature_list_price: 'write',

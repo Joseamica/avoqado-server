@@ -554,6 +554,7 @@ const prismaMock: any = {
   activityLog: createMockModel(),
   // MCP tool-call audit (12h bad-experience audit cron)
   mcpToolCall: createMockModel(),
+  mcpFeedback: createMockModel(),
   // Sale verification (PlayTelecom SIM-sale documentation / back-office review)
   saleVerification: createMockModel(),
   // Live demo sessions (demo.dashboard.avoqado.io)
