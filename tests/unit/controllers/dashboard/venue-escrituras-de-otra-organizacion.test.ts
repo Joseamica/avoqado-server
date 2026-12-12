@@ -40,6 +40,7 @@ jest.mock('@/services/access/rolVigente', () => ({
 
 import type { NextFunction, Request, Response } from 'express'
 import * as controlador from '@/controllers/dashboard/venue.dashboard.controller'
+import { esSuperadminDeLaSesion } from '@/services/access/rolVigente'
 
 function makeRes(): Response {
   const res: Record<string, jest.Mock> = {}
@@ -108,6 +109,7 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
     ['la ayuda por WhatsApp', { venueId: 'support-personal', orgId: 'support-personal' }],
     ['«Ver como»', { isImpersonating: true }],
     ['una invitación sin sucursal todavía', { venueId: 'pending-invitation' }],
+    ['un PIN de gerente prestado (X-Permission-Override, Codex r1 #2)', { overrideAuthorizedBy: 'sv-gerente-de-b' }],
   ])('regresión: %s conserva el filtro de la organización de la sesión en las 13', async (_, cambio) => {
     for (const [nombre, fn] of RUTAS) {
       const sesion = { ...sesionDelPanel, ...cambio, orgId: 'org-a' }
@@ -119,5 +121,18 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
     const req = { params: { slug: 'sucursal-b' }, authContext: sesionDelPanel } as unknown as Request<any>
     await controlador.getVenueBySlug(req, makeRes(), jest.fn())
     expect(servicio.getVenueBySlug).toHaveBeenCalledWith('org-a', 'sucursal-b', { skipOrgCheck: false })
+  })
+
+  it('🔴 reactivar: «sin filtro» NO es «superadmin» (una suspensión de Avoqado sólo la levanta el superadmin, Codex r1 #1)', async () => {
+    expect(await opcionesDeLaLlamada('reactivateVenue', 'reactivateVenue', sesionDelPanel)).toEqual({
+      skipOrgCheck: true,
+      esSuperadmin: false,
+    })
+
+    jest.mocked(esSuperadminDeLaSesion).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    expect(await opcionesDeLaLlamada('reactivateVenue', 'reactivateVenue', sesionDelPanel)).toEqual({
+      skipOrgCheck: true,
+      esSuperadmin: true,
+    })
   })
 })

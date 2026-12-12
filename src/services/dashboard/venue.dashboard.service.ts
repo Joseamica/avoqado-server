@@ -1743,7 +1743,7 @@ export async function reactivateVenue(
   orgId: string,
   venueId: string,
   staffId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.info(`🔓 Reactivating venue ${venueId} by staff ${staffId}`)
 
@@ -1760,7 +1760,8 @@ export async function reactivateVenue(
   }
 
   // Can only reactivate SUSPENDED venues (user-initiated)
-  // ADMIN_SUSPENDED requires superadmin role (validated in controller via skipOrgCheck)
+  // ADMIN_SUSPENDED sólo la levanta el superadmin: lo dice `esSuperadmin`, NO `skipOrgCheck` (que desde hz:82a72277:D2 también
+  // se prende para el dueño en la sesión del panel).
   if (venue.status !== VenueStatus.SUSPENDED && venue.status !== VenueStatus.ADMIN_SUSPENDED) {
     throw new BadRequestError(
       `Cannot reactivate venue from status ${venue.status}. Only SUSPENDED or ADMIN_SUSPENDED venues can be reactivated.`,
@@ -1768,7 +1769,7 @@ export async function reactivateVenue(
   }
 
   // If ADMIN_SUSPENDED, only superadmin can reactivate
-  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.skipOrgCheck) {
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
     throw new BadRequestError('ADMIN_SUSPENDED venues can only be reactivated by a superadmin.')
   }
 

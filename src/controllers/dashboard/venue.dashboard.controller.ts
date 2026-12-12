@@ -89,7 +89,10 @@ export async function createVenue(req: Request<{}, any, CreateVenueDto>, res: Re
  * filtro: `checkPermission` mira la CUENTA, no el alcance de esa sesión (Codex r1 y r2 de D4).
  */
 async function sinFiltroDeOrganizacion(sesion: Request['authContext']): Promise<boolean> {
-  if (sesion && esSesionDelPanel(sesion) && esSucursalReal(sesion.venueId)) return true
+  // Un PIN de gerente prestado (`X-Permission-Override`) autoriza el PERMISO en esa sucursal, no a esta persona: conserva el
+  // filtro, como antes de D2 (Codex r1 #2 de hz:82a72277:D2).
+  const conPinPrestado = !!(sesion as { overrideAuthorizedBy?: string } | undefined)?.overrideAuthorizedBy
+  if (sesion && !conPinPrestado && esSesionDelPanel(sesion) && esSucursalReal(sesion.venueId)) return true
   return esSuperadminDeLaSesion(sesion)
 }
 
@@ -973,7 +976,9 @@ export async function reactivateVenue(req: Request<{ venueId: string }>, res: Re
     logger.info('Reactivating venue', { orgId, venueId, userId })
 
     const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
-    const updatedVenue = await venueDashboardService.reactivateVenue(orgId, venueId, userId, { skipOrgCheck })
+    // «Sin filtro» no es «superadmin»: una suspensión de Avoqado sólo la levanta el superadmin (Codex r1 #1 de hz:82a72277:D2).
+    const esSuperadmin = await esSuperadminDeLaSesion(req.authContext)
+    const updatedVenue = await venueDashboardService.reactivateVenue(orgId, venueId, userId, { skipOrgCheck, esSuperadmin })
 
     res.status(200).json({
       success: true,
