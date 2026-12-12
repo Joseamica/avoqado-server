@@ -1,4 +1,5 @@
 import router, {
+  requireOrgStockExporter,
   requireVenueInTargetOrg,
   requireOrgStockRole,
   ORG_STOCK_READER_ROLES,
@@ -140,5 +141,56 @@ describe('organization stock control — permisos efectivos', () => {
 
   it('mantiene la exportación completa reservada al gate de propietario', () => {
     expect(handlersFor('/stock-control/export.xlsx').some((handler: any) => handler.requiredPermission)).toBe(false)
+  })
+
+  describe('exportar (hz:f65dda20:D4)', () => {
+    const llamar = async (authContext: any) => {
+      const req = { params: { orgId: 'org-1' }, authContext } as any
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as any
+      const next = jest.fn()
+      await requireOrgStockExporter(req, res, next)
+      return { res, next }
+    }
+
+    it('la dueña de la organización con fichas de ADMIN exporta', async () => {
+      prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as any)
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      const { res, next } = await llamar({ userId: 'duena', role: 'ADMIN', venueId: 'venue-1' })
+      expect(next).toHaveBeenCalledWith()
+      expect(res.status).not.toHaveBeenCalled()
+    })
+
+    it('sólo cuenta la fila de dueña vigente: activa y sin fecha de salida (una exdueña reactivada por un traslado no)', async () => {
+      prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as any)
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      await llamar({ userId: 'duena', role: 'ADMIN', venueId: 'venue-1' })
+      expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ staffId: 'duena', isActive: true, leftAt: null, role: 'OWNER' }),
+        }),
+      )
+    })
+
+    it('la ficha OWNER de una sucursal sigue exportando como hoy', async () => {
+      prismaMock.staffOrganization.findFirst.mockResolvedValue(null)
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-owner' } as any)
+      const { next } = await llamar({ userId: 'dueno-tienda', role: 'OWNER', venueId: 'venue-1' })
+      expect(next).toHaveBeenCalledWith()
+    })
+
+    it('un ADMIN que no es dueño de la organización recibe 403', async () => {
+      prismaMock.staffOrganization.findFirst.mockResolvedValue(null)
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      const { res, next } = await llamar({ userId: 'admin', role: 'ADMIN', venueId: 'venue-1' })
+      expect(res.status).toHaveBeenCalledWith(403)
+      expect(next).not.toHaveBeenCalled()
+    })
+
+    it('desde una terminal (sesión por PIN) la fila de la org no cuenta', async () => {
+      prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as any)
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      const { res } = await llamar({ userId: 'duena', role: 'ADMIN', venueId: 'venue-1', terminalSerialNumber: 'PAX1' })
+      expect(res.status).toHaveBeenCalledWith(403)
+    })
   })
 })

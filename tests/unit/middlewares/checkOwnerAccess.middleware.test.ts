@@ -239,7 +239,7 @@ describe('🔴 dueño de la organización sin ficha (hz:34572469:D1)', () => {
     expect(mockNext).toHaveBeenCalledWith()
     expect(statusMock).not.toHaveBeenCalled()
     expect(prisma.staffOrganization.findFirst).toHaveBeenCalledWith({
-      where: { staffId: 'user_123', organizationId: 'org_123', isActive: true, role: 'OWNER', staff: { active: true } },
+      where: { staffId: 'user_123', organizationId: 'org_123', isActive: true, leftAt: null, role: 'OWNER', staff: { active: true } },
       select: { id: true },
     })
   })

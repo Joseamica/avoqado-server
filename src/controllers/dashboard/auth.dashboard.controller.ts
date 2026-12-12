@@ -320,7 +320,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
             email: true,
             phone: true,
             organizationId: true,
-            organization: { select: { id: true, name: true } },
+            organization: { select: { id: true, name: true, slug: true } },
             features: {
               select: {
                 active: true,
@@ -533,6 +533,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
             select: {
               id: true,
               name: true,
+              slug: true,
             },
           },
           features: {
@@ -655,6 +656,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
               select: {
                 id: true,
                 name: true,
+                slug: true,
               },
             },
             features: {

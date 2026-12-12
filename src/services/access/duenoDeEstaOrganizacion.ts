@@ -66,7 +66,8 @@ export function exigirSesionDePersona(sesion: SesionDelPanel | undefined | null)
 
 async function tieneFilaDeDueno(staffId: string, organizationId: string): Promise<boolean> {
   const fila = await prisma.staffOrganization.findFirst({
-    where: { staffId, organizationId, isActive: true, role: 'OWNER', staff: { active: true } },
+    // `leftAt: null`: un traslado de sucursal reactiva la fila de una exdueña sin borrar su salida (Codex r1, hz:f65dda20:D4).
+    where: { staffId, organizationId, isActive: true, leftAt: null, role: 'OWNER', staff: { active: true } },
     select: { id: true },
   })
   return !!fila

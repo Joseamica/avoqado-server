@@ -16,13 +16,14 @@
  *   promotor de PlayTelecom leía la custodia de SIMs (ICCID + nombres de supervisores y
  *   promotores) de TODA la organización. Es la misma familia que el P1 de `tpv-time-entries:write`:
  *   un permiso que ya tienen roles de piso nunca gobierna una lectura administrativa por sí solo.
- * - /export.xlsx: OWNER + SUPERADMIN — exporting full inventory stays admin-only.
+ * - /export.xlsx: OWNER (ficha en una sucursal o dueña de la org) + SUPERADMIN — exporting full inventory stays admin-only.
  * - Org has SERIALIZED_INVENTORY enabled at organization or venue level (checked in controller).
  */
 import { Router, Request, Response, NextFunction } from 'express'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { checkPermission, resolveRequestVenueId } from '../../middlewares/checkPermission.middleware'
 import prisma from '../../utils/prismaClient'
+import { esDuenoDeLaOrgEnSuSesion } from '../../services/access/duenoDeEstaOrganizacion'
 import { StaffRole } from '@prisma/client'
 import {
   getOrgStockOverview,
@@ -118,7 +119,19 @@ export function requireOrgRole(allowedRoles: StaffRole[], forbiddenMessage: stri
 
 export const ORG_STOCK_READER_ROLES: StaffRole[] = [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER]
 
-const requireOrgOwner = requireOrgRole([StaffRole.OWNER], 'Solo los propietarios de la organización pueden ver esta sección')
+const requireOwnerVenueInOrg = requireOrgRole([StaffRole.OWNER], 'Solo los propietarios de la organización pueden ver esta sección')
+/**
+ * Exportar: la ficha OWNER en una sucursal de la org (como hasta hoy) o la dueña de la organización desde su panel
+ * aunque sus fichas sean de ADMIN (hz:f65dda20:D4): la misma fila con la que hereda OWNER en cada sucursal.
+ */
+export async function requireOrgStockExporter(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (await esDuenoDeLaOrgEnSuSesion((req as any).authContext, req.params.orgId)) return next()
+  } catch (err) {
+    return next(err)
+  }
+  return requireOwnerVenueInOrg(req, res, next)
+}
 /** Gate de ROL de las lecturas org-wide: dueños, administradores y supervisores. */
 export const requireOrgStockRole = requireOrgRole(
   ORG_STOCK_READER_ROLES,
@@ -135,7 +148,7 @@ router.get('/stock-control/summary', authenticateTokenMiddleware, requireVenueIn
 router.get('/stock-control/items', authenticateTokenMiddleware, requireVenueInTargetOrg, requireOrgStockReader, getOrgStockItems)
 router.get('/stock-control/custody', authenticateTokenMiddleware, requireVenueInTargetOrg, requireOrgStockReader, getOrgStockCustody)
 router.get('/stock-control/bulk-groups', authenticateTokenMiddleware, requireVenueInTargetOrg, requireOrgStockReader, getOrgStockBulkGroups)
-router.get('/stock-control/export.xlsx', authenticateTokenMiddleware, requireOrgOwner, exportOrgStockExcel)
+router.get('/stock-control/export.xlsx', authenticateTokenMiddleware, requireOrgStockExporter, exportOrgStockExcel)
 
 // Tabla Ciudad › Supervisor › Promotor. Mismos DOS gates que /overview: los Supervisores
 // (MANAGER) tienen que poder consultarla para auditar físicamente a sus promotores en tienda,

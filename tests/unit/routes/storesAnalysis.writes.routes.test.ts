@@ -1073,7 +1073,7 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
 
     expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { staffId: 'dueno-suc', organizationId: ORG, isActive: true, role: 'OWNER', staff: { active: true } },
+        where: { staffId: 'dueno-suc', organizationId: ORG, isActive: true, leftAt: null, role: 'OWNER', staff: { active: true } },
       }),
     )
   })
