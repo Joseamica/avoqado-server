@@ -65,6 +65,18 @@ describe('D33 · la bitácora del ajuste de puntos lleva a la persona', () => {
     expect(movimiento.createdById).toBe(staffVenueId)
   })
 
+  it('hz:0817eb11:D1 · dueño de la organización sin ficha: el ajuste se guarda sin ficha y la bitácora lleva a su persona', async () => {
+    const customerId = (await prisma.customer.create({ data: { venueId, firstName: 'SinFicha', phone: '+525566770002' } })).id
+
+    await adjustPoints(venueId, customerId, 15, 'Cortesía del dueño', undefined, staffId)
+
+    const fila = await asiento('LOYALTY_POINTS_ADJUSTED', customerId)
+    expect(fila.staffId).toBe(staffId)
+    const movimiento = await prisma.loyaltyTransaction.findFirstOrThrow({ where: { customerId, type: 'ADJUST' } })
+    expect(movimiento.createdById).toBeNull()
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).loyaltyPoints).toBe(15)
+  })
+
   it('un id que no es de nadie sigue quedando sin actor y con el id en los datos, como antes', async () => {
     await logAction({ staffId: 'cnoexisteninguno0000000000', venueId, action: 'D33_PRUEBA_DESCONOCIDO', entityId: 'x-1' })
 

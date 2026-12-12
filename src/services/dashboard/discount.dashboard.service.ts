@@ -341,9 +341,10 @@ export async function getDiscountById(venueId: string, discountId: string) {
  *
  * @param venueId - Venue ID (multi-tenant filter)
  * @param data - Discount data
- * @param createdById - Staff ID who created the discount
+ * @param createdById - StaffVenue.id (ficha) de quien lo crea; puede faltar (dueño de la organización sin ficha aquí)
+ * @param actorStaffId - Staff.id de quien lo crea: firma la bitácora (si falta, la ficha)
  */
-export async function createDiscount(venueId: string, data: CreateDiscountRequest, createdById?: string) {
+export async function createDiscount(venueId: string, data: CreateDiscountRequest, createdById?: string, actorStaffId?: string) {
   const invalido = validarCambioDeDescuento(null, data as unknown as Record<string, unknown>)
   if (invalido) throw new BadRequestError(invalido)
 
@@ -445,7 +446,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
   logger.info(`🎟️ Discount created: ${discount.name} (${discount.id}) for venue ${venueId}`)
 
   logAction({
-    staffId: createdById,
+    staffId: actorStaffId ?? createdById,
     venueId,
     action: 'DISCOUNT_CREATED',
     entity: 'Discount',
@@ -612,9 +613,10 @@ export async function deleteDiscount(venueId: string, discountId: string): Promi
  *
  * @param venueId - Venue ID (multi-tenant filter)
  * @param discountId - Discount ID to clone
- * @param createdById - Staff ID who created the clone
+ * @param createdById - StaffVenue.id (ficha) de quien lo clona; puede faltar (dueño de la organización sin ficha aquí)
+ * @param actorStaffId - Staff.id de quien lo clona: firma la bitácora (si falta, la ficha)
  */
-export async function cloneDiscount(venueId: string, discountId: string, createdById?: string) {
+export async function cloneDiscount(venueId: string, discountId: string, createdById?: string, actorStaffId?: string) {
   const original = await prisma.discount.findFirst({
     where: { id: discountId, venueId },
   })
@@ -683,7 +685,7 @@ export async function cloneDiscount(venueId: string, discountId: string, created
   logger.info(`🎟️ Discount cloned: ${original.name} -> ${clone.name} (${clone.id})`)
 
   logAction({
-    staffId: createdById,
+    staffId: actorStaffId ?? createdById,
     venueId,
     action: 'DISCOUNT_CLONED',
     entity: 'Discount',
@@ -781,8 +783,20 @@ export async function assignDiscountToCustomer(
     validFrom?: Date
     validUntil?: Date
     maxUses?: number
+    /** Staff.id de quien asigna: firma la bitácora (si falta, la ficha), con o sin ficha en la sucursal (hz:0817eb11:D1). */
+    actorStaffId?: string
   },
 ) {
+  const registrarAsignacion = (id: string, reasignado: boolean) =>
+    logAction({
+      staffId: options?.actorStaffId ?? assignedById,
+      venueId,
+      action: 'DISCOUNT_ASSIGNED_TO_CUSTOMER',
+      entity: 'CustomerDiscount',
+      entityId: id,
+      data: { discountId, customerId, reasignado },
+    })
+
   // Verify discount exists and belongs to venue
   const discount = await prisma.discount.findFirst({
     where: { id: discountId, venueId },
@@ -821,7 +835,8 @@ export async function assignDiscountToCustomer(
           validFrom: options?.validFrom ?? existing.validFrom,
           validUntil: options?.validUntil ?? existing.validUntil,
           ...(options?.maxUses !== undefined && { maxUses: options.maxUses }),
-          assignedById,
+          // Quien reasigna se queda como autor; sin ficha, null (no la ficha de quien la asignó antes).
+          assignedById: assignedById ?? null,
         },
         include: {
           discount: { select: { id: true, name: true, type: true, value: true } },
@@ -832,6 +847,7 @@ export async function assignDiscountToCustomer(
         throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
       })
     logger.info(`🎟️ Customer discount updated: ${discount.name} for customer ${customerId}`)
+    registrarAsignacion(updated.id, true)
     return updated
   }
 
@@ -852,6 +868,7 @@ export async function assignDiscountToCustomer(
   })
 
   logger.info(`🎟️ Discount assigned to customer: ${discount.name} -> ${customerId}`)
+  registrarAsignacion(assignment.id, false)
 
   return assignment
 }
