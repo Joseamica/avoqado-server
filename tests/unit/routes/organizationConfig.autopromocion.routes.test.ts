@@ -4,6 +4,7 @@
  * qué roles podía asignar ⇒ se volvía a poner SUPERADMIN a sí mismo. El rol de quien asigna sale de la base.
  *
  * Aquí `rolVigente` es el REAL: la base (prismaMock) dice si la fila de superadmin sigue activa.
+ * Desde D4 (hz:4f44541a:D4) esta ruta es sólo de la dueña de la organización: la base dice que lo es.
  */
 import express from 'express'
 import request from 'supertest'
@@ -32,9 +33,11 @@ function app() {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  // La base: YA NO tiene fila de superadmin; SÍ es dueño activo en la organización.
+  // La base: YA NO tiene fila de superadmin; SÍ es dueño activo de la organización.
   prismaMock.staffVenue.findFirst.mockImplementation((({ where }: any) =>
     Promise.resolve(where?.role === 'SUPERADMIN' ? null : where?.role === 'OWNER' ? { id: 'sv-owner' } : null)) as any)
+  prismaMock.staffOrganization.findFirst.mockImplementation((({ where }: any) =>
+    Promise.resolve(where?.staffId === YO && where?.role === 'OWNER' ? { id: 'so-owner' } : null)) as any)
 })
 
 it('🔴 un exsuperadmin que es dueño NO puede volver a asignarse SUPERADMIN', async () => {
@@ -43,6 +46,7 @@ it('🔴 un exsuperadmin que es dueño NO puede volver a asignarse SUPERADMIN', 
     .set('x-test-auth-context', JSON.stringify(tokenQueDiceSuperadmin))
     .send({ role: 'SUPERADMIN' })
   expect(r.status).toBe(403)
+  expect(r.body.message).toBe('No puedes asignar el rol SUPERADMIN') // pasó la puerta: lo frena el rango
   expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
   expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
 })

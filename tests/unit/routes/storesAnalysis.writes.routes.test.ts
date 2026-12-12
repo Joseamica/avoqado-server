@@ -683,15 +683,16 @@ describe('aprobar es idempotente: la repetición no crea otro depósito', () => 
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// P1-4 (Codex, 15-oct): la OTRA puerta — PATCH /organizations/:orgId/team/:staffId/venues
+// P1-4 (Codex, 15-oct) y D4 (12-dic): la OTRA puerta — PATCH /organizations/:orgId/team/:staffId/venues
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * El panel de la organización tiene su propia ruta para lo mismo, con otro `requireOrgOwner` que acepta ser
- * OWNER de UNA sucursal y sin ninguna de las reglas de arriba: el dueño de la tienda A se agregaba la B como
- * OWNER (200). Ahora las dos puertas usan la MISMA función (`revisarCambioDeSucursales`).
+ * El panel de la organización tiene su propia ruta para lo mismo. Su `requireOrgOwner` aceptaba ser OWNER de UNA
+ * sucursal y no tenía ninguna de las reglas de arriba: el dueño de la tienda A se agregaba la B como OWNER (200). Desde
+ * P1-4 las dos puertas usan la MISMA función (`revisarCambioDeSucursales`), y desde D4 (hz:4f44541a:D4) esta puerta es
+ * sólo de la dueña de la organización (o un superadmin de verdad), como el resto de «Usuarios» de la organización.
  */
-describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas que la puerta de la sucursal', () => {
+describe('PATCH /organizations/:orgId/team/:staffId/venues — sólo la dueña de la org, con las mismas reglas', () => {
   function cambiarPorLaOrg(actor: string, staffId: string, venueIds: string[]) {
     return request(makeApp()).patch(`/dashboard/organizations/${ORG}/team/${staffId}/venues`).set(como(actor)).send({ venueIds })
   }
@@ -702,24 +703,21 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
     prismaMock.shift.findMany.mockResolvedValue([] as any)
   })
 
-  it('🔴 el caso de Codex: el dueño de UNA sucursal no se agrega otra a sí mismo → 403 y nada escrito', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'dueno-suc', [VA, VB])
+  it.each([
+    ['🔴 el caso de Codex: agregarse otra sucursal a sí mismo', 'dueno-suc', [VA, VB]],
+    ['🔴 tocar al dueño de la organización', 'dueno-org', [VA]],
+    ['🔴 agregarle la tienda B a un cajero', 'cajero', [VA, VB]],
+    ['🔴 quitarle su tienda a un cajero', 'cajero', []],
+  ])('D4: el dueño de UNA sucursal ya no pasa la puerta (%s) → 403 ORG_OWNER_REQUIRED y nada escrito', async (_c, objetivo, venueIds) => {
+    const res = await cambiarPorLaOrg('dueno-suc', objetivo as string, venueIds as string[])
 
     expect(res.status).toBe(403)
-    expect(res.body.error).toBe('self_assignment')
+    expect(res.body.code).toBe('ORG_OWNER_REQUIRED')
     nadaEscritoEnSucursales()
   })
 
-  it('🔴 el dueño de una sucursal no toca al dueño de la organización → 403', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'dueno-org', [VA])
-
-    expect(res.status).toBe(403)
-    expect(res.body.error).toBe('owner_required')
-    nadaEscritoEnSucursales()
-  })
-
-  it('🔴 nadie se quita su último acceso → 409', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'dueno-suc', [])
+  it('🔴 nadie se quita su último acceso, tampoco la dueña de la org → 409', async () => {
+    const res = await cambiarPorLaOrg('dueno-org-cajero', 'dueno-org-cajero', [])
 
     expect(res.status).toBe(409)
     expect(res.body.error).toBe('last_access')
@@ -727,7 +725,7 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
   })
 
   it('🔴 no le devuelve sucursales a quien está dado de baja → 409', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'baja', [VA, VB])
+    const res = await cambiarPorLaOrg('dueno-org', 'baja', [VA, VB])
 
     expect(res.status).toBe(409)
     expect(res.body.error).toBe('staff_deactivated')
@@ -735,21 +733,21 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
   })
 
   it('🔴 a quien ya no es de la organización: 404 y nada escrito (antes el upsert le creaba filas)', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'ex-miembro', [VA])
+    const res = await cambiarPorLaOrg('dueno-org', 'ex-miembro', [VA])
 
     expect(res.status).toBe(404)
     nadaEscritoEnSucursales()
   })
 
-  it('el dueño de una sucursal sí le agrega la tienda B a un cajero, con autor y org en la bitácora', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'cajero', [VA, VB])
+  it('la dueña de la org le agrega la tienda B a un cajero, con autor y org en la bitácora', async () => {
+    const res = await cambiarPorLaOrg('dueno-org', 'cajero', [VA, VB])
 
     expect(res.status).toBe(200)
     expect(prismaMock.staffVenue.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ where: { staffId_venueId: { staffId: 'cajero', venueId: VB } } }),
     )
     expect(bitacora('VENUE_ASSIGNED')).toEqual([
-      expect.objectContaining({ staffId: 'dueno-suc', venueId: VB, organizationId: ORG, entityId: 'cajero' }),
+      expect.objectContaining({ staffId: 'dueno-org', venueId: VB, organizationId: ORG, entityId: 'cajero' }),
     ])
   })
 
@@ -761,14 +759,14 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — las mismas reglas
   })
 
   it('quitarle una tienda sigue siendo borrado suave, con autor y org en la bitácora', async () => {
-    const res = await cambiarPorLaOrg('dueno-suc', 'cajero', [])
+    const res = await cambiarPorLaOrg('dueno-org', 'cajero', [])
 
     expect(res.status).toBe(200)
     expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
       where: { staffId_venueId: { staffId: 'cajero', venueId: VA } },
       data: { active: false, pin: null },
     })
-    expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-suc', venueId: VA, organizationId: ORG })])
+    expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-org', venueId: VA, organizationId: ORG })])
   })
 
   it('regresión: un gerente no pasa la puerta de la org (sigue siendo de dueño) → 403', async () => {

@@ -13,6 +13,9 @@
 // OWNER de CUALQUIER sucursal. Ahora pasa sólo `esDuenoDeEstaOrganizacionOSuperadmin` (fila ACTIVA de dueño de ESTA
 // org, de una persona activa, o un superadmin de verdad). Va sólo en esas escrituras: los guardias anchos los usan
 // muchas otras rutas, y ampliarlo es otra decisión. Leer (GET y /stats) sigue como estaba.
+//   · ORG_TEAM (hz:4f44541a:D4) — «Usuarios» de la organización (`/organizations/:orgId/team/*`): PIN, puesto, estado,
+//     sucursales, número de empleado, enlace de contraseña y actividad, que escriben las fichas de la persona en TODAS
+//     las sucursales. Aquí también la LISTA (`GET /team`), porque trae los PIN de todas las fichas.
 
 import { NextFunction, Request, Response } from 'express'
 import { ForbiddenError } from '../errors/AppError'
@@ -27,6 +30,7 @@ export const MENSAJES_SOLO_DUENO_AJUSTES_DE_LA_ORG = {
     'Sólo el dueño de la organización puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
   // `PUT /organizations/:orgId` (ronda 3): con escrituras anidadas era la puerta lateral a lo de arriba.
   ORGANIZATION_DETAILS: 'Sólo el dueño de la organización puede cambiar los datos de la organización. Pídeselo al dueño.',
+  ORG_TEAM: 'Sólo el dueño de la organización puede administrar el equipo de todas las sucursales. Pídeselo al dueño.',
 } as const
 export type AjusteDeLaOrg = keyof typeof MENSAJES_SOLO_DUENO_AJUSTES_DE_LA_ORG
 

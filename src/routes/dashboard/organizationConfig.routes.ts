@@ -60,6 +60,22 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
 const orgOwnerAccess = [authenticateTokenMiddleware, requireOrgOwner]
 
 /**
+ * «Usuarios» de la organización (hz:4f44541a:D4): estas rutas escriben las fichas de la persona en TODAS las sucursales
+ * (y la lista trae sus PIN), así que pasa sólo la dueña de ESTA organización o un superadmin de verdad. Con
+ * `requireOrgOwner` la dueña de la tienda A le cambiaba el PIN al ADMIN de la tienda B y lo usaba en sus cajas.
+ */
+const orgTeamAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_TEAM')]
+
+/**
+ * Rango (D4): con `orgTeamAccess` quien llama es la dueña de la org o un superadmin, así que el único rango mayor es un
+ * superadmin de verdad que también trabaja en la org. A él sólo lo cambia otro superadmin.
+ */
+async function esDeRangoMayor(authContext: unknown, staffId: string): Promise<boolean> {
+  return !(await esSuperadminDeLaSesion(authContext as any)) && (await esSuperadminReal(staffId))
+}
+const RANGO_MAYOR = { success: false, error: 'forbidden', message: 'No puedes cambiar a alguien con un rol mayor al tuyo.' }
+
+/**
  * Middleware: Verify the authenticated user is ANY staff member in the target organization.
  * Used by lookup endpoints (like the promoter dropdown for SIM custody) where the
  * Supervisor — who holds MANAGER role, not OWNER — legitimately needs to see the
@@ -516,7 +532,7 @@ router.get('/supervisors', orgStaffAccess, async (req: Request, res: Response, n
  * List all staff in the org with their venue assignments, roles, and status.
  * Query: scope (optional, default 'org')
  */
-router.get('/team', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
 
@@ -591,7 +607,7 @@ router.get('/team', orgOwnerAccess, async (req: Request, res: Response, next: Ne
  * Update a staff member's role across all their venues in this org.
  * Body: { role: StaffRole }
  */
-router.patch('/team/:staffId/role', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/role', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { role } = req.body as { role: StaffRole }
@@ -601,8 +617,8 @@ router.patch('/team/:staffId/role', orgOwnerAccess, async (req: Request, res: Re
       return res.status(400).json({ success: false, error: 'validation', message: 'Rol inválido' })
     }
 
-    // Prevent privilege escalation. requireOrgOwner guarantees the caller is at
-    // least an org OWNER (or a real SUPERADMIN). They may only assign roles at or
+    // Prevent privilege escalation. orgTeamAccess guarantees the caller is the
+    // org OWNER (or a real SUPERADMIN). They may only assign roles at or
     // below their own level, and NEVER SUPERADMIN — otherwise any OWNER could set
     // role=SUPERADMIN on themselves and become a platform-wide superadmin on the
     // next request (checkPermission treats ANY StaffVenue SUPERADMIN row as global *:*).
@@ -612,6 +628,7 @@ router.patch('/team/:staffId/role', orgOwnerAccess, async (req: Request, res: Re
     if (!canAssignRole(callerRole, role)) {
       return res.status(403).json({ success: false, error: 'forbidden', message: `No puedes asignar el rol ${role}` })
     }
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
@@ -657,7 +674,7 @@ router.patch('/team/:staffId/role', orgOwnerAccess, async (req: Request, res: Re
  * Activate/deactivate a staff member across all venues.
  * Body: { active: boolean }
  */
-router.patch('/team/:staffId/status', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/status', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { active } = req.body as { active: boolean }
@@ -666,6 +683,7 @@ router.patch('/team/:staffId/status', orgOwnerAccess, async (req: Request, res: 
     if (typeof active !== 'boolean') {
       return res.status(400).json({ success: false, error: 'validation', message: 'El campo active debe ser booleano' })
     }
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
@@ -740,14 +758,15 @@ router.patch('/team/:staffId/status', orgOwnerAccess, async (req: Request, res: 
  * Body: { venueIds: string[] }
  * Adds new assignments, deactivates removed ones (soft-delete).
  *
- * 🔴 `requireOrgOwner` de este router acepta ser OWNER de UNA sucursal, y aquí no había más reglas: el dueño de la
+ * 🔴 Con `requireOrgOwner` (OWNER de UNA sucursal) y sin más reglas, el dueño de la
  * tienda A se agregaba la B como OWNER, tocaba al dueño de la org o reactivaba a alguien dado de baja (auditoría de
  * Codex, 15-oct, P1-4). Ahora aplica las MISMAS reglas que la puerta de la sucursal (`revisarCambioDeSucursales`):
  * al dueño de la org sólo lo toca el dueño de la org (comprobación estricta), nadie toca un rol mayor, nadie se quita
- * su último acceso ni se da sucursales (salvo el dueño de la org), y no se reactiva a nadie dado de baja.
+ * su último acceso ni se da sucursales (salvo el dueño de la org), y no se reactiva a nadie dado de baja. Desde D4
+ * (hz:4f44541a:D4) la puerta es `orgTeamAccess`: sólo la dueña de la org o un superadmin de verdad.
  * Fijado en tests/unit/routes/storesAnalysis.writes.routes.test.ts.
  */
-router.patch('/team/:staffId/venues', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/venues', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { venueIds } = req.body as { venueIds: string[] }
@@ -782,8 +801,7 @@ router.patch('/team/:staffId/venues', orgOwnerAccess, async (req: Request, res: 
     const toRemove = Array.from(currentActiveIds).filter(id => !requestedIds.has(id))
 
     // ── Quién puede tocar a quién (ANTES de escribir) — las mismas reglas que la puerta de la sucursal ──
-    // `requireOrgOwner` ya garantizó una fila ACTIVA de OWNER en una sucursal de esta org (o un superadmin real):
-    // ése es el nivel del que actúa por su sucursal.
+    // `orgTeamAccess` ya garantizó que actúa la dueña de ESTA org (o un superadmin real): ése es su nivel.
     const rechazo = await revisarCambioDeSucursales({
       orgId,
       staffId,
@@ -908,7 +926,7 @@ router.patch('/team/:staffId/venues', orgOwnerAccess, async (req: Request, res: 
  * Set/update PIN for a staff member across all venues in this org.
  * Body: { pin: string }
  */
-router.patch('/team/:staffId/pin', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/pin', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { pin } = req.body as { pin: string }
@@ -919,6 +937,7 @@ router.patch('/team/:staffId/pin', orgOwnerAccess, async (req: Request, res: Res
     if (motivoPin) {
       return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
@@ -1009,7 +1028,7 @@ router.patch('/team/:staffId/pin', orgOwnerAccess, async (req: Request, res: Res
  *
  * Body: { employeeCode: string | null } — null/empty clears the code.
  */
-router.patch('/team/:staffId/employee-code', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/employee-code', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { employeeCode } = req.body as { employeeCode: string | null | undefined }
@@ -1052,7 +1071,7 @@ router.patch('/team/:staffId/employee-code', orgOwnerAccess, async (req: Request
  * POST /dashboard/organizations/:orgId/team/:staffId/reset-password
  * Manda al correo del empleado un enlace para elegir una contraseña nueva (decisión B, 24-sep).
  */
-router.post('/team/:staffId/reset-password', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/team/:staffId/reset-password', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const authContext = (req as any).authContext
@@ -1078,7 +1097,7 @@ router.post('/team/:staffId/reset-password', orgOwnerAccess, async (req: Request
  * GET /dashboard/organizations/:orgId/team/:staffId/activity
  * Returns activity log entries for a specific staff member across all org venues.
  */
-router.get('/team/:staffId/activity', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
 
