@@ -1,0 +1,117 @@
+/**
+ * hz:89b928ef:D1 · la conexión en vivo (Socket.IO) confirma en la base al superadmin del token y a quien actúa en «Ver como».
+ *
+ * El token dice SUPERADMIN por cómo era al emitirse (24 h; 30 días en la TPV) y, con ese puesto, el socket se saltaba
+ * además la revisión de sucursal operativa. Al conectar se rechaza; ya conectado, se corta en la siguiente revalidación
+ * (cada `REVALIDATION_INTERVAL_MS`). MASTER_ADMIN (sin fila en la base) queda exento.
+ */
+import jwt from 'jsonwebtoken'
+import { socketAuthenticationMiddleware, REVALIDATION_INTERVAL_MS } from '@/communication/sockets/middleware/authentication.middleware'
+import type { AuthenticatedSocket } from '@/communication/sockets/types'
+import prisma from '@/utils/prismaClient'
+
+jest.mock('@/services/auth/sessionCache')
+
+const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET as string
+const filaSuperadmin = prisma.staffVenue.findFirst as jest.Mock
+
+function socketCon(payload: Record<string, unknown>) {
+  return {
+    handshake: {
+      auth: { token: jwt.sign(payload, ACCESS_TOKEN_SECRET, { algorithm: 'HS256', expiresIn: '30d' }) },
+      address: '127.0.0.1',
+      headers: {},
+    },
+    id: 'sock-1',
+    disconnect: jest.fn(),
+    on: jest.fn(),
+  } as unknown as AuthenticatedSocket & { disconnect: jest.Mock; on: jest.Mock }
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ id: 'v1', status: 'ACTIVE' })
+})
+
+describe('socket · SUPERADMIN vigente al conectar', () => {
+  it('🔴 ya no es superadmin en la base ⇒ no conecta', async () => {
+    filaSuperadmin.mockResolvedValue(null)
+    const sock = socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN' })
+    const next = jest.fn()
+
+    await socketAuthenticationMiddleware(sock, next)
+
+    expect(filaSuperadmin).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ staffId: 'sa1' }) }))
+    expect(next).toHaveBeenCalledWith(expect.any(Error))
+    expect(sock.authContext).toBeUndefined()
+  })
+
+  it('🔴 «Ver como» cuya persona real ya no es superadmin ⇒ no conecta', async () => {
+    filaSuperadmin.mockResolvedValue(null)
+    const act = { sub: 'sa1', role: 'SUPERADMIN', mode: 'user', expiresAt: Math.floor(Date.now() / 1000) + 600, extensionsUsed: 0 }
+    const sock = socketCon({ sub: 'cajera', venueId: 'v1', role: 'CASHIER', act })
+    const next = jest.fn()
+
+    await socketAuthenticationMiddleware(sock, next)
+
+    expect(filaSuperadmin).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ staffId: 'sa1' }) }))
+    expect(next).toHaveBeenCalledWith(expect.any(Error))
+  })
+
+  it('sigue siendo superadmin ⇒ conecta', async () => {
+    filaSuperadmin.mockResolvedValue({ id: 'sv1' })
+    const next = jest.fn()
+
+    await socketAuthenticationMiddleware(socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN' }), next)
+
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it('regresión: MASTER_ADMIN y un dueño conectan sin consultar el superadmin', async () => {
+    for (const payload of [
+      { sub: 'MASTER_ADMIN', venueId: 'v1', role: 'SUPERADMIN' },
+      { sub: 'st1', venueId: 'v1', role: 'OWNER' },
+    ]) {
+      const next = jest.fn()
+      await socketAuthenticationMiddleware(socketCon(payload), next)
+      expect(next).toHaveBeenCalledWith()
+    }
+    expect(filaSuperadmin).not.toHaveBeenCalled()
+  })
+})
+
+describe('socket · SUPERADMIN vigente en la revalidación', () => {
+  it('🔴 le quitan el superadmin con el socket abierto ⇒ se corta en la siguiente vuelta', async () => {
+    jest.useFakeTimers()
+    try {
+      filaSuperadmin.mockResolvedValue({ id: 'sv1' })
+      const sock = socketCon({ sub: 'sa1', venueId: 'v1', role: 'SUPERADMIN' })
+      await socketAuthenticationMiddleware(sock, jest.fn())
+
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS)
+      expect(sock.disconnect).not.toHaveBeenCalled()
+
+      filaSuperadmin.mockResolvedValue(null)
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS)
+
+      expect(sock.disconnect).toHaveBeenCalledWith(true)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('regresión: un dueño nunca consulta el superadmin en la revalidación', async () => {
+    jest.useFakeTimers()
+    try {
+      const sock = socketCon({ sub: 'st1', venueId: 'v1', role: 'OWNER' })
+      await socketAuthenticationMiddleware(sock, jest.fn())
+
+      await jest.advanceTimersByTimeAsync(REVALIDATION_INTERVAL_MS * 3)
+
+      expect(filaSuperadmin).not.toHaveBeenCalled()
+      expect(sock.disconnect).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})

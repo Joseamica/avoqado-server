@@ -11,7 +11,12 @@ jest.mock('@/utils/passwordChangeGuard', () => ({
 }))
 jest.mock('@/services/auth/sessionCache', () => ({ isSessionAliveCached: jest.fn(async () => true) }))
 jest.mock('@/utils/tokenRevocation', () => ({ isJtiRevoked: jest.fn(async () => false) }))
-jest.mock('@/services/access/rolVigente', () => ({ esSuperadminDeLaSesion: jest.fn(), esSuperadminReal: jest.fn(), rolVigente: jest.fn() }))
+jest.mock('@/services/access/rolVigente', () => ({
+  esSuperadminDeLaSesion: jest.fn(),
+  esSuperadminReal: jest.fn(),
+  rolVigente: jest.fn(),
+  superadminPorConfirmar: jest.requireActual('@/services/access/rolVigente').superadminPorConfirmar,
+}))
 
 import { StaffRole } from '@prisma/client'
 import { generateImpersonationAccessToken } from '@/jwt.service'

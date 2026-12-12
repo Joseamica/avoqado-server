@@ -17,8 +17,8 @@ import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
-import { buildAuthContextFromPayload, getRealUserId } from '../../security'
-import { esSuperadminReal } from '../../services/access/rolVigente'
+import { buildAuthContextFromPayload } from '../../security'
+import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -172,9 +172,11 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
 
-    // hz:0817eb11:D6: esta ruta no pasa por el guard de «Ver como»: si quien actúa ya no es superadmin en la base, no se entrega
-    // el perfil (nombre, sucursales, PINes) de la persona suplantada.
-    if (sesion.isImpersonating && !(await esSuperadminReal(getRealUserId(sesion)))) {
+    // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
+    // dueño de un token SUPERADMIN, ya no es superadmin en la base: no se entrega el perfil (ni el de la persona suplantada) y
+    // se contesta «no autenticado», igual que el 401 de la API (si no, el panel iría del login al inicio, en ciclo).
+    const superadmin = superadminPorConfirmar(decoded)
+    if (superadmin && !(await esSuperadminReal(superadmin))) {
       res.clearCookie('accessToken')
       return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
     }

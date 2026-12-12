@@ -8,6 +8,7 @@ import prisma from '../../../utils/prismaClient'
 import { OPERATIONAL_VENUE_STATUSES } from '../../../lib/venueStatus.constants'
 import { isSessionAliveCached } from '../../../services/auth/sessionCache'
 import { onWithContext } from '../../../observability/socketContext'
+import { esSuperadminReal, superadminPorConfirmar } from '../../../services/access/rolVigente'
 
 /**
  * Cada cuánto se revalida, SOBRE EL MISMO SOCKET, que la sesión sigue viva y que
@@ -182,6 +183,14 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
       }
     }
 
+    // hz:89b928ef:D1: el token dice SUPERADMIN (o trae «Ver como») por cómo era al emitirse; se confirma en la base antes de
+    // que el puesto salte la revisión de sucursal de abajo. Si la base truena, cae al catch: no conecta (falla cerrado).
+    const superadmin = superadminPorConfirmar(decoded)
+    if (superadmin && !(await esSuperadminReal(superadmin))) {
+      logger.warn('Socket connection rejected: no longer SUPERADMIN', { correlationId, socketId: socket.id, staffId: superadmin })
+      return next(new SocketAuthenticationError('Ya no eres SUPERADMIN. Inicia sesión de nuevo.', socket.id, correlationId))
+    }
+
     // Security Enhancement: Verify venue is operational before allowing connection
     // This prevents TPV at suspended venues from maintaining active socket connections
     // EXCEPTION: SUPERADMIN can connect to any venue for management purposes
@@ -252,6 +261,11 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
               cerrar('session revoked', { sessionId: decoded.sid })
               return
             }
+          }
+
+          if (superadmin && !(await esSuperadminReal(superadmin))) {
+            cerrar('no longer SUPERADMIN', { staffId: superadmin })
+            return
           }
 
           if (Date.now() >= decoded.exp! * 1000) {
