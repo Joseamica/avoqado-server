@@ -1140,6 +1140,7 @@ router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: R
     // `data.orgId`; las de soporte (alta, puesto y baja de la org) llevan `data.organizationId` (Codex r2). Un evento global
     // sin organización (p. ej. `STAFF_UPDATED`) ya no sale: no hay dato fiable de a qué organización pertenece.
     const logs = await prisma.activityLog.findMany({
+      take: 50,
       where: {
         entity: 'Staff',
         entityId: staffId,
@@ -1156,7 +1157,6 @@ router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: R
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: 50,
     })
 
     const data = logs.map(log => ({
