@@ -45,6 +45,7 @@ const FICHAS = [
   { staffId: 'super-en-org', venueId: VA, role: 'OWNER', active: true },
   { staffId: 'ex-super-en-org', venueId: VA, role: 'SUPERADMIN', active: false }, // su ficha de superadmin está APAGADA
   { staffId: 'ex-super-en-org', venueId: VB, role: 'CASHIER', active: false },
+  { staffId: 'ex-miembro', venueId: VB, role: 'CASHIER', active: true }, // soporte lo sacó de la organización; su ficha sigue
 ]
 /** Filas `StaffOrganization` de ORG. */
 const MIEMBROS = [
@@ -55,6 +56,7 @@ const MIEMBROS = [
   { staffId: 'super-en-org', role: 'MEMBER', isActive: true },
   { staffId: 'ex-super-en-org', role: 'MEMBER', isActive: true },
   { staffId: 'dueno-org-baja', role: 'OWNER', isActive: true }, // fila de dueña viva, pero la persona está dada de baja
+  { staffId: 'ex-miembro', role: 'MEMBER', isActive: false }, // ya no es de la organización (no sale en la lista)
 ]
 const DADOS_DE_BAJA = new Set(['dueno-org-baja'])
 const ROL_DEL_TOKEN: Record<string, string> = {
@@ -275,6 +277,7 @@ describe('«Actividad» trae sólo lo de esta organización', () => {
             { organizationId: ORG },
             { organizationId: null, venueId: { in: [VA, VB] } },
             { organizationId: null, venueId: null, data: { path: ['orgId'], equals: ORG } },
+            { organizationId: null, venueId: null, data: { path: ['organizationId'], equals: ORG } },
           ],
         },
       }),
@@ -312,5 +315,49 @@ describe('🔴 rango: a un superadmin sólo lo cambia otro superadmin', () => {
     const res = await request(app()).patch(`${BASE}/super-en-org/pin`).set(como('super-1')).send({ pin: '4321' })
 
     expect(res.status).toBe(200)
+  })
+})
+
+describe('🔴 quien ya no es de la organización (soporte lo sacó) no se cambia ni se lee desde aquí (Codex r2 de D4)', () => {
+  it.each([
+    ['PIN', 'pin', { pin: '4321' }],
+    ['puesto', 'role', { role: 'CASHIER' }],
+    ['estado', 'status', { active: true }],
+    ['ID interno', 'employee-code', { employeeCode: 'E-9' }],
+  ])('%s → 404, como en la lista, y nada escrito', async (_n, ruta, body) => {
+    const res = await request(app()).patch(`${BASE}/ex-miembro/${ruta}`).set(como('dueno-org')).send(body)
+
+    expect(res.status).toBe(404)
+    expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.staff.update).not.toHaveBeenCalled()
+  })
+
+  it('«Actividad» → 404 sin leer la bitácora', async () => {
+    const res = await request(app()).get(`${BASE}/ex-miembro/activity`).set(como('dueno-org'))
+
+    expect(res.status).toBe(404)
+    expect(prismaMock.activityLog.findMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('🔴 rango también en sucursales e ID interno (Codex r2 de D4)', () => {
+  it('la dueña de la organización no le cambia el ID interno a un superadmin → 403', async () => {
+    const res = await request(app()).patch(`${BASE}/super-en-org/employee-code`).set(como('dueno-org')).send({ employeeCode: 'E-1' })
+
+    expect(res.status).toBe(403)
+    expect(res.body.message).toBe('No puedes cambiar a alguien con un rol mayor al tuyo.')
+    expect(prismaMock.staff.update).not.toHaveBeenCalled()
+  })
+
+  it('ni le quita o le da sucursales → 403', async () => {
+    const res = await request(app())
+      .patch(`${BASE}/super-en-org/venues`)
+      .set(como('dueno-org'))
+      .send({ venueIds: [VB] })
+
+    expect(res.status).toBe(403)
+    expect(res.body.message).toBe('No puedes cambiar a alguien con un rol mayor al tuyo.')
+    expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
+    expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
   })
 })

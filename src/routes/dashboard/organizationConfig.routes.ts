@@ -647,7 +647,7 @@ router.patch('/team/:staffId/role', orgTeamAccess, async (req: Request, res: Res
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId },
+      where: { staffId, organizationId: orgId, isActive: true },
     })
     if (!staffOrg) {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
@@ -702,7 +702,7 @@ router.patch('/team/:staffId/status', orgTeamAccess, async (req: Request, res: R
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId },
+      where: { staffId, organizationId: orgId, isActive: true },
     })
     if (!staffOrg) {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
@@ -827,6 +827,7 @@ router.patch('/team/:staffId/venues', orgTeamAccess, async (req: Request, res: R
       sucursalesPedidas: validVenueIds,
     })
     if (rechazo) return res.status(rechazo.status).json(rechazo.body)
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // ── Safety checks before removing venues ──
     if (toRemove.length > 0) {
@@ -956,7 +957,7 @@ router.patch('/team/:staffId/pin', orgTeamAccess, async (req: Request, res: Resp
 
     // Verify staff belongs to org
     const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId },
+      where: { staffId, organizationId: orgId, isActive: true },
     })
     if (!staffOrg) {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
@@ -1052,11 +1053,12 @@ router.patch('/team/:staffId/employee-code', orgTeamAccess, async (req: Request,
 
     // Verify staff belongs to org (tenant isolation)
     const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId },
+      where: { staffId, organizationId: orgId, isActive: true },
     })
     if (!staffOrg) {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
     }
+    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Normalize: trim and treat empty string as null. No format/length
     // enforcement at the API layer — the schema column is freeform String?.
@@ -1117,6 +1119,15 @@ router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: R
   try {
     const { orgId, staffId } = req.params
 
+    // Como la lista: quien ya no es de la organización no se lee desde aquí (Codex r2 de D4).
+    const miembro = await prisma.staffOrganization.findFirst({
+      where: { staffId, organizationId: orgId, isActive: true },
+      select: { id: true },
+    })
+    if (!miembro) {
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
+    }
+
     // Get all org venue IDs to query activity across all venues
     const orgVenues = await prisma.venue.findMany({
       where: { organizationId: orgId },
@@ -1126,7 +1137,8 @@ router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: R
 
     // Sólo lo de ESTA organización (Codex r1 de D4, #8): antes entraba todo evento sin sucursal de la persona, también los
     // de otra organización donde trabaja. Las escrituras viejas de esta pantalla no llevan `organizationId`, pero sí
-    // `data.orgId`.
+    // `data.orgId`; las de soporte (alta, puesto y baja de la org) llevan `data.organizationId` (Codex r2). Un evento global
+    // sin organización (p. ej. `STAFF_UPDATED`) ya no sale: no hay dato fiable de a qué organización pertenece.
     const logs = await prisma.activityLog.findMany({
       where: {
         entity: 'Staff',
@@ -1135,6 +1147,7 @@ router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: R
           { organizationId: orgId },
           { organizationId: null, venueId: { in: orgVenueIds } },
           { organizationId: null, venueId: null, data: { path: ['orgId'], equals: orgId } },
+          { organizationId: null, venueId: null, data: { path: ['organizationId'], equals: orgId } },
         ],
       },
       include: {
