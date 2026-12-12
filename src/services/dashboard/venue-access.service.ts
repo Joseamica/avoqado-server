@@ -113,9 +113,16 @@ export async function listVenueAccessCandidates(destVenueId: string, sourceVenue
       email: true,
       // Sólo filas de esta organización: el PIN o el rol que la persona tiene en OTRO negocio no se sugiere ni se ve.
       // La sucursal de origen pedida se conserva (la migración de terminal del superadmin puede venir de otra organización;
-      // la ruta del dueño ya exige que el origen sea de la suya).
+      // la ruta del dueño ya exige que el origen sea de la suya), y la del destino siempre (si alguien la traslada justo
+      // ahora, «Ya tiene acceso» no se pierde; Codex r1 #2).
       venues: {
-        where: { OR: [{ venue: { organizationId: venue.organizationId } }, ...(sourceVenueId ? [{ venueId: sourceVenueId }] : [])] },
+        where: {
+          OR: [
+            { venue: { organizationId: venue.organizationId } },
+            { venueId: destVenueId },
+            ...(sourceVenueId ? [{ venueId: sourceVenueId }] : []),
+          ],
+        },
         select: { venueId: true, role: true, pin: true, active: true },
       },
     },

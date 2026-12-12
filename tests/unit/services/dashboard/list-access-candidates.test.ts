@@ -144,6 +144,14 @@ describe('listVenueAccessCandidates · filas de otra organización', () => {
 
   // La migración de terminal del SUPERADMIN puede venir de una sucursal de otra organización: esa fila de origen se conserva
   // (la ruta del dueño exige que el origen sea de su organización, así que ahí nunca es de otra).
+  // Codex r1 #2: si un superadmin traslada la sucursal destino a otra organización justo durante la consulta, su ficha ahí sigue
+  // contando como «Ya tiene acceso» (la fila del destino entra siempre).
+  it('🔴 la ficha del destino cuenta aunque la sucursal acabe de cambiar de organización', async () => {
+    personaCon([{ venueId: 'dest', orgId: 'org-2', role: 'CASHIER', pin: '1010', active: true }])
+    const r = await listVenueAccessCandidates('dest')
+    expect(r[0]).toEqual(expect.objectContaining({ alreadyAtDestination: true, currentRoleAtDestination: 'CASHIER' }))
+  })
+
   it('conserva la fila de la sucursal de origen pedida explícitamente aunque sea de otra organización', async () => {
     personaCon([{ venueId: 'src-ajena', orgId: 'org-2', role: 'WAITER', pin: '5555', active: true }])
     const r = await listVenueAccessCandidates('dest', 'src-ajena')
