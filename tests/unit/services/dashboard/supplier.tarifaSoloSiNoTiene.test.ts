@@ -41,8 +41,13 @@ beforeEach(() => {
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
   mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(20) })
   tx.supplierPricing.create.mockResolvedValue({ id: 'nueva' })
-  tx.$queryRaw.mockResolvedValue([{ id: 'sup_1' }]) // el proveedor sigue vivo dentro del candado
+  costoEnLaBase = new Decimal(20)
+  // Dentro del candado: el proveedor sigue vivo, y el costo del insumo se lee con su fila tomada (Codex r8 #5).
+  tx.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) =>
+    sql.join('?').includes('"RawMaterial"') ? [{ costPerUnit: costoEnLaBase, unit: 'KILOGRAM' }] : [{ id: 'sup_1' }],
+  )
 })
+let costoEnLaBase: Decimal
 afterEach(() => jest.useRealTimers())
 
 const MANANA = new Date('2026-12-12T18:00:00.000Z')
@@ -143,8 +148,21 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
   })
 
+  it('🔴 Codex r8 #5: el costo se lee DENTRO del candado y con la fila del insumo tomada (no el que se leyó antes)', async () => {
+    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(20) })
+    costoEnLaBase = new Decimal(0) // otro DUEÑO lo dejó en $0 entre la primera lectura y el candado
+    hay(null)
+
+    await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({ statusCode: 400 })
+    const sqlDelCosto = tx.$queryRaw.mock.calls.map(c => (c[0] as string[]).join('?')).find(q => q.includes('"RawMaterial"'))
+    expect(sqlDelCosto).toMatch(/FOR SHARE/)
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.$queryRaw.mock.invocationCallOrder[tx.$queryRaw.mock.calls.findIndex(c => (c[0] as string[]).join('?').includes('"RawMaterial"'))],
+    )
+  })
+
   it('🔴 Codex r6 #3: «al costo» es el costo del insumo YA guardado ($24), no el de la ficha abierta ($20)', async () => {
-    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(24) })
+    costoEnLaBase = new Decimal(24)
     hay(null, tarifa('manana', { effectiveFrom: MANANA }))
 
     await ligar({ onlyIfMissing: true })
@@ -154,13 +172,13 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
   })
 
   it('sin la marca, el precio es el que se mandó aunque el insumo cueste otro', async () => {
-    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(24) })
+    costoEnLaBase = new Decimal(24)
     await ligar()
     expect(tx.supplierPricing.create.mock.calls[0][0].data.pricePerUnit).toBe(20)
   })
 
   it('🔴 Codex r7 #3: si el costo guardado pasó a $0, no se crea con el de la ficha: 400 y nada cambia', async () => {
-    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(0) })
+    costoEnLaBase = new Decimal(0)
     hay(null, tarifa('manana', { effectiveFrom: MANANA }))
 
     await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({ statusCode: 400 })
@@ -168,7 +186,7 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
   })
 
   it('con el costo en $0 pero ya con su tarifa hoy, se conserva sin error', async () => {
-    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(0) })
+    costoEnLaBase = new Decimal(0)
     hay(tarifa('suya'))
     expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'suya' })
   })
