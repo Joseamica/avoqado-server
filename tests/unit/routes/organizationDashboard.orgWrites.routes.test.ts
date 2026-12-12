@@ -15,6 +15,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
  *
  * Ahora las cinco piden el mismo piso que las operaciones de terminal: `requireOrgManager`
  * (supervisor o más; los supervisores de PlayTelecom son MANAGER de sucursal).
+ * Las metas (`PUT .../goals`) después subieron a sólo el dueño de la organización (hz:f65dda20:D1): ver el último bloque.
  *
  * La autorización es la REAL (`checkOrgAccess`, `requireOrgManager`); sólo se simulan la
  * autenticación, la capa de datos y el servicio que escribe.
@@ -103,17 +104,6 @@ const PUERTAS: Array<[string, (u: string, r: string) => request.Test, () => jest
     200,
   ],
   [
-    'PUT .../goals',
-    (u, r) =>
-      request(makeApp())
-        .put(`${BASE}/goals`)
-        .set(como(u, r))
-        .send({ period: 'monthly', periodDate: '2026-10-01T00:00:00.000Z', salesTarget: 100000, volumeTarget: 500 }),
-    () => updateOrganizationGoal,
-    u => [ORG, 'monthly', new Date('2026-10-01T00:00:00.000Z'), 100000, 500, u],
-    200,
-  ],
-  [
     'POST .../zones',
     (u, r) => request(makeApp()).post(`${BASE}/zones`).set(como(u, r)).send({ name: 'Norte', slug: 'norte' }),
     () => createZone,
@@ -194,5 +184,38 @@ describe.each(PUERTAS)('%s', (_label, pedir, servicio, argumentos, estadoSiPasa)
 
     expect(res.status).toBe(estadoSiPasa)
     expect(servicio()).toHaveBeenCalledWith(...argumentos(userId))
+  })
+})
+
+describe('PUT .../goals: las metas de «Ingresos vs Meta» de toda la org, sólo el dueño de la organización (hz:f65dda20:D1, Codex r2 #1)', () => {
+  const guardar = (u: string, r: string) =>
+    request(makeApp())
+      .put(`${BASE}/goals`)
+      .set(como(u, r))
+      .send({ period: 'monthly', periodDate: '2026-10-01T00:00:00.000Z', salesTarget: 100000, volumeTarget: 500 })
+
+  it.each([
+    ['el gerente de UNA sucursal (supervisor)', 'gerente', 'MANAGER'],
+    ['un cajero', 'cajero', 'CASHIER'],
+    ['un miembro de la org sin sucursal', 'miembro-org', 'VIEWER'],
+  ])('🔴 %s → 403 con el aviso y nada escrito', async (_l, userId, rol) => {
+    const res = await guardar(userId, rol)
+
+    expect(res.status).toBe(403)
+    expect(res.body).toMatchObject({
+      code: 'ORG_OWNER_REQUIRED',
+      message: 'Sólo el dueño de la organización puede cambiar las metas de todas las sucursales. Pídeselo al dueño.',
+    })
+    expect(updateOrganizationGoal).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['el dueño de la organización', 'dueno-org', 'OWNER'],
+    ['el superadmin de verdad', 'super-1', 'SUPERADMIN'],
+  ])('%s sí puede', async (_l, userId, rol) => {
+    const res = await guardar(userId, rol)
+
+    expect(res.status).toBe(200)
+    expect(updateOrganizationGoal).toHaveBeenCalledWith(ORG, 'monthly', new Date('2026-10-01T00:00:00.000Z'), 100000, 500, userId)
   })
 })

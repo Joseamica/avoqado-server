@@ -162,7 +162,7 @@ describe.each(ESCRITURAS)('%s · %s %s', (_puerta, metodo, ruta, escritor, que) 
   })
 })
 
-describe('Lecturas de la org (requireOrgOwner): también la dueña de la organización sin ficha OWNER (para hz:f65dda20:D4)', () => {
+describe('Lecturas de los ajustes de la org: también la dueña de la organización sin ficha OWNER (para hz:f65dda20:D4)', () => {
   const LEER_METAS = `/dashboard/organizations/${ORG}/org-goals`
 
   it('la dueña de la org con sólo fichas ADMIN en las tiendas → 200', async () => {
@@ -193,6 +193,18 @@ describe('Lecturas de la org (requireOrgOwner): también la dueña de la organiz
     const r = await request(app).get(LEER_METAS).set('x-test-auth-context', sesion())
 
     expect(r.status).toBe(200)
+  })
+
+  it('🔴 «Usuarios» no se abre aquí: la dueña de la org sin ficha OWNER sigue sin leer el equipo (lo ordena hz:4f44541a:D4; Codex r2 #2)', async () => {
+    persona({ fichaOwner: false, duenaDeLaOrg: true })
+
+    const r = await request(app)
+      .get(`/dashboard/organizations/${ORG}/team/otra-persona/activity`)
+      .set('x-test-auth-context', sesion({ role: 'ADMIN' }))
+
+    expect(r.status).toBe(403)
+    expect(r.body.message).toBe('Owner access required for this organization')
+    expect(prismaMock.activityLog.findMany).not.toHaveBeenCalled()
   })
 
   it('🔴 la ampliación es sólo para LEER: cambiarle el rol a alguien del equipo sigue pidiendo ficha OWNER (Codex r1 #2)', async () => {

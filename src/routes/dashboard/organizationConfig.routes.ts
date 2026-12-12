@@ -48,11 +48,7 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
       },
     })
 
-    // Para LEER, la dueña de ESTA organización también, aunque en las tiendas no tenga ficha OWNER (hereda OWNER en cada
-    // sucursal; hz:f65dda20:D4); sólo desde su propio panel. Las escrituras que todavía pasan por aquí (/team/*) siguen
-    // como estaban: las ordena hz:4f44541a:D4 con su propio candado (Codex r1 de D1, #2).
-    const duenaDeLaOrgLee = req.method === 'GET' && (await esDuenoDeLaOrgEnSuSesion((req as any).authContext, orgId))
-    if (!ownerVenue && !duenaDeLaOrgLee) {
+    if (!ownerVenue) {
       return res.status(403).json({ success: false, error: 'forbidden', message: 'Owner access required for this organization' })
     }
 
@@ -63,6 +59,21 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
 }
 
 const orgOwnerAccess = [authenticateTokenMiddleware, requireOrgOwner]
+
+/**
+ * Para LEER los ajustes de la org (metas, categorías, terminales, checador, zonas): también la dueña de ESTA organización,
+ * aunque en las tiendas no tenga ficha OWNER (hereda OWNER en cada sucursal; hz:f65dda20:D4), y sólo desde su propio panel.
+ * «Usuarios» (/team/*) no pasa por aquí: su puerta la ordena hz:4f44541a:D4 (Codex r1 #2 y r2 #2 de hz:f65dda20:D1).
+ */
+async function laDuenaDeLaOrgTambienLee(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (await esDuenoDeLaOrgEnSuSesion((req as any).authContext, req.params.orgId)) return next()
+    return requireOrgOwner(req, res, next)
+  } catch (error) {
+    next(error)
+  }
+}
+const orgSettingsReadAccess = [authenticateTokenMiddleware, laDuenaDeLaOrgTambienLee]
 // Metas y categorías de la org valen para TODAS las sucursales: las escribe sólo la dueña de la organización (hz:f65dda20:D1).
 const orgGoalsWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
 const orgCategoriesWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_CATEGORIES')]
@@ -110,7 +121,7 @@ const orgStaffAccess = [authenticateTokenMiddleware, requireOrgStaff]
 /**
  * GET /dashboard/organizations/:orgId/org-goals
  */
-router.get('/org-goals', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-goals', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     // goalResolutionService.getOrgGoals expects venueId and does venue->org lookup internally
@@ -191,7 +202,7 @@ router.delete('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, re
 /**
  * GET /dashboard/organizations/:orgId/org-attendance-config
  */
-router.get('/org-attendance-config', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-attendance-config', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const config = await organizationDashboardService.getOrgAttendanceConfig(orgId)
@@ -233,7 +244,7 @@ router.delete('/org-attendance-config', orgAttendanceWriteAccess, async (req: Re
 /**
  * GET /dashboard/organizations/:orgId/org-tpv-defaults
  */
-router.get('/org-tpv-defaults', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const settings = await organizationDashboardService.getOrgTpvDefaults(orgId)
@@ -270,7 +281,7 @@ router.put(
 /**
  * GET /dashboard/organizations/:orgId/org-tpv-defaults/stats
  */
-router.get('/org-tpv-defaults/stats', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults/stats', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const stats = await organizationDashboardService.getOrgTpvStats(orgId)
@@ -287,7 +298,7 @@ router.get('/org-tpv-defaults/stats', orgOwnerAccess, async (req: Request, res: 
 /**
  * GET /dashboard/organizations/:orgId/org-categories
  */
-router.get('/org-categories', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-categories', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const categories = await prisma.itemCategory.findMany({
@@ -1130,7 +1141,7 @@ router.get('/team/:staffId/activity', orgOwnerAccess, async (req: Request, res: 
  * GET /dashboard/organizations/:orgId/zones
  * Get zones for the org (for venue grouping in UI).
  */
-router.get('/zones', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/zones', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
 
