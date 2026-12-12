@@ -13,6 +13,7 @@ import { UnauthorizedError, ForbiddenError, NotFoundError } from '../../errors/A
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { SqlValidationService } from '../../services/dashboard/sql-validation.service'
+import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
 
 const aiLearningService = new AILearningService()
 
@@ -279,7 +280,9 @@ export const submitFeedback = async (req: AuthenticatedRequest, res: Response, n
       throw new ForbiddenError('No tienes permisos para enviar feedback sobre conversaciones de otro venue.')
     }
 
-    const isPrivilegedForSqlCorrection = ['SUPERADMIN', 'ADMIN', 'MANAGER'].includes(req.authContext.role)
+    // hz:0817eb11:D6: el SUPERADMIN lo confirma la base, no el token (24 h).
+    const isPrivilegedForSqlCorrection =
+      ['ADMIN', 'MANAGER'].includes(req.authContext.role) || (await esSuperadminDeLaSesion(req.authContext))
     const safeCorrectedSql = isPrivilegedForSqlCorrection ? correctedSql : undefined
 
     if (correctedSql && !isPrivilegedForSqlCorrection) {

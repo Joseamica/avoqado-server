@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { generateAccessToken, generateImpersonationAccessToken } from '../../jwt.service'
 import { revokeJti } from '../../utils/tokenRevocation'
+import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { logAction } from './activity-log.service'
 import {
   ImpersonationActClaim,
@@ -73,7 +74,8 @@ export interface StartImpersonationResult {
  */
 export async function startImpersonation(params: StartImpersonationParams): Promise<StartImpersonationResult> {
   // Guard 1: only real SUPERADMIN may start impersonation. Defends against nested impersonation.
-  if (params.realRole !== StaffRole.SUPERADMIN) {
+  // hz:0817eb11:D6: «real» = la base lo confirma HOY; el rol del token (24 h) sólo dice lo que era al emitirse.
+  if (!(await esSuperadminDeLaSesion({ userId: params.realUserId, role: params.realRole }))) {
     throw new ImpersonationError(403, IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN, 'Solo un SUPERADMIN puede impersonar.')
   }
 
