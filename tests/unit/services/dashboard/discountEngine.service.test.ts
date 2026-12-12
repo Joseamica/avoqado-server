@@ -2289,6 +2289,9 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
     prismaMock.order.findUnique.mockResolvedValue(pedido as never)
     prismaMock.order.update.mockResolvedValue({} as never)
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od-x' } as never)
+    // Sin renglones ni filas releídas, salvo la prueba que las arma: una prueba no le hereda las de la anterior.
+    prismaMock.orderItem.findMany.mockResolvedValue([])
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
     prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
     prismaMock.customerDiscount.findMany.mockResolvedValue([])
@@ -2373,6 +2376,7 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
         orderDiscounts: [...filas],
       })) as never)
       prismaMock.orderItem.findMany.mockResolvedValue([renglon] as never)
+      prismaMock.orderDiscount.findMany.mockImplementation((async () => [...filas]) as never)
       prismaMock.orderDiscount.create.mockImplementation((async (a: any) => {
         const fila = { id: `od-${filas.length + 1}`, ...a.data }
         filas.push(fila)
