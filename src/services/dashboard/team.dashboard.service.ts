@@ -25,6 +25,15 @@ import { fechaComoDbDate } from './staffPay/periodos'
 import { WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
 import { esCorreoDemo } from '../demo/candadoDemo'
 
+// El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
+// A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
+// Sin saber quién pide (llamadas internas) también se tapa: es lo seguro. Quién es superadmin lo decide el controlador.
+export const PIN_TAPADO = '••••'
+function pinParaQuienPide(pin: string | null, veElPin: boolean): string | null {
+  if (!pin) return null
+  return veElPin ? pin : PIN_TAPADO
+}
+
 interface TeamMember {
   id: string
   staffId: string // The Staff table ID (for order references like servedById, createdById)
@@ -101,6 +110,8 @@ export async function getTeamMembers(
   positionId?: string,
   /** Rol de quien pide EN ESTA SEDE (req.resolvedRole de checkPermission). Sólo un SUPERADMIN ve a otros SUPERADMIN. */
   callerRole?: StaffRole,
+  /** ¿Quien pide es un SUPERADMIN de verdad, también en su «Ver como»? Sólo así recibe el PIN (hz:54570a1c:D1). */
+  veElPin: boolean = callerRole === StaffRole.SUPERADMIN,
 ): Promise<PaginatedTeamResponse> {
   const skip = (page - 1) * pageSize
 
@@ -256,7 +267,7 @@ export async function getTeamMembers(
       active: sv.active && sv.staff.active,
       startDate: sv.startDate,
       endDate: sv.endDate,
-      pin: sv.pin,
+      pin: pinParaQuienPide(sv.pin, veElPin),
       totalSales: orderData.totalSales,
       totalTips: totalTips,
       totalOrders: orderData.totalOrders,
@@ -285,7 +296,7 @@ export async function getTeamMembers(
 /**
  * Get a specific team member
  */
-export async function getTeamMember(venueId: string, teamMemberId: string) {
+export async function getTeamMember(venueId: string, teamMemberId: string, veElPin: boolean = false) {
   const staffVenue = await prisma.staffVenue.findFirst({
     where: {
       id: teamMemberId,
@@ -378,7 +389,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string) {
     active: staffVenue.active,
     startDate: staffVenue.startDate,
     endDate: staffVenue.endDate,
-    pin: staffVenue.pin,
+    pin: pinParaQuienPide(staffVenue.pin, veElPin),
     totalSales,
     totalTips,
     totalOrders,
@@ -1036,7 +1047,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
     active: updatedStaffVenue.active,
     startDate: updatedStaffVenue.startDate,
     endDate: updatedStaffVenue.endDate,
-    pin: updatedStaffVenue.pin,
+    pin: pinParaQuienPide(updatedStaffVenue.pin, updates.callerRole === StaffRole.SUPERADMIN), // «Ver como» no escribe
     totalSales: Number(updatedStaffVenue.totalSales),
     totalTips: Number(updatedStaffVenue.totalTips),
     totalOrders: updatedStaffVenue.totalOrders,

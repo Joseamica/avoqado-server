@@ -3,6 +3,19 @@ import { enlaceParaQuienInvita } from '@/services/dashboard/enlaceDeInvitacion'
 import * as teamService from '../../services/dashboard/team.dashboard.service'
 import { quienAutoriza, quitarPlantillaDactilar } from '../../services/mobile/dactilar/plantillaDactilar.service'
 import { StaffRole } from '@prisma/client'
+import { getRealUserId } from '@/security'
+import { esSuperadminReal } from '@/services/access/rolVigente'
+
+/**
+ * ¿Quien pide recibe los PIN de «Equipo»? Sólo un SUPERADMIN de verdad (hz:54570a1c:D1). En su «Ver como» también: quien mira
+ * sigue siendo él, y la ficha que guardó el panel mientras tanto sirve al salir (el ojo). Sin «Ver como», checkPermission ya
+ * confirmó en la base el rol de esta sede; con «Ver como» se pregunta por la persona real.
+ */
+async function veElPin(req: Request): Promise<boolean> {
+  const ctx = (req as any).authContext
+  if (ctx?.isImpersonating) return esSuperadminReal(getRealUserId(ctx))
+  return (req as any).resolvedRole === StaffRole.SUPERADMIN
+}
 
 export async function getTeamMembers(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -13,7 +26,15 @@ export async function getTeamMembers(req: Request, res: Response, next: NextFunc
     const positionId = req.query.positionId as string | undefined
 
     // resolvedRole = rol de quien pide en ESTA sede (lo pone checkPermission('teams:read')).
-    const result = await teamService.getTeamMembers(venueId, page, pageSize, search, positionId, (req as any).resolvedRole)
+    const result = await teamService.getTeamMembers(
+      venueId,
+      page,
+      pageSize,
+      search,
+      positionId,
+      (req as any).resolvedRole,
+      await veElPin(req),
+    )
     res.status(200).json(result)
   } catch (error) {
     next(error)
@@ -25,7 +46,7 @@ export async function getTeamMember(req: Request, res: Response, next: NextFunct
     const venueId: string = req.params.venueId
     const teamMemberId: string = req.params.teamMemberId
 
-    const teamMember = await teamService.getTeamMember(venueId, teamMemberId)
+    const teamMember = await teamService.getTeamMember(venueId, teamMemberId, await veElPin(req))
     res.status(200).json(teamMember)
   } catch (error) {
     next(error)
