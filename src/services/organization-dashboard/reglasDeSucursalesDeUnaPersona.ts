@@ -12,6 +12,10 @@
  *   2. al DUEÑO de la org sólo lo toca el dueño de la org (comprobación estricta: `StaffOrganization` OWNER) — 403;
  *   3. nadie toca a alguien de rol mayor que el suyo (cuenta el rol más alto que la persona tiene o TUVO en la org,
  *      porque el `upsert` reactiva filas, y su rol de org OWNER/ADMIN) — 403;
+ *   3b. y en CADA sucursal que se agrega o se quita, si quien actúa tiene o TUVO ficha ahí, cuenta esa ficha: un ADMIN de
+ *      A que en B es gerente no le quita B a la ADMIN de B ni le da B con un rol mayor al suyo de B, como en el «Equipo»
+ *      de B (hz:4f44541a:D3). Cuenta también la ficha apagada: si no, bastaba quitarse B uno mismo y repetir. Sin ninguna
+ *      ficha ahí sigue la regla del panel de toda la org, como antes (hz:4f44541a:D5) — 403;
  *   4. nadie se quita su último acceso — 409;
  *   5. nadie se da sucursales a sí mismo, salvo el dueño de la org — 403;
  *   6. no se le devuelven sucursales a quien está dado de baja (`Staff.active=false`); quitárselas sí — 409.
@@ -44,6 +48,8 @@ export async function revisarCambioDeSucursales(p: {
   filasDelObjetivo: ReadonlyArray<{ venueId: string; role: string; active: boolean }>
   /** Las sucursales que quedarían, ya filtradas a las de la org. */
   sucursalesPedidas: readonly string[]
+  /** El rol con que la puerta da de alta las sucursales que se agregan. */
+  rolQueSeDa: string
 }): Promise<RechazoDeSucursales | null> {
   const { orgId, staffId, sesion } = p
 
@@ -74,8 +80,36 @@ export async function revisarCambioDeSucursales(p: {
     return rechazo(403, 'role_above', 'No puedes cambiar las sucursales de alguien con un rol mayor al tuyo.')
   }
 
-  const activas = new Set(p.filasDelObjetivo.filter(f => f.active).map(f => f.venueId))
+  const rolActivoEn = new Map(p.filasDelObjetivo.filter(f => f.active).map(f => [f.venueId, f.role]))
+  const activas = new Set(rolActivoEn.keys())
   const agrega = p.sucursalesPedidas.some(id => !activas.has(id))
+
+  if (!actorEsDuenoDeLaOrg) {
+    const pedidas = new Set(p.sucursalesPedidas)
+    const tocadas = [...p.sucursalesPedidas.filter(id => !activas.has(id)), ...[...activas].filter(id => !pedidas.has(id))]
+    const fichasDelActor = tocadas.length
+      ? await prisma.staffVenue.findMany({
+          where: { staffId: sesion.userId, venueId: { in: tocadas } }, // también la apagada (ver 3b)
+          select: { venueId: true, role: true },
+          take: tocadas.length, // una ficha por sucursal (@@unique staffId+venueId)
+        })
+      : []
+    for (const ficha of fichasDelActor) {
+      const rolDelObjetivoAhi = rolActivoEn.get(ficha.venueId) ?? p.rolQueSeDa
+      const nivelAhi = Math.max(ROLE_HIERARCHY[ficha.role as keyof typeof ROLE_HIERARCHY] ?? 0, nivelEnLaOrg(membresiaDelActor?.role))
+      const nivelDelObjetivoAhi = Math.max(
+        ROLE_HIERARCHY[rolDelObjetivoAhi as keyof typeof ROLE_HIERARCHY] ?? 0,
+        nivelEnLaOrg(membresiaDelObjetivo.role),
+      )
+      if (nivelDelObjetivoAhi > nivelAhi) {
+        return rechazo(
+          403,
+          'role_above',
+          'En una de esas sucursales tu rol es menor al que esa persona tendría ahí: pídeselo a quien la administra.',
+        )
+      }
+    }
+  }
 
   if (staffId === sesion.userId) {
     if (activas.size > 0 && p.sucursalesPedidas.length === 0) {
