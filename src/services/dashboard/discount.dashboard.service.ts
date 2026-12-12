@@ -783,8 +783,20 @@ export async function assignDiscountToCustomer(
     validFrom?: Date
     validUntil?: Date
     maxUses?: number
+    /** Staff.id de quien asigna, para firmar la bitácora si no tiene ficha en la sucursal (hz:0817eb11:D1). */
+    actorStaffId?: string
   },
 ) {
+  const registrarAsignacion = (id: string, reasignado: boolean) =>
+    logAction({
+      staffId: assignedById ?? options?.actorStaffId,
+      venueId,
+      action: 'DISCOUNT_ASSIGNED_TO_CUSTOMER',
+      entity: 'CustomerDiscount',
+      entityId: id,
+      data: { discountId, customerId, reasignado },
+    })
+
   // Verify discount exists and belongs to venue
   const discount = await prisma.discount.findFirst({
     where: { id: discountId, venueId },
@@ -823,7 +835,8 @@ export async function assignDiscountToCustomer(
           validFrom: options?.validFrom ?? existing.validFrom,
           validUntil: options?.validUntil ?? existing.validUntil,
           ...(options?.maxUses !== undefined && { maxUses: options.maxUses }),
-          assignedById,
+          // Quien reasigna se queda como autor; sin ficha, null (no la ficha de quien la asignó antes).
+          assignedById: assignedById ?? null,
         },
         include: {
           discount: { select: { id: true, name: true, type: true, value: true } },
@@ -834,6 +847,7 @@ export async function assignDiscountToCustomer(
         throw esCambioCruzado(error) ? new ConflictError(CAMBIO_CRUZADO) : error
       })
     logger.info(`🎟️ Customer discount updated: ${discount.name} for customer ${customerId}`)
+    registrarAsignacion(updated.id, true)
     return updated
   }
 
@@ -854,6 +868,7 @@ export async function assignDiscountToCustomer(
   })
 
   logger.info(`🎟️ Discount assigned to customer: ${discount.name} -> ${customerId}`)
+  registrarAsignacion(assignment.id, false)
 
   return assignment
 }

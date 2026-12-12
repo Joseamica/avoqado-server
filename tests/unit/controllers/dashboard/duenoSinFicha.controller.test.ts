@@ -62,7 +62,13 @@ describe.each([
     const next = jest.fn()
     await assignDiscountToCustomer(req({ venueId: 'v1', discountId: 'd1' }, { customerId: 'ckzqmqmqm0000qmqmqmqmqmqm' }), r, next)
     expect(next).not.toHaveBeenCalled()
-    expect(discountService.assignDiscountToCustomer).toHaveBeenCalledWith('v1', 'd1', 'ckzqmqmqm0000qmqmqmqmqmqm', ficha, expect.anything())
+    expect(discountService.assignDiscountToCustomer).toHaveBeenCalledWith(
+      'v1',
+      'd1',
+      'ckzqmqmqm0000qmqmqmqmqmqm',
+      ficha,
+      expect.objectContaining({ actorStaffId: 'st1' }),
+    )
   })
 
   it('ajustar puntos: 200 y la bitácora recibe a la persona', async () => {

@@ -218,6 +218,7 @@ export async function assignDiscountToCustomer(req: Request, res: Response, next
       validFrom: body.validFrom,
       validUntil: body.validUntil,
       maxUses: body.maxUses,
+      actorStaffId: authContext?.userId,
     })
 
     res.status(201).json(assignment)
