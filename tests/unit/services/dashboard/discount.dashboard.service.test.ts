@@ -753,13 +753,15 @@ describe('Discount Dashboard Service', () => {
       )
     })
 
-    it('D1 · con ficha: la bitácora se firma con la ficha', async () => {
+    it('D1 · con ficha y persona: la bitácora se firma con la persona (Codex r2 #1); sin persona, con la ficha', async () => {
       const { logAction } = jest.requireMock('@/services/dashboard/activity-log.service')
       prismaMock.discount.findFirst.mockResolvedValue(createMockDiscount())
       prismaMock.customer.findFirst.mockResolvedValue({ id: 'customer-123', venueId: 'venue-123' } as any)
       prismaMock.customerDiscount.findUnique.mockResolvedValue(null)
       prismaMock.customerDiscount.create.mockResolvedValue({ id: 'cd-2' } as any)
       await assignDiscountToCustomer('venue-123', 'discount-123', 'customer-123', 'sv-1', { actorStaffId: 'persona-1' })
+      expect(logAction).toHaveBeenLastCalledWith(expect.objectContaining({ staffId: 'persona-1', entityId: 'cd-2' }))
+      await assignDiscountToCustomer('venue-123', 'discount-123', 'customer-123', 'sv-1')
       expect(logAction).toHaveBeenLastCalledWith(expect.objectContaining({ staffId: 'sv-1', entityId: 'cd-2' }))
     })
 

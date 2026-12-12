@@ -987,7 +987,7 @@ export async function adjustPoints(
   reason: string,
   /** StaffVenue.id (ficha); puede faltar: dueño de la organización sin ficha en esta sucursal (hz:0817eb11:D1). */
   staffId: string | undefined,
-  /** Staff.id de quien ajusta, para firmar la bitácora cuando no hay ficha. */
+  /** Staff.id de quien ajusta: firma la bitácora (si falta, la ficha; Codex r2 #1). */
   actorStaffId?: string,
 ): Promise<{ newBalance: number }> {
   // Validate customer exists and belongs to venue
@@ -1037,7 +1037,7 @@ export async function adjustPoints(
   )
 
   logAction({
-    staffId: staffId ?? actorStaffId,
+    staffId: actorStaffId ?? staffId,
     venueId,
     action: 'LOYALTY_POINTS_ADJUSTED',
     entity: 'Customer',

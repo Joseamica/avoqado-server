@@ -342,7 +342,7 @@ export async function getDiscountById(venueId: string, discountId: string) {
  * @param venueId - Venue ID (multi-tenant filter)
  * @param data - Discount data
  * @param createdById - StaffVenue.id (ficha) de quien lo crea; puede faltar (dueño de la organización sin ficha aquí)
- * @param actorStaffId - Staff.id de quien lo crea, para firmar la bitácora cuando no hay ficha
+ * @param actorStaffId - Staff.id de quien lo crea: firma la bitácora (si falta, la ficha)
  */
 export async function createDiscount(venueId: string, data: CreateDiscountRequest, createdById?: string, actorStaffId?: string) {
   const invalido = validarCambioDeDescuento(null, data as unknown as Record<string, unknown>)
@@ -446,7 +446,7 @@ export async function createDiscount(venueId: string, data: CreateDiscountReques
   logger.info(`🎟️ Discount created: ${discount.name} (${discount.id}) for venue ${venueId}`)
 
   logAction({
-    staffId: createdById ?? actorStaffId,
+    staffId: actorStaffId ?? createdById,
     venueId,
     action: 'DISCOUNT_CREATED',
     entity: 'Discount',
@@ -614,7 +614,7 @@ export async function deleteDiscount(venueId: string, discountId: string): Promi
  * @param venueId - Venue ID (multi-tenant filter)
  * @param discountId - Discount ID to clone
  * @param createdById - StaffVenue.id (ficha) de quien lo clona; puede faltar (dueño de la organización sin ficha aquí)
- * @param actorStaffId - Staff.id de quien lo clona, para firmar la bitácora cuando no hay ficha
+ * @param actorStaffId - Staff.id de quien lo clona: firma la bitácora (si falta, la ficha)
  */
 export async function cloneDiscount(venueId: string, discountId: string, createdById?: string, actorStaffId?: string) {
   const original = await prisma.discount.findFirst({
@@ -685,7 +685,7 @@ export async function cloneDiscount(venueId: string, discountId: string, created
   logger.info(`🎟️ Discount cloned: ${original.name} -> ${clone.name} (${clone.id})`)
 
   logAction({
-    staffId: createdById ?? actorStaffId,
+    staffId: actorStaffId ?? createdById,
     venueId,
     action: 'DISCOUNT_CLONED',
     entity: 'Discount',
@@ -783,13 +783,13 @@ export async function assignDiscountToCustomer(
     validFrom?: Date
     validUntil?: Date
     maxUses?: number
-    /** Staff.id de quien asigna, para firmar la bitácora si no tiene ficha en la sucursal (hz:0817eb11:D1). */
+    /** Staff.id de quien asigna: firma la bitácora (si falta, la ficha), con o sin ficha en la sucursal (hz:0817eb11:D1). */
     actorStaffId?: string
   },
 ) {
   const registrarAsignacion = (id: string, reasignado: boolean) =>
     logAction({
-      staffId: assignedById ?? options?.actorStaffId,
+      staffId: options?.actorStaffId ?? assignedById,
       venueId,
       action: 'DISCOUNT_ASSIGNED_TO_CUSTOMER',
       entity: 'CustomerDiscount',
