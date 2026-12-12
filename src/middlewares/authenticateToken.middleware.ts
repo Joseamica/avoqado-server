@@ -219,7 +219,7 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
       if (!guard.ok) {
         if (guard.clearCookie) res.clearCookie('accessToken')
         res.status(guard.status).json({
-          error: guard.status === 401 ? 'Unauthorized' : 'Forbidden',
+          error: guard.status === 401 ? 'Unauthorized' : guard.status === 503 ? 'ServiceUnavailable' : 'Forbidden',
           code: guard.code,
           message: guard.message,
         })

@@ -19,9 +19,14 @@ jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   },
 }))
 
-// 2. verifyAccess → passthrough in unit tests (gating covered in integration)
+// 2. verifyAccess → passthrough in unit tests (gating covered in integration). Si el encabezado de prueba trae el puesto
+// que RESOLVIÓ verifyAccess para esta sucursal, lo deja en `req.access` como hace el real.
 jest.mock('@/middlewares/verifyAccess.middleware', () => ({
-  verifyAccess: () => (_req: any, _res: any, next: any) => next(),
+  verifyAccess: () => (req: any, _res: any, next: any) => {
+    const role = req.headers['x-test-access-role']
+    if (role) req.access = { role }
+    next()
+  },
 }))
 
 // 3. Service
@@ -79,5 +84,29 @@ describe('GET /venues/:venueId/supervisor/terminals-locations', () => {
 
     expect(res.status).toBe(500)
     expect(res.body).toEqual({ success: false, error: 'boom' })
+  })
+
+  // 🔴 hz:0817eb11:D6: el puesto que decide si ve a TODOS los promotores o sólo a los de su custodia es el que la base resolvió HOY
+  // para esta sucursal (`req.access`), no el que trae el token (24 h).
+  it('token SUPERADMIN pero verifyAccess resolvió MANAGER: el servicio recibe MANAGER (sólo su custodia)', async () => {
+    ;(getSupervisorTerminalLocations as jest.Mock).mockResolvedValue({ terminals: [], trackingEnabled: true })
+
+    await request(makeApp())
+      .get('/venues/v1/supervisor/terminals-locations')
+      .set('x-test-auth-context', JSON.stringify({ userId: 'ex-super', venueId: 'v1', role: 'SUPERADMIN' }))
+      .set('x-test-access-role', 'MANAGER')
+
+    expect(getSupervisorTerminalLocations).toHaveBeenCalledWith(expect.objectContaining({ requesterRole: 'MANAGER' }))
+  })
+
+  it('superadmin de verdad (verifyAccess lo confirma): el servicio recibe SUPERADMIN', async () => {
+    ;(getSupervisorTerminalLocations as jest.Mock).mockResolvedValue({ terminals: [], trackingEnabled: true })
+
+    await request(makeApp())
+      .get('/venues/v1/supervisor/terminals-locations')
+      .set('x-test-auth-context', JSON.stringify({ userId: 'super', venueId: 'v1', role: 'SUPERADMIN' }))
+      .set('x-test-access-role', 'SUPERADMIN')
+
+    expect(getSupervisorTerminalLocations).toHaveBeenCalledWith(expect.objectContaining({ requesterRole: 'SUPERADMIN' }))
   })
 })
