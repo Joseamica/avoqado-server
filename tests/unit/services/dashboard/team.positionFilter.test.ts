@@ -187,3 +187,45 @@ describe('getTeamMember: currentAssignments', () => {
     expect(((await getTeamMember(SEDE, 'sv-staff-a')) as any).currentAssignments).toEqual([])
   })
 })
+
+// hz:4f44541a:D3 — el panel compara el rango de quien mira con el que CUENTA de cada persona: la dueña activa de la
+// organización es DUEÑO aunque su ficha aquí diga otra cosa (campo nuevo y opcional; `role` no cambia).
+describe('rango efectivo de cada persona (D3)', () => {
+  it('la lista marca como OWNER a la dueña de la organización con ficha menor, y deja igual a los demás', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValue([
+      { ...fila('duena'), role: 'MANAGER', staff: { ...fila('duena').staff, organizations: [{ id: 'so-1' }] } },
+      { ...fila('mesero'), staff: { ...fila('mesero').staff, organizations: [] } },
+    ])
+    const r = await getTeamMembers(SEDE, 1, 10)
+    expect(r.data.map(m => [m.role, m.effectiveRole])).toEqual([
+      ['MANAGER', 'OWNER'],
+      ['WAITER', 'WAITER'],
+    ])
+    // Una sola consulta por página: la pertenencia viaja en la misma lectura, acotada a 1.
+    const { include } = prismaMock.staffVenue.findMany.mock.calls[0][0]
+    expect(include.staff.select.organizations).toEqual({
+      where: { organizationId: ORG, role: 'OWNER', isActive: true },
+      select: { id: true },
+      take: 1,
+    })
+  })
+
+  it('la ficha trae el mismo rango efectivo', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({
+      ...fila('duena'),
+      role: 'MANAGER',
+      staffId: 'duena',
+      venue: { name: 'Sede', organization: { name: 'Org' }, timezone: 'America/Mexico_City', organizationId: ORG },
+      plantillaDactilar: null,
+    })
+    prismaMock.staffOrganization.findUnique.mockResolvedValue({ role: 'OWNER', isActive: true } as any)
+    prismaMock.order.aggregate.mockResolvedValue({ _sum: { total: null }, _count: 0 } as any)
+    prismaMock.payment.aggregate.mockResolvedValue({ _sum: { tipAmount: null } } as any)
+    prismaMock.review.aggregate.mockResolvedValue({ _avg: { overallRating: null } } as any)
+    const r = await getTeamMember(SEDE, 'sv-duena')
+    expect(r.role).toBe('MANAGER')
+    expect(r.effectiveRole).toBe('OWNER')
+    expect(r.venue).not.toHaveProperty('organizationId') // el objeto `venue` de la respuesta no cambia
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledTimes(1) // sin una segunda lectura de la ficha
+  })
+})

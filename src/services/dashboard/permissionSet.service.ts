@@ -3,6 +3,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/App
 import { validatePermissionFormat, ungrantablePermissions, conHistorialDelEquipo } from '../../lib/permissions'
 import type { StaffRole } from '@prisma/client'
 import logger from '@/config/logger'
+import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
 import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../schemas/dashboard/permissionSet.schema'
 import { logAction } from './activity-log.service'
 
@@ -101,6 +102,11 @@ export async function create(venueId: string, data: CreatePermissionSetInput, cr
   return permissionSet
 }
 
+const mismaLista = (a: readonly string[], b: readonly string[]) => {
+  const sb = new Set(b)
+  return new Set(a).size === sb.size && a.every(p => sb.has(p))
+}
+
 export async function update(venueId: string, id: string, data: UpdatePermissionSetInput, callerRole?: StaffRole) {
   // Verify it exists and belongs to the venue
   const existing = await prisma.permissionSet.findFirst({
@@ -120,6 +126,9 @@ export async function update(venueId: string, id: string, data: UpdatePermission
   // Quien guarda sin decir nada no cambia el historial del equipo: se queda como lo tenía el conjunto (ver la regla).
   const permissions =
     data.permissions && conHistorialDelEquipo(data.permissions, data.withoutTeamSalesHistory === true, existing.permissions)
+  // Ni cambiarle los permisos a alguien de rango mayor que lo usa (hz:4f44541a:D3). Nombre y color sí: el editor manda la lista
+  // completa aunque no la toque, así que sólo cuenta si la lista de verdad cambia (Codex r2 #4).
+  if (permissions && !mismaLista(permissions, existing.permissions)) await exigirRangoSobreConjunto(venueId, id, callerRole)
 
   const permissionSet = await prisma.permissionSet.update({
     where: { id },
@@ -157,7 +166,7 @@ export async function update(venueId: string, id: string, data: UpdatePermission
   return permissionSet
 }
 
-export async function remove(venueId: string, id: string) {
+export async function remove(venueId: string, id: string, callerRole?: StaffRole) {
   const existing = await prisma.permissionSet.findFirst({
     where: { id, venueId },
     include: { _count: { select: { staffVenues: true } } },
@@ -166,6 +175,8 @@ export async function remove(venueId: string, id: string) {
   if (!existing) {
     throw new NotFoundError('Conjunto de permisos no encontrado')
   }
+  // Borrarlo también le cambia los permisos a quien lo usa (hz:4f44541a:D3).
+  await exigirRangoSobreConjunto(venueId, id, callerRole)
 
   await prisma.permissionSet.delete({ where: { id } })
 

@@ -1,0 +1,88 @@
+/**
+ * Rango de una persona en una sucursal, para decidir si otra la puede tocar (hz:4f44541a:D3).
+ *
+ * Nadie le cambia el PIN, la apaga, la quita del equipo, le quita la huella ni le asigna un conjunto de permisos a alguien de
+ * rango MAYOR al suyo. Mismo rango sí: la regla de siempre del cambio de rol (`canAssignRole`). Antes sólo se revisaba al cambiar
+ * el ROL, y un GERENTE (`teams:update` de fábrica) le ponía PIN nuevo al DUEÑO y autorizaba en la caja a su nombre.
+ *
+ * El dueño activo de la organización cuenta como DUEÑO aunque su fila aquí sea menor, igual que `checkPermission` resuelve a
+ * quien pide (`resolveUserRoleForVenue`).
+ */
+import { OrgRole, StaffRole } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { canAssignRole } from '@/lib/permissions'
+import { ForbiddenError } from '@/errors/AppError'
+
+/** Ser dueña de la organización SUBE a DUEÑO; nunca baja a quien ya está arriba (una ficha de SUPERADMIN sigue siéndolo; Codex r2 #1). */
+export function rolConLaOrganizacion(esDuenaDeLaOrganizacion: boolean, rolLocal: StaffRole): StaffRole {
+  return esDuenaDeLaOrganizacion && canAssignRole(StaffRole.OWNER, rolLocal) ? StaffRole.OWNER : rolLocal
+}
+
+/** El rol con que cuenta una persona cuya ficha local dice `rolLocal`: la dueña activa de la organización cuenta como DUEÑO. */
+export async function rolEfectivo(staffId: string, organizationId: string | null | undefined, rolLocal: StaffRole): Promise<StaffRole> {
+  if (!organizationId) return rolLocal
+  const enLaOrg = await prisma.staffOrganization.findUnique({
+    where: { staffId_organizationId: { staffId, organizationId } },
+    select: { role: true, isActive: true },
+  })
+  return rolConLaOrganizacion(enLaOrg?.role === OrgRole.OWNER && enLaOrg.isActive, rolLocal)
+}
+
+/**
+ * El rol con que cuenta una ficha de ESTA sucursal. `null` si la ficha no es de la sucursal; con `soloActiva`, también si la ficha
+ * o la persona están dadas de baja (quien AUTORIZA con su PIN tiene que seguir activo; Codex r2 #2).
+ */
+export async function rolEfectivoDeFicha(
+  venueId: string,
+  staffVenueId: string,
+  { soloActiva = false }: { soloActiva?: boolean } = {},
+): Promise<StaffRole | null> {
+  const ficha = await prisma.staffVenue.findFirst({
+    where: { id: staffVenueId, venueId, ...(soloActiva && { active: true, staff: { active: true } }) },
+    select: { staffId: true, role: true },
+  })
+  if (!ficha) return null
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
+  return rolEfectivo(ficha.staffId, venue?.organizationId, ficha.role)
+}
+
+/**
+ * Rechaza (403, sin escribir nada) si el miembro es de rango mayor al de quien pide. `callerRole` es el rol de quien pide EN ESTA
+ * sucursal; sin él es una llamada interna y no aplica. Si el miembro no es de la sucursal no decide nada: quien llama contesta su
+ * 404 de siempre.
+ */
+export async function exigirRangoSobreMiembro(venueId: string, teamMemberId: string, callerRole?: StaffRole | null): Promise<void> {
+  if (!callerRole) return
+  const rolDelMiembro = await rolEfectivoDeFicha(venueId, teamMemberId)
+  if (rolDelMiembro && !canAssignRole(callerRole, rolDelMiembro)) {
+    throw new ForbiddenError('No puedes cambiar a alguien con un rol mayor al tuyo.')
+  }
+}
+
+/**
+ * Rechaza (403) cambiar o borrar un conjunto de permisos que usa alguien de rango mayor al de quien pide: sería cambiarle sus
+ * permisos (con un conjunto, la persona tiene EXACTAMENTE lo del conjunto, también el dueño). Dos lecturas acotadas, sin recorrer
+ * a todos los que usan el conjunto.
+ */
+export async function exigirRangoSobreConjunto(venueId: string, permissionSetId: string, callerRole?: StaffRole | null): Promise<void> {
+  if (!callerRole) return
+  const arriba = Object.values(StaffRole).filter(r => !canAssignRole(callerRole, r))
+  if (!arriba.length) return
+  const venue = arriba.includes(StaffRole.OWNER)
+    ? await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
+    : null
+  const alguien = await prisma.staffVenue.findFirst({
+    where: {
+      venueId,
+      permissionSetId,
+      OR: [
+        { role: { in: arriba } },
+        ...(venue
+          ? [{ staff: { organizations: { some: { organizationId: venue.organizationId, role: OrgRole.OWNER, isActive: true } } } }]
+          : []),
+      ],
+    },
+    select: { id: true },
+  })
+  if (alguien) throw new ForbiddenError('Este conjunto lo usa alguien con un rol mayor al tuyo: no lo puedes cambiar.')
+}
