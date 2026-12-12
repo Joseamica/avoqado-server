@@ -50,8 +50,10 @@ async function exigeOwner(authContext: AuthContextShape | undefined, organizatio
 
   if (!organizationId) throw new ForbiddenError('Solo el propietario de este negocio puede hacer esto', 'ORG_OWNER_REQUIRED')
 
+  // hz:0817eb11:D5: la fila activa NO basta; la persona también debe seguir activa (la baja no siempre toca esta fila).
+  // Misma regla que `requireOrgOwner` y `checkOwnerAccess`.
   const ownership = await prisma.staffOrganization.findFirst({
-    where: { staffId: authContext.userId, organizationId, isActive: true, role: 'OWNER' },
+    where: { staffId: authContext.userId, organizationId, isActive: true, role: 'OWNER', staff: { active: true } },
     select: { id: true },
   })
   if (!ownership) {
