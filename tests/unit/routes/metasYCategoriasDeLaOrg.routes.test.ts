@@ -195,28 +195,30 @@ describe('Lecturas de los ajustes de la org: también la dueña de la organizaci
     expect(r.status).toBe(200)
   })
 
-  it('🔴 «Usuarios» no se abre aquí: la dueña de la org sin ficha OWNER sigue sin leer el equipo (lo ordena hz:4f44541a:D4; Codex r2 #2)', async () => {
-    persona({ fichaOwner: false, duenaDeLaOrg: true })
+  // «Usuarios» tiene su propia puerta desde hz:4f44541a:D4: pasa la dueña de la ORGANIZACIÓN (aunque sus fichas sean ADMIN)
+  // y nadie más. Lo que estas dos cuidan sigue igual: leer las metas no abre el equipo a la dueña de UNA tienda.
+  it('🔴 «Usuarios» no se abre con la lectura ampliada: la dueña de UNA tienda no lee el equipo (hz:4f44541a:D4; Codex r2 #2)', async () => {
+    persona({ fichaOwner: true, duenaDeLaOrg: false })
 
     const r = await request(app)
       .get(`/dashboard/organizations/${ORG}/team/otra-persona/activity`)
-      .set('x-test-auth-context', sesion({ role: 'ADMIN' }))
+      .set('x-test-auth-context', sesion({ role: 'OWNER' }))
 
     expect(r.status).toBe(403)
-    expect(r.body.message).toBe('Owner access required for this organization')
+    expect(r.body.code).toBe('ORG_OWNER_REQUIRED')
     expect(prismaMock.activityLog.findMany).not.toHaveBeenCalled()
   })
 
-  it('🔴 la ampliación es sólo para LEER: cambiarle el rol a alguien del equipo sigue pidiendo ficha OWNER (Codex r1 #2)', async () => {
-    persona({ fichaOwner: false, duenaDeLaOrg: true })
+  it('🔴 la ampliación es sólo para LEER: la dueña de UNA tienda no le cambia el rol a alguien del equipo (Codex r1 #2; hz:4f44541a:D4)', async () => {
+    persona({ fichaOwner: true, duenaDeLaOrg: false })
 
     const r = await request(app)
       .patch(`/dashboard/organizations/${ORG}/team/otra-persona/role`)
-      .set('x-test-auth-context', sesion({ role: 'ADMIN' }))
+      .set('x-test-auth-context', sesion({ role: 'OWNER' }))
       .send({ role: 'MANAGER', venueId: VA })
 
     expect(r.status).toBe(403)
-    expect(r.body.message).toBe('Owner access required for this organization')
+    expect(r.body.code).toBe('ORG_OWNER_REQUIRED')
     expect(prismaMock.staffVenue.update).not.toHaveBeenCalled()
   })
 
