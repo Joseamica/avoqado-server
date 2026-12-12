@@ -559,11 +559,16 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       // (`getOrCreateStripeCustomer` lo reclama con un UPDATE condicional) espera, y ya no encuentra el negocio.
       const [bloqueada] = await tomarCandado(
         tx,
-        () => tx.$queryRaw<{ stripeCustomerId: string | null }[]>`
-      SELECT "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
+        () => tx.$queryRaw<{ status: VenueStatus; stripeCustomerId: string | null }[]>`
+      SELECT "status", "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
         { presupuesto },
       )
       if (bloqueada?.stripeCustomerId) throw negocioConCuentaDeCobro()
+      // El estado se leyó antes de bloquear: si Avoqado la cerró mientras tanto, ya no es demo y se conserva (Codex r6 #2 de
+      // hz:82a72277:D2).
+      if (bloqueada && !canDeleteVenue(bloqueada.status)) {
+        throw new BadRequestError('Este negocio ya no es de demostración: no se puede borrar. Vuelve a cargarlo.')
+      }
       // Pago al personal (fase 3, B9): con la fila ya bloqueada, en OTRA sentencia, ve el primer devengo que confirmó quien
       // esperábamos. Una sede con historia de pago al personal no se borra.
       if (await historiaDeSede(tx, venueId)) throw sedeConPagoAlPersonalError('borrar')
@@ -1249,8 +1254,10 @@ export async function convertDemoVenue(
 
     try {
       // Get organization to obtain contact email and name
+      // La organización de la SUCURSAL, no la de la sesión: un dueño con dos organizaciones convierte la demo de la otra desde la
+      // liga, y su cliente de Stripe salía con el correo y el nombre de la organización equivocada (hz:82a72277:D2).
       const organization = await prisma.organization.findUnique({
-        where: { id: orgId },
+        where: { id: existingVenue.organizationId },
         include: {
           staffOrganizations: {
             include: { staff: true },
@@ -1261,7 +1268,7 @@ export async function convertDemoVenue(
       })
 
       if (!organization) {
-        throw new NotFoundError(`Organization with ID ${orgId} not found`)
+        throw new NotFoundError(`Organization with ID ${existingVenue.organizationId} not found`)
       }
 
       // Use organization email or first staff member's email for Stripe customer
@@ -1580,6 +1587,61 @@ const VALID_STATUS_TRANSITIONS: Record<VenueStatus, VenueStatus[]> = {
 }
 
 /**
+ * ¿La sucursal está operativa? La misma lista que usa el selector de sucursal (`switchVenueForStaff`) para dejar entrar a alguien
+ * que no es superadmin. El panel la usa para abrir desde la liga una sucursal de OTRA organización (rumbo A de hz:82a72277:D2):
+ * suspendida o cerrada, conserva el filtro de la organización de la sesión, como antes de D2. Con `oSuspendida` (sólo reactivar)
+ * acepta además la que el dueño suspendió (SUSPENDED): es la salida de lo que la misma liga dejó suspender.
+ */
+export async function sucursalOperativa(venueId: string, opciones: { oSuspendida?: boolean } = {}): Promise<boolean> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+  return !!venue && seAbreDesdeOtraOrganizacion(venue.status, opciones)
+}
+
+function seAbreDesdeOtraOrganizacion(status: VenueStatus, { oSuspendida = false }: { oSuspendida?: boolean } = {}): boolean {
+  return OPERATIONAL_VENUE_STATUSES.includes(status) || (oSuspendida && status === VenueStatus.SUSPENDED)
+}
+
+/**
+ * Guarda el cambio de estado sólo si el estado sigue siendo el que se leyó (CAS, como `venueAdministration.updateVenueStatus` del
+ * SUPERADMIN). Si Avoqado suspende la sucursal entre la lectura y la escritura, el cambio del negocio no se guarda encima de la
+ * suspensión (Codex r5 de hz:82a72277:D2).
+ */
+async function guardarEstadoSiNoCambio(
+  venueId: string,
+  estadoLeido: VenueStatus,
+  data: Prisma.VenueUpdateInput & { status: VenueStatus; suspensionReason: string | null },
+): Promise<Venue> {
+  try {
+    return await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      // Dos personas con el mismo botón a la vez: si ya quedó EXACTAMENTE como pidió (estado y motivo), sale bien, como antes del
+      // CAS (Codex r6 #4 de D2). Con otro motivo no: el suyo no quedó guardado (Codex r7 #1).
+      const ahora = await prisma.venue.findUnique({ where: { id: venueId } })
+      if (ahora?.status === data.status && ahora.suspensionReason === data.suspensionReason) return ahora
+      throw new ConflictError('El estado de la sucursal cambió mientras tanto. Vuelve a cargarla e inténtalo otra vez.')
+    }
+    throw error
+  }
+}
+
+/**
+ * Rumbo A de hz:82a72277:D2, en la MISMA lectura que después usa el CAS (Codex r6 #1): el controlador ya lo revisó con
+ * `sucursalOperativa`, pero si otro la suspende entre esa lectura y ésta, una sucursal de OTRA organización ya no operativa da el
+ * 404 de antes de D2. El superadmin, siempre (como el selector).
+ */
+function exigirOperativaSiEsDeOtraOrganizacion(
+  venue: { id: string; organizationId: string; status: VenueStatus },
+  orgId: string,
+  esSuperadmin?: boolean,
+  opciones: { oSuspendida?: boolean } = {},
+): void {
+  if (venue.organizationId !== orgId && !esSuperadmin && !seAbreDesdeOtraOrganizacion(venue.status, opciones)) {
+    throw new NotFoundError(`Venue with ID ${venue.id} not found`)
+  }
+}
+
+/**
  * Suspend venue (user-initiated)
  * Venue owner or admin can suspend their own venue
  * Staff can no longer login, but all data is retained
@@ -1620,15 +1682,12 @@ export async function suspendVenue(
   }
 
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.SUSPENDED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason,
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.SUSPENDED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason,
+    active: false, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} suspended successfully. Reason: ${reason}`)
@@ -1694,7 +1753,7 @@ export async function closeVenue(
   venueId: string,
   staffId: string,
   reason: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.warn(`⚠️ CLOSING venue ${venueId} permanently (terminal state) by staff ${staffId}`)
 
@@ -1709,6 +1768,7 @@ export async function closeVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin)
 
   // Validate transition - can only close from SUSPENDED or ADMIN_SUSPENDED
   if (!VALID_STATUS_TRANSITIONS[venue.status].includes(VenueStatus.CLOSED)) {
@@ -1717,16 +1777,19 @@ export async function closeVenue(
     )
   }
 
+  // Una suspensión de Avoqado no se vuelve cierre sin el superadmin: el cierre borra su motivo y no tiene vuelta (Codex r4 de
+  // hz:82a72277:D2; misma regla que reactivateVenue). Ningún cliente llama esta ruta.
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
+    throw new BadRequestError('ADMIN_SUSPENDED venues can only be closed by a superadmin.')
+  }
+
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.CLOSED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.CLOSED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
+    active: false, // Backwards compatibility
   })
 
   logger.warn(`⚠️ Venue ${venueId} CLOSED permanently. This action cannot be reversed. Reason: ${reason}`)
@@ -1746,7 +1809,7 @@ export async function reactivateVenue(
   orgId: string,
   venueId: string,
   staffId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.info(`🔓 Reactivating venue ${venueId} by staff ${staffId}`)
 
@@ -1761,9 +1824,11 @@ export async function reactivateVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin, { oSuspendida: true })
 
   // Can only reactivate SUSPENDED venues (user-initiated)
-  // ADMIN_SUSPENDED requires superadmin role (validated in controller via skipOrgCheck)
+  // ADMIN_SUSPENDED sólo la levanta el superadmin: lo dice `esSuperadmin`, NO `skipOrgCheck` (que desde hz:82a72277:D2 también
+  // se prende para el dueño en la sesión del panel).
   if (venue.status !== VenueStatus.SUSPENDED && venue.status !== VenueStatus.ADMIN_SUSPENDED) {
     throw new BadRequestError(
       `Cannot reactivate venue from status ${venue.status}. Only SUSPENDED or ADMIN_SUSPENDED venues can be reactivated.`,
@@ -1771,20 +1836,17 @@ export async function reactivateVenue(
   }
 
   // If ADMIN_SUSPENDED, only superadmin can reactivate
-  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.skipOrgCheck) {
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
     throw new BadRequestError('ADMIN_SUSPENDED venues can only be reactivated by a superadmin.')
   }
 
   // Update venue status back to ACTIVE
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.ACTIVE,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: null, // Clear suspension reason
-      active: true, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.ACTIVE,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: null, // Clear suspension reason
+    active: true, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} reactivated successfully`)
@@ -2089,11 +2151,16 @@ export async function createVenuePlanCheckoutSession(
       slug: true,
       stripeCustomerId: true,
       organizationId: true,
+      status: true,
     },
   })
 
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
+  }
+  // Una sucursal cerrada no contrata un plan: quedaría pagando una suscripción que no puede usar (Codex r5 de hz:82a72277:D2).
+  if (venue.status === VenueStatus.CLOSED) {
+    throw new BadRequestError('La sucursal está cerrada: no se puede contratar un plan para ella.')
   }
 
   // If venue doesn't have Stripe customer, create one (same flow as billing-portal).
@@ -2514,7 +2581,11 @@ async function exigirSinAceptacionNueva(tx: Prisma.TransactionClient, venueId: s
  * @param options - Optional parameters
  * @returns Array of payment methods
  */
-export async function listVenuePaymentMethods(orgId: string, venueId: string, options: { skipOrgCheck?: boolean } = {}) {
+export async function listVenuePaymentMethods(
+  orgId: string,
+  venueId: string,
+  options: { skipOrgCheck?: boolean; puedeElegirPredeterminada?: () => Promise<boolean> } = {},
+) {
   const venue = await prisma.venue.findFirst({
     where: {
       id: venueId,
@@ -2538,8 +2609,9 @@ export async function listVenuePaymentMethods(orgId: string, venueId: string, op
 
   const paymentMethods = await listPaymentMethods(venue.stripeCustomerId)
 
-  // Auto-set first payment method as default if none is set
-  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId) {
+  // Auto-set first payment method as default if none is set. Sólo si quien la abre puede ADMINISTRAR tarjetas en esta sucursal: ver
+  // la lista no puede cambiar qué tarjeta se cobra (Codex r2 de hz:82a72277:D2). Sin la pregunta, no escribe.
+  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId && (await options.puedeElegirPredeterminada?.())) {
     const firstPaymentMethod = paymentMethods[0]
     logger.info('🔄 Auto-setting first payment method as default', {
       venueId,
