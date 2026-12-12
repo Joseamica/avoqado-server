@@ -145,8 +145,8 @@ export async function updateVenue(req: Request<{ venueId: string }, any, any>, r
     const venueId: string = req.params.venueId
     const updateData = sinCamposReservados(req.body) // 400 con la exención de plan o Pago al personal (I4, fase 3)
 
-    // SUPERADMIN can update any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    // Superadmin, o el panel de la persona sobre la sucursal de la liga (checkPermission ya la revisó; hz:82a72277:D2)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     const updatedVenue = await venueDashboardService.updateVenue(orgId, venueId, updateData, {
       skipOrgCheck,
       staffId: req.authContext?.userId, // hz:f32fb920:D6: la bitácora dice quién guardó
@@ -171,8 +171,8 @@ export async function deleteVenue(req: Request<{ venueId: string }>, res: Respon
 
     const venueId: string = req.params.venueId
 
-    // SUPERADMIN can delete any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    // Superadmin, o el panel de la persona sobre la sucursal de la liga (checkPermission ya la revisó; hz:82a72277:D2)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     await venueDashboardService.deleteVenue(orgId, venueId, { skipOrgCheck })
 
     res.status(200).json({
@@ -267,8 +267,8 @@ export async function convertDemoVenue(
       rfc: conversionData.rfc,
     })
 
-    // SUPERADMIN can convert any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    // Superadmin, o el panel de la persona sobre la sucursal de la liga (checkPermission ya la revisó; hz:82a72277:D2)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     const updatedVenue = await venueDashboardService.convertDemoVenue(orgId, venueId, staffId, conversionData, { skipOrgCheck })
 
     res.status(200).json({
@@ -424,7 +424,7 @@ export async function updateVenuePaymentMethod(
     const { paymentMethodId } = req.body
 
     // Call service to update payment method
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     await venueDashboardService.updateVenuePaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
 
     res.status(200).json({
@@ -460,7 +460,7 @@ export async function createBillingPortalSession(
     const { returnUrl } = req.body
 
     // Call service to create billing portal session
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     // Planes editables (B2, Task 7): `flujo` sin revisar; sólo con versión del editor y `PONER_TARJETA` se pide el flujo de la tarjeta.
     const portalUrl = await venueDashboardService.createVenueBillingPortalSession(orgId, venueId, returnUrl, {
       skipOrgCheck,
@@ -492,7 +492,7 @@ export async function listVenuePaymentMethods(req: Request<{ venueId: string }>,
     }
 
     const venueId: string = req.params.venueId
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     const paymentMethods = await venueDashboardService.listVenuePaymentMethods(orgId, venueId, { skipOrgCheck })
 
     res.status(200).json({
@@ -525,7 +525,7 @@ export async function detachVenuePaymentMethod(
 
     const venueId: string = req.params.venueId
     const paymentMethodId: string = req.params.paymentMethodId
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
 
     await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
 
@@ -775,7 +775,7 @@ export async function createVenuePlanCheckoutSession(
     const interval = req.body.interval ?? 'monthly'
     const tier = req.body.tier ?? 'PRO'
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     const checkoutUrl = await venueDashboardService.createVenuePlanCheckoutSession(orgId, venueId, interval, tier, {
       skipOrgCheck,
       primerCobroAnunciado: req.body.primerCobroAnunciado,
@@ -817,7 +817,7 @@ export async function setVenueDefaultPaymentMethod(
 
     const venueId: string = req.params.venueId
     const { paymentMethodId } = req.body
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
 
     await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
 
@@ -846,7 +846,7 @@ export async function createVenueSetupIntent(req: Request<{ venueId: string }>, 
     }
 
     const venueId: string = req.params.venueId
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
 
     const clientSecret = await venueDashboardService.createVenueSetupIntent(orgId, venueId, { skipOrgCheck })
 
@@ -893,7 +893,7 @@ export async function suspendVenue(
 
     logger.info('Suspending venue', { orgId, venueId, userId, reason })
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     const updatedVenue = await venueDashboardService.suspendVenue(orgId, venueId, userId, reason, { skipOrgCheck })
 
     res.status(200).json({
@@ -937,7 +937,7 @@ export async function closeVenue(
 
     logger.info('Closing venue permanently', { orgId, venueId, userId, reason })
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     const updatedVenue = await venueDashboardService.closeVenue(orgId, venueId, userId, reason, { skipOrgCheck })
 
     res.status(200).json({
@@ -972,7 +972,7 @@ export async function reactivateVenue(req: Request<{ venueId: string }>, res: Re
 
     logger.info('Reactivating venue', { orgId, venueId, userId })
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
     const updatedVenue = await venueDashboardService.reactivateVenue(orgId, venueId, userId, { skipOrgCheck })
 
     res.status(200).json({

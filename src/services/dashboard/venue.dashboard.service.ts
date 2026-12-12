@@ -1244,8 +1244,10 @@ export async function convertDemoVenue(
 
     try {
       // Get organization to obtain contact email and name
+      // La organización de la SUCURSAL, no la de la sesión: un dueño con dos organizaciones convierte la demo de la otra desde la
+      // liga, y su cliente de Stripe salía con el correo y el nombre de la organización equivocada (hz:82a72277:D2).
       const organization = await prisma.organization.findUnique({
-        where: { id: orgId },
+        where: { id: existingVenue.organizationId },
         include: {
           staffOrganizations: {
             include: { staff: true },
@@ -1256,7 +1258,7 @@ export async function convertDemoVenue(
       })
 
       if (!organization) {
-        throw new NotFoundError(`Organization with ID ${orgId} not found`)
+        throw new NotFoundError(`Organization with ID ${existingVenue.organizationId} not found`)
       }
 
       // Use organization email or first staff member's email for Stripe customer
