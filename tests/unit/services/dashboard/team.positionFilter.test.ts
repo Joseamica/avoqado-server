@@ -155,7 +155,8 @@ describe('getTeamMembers: superadmins ocultos fuera del total', () => {
       resolvedRole: 'OWNER',
     }
     await getTeamMembersController(req, res, jest.fn())
-    expect(spy).toHaveBeenCalledWith(SEDE, 2, 20, 'ana', PUESTO, 'OWNER')
+    // El último: ¿ve los PIN? Sólo un SUPERADMIN (hz:54570a1c:D1).
+    expect(spy).toHaveBeenCalledWith(SEDE, 2, 20, 'ana', PUESTO, 'OWNER', false)
     spy.mockRestore()
   })
 })
