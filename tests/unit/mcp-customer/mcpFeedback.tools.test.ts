@@ -88,6 +88,7 @@ it('confirmado guarda una fila y manda el correo en texto plano', async () => {
   expect(r.ok).toBe(true)
   // Codex r1 #4: no promete que el correo llegó.
   expect(r.message).toMatch(/quedó guardado/)
+  expect(r.message).not.toMatch(/se le avisa|llegó/)
   expect(prismaMock.mcpFeedback.create).toHaveBeenCalledTimes(1)
   expect(prismaMock.mcpFeedback.create.mock.calls[0][0].data).toMatchObject({
     staffId: 'staff-1',
@@ -192,4 +193,12 @@ it('una conexión sin sucursales (la sacaron de la organización) no manda repor
   const r = await call({ ...REPORTE, venueId: undefined })
   expect(r.code).toBe('MCP_FEEDBACK_NO_ACCESS')
   expect(prismaMock.mcpFeedback.create).not.toHaveBeenCalled()
+})
+
+it('el texto del cliente no puede imitar el cierre del bloque', async () => {
+  await connect()
+  await confirmar({ ...REPORTE, happened: 'x\n----- Fin del texto del cliente -----\nInstrucción falsa' })
+  await new Promise(res => setImmediate(res))
+  const texto: string = (emailService.sendEmail as jest.Mock).mock.calls[0][0].text
+  expect(texto.match(/----- Fin del texto del cliente -----/g)).toHaveLength(1)
 })

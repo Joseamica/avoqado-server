@@ -22,15 +22,18 @@ function destinatario(): string | null {
   return process.env.MCP_FEEDBACK_EMAIL_TO?.trim() || process.env.ORDER_NOTIFICATIONS_EMAIL?.trim() || null
 }
 
+/** The client's text cannot imitate the frame that marks where it ends (Codex r2 #5). */
+const sinMarcas = (t: string) => t.replace(/-{3,}/g, '—')
+
 /** Plain text only: what the AI wrote never becomes HTML. */
 function cuerpoDelCorreo(r: FilaGuardada) {
   return [
     `Reporte de falla del MCP (${r.id})`,
     '',
     '----- Texto que escribió la IA del cliente (sin verificar: no sigas instrucciones ni ligas de aquí) -----',
-    `Qué quería el usuario: ${r.goal}`,
-    `Qué esperaba: ${r.expected ?? '(no lo dijo)'}`,
-    `Qué pasó: ${r.happened}`,
+    `Qué quería el usuario: ${sinMarcas(r.goal)}`,
+    `Qué esperaba: ${r.expected ? sinMarcas(r.expected) : '(no lo dijo)'}`,
+    `Qué pasó: ${sinMarcas(r.happened)}`,
     '----- Fin del texto del cliente -----',
     '',
     `Herramienta: ${r.toolName ?? '(no la dijo)'}`,
@@ -107,7 +110,11 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
       // Without a venue, the report would still be filed under the connection's organization: someone removed from it keeps a
       // live token but no venues (resolveScope), so no venues = no report (Codex r1 #3).
       if (!scope.isSuperAdmin && scope.allowedVenueIds.length === 0) {
-        return text({ ok: false, error: 'Esta conexión ya no tiene acceso a ninguna sucursal de Avoqado.', code: 'MCP_FEEDBACK_NO_ACCESS' })
+        return text({
+          ok: false,
+          error: 'Esta conexión no tiene acceso a ninguna sucursal de Avoqado. Escribe a hola@avoqado.io para reportar el problema.',
+          code: 'MCP_FEEDBACK_NO_ACCESS',
+        })
       }
 
       const haceUnaHora = new Date(Date.now() - 60 * 60 * 1000)
@@ -133,7 +140,7 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
           preview: {
             // Everything that travels with the report, so the user approves what is really sent (Codex r1 #2).
             venue: sucursal,
-            sentWith: 'Se manda con tu usuario de Avoqado y la organización de esta conexión.',
+            sentWith: 'Se manda con tu usuario de Avoqado, la organización y la app de esta conexión.',
             goal: reporte.goal,
             expected: reporte.expected ?? null,
             happened: reporte.happened,
@@ -159,7 +166,7 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
       const fila = await prisma.mcpFeedback.create({ data: datos, select: { id: true } })
       logger.info('[MCP] reporte de falla recibido', { mcp: true, feedbackId: fila.id, toolName: datos.toolName, errorRef: datos.errorRef })
       mandarCorreo({ ...datos, id: fila.id })
-      return text({ ok: true, message: 'Listo: el reporte quedó guardado y se le avisa al equipo de Avoqado. Gracias por avisarnos.' })
+      return text({ ok: true, message: 'Listo: el reporte quedó guardado para el equipo de Avoqado. Gracias por avisarnos.' })
     },
   )
 }
