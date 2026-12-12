@@ -13,7 +13,7 @@ describe('renderOrderInfo — folio y fecha de la VENTA', () => {
       width,
     )
     expect(r[0]).toEqual({ kind: 'text', text: 'CAMBIO', align: 'center', bold: true, double: false })
-    expect(texts(r)[1]).toMatch(/^Orden:\s+ORD-new$/)
+    expect(texts(r)[1]).toMatch(/^Folio:\s+ORD-new$/)
     expect(texts(r)[2]).toMatch(/^De la venta:\s+ORD-orig$/)
   })
 
@@ -34,19 +34,19 @@ describe('renderOrderInfo — folio y fecha de la VENTA', () => {
 
   it('folio, fecha en la zona del venue y tipo', () => {
     expect(texts(renderOrderInfo({ type: 'orderInfo', showOrderType: true }, input(), W))).toEqual([
-      'Orden #:                      42',
+      'Folio:                        42',
       'Fecha:          02/09/2026 12:05',
       'Tipo:                  En tienda',
     ])
   })
   it('🔴 una reimpresión conserva la fecha de la venta y añade la de reimpresión', () => {
     const r = renderOrderInfo({ type: 'orderInfo', showOrderType: false }, input({ reprint: { printedAt: '2026-09-03T15:00:00.000Z' } }), W)
-    expect(texts(r)).toEqual(['Orden #:                      42', 'Fecha:          02/09/2026 12:05', 'Reimpresión:    03/09/2026 09:00'])
+    expect(texts(r)).toEqual(['Folio:                        42', 'Fecha:          02/09/2026 12:05', 'Reimpresión:    03/09/2026 09:00'])
   })
-  it('una devolución lleva título y etiqueta propios', () => {
+  it('un reembolso lleva su título; el número es su folio (glosario D2)', () => {
     const r = renderOrderInfo({ type: 'orderInfo', showOrderType: false }, input({ kind: 'REFUND', orderNumber: 'D-7' }), W)
-    expect(r[0]).toEqual({ kind: 'text', text: 'DEVOLUCIÓN', align: 'center', bold: true, double: false })
-    expect(texts(r)[1]).toBe('Devolución #:                D-7')
+    expect(r[0]).toEqual({ kind: 'text', text: 'REEMBOLSO', align: 'center', bold: true, double: false })
+    expect(texts(r)[1]).toBe('Folio:                       D-7')
   })
 })
 
