@@ -1577,6 +1577,16 @@ const VALID_STATUS_TRANSITIONS: Record<VenueStatus, VenueStatus[]> = {
 }
 
 /**
+ * ¿La sucursal está operativa? La misma lista que usa el selector de sucursal (`switchVenueForStaff`) para dejar entrar a alguien
+ * que no es superadmin. El panel la usa para abrir desde la liga una sucursal de OTRA organización (rumbo A de hz:82a72277:D2):
+ * suspendida o cerrada, conserva el filtro de la organización de la sesión, como antes de D2.
+ */
+export async function sucursalOperativa(venueId: string): Promise<boolean> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+  return !!venue && OPERATIONAL_VENUE_STATUSES.includes(venue.status)
+}
+
+/**
  * Guarda el cambio de estado sólo si el estado sigue siendo el que se leyó (CAS, como `venueAdministration.updateVenueStatus` del
  * SUPERADMIN). Si Avoqado suspende la sucursal entre la lectura y la escritura, el cambio del negocio no se guarda encima de la
  * suspensión (Codex r5 de hz:82a72277:D2).

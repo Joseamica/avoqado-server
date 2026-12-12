@@ -8,7 +8,8 @@
 
 import { Prisma, VenueStatus } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { closeVenue, reactivateVenue, suspendVenue } from '@/services/dashboard/venue.dashboard.service'
+import { closeVenue, reactivateVenue, sucursalOperativa, suspendVenue } from '@/services/dashboard/venue.dashboard.service'
+import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 
 const suspendida = (status: VenueStatus) =>
   prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-b', organizationId: 'org-b', status, name: 'Sucursal B' } as never)
@@ -95,5 +96,25 @@ describe('cambiar el estado sólo si nadie lo cambió mientras tanto', () => {
     suspendida(VenueStatus.ACTIVE)
     prismaMock.venue.update.mockRejectedValueOnce(new Error('se cayó la conexión'))
     await expect(closeVenue('org-a', 'venue-b', 'admin-de-b', 'cierre', { skipOrgCheck: true })).rejects.toThrow('se cayó la conexión')
+  })
+})
+
+// Rumbo A de D2 (founder, tras la parada de Codex r5): la liga abre una sucursal de OTRA organización sólo si está operativa, con la
+// misma lista que el selector de sucursal (`switchVenueForStaff`).
+describe('¿la sucursal de la liga está operativa?', () => {
+  it.each(OPERATIONAL_VENUE_STATUSES)('%s sí', async status => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status } as never)
+    await expect(sucursalOperativa('venue-b')).resolves.toBe(true)
+    expect(prismaMock.venue.findUnique).toHaveBeenLastCalledWith({ where: { id: 'venue-b' }, select: { status: true } })
+  })
+
+  it.each([VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED, VenueStatus.CLOSED])('🔴 %s no', async status => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status } as never)
+    await expect(sucursalOperativa('venue-b')).resolves.toBe(false)
+  })
+
+  it('una que no existe, no', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue(null)
+    await expect(sucursalOperativa('venue-b')).resolves.toBe(false)
   })
 })

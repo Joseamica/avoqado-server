@@ -28,6 +28,7 @@ jest.mock('@/services/dashboard/venue.dashboard.service', () => {
     'closeVenue',
     'reactivateVenue',
     'getVenueBySlug',
+    'sucursalOperativa',
   ]
   const falsos: Record<string, unknown> = {}
   for (const n of nombres) falsos[n] = (...a: unknown[]) => servicio[n](...a)
@@ -101,6 +102,8 @@ beforeEach(() => {
   servicio.createVenueBillingPortalSession.mockResolvedValue('https://stripe.test/portal')
   servicio.createVenuePlanCheckoutSession.mockResolvedValue('https://stripe.test/checkout')
   servicio.createVenueSetupIntent.mockResolvedValue('seti_secret')
+  servicio.sucursalOperativa = jest.fn().mockResolvedValue(true)
+  jest.mocked(esSuperadminDeLaSesion).mockReset().mockResolvedValue(false)
 })
 
 describe('escrituras sobre una sucursal de otra organización del mismo dueño', () => {
@@ -170,5 +173,29 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
 
   it('🔴 cerrar: «sin filtro» NO es «superadmin» (Codex r4: una suspensión de Avoqado no se vuelve cierre)', async () => {
     expect(await opcionesDeLaLlamada('closeVenue', 'closeVenue', sesionDelPanel)).toEqual({ skipOrgCheck: true, esSuperadmin: false })
+  })
+
+  // Rumbo A (founder, tras la parada de Codex r5): como el selector de sucursal, la liga abre una sucursal de OTRA organización sólo
+  // si está operativa. Suspendida o cerrada conserva el filtro: el mismo 404 de antes de D2. De la propia organización, el filtro la
+  // encuentra igual.
+  it('🔴 rumbo A: una sucursal de la liga suspendida o cerrada conserva el filtro en las 13', async () => {
+    servicio.sucursalOperativa.mockResolvedValue(false)
+    for (const [nombre, fn] of RUTAS) {
+      expect(await opcionesDeLaLlamada(nombre, fn, sesionDelPanel)).toMatchObject({ skipOrgCheck: false })
+    }
+    expect(servicio.sucursalOperativa).toHaveBeenCalledWith('venue-de-b')
+  })
+
+  it('regresión: el superadmin sigue sin filtro aunque la sucursal esté suspendida o cerrada (el selector también lo deja)', async () => {
+    servicio.sucursalOperativa.mockResolvedValue(false)
+    jest.mocked(esSuperadminDeLaSesion).mockResolvedValue(true)
+    for (const [nombre, fn] of RUTAS) {
+      expect(await opcionesDeLaLlamada(nombre, fn, sesionDelPanel)).toMatchObject({ skipOrgCheck: true })
+    }
+  })
+
+  it('regresión: una sesión de alcance limitado ni pregunta el estado (conserva el filtro como siempre)', async () => {
+    await opcionesDeLaLlamada('updateVenue', 'updateVenue', { ...sesionDelPanel, isImpersonating: true })
+    expect(servicio.sucursalOperativa).not.toHaveBeenCalled()
   })
 })
