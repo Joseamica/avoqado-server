@@ -8,6 +8,7 @@
  */
 import { Router, Request, Response, NextFunction } from 'express'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
+import { esDuenoDeLaOrgEnSuSesion } from '@/services/access/duenoDeEstaOrganizacion'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { organizationDashboardService } from '../../services/organization-dashboard/organizationDashboard.service'
@@ -60,6 +61,24 @@ export async function requireOrgOwner(req: Request, res: Response, next: NextFun
 const orgOwnerAccess = [authenticateTokenMiddleware, requireOrgOwner]
 
 /**
+ * Para LEER los ajustes de la org (metas, categorías, terminales, checador, zonas): también la dueña de ESTA organización,
+ * aunque en las tiendas no tenga ficha OWNER (hereda OWNER en cada sucursal; hz:f65dda20:D4), y sólo desde su propio panel.
+ * «Usuarios» (/team/*) no pasa por aquí: su puerta la ordena hz:4f44541a:D4 (Codex r1 #2 y r2 #2 de hz:f65dda20:D1).
+ */
+async function laDuenaDeLaOrgTambienLee(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (await esDuenoDeLaOrgEnSuSesion((req as any).authContext, req.params.orgId)) return next()
+    return requireOrgOwner(req, res, next)
+  } catch (error) {
+    next(error)
+  }
+}
+const orgSettingsReadAccess = [authenticateTokenMiddleware, laDuenaDeLaOrgTambienLee]
+// Metas y categorías de la org valen para TODAS las sucursales: las escribe sólo la dueña de la organización (hz:f65dda20:D1).
+const orgGoalsWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
+const orgCategoriesWriteAccess = [authenticateTokenMiddleware, soloElDuenoDeLaOrgCambia('ORG_CATEGORIES')]
+
+/**
  * Middleware: Verify the authenticated user is ANY staff member in the target organization.
  * Used by lookup endpoints (like the promoter dropdown for SIM custody) where the
  * Supervisor — who holds MANAGER role, not OWNER — legitimately needs to see the
@@ -102,13 +121,13 @@ const orgStaffAccess = [authenticateTokenMiddleware, requireOrgStaff]
 /**
  * GET /dashboard/organizations/:orgId/org-goals
  */
-router.get('/org-goals', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-goals', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     // goalResolutionService.getOrgGoals expects venueId and does venue->org lookup internally
     // We need to get any venueId from this org to pass to the service
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     const goals = await goalResolutionService.getOrgGoals(venue.id)
     res.json({ success: true, data: goals })
@@ -120,12 +139,12 @@ router.get('/org-goals', orgOwnerAccess, async (req: Request, res: Response, nex
 /**
  * POST /dashboard/organizations/:orgId/org-goals
  */
-router.post('/org-goals', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/org-goals', orgGoalsWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const { goal, goalType, period } = req.body
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     const created = await goalResolutionService.createOrgGoal(venue.id, {
       goal: Number(goal),
@@ -141,12 +160,12 @@ router.post('/org-goals', orgOwnerAccess, async (req: Request, res: Response, ne
 /**
  * PATCH /dashboard/organizations/:orgId/org-goals/:goalId
  */
-router.patch('/org-goals/:goalId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, goalId } = req.params
     const { goal, goalType, period, active } = req.body
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     const updated = await goalResolutionService.updateOrgGoal(venue.id, goalId, {
       goal: goal !== undefined ? Number(goal) : undefined,
@@ -163,14 +182,14 @@ router.patch('/org-goals/:goalId', orgOwnerAccess, async (req: Request, res: Res
 /**
  * DELETE /dashboard/organizations/:orgId/org-goals/:goalId
  */
-router.delete('/org-goals/:goalId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, goalId } = req.params
     const venue = await prisma.venue.findFirst({ where: { organizationId: orgId }, select: { id: true } })
-    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'No venues found in organization' })
+    if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     await goalResolutionService.deleteOrgGoal(venue.id, goalId)
-    res.json({ success: true, data: { message: 'Org goal deleted' } })
+    res.json({ success: true, data: { message: 'Meta de la organización eliminada' } })
   } catch (error) {
     next(error)
   }
@@ -183,7 +202,7 @@ router.delete('/org-goals/:goalId', orgOwnerAccess, async (req: Request, res: Re
 /**
  * GET /dashboard/organizations/:orgId/org-attendance-config
  */
-router.get('/org-attendance-config', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-attendance-config', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const config = await organizationDashboardService.getOrgAttendanceConfig(orgId)
@@ -225,7 +244,7 @@ router.delete('/org-attendance-config', orgAttendanceWriteAccess, async (req: Re
 /**
  * GET /dashboard/organizations/:orgId/org-tpv-defaults
  */
-router.get('/org-tpv-defaults', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const settings = await organizationDashboardService.getOrgTpvDefaults(orgId)
@@ -262,7 +281,7 @@ router.put(
 /**
  * GET /dashboard/organizations/:orgId/org-tpv-defaults/stats
  */
-router.get('/org-tpv-defaults/stats', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-tpv-defaults/stats', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const stats = await organizationDashboardService.getOrgTpvStats(orgId)
@@ -279,7 +298,7 @@ router.get('/org-tpv-defaults/stats', orgOwnerAccess, async (req: Request, res: 
 /**
  * GET /dashboard/organizations/:orgId/org-categories
  */
-router.get('/org-categories', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/org-categories', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const categories = await prisma.itemCategory.findMany({
@@ -295,7 +314,7 @@ router.get('/org-categories', orgOwnerAccess, async (req: Request, res: Response
 /**
  * POST /dashboard/organizations/:orgId/org-categories
  */
-router.post('/org-categories', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/org-categories', orgCategoriesWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
     const { name, description, suggestedPrice } = req.body ?? {}
@@ -328,7 +347,7 @@ router.post('/org-categories', orgOwnerAccess, async (req: Request, res: Respons
 /**
  * PUT /dashboard/organizations/:orgId/org-categories/:categoryId
  */
-router.put('/org-categories/:categoryId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.put('/org-categories/:categoryId', orgCategoriesWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, categoryId } = req.params
     const { name, description, suggestedPrice } = req.body
@@ -350,11 +369,11 @@ router.put('/org-categories/:categoryId', orgOwnerAccess, async (req: Request, r
 /**
  * DELETE /dashboard/organizations/:orgId/org-categories/:categoryId
  */
-router.delete('/org-categories/:categoryId', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/org-categories/:categoryId', orgCategoriesWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, categoryId } = req.params
     await prisma.itemCategory.delete({ where: { id: categoryId, organizationId: orgId } })
-    res.json({ success: true, data: { message: 'Category deleted' } })
+    res.json({ success: true, data: { message: 'Categoría eliminada' } })
   } catch (error) {
     next(error)
   }
@@ -1123,7 +1142,7 @@ router.get('/team/:staffId/activity', orgOwnerAccess, async (req: Request, res: 
  * GET /dashboard/organizations/:orgId/zones
  * Get zones for the org (for venue grouping in UI).
  */
-router.get('/zones', orgOwnerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/zones', orgSettingsReadAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId } = req.params
 
