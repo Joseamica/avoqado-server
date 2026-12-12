@@ -397,6 +397,10 @@ export async function createStockBatch(
   return batch
 }
 
+/** El mismo aviso en toda recepción de compra a un insumo borrado (el botón del panel se llama «No se tramitará»). */
+export const insumoBorradoNoSeRecibe = (nombre: string) =>
+  new AppError(`No se puede recibir: «${nombre}» se borró del inventario. Márcalo «No se tramitará» o quítalo de la orden.`, 409)
+
 /**
  * El lote, sin bitácora: para un cuerpo que repite el bloqueo mutuo (`withDeadlockRetry`), que no puede llamar a la bitácora
  * (hz:a66e7173:D1). Quien llama escribe su registro tras confirmar, si lo necesita.
@@ -438,6 +442,12 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
   // D14: con el saldo en negativo (ventas que restaron sin lote), lo que entra paga primero esa deuda. El saldo se lee bajo
   // candado y ANTES de que quien llama lo suba (todos suben `currentStock` después de crear el lote); ver `pagarDeudaAlEntrar`.
   const saldoAntes = (await leerSaldoConCandado(client, venueId, rawMaterialId)) ?? rawMaterial.currentStock
+  // hz:e178c47d:D1 (Codex r1 #1): una COMPRA no entra a un insumo borrado (el saldo y su costo quedarían donde ya no se ve). Se relee
+  // con el insumo ya bloqueado: un borrado en curso ya terminó o espera. Lo que no es compra (conteo, producción, regreso) no cambia.
+  if (data.purchaseOrderItemId) {
+    const vigente = await client.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId }, select: { deletedAt: true } })
+    if (vigente?.deletedAt) throw insumoBorradoNoSeRecibe(rawMaterial.name)
+  }
   const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(saldoAntes, normalizedQuantity)
   // Lotes con importe (hz:77bc0e80:D41): el MISMO interruptor con que quien llama decidió su importe y su movimiento; aquí no
   // se vuelve a leer. Apagado, nada de esto: el `data` de abajo es el de hoy.
