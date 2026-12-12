@@ -139,7 +139,7 @@ interface InvitationEmailData {
 }
 
 /**
- * D3 (hz:abdd85a0:D3): el método de pago como lo lee el CLIENTE en su recibo. Cubre los 7 de `PaymentMethod` del schema
+ * D3 (hz:abdd85a0:D3): la forma de pago como la lee el CLIENTE en su ticket. Cubre los 7 de `PaymentMethod` del schema
  * (más CARD/TRANSFER, que mandan clientes viejos); antes 4 llegaban en inglés crudo («DIGITAL_WALLET»).
  * Mismos nombres que «Métodos de pago» del panel (`salesSummaryExportLabels.ts`).
  */
@@ -802,7 +802,7 @@ class EmailService {
   }
 
   async sendReceiptEmail(email: string, data: ReceiptEmailData): Promise<boolean> {
-    const subject = `Recibo #${data.receiptNumber} - ${data.venueName}`
+    const subject = `Ticket #${data.receiptNumber} - ${data.venueName}`
     const currency = data.currency || 'MXN'
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
@@ -869,7 +869,7 @@ class EmailService {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Recibo #${data.receiptNumber} - ${escapeHtml(data.venueName)}</title>
+  <title>Ticket #${data.receiptNumber} - ${escapeHtml(data.venueName)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -893,12 +893,12 @@ class EmailService {
 
     <!-- Receipt Info -->
     <div style="padding: 24px 0; border-bottom: 1px solid #e0e0e0;">
-      <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 400; color: #000;">Recibo #${data.receiptNumber}</h2>
+      <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 400; color: #000;">Ticket #${data.receiptNumber}</h2>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         ${data.orderNumber ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Orden</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">#${escapeHtml(data.orderNumber)}</td></tr>` : ''}
         ${data.paymentDate ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Fecha</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${data.paymentDate}</td></tr>` : ''}
         ${data.processedBy ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Atendido por</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(data.processedBy)}</td></tr>` : ''}
-        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Método de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${formatPaymentMethod(data.paymentMethod)}</td></tr>
+        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Forma de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${formatPaymentMethod(data.paymentMethod)}</td></tr>
       </table>
     </div>
 
@@ -940,7 +940,7 @@ class EmailService {
     <!-- CTA Button -->
     <div style="padding: 32px 0; text-align: center;">
       <a href="${data.receiptUrl}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
-        Ver Recibo Completo
+        Ver ticket completo
       </a>
     </div>
 
@@ -952,7 +952,7 @@ class EmailService {
         <span style="font-size: 16px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
       </div>
       <p style="margin: 0; font-size: 14px; color: #666;">
-        Recibo enviado por ${escapeHtml(data.venueName)} via Avoqado
+        Ticket enviado por ${escapeHtml(data.venueName)} vía Avoqado
       </p>
       <p style="margin: 16px 0 0 0; font-size: 14px;">
         <a href="https://avoqado.io/privacy" style="color: #000; text-decoration: none; font-weight: 600;">Política de Privacidad</a>
@@ -982,12 +982,12 @@ ${data.tipAmount !== undefined && data.tipAmount > 0 ? `Propina: ${formatCurrenc
 ${data.esDevolucion ? 'Total reembolsado' : 'TOTAL'}: ${formatCurrency(data.totalAmount)}
 ${redondeo ? `Redondeo ${redondeo}` : ''}
 
-Método de pago: ${formatPaymentMethod(data.paymentMethod)}
+Forma de pago: ${formatPaymentMethod(data.paymentMethod)}
 
-Ver recibo completo: ${data.receiptUrl}
+Ver ticket completo: ${data.receiptUrl}
 
 Gracias por tu preferencia!
-Recibo enviado por ${data.venueName} via Avoqado
+Ticket enviado por ${data.venueName} vía Avoqado
     `
 
     return this.sendEmail({
@@ -1314,7 +1314,7 @@ ${t.textSignoff}
               'Limite de credito alcanzado',
               'Bloqueo temporal del banco',
             ],
-            cta: 'Actualizar Metodo de Pago',
+            cta: 'Actualizar método de pago',
             footerCompanyLine: 'Servicios Tecnologicos Avo S.A. de C.V.<br>Ciudad de Mexico, Mexico',
             footerHelp: '¿Necesitas ayuda? Contáctanos en cualquier momento o verifica con tu banco.',
             privacy: 'Política de Privacidad',
@@ -1525,7 +1525,7 @@ ${t.textSignoff}
               'Puedes reactivar tu suscripción actualizando tu método de pago',
               `Después del ${cancellationDateFormatted}, la suscripción será cancelada`,
             ],
-            cta: 'Actualizar Metodo de Pago',
+            cta: 'Actualizar método de pago',
             footerHelp: '¿Necesitas ayuda? Contáctanos en cualquier momento.',
             privacy: 'Política de Privacidad',
             textSuspendedHeadline: `Tu suscripción de ${data.featureName} ha sido SUSPENDIDA debido a múltiples intentos de pago fallidos.`,

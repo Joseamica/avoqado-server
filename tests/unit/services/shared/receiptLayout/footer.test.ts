@@ -97,7 +97,7 @@ describe('renderTotals', () => {
 
 describe('renderPayment — el voucher de tarjeta SIEMPRE lleva autorización y referencia', () => {
   it.each([
-    [-5000, 'Devuelto:'],
+    [-5000, 'Reembolsado:'],
     [0, 'Pago:'],
     [5000, 'Pago:'],
   ] as const)('EXCHANGE uses the payment label for signed difference %i', (totalCents, label) => {
@@ -223,17 +223,29 @@ describe('renderQr, renderReference, renderSignature', () => {
   })
   it('P1 sin autofactura la leyenda POR DEFECTO no promete factura; una leyenda propia se respeta', () => {
     const def = renderQr({ type: 'qr', caption: 'Escanea para tu recibo y factura' }, input({ autofacturaAvailable: false }), W)
-    expect(def).toContainEqual({ kind: 'text', text: 'Escanea para tu recibo digital', align: 'center', bold: false, double: false })
+    expect(def).toContainEqual({ kind: 'text', text: 'Escanea para tu ticket digital', align: 'center', bold: false, double: false })
     const propia = renderQr({ type: 'qr', caption: 'Síguenos y factura' }, input({ autofacturaAvailable: false }), W)
     expect(propia).toContainEqual({ kind: 'text', text: 'Síguenos y factura', align: 'center', bold: false, double: false })
-    const desconocido = renderQr({ type: 'qr', caption: 'Escanea para tu recibo y factura' }, input(), 48)
+    const desconocido = renderQr({ type: 'qr', caption: 'Escanea para tu ticket y factura' }, input(), 48)
     expect(desconocido).toContainEqual({
       kind: 'text',
-      text: 'Escanea para tu recibo y factura',
+      text: 'Escanea para tu ticket y factura',
       align: 'center',
       bold: false,
       double: false,
     })
+  })
+  it('D2: la leyenda de fábrica de ANTES (guardada en plantillas viejas) cuenta como de fábrica', () => {
+    const leyenda = (r: ReturnType<typeof renderQr>) => r.filter(l => l.kind === 'text').map(l => (l as { text: string }).text)
+    const vieja = { type: 'qr' as const, caption: 'Escanea para tu recibo y factura' }
+    expect(leyenda(renderQr(vieja, input(), W))).toContain('Escanea para tu ticket y factura')
+    expect(leyenda(renderQr(vieja, input({ autofacturaAvailable: false }), W))).toContain('Escanea para tu ticket digital')
+    const nueva = { type: 'qr' as const, caption: 'Escanea para tu ticket y factura' }
+    expect(leyenda(renderQr(nueva, input({ autofacturaAvailable: false }), W))).toContain('Escanea para tu ticket digital')
+    // regresión: una leyenda propia nunca se toca
+    expect(leyenda(renderQr({ type: 'qr', caption: 'Escanea para tu recibo' }, input({ autofacturaAvailable: false }), W))).toContain(
+      'Escanea para tu recibo',
+    )
   })
   it('referencia: ID y versión según sus interruptores', () => {
     expect(

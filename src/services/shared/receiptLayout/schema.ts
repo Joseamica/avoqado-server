@@ -11,7 +11,17 @@ const emphasis = z.enum(['normal', 'bold', 'double'])
 const textLine = z.string().max(MAX_TEXT_CHARS, `Cada renglón admite hasta ${MAX_TEXT_CHARS} caracteres`)
 
 /** La leyenda de fábrica del QR. Si el negocio no tiene autofactura, se cae a `LABELS.qrSinFactura` (D5). */
-export const QR_DEFAULT_CAPTION = 'Escanea para tu recibo y factura'
+export const QR_DEFAULT_CAPTION = 'Escanea para tu ticket y factura'
+
+/**
+ * La leyenda de fábrica de antes del 12-dic (hz:abdd85a0:D2, «recibo» → «ticket»). Las plantillas ya guardadas la traen
+ * escrita: sigue contando como de fábrica, así que se imprime la de hoy y la de «sin factura» sigue cayendo donde toca.
+ */
+export const QR_DEFAULT_CAPTION_ANTERIOR = 'Escanea para tu recibo y factura'
+
+/** ¿Es la leyenda de fábrica (la de hoy o la de antes)? */
+export const esLeyendaDeFabricaDelQr = (caption: string): boolean =>
+  caption === QR_DEFAULT_CAPTION || caption === QR_DEFAULT_CAPTION_ANTERIOR
 
 /**
  * Catálogo de bloques del ticket (spec § 5.1). Sólo FORMA: los topes por tipo, los
