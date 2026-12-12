@@ -5,6 +5,7 @@
  */
 const tx = {
   $executeRaw: jest.fn(),
+  $queryRaw: jest.fn(),
   supplierPricing: { updateMany: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
 }
 jest.mock('../../../../src/utils/prismaClient', () => ({
@@ -36,11 +37,18 @@ const ligar = (extra: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  tx.supplierPricing.findFirst.mockReset() // una prueba que corta antes (baja) no deja sus respuestas a la siguiente
   jest.useFakeTimers().setSystemTime(AHORA)
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
-  mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM' })
+  mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(20) })
   tx.supplierPricing.create.mockResolvedValue({ id: 'nueva' })
+  costoEnLaBase = new Decimal(20)
+  // Dentro del candado: el proveedor sigue vivo, y el costo del insumo se lee con su fila tomada (Codex r8 #5).
+  tx.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) =>
+    sql.join('?').includes('"RawMaterial"') ? [{ costPerUnit: costoEnLaBase, unit: 'KILOGRAM' }] : [{ id: 'sup_1' }],
+  )
 })
+let costoEnLaBase: Decimal
 afterEach(() => jest.useRealTimers())
 
 const MANANA = new Date('2026-12-12T18:00:00.000Z')
@@ -78,35 +86,36 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     })
   })
 
-  it('una tarifa programada, sin ninguna hoy, se respeta', async () => {
+  it('🔴 sin tarifa hoy y una programada para mañana: hoy queda el costo hasta mañana y la programada no se toca (Codex r5 #2)', async () => {
     hay(null, tarifa('programada', { effectiveFrom: MANANA }))
-    expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'programada' })
-    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+
+    // El navegador va 30 s adelantado: aun así empieza con el reloj del SERVIDOR.
+    await ligar({ onlyIfMissing: true, effectiveFrom: new Date(AHORA.getTime() + 30_000).toISOString() })
+
+    expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: MANANA })
+    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1) // sólo lo que vale hoy (nada); la programada sigue
+    expect(tx.supplierPricing.updateMany.mock.calls[0][0].where).toMatchObject(VIGENTE)
   })
 
   it.each([
     ['en otra unidad', { unit: 'LITER' }],
     ['en $0', { pricePerUnit: new Decimal(0) }],
-  ])('🔴 la de hoy %s no cuenta como suya: se reemplaza por una al costo, que empieza con el reloj del SERVIDOR', async (_n, extra) => {
-    hay(tarifa('inservible', extra))
+  ])(
+    '🔴 la de hoy %s también es suya: no se toca (founder «A»: el precio sólo cambia si el DUEÑO lo escribe; Codex r5 #1)',
+    async (_n, extra) => {
+      hay(tarifa('suya', extra))
 
-    // El navegador va 30 s adelantado: aun así es la de hoy, no una programada que pisaría el precio.
-    await ligar({ onlyIfMissing: true, effectiveFrom: new Date(AHORA.getTime() + 30_000).toISOString() })
+      expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'suya' })
+      expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+      expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+    },
+  )
 
-    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1)
-    expect(tx.supplierPricing.updateMany).toHaveBeenCalledWith({
-      where: { ...VIGENTE, supplierId: 'sup_1', rawMaterialId: 'rm_1' },
-      data: { active: false, effectiveTo: AHORA },
-    })
-    expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: undefined })
-  })
+  it('sin tarifa hoy: un fin pedido por API no pasa a la programada (Codex r7 #1)', async () => {
+    hay(null, tarifa('manana', { effectiveFrom: MANANA }))
 
-  it('🔴 la de hoy inservible y una programada para mañana: la nueva vale hasta mañana y la programada no se toca (Codex r7 #1)', async () => {
-    hay(tarifa('hoy-en-litros', { unit: 'LITER' }), tarifa('manana', { effectiveFrom: MANANA }))
+    await ligar({ onlyIfMissing: true, effectiveTo: '2026-12-20T00:00:00.000Z' })
 
-    await ligar({ onlyIfMissing: true, effectiveTo: '2026-12-20T00:00:00.000Z' }) // un fin pedido por API no pasa a la programada
-
-    expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1) // sólo lo que vale hoy
     expect(tx.supplierPricing.create.mock.calls[0][0].data).toMatchObject({ effectiveFrom: AHORA, effectiveTo: MANANA })
   })
 
@@ -126,5 +135,73 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     expect(tx.supplierPricing.findFirst).not.toHaveBeenCalled()
     expect(tx.supplierPricing.updateMany).toHaveBeenCalledTimes(1)
     expect(tx.supplierPricing.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 D2 (Codex r4 #2): si lo dieron de baja mientras tanto, 400 sin crear ni apagar nada', async () => {
+    tx.$queryRaw.mockResolvedValue([])
+    hay(null)
+
+    await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining('dado de baja'),
+    })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+    expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r9 #4: la hora con que decide se toma DESPUÉS de esperar los candados (una programada que empezó ya cuenta)', async () => {
+    const DESPUES = new Date(AHORA.getTime() + 5_000)
+    tx.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
+      jest.setSystemTime(DESPUES) // la espera del candado
+      return sql.join('?').includes('"RawMaterial"') ? [{ costPerUnit: costoEnLaBase, unit: 'KILOGRAM' }] : [{ id: 'sup_1' }]
+    })
+    hay(tarifa('suya'))
+
+    await ligar({ onlyIfMissing: true })
+
+    expect(tx.supplierPricing.findFirst.mock.calls[0][0].where.effectiveFrom).toEqual({ lte: DESPUES })
+  })
+
+  it('🔴 Codex r8 #5: el costo se lee DENTRO del candado y con la fila del insumo tomada (no el que se leyó antes)', async () => {
+    mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(20) })
+    costoEnLaBase = new Decimal(0) // otro DUEÑO lo dejó en $0 entre la primera lectura y el candado
+    hay(null)
+
+    await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({ statusCode: 400 })
+    const sqlDelCosto = tx.$queryRaw.mock.calls.map(c => (c[0] as string[]).join('?')).find(q => q.includes('"RawMaterial"'))
+    expect(sqlDelCosto).toMatch(/FOR SHARE/)
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.$queryRaw.mock.invocationCallOrder[tx.$queryRaw.mock.calls.findIndex(c => (c[0] as string[]).join('?').includes('"RawMaterial"'))],
+    )
+  })
+
+  it('🔴 Codex r6 #3: «al costo» es el costo del insumo YA guardado ($24), no el de la ficha abierta ($20)', async () => {
+    costoEnLaBase = new Decimal(24)
+    hay(null, tarifa('manana', { effectiveFrom: MANANA }))
+
+    await ligar({ onlyIfMissing: true })
+
+    expect(Number(tx.supplierPricing.create.mock.calls[0][0].data.pricePerUnit)).toBe(24)
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ pricePerUnit: 24 }) }))
+  })
+
+  it('sin la marca, el precio es el que se mandó aunque el insumo cueste otro', async () => {
+    costoEnLaBase = new Decimal(24)
+    await ligar()
+    expect(tx.supplierPricing.create.mock.calls[0][0].data.pricePerUnit).toBe(20)
+  })
+
+  it('🔴 Codex r7 #3: si el costo guardado pasó a $0, no se crea con el de la ficha: 400 y nada cambia', async () => {
+    costoEnLaBase = new Decimal(0)
+    hay(null, tarifa('manana', { effectiveFrom: MANANA }))
+
+    await expect(ligar({ onlyIfMissing: true })).rejects.toMatchObject({ statusCode: 400 })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled() // lanza dentro de la transacción: lo apagado se deshace
+  })
+
+  it('con el costo en $0 pero ya con su tarifa hoy, se conserva sin error', async () => {
+    costoEnLaBase = new Decimal(0)
+    hay(tarifa('suya'))
+    expect(await ligar({ onlyIfMissing: true })).toMatchObject({ id: 'suya' })
   })
 })
