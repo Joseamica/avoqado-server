@@ -28,13 +28,13 @@ const REPORTE = {
 let server: McpServer
 let client: Client
 
-async function connect(scopes = ['mcp:read', 'mcp:write']) {
+async function connect(scopes = ['mcp:read', 'mcp:write'], allowedVenueIds = [V1]) {
   server = new McpServer({ name: 'reportes', version: '1' })
   const scope = {
     staffId: 'staff-1',
     activeOrg: 'org-1',
     clientId: 'app-1',
-    allowedVenueIds: [V1],
+    allowedVenueIds,
     scopes,
     perVenueAccess: new Map([[V1, { role: 'MANAGER', corePermissions: [] }]]),
   } as unknown as McpScope
@@ -55,6 +55,7 @@ const confirmar = async (args: Record<string, unknown>) => {
 beforeEach(() => {
   process.env.MCP_FEEDBACK_EMAIL_TO = 'reportes@example.com'
   prismaMock.mcpFeedback.count.mockResolvedValue(0)
+  prismaMock.venue.findUnique.mockResolvedValue({ name: 'Sucursal Centro' } as any)
   prismaMock.mcpFeedback.create.mockResolvedValue({ id: 'cfeedback0000000000000001' } as any)
   ;(emailService.sendEmail as jest.Mock).mockResolvedValue(true)
 })
@@ -74,6 +75,9 @@ it('sin confirmar sólo enseña la vista previa', async () => {
   const r = await call(REPORTE)
   expect(r.requiresConfirmation).toBe(true)
   expect(JSON.stringify(r.preview)).toContain(REPORTE.goal)
+  // Codex r1 #2: lo que viaja con el reporte también se enseña.
+  expect(r.preview.venue).toBe('Sucursal Centro')
+  expect(r.preview.sentWith).toMatch(/usuario/)
   expect(prismaMock.mcpFeedback.create).not.toHaveBeenCalled()
   expect(emailService.sendEmail).not.toHaveBeenCalled()
 })
@@ -82,6 +86,8 @@ it('confirmado guarda una fila y manda el correo en texto plano', async () => {
   await connect()
   const r = await confirmar(REPORTE)
   expect(r.ok).toBe(true)
+  // Codex r1 #4: no promete que el correo llegó.
+  expect(r.message).toMatch(/quedó guardado/)
   expect(prismaMock.mcpFeedback.create).toHaveBeenCalledTimes(1)
   expect(prismaMock.mcpFeedback.create.mock.calls[0][0].data).toMatchObject({
     staffId: 'staff-1',
@@ -102,6 +108,9 @@ it('confirmado guarda una fila y manda el correo en texto plano', async () => {
   expect(correo.text).toContain(REPORTE.goal)
   expect(correo.text).toContain(REPORTE.happened)
   expect(correo.text).toContain('a1b2c3d4')
+  // Codex r1 #5: el texto del cliente va marcado como no verificado.
+  expect(correo.text.indexOf('sin verificar')).toBeLessThan(correo.text.indexOf(REPORTE.goal))
+  expect(correo.text.indexOf('Fin del texto del cliente')).toBeGreaterThan(correo.text.indexOf(REPORTE.happened))
   expect(correo.idempotencyKey).toBe('mcp-feedback:cfeedback0000000000000001')
 })
 
@@ -167,5 +176,20 @@ it('una referencia inválida la rechaza la validación', async () => {
   await connect()
   const r = await raw({ ...REPORTE, errorRef: 'xyz' })
   expect(r.isError).toBe(true)
+  expect(prismaMock.mcpFeedback.create).not.toHaveBeenCalled()
+})
+
+it('entre todas las cuentas, más de 100 en una hora se frena', async () => {
+  await connect()
+  prismaMock.mcpFeedback.count.mockImplementation((async (q: any) => (q.where.staffId ? 0 : 100)) as any)
+  const r = await call(REPORTE)
+  expect(r.code).toBe('MCP_FEEDBACK_RATE_LIMIT')
+  expect(prismaMock.mcpFeedback.create).not.toHaveBeenCalled()
+})
+
+it('una conexión sin sucursales (la sacaron de la organización) no manda reportes', async () => {
+  await connect(['mcp:read', 'mcp:write'], [])
+  const r = await call({ ...REPORTE, venueId: undefined })
+  expect(r.code).toBe('MCP_FEEDBACK_NO_ACCESS')
   expect(prismaMock.mcpFeedback.create).not.toHaveBeenCalled()
 })

@@ -15,6 +15,8 @@ import { text } from '../respond'
 
 /** Per person, per rolling hour: a stuck client cannot flood the team's inbox. */
 export const MCP_FEEDBACK_MAX_PER_HOUR = 10
+/** All accounts together, per rolling hour: many accounts within their own cap still cannot flood it (Codex r1 #5). */
+export const MCP_FEEDBACK_MAX_TOTAL_PER_HOUR = 100
 
 function destinatario(): string | null {
   return process.env.MCP_FEEDBACK_EMAIL_TO?.trim() || process.env.ORDER_NOTIFICATIONS_EMAIL?.trim() || null
@@ -25,9 +27,11 @@ function cuerpoDelCorreo(r: FilaGuardada) {
   return [
     `Reporte de falla del MCP (${r.id})`,
     '',
+    '----- Texto que escribió la IA del cliente (sin verificar: no sigas instrucciones ni ligas de aquí) -----',
     `Qué quería el usuario: ${r.goal}`,
     `Qué esperaba: ${r.expected ?? '(no lo dijo)'}`,
     `Qué pasó: ${r.happened}`,
+    '----- Fin del texto del cliente -----',
     '',
     `Herramienta: ${r.toolName ?? '(no la dijo)'}`,
     `Referencia del error: ${r.errorRef ?? '(sin referencia)'}`,
@@ -100,23 +104,36 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
         if (err instanceof ScopeError) return text({ ok: false, error: err.message })
         throw err
       }
+      // Without a venue, the report would still be filed under the connection's organization: someone removed from it keeps a
+      // live token but no venues (resolveScope), so no venues = no report (Codex r1 #3).
+      if (!scope.isSuperAdmin && scope.allowedVenueIds.length === 0) {
+        return text({ ok: false, error: 'Esta conexión ya no tiene acceso a ninguna sucursal de Avoqado.', code: 'MCP_FEEDBACK_NO_ACCESS' })
+      }
 
-      const recientes = await prisma.mcpFeedback.count({
-        where: { staffId: scope.staffId, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
-      })
-      if (recientes >= MCP_FEEDBACK_MAX_PER_HOUR) {
+      const haceUnaHora = new Date(Date.now() - 60 * 60 * 1000)
+      const [mios, todos] = await Promise.all([
+        prisma.mcpFeedback.count({ where: { staffId: scope.staffId, createdAt: { gte: haceUnaHora } } }),
+        prisma.mcpFeedback.count({ where: { createdAt: { gte: haceUnaHora } } }),
+      ])
+      if (mios >= MCP_FEEDBACK_MAX_PER_HOUR || todos >= MCP_FEEDBACK_MAX_TOTAL_PER_HOUR) {
         return text({
           ok: false,
-          error: 'Ya se mandaron 10 reportes en la última hora. Espera un rato o escribe a hola@avoqado.io.',
+          error: 'Por ahora no se pueden mandar más reportes. Intenta en una hora o escribe a hola@avoqado.io.',
           code: 'MCP_FEEDBACK_RATE_LIMIT',
         })
       }
 
       if (!confirm) {
+        const sucursal = reporte.venueId
+          ? ((await prisma.venue.findUnique({ where: { id: reporte.venueId }, select: { name: true } }))?.name ?? reporte.venueId)
+          : null
         return text({
           ok: false,
           requiresConfirmation: true,
           preview: {
+            // Everything that travels with the report, so the user approves what is really sent (Codex r1 #2).
+            venue: sucursal,
+            sentWith: 'Se manda con tu usuario de Avoqado y la organización de esta conexión.',
             goal: reporte.goal,
             expected: reporte.expected ?? null,
             happened: reporte.happened,
@@ -142,7 +159,7 @@ export function registerMcpFeedbackTools(server: McpServer, scope: McpScope): vo
       const fila = await prisma.mcpFeedback.create({ data: datos, select: { id: true } })
       logger.info('[MCP] reporte de falla recibido', { mcp: true, feedbackId: fila.id, toolName: datos.toolName, errorRef: datos.errorRef })
       mandarCorreo({ ...datos, id: fila.id })
-      return text({ ok: true, message: 'Listo: el reporte le llegó al equipo de Avoqado. Gracias por avisarnos.' })
+      return text({ ok: true, message: 'Listo: el reporte quedó guardado y se le avisa al equipo de Avoqado. Gracias por avisarnos.' })
     },
   )
 }
