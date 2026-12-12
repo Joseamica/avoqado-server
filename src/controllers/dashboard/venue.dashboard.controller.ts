@@ -101,10 +101,17 @@ async function sinFiltroDeOrganizacion(sesion: Request['authContext']): Promise<
  * Rumbo A del founder, tras la parada de Codex r5: como el selector de sucursal, una sucursal de OTRA organización sólo si está
  * operativa. Suspendida o cerrada conserva el filtro (el 404 de antes de D2); el superadmin, siempre, como en el selector. Una de la
  * propia organización la encuentra igual el filtro. La ficha (`getVenueById`, D4) sigue con `sinFiltroDeOrganizacion`: sólo lee.
+ * Reactivar acepta además la SUSPENDED (`oSuspendida`): es la salida de lo que la misma liga dejó suspender; sin eso la pantalla
+ * «Suspendido» ofrecía «Reactivar Establecimiento» y contestaba «no existe» (full-testing de D2). La de Avoqado (ADMIN_SUSPENDED)
+ * y la cerrada siguen con el filtro.
  */
-async function sinFiltroParaEscribir(sesion: Request['authContext'], venueId: string): Promise<boolean> {
+async function sinFiltroParaEscribir(
+  sesion: Request['authContext'],
+  venueId: string,
+  opciones: { oSuspendida?: boolean } = {},
+): Promise<boolean> {
   if (!(await sinFiltroDeOrganizacion(sesion))) return false
-  return (await venueDashboardService.sucursalOperativa(venueId)) || esSuperadminDeLaSesion(sesion)
+  return (await venueDashboardService.sucursalOperativa(venueId, opciones)) || esSuperadminDeLaSesion(sesion)
 }
 
 export async function getVenueById(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
@@ -995,7 +1002,7 @@ export async function reactivateVenue(req: Request<{ venueId: string }>, res: Re
 
     logger.info('Reactivating venue', { orgId, venueId, userId })
 
-    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId, { oSuspendida: true })
     // «Sin filtro» no es «superadmin»: una suspensión de Avoqado sólo la levanta el superadmin (Codex r1 #1 de hz:82a72277:D2).
     const esSuperadmin = await esSuperadminDeLaSesion(req.authContext)
     const updatedVenue = await venueDashboardService.reactivateVenue(orgId, venueId, userId, { skipOrgCheck, esSuperadmin })

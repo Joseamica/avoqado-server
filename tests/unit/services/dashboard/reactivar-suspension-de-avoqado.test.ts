@@ -27,7 +27,7 @@ describe('reactivar una sucursal suspendida', () => {
 
   // Rumbo A (Codex r6 #1): la regla va en la MISMA lectura que usa el CAS, no sólo en el controlador: si otro la suspende mientras
   // tanto, la de otra organización ya no se levanta.
-  it.each([VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED])(
+  it.each([VenueStatus.ADMIN_SUSPENDED, VenueStatus.CLOSED])(
     '🔴 rumbo A: una %s de OTRA organización no se reactiva desde la liga (404, como antes de D2)',
     async status => {
       suspendida(status)
@@ -35,6 +35,18 @@ describe('reactivar una sucursal suspendida', () => {
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
     },
   )
+
+  // Full-testing de D2: la liga deja SUSPENDER una sucursal de otra organización; sin esto, la pantalla «Suspendido» ofrecía
+  // «Reactivar Establecimiento» y contestaba «no existe». La que el dueño suspendió (SUSPENDED) sí se reactiva desde la liga.
+  it('🔴 la que el dueño suspendió (SUSPENDED) en OTRA organización sí se reactiva desde la liga, con el estado leído', async () => {
+    suspendida(VenueStatus.SUSPENDED)
+    await reactivateVenue('org-a', 'venue-b', 'duena', { skipOrgCheck: true, esSuperadmin: false })
+    expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.venue.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'venue-b', status: VenueStatus.SUSPENDED },
+      data: { status: VenueStatus.ACTIVE, suspensionReason: null },
+    })
+  })
 
   it('regresión: el superadmin sí la levanta', async () => {
     suspendida(VenueStatus.ADMIN_SUSPENDED)
@@ -188,5 +200,17 @@ describe('¿la sucursal de la liga está operativa?', () => {
   it('una que no existe, no', async () => {
     prismaMock.venue.findUnique.mockResolvedValue(null)
     await expect(sucursalOperativa('venue-b')).resolves.toBe(false)
+    await expect(sucursalOperativa('venue-b', { oSuspendida: true })).resolves.toBe(false)
+  })
+
+  it('para reactivar (`oSuspendida`) también la SUSPENDED; la de Avoqado y la cerrada, no', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: VenueStatus.SUSPENDED } as never)
+    await expect(sucursalOperativa('venue-b', { oSuspendida: true })).resolves.toBe(true)
+    for (const status of [VenueStatus.ADMIN_SUSPENDED, VenueStatus.CLOSED]) {
+      prismaMock.venue.findUnique.mockResolvedValue({ status } as never)
+      await expect(sucursalOperativa('venue-b', { oSuspendida: true })).resolves.toBe(false)
+    }
+    prismaMock.venue.findUnique.mockResolvedValue({ status: VenueStatus.ACTIVE } as never)
+    await expect(sucursalOperativa('venue-b', { oSuspendida: true })).resolves.toBe(true)
   })
 })

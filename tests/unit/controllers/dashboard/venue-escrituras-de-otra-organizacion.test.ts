@@ -183,7 +183,16 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
     for (const [nombre, fn] of RUTAS) {
       expect(await opcionesDeLaLlamada(nombre, fn, sesionDelPanel)).toMatchObject({ skipOrgCheck: false })
     }
-    expect(servicio.sucursalOperativa).toHaveBeenCalledWith('venue-de-b')
+    expect(servicio.sucursalOperativa).toHaveBeenCalledWith('venue-de-b', {})
+  })
+
+  // Full-testing de D2: reactivar es la salida de lo que la misma liga dejó suspender; sólo esa ruta acepta la SUSPENDED.
+  it('🔴 sólo reactivar pregunta con `oSuspendida`; las otras 12 piden operativa', async () => {
+    for (const [nombre, fn] of RUTAS) {
+      servicio.sucursalOperativa.mockClear()
+      await opcionesDeLaLlamada(nombre, fn, sesionDelPanel)
+      expect(servicio.sucursalOperativa).toHaveBeenCalledWith('venue-de-b', nombre === 'reactivateVenue' ? { oSuspendida: true } : {})
+    }
   })
 
   it('regresión: el superadmin sigue sin filtro aunque la sucursal esté suspendida o cerrada (el selector también lo deja)', async () => {

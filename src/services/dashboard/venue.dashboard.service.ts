@@ -1584,11 +1584,16 @@ const VALID_STATUS_TRANSITIONS: Record<VenueStatus, VenueStatus[]> = {
 /**
  * ¿La sucursal está operativa? La misma lista que usa el selector de sucursal (`switchVenueForStaff`) para dejar entrar a alguien
  * que no es superadmin. El panel la usa para abrir desde la liga una sucursal de OTRA organización (rumbo A de hz:82a72277:D2):
- * suspendida o cerrada, conserva el filtro de la organización de la sesión, como antes de D2.
+ * suspendida o cerrada, conserva el filtro de la organización de la sesión, como antes de D2. Con `oSuspendida` (sólo reactivar)
+ * acepta además la que el dueño suspendió (SUSPENDED): es la salida de lo que la misma liga dejó suspender.
  */
-export async function sucursalOperativa(venueId: string): Promise<boolean> {
+export async function sucursalOperativa(venueId: string, opciones: { oSuspendida?: boolean } = {}): Promise<boolean> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
-  return !!venue && OPERATIONAL_VENUE_STATUSES.includes(venue.status)
+  return !!venue && seAbreDesdeOtraOrganizacion(venue.status, opciones)
+}
+
+function seAbreDesdeOtraOrganizacion(status: VenueStatus, { oSuspendida = false }: { oSuspendida?: boolean } = {}): boolean {
+  return OPERATIONAL_VENUE_STATUSES.includes(status) || (oSuspendida && status === VenueStatus.SUSPENDED)
 }
 
 /**
@@ -1624,8 +1629,9 @@ function exigirOperativaSiEsDeOtraOrganizacion(
   venue: { id: string; organizationId: string; status: VenueStatus },
   orgId: string,
   esSuperadmin?: boolean,
+  opciones: { oSuspendida?: boolean } = {},
 ): void {
-  if (venue.organizationId !== orgId && !esSuperadmin && !OPERATIONAL_VENUE_STATUSES.includes(venue.status)) {
+  if (venue.organizationId !== orgId && !esSuperadmin && !seAbreDesdeOtraOrganizacion(venue.status, opciones)) {
     throw new NotFoundError(`Venue with ID ${venue.id} not found`)
   }
 }
@@ -1813,7 +1819,7 @@ export async function reactivateVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
-  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin)
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin, { oSuspendida: true })
 
   // Can only reactivate SUSPENDED venues (user-initiated)
   // ADMIN_SUSPENDED sólo la levanta el superadmin: lo dice `esSuperadmin`, NO `skipOrgCheck` (que desde hz:82a72277:D2 también
