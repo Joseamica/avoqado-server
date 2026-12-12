@@ -52,6 +52,7 @@ const hay = (hoy: unknown, programada: unknown = null) =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  tx.supplierPricing.findFirst.mockReset() // una prueba que corta antes (baja) no deja sus respuestas a la siguiente
   jest.useFakeTimers().setSystemTime(AHORA)
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
   mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM' })

@@ -340,7 +340,7 @@ export async function createSupplierPricing(
     // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
     const desde = new Date(data.effectiveFrom)
-    const ahora = new Date()
+    let ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
     // Con `onlyIfMissing` empieza con el reloj del SERVIDOR: un navegador adelantado la mandaría como programada y pisaría el precio.
     let inicio = desde
@@ -348,6 +348,21 @@ export async function createSupplierPricing(
     let condiciones: { minimumQuantity: Decimal; bulkDiscount: Decimal | null } | undefined // D2: las de la tarifa que reemplaza
     const cambiaPrecio = data.replacesPricingId !== undefined
     if (data.onlyIfMissing || cambiaPrecio) {
+      // D2 (Codex r2 #7, r3 #2 y r4 #2): a un proveedor dado de baja no se le guarda precio, ni el que el DUEÑO escribió ni el costo
+      // del insumo; el reorden ya no lo usa. Se lee aquí, con su fila tomada: una baja a la vez espera a este guardado o este ve la baja.
+      const vivo = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Supplier" WHERE id = ${supplierId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL FOR SHARE`
+      if (vivo.length === 0) throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
+      if (data.onlyIfMissing) {
+        // D2 (Codex r6 #3, r7 #3 y r8 #5): «al costo del insumo» es el YA guardado, leído aquí con su fila tomada: un cambio de costo a
+        // la vez espera a este guardado o éste ve el nuevo. Si ya no sirve (en $0 o en otra unidad), se le pide al DUEÑO su precio.
+        const [insumo] = await tx.$queryRaw<{ costPerUnit: Prisma.Decimal | null; unit: string }[]>`
+          SELECT "costPerUnit", "unit"::text AS unit FROM "RawMaterial" WHERE id = ${data.rawMaterialId} FOR SHARE`
+        precio = insumo && insumo.unit === data.unit && new Decimal(insumo.costPerUnit ?? 0).gt(0) ? insumo.costPerUnit : null
+      }
+      // Codex r9 #4: la hora con que se decide se toma DESPUÉS de esperar esos candados: una tarifa programada que empezó mientras
+      // tanto ya cuenta como la de hoy (y da 409 si no es la que el DUEÑO vio).
+      ahora = new Date()
       inicio = ahora
       // D3: guardar un insumo en el panel no pisa el precio propio del proveedor ni su tarifa programada. Decide con la MISMA tarifa
       // que el reorden lee hoy (la vigente más nueva; Codex r7 y r8). D2 (founder «A», Codex r5 #1 y #2): el costo del insumo entra
@@ -361,18 +376,6 @@ export async function createSupplierPricing(
         where: { ...deEsteInsumo, effectiveFrom: { gt: ahora } },
         orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
       })
-      // D2 (Codex r2 #7, r3 #2 y r4 #2): a un proveedor dado de baja no se le guarda precio, ni el que el DUEÑO escribió ni el costo
-      // del insumo; el reorden ya no lo usa. Se lee aquí, con su fila tomada: una baja a la vez espera a este guardado o este ve la baja.
-      const vivo = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM "Supplier" WHERE id = ${supplierId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL FOR SHARE`
-      if (vivo.length === 0) throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
-      if (data.onlyIfMissing) {
-        // D2 (Codex r6 #3, r7 #3 y r8 #5): «al costo del insumo» es el YA guardado, leído aquí con su fila tomada: un cambio de costo a
-        // la vez espera a este guardado o éste ve el nuevo. Si ya no sirve (en $0 o en otra unidad), se le pide al DUEÑO su precio.
-        const [insumo] = await tx.$queryRaw<{ costPerUnit: Prisma.Decimal | null; unit: string }[]>`
-          SELECT "costPerUnit", "unit"::text AS unit FROM "RawMaterial" WHERE id = ${data.rawMaterialId} FOR SHARE`
-        precio = insumo && insumo.unit === data.unit && new Decimal(insumo.costPerUnit ?? 0).gt(0) ? insumo.costPerUnit : null
-      }
       if (cambiaPrecio) {
         // D2: si otro la cambió mientras el DUEÑO editaba, no se pisa. Si la vigente ya trae justo lo que pide (su guardado anterior sí
         // llegó y perdió la respuesta), no hay nada que cambiar; se compara como lo guarda la columna, a 8 decimales (Codex r1 #7).

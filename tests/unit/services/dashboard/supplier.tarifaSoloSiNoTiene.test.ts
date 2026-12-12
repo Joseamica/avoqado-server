@@ -37,6 +37,7 @@ const ligar = (extra: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  tx.supplierPricing.findFirst.mockReset() // una prueba que corta antes (baja) no deja sus respuestas a la siguiente
   jest.useFakeTimers().setSystemTime(AHORA)
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
   mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM', costPerUnit: new Decimal(20) })
@@ -146,6 +147,19 @@ describe('createSupplierPricing con onlyIfMissing (D3)', () => {
     })
     expect(tx.supplierPricing.create).not.toHaveBeenCalled()
     expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 Codex r9 #4: la hora con que decide se toma DESPUÉS de esperar los candados (una programada que empezó ya cuenta)', async () => {
+    const DESPUES = new Date(AHORA.getTime() + 5_000)
+    tx.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => {
+      jest.setSystemTime(DESPUES) // la espera del candado
+      return sql.join('?').includes('"RawMaterial"') ? [{ costPerUnit: costoEnLaBase, unit: 'KILOGRAM' }] : [{ id: 'sup_1' }]
+    })
+    hay(tarifa('suya'))
+
+    await ligar({ onlyIfMissing: true })
+
+    expect(tx.supplierPricing.findFirst.mock.calls[0][0].where.effectiveFrom).toEqual({ lte: DESPUES })
   })
 
   it('🔴 Codex r8 #5: el costo se lee DENTRO del candado y con la fila del insumo tomada (no el que se leyó antes)', async () => {
