@@ -189,7 +189,7 @@ router.delete('/org-goals/:goalId', orgGoalsWriteAccess, async (req: Request, re
     if (!venue) return res.status(404).json({ success: false, error: 'not_found', message: 'La organización no tiene sucursales.' })
 
     await goalResolutionService.deleteOrgGoal(venue.id, goalId)
-    res.json({ success: true, data: { message: 'Org goal deleted' } })
+    res.json({ success: true, data: { message: 'Meta de la organización eliminada' } })
   } catch (error) {
     next(error)
   }
@@ -373,7 +373,7 @@ router.delete('/org-categories/:categoryId', orgCategoriesWriteAccess, async (re
   try {
     const { orgId, categoryId } = req.params
     await prisma.itemCategory.delete({ where: { id: categoryId, organizationId: orgId } })
-    res.json({ success: true, data: { message: 'Category deleted' } })
+    res.json({ success: true, data: { message: 'Categoría eliminada' } })
   } catch (error) {
     next(error)
   }
