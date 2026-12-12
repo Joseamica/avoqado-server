@@ -319,6 +319,11 @@ export async function createSupplierPricing(
   if (!supplier) {
     throw new AppError(`Supplier with ID ${supplierId} not found`, 404)
   }
+  // D2 (Codex r2 #7): el editor enseña la tarifa de un proveedor que ya se dio de baja; el reorden ya no lo usa, así que no se le guarda
+  // otro precio como si todavía surtiera.
+  if (data.replacesPricingId !== undefined && supplier.deletedAt) {
+    throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
+  }
 
   // Verify raw material exists and belongs to venue
   const rawMaterial = await prisma.rawMaterial.findFirst({
@@ -372,7 +377,9 @@ export async function createSupplierPricing(
             deHoy ? { pricingId: deHoy.id, pricePerUnit: new Decimal(deHoy.pricePerUnit).toNumber(), unit: deHoy.unit } : null,
           )
         }
-        condiciones = deHoy ? { minimumQuantity: deHoy.minimumQuantity, bulkDiscount: deHoy.bulkDiscount } : undefined
+        // Codex r2 #1: el mínimo se mide en la unidad de la tarifa; si se corrige la unidad, «desde 10 L» no se vuelve «desde 10 kg».
+        condiciones =
+          deHoy && deHoy.unit === data.unit ? { minimumQuantity: deHoy.minimumQuantity, bulkDiscount: deHoy.bulkDiscount } : undefined
       } else {
         const suya = deHoy ? (deHoy.unit === rawMaterial.unit && new Decimal(deHoy.pricePerUnit).gt(0) ? deHoy : null) : proxima
         if (suya) return { pricing: suya, creada: false }

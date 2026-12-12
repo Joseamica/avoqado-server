@@ -107,6 +107,13 @@ describe('set_supplier_price', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
+  it('🔴 Codex r2 #6: el reintento de $28.123456789 reconoce los $28.12345679 que guardó la base (8 decimales)', async () => {
+    tarifas.findFirst.mockResolvedValue({ id: 'tB2', pricePerUnit: '28.12345679', unit: 'KILOGRAM' })
+    const out = await call({ confirm: true, expectedPricingId: 'tB', pricePerUnit: 28.123456789 })
+    expect(out.ok).toBe(true)
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
   it('un insumo de otra sucursal no se encuentra', async () => {
     ;(prismaMock.rawMaterial.findFirst as jest.Mock).mockResolvedValue(null)
     const out = await call({})

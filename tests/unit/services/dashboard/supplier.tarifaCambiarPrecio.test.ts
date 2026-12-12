@@ -170,3 +170,19 @@ describe('createSupplierPricing al cambiar el precio (Codex r1 #7 y #10)', () =>
     })
   })
 })
+
+describe('createSupplierPricing al cambiar el precio (Codex r2 #1 y #7)', () => {
+  it('🔴 r2 #1: corregir la UNIDAD no se lleva el mínimo ni el descuento (10 L no son 10 kg)', async () => {
+    hay(tarifa('vista', { unit: 'LITER', minimumQuantity: new Decimal(10), bulkDiscount: new Decimal(0.2) }))
+    await cambiar()
+    const data = tx.supplierPricing.create.mock.calls[0][0].data
+    expect(data).toMatchObject({ pricePerUnit: 30, unit: 'KILOGRAM', minimumQuantity: 1 })
+    expect(data.bulkDiscount).toBeUndefined()
+  })
+
+  it('🔴 r2 #7: un proveedor dado de baja no acepta precio nuevo (400 en llano), sin tocar tarifas', async () => {
+    mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1', deletedAt: AYER })
+    await expect(cambiar()).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('dado de baja') })
+    expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+  })
+})

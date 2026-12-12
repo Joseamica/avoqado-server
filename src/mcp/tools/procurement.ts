@@ -22,6 +22,8 @@ import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages
 import { auditMcpWrite, mcpProvenance } from '../audit'
 import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceInventory.schema'
 import { PurchaseOrderStatus } from '@prisma/client'
+import { Decimal } from '@prisma/client/runtime/library'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 
 // Procurement (suppliers + purchase orders) is part of inventory — gate it exactly like the
 // other inventory READ tools: the PREMIUM INVENTORY_TRACKING feature. Reads, so venue-scoped
@@ -338,7 +340,10 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         })
       const stale = () => text({ ok: false, needsInput: true, error: 'Ese precio cambió desde la vista previa. Solicita una nueva.' })
       // Codex r1 #6: si la confirmación anterior sí se guardó y se perdió la respuesta, ya vale lo pedido: no hay nada que repetir.
-      const yaQuedo = vigente?.unit === rawMaterial.unit && num(vigente.pricePerUnit) === pricePerUnit
+      // Se compara como lo guarda la columna, a 8 decimales (Codex r2 #6).
+      const yaQuedo =
+        vigente?.unit === rawMaterial.unit &&
+        new Decimal(vigente.pricePerUnit).eq(new Decimal(pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD))
       if (expectedPricingId !== version) return yaQuedo ? text({ ok: true, venueId, supplierId, rawMaterialId, change }) : stale()
       try {
         await createSupplierPricing(
