@@ -833,6 +833,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
       nivelDelActorEnSucursal: (await esSuperadminDeLaSesion(authContext)) ? ROLE_HIERARCHY.SUPERADMIN : ROLE_HIERARCHY.OWNER,
       filasDelObjetivo: currentAssignments,
       sucursalesPedidas: validVenueIds,
+      rolQueSeDa: currentAssignments.find(a => a.active)?.role || 'VIEWER', // el mismo que da el upsert de abajo
     })
     if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
