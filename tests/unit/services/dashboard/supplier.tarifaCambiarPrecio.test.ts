@@ -5,6 +5,7 @@
  */
 const tx = {
   $executeRaw: jest.fn(),
+  $queryRaw: jest.fn(),
   supplierPricing: { updateMany: jest.fn(), create: jest.fn(), findFirst: jest.fn() },
 }
 jest.mock('../../../../src/utils/prismaClient', () => ({
@@ -55,6 +56,7 @@ beforeEach(() => {
   mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1' })
   mock(prisma.rawMaterial.findFirst).mockResolvedValue({ id: 'rm_1', unit: 'KILOGRAM' })
   tx.supplierPricing.create.mockResolvedValue({ id: 'nueva', effectiveFrom: AHORA })
+  tx.$queryRaw.mockResolvedValue([{ id: 'sup_1' }]) // el proveedor sigue vivo dentro del candado
 })
 afterEach(() => jest.useRealTimers())
 
@@ -179,10 +181,24 @@ describe('createSupplierPricing al cambiar el precio (Codex r2 #1 y #7)', () => 
     expect(data).toMatchObject({ pricePerUnit: 30, unit: 'KILOGRAM', minimumQuantity: 1 })
     expect(data.bulkDiscount).toBeUndefined()
   })
+})
 
-  it('🔴 r2 #7: un proveedor dado de baja no acepta precio nuevo (400 en llano), sin tocar tarifas', async () => {
-    mock(prisma.supplier.findFirst).mockResolvedValue({ id: 'sup_1', deletedAt: AYER })
+describe('createSupplierPricing al cambiar el precio (Codex r3 #2 y #3)', () => {
+  it('🔴 r3 #2: si lo dieron de baja mientras tanto (ya no está vivo dentro del candado), 400 sin crear', async () => {
+    tx.$queryRaw.mockResolvedValue([])
+    hay(tarifa('vista'))
     await expect(cambiar()).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('dado de baja') })
     expect(tx.supplierPricing.create).not.toHaveBeenCalled()
+    expect(tx.supplierPricing.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 r3 #3: el 409 dice el precio real aunque tenga más de 2 decimales ($0.0048, no $0.00)', async () => {
+    hay(tarifa('de-otro', { pricePerUnit: new Decimal('0.0048') }))
+    await expect(cambiar({ pricePerUnit: 0.0055 })).rejects.toMatchObject({ message: expect.stringContaining('$0.0048') })
+  })
+
+  it('el 409 de un precio normal sigue con 2 decimales ($28.00)', async () => {
+    hay(tarifa('de-otro', { pricePerUnit: new Decimal(28) }))
+    await expect(cambiar()).rejects.toMatchObject({ message: expect.stringContaining('$28.00.') })
   })
 })

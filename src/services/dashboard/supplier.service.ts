@@ -285,6 +285,9 @@ export async function deleteSupplier(venueId: string, supplierId: string, staffI
 /**
  * Add or update supplier pricing for a raw material
  */
+/** $28.00, o $0.0048 si tiene más decimales: redondear a 2 diría «$0.00» de un insumo por gramo (Codex r3 #3). */
+const precioEnTexto = (precio: Decimal) => (precio.decimalPlaces() <= 2 ? precio.toFixed(2) : precio.toString())
+
 export async function createSupplierPricing(
   venueId: string,
   supplierId: string,
@@ -318,11 +321,6 @@ export async function createSupplierPricing(
 
   if (!supplier) {
     throw new AppError(`Supplier with ID ${supplierId} not found`, 404)
-  }
-  // D2 (Codex r2 #7): el editor enseña la tarifa de un proveedor que ya se dio de baja; el reorden ya no lo usa, así que no se le guarda
-  // otro precio como si todavía surtiera.
-  if (data.replacesPricingId !== undefined && supplier.deletedAt) {
-    throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
   }
 
   // Verify raw material exists and belongs to venue
@@ -362,6 +360,11 @@ export async function createSupplierPricing(
         orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
       })
       if (cambiaPrecio) {
+        // D2 (Codex r2 #7 y r3 #2): el editor enseña la tarifa de un proveedor dado de baja; el reorden ya no lo usa, así que no se le
+        // guarda otro precio. Se lee aquí, con su fila tomada: una baja a la vez espera a este guardado o este ve la baja.
+        const vivo = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Supplier" WHERE id = ${supplierId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL FOR SHARE`
+        if (vivo.length === 0) throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
         // D2: si otro la cambió mientras el DUEÑO editaba, no se pisa. Si la vigente ya trae justo lo que pide (su guardado anterior sí
         // llegó y perdió la respuesta), no hay nada que cambiar; se compara como lo guarda la columna, a 8 decimales (Codex r1 #7).
         const pedido = new Decimal(data.pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
@@ -369,7 +372,7 @@ export async function createSupplierPricing(
         if ((deHoy?.id ?? null) !== data.replacesPricingId) {
           throw new AppError(
             deHoy
-              ? `El precio de este proveedor cambió mientras editabas: ahora es $${new Decimal(deHoy.pricePerUnit).toFixed(2)}. Vuelve a abrir el insumo.`
+              ? `El precio de este proveedor cambió mientras editabas: ahora es $${precioEnTexto(new Decimal(deHoy.pricePerUnit))}. Vuelve a abrir el insumo.`
               : 'Este proveedor ya no tiene un precio vigente para este insumo. Vuelve a abrir el insumo.',
             409,
             true,
