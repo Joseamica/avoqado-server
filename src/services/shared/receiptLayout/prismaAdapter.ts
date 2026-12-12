@@ -48,6 +48,8 @@ export interface OrderParaTicket {
   discountAmount: Prisma.Decimal | null
   total: Prisma.Decimal
   items: OrderItemParaTicket[]
+  /** El mesero dueño de la cuenta (`Order.servedBy`): es quien imprime «Atendió» (founder 14-oct, como Toast y Square). */
+  servedBy?: { firstName: string | null; lastName: string | null } | null
 }
 
 export interface PaymentParaTicket {
@@ -106,6 +108,10 @@ const ETIQUETA_METODO: Record<string, string> = {
   BANK_TRANSFER: 'Transferencia',
   CRYPTOCURRENCY: 'Cripto',
   OTHER: 'Otro',
+}
+
+function nombreCompleto(p: { firstName: string | null; lastName: string | null } | null | undefined): string | null {
+  return [p?.firstName, p?.lastName].filter(Boolean).join(' ') || null
 }
 
 /** Los últimos cuatro de un PAN enmascarado ("411111******1234" -> "1234"). */
@@ -215,7 +221,8 @@ export function buildReceiptInput(params: {
     tipCents: pesosACentavos(payment.tipAmount) || null,
     totalCents: pesosACentavos(order.total),
     tender: aTender(payment),
-    staffName: [payment.processedBy?.firstName, payment.processedBy?.lastName].filter(Boolean).join(' ') || null,
+    // D3 (hz:abdd85a0:D3): «Atendió» es el mesero de la cuenta; quien cobró sólo si la cuenta no tiene mesero (mostrador).
+    staffName: nombreCompleto(order.servedBy) ?? nombreCompleto(payment.processedBy),
     transactionId: params.transactionId ?? null,
     receiptUrl: payment.receiptUrl,
     areaDeliveryCode: params.areaDeliveryCode ?? null,
