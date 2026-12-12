@@ -499,8 +499,11 @@ export async function listVenuePaymentMethods(req: Request<{ venueId: string }>,
     const userId = req.authContext?.userId
     const paymentMethods = await venueDashboardService.listVenuePaymentMethods(orgId, venueId, {
       skipOrgCheck,
+      // «Ver como» nunca: `staffHasPermissionInVenue` no apaga al superadmin como lo hace `checkPermission` (Codex r3).
       puedeElegirPredeterminada: async () =>
-        !!userId && staffHasPermissionInVenue({ staffId: userId, venueId, permission: 'billing:payment-methods:manage' }),
+        !!userId &&
+        !req.authContext?.isImpersonating &&
+        staffHasPermissionInVenue({ staffId: userId, venueId, permission: 'billing:payment-methods:manage' }),
     })
 
     res.status(200).json({

@@ -33,6 +33,11 @@ jest.mock('@/services/dashboard/venue.dashboard.service', () => {
   for (const n of nombres) falsos[n] = (...a: unknown[]) => servicio[n](...a)
   return { ...real, ...falsos }
 })
+const mockStaffHasPermissionInVenue = jest.fn()
+jest.mock('@/middlewares/checkPermission.middleware', () => ({
+  ...jest.requireActual('@/middlewares/checkPermission.middleware'),
+  staffHasPermissionInVenue: (...a: unknown[]) => mockStaffHasPermissionInVenue(...a),
+}))
 jest.mock('@/services/access/rolVigente', () => ({
   ...jest.requireActual('@/services/access/rolVigente'),
   esSuperadminDeLaSesion: jest.fn().mockResolvedValue(false),
@@ -139,5 +144,27 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
   it('🔴 la lista de tarjetas sólo elige la predeterminada con permiso de administrarlas en ESA sucursal (Codex r2)', async () => {
     const opciones = await opcionesDeLaLlamada('listVenuePaymentMethods', 'listVenuePaymentMethods', sesionDelPanel)
     expect(opciones).toMatchObject({ skipOrgCheck: true, puedeElegirPredeterminada: expect.any(Function) })
+  })
+
+  it('🔴 con «Ver como» la lista nunca elige la tarjeta (Codex r3: el superadmin no se apaga fuera de checkPermission)', async () => {
+    const opciones = (await opcionesDeLaLlamada('listVenuePaymentMethods', 'listVenuePaymentMethods', {
+      ...sesionDelPanel,
+      isImpersonating: true,
+    })) as { puedeElegirPredeterminada: () => Promise<boolean> }
+    mockStaffHasPermissionInVenue.mockResolvedValue(true)
+    await expect(opciones.puedeElegirPredeterminada()).resolves.toBe(false)
+  })
+
+  it('regresión: en la sesión normal del panel la pregunta es el permiso de administrar tarjetas en ESA sucursal', async () => {
+    const opciones = (await opcionesDeLaLlamada('listVenuePaymentMethods', 'listVenuePaymentMethods', sesionDelPanel)) as {
+      puedeElegirPredeterminada: () => Promise<boolean>
+    }
+    mockStaffHasPermissionInVenue.mockResolvedValue(true)
+    await expect(opciones.puedeElegirPredeterminada()).resolves.toBe(true)
+    expect(mockStaffHasPermissionInVenue).toHaveBeenCalledWith({
+      staffId: 'duena',
+      venueId: 'venue-de-b',
+      permission: 'billing:payment-methods:manage',
+    })
   })
 })
