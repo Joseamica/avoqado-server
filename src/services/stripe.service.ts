@@ -24,7 +24,7 @@ import emailService from './email.service'
 import { logAction } from './dashboard/activity-log.service'
 import { daAcceso } from './access/ventanaDeAcceso'
 import { resolvePlanNotificationTarget } from './access/planNotification.service'
-import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { ventaSueltaAbierta } from './access/ventaSuelta'
 import { CODIGOS_DE_PILOTO, PREMIUM_ONLY_SIN_CATALOGO } from './access/basePlan.service'
 import {
@@ -2599,9 +2599,19 @@ export async function listPaymentMethods(customerId: string): Promise<
 /**
  * Detach (delete) a payment method from a customer
  *
+ * hz:54570a1c:D3: sólo si la tarjeta es de ESE cliente. El id llega en la liga: sin esta revisión, quien tuviera el `pm_…` de la
+ * tarjeta de otro negocio se la quitaba. Ajena, suelta o desconocida ⇒ 404, sin tocar nada en Stripe.
+ *
+ * @param customerId - Stripe customer ID of the venue
  * @param paymentMethodId - Stripe payment method ID
  */
-export async function detachPaymentMethod(paymentMethodId: string) {
+export async function detachPaymentMethod(customerId: string, paymentMethodId: string) {
+  const tarjeta = await stripe.paymentMethods.retrieve(paymentMethodId).catch((error: any) => {
+    if (error?.code === 'resource_missing') return null
+    throw error
+  })
+  const cliente = typeof tarjeta?.customer === 'string' ? tarjeta.customer : tarjeta?.customer?.id
+  if (cliente !== customerId) throw new NotFoundError('Método de pago no encontrado')
   await stripe.paymentMethods.detach(paymentMethodId)
   logger.info(`✅ Payment method ${paymentMethodId} detached`)
 }

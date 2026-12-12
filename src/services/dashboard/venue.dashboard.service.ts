@@ -2592,7 +2592,7 @@ export async function detachVenuePaymentMethod(
     throw new BadRequestError('Venue does not have Stripe customer configured')
   }
 
-  await detachPaymentMethod(paymentMethodId)
+  await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
 }
 
