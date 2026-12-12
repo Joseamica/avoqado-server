@@ -237,8 +237,13 @@ export async function assertVenueAccessible(orgId: string, venueId: string, opti
  * Get venue by slug (for KYC resubmission page)
  * Returns minimal venue data with KYC status
  */
-export async function getVenueBySlug(orgId: string, venueSlug: string, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
-  const whereClause: any = { slug: venueSlug }
+export async function getVenueBySlug(
+  orgId: string,
+  venueSlug: string,
+  options?: { skipOrgCheck?: boolean; venueId?: string },
+): Promise<Venue> {
+  // Con `venueId` (la sucursal cuyo permiso ya se revisó) se busca por id: el slug pudo cambiar de dueño entre las dos lecturas.
+  const whereClause: any = options?.venueId ? { id: options.venueId } : { slug: venueSlug }
   if (!options?.skipOrgCheck) {
     whereClause.organizationId = orgId
   }
@@ -2592,7 +2597,7 @@ export async function detachVenuePaymentMethod(
     throw new BadRequestError('Venue does not have Stripe customer configured')
   }
 
-  await detachPaymentMethod(paymentMethodId)
+  await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
 }
 

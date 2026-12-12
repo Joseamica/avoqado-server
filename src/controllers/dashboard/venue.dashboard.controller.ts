@@ -124,7 +124,9 @@ export async function getVenueBySlug(req: Request<{ slug: string }>, res: Respon
 
     // SUPERADMIN can access any venue across organizations
     const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const venue = await venueDashboardService.getVenueBySlug(orgId, slug, { skipOrgCheck })
+    // hz:54570a1c:D2 (Codex r1 #1): se contesta la sucursal cuyo permiso se revisó (`venueIdDesdeElSlug`), aunque el slug cambie
+    // de dueño entre las dos lecturas.
+    const venue = await venueDashboardService.getVenueBySlug(orgId, slug, { skipOrgCheck, venueId: (req.params as any).venueId })
 
     res.status(200).json({
       success: true,
