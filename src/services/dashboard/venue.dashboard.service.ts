@@ -1577,6 +1577,22 @@ const VALID_STATUS_TRANSITIONS: Record<VenueStatus, VenueStatus[]> = {
 }
 
 /**
+ * Guarda el cambio de estado sólo si el estado sigue siendo el que se leyó (CAS, como `venueAdministration.updateVenueStatus` del
+ * SUPERADMIN). Si Avoqado suspende la sucursal entre la lectura y la escritura, el cambio del negocio no se guarda encima de la
+ * suspensión (Codex r5 de hz:82a72277:D2).
+ */
+async function guardarEstadoSiNoCambio(venueId: string, estadoLeido: VenueStatus, data: Prisma.VenueUpdateInput): Promise<Venue> {
+  try {
+    return await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      throw new ConflictError('El estado de la sucursal cambió mientras tanto. Vuelve a cargarla e inténtalo otra vez.')
+    }
+    throw error
+  }
+}
+
+/**
  * Suspend venue (user-initiated)
  * Venue owner or admin can suspend their own venue
  * Staff can no longer login, but all data is retained
@@ -1617,15 +1633,12 @@ export async function suspendVenue(
   }
 
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.SUSPENDED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason,
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.SUSPENDED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason,
+    active: false, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} suspended successfully. Reason: ${reason}`)
@@ -1721,15 +1734,12 @@ export async function closeVenue(
   }
 
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.CLOSED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.CLOSED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
+    active: false, // Backwards compatibility
   })
 
   logger.warn(`⚠️ Venue ${venueId} CLOSED permanently. This action cannot be reversed. Reason: ${reason}`)
@@ -1780,15 +1790,12 @@ export async function reactivateVenue(
   }
 
   // Update venue status back to ACTIVE
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.ACTIVE,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: null, // Clear suspension reason
-      active: true, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.ACTIVE,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: null, // Clear suspension reason
+    active: true, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} reactivated successfully`)
@@ -2093,11 +2100,16 @@ export async function createVenuePlanCheckoutSession(
       slug: true,
       stripeCustomerId: true,
       organizationId: true,
+      status: true,
     },
   })
 
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
+  }
+  // Una sucursal cerrada no contrata un plan: quedaría pagando una suscripción que no puede usar (Codex r5 de hz:82a72277:D2).
+  if (venue.status === VenueStatus.CLOSED) {
+    throw new BadRequestError('La sucursal está cerrada: no se puede contratar un plan para ella.')
   }
 
   // If venue doesn't have Stripe customer, create one (same flow as billing-portal).

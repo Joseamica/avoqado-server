@@ -6,9 +6,9 @@
  * `esSuperadmin`, aparte.
  */
 
-import { VenueStatus } from '@prisma/client'
+import { Prisma, VenueStatus } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
-import { closeVenue, reactivateVenue } from '@/services/dashboard/venue.dashboard.service'
+import { closeVenue, reactivateVenue, suspendVenue } from '@/services/dashboard/venue.dashboard.service'
 
 const suspendida = (status: VenueStatus) =>
   prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-b', organizationId: 'org-b', status, name: 'Sucursal B' } as never)
@@ -60,5 +60,40 @@ describe('cerrar para siempre una sucursal suspendida', () => {
     suspendida(status)
     await closeVenue('org-a', 'venue-b', 'duena', 'cierre', { skipOrgCheck: true, esSuperadmin: false })
     expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
+  })
+})
+
+// Codex r5 de D2: el estado se leía y luego se escribía sólo por id. Si Avoqado suspendía la sucursal entre las dos, el cierre (o la
+// suspensión del negocio) se guardaba encima y borraba la de Avoqado. Ahora se escribe sólo si el estado sigue siendo el leído, como
+// el SUPERADMIN (venueAdministration.updateVenueStatus).
+describe('cambiar el estado sólo si nadie lo cambió mientras tanto', () => {
+  const cambioDeEnMedio = () =>
+    prismaMock.venue.update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('No record was found for an update.', { code: 'P2025', clientVersion: 'test' }),
+    )
+
+  it.each([
+    ['cerrar', () => closeVenue('org-a', 'venue-b', 'admin-de-b', 'cierre', { skipOrgCheck: true })],
+    ['suspender', () => suspendVenue('org-a', 'venue-b', 'admin-de-b', 'vacaciones', { skipOrgCheck: true })],
+  ])('🔴 %s una sucursal ACTIVE escribe con el estado leído y, si cambió, contesta «cambió» sin pisarlo', async (_, accion) => {
+    suspendida(VenueStatus.ACTIVE)
+    cambioDeEnMedio()
+    await expect(accion()).rejects.toThrow(/cambió/)
+    expect(prismaMock.venue.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'venue-b', status: VenueStatus.ACTIVE } }))
+  })
+
+  it('🔴 reactivar también escribe con el estado leído', async () => {
+    suspendida(VenueStatus.SUSPENDED)
+    cambioDeEnMedio()
+    await expect(reactivateVenue('org-a', 'venue-b', 'duena', { skipOrgCheck: true })).rejects.toThrow(/cambió/)
+    expect(prismaMock.venue.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'venue-b', status: VenueStatus.SUSPENDED } }),
+    )
+  })
+
+  it('regresión: otro error de la base no se disfraza de «cambió»', async () => {
+    suspendida(VenueStatus.ACTIVE)
+    prismaMock.venue.update.mockRejectedValueOnce(new Error('se cayó la conexión'))
+    await expect(closeVenue('org-a', 'venue-b', 'admin-de-b', 'cierre', { skipOrgCheck: true })).rejects.toThrow('se cayó la conexión')
   })
 })
