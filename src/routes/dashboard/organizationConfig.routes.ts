@@ -82,14 +82,38 @@ function soloDesdeElPanel(req: Request, _res: Response, next: NextFunction) {
 
 /**
  * Rango (D4): con `orgTeamAccess` quien llama es la dueña de la org o un superadmin, así que el único rango mayor es un
- * superadmin. A él sólo lo cambia otro superadmin. Cuenta también una ficha de superadmin APAGADA: el cambio de estado
- * prende todas las fichas de la persona en la org, y con eso le devolvería el rango (Codex r1 de D4, #6).
+ * superadmin. A él sólo lo cambia otro superadmin DE VERDAD (lo dice la base, no el puesto con que se abrió la sesión:
+ * Codex r3 #2). Cuenta también una ficha de superadmin APAGADA: el cambio de estado prende todas las fichas de la persona
+ * en la org, y con eso le devolvería el rango (Codex r1 de D4, #6).
  */
-async function esDeRangoMayor(authContext: unknown, staffId: string): Promise<boolean> {
-  if (await esSuperadminDeLaSesion(authContext as any)) return false
+async function esDeRangoMayor(authContext: { userId?: string } | undefined, staffId: string): Promise<boolean> {
+  if (authContext?.userId && (await esSuperadminReal(authContext.userId))) return false
   return !!(await prisma.staffVenue.findFirst({ where: { staffId, role: StaffRole.SUPERADMIN }, select: { id: true } }))
 }
 const RANGO_MAYOR = { success: false, error: 'forbidden', message: 'No puedes cambiar a alguien con un rol mayor al tuyo.' }
+
+/**
+ * La persona de la URL (`/team/:staffId/*`), en UN solo lugar para todas sus rutas: miembro VIGENTE de esta organización
+ * (404, como la lista) y, si la ruta cambia algo, sin rango mayor (403). Va después de la puerta: a quien no pasa no se le
+ * confirma si la persona existe. Antes estaba copiado ruta por ruta y en cada ronda de Codex faltaba en alguna (r1-r3 de D4).
+ */
+async function personaDeEstaOrg(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { orgId, staffId } = req.params
+    const miembro = await prisma.staffOrganization.findFirst({
+      where: { staffId, organizationId: orgId, isActive: true },
+      select: { id: true },
+    })
+    if (!miembro) {
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
+    }
+    if (req.method !== 'GET' && (await esDeRangoMayor((req as any).authContext, staffId))) return res.status(403).json(RANGO_MAYOR)
+    next()
+  } catch (error) {
+    next(error)
+  }
+}
+const orgTeamMemberAccess = [...orgTeamAccess, personaDeEstaOrg]
 
 /**
  * Middleware: Verify the authenticated user is ANY staff member in the target organization.
@@ -623,7 +647,7 @@ router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: Nex
  * Update a staff member's role across all their venues in this org.
  * Body: { role: StaffRole }
  */
-router.patch('/team/:staffId/role', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/role', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { role } = req.body as { role: StaffRole }
@@ -644,15 +668,6 @@ router.patch('/team/:staffId/role', orgTeamAccess, async (req: Request, res: Res
     if (!canAssignRole(callerRole, role)) {
       return res.status(403).json({ success: false, error: 'forbidden', message: `No puedes asignar el rol ${role}` })
     }
-
-    // Verify staff belongs to org
-    const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId, isActive: true },
-    })
-    if (!staffOrg) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
-    }
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Get all org venue IDs
     const orgVenues = await prisma.venue.findMany({
@@ -690,7 +705,7 @@ router.patch('/team/:staffId/role', orgTeamAccess, async (req: Request, res: Res
  * Activate/deactivate a staff member across all venues.
  * Body: { active: boolean }
  */
-router.patch('/team/:staffId/status', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { active } = req.body as { active: boolean }
@@ -699,15 +714,6 @@ router.patch('/team/:staffId/status', orgTeamAccess, async (req: Request, res: R
     if (typeof active !== 'boolean') {
       return res.status(400).json({ success: false, error: 'validation', message: 'El campo active debe ser booleano' })
     }
-
-    // Verify staff belongs to org
-    const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId, isActive: true },
-    })
-    if (!staffOrg) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
-    }
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Get all org venue IDs
     const orgVenues = await prisma.venue.findMany({
@@ -782,7 +788,7 @@ router.patch('/team/:staffId/status', orgTeamAccess, async (req: Request, res: R
  * (hz:4f44541a:D4) la puerta es `orgTeamAccess`: sólo la dueña de la org o un superadmin de verdad.
  * Fijado en tests/unit/routes/storesAnalysis.writes.routes.test.ts.
  */
-router.patch('/team/:staffId/venues', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { venueIds } = req.body as { venueIds: string[] }
@@ -827,7 +833,6 @@ router.patch('/team/:staffId/venues', orgTeamAccess, async (req: Request, res: R
       sucursalesPedidas: validVenueIds,
     })
     if (rechazo) return res.status(rechazo.status).json(rechazo.body)
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // ── Safety checks before removing venues ──
     if (toRemove.length > 0) {
@@ -943,7 +948,7 @@ router.patch('/team/:staffId/venues', orgTeamAccess, async (req: Request, res: R
  * Set/update PIN for a staff member across all venues in this org.
  * Body: { pin: string }
  */
-router.patch('/team/:staffId/pin', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { pin } = req.body as { pin: string }
@@ -954,15 +959,6 @@ router.patch('/team/:staffId/pin', orgTeamAccess, async (req: Request, res: Resp
     if (motivoPin) {
       return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
-
-    // Verify staff belongs to org
-    const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId, isActive: true },
-    })
-    if (!staffOrg) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
-    }
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
 
     // Get all org venue IDs
     const orgVenues = await prisma.venue.findMany({
@@ -1045,21 +1041,13 @@ router.patch('/team/:staffId/pin', orgTeamAccess, async (req: Request, res: Resp
  *
  * Body: { employeeCode: string | null } — null/empty clears the code.
  */
-router.patch('/team/:staffId/employee-code', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/team/:staffId/employee-code', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const { employeeCode } = req.body as { employeeCode: string | null | undefined }
     const authContext = (req as any).authContext
 
-    // Verify staff belongs to org (tenant isolation)
-    const staffOrg = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId, isActive: true },
-    })
-    if (!staffOrg) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
-    }
-    if (await esDeRangoMayor(authContext, staffId)) return res.status(403).json(RANGO_MAYOR)
-
+    // Miembro vigente de esta org y sin rango mayor: `personaDeEstaOrg`.
     // Normalize: trim and treat empty string as null. No format/length
     // enforcement at the API layer — the schema column is freeform String?.
     const normalized = typeof employeeCode === 'string' ? employeeCode.trim() : null
@@ -1089,7 +1077,7 @@ router.patch('/team/:staffId/employee-code', orgTeamAccess, async (req: Request,
  * POST /dashboard/organizations/:orgId/team/:staffId/reset-password
  * Manda al correo del empleado un enlace para elegir una contraseña nueva (decisión B, 24-sep).
  */
-router.post('/team/:staffId/reset-password', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/team/:staffId/reset-password', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
     const authContext = (req as any).authContext
@@ -1115,18 +1103,9 @@ router.post('/team/:staffId/reset-password', orgTeamAccess, async (req: Request,
  * GET /dashboard/organizations/:orgId/team/:staffId/activity
  * Returns activity log entries for a specific staff member across all org venues.
  */
-router.get('/team/:staffId/activity', orgTeamAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/team/:staffId/activity', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orgId, staffId } = req.params
-
-    // Como la lista: quien ya no es de la organización no se lee desde aquí (Codex r2 de D4).
-    const miembro = await prisma.staffOrganization.findFirst({
-      where: { staffId, organizationId: orgId, isActive: true },
-      select: { id: true },
-    })
-    if (!miembro) {
-      return res.status(404).json({ success: false, error: 'not_found', message: 'Staff not found in this organization' })
-    }
 
     // Get all org venue IDs to query activity across all venues
     const orgVenues = await prisma.venue.findMany({

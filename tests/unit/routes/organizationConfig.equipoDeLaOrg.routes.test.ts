@@ -15,6 +15,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import request from 'supertest'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { organizationDashboardService } from '@/services/organization-dashboard/organizationDashboard.service'
 
 jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   authenticateTokenMiddleware: (req: any, _res: any, next: any) => {
@@ -46,6 +47,8 @@ const FICHAS = [
   { staffId: 'ex-super-en-org', venueId: VA, role: 'SUPERADMIN', active: false }, // su ficha de superadmin está APAGADA
   { staffId: 'ex-super-en-org', venueId: VB, role: 'CASHIER', active: false },
   { staffId: 'ex-miembro', venueId: VB, role: 'CASHIER', active: true }, // soporte lo sacó de la organización; su ficha sigue
+  { staffId: 'super-y-duena', venueId: 'venue-plataforma', role: 'SUPERADMIN', active: true }, // superadmin de verdad…
+  { staffId: 'super-y-duena', venueId: VB, role: 'ADMIN', active: true }, // …que entró al panel por su ficha ADMIN de B
 ]
 /** Filas `StaffOrganization` de ORG. */
 const MIEMBROS = [
@@ -57,6 +60,7 @@ const MIEMBROS = [
   { staffId: 'ex-super-en-org', role: 'MEMBER', isActive: true },
   { staffId: 'dueno-org-baja', role: 'OWNER', isActive: true }, // fila de dueña viva, pero la persona está dada de baja
   { staffId: 'ex-miembro', role: 'MEMBER', isActive: false }, // ya no es de la organización (no sale en la lista)
+  { staffId: 'super-y-duena', role: 'OWNER', isActive: true },
 ]
 const DADOS_DE_BAJA = new Set(['dueno-org-baja'])
 const ROL_DEL_TOKEN: Record<string, string> = {
@@ -66,6 +70,7 @@ const ROL_DEL_TOKEN: Record<string, string> = {
   'super-1': 'SUPERADMIN',
   'ex-super': 'SUPERADMIN', // el token dice superadmin; la base ya no
   'dueno-org-baja': 'OWNER',
+  'super-y-duena': 'ADMIN', // la sesión dice su puesto en la sucursal; la base dice superadmin
 }
 
 function coincide(filtro: unknown, valor: string): boolean {
@@ -332,6 +337,13 @@ describe('🔴 quien ya no es de la organización (soporte lo sacó) no se cambi
     expect(prismaMock.staff.update).not.toHaveBeenCalled()
   })
 
+  it('enlace de contraseña → 404 sin mandar nada', async () => {
+    const res = await request(app()).post(`${BASE}/ex-miembro/reset-password`).set(como('dueno-org'))
+
+    expect(res.status).toBe(404)
+    expect(organizationDashboardService.resetUserPassword).not.toHaveBeenCalled()
+  })
+
   it('«Actividad» → 404 sin leer la bitácora', async () => {
     const res = await request(app()).get(`${BASE}/ex-miembro/activity`).set(como('dueno-org'))
 
@@ -347,6 +359,27 @@ describe('🔴 rango también en sucursales e ID interno (Codex r2 de D4)', () =
     expect(res.status).toBe(403)
     expect(res.body.message).toBe('No puedes cambiar a alguien con un rol mayor al tuyo.')
     expect(prismaMock.staff.update).not.toHaveBeenCalled()
+  })
+
+  it('ni le manda el enlace de contraseña → 403, sin mandar nada', async () => {
+    const res = await request(app()).post(`${BASE}/super-en-org/reset-password`).set(como('dueno-org'))
+
+    expect(res.status).toBe(403)
+    expect(res.body.message).toBe('No puedes cambiar a alguien con un rol mayor al tuyo.')
+    expect(organizationDashboardService.resetUserPassword).not.toHaveBeenCalled()
+  })
+
+  it('leer su «Actividad» sí se puede (el rango es para cambiar, no para ver)', async () => {
+    const res = await request(app()).get(`${BASE}/super-en-org/activity`).set(como('dueno-org'))
+
+    expect(res.status).toBe(200)
+  })
+
+  it('un superadmin de verdad sí, aunque su sesión diga el puesto de su sucursal (Codex r3 #2)', async () => {
+    const res = await request(app()).patch(`${BASE}/super-en-org/employee-code`).set(como('super-y-duena')).send({ employeeCode: 'E-1' })
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staff.update).toHaveBeenCalled()
   })
 
   it('ni le quita o le da sucursales → 403', async () => {

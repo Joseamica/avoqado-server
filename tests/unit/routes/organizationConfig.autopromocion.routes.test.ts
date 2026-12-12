@@ -37,7 +37,8 @@ beforeEach(() => {
   prismaMock.staffVenue.findFirst.mockImplementation((({ where }: any) =>
     Promise.resolve(where?.role === 'SUPERADMIN' ? null : where?.role === 'OWNER' ? { id: 'sv-owner' } : null)) as any)
   prismaMock.staffOrganization.findFirst.mockImplementation((({ where }: any) =>
-    Promise.resolve(where?.staffId === YO && where?.role === 'OWNER' ? { id: 'so-owner' } : null)) as any)
+    // Su membresía de dueña está activa (la puerta la pide con `role: 'OWNER'`; el paso de la persona, sin puesto).
+    Promise.resolve(where?.staffId === YO && (where?.role === undefined || where?.role === 'OWNER') ? { id: 'so-owner' } : null)) as any)
 })
 
 it('🔴 un exsuperadmin que es dueño NO puede volver a asignarse SUPERADMIN', async () => {
