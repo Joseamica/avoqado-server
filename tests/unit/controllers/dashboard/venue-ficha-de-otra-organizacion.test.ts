@@ -6,7 +6,9 @@
  * «Documentación Fiscal» decía «Este registro ya no existe» y el dueño no podía subir su KYC.
  *
  * La ruta ya pasa por `checkPermission('venues:read')`, que resuelve el acceso contra la sucursal de la liga
- * (`req.params.venueId`): la ficha se busca por la sucursal, no por la organización de la sesión.
+ * (`req.params.venueId`): en la sesión del PANEL de la persona, la ficha se busca por la sucursal y no por la organización de la
+ * sesión. Una sesión de alcance limitado (PIN de la TPV o del POS, la ayuda por WhatsApp, «Ver como») conserva el filtro, porque
+ * `checkPermission` mira la cuenta y no el alcance de esa sesión (Codex r1).
  */
 const mockGetVenueById = jest.fn()
 jest.mock('@/services/dashboard/venue.dashboard.service', () => ({
@@ -33,10 +35,10 @@ function makeRes(): Response {
 }
 
 // Sesión en la organización A; la liga es de una sucursal de la organización B.
-const req = {
-  params: { venueId: 'venue-de-b' },
-  authContext: { userId: 'duena', orgId: 'org-a', venueId: 'venue-de-a', role: 'OWNER' },
-} as unknown as Request<{ venueId: string }>
+const sesionDelPanel = { userId: 'duena', orgId: 'org-a', venueId: 'venue-de-a', role: 'OWNER' }
+const conSesion = (authContext: Record<string, unknown>) =>
+  ({ params: { venueId: 'venue-de-b' }, authContext }) as unknown as Request<{ venueId: string }>
+const req = conSesion(sesionDelPanel)
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -56,5 +58,19 @@ describe('ficha de una sucursal de otra organización del mismo dueño', () => {
     expect(next).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(200)
     expect(mockGetVenueById).toHaveBeenCalledWith('org-a', 'venue-de-b', expect.objectContaining({ skipOrgCheck: true }))
+  })
+
+  it.each([
+    ['un PIN de la TPV', { terminalSerialNumber: 'AVQD-1' }],
+    ['un PIN o una sesión del POS', { origen: 'POS' }],
+    ['la ayuda por WhatsApp', { venueId: 'support-personal', orgId: 'support-personal' }],
+    ['«Ver como»', { isImpersonating: true }],
+  ])('regresión: %s conserva el filtro de la organización de la sesión', async (_, cambio) => {
+    const res = makeRes()
+    for (const controlador of [getVenueById, getVenueStatusHistory]) {
+      mockGetVenueById.mockClear()
+      await (controlador as any)(conSesion({ ...sesionDelPanel, ...cambio }), res, jest.fn())
+      expect(mockGetVenueById).toHaveBeenCalledWith(expect.any(String), 'venue-de-b', expect.objectContaining({ skipOrgCheck: false }))
+    }
   })
 })

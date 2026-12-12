@@ -49,7 +49,7 @@ describe('ligas del KYC y posConfig fuera de toda respuesta de Venue', () => {
 
   it('la ficha sólo las trae si quien la abre puede verlas', () => {
     expect(texto('src/controllers/dashboard/venue.dashboard.controller.ts')).toMatch(
-      /conDocumentosKyc = await puedeVerDocumentosKyc\(venueId, req\.authContext\)[\s\S]{0,200}getVenueById\(orgId, venueId, \{ skipOrgCheck: true, conDocumentosKyc \}\)/,
+      /conDocumentosKyc = await puedeVerDocumentosKyc\(venueId, req\.authContext\)[\s\S]{0,200}getVenueById\(orgId, venueId, \{ skipOrgCheck, conDocumentosKyc \}\)/,
     )
   })
 })
