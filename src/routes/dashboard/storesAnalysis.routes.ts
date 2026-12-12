@@ -1046,6 +1046,7 @@ router.patch(
         nivelDelActorEnSucursal: ROLE_HIERARCHY[(req as any).resolvedRole as keyof typeof ROLE_HIERARCHY] ?? 0,
         filasDelObjetivo: currentAssignments,
         sucursalesPedidas: validVenueIds,
+        rolQueSeDa: defaultRole,
       })
       if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
