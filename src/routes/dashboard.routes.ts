@@ -2243,7 +2243,8 @@ router.get(
 router.put(
   '/venues/:venueId/payment-method',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   validateRequest(updatePaymentMethodSchema) as RequestHandler,
   venueController.updateVenuePaymentMethod,
 )
@@ -2724,7 +2725,8 @@ router.put(
 router.post(
   '/venues/:venueId/setup-intent',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   venueController.createVenueSetupIntent,
 )
 
