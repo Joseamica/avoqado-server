@@ -166,7 +166,7 @@ unidad del insumo. Cambia el que quieras y toca **Guardar**; sólo se guarda el 
 insumo. Si el renglón dice «Este precio está en otra unidad», escribe el precio por la unidad del insumo. Un precio de $0 no se puede
 guardar. Si al guardar sale «El insumo se guardó, pero no el precio de:» con el nombre de un proveedor, ese precio no cambió: el
 aviso dice por qué (por ejemplo, alguien más lo cambió mientras editabas y ahora es otro). Si sale «no supimos si quedó el precio
-de:», se perdió la conexión al guardarlo. En los dos casos abre el insumo otra vez, revisa el precio y vuelve a guardarlo si hace
+de:», no llegó la confirmación del guardado. En los dos casos abre el insumo otra vez, revisa el precio y vuelve a guardarlo si hace
 falta. Para cambiar estos precios, tu puesto necesita el permiso de crear en Inventario; sin él, los renglones se ven pero no se
 pueden editar.
 
