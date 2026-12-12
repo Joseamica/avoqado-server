@@ -1616,7 +1616,11 @@ const ACCION_DEL_ESTADO = {
 async function guardarEstadoSiNoCambio(
   venueId: string,
   estadoLeido: VenueStatus,
-  data: Prisma.VenueUpdateInput & { status: keyof typeof ACCION_DEL_ESTADO; statusChangedBy: string; suspensionReason: string | null },
+  data: Omit<Prisma.VenueUpdateInput, 'status' | 'statusChangedBy' | 'suspensionReason'> & {
+    status: keyof typeof ACCION_DEL_ESTADO
+    statusChangedBy: string
+    suspensionReason: string | null
+  },
 ): Promise<Venue> {
   try {
     const guardada = await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
