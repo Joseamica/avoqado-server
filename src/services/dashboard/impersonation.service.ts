@@ -10,6 +10,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { generateAccessToken, generateImpersonationAccessToken } from '../../jwt.service'
 import { revokeJti } from '../../utils/tokenRevocation'
+import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { logAction } from './activity-log.service'
 import {
   ImpersonationActClaim,
@@ -73,7 +74,8 @@ export interface StartImpersonationResult {
  */
 export async function startImpersonation(params: StartImpersonationParams): Promise<StartImpersonationResult> {
   // Guard 1: only real SUPERADMIN may start impersonation. Defends against nested impersonation.
-  if (params.realRole !== StaffRole.SUPERADMIN) {
+  // hz:0817eb11:D6: «real» = la base lo confirma HOY; el rol del token (24 h) sólo dice lo que era al emitirse.
+  if (!(await esSuperadminDeLaSesion({ userId: params.realUserId, role: params.realRole }))) {
     throw new ImpersonationError(403, IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN, 'Solo un SUPERADMIN puede impersonar.')
   }
 
@@ -228,6 +230,11 @@ export async function extendImpersonation(params: ExtendImpersonationParams): Pr
     throw new ImpersonationError(400, IMPERSONATION_ERROR_CODES.NOT_ACTIVE, 'No hay sesión de impersonación activa.')
   }
 
+  // hz:0817eb11:D6: no se vuelve a firmar una sesión de «Ver como» para quien ya no es superadmin en la base.
+  if (!(await esSuperadminDeLaSesion({ userId: params.realUserId, role: params.realRole }))) {
+    throw new ImpersonationError(403, IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN, 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.')
+  }
+
   if (params.impersonation.extensionsUsed >= MAX_IMPERSONATION_EXTENSIONS) {
     throw new ImpersonationError(
       400,
@@ -313,6 +320,13 @@ export interface StopImpersonationResult {
 export async function stopImpersonation(params: StopImpersonationParams): Promise<StopImpersonationResult> {
   if (!params.impersonation) {
     throw new ImpersonationError(400, IMPERSONATION_ERROR_CODES.NOT_ACTIVE, 'No hay sesión de impersonación activa.')
+  }
+
+  // hz:0817eb11:D6: «Salir» no regala un token normal de 24 h con el puesto viejo a quien ya no es superadmin en la base: se
+  // revoca el de «Ver como» y se le pide iniciar sesión de nuevo.
+  if (!(await esSuperadminDeLaSesion({ userId: params.realUserId, role: params.realRole }))) {
+    await revokeJti(params.currentJti, Math.max(0, params.currentTokenExp - Math.floor(Date.now() / 1000)))
+    throw new ImpersonationError(403, IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN, 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.')
   }
 
   // Issue a fresh non-impersonation token for the superadmin.

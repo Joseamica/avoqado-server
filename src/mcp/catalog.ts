@@ -136,6 +136,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_recipe: 'write',
   create_supplier: 'write',
   update_supplier: 'write',
+  set_supplier_price: 'write',
   enable_recipe_inventory: 'write',
   update_raw_material: 'write',
   set_raw_material_purchase_iva: 'write',
@@ -707,6 +708,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
             'expectedLastProductions',
+            // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
+            'expectedPricingId',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

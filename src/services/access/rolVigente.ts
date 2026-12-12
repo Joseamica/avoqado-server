@@ -59,7 +59,7 @@ export async function rolVigente(sesion: SesionParaRol): Promise<StaffRole | nul
   if (venue) {
     if (await esDuenoDeLaOrganizacion(sesion.userId, venue.organizationId)) return StaffRole.OWNER
     const fila = await prisma.staffVenue.findFirst({
-      where: { staffId: sesion.userId, venueId: sesion.venueId, active: true },
+      where: { staffId: sesion.userId, venueId: sesion.venueId, active: true, staff: { active: true } },
       select: { role: true },
     })
     return fila?.role ?? null

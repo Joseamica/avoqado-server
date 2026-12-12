@@ -15,7 +15,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-10
+lastVerified: 2026-12-12
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-inventario
@@ -36,6 +36,10 @@ keywords:
   - esto es lo que se pediría al prenderlo
   - bajo la orden mínima del proveedor
   - cómo pongo la orden mínima de un proveedor
+  - cambiar el precio de un proveedor
+  - cuánto me cobra cada proveedor
+  - el precio del proveedor no se guardó
+  - el insumo se guardó pero no el precio
   - el total de la orden queda bajo la orden mínima
   - reenviar pedido
   - la orden de compra no sube el stock
@@ -138,9 +142,11 @@ en lugar del proveedor y dicen debajo por qué no:
 
 - «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Pedidos**.
 - «No se pide: ningún proveedor tiene su precio.» Abre el insumo en **Inventario > Ingredientes**, elige quién lo surte en
-  **Proveedores** y guarda: ese proveedor queda con el costo por unidad del insumo.
-- «No se pide: el precio de su proveedor está en otra unidad o en cero.» Revisa la unidad y el costo del insumo en
-  **Inventario > Ingredientes**, vuelve a elegir a su proveedor y guarda.
+  **Proveedores**, revisa en su renglón cuánto te cobra por unidad del insumo y guarda. Al elegirlo, si el insumo tiene costo, el
+  renglón ya lo trae escrito: cámbialo si el proveedor te cobra otro. Si queda vacío, sale «Escribe el precio de este proveedor.»
+  y no se guarda hasta que lo escribas.
+- «No se pide: el precio de su proveedor está en otra unidad o en cero.» Abre el insumo en **Inventario > Ingredientes** y, en
+  **Proveedores**, escribe en el renglón de ese proveedor su precio por unidad del insumo y guarda.
 - «No se pide: no hay cantidad que pedir.» La cantidad sale de lo consumido en los últimos 90 días; sin consumo registrado no se
   propone ninguna. Si lo necesitas, crea la orden a mano.
 - «No se pide: su orden de compra se rechazó hace menos de 14 días.» Vuelve a proponerse al pasar ese plazo; antes, créala a mano.
@@ -153,6 +159,18 @@ hasta que lo actives. La lista muestra hasta 50 insumos; abajo dice cuántos que
 Si el aviso de **Ejecutar ahora** dice que un artículo «quedó fuera por el tope diario», el pedido pasa del
 **Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:
 el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, o haz esa compra manual.
+
+Cada proveedor de un insumo tiene su propio precio, el que usa el re-orden automático (en una orden de compra que haces a mano, el
+precio se escribe en la orden). Para verlo o cambiarlo, abre el
+insumo en **Inventario > Ingredientes** (tres puntos, **Editar**): en **Proveedores** sale un renglón por proveedor con su precio por
+unidad del insumo. Cambia el que quieras y toca **Guardar**: se guarda el precio de los proveedores que agregaste o cambiaste, tal como
+se ve en su renglón, y cambiarlo no cambia el costo del insumo. Un proveedor que agregas trae escrito el costo del insumo, si lo tiene;
+cámbialo si te cobra otro. Si el renglón dice «Este precio está en otra unidad», escribe el precio por la unidad del insumo. Un precio de $0 no se puede
+guardar. Si al guardar sale «El insumo se guardó, pero no el precio de:» con el nombre de un proveedor, ese precio no cambió: el
+aviso dice por qué (por ejemplo, alguien más lo cambió mientras editabas y ahora es otro). Si sale «no supimos si quedó el precio
+de:», no llegó la confirmación del guardado. En los dos casos abre el insumo otra vez, revisa el precio y vuelve a guardarlo si hace
+falta. Para cambiar estos precios o agregar proveedores, tu puesto necesita el permiso de crear en Inventario; sin él, los renglones
+se ven pero no se pueden editar.
 
 Para poner, cambiar o quitar la orden mínima de un proveedor, abre **Inventario > Proveedores**, toca el lápiz del proveedor
 (**Editar Proveedor**), escribe la cantidad en **Orden Mínima (MXN, con IVA)** y toca **Guardar**. Déjala vacía para quitarla. Si no
