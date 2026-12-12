@@ -43,6 +43,54 @@ describe('grantVenueAccessForOrg', () => {
   })
 })
 
+// 🔴 hz:4f44541a:D1 (Codex r1 #1): el dueño no puede dar el puesto SUPERADMIN desde «Dar acceso». Una fila SUPERADMIN activa da
+// acceso a TODA la plataforma (checkPermission), y la ruta del dueño aceptaba cualquier puesto: se lo podía dar a sí mismo.
+describe('grantVenueAccessForOrg · nadie da un puesto mayor al suyo', () => {
+  beforeEach(() => m.venue.findFirst.mockResolvedValue({ id: 'venue-1' }))
+
+  it('🔴 un DUEÑO no da SUPERADMIN (403) y nada se guarda', async () => {
+    const err = await grantVenueAccessForOrg(
+      'org-1',
+      'venue-1',
+      [{ staffId: 'o', role: 'SUPERADMIN' as any }],
+      { staffId: 'o' } as any,
+      'OWNER' as any,
+    ).catch(e => e)
+    expect(err).toBeInstanceOf(AppError)
+    expect(err.statusCode).toBe(403)
+    expect(grantBatch).not.toHaveBeenCalled()
+  })
+
+  it('🔴 sin decir quién pide, cuenta como DUEÑO (no se puede dar SUPERADMIN)', async () => {
+    await expect(
+      grantVenueAccessForOrg('org-1', 'venue-1', [{ staffId: 'o', role: 'SUPERADMIN' as any }], { staffId: 'o' } as any),
+    ).rejects.toMatchObject({ statusCode: 403 })
+    expect(grantBatch).not.toHaveBeenCalled()
+  })
+
+  it('un DUEÑO sigue dando DUEÑO o menos', async () => {
+    grantBatch.mockResolvedValue([])
+    const grants = [
+      { staffId: 's1', role: 'OWNER' as any },
+      { staffId: 's2', role: 'WAITER' as any },
+    ]
+    await grantVenueAccessForOrg('org-1', 'venue-1', grants, { staffId: 'o' } as any, 'OWNER' as any)
+    expect(grantBatch).toHaveBeenCalledWith('venue-1', grants, expect.anything())
+  })
+
+  it('un SUPERADMIN de verdad sí puede dar SUPERADMIN', async () => {
+    grantBatch.mockResolvedValue([])
+    await grantVenueAccessForOrg(
+      'org-1',
+      'venue-1',
+      [{ staffId: 's1', role: 'SUPERADMIN' as any }],
+      { staffId: 'sa' } as any,
+      'SUPERADMIN' as any,
+    )
+    expect(grantBatch).toHaveBeenCalled()
+  })
+})
+
 describe('listVenueAccessCandidatesForOrg', () => {
   it('rejects when the destination venue is not in the org', async () => {
     m.venue.findFirst.mockResolvedValue(null)

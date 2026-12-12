@@ -4,6 +4,7 @@
  * for the PlayTelecom/White-Label dashboard.
  */
 import { Router, Request, Response, NextFunction } from 'express'
+import { StaffRole } from '@prisma/client'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
 import { esDuenoDeEstaOrganizacionOSuperadmin, esSesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
 import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
@@ -1534,7 +1535,10 @@ router.post(
         userAgent: req.get('user-agent') ?? undefined,
       }
 
-      const data = await orgVenueAccessService.grantVenueAccessForOrg(orgId, venueId, grants, actor)
+      // El rol de quien da el acceso sale de la BASE, como en el cambio de rol de la organización: nadie da un puesto mayor al
+      // suyo, nunca SUPERADMIN siendo dueño (hz:4f44541a:D1).
+      const callerRole = (await esSuperadminDeLaSesion(authContext)) ? StaffRole.SUPERADMIN : StaffRole.OWNER
+      const data = await orgVenueAccessService.grantVenueAccessForOrg(orgId, venueId, grants, actor, callerRole)
 
       res.json({ success: true, data, message: 'Acceso otorgado' })
     } catch (error) {
