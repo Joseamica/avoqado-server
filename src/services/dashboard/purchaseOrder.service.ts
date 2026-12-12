@@ -29,6 +29,7 @@ import {
   costoDeCompraPorUnidadDelInsumo,
   costosDeLaEntrada,
   crearLoteEnTx,
+  insumoBorradoNoSeRecibe,
   importeAlNacer,
   leerSaldoConCandado,
   pagarDeudaAlEntrar,
@@ -2705,10 +2706,7 @@ export async function applyItemReceiveStatusInTx(
     // hz:e178c47d:D1: leído con el insumo bloqueado, así que un borrado en curso ya terminó o espera. Sin esto, el saldo y el costo
     // de la mercancía entraban a un insumo que ya no se ve en ningún lado. Cerrar el renglón sin mercancía («No recibido») sí pasa.
     if (fresco.rawMaterial.deletedAt) {
-      throw new AppError(
-        `No se puede recibir: «${fresco.rawMaterial.name}» se borró del inventario. Márcalo «No recibido» o quítalo de la orden.`,
-        409,
-      )
+      throw insumoBorradoNoSeRecibe(fresco.rawMaterial.name)
     }
     huella = huellaDe(fresco.batches)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
