@@ -69,3 +69,15 @@ describe('instrucciones del catálogo de directorio', () => {
     expect(text).not.toMatch(/avoqado_internal_docs/)
   })
 })
+
+describe('reportes de fallas (hz:ef2024dc:D1)', () => {
+  it('el modo libre le pide a la IA ofrecer el reporte y enseñarlo antes de mandarlo', () => {
+    const libre = buildMcpInstructions({ isSuperAdmin: false })
+    expect(libre).toMatch(/send_avoqado_feedback/)
+    expect(libre).toMatch(/show/i)
+  })
+
+  it('el catálogo certificado no lo menciona: ahí no existe la herramienta', () => {
+    expect(buildMcpInstructions({ isSuperAdmin: false, directory: true, directoryTier: 1 })).not.toMatch(/send_avoqado_feedback/)
+  })
+})
