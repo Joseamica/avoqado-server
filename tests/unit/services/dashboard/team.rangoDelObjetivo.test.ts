@@ -259,3 +259,30 @@ describe('ronda 3: un superadmin con ficha local menor', () => {
     expect(prismaMock.staffVenue.update).toHaveBeenCalled()
   })
 })
+
+// Codex r4 #3: el guardado tampoco pasa si mientras tanto la hicieron dueña de la organización o superadmin (desde el SUPERADMIN):
+// la ficha local no cambia en ese ascenso, así que el rol de la ficha no basta. El PIN que se eligió no queda puesto.
+describe('ronda 4: el guardado no pasa si la ascendieron fuera de la ficha', () => {
+  it('🔴 el GERENTE guarda sólo si sigue sin ser dueña de la organización ni superadmin', async () => {
+    objetivo(StaffRole.WAITER)
+    prismaMock.staff.findFirst.mockResolvedValue(null)
+    await updateTeamMember(VENUE, OBJETIVO, { pin: '5555', callerRole: StaffRole.MANAGER })
+    const { where } = prismaMock.staffVenue.update.mock.calls[0][0] as any
+    expect(where.staff).toEqual({
+      venues: { none: { role: StaffRole.SUPERADMIN, active: true } },
+      organizations: { none: { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: VENUE } } } } },
+    })
+  })
+  it('el DUEÑO puede tocar a otra dueña: sólo se exige que no la hicieran superadmin', async () => {
+    objetivo(StaffRole.WAITER)
+    prismaMock.staff.findFirst.mockResolvedValue(null)
+    await updateTeamMember(VENUE, OBJETIVO, { pin: '5555', callerRole: StaffRole.OWNER })
+    const { where } = prismaMock.staffVenue.update.mock.calls[0][0] as any
+    expect(where.staff).toEqual({ venues: { none: { role: StaffRole.SUPERADMIN, active: true } } })
+  })
+  it('un SUPERADMIN no lleva condición de cargos', async () => {
+    objetivo(StaffRole.WAITER)
+    await updateTeamMember(VENUE, OBJETIVO, { pin: '5555', callerRole: StaffRole.SUPERADMIN })
+    expect((prismaMock.staffVenue.update.mock.calls[0][0] as any).where.staff).toBeUndefined()
+  })
+})

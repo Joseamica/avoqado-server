@@ -24,6 +24,14 @@ export function rangoSegunSusCargos(rolLocal: StaffRole, cargos: { esDuenaDeLaOr
 }
 
 /** Superadmin en cualquier sucursal: misma condición que `esSuperadminReal` (rolVigente.ts) y `checkPermission`. */
+/**
+ * Lo que el PANEL recibe como rango de una persona: el cargo de plataforma no se le revela a quien no es superadmin (Codex r4 #4).
+ * Para un ADMIN o un GERENTE sigue fuera de su alcance (sale como DUEÑO); el candado del SERVIDOR usa el rango completo.
+ */
+export function rangoParaMostrar(rango: StaffRole, quienMiraEsSuperadmin: boolean): StaffRole {
+  return rango === StaffRole.SUPERADMIN && !quienMiraEsSuperadmin ? StaffRole.OWNER : rango
+}
+
 export const FILA_DE_SUPERADMIN = { role: StaffRole.SUPERADMIN, active: true } as const
 
 /** El rol con que cuenta una persona cuya ficha local dice `rolLocal` (ver `rangoSegunSusCargos`). */

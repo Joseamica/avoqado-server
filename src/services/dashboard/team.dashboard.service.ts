@@ -16,7 +16,13 @@ import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
 import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { ROLE_HIERARCHY, canAssignRole, ungrantablePermissions } from '../../lib/permissions'
-import { exigirRangoSobreMiembro, FILA_DE_SUPERADMIN, rangoSegunSusCargos, rolEfectivo } from '../access/rangoEnLaSucursal'
+import {
+  exigirRangoSobreMiembro,
+  FILA_DE_SUPERADMIN,
+  rangoParaMostrar,
+  rangoSegunSusCargos,
+  rolEfectivo,
+} from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
@@ -288,10 +294,13 @@ export async function getTeamMembers(
       permissionSetId: sv.permissionSet?.id ?? null,
       permissionSetName: sv.permissionSet?.name ?? null,
       currentAssignments: vigentes.get(sv.staff.id) ?? [],
-      effectiveRole: rangoSegunSusCargos(sv.role, {
-        esDuenaDeLaOrganizacion: Boolean((sv.staff as { organizations?: unknown[] }).organizations?.length),
-        esSuperadmin: sv.staff.active && !!sv.staff.venues?.length,
-      }),
+      effectiveRole: rangoParaMostrar(
+        rangoSegunSusCargos(sv.role, {
+          esDuenaDeLaOrganizacion: Boolean((sv.staff as { organizations?: unknown[] }).organizations?.length),
+          esSuperadmin: sv.staff.active && !!sv.staff.venues?.length,
+        }),
+        veElPin,
+      ),
     }
   })
 
@@ -396,7 +405,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
   const totalOrders = orderStats._count ?? 0
   const averageRating = Number(ratingStats._avg?.overallRating ?? 0)
   const huellaVigente = staffVenue.plantillaDactilar && !staffVenue.plantillaDactilar.quitadaAt ? staffVenue.plantillaDactilar : null
-  const effectiveRole = await rolEfectivo(staffVenue.staffId, organizationId, staffVenue.role)
+  const effectiveRole = rangoParaMostrar(await rolEfectivo(staffVenue.staffId, organizationId, staffVenue.role), veElPin)
 
   return {
     id: staffVenue.id,
@@ -1016,6 +1025,19 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
         id: teamMemberId,
         // Sólo si sigue con el rol que se revisó: si alguien lo ascendió mientras tanto, no se pisa (Codex r2 #3, hz:4f44541a:D3).
         ...(updates.callerRole ? { role: existingStaffVenue.role } : {}),
+        // Ni si mientras tanto la hicieron superadmin o dueña de la organización (fuera de esta ficha, que no cambia; Codex r4 #3).
+        ...(updates.callerRole && updates.callerRole !== StaffRole.SUPERADMIN
+          ? {
+              staff: {
+                venues: { none: FILA_DE_SUPERADMIN },
+                ...(!canAssignRole(updates.callerRole, StaffRole.OWNER)
+                  ? {
+                      organizations: { none: { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: venueId } } } } },
+                    }
+                  : {}),
+              },
+            }
+          : {}),
         ...(updates.expectedState ? { venueId, ...updates.expectedState } : {}),
       },
       data: {
