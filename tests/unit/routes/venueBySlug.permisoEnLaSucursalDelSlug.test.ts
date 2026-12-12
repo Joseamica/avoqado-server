@@ -71,6 +71,8 @@ describe('getVenueBySlug con la sucursal ya autorizada (Codex r1 #1)', () => {
 
     await getVenueBySlug('org-1', 'sucursal-b')
 
-    expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'sucursal-b', organizationId: 'org-1' } }))
+    expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { slug: 'sucursal-b', organizationId: 'org-1' } }),
+    )
   })
 })
