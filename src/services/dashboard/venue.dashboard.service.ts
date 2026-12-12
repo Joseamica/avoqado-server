@@ -1599,15 +1599,16 @@ export async function sucursalOperativa(venueId: string): Promise<boolean> {
 async function guardarEstadoSiNoCambio(
   venueId: string,
   estadoLeido: VenueStatus,
-  data: Prisma.VenueUpdateInput & { status: VenueStatus },
+  data: Prisma.VenueUpdateInput & { status: VenueStatus; suspensionReason: string | null },
 ): Promise<Venue> {
   try {
     return await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-      // Dos personas con el mismo botón a la vez: si ya quedó como pidió, sale bien, como antes del CAS (Codex r6 #4 de D2).
+      // Dos personas con el mismo botón a la vez: si ya quedó EXACTAMENTE como pidió (estado y motivo), sale bien, como antes del
+      // CAS (Codex r6 #4 de D2). Con otro motivo no: el suyo no quedó guardado (Codex r7 #1).
       const ahora = await prisma.venue.findUnique({ where: { id: venueId } })
-      if (ahora?.status === data.status) return ahora
+      if (ahora?.status === data.status && ahora.suspensionReason === data.suspensionReason) return ahora
       throw new ConflictError('El estado de la sucursal cambió mientras tanto. Vuelve a cargarla e inténtalo otra vez.')
     }
     throw error

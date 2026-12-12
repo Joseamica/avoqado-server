@@ -110,26 +110,37 @@ describe('cambiar el estado sólo si nadie lo cambió mientras tanto', () => {
     [
       'reactivar',
       VenueStatus.SUSPENDED,
-      VenueStatus.ACTIVE,
+      { status: VenueStatus.ACTIVE, suspensionReason: null },
       () => reactivateVenue('org-b', 'venue-b', 'otra-admin', { skipOrgCheck: false }),
     ],
     [
       'cerrar',
       VenueStatus.ACTIVE,
-      VenueStatus.CLOSED,
+      { status: VenueStatus.CLOSED, suspensionReason: 'cierre' },
       () => closeVenue('org-b', 'venue-b', 'otra-admin', 'cierre', { skipOrgCheck: false }),
     ],
     [
       'suspender',
       VenueStatus.ACTIVE,
-      VenueStatus.SUSPENDED,
+      { status: VenueStatus.SUSPENDED, suspensionReason: 'x' },
       () => suspendVenue('org-b', 'venue-b', 'otra-admin', 'x', { skipOrgCheck: false }),
     ],
   ])('🔴 %s dos veces a la vez: la segunda también sale bien (ya quedó como pidió)', async (_, leido, final, accion) => {
     suspendida(leido)
     prismaMock.venue.update.mockRejectedValueOnce(p2025())
-    prismaMock.venue.findUnique.mockResolvedValueOnce({ id: 'venue-b', status: final } as never)
-    await expect(accion()).resolves.toMatchObject({ status: final })
+    prismaMock.venue.findUnique.mockResolvedValueOnce({ id: 'venue-b', ...final } as never)
+    await expect(accion()).resolves.toMatchObject(final)
+  })
+
+  // Codex r7 #1: el mismo estado con OTRO motivo no es «lo que pidió»: el segundo motivo no quedó guardado, así que contesta «cambió».
+  it.each([
+    ['suspender', () => suspendVenue('org-b', 'venue-b', 'otra-admin', 'inventario', { skipOrgCheck: false }), VenueStatus.SUSPENDED],
+    ['cerrar', () => closeVenue('org-b', 'venue-b', 'otra-admin', 'remodelación', { skipOrgCheck: false }), VenueStatus.CLOSED],
+  ])('🔴 %s a la vez con otro motivo: la segunda contesta «cambió», no «salió bien»', async (_, accion, final) => {
+    suspendida(VenueStatus.ACTIVE)
+    prismaMock.venue.update.mockRejectedValueOnce(p2025())
+    prismaMock.venue.findUnique.mockResolvedValueOnce({ id: 'venue-b', status: final, suspensionReason: 'vacaciones' } as never)
+    await expect(accion()).rejects.toThrow(/cambió/)
   })
 
   it.each([
