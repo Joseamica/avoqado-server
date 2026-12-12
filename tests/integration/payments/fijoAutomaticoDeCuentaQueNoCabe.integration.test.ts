@@ -44,6 +44,11 @@ beforeAll(async () => {
   k2Id = await producto('D2-K2', 50, 'IVA_0')
 })
 
+// Codex r2 #2: todos los casos comparten el negocio; el automático de un caso no debe entrar al lote del siguiente.
+afterEach(async () => {
+  await prisma.discount.updateMany({ where: { venueId, isAutomatic: true }, data: { isAutomatic: false } })
+})
+
 afterAll(async () => {
   const ordenes = (await prisma.order.findMany({ where: { venueId }, select: { id: true }, take: 200 })).map(o => o.id)
   await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ordenes } } })
