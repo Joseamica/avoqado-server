@@ -17,7 +17,8 @@ import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
-import { buildAuthContextFromPayload } from '../../security'
+import { buildAuthContextFromPayload, getRealUserId } from '../../security'
+import { esSuperadminReal } from '../../services/access/rolVigente'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -170,6 +171,14 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // cookie del alta (sucursal `pending`) recibe aquí su sesión con la sucursal real, como si hubiera tocado «Entrar».
     // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
+
+    // hz:0817eb11:D6: esta ruta no pasa por el guard de «Ver como»: si quien actúa ya no es superadmin en la base, no se entrega
+    // el perfil (nombre, sucursales, PINes) de la persona suplantada.
+    if (sesion.isImpersonating && !(await esSuperadminReal(getRealUserId(sesion)))) {
+      res.clearCookie('accessToken')
+      return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
+    }
+
     if (!esSucursalReal(sesion.venueId) && !sesion.isImpersonating) {
       const sucursal = await sucursalDelAltaTerminada(sesion.userId, sesion.orgId).catch(error => {
         logger.warn('[AUTH] 📊 No se pudo revisar si el alta ya terminó', { error })

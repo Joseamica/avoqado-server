@@ -280,11 +280,13 @@ export const submitFeedback = async (req: AuthenticatedRequest, res: Response, n
       throw new ForbiddenError('No tienes permisos para enviar feedback sobre conversaciones de otro venue.')
     }
 
-    // hz:0817eb11:D6: el puesto de HOY (la base), no el del token (24 h): quien pasó de SUPERADMIN a ADMIN conserva el permiso,
-    // y quien ya no tiene acceso a la sucursal no guarda nada del feedback.
-    const puestoVigente = await rolVigente(req.authContext)
-    if (!puestoVigente) throw new ForbiddenError('Tu sesión ya no tiene acceso a este negocio.')
-    const isPrivilegedForSqlCorrection = ['SUPERADMIN', 'ADMIN', 'MANAGER'].includes(puestoVigente)
+    // hz:0817eb11:D6: ADMIN y GERENTE siguen decidiendo por el token, como antes. Sólo el SUPERADMIN del token (que dura 24 h) se
+    // confirma en la base: si ya no lo es, cuenta su puesto de hoy (quien pasó a ADMIN o GERENTE conserva el permiso).
+    let isPrivilegedForSqlCorrection = ['ADMIN', 'MANAGER'].includes(req.authContext.role)
+    if (!isPrivilegedForSqlCorrection && req.authContext.role === 'SUPERADMIN') {
+      const puestoVigente = await rolVigente(req.authContext)
+      isPrivilegedForSqlCorrection = !!puestoVigente && ['SUPERADMIN', 'ADMIN', 'MANAGER'].includes(puestoVigente)
+    }
     const safeCorrectedSql = isPrivilegedForSqlCorrection ? correctedSql : undefined
 
     if (correctedSql && !isPrivilegedForSqlCorrection) {

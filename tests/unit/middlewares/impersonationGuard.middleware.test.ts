@@ -111,3 +111,16 @@ describe('enforceImpersonationRules — la persona real sigue siendo superadmin'
     }
   })
 })
+
+describe('enforceImpersonationRules — si la base no contesta al confirmar a la persona real', () => {
+  beforeEach(() => {
+    _resetImpersonationGuardCacheForTests()
+  })
+
+  it('🔴 falla cerrado con 503 «reintenta» y NO cierra la sesión (no es una sesión inválida)', async () => {
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockRejectedValue(new Error('connection reset'))
+    const result = await enforceImpersonationRules(impersonatingRequest('GET', '/api/v1/dashboard/venues/venue_1/orders'))
+    expect(result).toMatchObject({ ok: false, status: 503, code: IMPERSONATION_ERROR_CODES.VERIFICATION_UNAVAILABLE })
+    expect(result).not.toHaveProperty('clearCookie', true)
+  })
+})

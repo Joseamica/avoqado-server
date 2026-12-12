@@ -91,7 +91,20 @@ export async function enforceImpersonationRules(req: Request): Promise<Impersona
 
   // hz:0817eb11:D6: «Ver como» sólo sigue abierto mientras quien ACTÚA siga siendo superadmin en la base. Si le quitaron el
   // puesto con la sesión abierta, se corta ya (no a los 15 min). Sólo cuesta una consulta durante una sesión de «Ver como».
-  if (!(await esSuperadminReal(getRealUserId(ctx)))) {
+  let sigueSiendoSuperadmin: boolean
+  try {
+    sigueSiendoSuperadmin = await esSuperadminReal(getRealUserId(ctx))
+  } catch (err) {
+    // Falla cerrado, pero SIN cerrar la sesión: una base que no contesta no es una sesión inválida (que el panel no mande al inicio de sesión).
+    logger.error('[ImpersonationGuard] No se pudo confirmar a la persona real', { error: err instanceof Error ? err.message : String(err) })
+    return {
+      ok: false,
+      status: 503,
+      code: IMPERSONATION_ERROR_CODES.VERIFICATION_UNAVAILABLE,
+      message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.',
+    }
+  }
+  if (!sigueSiendoSuperadmin) {
     return {
       ok: false,
       status: 403,
