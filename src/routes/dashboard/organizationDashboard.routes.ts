@@ -13,6 +13,7 @@ import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgEnComandosCriticos } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import {
   soloQuienPuedeAsignarComerciosAlCrear,
   soloQuienPuedeCambiarComerciosDeLaTerminal,
@@ -577,14 +578,15 @@ router.get(
  * Update or create goals for a specific period
  * Body: { period, periodDate, salesTarget, volumeTarget }
  *
- * 🔴 Supervisor o más (antes bastaba ser miembro de la org: un cajero fijaba las metas de toda la org).
+ * 🔴 Sólo el dueño de la organización (hz:f65dda20:D1, Codex r2 #1): son las metas de «Ingresos vs Meta» de TODA la org.
+ * Antes bastaba un supervisor de UNA sucursal (y antes de eso, cualquier miembro). Ningún cliente la llama hoy.
  * Fijado en tests/unit/routes/organizationDashboard.orgWrites.routes.test.ts.
  */
 router.put(
   '/:orgId/goals',
   authenticateTokenMiddleware,
   checkOrgAccess,
-  requireOrgManager,
+  soloElDuenoDeLaOrgCambia('ORG_GOALS'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
