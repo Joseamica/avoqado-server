@@ -22,8 +22,8 @@ export type ModuleCode = (typeof MODULE_CODES)[keyof typeof MODULE_CODES]
 
 // Direct VenueModule rows may use BOTH or VENUE_ONLY, but inheritance can only
 // come from BOTH: a stale VENUE_ONLY OrganizationModule must never reach TPV.
-const VENUE_ASSIGNMENT_SCOPES: ModuleScope[] = [ModuleScope.BOTH, ModuleScope.VENUE_ONLY]
-const VENUE_INHERITABLE_ORGANIZATION_SCOPES: ModuleScope[] = [ModuleScope.BOTH]
+export const VENUE_ASSIGNMENT_SCOPES: ModuleScope[] = [ModuleScope.BOTH, ModuleScope.VENUE_ONLY]
+export const VENUE_INHERITABLE_ORGANIZATION_SCOPES: ModuleScope[] = [ModuleScope.BOTH]
 // Organization projections similarly hide stale incompatible assignments while
 // repair workflows can still remove the underlying rows explicitly.
 const ORGANIZATION_COMPATIBLE_SCOPES: ModuleScope[] = [ModuleScope.BOTH, ModuleScope.ORGANIZATION_ONLY]

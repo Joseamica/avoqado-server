@@ -569,26 +569,75 @@ describe('CEDIS fase 0: los reportes que comparan ventas no cuentan el almacén'
   })
 })
 
-describe('getOrganizationStats — módulos prendidos en alguna sucursal de la org (hz:f65dda20:D4)', () => {
-  it('trae los códigos de módulo de TODA la org, no sólo de las sucursales donde la persona tiene ficha', async () => {
-    prismaMock.venue.count.mockResolvedValue(3)
+describe('getOrganizationStats — módulos prendidos en alguna sucursal VIVA de la org (hz:f65dda20:D4)', () => {
+  // Un catálogo chico en memoria: cada doble contesta según su `where`, con la regla de `isModuleEnabled` por tienda.
+  type Mod = { id: string; code: string; active: boolean; scope: string }
+  let modulos: Mod[]
+  let deLaOrg: string[] // moduleId prendidos en OrganizationModule
+  let asignaciones: Array<{ venueId: string; moduleId: string; enabled: boolean }>
+  let tiendas: Array<{ id: string; active: boolean }>
+
+  beforeEach(() => {
+    modulos = [
+      { id: 'm-si', code: 'SERIALIZED_INVENTORY', active: true, scope: 'BOTH' },
+      { id: 'm-wl', code: 'WHITE_LABEL_DASHBOARD', active: true, scope: 'BOTH' },
+      { id: 'm-viejo', code: 'MODULO_RETIRADO', active: false, scope: 'BOTH' },
+    ]
+    deLaOrg = []
+    asignaciones = []
+    tiendas = [
+      { id: 'v1', active: true },
+      { id: 'v2', active: true },
+      { id: 'v-cerrada', active: false },
+    ]
     prismaMock.staff.count.mockResolvedValue(5)
     prismaMock.organization.findUnique.mockResolvedValue({ id: ORG_ID, name: 'Avoqado Corp' })
-    prismaMock.module.findMany.mockResolvedValue([{ code: 'SERIALIZED_INVENTORY' }, { code: 'WHITE_LABEL_DASHBOARD' }])
+    prismaMock.module.findMany.mockImplementation((async ({ where }: any) =>
+      modulos
+        .filter(m => (where.active === undefined || m.active === where.active) && where.scope.in.includes(m.scope))
+        .filter(m =>
+          where.venueModules
+            ? asignaciones.some(a => a.moduleId === m.id && a.enabled && tiendas.find(t => t.id === a.venueId)?.active)
+            : deLaOrg.includes(m.id),
+        )
+        .map(m => ({ id: m.id, code: m.code }))) as any)
+    prismaMock.venue.count.mockImplementation((async ({ where }: any) => {
+      if (!where.venueModules) return tiendas.length
+      const sinAsignacion = (t: { id: string }) =>
+        !asignaciones.some(a => a.venueId === t.id && a.moduleId === where.venueModules.none.moduleId)
+      return tiendas.filter(t => t.active === where.active && sinAsignacion(t)).length
+    }) as any)
+  })
 
+  const codigos = async () => {
     const { getOrganizationStats } = await import('@/services/organization/organization.service')
-    const result = await getOrganizationStats(ORG_ID)
+    return (await getOrganizationStats(ORG_ID)).moduleCodes
+  }
 
-    expect(result.moduleCodes).toEqual(['SERIALIZED_INVENTORY', 'WHITE_LABEL_DASHBOARD'])
-    expect(prismaMock.module.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          OR: [
-            { organizationModules: { some: { enabled: true, organizationId: ORG_ID } } },
-            { venueModules: { some: { enabled: true, venue: { organizationId: ORG_ID, active: true } } } },
-          ],
-        },
-      }),
-    )
+  it('prendido en una sucursal viva aunque la persona no tenga ficha ahí', async () => {
+    asignaciones = [{ venueId: 'v2', moduleId: 'm-si', enabled: true }]
+    expect(await codigos()).toEqual(['SERIALIZED_INVENTORY'])
+  })
+  it('heredado de la organización por una sucursal sin asignación propia', async () => {
+    deLaOrg = ['m-wl']
+    asignaciones = [{ venueId: 'v1', moduleId: 'm-wl', enabled: false }]
+    expect(await codigos()).toEqual(['WHITE_LABEL_DASHBOARD'])
+  })
+  it('🔴 heredado de la org pero apagado tienda por tienda en todas las vivas: no cuenta (Codex r8 #7)', async () => {
+    deLaOrg = ['m-wl']
+    asignaciones = [
+      { venueId: 'v1', moduleId: 'm-wl', enabled: false },
+      { venueId: 'v2', moduleId: 'm-wl', enabled: false },
+    ]
+    expect(await codigos()).toEqual([])
+  })
+  it('🔴 prendido sólo en una sucursal cerrada: no cuenta (Codex r7 #7)', async () => {
+    asignaciones = [{ venueId: 'v-cerrada', moduleId: 'm-si', enabled: true }]
+    expect(await codigos()).toEqual([])
+  })
+  it('🔴 un módulo apagado en el catálogo no cuenta (Codex r8 #7)', async () => {
+    deLaOrg = ['m-viejo']
+    asignaciones = [{ venueId: 'v1', moduleId: 'm-viejo', enabled: true }]
+    expect(await codigos()).toEqual([])
   })
 })

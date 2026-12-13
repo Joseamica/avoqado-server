@@ -18,6 +18,7 @@ import { NotFoundError } from '../../errors/AppError'
 import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.schema'
 import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStatus, PaymentType, StaffRole } from '@prisma/client'
 import { SIN_ALMACENES } from '../venueSalesGuard'
+import { VENUE_ASSIGNMENT_SCOPES, VENUE_INHERITABLE_ORGANIZATION_SCOPES } from '../modules/module.service'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { formatInTimeZone } from 'date-fns-tz'
 import { zonaValida } from '../../utils/datetime'
@@ -1209,6 +1210,45 @@ export async function updateOrganization(
 }
 
 /**
+ * Los módulos que de verdad están prendidos en alguna sucursal VIVA de la org, con la misma regla que
+ * `moduleService.isModuleEnabled` para cada tienda: su asignación propia manda (también la que lo APAGA) y, si no tiene, hereda
+ * la de la organización; el módulo debe estar activo en el catálogo. El menú de «Organización» no puede sacarlos del perfil,
+ * que sólo trae las sucursales con ficha de quien entra (la dueña por membresía con fichas ADMIN, hz:f65dda20:D4; Codex r7 #4 y
+ * #7, r8 #7). Tope: el catálogo (200); una consulta por módulo heredado de la org, que son unos pocos.
+ */
+async function modulosPrendidosEnLaOrg(orgId: string): Promise<string[]> {
+  const [porSucursal, deLaOrg] = await Promise.all([
+    prisma.module.findMany({
+      where: {
+        active: true,
+        scope: { in: VENUE_ASSIGNMENT_SCOPES },
+        venueModules: { some: { enabled: true, venue: { organizationId: orgId, active: true } } },
+      },
+      select: { code: true },
+      take: 200,
+    }),
+    prisma.module.findMany({
+      where: {
+        active: true,
+        scope: { in: VENUE_INHERITABLE_ORGANIZATION_SCOPES },
+        organizationModules: { some: { enabled: true, organizationId: orgId } },
+      },
+      select: { id: true, code: true },
+      take: 200,
+    }),
+  ])
+  // Heredado de la org: cuenta si alguna sucursal viva no tiene asignación propia de ese módulo (ni prendida ni apagada).
+  const heredados = await Promise.all(
+    deLaOrg.map(async m =>
+      (await prisma.venue.count({ where: { organizationId: orgId, active: true, venueModules: { none: { moduleId: m.id } } } })) > 0
+        ? m.code
+        : null,
+    ),
+  )
+  return [...new Set([...porSucursal.map(m => m.code), ...heredados.filter((c): c is string => !!c)])].sort()
+}
+
+/**
  * Get organization statistics summary (lightweight version for header/nav)
  */
 export async function getOrganizationStats(orgId: string) {
@@ -1219,21 +1259,7 @@ export async function getOrganizationStats(orgId: string) {
       where: { id: orgId },
       select: { id: true, name: true },
     }),
-    // Módulos prendidos en alguna sucursal de la org: el menú de «Organización» no puede sacarlos del perfil, que sólo trae
-    // las sucursales con ficha de quien entra (la dueña por membresía con fichas ADMIN, hz:f65dda20:D4). Tope: el catálogo.
-    // Prendido para la org entera (como lo lee el Excel) o en una sucursal viva (`active`, la misma regla que el perfil usa
-    // para las sucursales heredadas): una tienda cerrada no enciende el menú (Codex r7 #4 y #7).
-    prisma.module.findMany({
-      where: {
-        OR: [
-          { organizationModules: { some: { enabled: true, organizationId: orgId } } },
-          { venueModules: { some: { enabled: true, venue: { organizationId: orgId, active: true } } } },
-        ],
-      },
-      select: { code: true },
-      orderBy: { code: 'asc' },
-      take: 200,
-    }),
+    modulosPrendidosEnLaOrg(orgId),
   ])
 
   if (!organization) {
@@ -1245,6 +1271,6 @@ export async function getOrganizationStats(orgId: string) {
     name: organization.name,
     venueCount,
     staffCount,
-    moduleCodes: modules.map(m => m.code),
+    moduleCodes: modules,
   }
 }
