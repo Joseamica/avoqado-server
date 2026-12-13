@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-13T21:36:43.356Z",
-  "approvedHash": "bc432db9cb653a3f278fefc98da5ce9f96a432e01c1d20906deb3e48288ef4ce",
+  "approvedAt": "2026-12-13T22:56:45.551Z",
+  "approvedHash": "7b5f752f304f959ab80fc60f79883d3379dc5d90e148234a5027f42a7856d313",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -144,7 +144,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
-      "sha256": "a4f95b9a8143918c5863190b461bcf569ebdd6e7294be735c959934207e1d0f5",
+      "sha256": "591d6bd0b749e5cd5dba74873237ce4bc38098e2a6ee77fc50c580ffc4d73f5f",
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
@@ -234,7 +234,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "38edde67ab2d171efa54c99824af9fd460642cc20cd0ecdd8812180ee2433087",
+      "sha256": "55a58ef3ed3487b03f92ca4e558490def4fe899bb7cb21e564489596090a6f2e",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -377,7 +377,7 @@
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "b1f69776110d7a8b97bf572a09e785d783e82e364c4a9baf7655134544247724",
+      "sha256": "93a1c6771b97a65dab40fcff07a8d0d062e0ce7ce1f0aad955e5ad9feecc3250",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -435,21 +435,21 @@
       "gateKind": "FEATURE"
     },
     "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo": {
-      "sha256": "f4e5fb1c01968c36d66f64f3e724a1b1e005b1371e95c8e2fd15510531016226",
+      "sha256": "4c2e39e0f12af60ee75e34336eeab358c9aa20775f3c32b2fa16d8854f5d2027",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
       ]
     },
     "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "abdcd51e6c1581ec2399c1cf5a845306f258b5b94a05d8ec20fef4ffc3592093",
+      "sha256": "b60cfb285884e3bbc8a4cbe1ab4af68a6b798fc824762a5ec56e66643123ed3d",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
       ]
     },
     "android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo": {
-      "sha256": "25258b2ee171c9e023a059539e1d0a5c38411c158b537319fd7e4f479cea3b1a",
+      "sha256": "694b5da830142eec7c641fabcdb1c8d7ccc0a7eb14561924a31f70606870245c",
       "requiredPermissions": [
         "giftCards:sell"
       ]
@@ -672,7 +672,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "98799076d2cf55b994ba35268ec0c2541043897594ae74ae8754a4848719e739",
+      "sha256": "808a11984902bc72be09ab83f908929cdab496e07552ff2cb1b92fd4370823b7",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -1696,7 +1696,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
-      "sha256": "30d5621a07b598b79137397c1f4ce67698af6a61040f52688f5f5cd763c771bb",
+      "sha256": "c0f0994b771611e2407ec387c76e00d26882badc553a1c4dc89fbd0e3c40001f",
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
@@ -1921,7 +1921,7 @@
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "0ec141b26a1fb60424d25f47c407d767afb6f801a932b87a3302610cb4cf06cd",
+      "sha256": "a99768acfac67644ccab4e496ef1e4f220dd5d40137c58694ff0a2cf53d8cca4",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
@@ -1977,21 +1977,21 @@
       "gateKind": "FEATURE"
     },
     "windows/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo": {
-      "sha256": "cf7b38606a936f2a3f992c2c20900be9239b406ef4e822806f2addcfcc992566",
+      "sha256": "2c6ca6cb7291954389bbf6a98593fa3d2714e6a56d8a4d2af8d0fa425ac1e6f5",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
       ]
     },
     "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo": {
-      "sha256": "2f932ea51f04329604f8eb5795aa0195d5b32d8a9d9e71c0235c33c7b73ff500",
+      "sha256": "7d6d9c4688f06c11d6a115b953de6c4195c47c6a6afb0504b438032f443e325f",
       "requiredPermissions": [
         "giftCards:read",
         "giftCards:manage"
       ]
     },
     "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo": {
-      "sha256": "296fc549d773f1aaa080bbdcc835417e7b6ebe6ac70b1516e28f449f3210c2f4",
+      "sha256": "5cb2844eef66c8b0fe64cc1fa1f0b30c42ad047b0b6bee26e8bebef1696ffe8a",
       "requiredPermissions": [
         "giftCards:sell"
       ]

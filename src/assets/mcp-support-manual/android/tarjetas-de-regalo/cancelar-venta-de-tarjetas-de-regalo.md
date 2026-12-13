@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.44
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: 6eff35a3f7f15b01f03394eaac2589673478b337
 deviceTested: 2026-11-25
 keywords:
   - cancelar tarjeta de regalo
@@ -26,17 +26,17 @@ Cancelar pide el permiso de administrar tarjetas de regalo (de fábrica, gerente
 
 ## Pasos
 
-1. En *Más* › *Pedidos*, abre la venta pagada que dice *Tarjetas de regalo*.
+1. En *Más* › *Cuentas*, abre la venta pagada que dice *Tarjetas de regalo*.
 2. Toca *Cancelar venta*, lee cuántas tarjetas y cuánto se cancela, y toca *Cancelar venta* otra vez.
 3. Se abre *Emitir reembolso* por el cobro completo: elige el *Motivo del reembolso* y toca *Reembolsar …*. Al terminar sale «¡Reembolso registrado!».
-4. Si sale «Ahora devuelve completo cada cobro de esta venta.», toca *Devolver completo · …* en cada cobro que quede y devuélvelo igual.
-5. Si comprobaste que la devolución NO se hizo, toca *Liberar*, marca «Comprobé que la devolución NO se hizo» y toca *Liberar*: las tarjetas se pueden usar otra vez.
+4. Si sale «Ahora reembolsa completo cada cobro de esta venta.», toca *Reembolsar completo · …* en cada cobro que quede y reembólsalo igual.
+5. Si comprobaste que el reembolso NO se hizo, toca *Liberar*, marca «Comprobé que el reembolso NO se hizo» y toca *Liberar*: las tarjetas se pueden usar otra vez.
 
 ## Problemas frecuentes
 
 - Si *Cancelar venta* no sale, la venta ya no se puede cancelar (no es del mismo día, una tarjeta ya se usó o ya se canceló) o te falta el permiso. Debajo del total suele decir por qué.
 - Si sale «No tienes permiso para reembolsar. Pídeselo a tu gerente.», que un gerente haga la devolución.
-- Si no sabes si la devolución se hizo, no toques *Liberar*: las tarjetas se quedan bloqueadas mientras tanto.
+- Si no sabes si el reembolso se hizo, no toques *Liberar*: las tarjetas se quedan bloqueadas mientras tanto.
 
 ## Sin internet
 

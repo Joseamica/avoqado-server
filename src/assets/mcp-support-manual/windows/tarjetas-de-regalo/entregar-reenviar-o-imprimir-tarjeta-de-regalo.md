@@ -8,7 +8,7 @@ requiredPermissions:
   - giftCards:sell
 versionMin: 2.25.22
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: 6eff35a3f7f15b01f03394eaac2589673478b337
 keywords:
   - imprimir tarjeta de regalo
   - reimprimir tarjeta de regalo
@@ -20,7 +20,7 @@ keywords:
 
 ## Antes de empezar
 
-La pantalla *Tarjetas de regalo* se abre sola al terminar de cobrar una venta de tarjetas en *Cobrar*. Después la encuentras en *Más* › *Pedidos*: abre la venta pagada que dice *Tarjetas de regalo*. Cada tarjeta enseña sólo los botones que le tocan según cómo se entregó. Imprimir, enseñar el QR y reenviar piden el permiso de vender tarjetas de regalo. Mandarla a otro teléfono o correo es *Cambiar destino*, que repone el código y tiene sus propios pasos.
+La pantalla *Tarjetas de regalo* se abre sola al terminar de cobrar una venta de tarjetas en *Cobrar*. Después la encuentras en *Más* › *Cuentas*: abre la venta pagada que dice *Tarjetas de regalo*. Cada tarjeta enseña sólo los botones que le tocan según cómo se entregó. Imprimir, enseñar el QR y reenviar piden el permiso de vender tarjetas de regalo. Mandarla a otro teléfono o correo es *Cambiar destino*, que repone el código y tiene sus propios pasos.
 
 ## Pasos
 

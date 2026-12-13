@@ -1,7 +1,7 @@
 {
   "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337",
   "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
@@ -50,7 +50,7 @@
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
       "linea": 631,
-      "cita": "label = \"Pedidos\","
+      "cita": "label = \"Cuentas\","
     },
     {
       "paso": 4,
@@ -103,7 +103,7 @@
       "linea": 613
     },
     {
-      "ruta": "Problema: sin papel (reimpresión desde Ventas y desde Pedidos)",
+      "ruta": "Problema: sin papel (reimpresión desde Ventas y desde Cuentas)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/ImprimirTicketDelCobro.kt",
       "linea": 39
     },

@@ -6,7 +6,7 @@ category: impresoras
 task: la-comanda-no-sale
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: ca8442465bc0187fcfcda897c76dcdd5021a46af
+sourceRef: 6eff35a3f7f15b01f03394eaac2589673478b337
 keywords:
   - la comanda no sale
   - no salió la comanda
@@ -18,6 +18,7 @@ keywords:
   - no tiene impresora pero tengo pantalla de cocina
   - liberar tiempo sale no tiene impresora
   - no sale reimprimir comanda
+  - volver a imprimir pedido
 ---
 
 ## Antes de empezar
@@ -29,14 +30,14 @@ El aviso «No salió la comanda de: …» dice qué no salió. Ese aviso no canc
 1. Revisa que la impresora de esa estación esté encendida, con papel y en la misma red del local.
 2. Si el aviso trae *Volver a imprimir*, tócalo cuando la impresora esté lista. Puede repetir comandas que ya salieron: antes de tocarlo otra vez, pregunta en cocina qué les llegó.
 3. Si ya le dijiste el pedido a la cocina, toca *Ya la canté*: esa comanda ya no se vuelve a intentar.
-4. Si el aviso no trae *Volver a imprimir*, o para otra venta ya cobrada, en *Más* toca *Pedidos*, abre el pedido y toca *Reimprimir comanda* (va marcada como reimpresión).
-5. En una mesa, ábrela, ve a *Acciones* y toca *Volver a imprimir pedido* (va marcada como reimpresión).
+4. Si el aviso no trae *Volver a imprimir*, o para otra venta ya cobrada, en *Más* toca *Cuentas*, abre la cuenta y toca *Reimprimir comanda* (va marcada como reimpresión).
+5. En una mesa, ábrela, ve a *Acciones* y toca *Volver a imprimir comanda* (va marcada como reimpresión).
 
 ## Problemas frecuentes
 
 - Si aparece «Reintentando la comanda», el POS la está volviendo a intentar solo: no la reimprimas mientras tanto.
-- *Pedidos* pide el permiso de ver pedidos: sin él, que reimprima la comanda alguien que lo tenga.
-- Desde la 2.25.68, *Reimprimir comanda* no sale en *Pedidos* si el negocio no tiene cocina (ninguna estación que mande comanda ni impresora de cocina en esta caja): ahí sólo sale *Imprimir ticket*. Si el dueño acaba de agregar su primera cocina en el panel, el botón aparece después de la siguiente venta con productos o al volver a abrir la app.
+- *Cuentas* pide el permiso de ver pedidos: sin él, que reimprima la comanda alguien que lo tenga.
+- Desde la 2.25.68, *Reimprimir comanda* no sale en *Cuentas* si el negocio no tiene cocina (ninguna estación que mande comanda ni impresora de cocina en esta caja): ahí sólo sale *Imprimir ticket*. Si el dueño acaba de agregar su primera cocina en el panel, el botón aparece después de la siguiente venta con productos o al volver a abrir la app.
 - Si aparece «Esa estación no tiene impresora: revisa la configuración de impresoras.», no sale *Volver a imprimir*: esa estación necesita una impresora.
 - Con una estación que sólo tiene pantalla de cocina, desde la 2.25.55 ya no sale «Esa estación no tiene impresora…» al mandar una ronda ni al liberar un tiempo si hay internet: la cocina lo ve en su pantalla. Si la caja no tiene internet y la pantalla de cocina tampoco le contesta por el WiFi del local, sí sale: en la cuenta como «No salió la comanda de: …» (se queda cerca de un minuto) y al liberar, en *Servicio y entregas*, a los pocos segundos. Avisa a cocina; al volver la red se manda una sola vez.
 - Tocar fuera del aviso sólo lo esconde: no la da por resuelta.
