@@ -5,13 +5,14 @@ import { esCuentaDeOtroSistema, restanteDeLaMesa, type PagoParaElRestante } from
 /**
  * hz:80ad6cb1:D2 (paso B): la tarjeta de la cuenta de una mesa, armada por el SERVIDOR con la MISMA aritmética con la que se cobra
  * (`computeOrderBalance`, `restanteDeLaMesa`). La TPV la pinta tal cual en «Ver cuenta» y en «Cobrar»; con `null` (cuenta de otro
- * sistema, de reparto en efectivo, o filas que no explican la cabecera) se queda la tarjeta de antes.
+ * sistema o de reparto en efectivo) se queda la tarjeta de antes.
  *
  * Reglas (promesa B v3, `docs/audit/2026-12-12-d2-mesas-tpv/b-promesa.md` del workspace):
  * - Cada descuento rebaja lo que de verdad rebajó: en orden (createdAt, id), topado a la mercancía que queda. Una cortesía de toda
  *   la cuenta encima de un fijo de $20 en $115 dice −$95, no −$115 (r3 #1).
  * - Lo que la cabecera rebaja (o cobra de cargo) y las filas no explican sale en un renglón agrupado sin id. Si las filas pasan de
- *   lo que la cabecera acredita, no hay tarjeta: nunca un renglón negativo inventado para cuadrar (b-r2 #3).
+ *   lo que la cabecera acredita (p. ej. un cargo que se queda en la fila tras anular todo), la tarjeta sale con `desglose: false`
+ *   y sin renglones, sólo Total, Ya pagado y Restante: nunca un renglón negativo inventado para cuadrar (b-r2 #3, b-r3 #4).
  * - Siempre Σ renglones = Total, y en una cuenta ABIERTA Restante = max(0, Total − Ya pagado − En curso) = `amount_left`.
  * - El estado sale del cierre guardado (b-r2 #4): ANULADA manda; SALDADA si se cobró o se cerró; si no, ABIERTA.
  *
@@ -30,6 +31,8 @@ export interface RenglonDeLaTarjeta {
 
 export interface TarjetaDeLaCuenta {
   estado: EstadoDeLaCuenta
+  /** false = las filas no explican la cabecera: `renglones` va vacío y la TPV sólo enseña los totales. */
+  desglose: boolean
   renglones: RenglonDeLaTarjeta[]
   total: number
   pagado: number
@@ -72,6 +75,37 @@ export function tarjetaDeLaCuenta(
     orden,
     pagos.filter(p => p.status === 'COMPLETED'),
   )
+  const renglones = renglonesDeLaCuenta(orden, descuentos, cargos, balance)
+
+  const estado = estadoDeLaCuenta(orden)
+  const abierta = estado === 'ABIERTA'
+  const enCurso = abierta
+    ? pagos
+        .filter(p => (p.status === 'PENDING' || p.status === 'PROCESSING') && !isRefundPayment(p))
+        .reduce((s, p) => s.plus(Prisma.Decimal.max(ZERO, dec(p.amount))), ZERO)
+    : ZERO
+  const restante = abierta ? restanteDeLaMesa(orden, pagos) : 0
+  // El mismo restante que `amount_left`; si algún día dijeran otra cosa, mejor la tarjeta de antes que una que no suma.
+  if (abierta && restante !== pesos(Prisma.Decimal.max(ZERO, balance.total.minus(balance.paidAmount).minus(enCurso)))) return null
+
+  return {
+    estado,
+    desglose: renglones != null,
+    renglones: renglones ?? [],
+    total: pesos(balance.total),
+    pagado: pesos(balance.paidAmount),
+    enCurso: pesos(enCurso),
+    restante,
+  }
+}
+
+/** Los renglones que suman el Total, o `null` si las filas no explican la cabecera. */
+function renglonesDeLaCuenta(
+  orden: CuentaDeLaTarjeta,
+  descuentos: readonly FilaDeLaCuenta[],
+  cargos: readonly FilaDeLaCuenta[],
+  balance: ReturnType<typeof computeOrderBalance>,
+): RenglonDeLaTarjeta[] | null {
   const subtotal = dec(orden.subtotal)
   const renglones: RenglonDeLaTarjeta[] = [{ tipo: 'SUBTOTAL', id: null, etiqueta: 'Subtotal', importe: pesos(subtotal) }]
 
@@ -106,18 +140,5 @@ export function tarjetaDeLaCuenta(
   if (!balance.tipAmount.isZero()) renglones.push({ tipo: 'PROPINA', id: null, etiqueta: 'Propina', importe: pesos(balance.tipAmount) })
 
   const suma = renglones.reduce((s, r) => s.plus(r.importe), ZERO)
-  if (!suma.equals(balance.total.toDecimalPlaces(2))) return null
-
-  const estado = estadoDeLaCuenta(orden)
-  const abierta = estado === 'ABIERTA'
-  const enCurso = abierta
-    ? pagos
-        .filter(p => (p.status === 'PENDING' || p.status === 'PROCESSING') && !isRefundPayment(p))
-        .reduce((s, p) => s.plus(Prisma.Decimal.max(ZERO, dec(p.amount))), ZERO)
-    : ZERO
-  const restante = abierta ? restanteDeLaMesa(orden, pagos) : 0
-  // El mismo restante que `amount_left`; si algún día dijeran otra cosa, mejor la tarjeta de antes que una que no suma.
-  if (abierta && restante !== pesos(Prisma.Decimal.max(ZERO, balance.total.minus(balance.paidAmount).minus(enCurso)))) return null
-
-  return { estado, renglones, total: pesos(balance.total), pagado: pesos(balance.paidAmount), enCurso: pesos(enCurso), restante }
+  return suma.equals(balance.total.toDecimalPlaces(2)) ? renglones : null
 }

@@ -214,6 +214,7 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
 
     expect(result.tarjeta).toEqual({
       estado: 'ABIERTA',
+      desglose: true,
       renglones: [
         { tipo: 'SUBTOTAL', id: null, etiqueta: 'Subtotal', importe: 100 },
         { tipo: 'DESCUENTO', id: 'od-1', etiqueta: '10% cumpleaños', importe: -10 },

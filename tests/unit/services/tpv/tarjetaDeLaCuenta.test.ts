@@ -50,6 +50,7 @@ const resumen = (tarjeta: TarjetaDeLaCuenta | null) => tarjeta?.renglones.map(r 
 
 /** Las dos sumas que la promesa garantiza; corre sobre cada tarjeta que sí sale. */
 function cuadra(tarjeta: TarjetaDeLaCuenta) {
+  expect(tarjeta.desglose).toBe(true)
   const suma = tarjeta.renglones.reduce((s, r) => s.plus(r.importe), new Decimal(0))
   expect(suma.toNumber()).toBe(tarjeta.total)
   if (tarjeta.estado === 'ABIERTA') {
@@ -91,8 +92,12 @@ describe('tarjetaDeLaCuenta (hz:80ad6cb1:D2)', () => {
     cuadra(tarjeta)
   })
 
-  it('las filas rebajan más de lo que la cabecera acredita → no hay tarjeta (la TPV enseña la de hoy)', () => {
-    expect(tarjetaDeLaCuenta(cuenta(), [fila('d1', 'Fijo', '20.00', 1)], [], [])).toBeNull()
+  it('las filas rebajan más de lo que la cabecera acredita → sólo los totales (desglose: false), nunca un renglón inventado', () => {
+    const sinDesglose = tarjetaDeLaCuenta(cuenta(), [fila('d1', 'Fijo', '20.00', 1)], [], [])!
+    expect(sinDesglose.desglose).toBe(false)
+    expect(sinDesglose.renglones).toEqual([])
+    expect(sinDesglose.total).toBe(115)
+    expect(sinDesglose.restante).toBe(115)
   })
 
   it('cargos por servicio: su fila, o «Cobros por servicio» si sólo los trae la cabecera', () => {
@@ -111,9 +116,12 @@ describe('tarjetaDeLaCuenta (hz:80ad6cb1:D2)', () => {
     cuadra(soloCabecera)
   })
 
-  it('b-r2 #3: todo anulado deja la cabecera del cargo en 0 y su fila en $15 → no hay tarjeta, nunca un «Cargos −$15»', () => {
-    const orden = cuenta({ subtotal: new Decimal('0.00'), serviceChargeAmount: new Decimal('0.00') })
-    expect(tarjetaDeLaCuenta(orden, [], [fila('c1', 'Servicio', '15.00', 1)], [])).toBeNull()
+  it('b-r2 #3 / b-r3 #4: todo anulado deja la cabecera del cargo en 0 y su fila en $15 → sólo los totales, nunca «Cargo $15» con Total $0', () => {
+    const orden = cuenta({ subtotal: new Decimal('0.00'), serviceChargeAmount: new Decimal('0.00'), total: new Decimal('0.00') })
+    const sinDesglose = tarjetaDeLaCuenta(orden, [], [fila('c1', 'Servicio', '15.00', 1)], [])!
+    expect(sinDesglose.desglose).toBe(false)
+    expect(sinDesglose.renglones).toEqual([])
+    expect(sinDesglose.total).toBe(0)
   })
 
   it('IVA aparte: su renglón; con IVA incluido no sale', () => {
