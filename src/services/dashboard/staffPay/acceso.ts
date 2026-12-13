@@ -4,7 +4,6 @@ import { getUserAccess, hasPermission } from '../../access/access.service'
 import { venueHasFeatureAccess, venuesWithFeatureAccess } from '../../access/basePlan.service'
 import { auditarAccesoNegado } from '../accesoNegado'
 import { COMO_SE_CONSIGUE_EL_PLAN } from './textos'
-import { esSinAccesoASucursal, esSucursalInexistente } from '@/services/access/sinAccesoASucursal'
 
 /**
  * El PLAN: la función SERVICE_PAY (plan Pro, suelta por sucursal, sede exenta o demo), con el resolver de funciones del
@@ -200,6 +199,9 @@ export async function tienePermisoEn(userId: string, venueId: string, permiso: s
   return tienePermiso(userId, venueId, permiso)
 }
 
+/** Lo que contesta `getUserAccess` cuando la persona de verdad no tiene acceso a la sede (o la sede no existe). */
+const SIN_ACCESO = /has no access to venue|^Venue \S+ not found$/
+
 /**
  * Los permisos de `userId` en cada sede, con UNA resolución de acceso por sede para varios permisos (B13: la pantalla de sedes
  * pregunta leer y cerrar en cada una). Cliente global: va ANTES de una foto. Ronda 1 (R4): sólo un sin-acceso REAL cuenta como
@@ -213,7 +215,7 @@ export async function permisosPorSede(userId: string, venueIds: string[], permis
       const access = await getUserAccess(userId, v)
       out.set(v, new Set(permisos.filter(p => hasPermission(access, p))))
     } catch (e) {
-      if (!(esSinAccesoASucursal(e) || esSucursalInexistente(e))) throw e
+      if (!(e instanceof Error && SIN_ACCESO.test(e.message))) throw e
       out.set(v, new Set())
     }
   }

@@ -15,7 +15,6 @@ import logger from '../../config/logger'
 import { getUserAccess, hasPermission } from '../../services/access/access.service'
 import { operaConTodosLosPermisos } from '../../services/access/marcaBlanca'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
-import { esSinAccesoASucursal } from '@/services/access/sinAccesoASucursal'
 
 const MAX_BATCH = 100
 
@@ -59,7 +58,7 @@ export async function syncIntents(req: Request, res: Response): Promise<void> {
     try {
       access = await getUserAccess(staffId, venueId)
     } catch (accessError: any) {
-      if (!esSinAccesoASucursal(accessError)) throw accessError
+      if (!/has no access to venue/.test(String(accessError?.message))) throw accessError
       logger.warn(`[SYNC MOBILE CONTROLLER] staff ${staffId} sin acceso a ${venueId}: sus intents se rechazan`)
     }
     const customerActor = intents.some(

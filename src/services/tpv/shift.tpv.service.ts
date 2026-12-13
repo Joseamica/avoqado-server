@@ -36,7 +36,6 @@ import { lockShiftLifecycleForVenue } from '../shared/shiftLifecycleLock'
 import { ORDEN_DE_TARJETAS_SELECT, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
 import { ventasDelTurnoSinTarjetas } from '../shared/ventasDelTurno'
 import { COBRO_SIN_MARCA_DE_TURNO_CERRADO } from '../shared/paymentShiftClaim'
-import { esSinAccesoASucursal } from '@/services/access/sinAccesoASucursal'
 
 interface ShiftFilters {
   staffId?: string
@@ -1477,7 +1476,7 @@ async function refreshClosePair(result: ShiftCloseExecutionResult, venueId: stri
 async function requireShiftOperationAccess(actorStaffId: string | undefined, venueId: string, permission: string): Promise<void> {
   if (!actorStaffId) throw new ForbiddenError('Se requiere una persona autorizada en este negocio')
   const access = await getUserAccess(actorStaffId, venueId).catch(error => {
-    if (esSinAccesoASucursal(error)) {
+    if (error instanceof Error && error.message === `User ${actorStaffId} has no access to venue ${venueId}`) {
       throw new ForbiddenError('La persona ya no tiene acceso a este negocio')
     }
     throw error

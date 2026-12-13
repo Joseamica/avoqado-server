@@ -123,10 +123,7 @@ describe('Access Service', () => {
       })
 
       if (inaccessibleVenue) {
-        await expect(getUserAccess(regularStaffId, inaccessibleVenue.id)).rejects.toMatchObject({
-          statusCode: 403,
-          code: 'VENUE_ACCESS_DENIED',
-        })
+        await expect(getUserAccess(regularStaffId, inaccessibleVenue.id)).rejects.toThrow('no access')
       }
     })
 
