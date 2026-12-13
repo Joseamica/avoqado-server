@@ -628,6 +628,10 @@ router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: Nex
       // Free-text identifier the org sets per staff (used by white-label orgs
       // like PlayTelecom that assign internal employee numbers). Null when unset.
       employeeCode: so.staff.employeeCode,
+      // Fecha de alta de la persona (la ficha de «Usuarios» la pinta junto al correo; sin ella salía «Invalid Date»,
+      // hz:f65dda20:D6). No es `so.joinedAt`: el relleno de StaffOrganization (ene-2026) les puso a todos los que ya
+      // existían la fecha del relleno. Campo nuevo y opcional para quien lo lea.
+      createdAt: so.staff.createdAt,
       // 🔴 Sale de `Staff.active`, NUNCA de una cadena fija. El login de la TPV exige
       // membresía activa + PIN + CUENTA activa, y devuelve el mismo «Pin Incorrecto»
       // para las tres (a propósito: si distinguiera, se podrían enumerar PINes). Esta
@@ -740,11 +744,13 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
     })
     const orgVenueIds = orgVenues.map(v => v.id)
 
-    // Update active status on ALL StaffVenue records
+    // Update active status on ALL StaffVenue records. Fuera del SUPERADMIN, nunca una ficha SUPERADMIN: si soporte la asciende
+    // justo mientras se guarda, la revisión de rango ya pasó y esto es lo que la deja prendida (hz:4f44541a:D1, Codex r4).
     const result = await prisma.staffVenue.updateMany({
       where: {
         staffId,
         venueId: { in: orgVenueIds },
+        ...((await esSuperadminDeLaSesion(authContext)) ? {} : { role: { not: StaffRole.SUPERADMIN } }),
       },
       data: { active },
     })

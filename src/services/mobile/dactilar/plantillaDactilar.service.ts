@@ -24,7 +24,7 @@
  */
 import crypto from 'crypto'
 import cuid from 'cuid'
-import { Prisma, TerminalStatus } from '@prisma/client'
+import { Prisma, StaffRole, TerminalStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { createTokenCipher } from '@/lib/token-encryption'
@@ -35,6 +35,7 @@ import { staffHasPermissionInVenue } from '@/middlewares/checkPermission.middlew
 import { isDeadlockError, isSerializationFailure } from '@/utils/serializableRetry'
 import { abrirLlave, sellarLlave, VIGENCIA_DE_LA_LLAVE_MS } from './llaveDeAlta'
 import { textoDelPermiso } from './textosDelPermiso'
+import { exigirRangoSobreMiembro } from '@/services/access/rangoEnLaSucursal'
 
 export { VIGENCIA_DE_LA_LLAVE_MS }
 export const FORMATO_DACTILAR = 'sourceafis-3.18.1-cbor'
@@ -676,8 +677,11 @@ export async function quitarPlantillaDactilar(p: {
    * tomadas (Codex código r3 #5): «Sacar aparato», retirarla o reactivarla mientras esto esperaba ⇒ HUELLA_APARATO y no se quita.
    */
   caja?: { sesionId: string | null; secreto: string | null }
+  /** El rol, en esta sucursal, de quien quita (el gerente que autorizó en la caja). A alguien de rango mayor no (hz:4f44541a:D3). */
+  rolDeQuienQuita?: StaffRole | null
   por: 'pos' | 'dashboard' | 'mcp'
 }): Promise<{ quitada: true } | { quitada: false; motivo: 'ya-no-estaba' | 'cambio' }> {
+  await exigirRangoSobreMiembro(p.venueId, p.staffVenueId, p.rolDeQuienQuita, p.actorStaffId)
   // Antes de la transacción, para no abrirla a quien ni es una caja activada; el candado de verdad va dentro.
   const caja = p.caja ? await leerCaja(p.venueId, p.caja.sesionId, p.caja.secreto, true) : null
   const quien = p.quitadaPorStaffVenueId

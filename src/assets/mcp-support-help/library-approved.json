@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-13T15:57:40.398Z",
-  "approvedHash": "1c4031c4b5c2b9dc2dd1c7ae225c1f3bd8a7f62dbef8c3e45018202f6f7888fa",
+  "approvedAt": "2026-12-13T18:11:20.741Z",
+  "approvedHash": "1cde6fe86eec6e2768a7b68e087fed7aa887bf66e919def5cb3c39b773224f32",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -751,7 +751,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "e3753d2ddf75b1a3a17ee96039e234ee1fdad1d0ca99ba376ba6eec6f3d47ea5",
+      "sha256": "5c942251c76108195372328b130861aeba12d2e46556dd1246b7b457cfcdd95a",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -770,7 +770,7 @@
       ]
     },
     "dashboard/equipo/quitar-huella": {
-      "sha256": "f77fd3cde3e574ec958afc61d529dc637c4d9f48e20ee27d088ace8ce8fc45d5",
+      "sha256": "bbb7ee18648b8a073bdba6021cdc6690826d0c6c7b053177465fa11794891521",
       "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {

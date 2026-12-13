@@ -182,7 +182,8 @@ export async function removeTeamMember(req: Request, res: Response, next: NextFu
     const venueId: string = req.params.venueId
     const teamMemberId: string = req.params.teamMemberId
 
-    await teamService.removeTeamMember(venueId, teamMemberId)
+    // resolvedRole = rol de quien pide en ESTA sede (lo pone checkPermission('teams:delete')).
+    await teamService.removeTeamMember(venueId, teamMemberId, (req as any).resolvedRole)
 
     res.status(200).json({
       message: 'Team member removed successfully',
@@ -216,6 +217,8 @@ export async function quitarDactilar(req: Request, res: Response, next: NextFunc
       quitadaPorStaffVenueId: await quienAutoriza({ venueId, staffId }),
       // …y la bitácora la nombra igual aunque no tenga ficha aquí (nunca `staffId: null` con el actor conocido).
       actorStaffId: staffId,
+      // Nadie le quita la huella a alguien de rango mayor (hz:4f44541a:D3); resolvedRole lo pone checkPermission('teams:update').
+      rolDeQuienQuita: (req as any).resolvedRole,
       por: 'dashboard',
     })
     res.status(200).json(r)
