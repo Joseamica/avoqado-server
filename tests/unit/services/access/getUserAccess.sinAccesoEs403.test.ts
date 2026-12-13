@@ -15,6 +15,7 @@ jest.mock('@/services/access/feature-metadata.service', () => ({
 
 import { getUserAccess } from '@/services/access/access.service'
 import { ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { esSinAccesoASucursal, esSucursalInexistente } from '@/services/access/sinAccesoASucursal'
 
 const USUARIO = 'staff-1'
 const VENUE = 'venue-ajena'
@@ -30,11 +31,12 @@ beforeEach(() => {
 })
 
 describe('getUserAccess sin acceso', () => {
-  it('sucursal ajena → 403 con el mismo mensaje de siempre', async () => {
+  it('sucursal ajena → 403 en español y con su código', async () => {
     const error = await getUserAccess(USUARIO, VENUE).catch(e => e)
     expect(error).toBeInstanceOf(ForbiddenError)
     expect(error.statusCode).toBe(403)
-    expect(error.message).toBe(`User ${USUARIO} has no access to venue ${VENUE}`)
+    expect(error).toMatchObject({ code: 'VENUE_ACCESS_DENIED', message: 'No tienes acceso a esta sucursal.' })
+    expect(esSinAccesoASucursal(error)).toBe(true)
   })
 
   it('ficha apagada en la sucursal → 403', async () => {
@@ -51,14 +53,16 @@ describe('getUserAccess sin acceso', () => {
     prismaMock.staff.findUnique.mockResolvedValue({ active: false } as any)
     const error = await getUserAccess(USUARIO, VENUE).catch(e => e)
     expect(error).toBeInstanceOf(ForbiddenError)
-    expect(error.message).toBe(`User ${USUARIO} has no access to venue ${VENUE}`)
+    expect(error).toMatchObject({ code: 'VENUE_ACCESS_DENIED', message: 'No tienes acceso a esta sucursal.' })
+    expect(esSinAccesoASucursal(error)).toBe(true)
   })
 
-  it('sucursal que no existe → 404 con el mismo mensaje de siempre', async () => {
+  it('sucursal que no existe → 404 en español y con su código', async () => {
     prismaMock.venue.findUnique.mockResolvedValue(null)
     const error = await getUserAccess(USUARIO, VENUE).catch(e => e)
     expect(error).toBeInstanceOf(NotFoundError)
-    expect(error.message).toBe(`Venue ${VENUE} not found`)
+    expect(error).toMatchObject({ code: 'VENUE_NOT_FOUND', message: 'Esta sucursal no existe.' })
+    expect(esSucursalInexistente(error)).toBe(true)
   })
 
   it('regresión: con su ficha activa sigue entrando', async () => {

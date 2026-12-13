@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import { getUserAccess, createAccessCache } from '@/services/access/access.service'
 import type { UserAccess } from '@/services/access/access.service'
 import { isRequestCancelledError } from '@/utils/requestCancellation'
+import { esSinAccesoASucursal, esSucursalInexistente } from '@/services/access/sinAccesoASucursal'
 
 export interface McpScope {
   staffId: string
@@ -133,11 +134,7 @@ export async function resolveScope(staffId: string, activeOrg: string): Promise<
           if (isRequestCancelledError(err)) throw err
           // Only the resolver's explicit access/not-found denials mean exclusion. A DB/service
           // failure must fail the request, otherwise an OWNER would receive a false global total.
-          if (
-            err instanceof Error &&
-            [`User ${staffId} has no access to venue ${venueId}`, `Venue ${venueId} not found`].includes(err.message)
-          )
-            return null
+          if (esSinAccesoASucursal(err) || esSucursalInexistente(err)) return null
           throw err
         }
       }),

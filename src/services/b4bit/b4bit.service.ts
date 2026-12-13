@@ -58,6 +58,7 @@ import type {
   CryptoOperationResult,
   ProcessWebhookResult,
 } from './types'
+import { esSinAccesoASucursal } from '@/services/access/sinAccesoASucursal'
 
 // B4Bit API base URL by environment (no env vars needed — no login endpoint either)
 const isProduction = process.env.NODE_ENV === 'production'
@@ -2027,7 +2028,7 @@ export async function getCryptoOperationForVenue(
 async function requireCryptoOperationAccess(staffId: string | undefined, venueId: string, permission: string): Promise<void> {
   if (!staffId) throw new ForbiddenError('Se requiere una persona autorizada en este negocio')
   const access = await getUserAccess(staffId, venueId).catch(error => {
-    if (error instanceof Error && error.message === `User ${staffId} has no access to venue ${venueId}`) {
+    if (esSinAccesoASucursal(error)) {
       throw new ForbiddenError('La persona ya no tiene acceso a este negocio')
     }
     throw error

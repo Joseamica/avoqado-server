@@ -16,8 +16,8 @@ import prisma from '@/utils/prismaClient'
 import { resolveStaffVenuePermissions } from '@/lib/resolveEffectivePermissions'
 import { SELECT_FILA_DE_ROL, esListaExacta } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
-// Un «no tienes acceso» es 403 y una sucursal que no existe es 404, no un 500 (hz:e2ddd08c:D2). El mensaje no cambia: varios lo leen.
-import { ForbiddenError, NotFoundError } from '@/errors/AppError'
+// Un «no tienes acceso» es 403 y una sucursal que no existe es 404, no un 500 (hz:e2ddd08c:D2).
+import { sinAccesoASucursal, sucursalNoExiste } from './sinAccesoASucursal'
 import { getFeatureMetadataForVenue, FeatureMetadata } from '@/services/access/feature-metadata.service'
 import { accesoPorFuncion, apagadosAlPuesto, filtrarPorMarcaBlanca, moduloDeMarcaBlanca, type FeatureAccessResult } from './marcaBlanca'
 
@@ -98,7 +98,7 @@ export interface ImpersonationAccessOverride {
  * @param venueId - Target venue ID
  * @param cache - Optional request-level cache (recommended for performance)
  * @returns Complete UserAccess object
- * @throws ForbiddenError (403) if user has no access to venue; NotFoundError (404) if the venue does not exist
+ * @throws ForbiddenError (403, VENUE_ACCESS_DENIED) sin acceso; NotFoundError (404, VENUE_NOT_FOUND) si la sucursal no existe
  */
 export async function getUserAccess(
   userId: string,
@@ -215,7 +215,7 @@ export async function getUserAccess(
   const resolvedOrgId = staffVenueData?.venue?.organizationId || venueData?.organizationId || ''
 
   if (!resolvedOrgId) {
-    throw new NotFoundError(`Venue ${venueId} not found`)
+    throw sucursalNoExiste()
   }
 
   // Check if user is org-level OWNER for this venue's organization
@@ -227,7 +227,7 @@ export async function getUserAccess(
   if (!isSuperAdmin && !impersonation) {
     const persona = await db.staff.findUnique({ where: { id: userId }, select: { active: true } })
     if (!persona?.active) {
-      throw new ForbiddenError(`User ${userId} has no access to venue ${venueId}`)
+      throw sinAccesoASucursal()
     }
   }
 
@@ -251,7 +251,7 @@ export async function getUserAccess(
     organizationId = resolvedOrgId
   } else {
     // No access: either no StaffVenue, or StaffVenue.active = false
-    throw new ForbiddenError(`User ${userId} has no access to venue ${venueId}`)
+    throw sinAccesoASucursal()
   }
 
   // 🔴 Los permisos EFECTIVOS con la MISMA función que usa `checkPermission` para autorizar

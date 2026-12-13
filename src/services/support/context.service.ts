@@ -6,14 +6,13 @@ import { assertSupportPrincipal } from './link.service'
 import { resolveHelpAccess, type HelpGate, type HelpContext, type HelpAccess } from './access.service'
 import { resolveRegisteredSupportPhone } from './registeredPhone.service'
 import { isSupportFreeTextEnabled } from '@/config/supportWhatsapp'
+import { esSinAccesoASucursal, esSucursalInexistente } from '@/services/access/sinAccesoASucursal'
 
 export interface SupportContext {
   context: HelpContext | null
   access: HelpAccess | null
   fingerprint: string
 }
-// getUserAccess reports a lost venue with a plain Error: for the worker it is an access change like any other.
-const NO_VENUE_ACCESS = /has no access to venue|^Venue \S+ not found$/
 /**
  * true si el error dice que el vínculo o el acceso a la sucursal ya no existen: el ForbiddenError de readSupportContext y de
  * resolveHelpAccess, o el Error simple con el que getUserAccess dice que la persona ya no tiene esa sucursal
@@ -21,7 +20,7 @@ const NO_VENUE_ACCESS = /has no access to venue|^Venue \S+ not found$/
  * para que el worker y `checkDataDelivery` usen LA MISMA sin que se importen entre sí.
  */
 export function isSupportAccessLost(err: unknown): boolean {
-  return err instanceof ForbiddenError || (err instanceof Error && NO_VENUE_ACCESS.test(err.message))
+  return err instanceof ForbiddenError || esSinAccesoASucursal(err) || esSucursalInexistente(err)
 }
 export function isSupportWindowOpen(
   conversation: Pick<SupportConversation, 'mode' | 'lastUserMessageAt' | 'lastActivityAt'>,
