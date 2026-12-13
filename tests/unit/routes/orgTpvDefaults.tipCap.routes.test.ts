@@ -95,9 +95,7 @@ describe.each(PUERTAS)('PUT org-tpv-defaults por %s — el tope de 6 propinas de
 describe('el permiso va ANTES que la forma (como la Task 12): sin acceso es 403, no un 400 que describa el cuerpo', () => {
   const sieteTips = { settings: { tipSuggestions: [1, 2, 3, 4, 5, 6, 7] } }
 
-  it('stores-analysis: una mesera de ese negocio (que no es dueña de la organización)', async () => {
-    // Si fuera dueña de la org, ya pasa (hz:f65dda20:D4): ver storesAnalysis.orgDefaults.verifyAccessReal.
-    prismaMock.staffOrganization.findFirst.mockResolvedValue(null)
+  it('stores-analysis: una mesera de ese negocio', async () => {
     const r = await guardar(PUERTAS[0][1], sieteTips, 'WAITER')
     expect(r.status).toBe(403)
   })

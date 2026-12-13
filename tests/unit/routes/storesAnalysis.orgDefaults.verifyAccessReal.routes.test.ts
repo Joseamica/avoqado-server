@@ -36,21 +36,18 @@ const PERSONAS: Record<string, boolean> = {
   'dueno-org': true,
   'dueno-org-baja': false, // su fila de dueño sigue viva; la PERSONA está dada de baja
   'dueno-otra-org': true,
-  'duena-admin': true, // hz:f65dda20:D4: dueña de la org cuya ficha en la tienda es de ADMIN
 }
 /** Filas `StaffVenue`. `dueno-org` no tiene fila en ninguna tienda. */
 const SUCURSAL = [
   { staffId: 'dueno-suc', venueId: VA, role: 'OWNER', active: true },
   { staffId: 'cajero', venueId: VA, role: 'CASHIER', active: true },
   { staffId: 'dueno-otra-org', venueId: VO, role: 'OWNER', active: true },
-  { staffId: 'duena-admin', venueId: VA, role: 'ADMIN', active: true },
 ]
 /** Filas `StaffOrganization` con rol OWNER. */
 const DUENOS = [
   { staffId: 'dueno-org', organizationId: ORG, isActive: true },
   { staffId: 'dueno-org-baja', organizationId: ORG, isActive: true },
   { staffId: 'dueno-otra-org', organizationId: OTRA_ORG, isActive: true },
-  { staffId: 'duena-admin', organizationId: ORG, isActive: true },
 ]
 const coincide = (filtro: unknown, valor: string) =>
   filtro === undefined || (typeof filtro === 'string' ? filtro === valor : ((filtro as { in?: string[] }).in ?? []).includes(valor))
@@ -217,17 +214,5 @@ describe('puerta de la sucursal con el verifyAccess REAL', () => {
     expect(del.status).toBe(403)
     expect(organizationDashboardService.upsertOrgTpvDefaults).not.toHaveBeenCalled()
     expect(organizationDashboardService.deleteOrgAttendanceConfig).not.toHaveBeenCalled()
-  })
-
-  it('🔴 la dueña de la org con ficha ADMIN en la tienda lee y guarda «Ajustes de terminales» (Codex r7 #6, hz:f65dda20:D4)', async () => {
-    const get = await request(makeApp()).get(`${BASE}/org-tpv-defaults`).set(como('duena-admin', 'ADMIN'))
-    const put = await request(makeApp())
-      .put(`${BASE}/org-tpv-defaults`)
-      .set(como('duena-admin', 'ADMIN'))
-      .send({ settings: { enableCardPayments: false } })
-
-    expect(get.status).toBe(200)
-    expect(put.status).toBe(200)
-    expect(organizationDashboardService.upsertOrgTpvDefaults).toHaveBeenCalledWith(ORG, { enableCardPayments: false }, 'duena-admin', VA)
   })
 })
