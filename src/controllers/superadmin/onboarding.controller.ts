@@ -577,25 +577,32 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
           const token = crypto.randomBytes(32).toString('hex')
           const expiresAt = addDays(new Date(), 7)
 
-          // Create or find staff record
+          // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
+          // Antes quedaba dueña de la organización desde su sesión de siempre, sin haber aceptado (Codex r7 #1,
+          // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL, como en las invitaciones del panel (`inviteTeamMember`):
+          // no puede entrar hasta aceptar, y al aceptar toma el rol de la invitación y esta organización como primaria.
           let staff = await prisma.staff.findUnique({ where: { email: invite.email } })
+          const cuentaNueva = !staff
           if (!staff) {
             staff = await prisma.staff.create({
               data: {
                 email: invite.email,
                 firstName: invite.firstName,
                 lastName: invite.lastName,
+                active: false,
+                emailVerified: false,
               },
             })
           }
 
-          // Ensure StaffOrganization exists
-          const existingStaffOrg = await prisma.staffOrganization.findUnique({
-            where: {
-              staffId_organizationId: { staffId: staff.id, organizationId },
-            },
-          })
-          if (!existingStaffOrg) {
+          const existingStaffOrg = cuentaNueva
+            ? null
+            : await prisma.staffOrganization.findUnique({
+                where: {
+                  staffId_organizationId: { staffId: staff.id, organizationId },
+                },
+              })
+          if (cuentaNueva && !existingStaffOrg) {
             await prisma.staffOrganization.create({
               data: {
                 staffId: staff.id,
