@@ -31,6 +31,8 @@ import { hoyDeLaSede } from './rh/vigencias'
 import { fechaComoDbDate } from './staffPay/periodos'
 import { WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
 import { esCorreoDemo } from '../demo/candadoDemo'
+import { esDuenoDeLaOrgEnSuSesion, esSesionDelPanel, type SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
+import { esSuperadminDeLaSesion } from '../access/rolVigente'
 
 // El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
 // A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
@@ -94,6 +96,9 @@ interface InviteTeamMemberRequest {
    *  inviting someone at or above the inviter's level. Undefined only for internal
    *  callers (system/tests) that bypass the hierarchy check. */
   callerRole?: StaffRole
+  /** De dónde viene la sesión (`authContext`): invitar como Propietario sólo desde la sesión de la propia persona, nunca
+   *  desde un aparato abierto con PIN ni desde «Ver como» (hz:f65dda20:D3). Sin ella (MCP) cuenta como sesión de persona. */
+  sesion?: SesionDelPanel
 }
 
 interface UpdateTeamMemberRequest {
@@ -470,6 +475,32 @@ export function urlDeEntradaAlCrm(): string {
   return `${(process.env.SUPERADMIN_URL || 'https://superadmin.avoqado.io').replace(/\/$/, '')}/login`
 }
 
+/** hz:f65dda20:D3 · el texto que ve quien no es dueña de la organización al invitar o reenviar como Propietario. */
+export const SOLO_EL_DUENO_DE_LA_ORG =
+  'Sólo el dueño de la organización puede invitar a otro Propietario o dar acceso a todas las sucursales. Pídeselo al dueño.'
+
+/**
+ * hz:f65dda20:D3 · Dar «Propietario» o «a todas las sucursales»: un superadmin de verdad, o la dueña de ESTA organización desde
+ * su propia sesión (con un PIN en el POS se podía entrar como ella si alguien le cambió el PIN, Codex r1).
+ */
+async function puedeDarAccesoDeDuenaDeLaOrg(
+  staffId: string,
+  role: string | undefined,
+  sesion: SesionDelPanel | undefined,
+  organizationId: string,
+): Promise<boolean> {
+  // Primero de dónde viene la sesión, también para el superadmin: una sesión por PIN bajo su ficha no cuenta (Codex r2).
+  if (sesion && !esSesionDelPanel(sesion)) return false
+  if (await esSuperadminDeLaSesion({ userId: staffId, role })) return true
+  return esDuenoDeLaOrgEnSuSesion({ ...sesion, userId: staffId }, organizationId)
+}
+
+/** La misma pregunta para la vista previa del MCP, que sólo sabe la sucursal. */
+export async function puedeInvitarComoDuenaDeLaOrg(venueId: string, staffId: string, role: string | undefined): Promise<boolean> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
+  return !!venue && puedeDarAccesoDeDuenaDeLaOrg(staffId, role, undefined, venue.organizationId)
+}
+
 export async function inviteTeamMember(
   venueId: string,
   inviterStaffId: string,
@@ -507,6 +538,21 @@ export async function inviteTeamMember(
 
   if (!venue) {
     throw new NotFoundError('Negocio no encontrado')
+  }
+
+  // Allow inviteToAllVenues for ADMIN and above
+  const shouldInviteToAllVenues = request.inviteToAllVenues && ROLE_HIERARCHY[request.role] >= ROLE_HIERARCHY[StaffRole.ADMIN]
+
+  // hz:f65dda20:D3 · Invitar como Propietario crea (o promueve) a la dueña de TODA la organización (`OrgRole.OWNER`), y «a
+  // todas las sucursales» le da fichas en tiendas donde quien invita no manda: las dos las hace sólo la dueña de ESTA
+  // organización o un superadmin de verdad. La dueña de UNA sucursal invita hasta Administrador, en su sucursal.
+  // Sin `callerRole` (llamadas internas) no se revisa, igual que `canAssignRole` arriba.
+  if (
+    request.callerRole &&
+    (request.role === StaffRole.OWNER || shouldInviteToAllVenues) &&
+    !(await puedeDarAccesoDeDuenaDeLaOrg(inviterStaffId, request.callerRole, request.sesion, venue.organizationId))
+  ) {
+    throw new ForbiddenError(SOLO_EL_DUENO_DE_LA_ORG, 'ORG_OWNER_REQUIRED')
   }
 
   // Get inviter info
@@ -570,9 +616,6 @@ export async function inviteTeamMember(
   let staff = await prisma.staff.findUnique({
     where: { email },
   })
-
-  // Allow inviteToAllVenues for ADMIN and above
-  const shouldInviteToAllVenues = request.inviteToAllVenues && ROLE_HIERARCHY[request.role] >= ROLE_HIERARCHY[StaffRole.ADMIN]
 
   // Whether this email invite, on accept, would ADD a brand-new active seat at THIS venue.
   // False when the staff is already an ACTIVE member here (re-invite to add OTHER venues via
@@ -1465,7 +1508,13 @@ export async function getPendingInvitations(venueId: string) {
 /**
  * Resend an invitation (extends expiration and sends new email)
  */
-export async function resendInvitation(venueId: string, invitationId: string, _invitedById: string): Promise<void> {
+export async function resendInvitation(
+  venueId: string,
+  invitationId: string,
+  invitedById: string,
+  callerRole?: StaffRole,
+  sesion?: SesionDelPanel,
+): Promise<void> {
   const invitation = await prisma.invitation.findFirst({
     where: {
       id: invitationId,
@@ -1486,6 +1535,16 @@ export async function resendInvitation(venueId: string, invitationId: string, _i
   // Check if the invitation belongs to the same venue
   if (invitation.venueId !== venueId) {
     throw new UnauthorizedError('No se puede reenviar una invitación de otro negocio')
+  }
+
+  // hz:f65dda20:D3 · reenviar le da 7 días más: una invitación de Propietario (o «a todas las sucursales») sólo la
+  // mantiene viva quien podría emitirla hoy, para que una emitida antes del candado no se renueve sin fin.
+  const permisosDeLaInvitacion = invitation.permissions as { inviteToAllVenues?: boolean } | null
+  if (
+    (invitation.role === StaffRole.OWNER || permisosDeLaInvitacion?.inviteToAllVenues === true) &&
+    !(await puedeDarAccesoDeDuenaDeLaOrg(invitedById, callerRole, sesion, invitation.organizationId))
+  ) {
+    throw new ForbiddenError(SOLO_EL_DUENO_DE_LA_ORG, 'ORG_OWNER_REQUIRED')
   }
 
   // Extend expiration date by 7 days

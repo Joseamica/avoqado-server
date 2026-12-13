@@ -125,6 +125,8 @@ export async function inviteTeamMember(req: Request, res: Response, next: NextFu
       // Caller's role resolved for THIS venue by checkPermission('teams:invite').
       // Used to block inviting someone at or above the inviter's level.
       callerRole: (req as any).resolvedRole,
+      // De dónde viene la sesión: Propietario o «todas», sólo desde la sesión de la persona (hz:f65dda20:D3).
+      sesion: req.authContext,
     })
 
     res.status(201).json({
@@ -265,7 +267,13 @@ export async function resendInvitation(req: Request, res: Response, next: NextFu
       return
     }
 
-    await teamService.resendInvitation(venueId, invitationId, invitedById)
+    await teamService.resendInvitation(
+      venueId,
+      invitationId,
+      invitedById,
+      (req as any).resolvedRole ?? req.authContext?.role,
+      req.authContext,
+    )
 
     res.status(200).json({
       message: 'Invitation resent successfully',

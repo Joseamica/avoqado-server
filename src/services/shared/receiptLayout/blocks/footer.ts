@@ -1,7 +1,7 @@
 import { divider, twoColumnLines, wrap } from '../columns'
 import { amountInWordsEs, formatMoney } from '../format'
 import { LABELS } from '../labels.es'
-import { QR_DEFAULT_CAPTION, type Block } from '../schema'
+import { QR_DEFAULT_CAPTION, esLeyendaDeFabricaDelQr, type Block } from '../schema'
 import { forceReceiptText } from '../sanitizeText'
 import type { LogicalLine, PaperWidth, ReceiptInput } from '../types'
 import { feed, textLine } from './lines'
@@ -93,7 +93,8 @@ export function renderQr(block: Of<'qr'>, input: ReceiptInput, width: PaperWidth
   if (input.sale.kind === 'EXCHANGE' && input.sale.pendingUpload) return []
   const url = input.sale.receiptUrl?.trim()
   if (!url) return []
-  const caption = block.caption === QR_DEFAULT_CAPTION && input.sale.autofacturaAvailable === false ? LABELS.qrSinFactura : block.caption
+  const deFabrica = esLeyendaDeFabricaDelQr(block.caption)
+  const caption = deFabrica ? (input.sale.autofacturaAvailable === false ? LABELS.qrSinFactura : QR_DEFAULT_CAPTION) : block.caption
   return [
     feed(),
     textLine(divider(width)),
