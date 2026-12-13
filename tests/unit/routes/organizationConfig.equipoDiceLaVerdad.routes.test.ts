@@ -161,6 +161,26 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       expect(venues[0]).toMatchObject({ id: VENUE_A, name: 'BAE CANDILES', role: 'WAITER', active: true, pin: '1292' })
       expect(venues[1]).toMatchObject({ id: VENUE_B, active: false, pin: null })
     })
+
+    it('manda la fecha de alta de la persona (Staff.createdAt), no la del relleno de StaffOrganization (hz:f65dda20:D6)', async () => {
+      // Sin este campo la ficha de «Usuarios» pintaba «Invalid Date». `joinedAt` NO sirve: el relleno
+      // de StaffOrganization (ene-2026) le puso la fecha del relleno a todos los que ya existían.
+      const fila = staffOrgFixture(true, [{ id: VENUE_A, name: 'Sucursal A', active: true, pin: '1292' }])
+      prismaMock.staffOrganization.findMany.mockResolvedValue([
+        {
+          ...fila,
+          joinedAt: new Date('2026-01-29T12:00:00.000Z'),
+          staff: { ...fila.staff, createdAt: new Date('2025-03-10T18:00:00.000Z') },
+        },
+      ] as any)
+
+      const res = await request(server)
+        .get(`/dashboard/organizations/${ORG_ID}/team`)
+        .set(...header)
+
+      expect(res.status).toBe(200)
+      expect(res.body.data[0].createdAt).toBe('2025-03-10T18:00:00.000Z')
+    })
   })
 
   // ═══════════════════════════════════════════════════════════════════════
