@@ -14,6 +14,7 @@ import logger from '../../config/logger'
 import emailService from '../email.service'
 import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
 import { logAction } from './activity-log.service'
+import { runWithoutCancellation } from '@/utils/requestCancellation'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { ROLE_HIERARCHY, canAssignRole, ungrantablePermissions } from '../../lib/permissions'
 import {
@@ -822,6 +823,21 @@ export async function inviteTeamMember(
         })
       })
 
+      // Alguien nuevo que ya puede entrar a la caja de esta sucursal: quién lo agregó y cuándo, una fila por sucursal (la bitácora
+      // es de cada una) y aunque una sucursal posterior rechace el alta (hz:4f44541a:D6, Codex r1 #3 y r2 #3). Sin el PIN. Fuera del
+      // freno de la petición del MCP: es bitácora, no trabajo de la herramienta (Codex r2 #5).
+      const conPin = pinForVenue !== null
+      void runWithoutCancellation(() =>
+        logAction({
+          staffId: inviterStaffId,
+          venueId: v.id,
+          action: 'STAFF_CREATED',
+          entity: 'Staff',
+          entityId: tpvStaffId,
+          data: { nombre: `${request.firstName} ${request.lastName}`.trim(), role: effectiveRole, conPin },
+        }),
+      )
+
       // Update staffVenueId for conflicts
       const conflict = pinConflicts.find(c => c.venueId === v.id)
       if (conflict) {
@@ -969,7 +985,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   }
 
   // Nadie toca (PIN, «activo», rol) a alguien de rango mayor (hz:4f44541a:D3).
-  await exigirRangoSobreMiembro(venueId, teamMemberId, updates.callerRole)
+  await exigirRangoSobreMiembro(venueId, teamMemberId, updates.callerRole, updates.performedBy)
 
   // Prevent privilege escalation via role change. `callerRole` is the caller's
   // role resolved for THIS venue (controller sets it from req.resolvedRole). A
@@ -1082,6 +1098,9 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
             }
           : {}),
         ...(updates.expectedState ? { venueId, ...updates.expectedState } : {}),
+        // Con PIN, sólo si nadie lo cambió desde que se leyó: dos guardados a la vez dejan UN cambio y UNA fila, y el
+        // que llega tarde no regresa en silencio un PIN viejo (Codex r1 #1, hz:4f44541a:D6). La base sube la versión.
+        ...(pinToStore !== undefined && { pinVersion: existingStaffVenue.pinVersion }),
       },
       data: {
         ...(updates.role && { role: updates.role }),
@@ -1097,14 +1116,15 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
     .catch(error => {
       if (updates.expectedState && error?.code === 'P2025')
         throw new ConflictError('El miembro cambió desde la vista previa. Revisa y confirma de nuevo.')
-      if (updates.callerRole && error?.code === 'P2025') throw new ConflictError(CAMBIO_MIENTRAS_GUARDABAS)
+      if ((updates.callerRole || pinToStore !== undefined) && error?.code === 'P2025') throw new ConflictError(CAMBIO_MIENTRAS_GUARDABAS)
       throw error
     })
 
   logger.info('Team member updated', {
     teamMemberId,
     venueId,
-    updates,
+    // El PIN nunca va al log (hz:4f44541a:D6): sólo si se mandó.
+    updates: { ...updates, ...(updates.pin !== undefined && { pin: updates.pin ? '••••' : updates.pin }) },
   })
 
   // Write audit log entries
@@ -1126,6 +1146,19 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       action: updates.active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
       entity: 'Staff',
       entityId: existingStaffVenue.staffId,
+    })
+  }
+
+  // El PIN es la llave para autorizar en la caja: quién se lo cambió a quién y cuándo (hz:4f44541a:D6). La misma acción que el PIN
+  // de la organización; nunca el PIN ni su huella en `data`.
+  if (pinToStore !== undefined && pinToStore !== existingStaffVenue.pin) {
+    logAction({
+      staffId: updates.performedBy || null,
+      venueId,
+      action: 'PIN_UPDATED',
+      entity: 'Staff',
+      entityId: existingStaffVenue.staffId,
+      data: { nombre: `${existingStaffVenue.staff.firstName} ${existingStaffVenue.staff.lastName}`.trim() },
     })
   }
 
