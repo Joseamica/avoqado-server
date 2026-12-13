@@ -245,6 +245,32 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       expect(prismaMock.staff.updateMany).not.toHaveBeenCalled()
     })
 
+    it('🔴 la cuenta se lee DENTRO de la transacción: si esa lectura falla, no queda nada guardado (Codex r3 de D9)', async () => {
+      // Antes se leía después del guardado: un fallo de la base ahí respondía «error» sobre una activación que sí quedó.
+      let dentro = false
+      let leidaDentro: boolean | null = null
+      ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (fn: any) => {
+        dentro = true
+        try {
+          return await fn(prismaMock)
+        } finally {
+          dentro = false
+        }
+      })
+      prismaMock.staff.findUnique.mockImplementation((() => {
+        leidaDentro = dentro
+        return Promise.resolve({ id: STAFF_ID, active: true })
+      }) as any)
+
+      const res = await request(server)
+        .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/status`)
+        .set(...header)
+        .send({ active: true })
+
+      expect(res.status).toBe(200)
+      expect(leidaDentro).toBe(true)
+    })
+
     it('desactivar no consulta la cuenta ni advierte (sólo aplica al encender)', async () => {
       const res = await request(server)
         .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/status`)

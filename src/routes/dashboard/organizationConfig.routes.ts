@@ -772,7 +772,11 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
         }
         // Fuera del SUPERADMIN, nunca una ficha SUPERADMIN, prendida o apagada (D4 y D1, Codex r4).
         if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
-        return tx.staffVenue.updateMany({ where: { id: { in: fichas.map(f => f.id) } }, data: { active } })
+        const { count } = await tx.staffVenue.updateMany({ where: { id: { in: fichas.map(f => f.id) } }, data: { active } })
+        // Dentro de la transacción (Codex r3 de D9, #2): si esta lectura falla, no queda guardado nada y la dueña no ve «error»
+        // sobre algo que sí se guardó.
+        const cuenta = active ? await tx.staff.findUnique({ where: { id: staffId }, select: { active: true } }) : null
+        return { count, accountActive: active ? (cuenta?.active ?? null) : null }
       },
       { etiqueta: 'org-team-status' },
     )
@@ -788,17 +792,12 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
     // cuando la cuenta está desactivada a nivel plataforma: mientras callaba, un operador
     // apretó este botón creyendo que resolvía un «Pin Incorrecto» que sólo soporte podía
     // resolver (Asana 1218125347443126).
-    let accountActive: boolean | null = null
-    let warning: string | null = null
-    if (active) {
-      const cuenta = await prisma.staff.findUnique({ where: { id: staffId }, select: { active: true } })
-      accountActive = cuenta?.active ?? null
-      if (accountActive === false) {
-        warning =
-          'Las sucursales quedaron activas, pero la cuenta de este usuario está desactivada a nivel plataforma y no podrá iniciar sesión ' +
+    const { accountActive } = result
+    const warning =
+      accountActive === false
+        ? 'Las sucursales quedaron activas, pero la cuenta de este usuario está desactivada a nivel plataforma y no podrá iniciar sesión ' +
           '(la terminal dirá «Pin Incorrecto» aunque el PIN sea correcto). Reactivar la cuenta lo hace soporte de Avoqado.'
-      }
-    }
+        : null
 
     logAction({
       staffId: authContext?.userId || null,

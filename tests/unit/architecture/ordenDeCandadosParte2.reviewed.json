@@ -522,6 +522,11 @@
     }
   },
   "aperturas": {
+    "src/services/organization-dashboard/venueDuplication.service.ts#duplicateVenue": {
+      "etiqueta": "venue-duplication",
+      "cantidad": 1,
+      "nota": "hz:4f44541a:D9 (Codex r3 #3): «Duplicar tienda» aparta membresías y fichas de la gente que copia; borrar esa cuenta o «Eliminar mi cuenta» toman la ficha antes. La red repite el bloqueo mutuo; el cuerpo sólo toca la base (el aviso a los superadmins va después del commit)."
+    },
     "src/routes/dashboard/organizationConfig.routes.ts#(module)": {
       "etiqueta": "org-team-status",
       "cantidad": 1,

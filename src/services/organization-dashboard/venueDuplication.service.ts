@@ -17,6 +17,7 @@ import * as notificationService from '../dashboard/notification.service'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import { nombreChoca } from './venueDuplication.rules'
 import { candadosDePuestos } from '../../lib/permisosDelRol'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 
 export const VENUE_DUPLICATED = 'VENUE_DUPLICATED'
 
@@ -107,7 +108,9 @@ export async function getVenueDuplicationOptions(orgId: string): Promise<{
 export async function duplicateVenue(input: DuplicateVenueInput): Promise<DuplicateVenueResult> {
   const { orgId, templateVenueId, actorStaffId, idempotencyKey } = input
 
-  const resultado = await prisma.$transaction(
+  // hz:4f44541a:D9 (Codex r3, #3): se repite entera si Postgres la elige como víctima de un bloqueo mutuo (borrar la cuenta de
+  // la persona o «Eliminar mi cuenta» toman la ficha antes que la membresía). El cuerpo sólo toca la base: el aviso va después.
+  const resultado = await withDeadlockRetry(
     async tx => {
       // Un duplicado a la vez por organización: el doble clic espera aquí y luego ve la bitácora del primero.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`venue-duplication:${orgId}`}))::text`
@@ -168,6 +171,17 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       // apartan ANTES de leerlas. Si la dueña desactiva a una de esas personas en «Usuarios» a la vez, una operación espera a la otra:
       // o la persona ya está apagada y aquí se rechaza o no se copia, o la baja ve también la tienda nueva. Sin esto quedaba apagada
       // en sus tiendas y prendida en la nueva.
+      // Antes, sus membresías de la organización (Codex r3, #1): SOPORTE las saca de la organización apagando primero la membresía y
+      // leyendo después la lista de tiendas; sin esto, la tienda nueva quedaba fuera de su lista y la persona, prendida en ella.
+      // Mismo orden que «Desactivar» y que «Removido de organización»: membresía y luego fichas.
+      await tx.$queryRaw`
+        SELECT so.id FROM "StaffOrganization" so
+        WHERE so."organizationId" = ${orgId}
+          AND so."staffId" IN (
+            SELECT sv."staffId" FROM "StaffVenue" sv
+            WHERE sv.active AND (sv."staffId" = ${input.supervisorStaffId} OR (sv."venueId" = ${modelo.id} AND sv.role IN ('OWNER', 'ADMIN'))))
+        ORDER BY so.id
+        FOR SHARE`
       await tx.$queryRaw`
         SELECT sv.id FROM "StaffVenue" sv
         JOIN "Venue" v ON v.id = sv."venueId"
@@ -243,7 +257,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       })
       return { venue, modelo: modelo.name }
     },
-    { maxWait: 10_000, timeout: 30_000 },
+    { etiqueta: 'venue-duplication', maxWait: 10_000, timeout: 30_000 },
   )
 
   if (resultado.modelo !== null) await avisarASuperadmins(actorStaffId, resultado.venue, resultado.modelo)
