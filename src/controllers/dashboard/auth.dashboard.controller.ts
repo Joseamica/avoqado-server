@@ -449,19 +449,11 @@ export const getAuthStatus = async (req: Request, res: Response) => {
 
     // Check if user is a SUPERADMIN in any venue
     const isSuperAdmin = staff.venues.some(sv => sv.role === StaffRole.SUPERADMIN)
-    // hz:f65dda20:D4 (founder, 12-dic, dirección B): el perfil describe a la dueña de la organización como la ve el SERVIDOR
-    // (`rolVigente`: dueña de la org = OWNER en cada sucursal de esa org), aunque sus fichas digan ADMIN. La membresía ya viene
-    // filtrada a vigente (`isActive` y sin `leftAt`).
-    const orgsDondeEsDuena = new Set(staff.organizations.filter(so => so.role === 'OWNER').map(so => so.organizationId))
-    const rolEnElPanel = (rol: StaffRole, organizationId: string | null | undefined): StaffRole =>
-      rol !== StaffRole.SUPERADMIN && organizationId && orgsDondeEsDuena.has(organizationId) ? StaffRole.OWNER : rol
-    const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER) || orgsDondeEsDuena.size > 0
+    const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
     let allVenues: VenueWithFeatures[] = []
 
     // Batch-fetch role display names for all direct venues (one query per venue)
-    const uniqueDirectRoles = [
-      ...new Set([...staff.venues.map(sv => sv.role), ...(orgsDondeEsDuena.size ? [StaffRole.OWNER] : [])]),
-    ] as StaffRole[]
+    const uniqueDirectRoles = [...new Set(staff.venues.map(sv => sv.role))] as StaffRole[]
     const roleDisplayNamesByVenue = new Map<string, Map<StaffRole, string>>()
     await Promise.all(
       staff.venues.map(async sv => {
@@ -472,37 +464,34 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       }),
     )
 
-    const directVenues: VenueWithFeatures[] = staff.venues.map(sv => {
-      const role = rolEnElPanel(sv.role as StaffRole, sv.venue.organizationId)
-      return {
-        id: sv.venue.id,
-        name: sv.venue.name,
-        slug: sv.venue.slug,
-        logo: sv.venue.logo,
-        currency: sv.venue.currency,
-        timezone: zonaValida(sv.venue.timezone), // sin ella todo el panel usaba la hora de CDMX en cualquier sucursal (D4)
-        type: sv.venue.type, // Business type for sector-aware UI
-        role,
-        roleDisplayName: roleDisplayNamesByVenue.get(sv.venue.id)?.get(role) ?? DEFAULT_ROLE_DISPLAY_NAMES[role],
-        status: sv.venue.status, // Single source of truth
-        kycStatus: sv.venue.kycStatus, // Include KYC status
-        features: sv.venue.features, // Incluir las features
-        modules: sv.venue.venueModules, // Include modules for module-based access control
-        // Contact & Address fields (needed for TPV purchase wizard pre-fill)
-        address: sv.venue.address,
-        city: sv.venue.city,
-        state: sv.venue.state,
-        zipCode: sv.venue.zipCode,
-        country: sv.venue.country,
-        email: sv.venue.email,
-        phone: sv.venue.phone,
-        // Organization info (needed for PlayTelecom white-label and multi-venue orgs)
-        organizationId: sv.venue.organizationId,
-        organization: sv.venue.organization,
-        settings: sv.venue.settings,
-        pin: sv.pin,
-      }
-    })
+    const directVenues: VenueWithFeatures[] = staff.venues.map(sv => ({
+      id: sv.venue.id,
+      name: sv.venue.name,
+      slug: sv.venue.slug,
+      logo: sv.venue.logo,
+      currency: sv.venue.currency,
+      timezone: zonaValida(sv.venue.timezone), // sin ella todo el panel usaba la hora de CDMX en cualquier sucursal (D4)
+      type: sv.venue.type, // Business type for sector-aware UI
+      role: sv.role,
+      roleDisplayName: roleDisplayNamesByVenue.get(sv.venue.id)?.get(sv.role) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
+      status: sv.venue.status, // Single source of truth
+      kycStatus: sv.venue.kycStatus, // Include KYC status
+      features: sv.venue.features, // Incluir las features
+      modules: sv.venue.venueModules, // Include modules for module-based access control
+      // Contact & Address fields (needed for TPV purchase wizard pre-fill)
+      address: sv.venue.address,
+      city: sv.venue.city,
+      state: sv.venue.state,
+      zipCode: sv.venue.zipCode,
+      country: sv.venue.country,
+      email: sv.venue.email,
+      phone: sv.venue.phone,
+      // Organization info (needed for PlayTelecom white-label and multi-venue orgs)
+      organizationId: sv.venue.organizationId,
+      organization: sv.venue.organization,
+      settings: sv.venue.settings,
+      pin: sv.pin,
+    }))
 
     // Create a map of venue IDs that user already has a direct relationship with
     const directVenueIds = new Set(directVenues.map(v => v.id))
@@ -755,7 +744,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     let highestRole = staff.venues.length > 0 ? staff.venues[0].role : null
     if (isSuperAdmin) {
       highestRole = StaffRole.SUPERADMIN
-    } else if (isOwner) {
+    } else if (staff.venues.some(sv => sv.role === StaffRole.OWNER)) {
       highestRole = StaffRole.OWNER
     } else if (staff.venues.length === 0) {
       // Check if staff is primary OWNER during onboarding (Stripe/Shopify pattern)
