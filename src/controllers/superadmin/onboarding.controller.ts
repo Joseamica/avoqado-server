@@ -32,7 +32,6 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { addDays } from 'date-fns'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
-import crypto from 'crypto'
 import { parseLinkedWizard } from '@/services/document-requests/wizardInput'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import {
@@ -559,7 +558,11 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
     // ─── Step 5a: Team Invitations ─────────────────────────────
     if (payload.team?.owner) {
       try {
-        const allInvites = [{ ...payload.team.owner, role: payload.team.owner.role || 'OWNER' }, ...(payload.team.additionalStaff || [])]
+        // En minúsculas, como toda cuenta: con una mayúscula no se encontraba la que ya existe y se creaba otra (hz:77148fd2:D1).
+        const allInvites = [
+          { ...payload.team.owner, role: payload.team.owner.role || 'OWNER' },
+          ...(payload.team.additionalStaff || []),
+        ].map(i => ({ ...i, email: i.email.trim().toLowerCase() }))
         // hz:f26b3afc:D4: un usuario demo tiene contraseña pública, y este paso da la membresía ANTES de aceptar (Codex r1).
         const correoDemo = allInvites.find(i => esCorreoDemo(i.email))
         if (correoDemo) throw new BadRequestError(`${correoDemo.email} es un usuario de demostración: no se puede invitar a un negocio`)
@@ -574,7 +577,6 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
         })
 
         for (const invite of allInvites) {
-          const token = crypto.randomBytes(32).toString('hex')
           const expiresAt = addDays(new Date(), 7)
 
           // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
@@ -606,11 +608,10 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
             })
           }
 
-          // Create invitation
-          await prisma.invitation.create({
+          // El código lo pone la base (cuid), como en el panel: el formulario sólo acepta ése (hz:77148fd2:D1).
+          const invitation = await prisma.invitation.create({
             data: {
               email: invite.email,
-              token,
               type: invite.role === 'OWNER' || invite.role === 'ADMIN' ? 'VENUE_ADMIN' : 'VENUE_STAFF',
               status: InvitationStatus.PENDING,
               role: invite.role as StaffRole,
@@ -622,7 +623,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
           })
 
           // Send email
-          const inviteLink = `${process.env.DASHBOARD_URL || 'https://dashboard.avoqado.io'}/invitations/${token}`
+          const inviteLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/invite/${invitation.token}`
           try {
             await emailService.sendTeamInvitation(invite.email, {
               inviterName: 'Superadmin',

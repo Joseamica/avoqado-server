@@ -91,3 +91,29 @@ it('la cuenta nueva nace provisional (no entra hasta aceptar) y con su membresí
   )
   expect(p.staffOrganization.create).toHaveBeenCalledTimes(2)
 })
+
+// hz:77148fd2:D1 (Codex r1 #1): el correo llevaba a `/invitations/<64 hex>` y el formulario vive en `/invite/:token` y
+// sólo acepta el código de la base (cuid). Ninguna dueña del alta asistida podía aceptar con el formulario.
+it('🔴 la invitación usa el código de la base y la liga del formulario, como las del panel', async () => {
+  const email = require('@/services/email.service').default
+  p.invitation.create.mockImplementation(async (args: any) => ({ token: 'cinvitaciondelabase00000001', ...args.data }))
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.invitation.create.mock.calls[0][0].data).not.toHaveProperty('token')
+  expect(email.sendTeamInvitation).toHaveBeenCalledWith(
+    'duena@negocio.mx',
+    expect.objectContaining({ inviteLink: expect.stringMatching(/\/invite\/cinvitaciondelabase00000001$/) }),
+  )
+})
+
+// hz:77148fd2:D1 (Codex r1 #2): con una mayúscula no encontraba la cuenta existente y creaba otra.
+it('🔴 el correo se busca y se guarda en minúsculas', async () => {
+  const body = payload('Duena@Negocio.MX')
+  await createVenueWizard({ body, authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staff.findUnique).toHaveBeenCalledWith({ where: { email: 'duena@negocio.mx' } })
+  expect(p.staff.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
+  expect(p.invitation.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }),
+  )
+})
