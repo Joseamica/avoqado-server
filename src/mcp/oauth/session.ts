@@ -4,6 +4,7 @@ import { ACCESS_TOKEN_SECRET } from '@/config/env'
 import type { AvoqadoJwtPayload } from '@/security'
 import { autenticacionOpcional } from '@/middlewares/autenticacionOpcional.middleware'
 import { emisionDelToken } from '@/utils/passwordChangeGuard'
+import { esSesionDelPanel, type SesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
 
 /**
  * Reuse an active dashboard session for one-click MCP connect. The dashboard sets a same-domain
@@ -16,6 +17,9 @@ import { emisionDelToken } from '@/utils/passwordChangeGuard'
  * cambio de contraseña o con JTI revocado seguía conectando el MCP mientras el token no venciera.
  * Ahora pasa por las MISMAS reglas que cualquier ruta (`authenticateTokenMiddleware`, vía
  * `autenticacionOpcional`), en vez de repetirlas aquí.
+ *
+ * 🔴 Y sólo una sesión del PANEL (hz:d37ead4e:D2): una del POS (`origen`), de la terminal (`terminalSerialNumber`) o de la
+ * ayuda por WhatsApp (`support-personal`) no conecta el asistente con un clic; cae a la página de correo y contraseña.
  */
 export async function staffIdFromDashboardSession(req: { cookies?: Record<string, string> }): Promise<string | null> {
   return (await sesionDelDashboard(req))?.staffId ?? null
@@ -40,9 +44,9 @@ export async function sesionDelDashboard(req: {
   }
   if (decoded.act || !decoded.sub) return null
 
-  const prueba = { cookies: { accessToken: token }, headers: {} } as unknown as Request & { authContext?: { userId?: string } }
+  const prueba = { cookies: { accessToken: token }, headers: {} } as unknown as Request & { authContext?: SesionDelPanel }
   await autenticacionOpcional(prueba, {} as Response, () => undefined)
-  if (prueba.authContext?.userId !== decoded.sub) return null
+  if (!prueba.authContext || prueba.authContext.userId !== decoded.sub || !esSesionDelPanel(prueba.authContext)) return null
   const emision = emisionDelToken(decoded as { iat?: number; emitidoMs?: unknown })
   const verificadoEn = emision instanceof Date ? emision : new Date(typeof emision === 'number' ? emision * 1000 : 0)
   return { staffId: decoded.sub, verificadoEn }
