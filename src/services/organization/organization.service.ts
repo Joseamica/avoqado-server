@@ -1221,8 +1221,15 @@ export async function getOrganizationStats(orgId: string) {
     }),
     // Módulos prendidos en alguna sucursal de la org: el menú de «Organización» no puede sacarlos del perfil, que sólo trae
     // las sucursales con ficha de quien entra (la dueña por membresía con fichas ADMIN, hz:f65dda20:D4). Tope: el catálogo.
+    // Prendido para la org entera (como lo lee el Excel) o en una sucursal viva (`active`, la misma regla que el perfil usa
+    // para las sucursales heredadas): una tienda cerrada no enciende el menú (Codex r7 #4 y #7).
     prisma.module.findMany({
-      where: { venueModules: { some: { enabled: true, venue: { organizationId: orgId } } } },
+      where: {
+        OR: [
+          { organizationModules: { some: { enabled: true, organizationId: orgId } } },
+          { venueModules: { some: { enabled: true, venue: { organizationId: orgId, active: true } } } },
+        ],
+      },
       select: { code: true },
       orderBy: { code: 'asc' },
       take: 200,

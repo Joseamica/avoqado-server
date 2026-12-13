@@ -49,7 +49,15 @@ export type SesionDelPanel = {
  * PIN (POS, firmada con `origen: 'POS'`; TPV, con `terminalSerialNumber`), que es de UNA sucursal (Codex r1, D1).
  */
 export function esSesionDelPanel(sesion: SesionDelPanel): boolean {
-  return !sesion.isImpersonating && sesion.venueId !== 'support-personal' && !sesion.origen && !sesion.terminalSerialNumber
+  // Ni la sesión de quien todavía no acepta su invitación (`pending-invitation`): una membresía que Soporte dejó lista antes
+  // de aceptar no abre la organización desde ahí (Codex r7 #1, hz:f65dda20:D4).
+  return (
+    !sesion.isImpersonating &&
+    sesion.venueId !== 'support-personal' &&
+    sesion.venueId !== 'pending-invitation' &&
+    !sesion.origen &&
+    !sesion.terminalSerialNumber
+  )
 }
 
 /**

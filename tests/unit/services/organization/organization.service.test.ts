@@ -581,7 +581,14 @@ describe('getOrganizationStats — módulos prendidos en alguna sucursal de la o
 
     expect(result.moduleCodes).toEqual(['SERIALIZED_INVENTORY', 'WHITE_LABEL_DASHBOARD'])
     expect(prismaMock.module.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { venueModules: { some: { enabled: true, venue: { organizationId: ORG_ID } } } } }),
+      expect.objectContaining({
+        where: {
+          OR: [
+            { organizationModules: { some: { enabled: true, organizationId: ORG_ID } } },
+            { venueModules: { some: { enabled: true, venue: { organizationId: ORG_ID, active: true } } } },
+          ],
+        },
+      }),
     )
   })
 })
