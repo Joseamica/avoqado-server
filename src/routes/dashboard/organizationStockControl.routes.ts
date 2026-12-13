@@ -126,7 +126,17 @@ const requireOwnerVenueInOrg = requireOrgRole([StaffRole.OWNER], 'Solo los propi
  */
 export async function requireOrgStockExporter(req: Request, res: Response, next: NextFunction) {
   try {
-    if (await esDuenoDeLaOrgEnSuSesion((req as any).authContext, req.params.orgId)) return next()
+    // Y con algún puesto vigente en una tienda de la org, la misma puerta del DASHBOARD: una membresía que Soporte dejó lista
+    // antes de que la invitada aceptara (filas viejas del alta asistida) no abre el Excel (Codex r8 #1 y #5).
+    const authContext = (req as any).authContext
+    if (
+      (await esDuenoDeLaOrgEnSuSesion(authContext, req.params.orgId)) &&
+      (await prisma.staffVenue.count({
+        where: { staffId: authContext.userId, active: true, venue: { organizationId: req.params.orgId } },
+      })) > 0
+    ) {
+      return next()
+    }
   } catch (err) {
     return next(err)
   }

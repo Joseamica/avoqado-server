@@ -152,6 +152,8 @@ describe('organization stock control — permisos efectivos', () => {
       return { res, next }
     }
 
+    beforeEach(() => prismaMock.staffVenue.count.mockResolvedValue(1))
+
     it('la dueña de la organización con fichas de ADMIN exporta', async () => {
       prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as any)
       prismaMock.staffVenue.findFirst.mockResolvedValue(null)
@@ -184,6 +186,18 @@ describe('organization stock control — permisos efectivos', () => {
       const { res, next } = await llamar({ userId: 'admin', role: 'ADMIN', venueId: 'venue-1' })
       expect(res.status).toHaveBeenCalledWith(403)
       expect(next).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con la fila de dueña pero sin ningún puesto vigente en la org (invitación sin aceptar) no exporta (Codex r8 #1)', async () => {
+      prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as any)
+      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+      prismaMock.staffVenue.count.mockResolvedValue(0)
+      const { res, next } = await llamar({ userId: 'invitada', role: 'ADMIN', venueId: 'venue-1' })
+      expect(res.status).toHaveBeenCalledWith(403)
+      expect(next).not.toHaveBeenCalled()
+      expect(prismaMock.staffVenue.count).toHaveBeenCalledWith({
+        where: { staffId: 'invitada', active: true, venue: { organizationId: 'org-1' } },
+      })
     })
 
     it('desde una terminal (sesión por PIN) la fila de la org no cuenta', async () => {
