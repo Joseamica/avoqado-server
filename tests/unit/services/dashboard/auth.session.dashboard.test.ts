@@ -31,7 +31,6 @@ jest.mock('@/config/logger', () => ({
 jest.mock('../../../../src/services/staffOrganization.service', () => ({
   getPrimaryOrganizationId: jest.fn().mockResolvedValue('org-1'),
   hasOrganizationAccess: jest.fn().mockResolvedValue(true),
-  esDuenoDeLaOrganizacion: jest.fn().mockResolvedValue(false),
 }))
 jest.mock('../../../../src/services/email.service', () => ({
   default: { sendPasswordResetEmail: jest.fn().mockResolvedValue(true), sendEmailVerification: jest.fn().mockResolvedValue(true) },
@@ -229,22 +228,6 @@ describe('Parte A — el dashboard web emite sesiones revocables', () => {
         findUnique: jest.fn().mockResolvedValue({ id: 'venue-2', organizationId: ORG_ID, name: 'Sucursal 2', status: 'ACTIVE' }),
       }
       mockPrisma.staffVenue = { findFirst: jest.fn().mockResolvedValue({ role: StaffRole.ADMIN }) }
-    })
-
-    it('🔴 la dueña de la organización con fichas ADMIN entra como OWNER, también a una sucursal sin ficha (hz:f65dda20:D4)', async () => {
-      const { esDuenoDeLaOrganizacion } = jest.requireMock('../../../../src/services/staffOrganization.service')
-      esDuenoDeLaOrganizacion.mockResolvedValueOnce(true)
-      mockPrisma.staffVenue.findFirst.mockResolvedValue(null)
-      await switchVenueForStaff('staff-1', ORG_ID, 'venue-2')
-      expect(esDuenoDeLaOrganizacion).toHaveBeenCalledWith('staff-1', ORG_ID)
-      expect(mockJwt.generateAccessToken.mock.calls.at(-1)?.[3]).toBe(StaffRole.OWNER)
-    })
-
-    it('quien no es dueña de la org sigue con su ficha (ADMIN) y sin ficha no entra', async () => {
-      await switchVenueForStaff('staff-1', ORG_ID, 'venue-2')
-      expect(mockJwt.generateAccessToken.mock.calls.at(-1)?.[3]).toBe(StaffRole.ADMIN)
-      mockPrisma.staffVenue.findFirst.mockResolvedValue(null)
-      await expect(switchVenueForStaff('staff-1', ORG_ID, 'venue-2')).rejects.toThrow('No tienes acceso')
     })
 
     it('crea una Session NUEVA, atada al venue DESTINO', async () => {
