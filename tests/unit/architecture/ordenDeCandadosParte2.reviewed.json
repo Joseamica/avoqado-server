@@ -522,6 +522,11 @@
     }
   },
   "aperturas": {
+    "src/routes/dashboard/organizationConfig.routes.ts#(module)": {
+      "etiqueta": "org-team-status",
+      "cantidad": 1,
+      "nota": "hz:4f44541a:D9 (Codex r2 #3): «Desactivar» de «Usuarios» de la organización toma membresía y luego fichas; «Eliminar mi cuenta» y la baja del equipo del CRM, al revés. La red repite el bloqueo mutuo; el cuerpo sólo lee y escribe en la base (la bitácora va después del commit)."
+    },
     "src/services/dashboard/fifoBatch.service.ts#quarantineBatch": {
       "etiqueta": "quarantineBatch",
       "cantidad": 1,
