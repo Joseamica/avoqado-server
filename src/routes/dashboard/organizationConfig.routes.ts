@@ -740,11 +740,13 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
     })
     const orgVenueIds = orgVenues.map(v => v.id)
 
-    // Update active status on ALL StaffVenue records
+    // Update active status on ALL StaffVenue records. Fuera del SUPERADMIN, nunca una ficha SUPERADMIN: si soporte la asciende
+    // justo mientras se guarda, la revisión de rango ya pasó y esto es lo que la deja prendida (hz:4f44541a:D1, Codex r4).
     const result = await prisma.staffVenue.updateMany({
       where: {
         staffId,
         venueId: { in: orgVenueIds },
+        ...((await esSuperadminDeLaSesion(authContext)) ? {} : { role: { not: StaffRole.SUPERADMIN } }),
       },
       data: { active },
     })
