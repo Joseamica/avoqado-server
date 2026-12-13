@@ -106,7 +106,9 @@ const candadosDeLaTabla = (sql: any, ...valores: any[]) => {
     return Promise.resolve(orgId === ORG ? MIEMBROS.filter(m => m.staffId === staffId).map(m => ({ isActive: m.isActive })) : [])
   }
   if (esCandadoDeFichas(sql)) {
-    const [staffId, venueIds] = valores
+    // Las fichas se toman por la organización de su sucursal (una tienda recién creada cuenta): VA y VB son de ORG.
+    const [staffId, orgId] = valores
+    const venueIds = orgId === ORG ? [VA, VB] : []
     return Promise.resolve(
       FICHAS.filter(f => f.staffId === staffId && venueIds.includes(f.venueId)).map(f => ({
         id: `sv-${f.staffId}-${f.venueId}`,
@@ -431,8 +433,10 @@ describe('🔴 «Desactivar» con candado: soporte cambia a la persona justo mie
     ;(prismaMock.$queryRaw as jest.Mock).mockImplementation((sql: any, ...valores: any[]) => {
       if (esCandadoDeMembresia(sql)) pasos.push(`${enTransaccion ? 'membresía' : 'membresía FUERA'} ${valores.join(',')}`)
       if (esCandadoDeFichas(sql)) {
-        pasos.push(`${enTransaccion ? 'fichas' : 'fichas FUERA'} ${valores[0]} ${valores[1].join('+')}`)
-        expect(sql.join('?')).toMatch(/WHERE "staffId" = \? AND "venueId" = ANY\(\?::text\[\]\)\s+ORDER BY id\s+FOR UPDATE/)
+        pasos.push(`${enTransaccion ? 'fichas' : 'fichas FUERA'} ${valores[0]} ${valores[1]}`)
+        expect(sql.join('?')).toMatch(
+          /FROM "StaffVenue" sv\s+JOIN "Venue" v ON v\.id = sv\."venueId"\s+WHERE sv\."staffId" = \? AND v\."organizationId" = \?\s+ORDER BY sv\.id\s+FOR UPDATE OF sv/,
+        )
       }
       return candadosDeLaTabla(sql, ...valores)
     })
@@ -444,7 +448,70 @@ describe('🔴 «Desactivar» con candado: soporte cambia a la persona justo mie
     const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('dueno-org')).send({ active: false })
 
     expect(res.status).toBe(200)
-    expect(pasos).toEqual([`membresía admin-b,${ORG}`, `fichas admin-b ${VA}+${VB}`, 'escribe'])
+    // La segunda lectura confirma que no apareció otra ficha mientras esperaba el candado.
+    expect(pasos).toEqual([`membresía admin-b,${ORG}`, `fichas admin-b ${ORG}`, `fichas admin-b ${ORG}`, 'escribe'])
+  })
+
+  // Codex r2 de D9, #1 y #2: PERSONA acepta una invitación «a todas las sucursales» (o SOPORTE duplica una tienda con ella) mientras
+  // la dueña desactiva. La primera lectura esperó por la ficha A y no veía la B que esa otra operación creó: quedaban A apagada y B
+  // prendida. Una lectura nueva, después de esperar, ve todo lo que la otra guardó.
+  it('vuelve a leer las fichas hasta que no aparezca otra: la que se creó mientras esperaba también se apaga', async () => {
+    let lecturas = 0
+    ;(prismaMock.$queryRaw as jest.Mock).mockImplementation((sql: any, ...valores: any[]) => {
+      if (!esCandadoDeFichas(sql)) return candadosDeLaTabla(sql, ...valores)
+      lecturas += 1
+      return Promise.resolve(
+        lecturas === 1
+          ? [{ id: 'sv-a', role: 'ADMIN' }]
+          : [
+              { id: 'sv-a', role: 'ADMIN' },
+              { id: 'sv-c', role: 'CASHIER' },
+            ],
+      )
+    })
+
+    const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('dueno-org')).send({ active: false })
+
+    expect(res.status).toBe(200)
+    expect(lecturas).toBe(3)
+    expect(prismaMock.staffVenue.updateMany.mock.calls[0][0].where).toEqual({ id: { in: ['sv-a', 'sv-c'] } })
+  })
+
+  it('el rango se mira con la ÚLTIMA lectura: si la ficha nueva es SUPERADMIN → 403 y no escribe', async () => {
+    let lecturas = 0
+    ;(prismaMock.$queryRaw as jest.Mock).mockImplementation((sql: any, ...valores: any[]) => {
+      if (!esCandadoDeFichas(sql)) return candadosDeLaTabla(sql, ...valores)
+      lecturas += 1
+      return Promise.resolve(
+        lecturas === 1
+          ? [{ id: 'sv-a', role: 'ADMIN' }]
+          : [
+              { id: 'sv-a', role: 'ADMIN' },
+              { id: 'sv-c', role: 'SUPERADMIN' },
+            ],
+      )
+    })
+
+    const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('dueno-org')).send({ active: false })
+
+    expect(res.status).toBe(403)
+    expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+  })
+
+  // Codex r2 de D9, #3: «Eliminar mi cuenta» (y la baja del equipo del CRM) toma primero la ficha y luego la membresía; «Desactivar»,
+  // al revés. Si Postgres elige a «Desactivar» como víctima del bloqueo mutuo, se repite entera en vez de darle un error a la dueña.
+  it('si Postgres la elige como víctima de un bloqueo mutuo, la repite entera y la dueña ve el resultado normal', async () => {
+    const deFabrica = (prismaMock.$transaction as jest.Mock).getMockImplementation()
+    ;(prismaMock.$transaction as jest.Mock).mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('deadlock'), { code: '40P01' })),
+    )
+    if (deFabrica) (prismaMock.$transaction as jest.Mock).mockImplementationOnce(deFabrica)
+
+    const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('dueno-org')).send({ active: false })
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledTimes(1)
   })
 
   it('un superadmin de la sesión sí la desactiva aunque ya sea SUPERADMIN, y cambia todas sus fichas', async () => {

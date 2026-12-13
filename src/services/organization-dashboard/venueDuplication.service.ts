@@ -164,6 +164,18 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
         throw new BadRequestError('Esta tienda tiene un plan contratado; para duplicarla habla con Avoqado', 'TEMPLATE_HAS_PAID_PLAN')
       }
 
+      // hz:4f44541a:D9 (Codex r2, #2): las fichas que se revisan y se copian (las del supervisor y las OWNER/ADMIN de la modelo) se
+      // apartan ANTES de leerlas. Si la dueña desactiva a una de esas personas en «Usuarios» a la vez, una operación espera a la otra:
+      // o la persona ya está apagada y aquí se rechaza o no se copia, o la baja ve también la tienda nueva. Sin esto quedaba apagada
+      // en sus tiendas y prendida en la nueva.
+      await tx.$queryRaw`
+        SELECT sv.id FROM "StaffVenue" sv
+        JOIN "Venue" v ON v.id = sv."venueId"
+        WHERE v."organizationId" = ${orgId} AND sv.active
+          AND (sv."staffId" = ${input.supervisorStaffId} OR (sv."venueId" = ${modelo.id} AND sv.role IN ('OWNER', 'ADMIN')))
+        ORDER BY sv.id
+        FOR SHARE OF sv`
+
       const supervisor = await tx.staff.findFirst({
         // Misma regla que ofrece `getVenueDuplicationOptions`: MANAGER activo de alguna tienda de la organización.
         where: {

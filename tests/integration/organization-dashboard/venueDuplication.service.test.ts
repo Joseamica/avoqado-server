@@ -770,3 +770,56 @@ describe('duplicateVenue — con el script de la lista exacta corriendo a la vez
     }
   })
 })
+
+// hz:4f44541a:D9 (Codex r2, #2): la dueña desactiva al supervisor en «Usuarios» mientras SOPORTE duplica una tienda con él. La
+// duplicación lo validaba sin candado y lo copiaba prendido a la tienda nueva después de la baja: apagado en sus tiendas y prendido
+// en la nueva, un resultado que no sale de ningún orden (baja antes: se rechaza; duplicación antes: la baja apaga también la nueva).
+describe('duplicateVenue — con «Desactivar» de la dueña a la vez (hz:4f44541a:D9)', () => {
+  it('🔴 espera la baja del supervisor y lo rechaza: no le deja una ficha prendida en la tienda nueva', async () => {
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const antes = await tiendasDe(ORG_A)
+    const prendidas = await prisma.staffVenue.findMany({
+      where: { staffId: s.supervisor, active: true, venue: { organizationId: ORG_A } },
+      select: { id: true },
+      take: 50,
+    })
+    let soltar: () => void = () => undefined
+    const puedeSoltar = new Promise<void>(r => (soltar = r))
+    let avisar: (pid: number) => void = () => undefined
+    const pidBaja = new Promise<number>(r => (avisar = r))
+    // Lo mismo que hace «Desactivar»: toma las fichas de la persona en la organización y las apaga; aquí se queda sin commit.
+    const baja = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`
+          SELECT sv.id FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
+          WHERE sv."staffId" = ${s.supervisor} AND v."organizationId" = ${ORG_A} ORDER BY sv.id FOR UPDATE OF sv`
+        await tx.staffVenue.updateMany({ where: { id: { in: prendidas.map(f => f.id) } }, data: { active: false } })
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        avisar(Number(pid))
+        await aTiempo(puedeSoltar, 20_000, 'nadie soltó la baja')
+      },
+      { timeout: 30_000 },
+    )
+    baja.catch(() => undefined)
+    let duplicada: ReturnType<typeof duplicateVenue> | undefined
+    try {
+      const pid = await aTiempo(pidBaja, 10_000, 'la baja no tomó las fichas')
+      duplicada = duplicateVenue(entrada())
+      duplicada.catch(() => undefined)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FOR SHARE/i })).not.toBeNull()
+    } finally {
+      soltar()
+    }
+    try {
+      await aTiempo(baja, 10_000, 'la baja no terminó')
+      await expect(aTiempo(duplicada!, 15_000, 'la duplicación no terminó')).rejects.toMatchObject({
+        code: 'SUPERVISOR_NOT_IN_ORG',
+        statusCode: 400,
+      })
+      expect(await tiendasDe(ORG_A)).toBe(antes)
+    } finally {
+      await prisma.staffVenue.updateMany({ where: { id: { in: prendidas.map(f => f.id) } }, data: { active: true } })
+      jest.restoreAllMocks()
+    }
+  })
+})
