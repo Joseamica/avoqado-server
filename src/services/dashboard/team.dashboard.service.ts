@@ -1303,6 +1303,11 @@ export async function hardDeleteTeamMember(
       if (memberRole === StaffRole.OWNER || memberRole === StaffRole.SUPERADMIN) {
         throw new ConflictError(HARD_DELETE_PROTECTED_ROLE_MESSAGE)
       }
+      // Ni la ficha normal de quien es superadmin en otra sucursal: el panel la pinta como propietario y esconde el botón
+      // (hz:4f44541a:D3, Codex r6 #2).
+      if (await tx.staffVenue.findFirst({ where: { staffId, ...FILA_DE_SUPERADMIN }, select: { id: true } })) {
+        throw new ConflictError(HARD_DELETE_PROTECTED_ROLE_MESSAGE)
+      }
 
       if (memberRole === StaffRole.ADMIN) {
         const remainingAdmins = await tx.staffVenue.count({
