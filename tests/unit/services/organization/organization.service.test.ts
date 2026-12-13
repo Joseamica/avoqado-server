@@ -568,3 +568,20 @@ describe('CEDIS fase 0: los reportes que comparan ventas no cuentan el almacén'
     expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).not.toHaveProperty('operationalRole')
   })
 })
+
+describe('getOrganizationStats — módulos prendidos en alguna sucursal de la org (hz:f65dda20:D4)', () => {
+  it('trae los códigos de módulo de TODA la org, no sólo de las sucursales donde la persona tiene ficha', async () => {
+    prismaMock.venue.count.mockResolvedValue(3)
+    prismaMock.staff.count.mockResolvedValue(5)
+    prismaMock.organization.findUnique.mockResolvedValue({ id: ORG_ID, name: 'Avoqado Corp' })
+    prismaMock.module.findMany.mockResolvedValue([{ code: 'SERIALIZED_INVENTORY' }, { code: 'WHITE_LABEL_DASHBOARD' }])
+
+    const { getOrganizationStats } = await import('@/services/organization/organization.service')
+    const result = await getOrganizationStats(ORG_ID)
+
+    expect(result.moduleCodes).toEqual(['SERIALIZED_INVENTORY', 'WHITE_LABEL_DASHBOARD'])
+    expect(prismaMock.module.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueModules: { some: { enabled: true, venue: { organizationId: ORG_ID } } } } }),
+    )
+  })
+})

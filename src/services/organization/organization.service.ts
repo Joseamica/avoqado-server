@@ -1212,12 +1212,20 @@ export async function updateOrganization(
  * Get organization statistics summary (lightweight version for header/nav)
  */
 export async function getOrganizationStats(orgId: string) {
-  const [venueCount, staffCount, organization] = await Promise.all([
+  const [venueCount, staffCount, organization, modules] = await Promise.all([
     prisma.venue.count({ where: { organizationId: orgId } }),
     contarPersonal(orgId),
     prisma.organization.findUnique({
       where: { id: orgId },
       select: { id: true, name: true },
+    }),
+    // Módulos prendidos en alguna sucursal de la org: el menú de «Organización» no puede sacarlos del perfil, que sólo trae
+    // las sucursales con ficha de quien entra (la dueña por membresía con fichas ADMIN, hz:f65dda20:D4). Tope: el catálogo.
+    prisma.module.findMany({
+      where: { venueModules: { some: { enabled: true, venue: { organizationId: orgId } } } },
+      select: { code: true },
+      orderBy: { code: 'asc' },
+      take: 200,
     }),
   ])
 
@@ -1230,5 +1238,6 @@ export async function getOrganizationStats(orgId: string) {
     name: organization.name,
     venueCount,
     staffCount,
+    moduleCodes: modules.map(m => m.code),
   }
 }
