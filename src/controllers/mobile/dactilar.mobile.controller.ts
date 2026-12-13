@@ -4,6 +4,8 @@
  * prueba que es ella con el secreto que recibió al activarse (`X-Dactilar-Caja`, revisión final #2). Ese encabezado nunca se loguea.
  */
 import { NextFunction, Request, Response } from 'express'
+import { StaffRole } from '@prisma/client'
+import { rolEfectivoDeFicha } from '../../services/access/rangoEnLaSucursal'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import * as servicio from '../../services/mobile/dactilar/plantillaDactilar.service'
 import { VERSION_VIGENTE_DEL_PERMISO } from '../../services/mobile/dactilar/textosDelPermiso'
@@ -22,6 +24,14 @@ const autoriza = (req: Request) =>
     staffId: ctx(req).userId,
     overrideAuthorizedBy: ctx(req).overrideAuthorizedBy ?? null,
   })
+
+/** El rol en esta sucursal de quien autoriza: el del gerente de la autorización por PIN o, sin ella, el que resolvió `checkPermission`. */
+async function rolDeQuienAutoriza(req: Request): Promise<StaffRole | null> {
+  const deLaSesion = ((req as any).resolvedRole as StaffRole | undefined) ?? null
+  const gerente = ctx(req).overrideAuthorizedBy
+  // Si la ficha del gerente no aparece o ya está dada de baja, el candado no se salta: cuenta el rol de la sesión.
+  return (gerente && (await rolEfectivoDeFicha(req.params.venueId, gerente, { soloActiva: true }))) || deLaSesion
+}
 
 /** Primero de toda ruta `/dactilar` (tras el JWT y la membresía): sin llave del servidor, 422 HUELLA_NO_DISPONIBLE. */
 export function exigirDactilar(_req: Request, _res: Response, next: NextFunction) {
@@ -187,6 +197,8 @@ export async function quitar(req: Request, res: Response, next: NextFunction) {
       // La bitácora nombra a quien tiene la sesión aunque la autorización no traiga ficha, como ya hace el panel.
       actorStaffId: ctx(req).userId ?? null,
       caja: { sesionId: sesionId(req), secreto: secreto(req) },
+      // Quien quita: el gerente que autorizó con su PIN o, sin autorización, quien tiene la sesión (hz:4f44541a:D3).
+      rolDeQuienQuita: await rolDeQuienAutoriza(req),
       por: 'pos',
     })
     res.status(200).json(r)

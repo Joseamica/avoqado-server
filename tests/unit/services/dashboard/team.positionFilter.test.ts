@@ -1,3 +1,4 @@
+import { StaffRole } from '@prisma/client'
 // Lista de Personas (spec RH §6): filtro por puesto SIN perder el filtro de pertenencia a la organización, orden estable
 // y el puesto vigente de cada fila en un solo query por página.
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -185,5 +186,81 @@ describe('getTeamMember: currentAssignments', () => {
   it('sin puesto vigente ⇒ currentAssignments: []', async () => {
     prismaMock.staffAssignment.findMany.mockResolvedValue([])
     expect(((await getTeamMember(SEDE, 'sv-staff-a')) as any).currentAssignments).toEqual([])
+  })
+})
+
+// hz:4f44541a:D3 — el panel compara el rango de quien mira con el que CUENTA de cada persona: la dueña activa de la
+// organización es DUEÑO aunque su ficha aquí diga otra cosa (campo nuevo y opcional; `role` no cambia).
+describe('rango efectivo de cada persona (D3)', () => {
+  it('la lista marca como OWNER a la dueña de la organización con ficha menor, y deja igual a los demás', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValue([
+      { ...fila('duena'), role: 'MANAGER', staff: { ...fila('duena').staff, organizations: [{ id: 'so-1' }] } },
+      { ...fila('mesero'), staff: { ...fila('mesero').staff, organizations: [] } },
+    ])
+    const r = await getTeamMembers(SEDE, 1, 10)
+    expect(r.data.map(m => [m.role, m.effectiveRole])).toEqual([
+      ['MANAGER', 'OWNER'],
+      ['WAITER', 'WAITER'],
+    ])
+    // Una sola consulta por página: la pertenencia viaja en la misma lectura, acotada a 1.
+    const { include } = prismaMock.staffVenue.findMany.mock.calls[0][0]
+    expect(include.staff.select.organizations).toEqual({
+      where: { organizationId: ORG, role: 'OWNER', isActive: true },
+      select: { id: true },
+      take: 1,
+    })
+  })
+
+  it('la ficha trae el mismo rango efectivo', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({
+      ...fila('duena'),
+      role: 'MANAGER',
+      staffId: 'duena',
+      venue: { name: 'Sede', organization: { name: 'Org' }, timezone: 'America/Mexico_City', organizationId: ORG },
+      plantillaDactilar: null,
+    })
+    prismaMock.staffOrganization.findUnique.mockResolvedValue({ role: 'OWNER', isActive: true } as any)
+    prismaMock.order.aggregate.mockResolvedValue({ _sum: { total: null }, _count: 0 } as any)
+    prismaMock.payment.aggregate.mockResolvedValue({ _sum: { tipAmount: null } } as any)
+    prismaMock.review.aggregate.mockResolvedValue({ _avg: { overallRating: null } } as any)
+    const r = await getTeamMember(SEDE, 'sv-duena')
+    expect(r.role).toBe('MANAGER')
+    expect(r.effectiveRole).toBe('OWNER')
+    expect(r.venue).not.toHaveProperty('organizationId') // el objeto `venue` de la respuesta no cambia
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledTimes(1) // sin una segunda lectura de la ficha
+  })
+})
+
+// Codex r4 #4: el cargo de plataforma no se le revela a quien no es superadmin. Para el panel, alguien que es superadmin en otra
+// sucursal sale como DUEÑO (sigue «fuera de su alcance» para un ADMIN o GERENTE; el SERVIDOR igual rechaza a un DUEÑO).
+describe('rango efectivo: el cargo de plataforma no se revela (D3 r4)', () => {
+  const superadminFuera = () => [
+    { ...fila('sa'), role: 'WAITER', staff: { ...fila('sa').staff, organizations: [], venues: [{ id: 'sv-sa' }] } },
+  ]
+  it('🔴 quien no es superadmin lo ve como OWNER', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValue(superadminFuera())
+    const r = await getTeamMembers(SEDE, 1, 10, undefined, undefined, StaffRole.OWNER, false)
+    expect(r.data.map(m => m.effectiveRole)).toEqual(['OWNER'])
+  })
+  it('un superadmin de verdad lo ve como SUPERADMIN', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValue(superadminFuera())
+    const r = await getTeamMembers(SEDE, 1, 10, undefined, undefined, StaffRole.SUPERADMIN, true)
+    expect(r.data.map(m => m.effectiveRole)).toEqual(['SUPERADMIN'])
+  })
+  it('🔴 en la ficha tampoco se revela', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({
+      ...fila('sa'),
+      role: 'WAITER',
+      staffId: 'sa',
+      venue: { name: 'Sede', organization: { name: 'Org' }, timezone: 'America/Mexico_City', organizationId: ORG },
+      plantillaDactilar: null,
+    })
+    prismaMock.staffOrganization.findUnique.mockResolvedValue(null)
+    prismaMock.staff.findFirst.mockResolvedValue({ id: 'sa' } as any)
+    prismaMock.order.aggregate.mockResolvedValue({ _sum: { total: null }, _count: 0 } as any)
+    prismaMock.payment.aggregate.mockResolvedValue({ _sum: { tipAmount: null } } as any)
+    prismaMock.review.aggregate.mockResolvedValue({ _avg: { overallRating: null } } as any)
+    expect((await getTeamMember(SEDE, 'sv-sa', false)).effectiveRole).toBe('OWNER')
+    expect((await getTeamMember(SEDE, 'sv-sa', true)).effectiveRole).toBe('SUPERADMIN')
   })
 })

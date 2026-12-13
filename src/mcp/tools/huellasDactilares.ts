@@ -1,6 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { DateTime } from 'luxon'
 import { z } from 'zod'
+import { StaffRole } from '@prisma/client'
+import { exigirRangoSobreMiembro } from '@/services/access/rangoEnLaSucursal'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
 import { existingId } from '@/schemas/common/existingId.schema'
@@ -113,6 +115,9 @@ export function registerFingerprintTools(server: McpServer, scope: McpScope) {
         })
         const nombre = fila ? `${fila.staffVenue.staff.firstName} ${fila.staffVenue.staff.lastName}`.trim() : null
 
+        // A alguien de rango mayor no se le pide confirmar algo que el servicio va a rechazar (hz:4f44541a:D3).
+        await exigirRangoSobreMiembro(venueId, staffVenueId, scope.perVenueAccess.get(venueId)?.role as StaffRole | undefined)
+
         if (!confirm) {
           // La misma respuesta que daría el servicio, sin pedir confirmar algo que ya no es lo que se vio.
           const motivo = !fila || fila.quitadaAt ? 'ya-no-estaba' : fila.revision !== revision ? 'cambio' : null
@@ -145,6 +150,8 @@ export function registerFingerprintTools(server: McpServer, scope: McpScope) {
           quitadaPorStaffVenueId: await quienAutoriza({ venueId, staffId: scope.staffId }),
           // …y la bitácora la nombra igual aunque no tenga ficha aquí (nunca `staffId: null` con el actor conocido).
           actorStaffId: scope.staffId,
+          // A alguien de rango mayor no (hz:4f44541a:D3): el rol de la conexión en esta sucursal.
+          rolDeQuienQuita: scope.perVenueAccess.get(venueId)?.role as StaffRole | undefined,
           por: 'mcp',
         })
         if (!r.quitada) return text({ ok: false, ...r, message: MENSAJES_NO_QUITO[r.motivo] })

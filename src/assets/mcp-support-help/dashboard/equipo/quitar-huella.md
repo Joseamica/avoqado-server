@@ -10,7 +10,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-08
+lastVerified: 2026-12-12
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-miembros
@@ -25,6 +25,8 @@ keywords:
   - no me reconoce la huella
   - la huella ya había cambiado
   - no se pudo quitar la huella
+  - no aparece quitar la huella
+  - no me deja quitar la huella del dueño
 ---
 
 ## Antes de empezar
@@ -33,7 +35,7 @@ Si tu negocio usa el lector de huellas en el POS de Avoqado para Windows, cada p
 
 Quitar la huella sirve cuando alguien deja de trabajar contigo, cuando la caja ya no la reconoce y hay que registrarla otra vez, o cuando la persona lo pide: usar la huella es voluntario y su PIN siempre sigue sirviendo.
 
-Para quitarla necesitas el permiso **Editar miembros del equipo**. Está en todos los planes, sin costo extra.
+Para quitarla necesitas el permiso **Editar miembros del equipo**, y la persona no puede tener un rol mayor al tuyo: un gerente no le quita la huella al dueño ni a un administrador. Está en todos los planes, sin costo extra.
 
 ## Qué significa la línea «Huella» de la ficha
 
@@ -57,6 +59,8 @@ Desde ahí la persona entra con su PIN en todas las cajas. Si quiere volver a us
 **Dice «La huella ya había cambiado. Revisa la ficha.»** Alguien la quitó o la volvió a registrar mientras tenías la ficha abierta. No se quitó nada: revisa la línea **Huella** y, si todavía sale, vuelve a quitarla.
 
 **Dice «No se pudo quitar la huella».** La huella sigue como estaba. Vuelve a intentarlo en un momento.
+
+**En la ficha del dueño o de un administrador no aparece «Quitar».** Es a propósito: nadie le quita la huella a alguien con un rol mayor al suyo, ni desde el panel, ni desde la caja, ni desde el asistente. Pídeselo al dueño.
 
 **No veo el botón Quitar.** Te falta el permiso **Editar miembros del equipo**. Pídeselo a tu administrador, o quítala en la caja (**Ajustes > Lector de huellas**) con la autorización de un encargado.
 
