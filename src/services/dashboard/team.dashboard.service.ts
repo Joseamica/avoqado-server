@@ -1029,8 +1029,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
         ...(updates.callerRole && updates.callerRole !== StaffRole.SUPERADMIN
           ? {
               staff: {
-                // Una persona dada de baja en toda la plataforma no cuenta como superadmin, igual que en la revisión (Codex r5 #2).
-                OR: [{ active: false }, { venues: { none: FILA_DE_SUPERADMIN } }],
+                venues: { none: FILA_DE_SUPERADMIN },
                 ...(!canAssignRole(updates.callerRole, StaffRole.OWNER)
                   ? {
                       organizations: { none: { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: venueId } } } } },

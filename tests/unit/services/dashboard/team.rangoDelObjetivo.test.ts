@@ -268,9 +268,8 @@ describe('ronda 4: el guardado no pasa si la ascendieron fuera de la ficha', () 
     prismaMock.staff.findFirst.mockResolvedValue(null)
     await updateTeamMember(VENUE, OBJETIVO, { pin: '5555', callerRole: StaffRole.MANAGER })
     const { where } = prismaMock.staffVenue.update.mock.calls[0][0] as any
-    // Codex r5 #2: una persona dada de baja en toda la plataforma no cuenta como superadmin (igual que la primera revisión).
     expect(where.staff).toEqual({
-      OR: [{ active: false }, { venues: { none: { role: StaffRole.SUPERADMIN, active: true } } }],
+      venues: { none: { role: StaffRole.SUPERADMIN, active: true } },
       organizations: { none: { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: VENUE } } } } },
     })
   })
@@ -279,7 +278,7 @@ describe('ronda 4: el guardado no pasa si la ascendieron fuera de la ficha', () 
     prismaMock.staff.findFirst.mockResolvedValue(null)
     await updateTeamMember(VENUE, OBJETIVO, { pin: '5555', callerRole: StaffRole.OWNER })
     const { where } = prismaMock.staffVenue.update.mock.calls[0][0] as any
-    expect(where.staff).toEqual({ OR: [{ active: false }, { venues: { none: { role: StaffRole.SUPERADMIN, active: true } } }] })
+    expect(where.staff).toEqual({ venues: { none: { role: StaffRole.SUPERADMIN, active: true } } })
   })
   it('un SUPERADMIN no lleva condición de cargos', async () => {
     objetivo(StaffRole.WAITER)
