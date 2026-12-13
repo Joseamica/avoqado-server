@@ -136,7 +136,7 @@ const INVENTARIO: Record<string, number> = {
   'src/mcp/tools/upsell.ts': 1,
   'src/middlewares/checkTableOwnership.middleware.ts': 1,
   'src/observability/venueNames.ts': 1,
-  'src/routes/dashboard/organizationConfig.routes.ts': 12,
+  'src/routes/dashboard/organizationConfig.routes.ts': 11,
   'src/routes/dashboard/storesAnalysis.routes.ts': 5,
   'src/routes/me.routes.ts': 1,
   'src/routes/superadmin/partnerKey.routes.ts': 1,
