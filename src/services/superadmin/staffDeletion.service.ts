@@ -99,10 +99,15 @@ export async function deleteOrRetainStaffWithH1ProvenanceTx(
     return { staff, retainedForAudit: false }
   }
   await tx.staffOrganization.updateMany({ where: { staffId, isActive: true }, data: { isActive: false, leftAt: revokedAt } })
-  // También las suspendidas por cupo, y sin la marca: si no, volver a un plan de pago las prendía (hz:4f44541a:D13).
   await tx.staffVenue.updateMany({
-    where: { staffId, OR: [{ active: true }, { deactivatedBySeatCap: true }] },
+    where: { staffId, active: true },
     data: { active: false, endDate: revokedAt, pin: null, posStaffId: null, permissions: Prisma.JsonNull, deactivatedBySeatCap: false },
+  })
+  // Las que ya había suspendido el tope del plan: sin la marca, si no volver a un plan de pago las prendía (hz:4f44541a:D13).
+  // Su endDate se queda: moverlo le contaría faltas en días en que ya no tenía acceso (Codex c1 #3).
+  await tx.staffVenue.updateMany({
+    where: { staffId, active: false, deactivatedBySeatCap: true },
+    data: { pin: null, posStaffId: null, permissions: Prisma.JsonNull, deactivatedBySeatCap: false },
   })
   await tx.staffPasskey.deleteMany({ where: { staffId } })
   await tx.deviceToken.deleteMany({ where: { staffId } })

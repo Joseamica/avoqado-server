@@ -418,50 +418,76 @@ export async function removeFromOrganization(staffId: string, organizationId: st
   }
 
   // Soft delete: deactivate membership and all venue assignments in this org
-  const invitacionesCanceladas = await prisma.$transaction(async tx => {
-    // hz:4f44541a:D13: PRIMERO sus invitaciones pendientes de esta organización (como el CRM al sacar del equipo): aceptarlas
-    // la regresaba a la organización. Va antes que la membresía y las fichas, el mismo orden de aceptar una invitación
-    // (la invitación con FOR UPDATE, luego la ficha) y del tope del plan: si la persona la está aceptando en este instante,
-    // esto la espera y las fichas de abajo ya ven la que dejó; si esto va primero, aceptar ve la invitación revocada.
-    const persona = await tx.staff.findUnique({ where: { id: staffId }, select: { email: true } })
-    const invitacionesCanceladas = persona
-      ? (
-          await tx.invitation.updateMany({
-            // De esta organización o de una de sus tiendas (una invitación a una tienda que SOPORTE trasladó aquí guarda la
-            // organización de antes); sin importar mayúsculas, sucursal ni puesto (Codex p1 #2 y #3).
-            where: {
-              status: InvitationStatus.PENDING,
-              email: { equals: persona.email, mode: 'insensitive' },
-              OR: [{ organizationId }, { venue: { organizationId } }],
-            },
-            data: { status: InvitationStatus.REVOKED },
-          })
-        ).count
-      : 0
+  const invitacionesCanceladas = await prisma.$transaction(
+    async tx => {
+      // hz:4f44541a:D13: PRIMERO sus invitaciones pendientes de esta organización (como el CRM al sacar del equipo): aceptarlas
+      // la regresaba a la organización. Va antes que la membresía y las fichas, el mismo orden de aceptar una invitación
+      // (la invitación con FOR UPDATE, luego la ficha) y del tope del plan: si la persona la está aceptando en este instante,
+      // esto la espera y las fichas de abajo ya ven la que dejó; si esto va primero, aceptar ve la invitación revocada.
+      const persona = await tx.staff.findUnique({ where: { id: staffId }, select: { email: true } })
+      let invitacionesCanceladas = 0
+      if (persona) {
+        // De esta organización o de una de sus tiendas (una invitación a una tienda que SOPORTE trasladó aquí guarda la
+        // organización de antes); sin importar mayúsculas, sucursal ni puesto (Codex p1 #2 y #3).
+        const candidatas = await tx.invitation.findMany({
+          where: {
+            status: InvitationStatus.PENDING,
+            email: { equals: persona.email, mode: 'insensitive' },
+            OR: [{ organizationId }, { venue: { organizationId } }],
+          },
+          select: { id: true, organizationId: true, permissions: true },
+          take: 500, // ponytail: tope holgado; una persona no junta 500 invitaciones pendientes en una organización
+        })
+        // La de OTRA organización sólo si aceptarla daría esta tienda: «a todas las tiendas» da las de su propia organización,
+        // no la que se trasladó aquí (Codex c1 #1).
+        const ids = candidatas
+          .filter(
+            i =>
+              i.organizationId === organizationId || (i.permissions as { inviteToAllVenues?: boolean } | null)?.inviteToAllVenues !== true,
+          )
+          .map(i => i.id)
+        if (ids.length > 0) {
+          // La sentencia aparta cada invitación y vuelve a mirar PENDING: si se está aceptando, espera y ya no la toca.
+          invitacionesCanceladas = (
+            await tx.invitation.updateMany({
+              where: { id: { in: ids }, status: InvitationStatus.PENDING },
+              data: { status: InvitationStatus.REVOKED },
+            })
+          ).count
+        }
+      }
 
-    await tx.staffOrganization.update({
-      where: { staffId_organizationId: { staffId, organizationId } },
-      data: { isActive: false, leftAt: new Date() },
-    })
-
-    // Deactivate all venue assignments for venues in this org
-    const orgVenues = await tx.venue.findMany({
-      where: { organizationId },
-      select: { id: true },
-    })
-    const venueIds = orgVenues.map(v => v.id)
-
-    if (venueIds.length > 0) {
-      // pin: null — the PIN goes back to the venue on deactivation; a retained PIN
-      // blocks reuse forever via the @@unique([venueId, pin]) that counts inactive rows.
-      // También la suspendida por cupo, y se le quita la marca: si no, volver a un plan de pago la prendía (hz:4f44541a:D13).
-      await tx.staffVenue.updateMany({
-        where: { staffId, venueId: { in: venueIds }, OR: [{ active: true }, { deactivatedBySeatCap: true }] },
-        data: { active: false, endDate: new Date(), pin: null, deactivatedBySeatCap: false },
+      await tx.staffOrganization.update({
+        where: { staffId_organizationId: { staffId, organizationId } },
+        data: { isActive: false, leftAt: new Date() },
       })
-    }
-    return invitacionesCanceladas
-  })
+
+      // Deactivate all venue assignments for venues in this org
+      const orgVenues = await tx.venue.findMany({
+        where: { organizationId },
+        select: { id: true },
+      })
+      const venueIds = orgVenues.map(v => v.id)
+
+      if (venueIds.length > 0) {
+        // pin: null — the PIN goes back to the venue on deactivation; a retained PIN
+        // blocks reuse forever via the @@unique([venueId, pin]) that counts inactive rows.
+        await tx.staffVenue.updateMany({
+          where: { staffId, venueId: { in: venueIds }, active: true },
+          data: { active: false, endDate: new Date(), pin: null, deactivatedBySeatCap: false },
+        })
+        // La que ya había suspendido el tope del plan: se le quita la marca, si no volver a un plan de pago la prendía
+        // (hz:4f44541a:D13). Su endDate se queda (cuándo dejó de tener acceso): moverlo a hoy le contaría faltas (Codex c1 #3).
+        await tx.staffVenue.updateMany({
+          where: { staffId, venueId: { in: venueIds }, active: false, deactivatedBySeatCap: true },
+          data: { pin: null, deactivatedBySeatCap: false },
+        })
+      }
+      return invitacionesCanceladas
+    },
+    // Espera a una aceptación en curso, que tiene hasta 30 s (invitation.service.ts), sin vencer antes (Codex c1 #4).
+    { timeout: 40_000 },
+  )
 
   logger.info(`[STAFF-SUPERADMIN] Removed staff from org`, { staffId, organizationId })
 

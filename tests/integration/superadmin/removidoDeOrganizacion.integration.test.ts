@@ -27,14 +27,29 @@ async function persona(clave: string, role: 'OWNER' | 'MEMBER' = 'MEMBER') {
   await prisma.staffOrganization.create({ data: { staffId: s[clave], organizationId: ORG, role } })
 }
 
+/** Cuándo la suspendió el tope del plan: su endDate (lo que lee la asistencia para no contarle faltas después). */
+const SUSPENDIDA_EL = new Date('2026-12-01T18:00:00.000Z')
+
 /** Prendida en A y suspendida por el tope del plan Gratis en B, como la deja `executeSeatReconciliation`. */
 async function prendidaEnAySuspendidaEnB(clave: string) {
   await persona(clave)
   await prisma.staffVenue.create({ data: { staffId: s[clave], venueId: A, role: 'WAITER', pin: `${1000 + ++n}` } })
   await prisma.staffVenue.create({
-    data: { staffId: s[clave], venueId: B, role: 'WAITER', pin: `${1000 + ++n}`, active: false, deactivatedBySeatCap: true },
+    data: {
+      staffId: s[clave],
+      venueId: B,
+      role: 'WAITER',
+      pin: `${1000 + ++n}`,
+      active: false,
+      endDate: SUSPENDIDA_EL,
+      deactivatedBySeatCap: true,
+    },
   })
 }
+
+const finDeB = async (clave: string) =>
+  (await prisma.staffVenue.findUnique({ where: { staffId_venueId: { staffId: s[clave], venueId: B } }, select: { endDate: true } }))
+    ?.endDate
 
 const ficha = (clave: string, venueId: string) =>
   prisma.staffVenue.findUnique({
@@ -48,13 +63,20 @@ async function volverAPlanDePago() {
   await reactivateSeatCapDeactivatedUpTo(B, 50)
 }
 
-async function invitacion(clave: string, venueId: string, email = `${tag}-${clave}@example.test`, organizationId = ORG) {
+async function invitacion(
+  clave: string,
+  venueId: string,
+  email = `${tag}-${clave}@example.test`,
+  organizationId = ORG,
+  permissions?: { inviteToAllVenues: boolean },
+) {
   return prisma.invitation.create({
     data: {
       email,
       role: 'WAITER',
       organizationId,
       venueId,
+      permissions,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       invitedById: s.owner,
     },
@@ -100,6 +122,25 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
 
     expect(await ficha('sacada', A)).toEqual({ active: false, deactivatedBySeatCap: false })
     expect(await ficha('sacada', B)).toEqual({ active: false, deactivatedBySeatCap: false })
+    // Su endDate sigue siendo el de la suspensión: moverlo a hoy le contaría faltas en días sin acceso (Codex c1 #3).
+    expect(await finDeB('sacada')).toEqual(SUSPENDIDA_EL)
+  })
+
+  it('una baja de ANTES de D13 (membresía apagada, la marca se quedó): volver a un plan de pago no la prende (Codex c1 #5)', async () => {
+    await prendidaEnAySuspendidaEnB('bajaVieja')
+    // Así la dejaba «Removido de organización» antes de D13: la membresía apagada y la ficha suspendida con la marca.
+    await prisma.staffOrganization.update({
+      where: { staffId_organizationId: { staffId: s.bajaVieja, organizationId: ORG } },
+      data: { isActive: false, leftAt: new Date() },
+    })
+    await prisma.staffVenue.update({
+      where: { staffId_venueId: { staffId: s.bajaVieja, venueId: A } },
+      data: { active: false, endDate: new Date(), pin: null, deactivatedBySeatCap: false },
+    })
+
+    await volverAPlanDePago()
+
+    expect((await ficha('bajaVieja', B))?.active).toBe(false)
   })
 
   it('SUPERADMIN quitar de una sucursal: la suspendida por cupo de esa sucursal sigue apagada', async () => {
@@ -132,6 +173,7 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
 
     expect(retainedForAudit).toBe(true)
     expect(await ficha('borrada', B)).toEqual({ active: false, deactivatedBySeatCap: false })
+    expect(await finDeB('borrada')).toEqual(SUSPENDIDA_EL)
   })
 
   it('SUPERADMIN editar la asignación con «inactiva»: la suspendida por cupo sigue apagada (Codex p1 #6)', async () => {
@@ -178,6 +220,15 @@ describe('🔴 «Removido de organización» cancela sus invitaciones pendientes
     expect((await prisma.invitation.findUnique({ where: { id: deAntes.id } }))?.status).toBe('REVOKED')
   })
 
+  it('regresión: la «a todas las tiendas» de OTRA organización se queda: aceptarla da las de su organización (Codex c1 #1)', async () => {
+    await persona('conInvitacionDeOtraOrg')
+    const deOtraOrg = await invitacion('conInvitacionDeOtraOrg', C, undefined, ORG_ANTES, { inviteToAllVenues: true })
+
+    await removeFromOrganization(s.conInvitacionDeOtraOrg, ORG)
+
+    expect((await prisma.invitation.findUnique({ where: { id: deOtraOrg.id } }))?.status).toBe('PENDING')
+  })
+
   it('regresión: no toca las invitaciones de otra persona ni las ya aceptadas', async () => {
     await persona('otra')
     await persona('sacadaConAceptada')
@@ -191,7 +242,7 @@ describe('🔴 «Removido de organización» cancela sus invitaciones pendientes
     expect((await prisma.invitation.findUnique({ where: { id: aceptada.id } }))?.status).toBe('ACCEPTED')
   })
 
-  it('🔴 si la persona la está aceptando en ese instante, la baja espera y al final la ficha nueva también queda apagada', async () => {
+  it('🔴 si la persona la está aceptando en ese instante, la baja espera (aunque pasen más de 5 s) y la ficha nueva queda apagada', async () => {
     await persona('aceptando')
     await prisma.staffVenue.create({ data: { staffId: s.aceptando, venueId: A, role: 'WAITER' } })
     const inv = await invitacion('aceptando', C)
@@ -220,6 +271,8 @@ describe('🔴 «Removido de organización» cancela sus invitaciones pendientes
       baja = removeFromOrganization(s.aceptando, ORG)
       baja.catch(() => undefined)
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /Invitation/i })).not.toBeNull()
+      // Más que los 5 s de una transacción de Prisma sin plazo propio: la baja no debe vencer mientras espera (Codex c1 #4).
+      await new Promise(r => setTimeout(r, 6_000))
     } finally {
       soltar()
     }

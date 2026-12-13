@@ -523,7 +523,12 @@ describe('seatReconciliation.service', () => {
 
       // Targets ONLY rows the cap turned off — never people who were fired/quit.
       const where = prismaMock.staffVenue.updateMany.mock.calls[0][0].where
-      expect(where).toEqual({ venueId: 'venue_1', deactivatedBySeatCap: true })
+      // …y nunca a quien SOPORTE sacó de la organización de la sucursal (hz:4f44541a:D13, Codex c1 #5).
+      expect(where).toEqual({
+        venueId: 'venue_1',
+        deactivatedBySeatCap: true,
+        NOT: { staff: { organizations: { some: { isActive: false, organization: { venues: { some: { id: 'venue_1' } } } } } } },
+      })
 
       const data = prismaMock.staffVenue.updateMany.mock.calls[0][0].data
       expect(data.active).toBe(true)

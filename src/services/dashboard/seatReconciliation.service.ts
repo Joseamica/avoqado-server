@@ -355,6 +355,16 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
 }
 
 /**
+ * hz:4f44541a:D13 (Codex c1 #5): volver a un plan de pago nunca prende a quien SOPORTE sacó de la organización de la
+ * sucursal (su membresía ahí está apagada). Las bajas de antes de D13 dejaron la marca en su ficha suspendida; ésta es la
+ * red para ellas y para cualquier baja futura que la olvide. Quien no tiene membresía en esa organización no se toca.
+ */
+const NO_A_QUIEN_SALIO_DE_LA_ORGANIZACION = (venueId: string) =>
+  ({
+    NOT: { staff: { organizations: { some: { isActive: false, organization: { venues: { some: { id: venueId } } } } } } },
+  }) satisfies Prisma.StaffVenueWhereInput
+
+/**
  * RE-UPGRADE auto-reactivation (Pro/Premium): reactivate every StaffVenue this venue's Free-tier
  * seat cap previously deactivated (deactivatedBySeatCap = true). Paid tiers are unlimited, so ALL
  * cap-deactivated seats come back: set active=true, endDate=null, and clear the flag.
@@ -367,7 +377,7 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
  * @returns the number of seats reactivated.
  */
 export async function reactivateSeatCapDeactivated(venueId: string, audit?: { reason: 'BASIC_PLAN' }): Promise<number> {
-  const where = { venueId, deactivatedBySeatCap: true }
+  const where = { venueId, deactivatedBySeatCap: true, ...NO_A_QUIEN_SALIO_DE_LA_ORGANIZACION(venueId) }
   const data = { active: true, endDate: null, deactivatedBySeatCap: false }
   // With `audit` (the Plan Básico path), who came back is read in the same statement and audited.
   let count: number
@@ -422,7 +432,7 @@ export async function reactivateSeatCapDeactivatedUpTo(venueId: string, cap: num
     const room = cap - active - pending
     if (room <= 0) return []
     const back = await tx.staffVenue.findMany({
-      where: { venueId, deactivatedBySeatCap: true },
+      where: { venueId, deactivatedBySeatCap: true, ...NO_A_QUIEN_SALIO_DE_LA_ORGANIZACION(venueId) },
       orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
       take: room,
       select: { id: true },
