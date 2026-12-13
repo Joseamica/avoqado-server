@@ -43,8 +43,8 @@ beforeEach(() => {
   p.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx))
   p.venue.findUnique.mockResolvedValue(null)
   p.organization.findUnique.mockResolvedValue({ name: 'Negocio Real' })
-  p.staff.findUnique.mockImplementation(async (args: any) =>
-    args.where?.email === 'bloom@demo.avoqado.io' ? { id: 'staff-bloom', email: 'bloom@demo.avoqado.io' } : null,
+  p.staff.findFirst.mockImplementation(async (args: any) =>
+    args.where?.email?.equals === 'bloom@demo.avoqado.io' ? { id: 'staff-bloom', email: 'bloom@demo.avoqado.io' } : null,
   )
   p.staff.create.mockImplementation(async (args: any) => ({ id: cuid(), ...args.data }))
   p.staffOrganization.findUnique.mockResolvedValue(null)
@@ -73,8 +73,8 @@ it('regresión: sin correos demo, invita al dueño y al equipo', async () => {
 
 // hz:f65dda20:D4 (Codex r7 #1): la membresía de dueña no se adelanta a una cuenta que ya entra al panel.
 it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana al aceptar', async () => {
-  p.staff.findUnique.mockImplementation(async (args: any) =>
-    args.where?.email === 'duena@negocio.mx' ? { id: 'staff-existente', email: 'duena@negocio.mx', active: true } : null,
+  p.staff.findFirst.mockImplementation(async (args: any) =>
+    args.where?.email?.equals === 'duena@negocio.mx' ? { id: 'staff-existente', email: 'duena@negocio.mx', active: true } : null,
   )
   await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
 
@@ -82,6 +82,7 @@ it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana 
     expect.objectContaining({ data: expect.objectContaining({ staffId: 'staff-existente' }) }),
   )
   expect(p.invitation.create).toHaveBeenCalledTimes(2)
+  expect(p.staff.create).toHaveBeenCalledTimes(1) // sólo Ana: la dueña ya existía
 })
 
 // hz:77148fd2:D1 (Codex r2 #4): con la membresía creada al invitar, una invitación cancelada dejaba una dueña pendiente que
@@ -125,9 +126,24 @@ it('🔴 el correo se busca y se guarda en minúsculas', async () => {
   const body = payload('Duena@Negocio.MX')
   await createVenueWizard({ body, authContext: { userId: cuid() } } as any, res, jest.fn())
 
-  expect(p.staff.findUnique).toHaveBeenCalledWith({ where: { email: 'duena@negocio.mx' } })
+  expect(p.staff.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { email: { equals: 'duena@negocio.mx', mode: 'insensitive' } } }),
+  )
   expect(p.staff.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
   expect(p.invitation.create).toHaveBeenCalledWith(
     expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }),
+  )
+})
+
+// hz:77148fd2:D1 (Codex r3 #4): una cuenta vieja guardada con mayúsculas se reutiliza y la invitación lleva SU correo.
+it('🔴 la cuenta guardada con mayúsculas se reutiliza (no se duplica)', async () => {
+  p.staff.findFirst.mockImplementation(async (args: any) =>
+    args.where?.email?.equals === 'duena@negocio.mx' ? { id: 'staff-vieja', email: 'Duena@Negocio.mx' } : null,
+  )
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staff.create).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
+  expect(p.invitation.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'Duena@Negocio.mx' }) }),
   )
 })
