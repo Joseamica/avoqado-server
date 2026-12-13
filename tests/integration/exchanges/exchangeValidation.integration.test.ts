@@ -272,7 +272,7 @@ describe('exchange validation RF3/RF4', () => {
     ['WEIGHT', 'SOLD_BY_WEIGHT', 'Los productos por peso no se cambian.'],
     ['UBER', 'DELIVERY_PLATFORM', 'Los pedidos de plataformas se cambian en la plataforma.'],
     ['PROMOTION', 'PROMOTION_PARTIAL', 'Una promoción se cambia completa: incluye todos sus artículos.'],
-    ['UNATTRIBUTABLE', 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este artículo; haz una devolución por importe.'],
+    ['UNATTRIBUTABLE', 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este artículo; haz un reembolso por importe.'],
     ['SERIALIZED', 'SERIALIZED_ITEM', 'Los artículos con número de serie no se cambian.'],
     ['GIFT', 'GIFT_CARD_SALE', 'Las tarjetas de regalo no se cambian; se cancelan desde su propia opción.'],
     ['UNPAID', 'NOT_PAID', 'Esta venta no está cobrada.'],
@@ -351,7 +351,7 @@ describe('exchange validation RF3/RF4', () => {
   })
   it('rejects sales exceeding the bounded payment loader with null orderItemId', async () => {
     const s = await seed({ paid: 1, list: 1, quantity: 51, payments: Array<number>(51).fill(1) })
-    await blocked(s, 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este artículo; haz una devolución por importe.', null)
+    await blocked(s, 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este artículo; haz un reembolso por importe.', null)
   })
   it('restaurant defaults off and explicit true enables the exchange', async () => {
     const s = await seed()

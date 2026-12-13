@@ -1297,7 +1297,7 @@ async function juzgarDescuentoDeCuentaEnTx(
   }
   if (yaUsado) {
     throw new ForbiddenError(
-      'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      'El código del gerente para este descuento ya se usó en otra venta (también si se canceló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
@@ -6533,7 +6533,7 @@ export async function registrarAbonoEnTx(
   }
 
   if (resolvedTender && !resolvedTender.tenderCaptureTip && tipDecimal > 0) {
-    throw new BadRequestError(`El tipo de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
+    throw new BadRequestError(`La forma de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
   }
   // Redondeo de efectivo: si el servidor recortó el cobro (otro aparato abonó en el mismo instante), el cajón recibe lo retenido + r,
   // nunca menos de 0; el `r` que se guarda es ése (asiento, cortes y conciliación leen la misma cifra).

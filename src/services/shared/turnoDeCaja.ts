@@ -403,7 +403,7 @@ const openingPairConflict = () =>
   new ConflictError('El turno y la caja no corresponden entre sí. Revisa la caja antes de continuar.', 'SHIFT_OPEN_PAIR_CONFLICT')
 
 /** Marca legible del relevo. Va en `Shift.notes`: quien lo lea tiene que saber que NADIE contó. */
-export const NOTA_DEL_RELEVO = 'Cerrado por relevo al abrir el turno del día siguiente. Sin conteo.'
+export const NOTA_DEL_RELEVO = 'Cerrado por relevo al abrir la caja del día siguiente. Sin conteo.'
 
 /** Su gemela para el cajón. Va en `closingNote`, con la misma promesa: nadie contó. */
 export const NOTA_DEL_RELEVO_DE_CAJA = '[Sistema] Cerrada por relevo al abrir la caja del día siguiente. Sin conteo.'
@@ -495,11 +495,11 @@ export function acotarOpenedAt(solicitado: Date | null | undefined, ahora: Date)
 }
 
 function conflictoDeApertura(): ConflictError {
-  return new ConflictError('Ya hay un turno de caja abierto en este negocio. Ciérralo antes de abrir otro.', 'CASH_SHIFT_ALREADY_OPEN')
+  return new ConflictError('Ya hay una caja abierta en este negocio. Ciérrala antes de abrir otra.', 'CASH_SHIFT_ALREADY_OPEN')
 }
 
 function cierreEnProceso(): ConflictError {
-  return new ConflictError('El cierre de turno ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
+  return new ConflictError('El cierre de caja ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
 }
 
 /**
@@ -839,7 +839,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
           // inventar un turno aquí sería peor: crear una SEGUNDA caja para la misma apertura. El 409
           // lo tratan las apps preguntando por `/current` y adoptando lo que haya.
           throw new ConflictError(
-            'La apertura ya se registró pero su turno no se pudo resolver; vuelve a intentar en unos segundos.',
+            'La apertura ya se registró pero su caja no se pudo resolver; vuelve a intentar en unos segundos.',
             'SHIFT_HANDOVER_RETRY',
           )
         }
@@ -962,7 +962,7 @@ export async function abrirTurnoDeCaja(parametros: AbrirTurnoDeCajaParams): Prom
           // Prácticamente inalcanzable (el `where` del CAS sólo fija id, venue, estado y endTime),
           // pero si pasa el mensaje dice la verdad: no se pudo cerrar, vuelve a intentar.
           throw new ConflictError(
-            'No se pudo cerrar el turno del día anterior; vuelve a intentar en unos segundos.',
+            'No se pudo cerrar la caja del día anterior; vuelve a intentar en unos segundos.',
             'SHIFT_HANDOVER_RETRY',
           )
         }
@@ -1640,7 +1640,7 @@ export const NOMBRE_DEL_SISTEMA = 'Sistema'
 
 /** Va en `closingNote` cuando la PAX cierra el turno sin mandar un conteo. Nadie contó, y se dice. */
 export const NOTA_DEL_CIERRE_SIN_CONTEO =
-  '[Sistema] Cerrada al cerrar el turno de caja desde la terminal. SIN CONTEO FÍSICO: no hay monto real ni diferencia.'
+  '[Sistema] Cerrada al cerrar la caja desde la terminal. SIN CONTEO FÍSICO: no hay monto real ni diferencia.'
 
 export async function cerrarTurnoDeCaja(parametros: CerrarTurnoDeCajaParams): Promise<CerrarTurnoDeCajaResult> {
   try {

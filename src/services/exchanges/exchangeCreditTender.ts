@@ -90,7 +90,7 @@ export async function resolveExchangeCreditTenderInTx(tx: Prisma.TransactionClie
     : null
   if (!tender || !revision) {
     throw new AppError(
-      'El tipo de pago «Crédito de cambio» no está listo en este negocio. Intenta de nuevo y, si sigue, avísale a soporte de Avoqado.',
+      'La forma de pago «Crédito de cambio» no está lista en este negocio. Intenta de nuevo y, si sigue, avísale a soporte de Avoqado.',
       422,
       true,
       'EXCHANGE_SETTLEMENT_UNAVAILABLE',

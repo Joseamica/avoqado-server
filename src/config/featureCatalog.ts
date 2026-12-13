@@ -401,14 +401,14 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
       {
         id: 'CASH_RECONCILIATION',
         featureCode: 'CASH_RECONCILIATION',
-        name: 'Arqueo de caja por turno',
+        name: 'Corte de caja con conteo',
         description: 'Compara lo contado con lo esperado al cerrar caja.',
         category: 'money',
         minimumTier: 'PRO',
         offering: 'CONFIGURABLE',
         requirement: null,
         names: {
-          es: 'Arqueo de caja por turno',
+          es: 'Corte de caja con conteo',
           en: 'Cash drawer count per shift',
           fr: 'Comptage de caisse par service',
         },

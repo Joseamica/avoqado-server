@@ -195,7 +195,7 @@ describe('rutas del POS de tarjetas de regalo', () => {
     const params = { venueId: 'v1', orderId: 'o1' }
     const sin = liberarCancelacionSchema.safeParse({ params, body: { operationKey: 'libera-0001-abc' } })
     expect(sin.success).toBe(false)
-    expect(JSON.stringify(sin.error?.issues)).toMatch(/comprobaste que la devolución NO se hizo/)
+    expect(JSON.stringify(sin.error?.issues)).toMatch(/comprobaste que el reembolso NO se hizo/)
     expect(
       liberarCancelacionSchema.safeParse({ params, body: { operationKey: 'libera-0001-abc', confirmacionNoDevuelto: true } }).success,
     ).toBe(true)

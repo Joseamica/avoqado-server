@@ -68,7 +68,7 @@ export const cashDrawer: DataCapability<{ day: Day }, Drawers> = {
       for (const row of drawers.rows) lines.push(drawerSentence(t, row, inAskedDay))
     }
     const more = total - drawers.rows.length
-    if (more > 0) lines.push(`y ${t.count(more)} más; el resto está en Turnos de caja.`)
+    if (more > 0) lines.push(`y ${t.count(more)} más; el resto está en Cortes de caja.`)
     return t.done(lines.join('\n'))
   },
 }

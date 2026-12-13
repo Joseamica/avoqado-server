@@ -887,7 +887,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
         return res.status(409).json({
           success: false,
           error: 'open_shift',
-          message: `Este usuario tiene un corte de caja abierto en: ${venueNames}. Debe cerrar su turno antes de ser reasignado.`,
+          message: `Este usuario tiene un corte de caja abierto en: ${venueNames}. Debe cerrar su caja antes de ser reasignado.`,
         })
       }
     }
