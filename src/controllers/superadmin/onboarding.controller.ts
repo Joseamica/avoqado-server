@@ -15,7 +15,7 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import { exigirQueSePuedaConceder } from '@/services/access/concederPlan'
 import { planesPedidos } from '@/services/access/concederPlanDecision'
 import { ConflictError } from '@/errors/AppError'
-import { Prisma, AccountType, StaffRole, OrgRole, InvitationStatus } from '@prisma/client'
+import { Prisma, AccountType, StaffRole, InvitationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { generateSlug, validateSlug } from '@/utils/slugify'
 import { bulkCreateSettlementConfigurations } from '@/services/superadmin/settlementConfiguration.service'
@@ -212,6 +212,10 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
               slug: orgSlug,
               email: payload.organization.email!,
               phone: payload.organization.phone!,
+              // El alta la hizo el SUPERADMIN: sin esto el panel manda a la dueña al asistente de alta propia, que
+              // puede crearle OTRA sucursal, y Google le abre la sesión de alta (hz:77148fd2:D1, Codex r2 #1 y #4).
+              // Igual que los negocios demo y el del equipo de ventas.
+              onboardingCompletedAt: new Date(),
             },
           })
           orgId = org.id
@@ -581,10 +585,10 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
 
           // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
           // Antes quedaba dueña de la organización desde su sesión de siempre, sin haber aceptado (Codex r7 #1,
-          // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL, como en las invitaciones del panel (`inviteTeamMember`):
-          // no puede entrar hasta aceptar, y al aceptar toma el rol de la invitación y esta organización como primaria.
+          // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL y SIN membresía (hz:77148fd2:D1): no puede entrar, y una
+          // invitación cancelada o vencida no deja nada que cuente como dueña ni que Soporte pueda revivir. La membresía
+          // nace al aceptar (`acceptInvitation` la crea con el rol de la invitación, como primaria).
           let staff = await prisma.staff.findUnique({ where: { email: invite.email } })
-          const cuentaNueva = !staff
           if (!staff) {
             staff = await prisma.staff.create({
               data: {
@@ -593,17 +597,6 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
                 lastName: invite.lastName,
                 active: false,
                 emailVerified: false,
-              },
-            })
-          }
-
-          if (cuentaNueva) {
-            await prisma.staffOrganization.create({
-              data: {
-                staffId: staff.id,
-                organizationId,
-                role: invite.role === 'OWNER' ? OrgRole.OWNER : OrgRole.MEMBER,
-                isPrimary: true,
               },
             })
           }

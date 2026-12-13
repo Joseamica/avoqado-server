@@ -31,9 +31,10 @@ const payload = (dueno: string) => ({
 })
 
 let res: any
+let tx: any
 beforeEach(() => {
   jest.clearAllMocks()
-  const tx = {
+  tx = {
     $executeRaw: jest.fn(),
     organization: { create: jest.fn().mockResolvedValue({ id: organizationId }) },
     venue: { create: jest.fn().mockResolvedValue({ id: venueId, slug: 'negocio-real' }) },
@@ -83,13 +84,26 @@ it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana 
   expect(p.invitation.create).toHaveBeenCalledTimes(2)
 })
 
-it('la cuenta nueva nace provisional (no entra hasta aceptar) y con su membresía, como en el panel', async () => {
+// hz:77148fd2:D1 (Codex r2 #4): con la membresía creada al invitar, una invitación cancelada dejaba una dueña pendiente que
+// contaba en «Remover de la organización» y que «Activo» de Soporte revivía. Ahora la membresía nace al aceptar.
+it('🔴 la cuenta nueva nace provisional y SIN membresía: la gana al aceptar', async () => {
   await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
 
   expect(p.staff.create).toHaveBeenCalledWith(
     expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx', active: false, emailVerified: false }) }),
   )
-  expect(p.staffOrganization.create).toHaveBeenCalledTimes(2)
+  expect(p.staffOrganization.create).not.toHaveBeenCalled()
+  expect(p.invitation.create).toHaveBeenCalledTimes(2)
+})
+
+// hz:77148fd2:D1 (Codex r2 #1): con el alta «sin terminar», el panel mandaba a la dueña al asistente de alta propia, que
+// podía crearle otra sucursal.
+it('🔴 la organización nueva nace con el alta terminada', async () => {
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(tx.organization.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ onboardingCompletedAt: expect.any(Date) }) }),
+  )
 })
 
 // hz:77148fd2:D1 (Codex r1 #1): el correo llevaba a `/invitations/<64 hex>` y el formulario vive en `/invite/:token` y
