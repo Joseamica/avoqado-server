@@ -116,7 +116,12 @@ export function registerFingerprintTools(server: McpServer, scope: McpScope) {
         const nombre = fila ? `${fila.staffVenue.staff.firstName} ${fila.staffVenue.staff.lastName}`.trim() : null
 
         // A alguien de rango mayor no se le pide confirmar algo que el servicio va a rechazar (hz:4f44541a:D3).
-        await exigirRangoSobreMiembro(venueId, staffVenueId, scope.perVenueAccess.get(venueId)?.role as StaffRole | undefined)
+        await exigirRangoSobreMiembro(
+          venueId,
+          staffVenueId,
+          scope.perVenueAccess.get(venueId)?.role as StaffRole | undefined,
+          scope.staffId,
+        )
 
         if (!confirm) {
           // La misma respuesta que daría el servicio, sin pedir confirmar algo que ya no es lo que se vio.

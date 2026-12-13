@@ -969,7 +969,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   }
 
   // Nadie toca (PIN, «activo», rol) a alguien de rango mayor (hz:4f44541a:D3).
-  await exigirRangoSobreMiembro(venueId, teamMemberId, updates.callerRole)
+  await exigirRangoSobreMiembro(venueId, teamMemberId, updates.callerRole, updates.performedBy)
 
   // Prevent privilege escalation via role change. `callerRole` is the caller's
   // role resolved for THIS venue (controller sets it from req.resolvedRole). A
@@ -1104,7 +1104,8 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   logger.info('Team member updated', {
     teamMemberId,
     venueId,
-    updates,
+    // El PIN nunca va al log (hz:4f44541a:D6): sólo si se mandó.
+    updates: { ...updates, ...(updates.pin !== undefined && { pin: updates.pin ? '••••' : updates.pin }) },
   })
 
   // Write audit log entries
@@ -1126,6 +1127,19 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       action: updates.active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
       entity: 'Staff',
       entityId: existingStaffVenue.staffId,
+    })
+  }
+
+  // El PIN es la llave para autorizar en la caja: quién se lo cambió a quién y cuándo (hz:4f44541a:D6). La misma acción que el PIN
+  // de la organización; nunca el PIN ni su huella en `data`.
+  if (pinToStore !== undefined && pinToStore !== existingStaffVenue.pin) {
+    logAction({
+      staffId: updates.performedBy || null,
+      venueId,
+      action: 'PIN_UPDATED',
+      entity: 'Staff',
+      entityId: existingStaffVenue.staffId,
+      data: { nombre: `${existingStaffVenue.staff.firstName} ${existingStaffVenue.staff.lastName}`.trim() },
     })
   }
 

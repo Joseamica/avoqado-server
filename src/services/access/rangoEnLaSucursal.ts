@@ -12,6 +12,9 @@ import { OrgRole, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { canAssignRole } from '@/lib/permissions'
 import { ForbiddenError } from '@/errors/AppError'
+import { getContext } from '@/observability/executionContext'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { runWithoutCancellation } from '@/utils/requestCancellation'
 
 /**
  * El rango con que cuenta una persona, a partir de su ficha local y de sus cargos: quien es SUPERADMIN en cualquier sucursal (fila
@@ -69,16 +72,67 @@ export async function rolEfectivoDeFicha(
   return rolEfectivo(ficha.staffId, venue?.organizationId, ficha.role)
 }
 
+const RANGO_MAYOR = 'No puedes cambiar a alguien con un rol mayor al tuyo.'
+const CONJUNTO_DE_RANGO_MAYOR = 'Este conjunto lo usa alguien con un rol mayor al tuyo: no lo puedes cambiar.'
+
 /**
- * Rechaza (403, sin escribir nada) si el miembro es de rango mayor al de quien pide. `callerRole` es el rol de quien pide EN ESTA
- * sucursal; sin él es una llamada interna y no aplica. Si el miembro no es de la sucursal no decide nada: quien llama contesta su
- * 404 de siempre.
+ * El 403 del candado de rango deja su `PERMISSION_DENIED` en la bitácora del dueño (hz:4f44541a:D6), a nombre de quien lo intentó:
+ * el explícito si quien llama lo sabe, si no el de la petición en curso. Sin el rango del miembro (un superadmin no se le revela al
+ * dueño que lee la bitácora; Codex r4 #4 de D3) ni nada de lo que se quiso guardar (un PIN). Sí el nombre de la persona o del
+ * conjunto: sin él, el dueño leía «Permiso denegado · cmtwfpb9…» y no sabía con quién fue. Con `sinFila` (el rechazo sólo se
+ * explica por un cargo de plataforma que el panel no enseña: «rol mayor» a un DUEÑO lo delataría; Codex r1 #4 de D6) sale el 403 sin
+ * fila. El 403 sale YA: leer el nombre y escribir la fila corren aparte, fuera del freno de la petición del MCP (es bitácora, no
+ * trabajo de la herramienta: ni la retrasa ni la cancela; Codex r1 #5 y r2 #4 de D6), y nunca lanzan.
  */
-export async function exigirRangoSobreMiembro(venueId: string, teamMemberId: string, callerRole?: StaffRole | null): Promise<void> {
+function negarPorRango(
+  venueId: string,
+  entity: 'StaffVenue' | 'permission-set',
+  entityId: string,
+  motivo: string,
+  callerRole: StaffRole,
+  quienPide?: string | null,
+  sinFila = false,
+): never {
+  if (!sinFila) {
+    const staffId = quienPide ?? getContext()?.userId ?? null
+    void runWithoutCancellation(async () => {
+      const nombre = await (
+        entity === 'StaffVenue'
+          ? prisma.staffVenue
+              .findFirst({ where: { id: entityId, venueId }, select: { staff: { select: { firstName: true, lastName: true } } } })
+              .then(f => (f ? `${f.staff.firstName} ${f.staff.lastName}`.trim() : null))
+          : prisma.permissionSet.findFirst({ where: { id: entityId, venueId }, select: { name: true } }).then(c => c?.name ?? null)
+      ).catch(() => null)
+      await logAction({
+        staffId,
+        venueId,
+        action: 'PERMISSION_DENIED',
+        entity,
+        entityId,
+        data: { ...(nombre && { nombre }), motivo, userRole: callerRole },
+      })
+    })
+  }
+  throw new ForbiddenError(motivo)
+}
+
+/**
+ * Rechaza (403, sin cambiar nada; sólo su `PERMISSION_DENIED`) si el miembro es de rango mayor al de quien pide. `callerRole` es el
+ * rol de quien pide EN ESTA sucursal; sin él es una llamada interna y no aplica. Si el miembro no es de la sucursal no decide nada:
+ * quien llama contesta su 404 de siempre.
+ */
+export async function exigirRangoSobreMiembro(
+  venueId: string,
+  teamMemberId: string,
+  callerRole?: StaffRole | null,
+  quienPide?: string | null,
+): Promise<void> {
   if (!callerRole) return
   const rolDelMiembro = await rolEfectivoDeFicha(venueId, teamMemberId)
   if (rolDelMiembro && !canAssignRole(callerRole, rolDelMiembro)) {
-    throw new ForbiddenError('No puedes cambiar a alguien con un rol mayor al tuyo.')
+    // Con el rango que enseña el panel, ¿también se le negaría? Si no, el rechazo sólo se explica por el cargo oculto.
+    const sinFila = canAssignRole(callerRole, rangoParaMostrar(rolDelMiembro, false))
+    negarPorRango(venueId, 'StaffVenue', teamMemberId, RANGO_MAYOR, callerRole, quienPide, sinFila)
   }
 }
 
@@ -109,5 +163,15 @@ export async function exigirRangoSobreConjunto(venueId: string, permissionSetId:
     },
     select: { id: true },
   })
-  if (alguien) throw new ForbiddenError('Este conjunto lo usa alguien con un rol mayor al tuyo: no lo puedes cambiar.')
+  // Quien puede con un DUEÑO sólo choca con un superadmin, que el panel no enseña: 403 sin fila (Codex r1 #4 de D6).
+  if (alguien)
+    negarPorRango(
+      venueId,
+      'permission-set',
+      permissionSetId,
+      CONJUNTO_DE_RANGO_MAYOR,
+      callerRole,
+      undefined,
+      canAssignRole(callerRole, StaffRole.OWNER),
+    )
 }

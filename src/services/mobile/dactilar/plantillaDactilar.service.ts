@@ -681,7 +681,7 @@ export async function quitarPlantillaDactilar(p: {
   rolDeQuienQuita?: StaffRole | null
   por: 'pos' | 'dashboard' | 'mcp'
 }): Promise<{ quitada: true } | { quitada: false; motivo: 'ya-no-estaba' | 'cambio' }> {
-  await exigirRangoSobreMiembro(p.venueId, p.staffVenueId, p.rolDeQuienQuita)
+  await exigirRangoSobreMiembro(p.venueId, p.staffVenueId, p.rolDeQuienQuita, p.actorStaffId)
   // Antes de la transacción, para no abrirla a quien ni es una caja activada; el candado de verdad va dentro.
   const caja = p.caja ? await leerCaja(p.venueId, p.caja.sesionId, p.caja.secreto, true) : null
   const quien = p.quitadaPorStaffVenueId
