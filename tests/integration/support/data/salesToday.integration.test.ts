@@ -102,7 +102,7 @@ it('parity: the six figures are the ones getSalesSummary gives the panel for the
   ])
   // …y son las sembradas: dos ventas y una devolución, al centavo. D10.1 (21-nov-2026): la devolución no es una transacción.
   expect(lines.slice(1, 4)).toEqual([
-    'Ventas brutas $1,456.78 · Descuentos −$106.78 · Devoluciones −$120.40',
+    'Ventas brutas $1,456.78 · Descuentos −$106.78 · Reembolsos −$120.40',
     '*Ventas netas $1,229.60*',
     'Propinas (aparte) $75.50 · 2 transacciones',
   ])
@@ -286,7 +286,7 @@ it('a day with only a $150.00 refund of an earlier sale: the final answer says �
   const panel = (await getSalesSummary(f.northId, filtersFor(CDMX, now))).summary
   expect(fmtMoney(panel.netSales!)).toBe('−$150.00')
   expect(sealed?.text.split('\n').slice(1, 4)).toEqual([
-    'Ventas brutas $0.00 · Descuentos $0.00 · Devoluciones −$150.00',
+    'Ventas brutas $0.00 · Descuentos $0.00 · Reembolsos −$150.00',
     `*Ventas netas ${fmtMoney(panel.netSales!)}*`,
     // D10.1 (21-nov-2026): un día de sólo una devolución no tiene transacciones.
     'Propinas (aparte) $0.00 · 0 transacciones',
