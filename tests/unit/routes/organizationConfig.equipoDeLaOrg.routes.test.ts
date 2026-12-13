@@ -323,6 +323,22 @@ describe('🔴 rango: a un superadmin sólo lo cambia otro superadmin', () => {
 
     expect(res.status).toBe(200)
   })
+
+  // hz:4f44541a:D1 (Codex r4): si SOPORTE asciende a la persona a SUPERADMIN justo mientras la dueña guarda «Desactivar», la
+  // revisión de rango ya pasó; la escritura misma no toca fichas SUPERADMIN, así que la ficha recién ascendida queda prendida.
+  it('el «Desactivar» de la dueña escribe sólo fichas que no son SUPERADMIN', async () => {
+    const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('dueno-org')).send({ active: false })
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.updateMany.mock.calls[0][0].where.role).toEqual({ not: 'SUPERADMIN' })
+  })
+
+  it('el de un superadmin cambia todas las fichas', async () => {
+    const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('super-1')).send({ active: false })
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.updateMany.mock.calls[0][0].where.role).toBeUndefined()
+  })
 })
 
 describe('🔴 quien ya no es de la organización (soporte lo sacó) no se cambia ni se lee desde aquí (Codex r2 de D4)', () => {
