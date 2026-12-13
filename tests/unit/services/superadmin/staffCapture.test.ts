@@ -337,15 +337,11 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
     )
     expect(mockPrisma.staffVenue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { staffId: TARGET_STAFF_ID, active: true },
+        // También las suspendidas por cupo, sin la marca (hz:4f44541a:D13).
+        where: { staffId: TARGET_STAFF_ID, OR: [{ active: true }, { deactivatedBySeatCap: true }] },
         data: expect.objectContaining({ active: false, pin: null, posStaffId: null, deactivatedBySeatCap: false }),
       }),
     )
-    // Las suspendidas por cupo: sin la marca y sin mover su endDate (hz:4f44541a:D13, Codex c1 #3).
-    expect(mockPrisma.staffVenue.updateMany).toHaveBeenCalledWith({
-      where: { staffId: TARGET_STAFF_ID, active: false, deactivatedBySeatCap: true },
-      data: { pin: null, posStaffId: null, permissions: expect.anything(), deactivatedBySeatCap: false },
-    })
     expect(mockPrisma.staffPasskey.deleteMany).toHaveBeenCalledWith({ where: { staffId: TARGET_STAFF_ID } })
     expect(mockPrisma.deviceToken.deleteMany).toHaveBeenCalledWith({ where: { staffId: TARGET_STAFF_ID } })
     expect(mockPrisma.mcpAuthCode.deleteMany).toHaveBeenCalledWith({ where: { staffId: TARGET_STAFF_ID } })

@@ -27,7 +27,10 @@ async function persona(clave: string, role: 'OWNER' | 'MEMBER' = 'MEMBER') {
   await prisma.staffOrganization.create({ data: { staffId: s[clave], organizationId: ORG, role } })
 }
 
-/** Cuándo la suspendió el tope del plan: su endDate (lo que lee la asistencia para no contarle faltas después). */
+/**
+ * Cuándo la suspendió el tope del plan: su endDate, lo que lee la asistencia para no contarle faltas después. Una baja posterior
+ * no lo mueve: lo conserva la base (disparador StaffVenue_sella_baja, D19).
+ */
 const SUSPENDIDA_EL = new Date('2026-12-01T18:00:00.000Z')
 
 /** Prendida en A y suspendida por el tope del plan Gratis en B, como la deja `executeSeatReconciliation`. */
@@ -122,8 +125,9 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
 
     expect(await ficha('sacada', A)).toEqual({ active: false, deactivatedBySeatCap: false })
     expect(await ficha('sacada', B)).toEqual({ active: false, deactivatedBySeatCap: false })
-    // Su endDate sigue siendo el de la suspensión: moverlo a hoy le contaría faltas en días sin acceso (Codex c1 #3).
-    expect(await finDeB('sacada')).toEqual(SUSPENDIDA_EL)
+    // Su endDate sigue siendo el de la suspensión: moverlo a hoy le contaría faltas en días sin acceso (Codex c1 #3; lo
+    // garantiza la base, disparador StaffVenue_sella_baja).
+    expect((await finDeB('sacada'))?.toISOString()).toBe(SUSPENDIDA_EL.toISOString())
   })
 
   it('una baja de ANTES de D13 (membresía apagada, la marca se quedó): volver a un plan de pago no la prende (Codex c1 #5)', async () => {
@@ -173,7 +177,7 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
 
     expect(retainedForAudit).toBe(true)
     expect(await ficha('borrada', B)).toEqual({ active: false, deactivatedBySeatCap: false })
-    expect(await finDeB('borrada')).toEqual(SUSPENDIDA_EL)
+    expect((await finDeB('borrada'))?.toISOString()).toBe(SUSPENDIDA_EL.toISOString())
   })
 
   it('SUPERADMIN editar la asignación con «inactiva»: la suspendida por cupo sigue apagada (Codex p1 #6)', async () => {

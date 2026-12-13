@@ -472,15 +472,11 @@ export async function removeFromOrganization(staffId: string, organizationId: st
       if (venueIds.length > 0) {
         // pin: null — the PIN goes back to the venue on deactivation; a retained PIN
         // blocks reuse forever via the @@unique([venueId, pin]) that counts inactive rows.
+        // También la suspendida por cupo, y se le quita la marca: si no, volver a un plan de pago la prendía (hz:4f44541a:D13).
+        // Su endDate no se mueve: la base conserva la primera fecha de baja (disparador StaffVenue_sella_baja, D19).
         await tx.staffVenue.updateMany({
-          where: { staffId, venueId: { in: venueIds }, active: true },
+          where: { staffId, venueId: { in: venueIds }, OR: [{ active: true }, { deactivatedBySeatCap: true }] },
           data: { active: false, endDate: new Date(), pin: null, deactivatedBySeatCap: false },
-        })
-        // La que ya había suspendido el tope del plan: se le quita la marca, si no volver a un plan de pago la prendía
-        // (hz:4f44541a:D13). Su endDate se queda (cuándo dejó de tener acceso): moverlo a hoy le contaría faltas (Codex c1 #3).
-        await tx.staffVenue.updateMany({
-          where: { staffId, venueId: { in: venueIds }, active: false, deactivatedBySeatCap: true },
-          data: { pin: null, deactivatedBySeatCap: false },
         })
       }
       return invitacionesCanceladas
