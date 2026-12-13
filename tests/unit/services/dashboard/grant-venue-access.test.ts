@@ -144,6 +144,18 @@ describe('grantVenueAccessBatch', () => {
     expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
   })
 
+  it('un plazo vencido de la transacción (P2028: esperó a otro lote con las mismas personas) también se repite una vez', async () => {
+    m.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Transaction already closed: A query cannot be executed on an expired transaction.', {
+        code: 'P2028',
+        clientVersion: 'test',
+      }),
+    )
+    const res = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
+  })
+
   it('otro error dentro de la transacción no se repite', async () => {
     upsert.mockRejectedValueOnce(new Error('boom'))
     await expect(grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any }], actor as any)).rejects.toThrow('boom')

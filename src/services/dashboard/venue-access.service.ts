@@ -63,9 +63,9 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
   // antes un 500). Visto en la base: la del PIN en la sucursal (venueId, pin), que el upsert no cubre; puede ser también la de
   // persona + sucursal. Se repite UNA vez la transacción entera: ya encuentra la ficha y la actualiza, igual que un segundo clic
   // después del primero; si el PIN lo tomó otra persona, la revisión de arriba da su 409. Si vuelve a chocar, 409 con un motivo
-  // que el panel pinta tal cual (hz:4f44541a:D8). Igual con un bloqueo mutuo (40P01): dos lotes con las mismas personas en orden
-  // distinto (Codex r1 #1).
-  const esChoque = (e: unknown) => (e as { code?: unknown } | null)?.code === 'P2002' || isDeadlockError(e)
+  // que el panel pinta tal cual (hz:4f44541a:D8). Igual con un bloqueo mutuo (40P01: dos lotes con las mismas personas en orden
+  // distinto, Codex r1 #1) y con el plazo de la transacción vencido (P2028: un lote grande esperó al otro, Codex r2 #3).
+  const esChoque = (e: unknown) => ['P2002', 'P2028'].includes((e as { code?: string } | null)?.code ?? '') || isDeadlockError(e)
   await otorgar().catch(async error => {
     if (!esChoque(error)) throw error
     await otorgar().catch(otraVez => {
