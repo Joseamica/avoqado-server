@@ -744,16 +744,30 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
     })
     const orgVenueIds = orgVenues.map(v => v.id)
 
-    // Update active status on ALL StaffVenue records. Fuera del SUPERADMIN, nunca una ficha SUPERADMIN: si soporte la asciende
-    // justo mientras se guarda, la revisión de rango ya pasó y esto es lo que la deja prendida (hz:4f44541a:D1, Codex r4).
-    const result = await prisma.staffVenue.updateMany({
-      where: {
-        staffId,
-        venueId: { in: orgVenueIds },
-        ...((await esSuperadminDeLaSesion(authContext)) ? {} : { role: { not: StaffRole.SUPERADMIN } }),
-      },
-      data: { active },
+    // Update active status on ALL StaffVenue records of the org, con candado (hz:4f44541a:D9). La puerta (`personaDeEstaOrg`) leyó
+    // membresía y rango ANTES; si SOPORTE asciende una ficha a SUPERADMIN o saca a la persona de la organización entre la puerta y
+    // aquí, la escritura dejaba una baja a medias o prendía a quien ya no es de la organización. Ahora se toman la membresía (FOR
+    // SHARE) y las fichas de la org (FOR UPDATE), en el mismo orden que «Removido de organización» de SOPORTE, se vuelve a mirar con
+    // ELLAS y se escriben exactamente ésas (una ficha que soporte cree después no se toca). Así soporte espera, o la dueña recibe
+    // el 404 o el 403: siempre uno de los dos órdenes posibles.
+    const esSuper = await esSuperadminDeLaSesion(authContext)
+    const result = await prisma.$transaction(async tx => {
+      const [miembro] = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+        SELECT "isActive" FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
+        FOR SHARE`
+      if (!miembro?.isActive) return 'YA_NO_ES_MIEMBRO' as const
+      const fichas = await tx.$queryRaw<Array<{ id: string; role: StaffRole }>>`
+        SELECT id, role FROM "StaffVenue" WHERE "staffId" = ${staffId} AND "venueId" = ANY(${orgVenueIds}::text[])
+        ORDER BY id
+        FOR UPDATE`
+      // Fuera del SUPERADMIN, nunca una ficha SUPERADMIN, prendida o apagada (D4 y D1, Codex r4).
+      if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
+      return tx.staffVenue.updateMany({ where: { id: { in: fichas.map(f => f.id) } }, data: { active } })
     })
+    if (result === 'YA_NO_ES_MIEMBRO') {
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
+    }
+    if (result === 'RANGO_MAYOR') return res.status(403).json(RANGO_MAYOR)
 
     // 🔴 Este botón gobierna las MEMBRESÍAS de esta organización, nunca `Staff.active`.
     // Y no es un olvido: la misma persona puede trabajar en otras organizaciones, así que
