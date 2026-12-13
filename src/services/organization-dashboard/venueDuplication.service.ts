@@ -173,13 +173,14 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       // en sus tiendas y prendida en la nueva.
       // Antes, sus membresías de la organización (Codex r3, #1): SOPORTE las saca de la organización apagando primero la membresía y
       // leyendo después la lista de tiendas; sin esto, la tienda nueva quedaba fuera de su lista y la persona, prendida en ella.
-      // Mismo orden que «Desactivar» y que «Removido de organización»: membresía y luego fichas.
+      // Mismo orden que «Desactivar» y que «Removido de organización»: membresía y luego fichas. También la de quien la crea
+      // (Codex r4): si es dueña de la organización recibe ficha OWNER en la tienda nueva aunque no tenga ficha en la modelo.
       await tx.$queryRaw`
         SELECT so.id FROM "StaffOrganization" so
         WHERE so."organizationId" = ${orgId}
-          AND so."staffId" IN (
+          AND (so."staffId" = ${actorStaffId} OR so."staffId" IN (
             SELECT sv."staffId" FROM "StaffVenue" sv
-            WHERE sv.active AND (sv."staffId" = ${input.supervisorStaffId} OR (sv."venueId" = ${modelo.id} AND sv.role IN ('OWNER', 'ADMIN'))))
+            WHERE sv.active AND (sv."staffId" = ${input.supervisorStaffId} OR (sv."venueId" = ${modelo.id} AND sv.role IN ('OWNER', 'ADMIN')))))
         ORDER BY so.id
         FOR SHARE`
       await tx.$queryRaw`
