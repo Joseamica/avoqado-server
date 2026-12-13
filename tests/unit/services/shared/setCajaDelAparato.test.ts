@@ -20,6 +20,7 @@ jest.mock('@/services/access/access.service', () => ({
 import { VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
 import { setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
 import { getUserAccess } from '@/services/access/access.service'
+import { ForbiddenError } from '@/errors/AppError'
 
 const V = 'cvenue000000000000000000001'
 const T = 'cterm0000000000000000000001'
@@ -157,6 +158,12 @@ describe('setCajaDelAparato', () => {
     base()
     jest.mocked(getUserAccess).mockRejectedValueOnce(new Error(`User x has no access to venue ${V}`))
     await expect(setCajaDelAparato({ venueId: V, terminalId: T, destino: { id: BARRA }, actor })).rejects.toMatchObject({ statusCode: 403 })
+    // hz:e2ddd08c:D2: getUserAccess ya lanza ForbiddenError; el mensaje sigue siendo el de la caja, no el técnico.
+    jest.mocked(getUserAccess).mockRejectedValueOnce(new ForbiddenError(`User x has no access to venue ${V}`))
+    await expect(setCajaDelAparato({ venueId: V, terminalId: T, destino: { id: BARRA }, actor })).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'CASH_REGISTERS_MANAGE_REQUIRED',
+    })
 
     const caida = new Prisma.PrismaClientKnownRequestError("Can't reach database server", { code: 'P1001', clientVersion: 'x' })
     jest.mocked(getUserAccess).mockRejectedValueOnce(caida)

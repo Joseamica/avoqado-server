@@ -116,10 +116,10 @@ export async function setCajaDelAparato(input: {
     if (!fila) throw new NotFoundError('Este aparato no existe.', 'TERMINAL_NOT_FOUND')
     if (fila.venueId !== venueId) throw new ConflictError('Este aparato ya no es de esta sucursal. Recarga la página.', 'TERMINAL_MOVED')
 
-    // `getUserAccess` dice «sin acceso a esta sucursal» con un `Error` simple; un fallo de la base (error de Prisma) sube tal cual y nunca
-    // se disfraza de «No tienes permiso».
+    // `getUserAccess` dice «sin acceso a esta sucursal» con un 403 (o 404 si la sucursal no existe; antes, un `Error` simple); un fallo de
+    // la base (error de Prisma) sube tal cual y nunca se disfraza de «No tienes permiso».
     const acceso = await getUserAccess(actor.staffId, venueId, undefined, undefined, tx).catch(e => {
-      if (Object.getPrototypeOf(e) === Error.prototype) return null
+      if (e instanceof ForbiddenError || e instanceof NotFoundError || Object.getPrototypeOf(e) === Error.prototype) return null
       throw e
     })
     if (!acceso || !hasPermission(acceso, PERMISO_ADMINISTRAR_CAJAS)) {
