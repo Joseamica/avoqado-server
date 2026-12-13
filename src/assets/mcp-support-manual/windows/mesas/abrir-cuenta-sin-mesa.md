@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: a7651d2a6ecb3bd55bba5a90d67c0f344c37f359
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 keywords:
   - gente parada
   - cuenta aparte
@@ -33,7 +33,7 @@ keywords:
 4. Agrega los productos y toca *Enviar* para mandar la ronda a cocina; la comanda y la pantalla de cocina dicen el nombre («Juan»).
 5. Para cobrar, toca su tarjeta y *Pagar*. Al cobrarla, el lugar de barra queda libre otra vez.
 
-Cada tarjeta es una cuenta aparte: dividir, anular, dar cortesía o cobrar sólo afecta a la de esa persona. Para pasarla a una mesa del plano usa *Mover*; para juntarla con otra cuenta usa *Unir*. No se puede mover una cuenta a otro lugar de barra.
+Cada tarjeta es una cuenta aparte: dividir, cancelar, dar cortesía o cobrar sólo afecta a la de esa persona. Para pasarla a una mesa del plano usa *Mover*; para juntarla con otra cuenta usa *Unir*. No se puede mover una cuenta a otro lugar de barra.
 
 ## Problemas frecuentes
 

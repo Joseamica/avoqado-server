@@ -1,6 +1,6 @@
 ---
 title: Entender las ventas de Inicio y del Resumen de Ventas en el panel
-description: Las ventas netas, brutas, descuentos y devoluciones de Inicio son las del Resumen de Ventas; la gráfica y la venta media cuentan lo cobrado ese día.
+description: Las ventas netas, brutas, descuentos y reembolsos de Inicio son las del Resumen de Ventas; la gráfica y la venta media cuentan lo cobrado ese día.
 product: dashboard
 category: reportes
 task: comparar-inicio-y-resumen-de-ventas
@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: c095f4c8e6d653fcab65155d8500e29756a031eb
+sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
@@ -40,21 +40,21 @@ keywords:
 
 ## Antes de empezar
 
-Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Reportes* › *Resumen de Ventas*, permiso para ver reportes. En los dos, cada día va de 4:00 a. m. a 4:00 a. m. del día siguiente. Con el plan Gratis, el *Resumen de Ventas* sólo muestra el día de hoy y no trae *Métricas*. Los pasos 2 a 4 son sin filtros: con un *Comercio* elegido o un método en *Filtrar por*, sólo cuentan los pagos de ese comercio o método, *Ventas brutas*, *Ventas netas* y *Sin cobrar* no salen y *Neto cobrado* sale de esos pagos.
+Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Reportes* › *Resumen de Ventas*, permiso para ver reportes. En los dos, cada día va de 4:00 a. m. a 4:00 a. m. del día siguiente. Con el plan Gratis, el *Resumen de Ventas* sólo muestra el día de hoy y no trae *Métricas*. Los pasos 2 a 4 son sin filtros: con un *Comercio* elegido o una forma de pago en *Filtrar por*, sólo cuentan los pagos de ese comercio o forma de pago, *Ventas brutas*, *Ventas netas* y *Sin cobrar* no salen y *Neto cobrado* sale de esos pagos.
 
 ## Pasos
 
-1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Artículos de cortesía y descuentos* y menos *Devoluciones*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
-2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (artículos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Devoluciones*.
+1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Artículos de cortesía y descuentos* y menos *Reembolsos*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
+2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (artículos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Reembolsos*.
 3. Las cuentas abiertas o pagadas a medias no son venta: salen en *Sin cobrar* (en *Resumen*, abajo, en *Aparte*), con cuántas son y lo que deben sin propina. Si no sale, toca *Métricas*, marca *Sin cobrar* y *Aplicar*.
-4. El número grande, *Neto cobrado*, es *Ventas netas* más propinas, menos *Comisiones de plataforma* y *Comisiones de terceros* (Rappi, Uber Eats, DiDi o un tipo de pago con comisión).
+4. El número grande, *Neto cobrado*, es *Ventas netas* más propinas, menos *Comisiones de plataforma* y *Comisiones de terceros* (Rappi, Uber Eats, DiDi o una forma de pago con comisión).
 
 ## Problemas frecuentes
 
-- La gráfica de *Inicio*, *Transacciones*, *Venta media* y *Propinas* cuentan los cobros del periodo el día del cobro y no restan devoluciones, así que pueden no cuadrar con las *Ventas netas* ni con el *Resumen de Ventas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
+- La gráfica de *Inicio*, *Transacciones*, *Venta media* y *Propinas* cuentan los cobros del periodo el día del cobro y no restan reembolsos, así que pueden no cuadrar con las *Ventas netas* ni con el *Resumen de Ventas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
 - Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En la gráfica de *Inicio* sí sale, el día del abono.
 - Si una cuenta de *Sin cobrar* desaparece al día siguiente: una venta que el punto de venta mandó a cobrar con tarjeta, cuyo cobro no pasó (rechazo, terminal ocupada o cancelado) y que nadie volvió a cobrar, se cancela sola después de 24 horas sin moverse y deja de contar en *Sin cobrar*. Si después llega su cobro (por ejemplo, un efectivo que se cobró sin internet), se vuelve a abrir sola.
-- El número de *cobros* del *Resumen de Ventas* no cuenta las devoluciones: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
+- El número de *cobros* del *Resumen de Ventas* no cuenta los reembolsos: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
 - Si en *Inicio* *Ventas netas* y sus renglones dicen «—» con el aviso «No pudimos calcular las ventas netas y brutas», toca *Reintentar*. Si sigue, revisa el *Resumen de Ventas* del mismo periodo.
 - En *Inicio*, la flecha de cada cifra compara contra el periodo de *en comparación con*. *Hoy* empieza a las 4:00 a. m. (a la 1:00 a. m. todavía es el día anterior). Si el periodo que elegiste todavía no termina (*Hoy*, la semana o el mes en curso), el anterior se cuenta sólo hasta la misma hora y la leyenda de la gráfica lo dice: «· hasta 12:00 p.m.». Así, a mediodía *Hoy* no se compara contra todo el día de ayer. Si la leyenda no dice «hasta», la comparación es contra el periodo anterior completo. Con *Inicio* abierto las cifras se ponen al día solas, sin recargar: unos segundos después de cada cobro y, además, cada 5 minutos.
 - Si en *Inicio* sale «No pudimos calcular las ventas del periodo anterior», las cifras del periodo que elegiste sí están bien: sólo no se comparan contra el anterior. Toca *Reintentar*.

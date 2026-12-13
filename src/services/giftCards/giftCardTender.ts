@@ -93,7 +93,7 @@ export async function resolveGiftCardTenderForChargeInTx(tx: Prisma.TransactionC
   if (!revision) {
     throw new GiftCardError(
       'GIFT_CARDS_DISABLED',
-      'El tipo de pago «Tarjeta de regalo» está incompleto. Avísale a soporte de Avoqado.',
+      'La forma de pago «Tarjeta de regalo» está incompleta. Avísale a soporte de Avoqado.',
       409,
     )
   }

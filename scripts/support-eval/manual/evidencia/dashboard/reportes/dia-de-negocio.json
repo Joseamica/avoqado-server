@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/dia-de-negocio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb",
-  "version": "develop (rama feat/dia-de-negocio, sin publicar; hz:117e7d39:D6)",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -49,7 +49,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/common.json",
-      "linea": 225,
+      "linea": 258,
       "cita": "\"leyendaDelCorte\": \"Días de 4:00 a. m. a 4:00 a. m. del día siguiente\""
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/common.json",
-      "linea": 212,
+      "linea": 245,
       "cita": "\"today\": \"Hoy\","
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 696,
+      "linea": 700,
       "cita": "\"label\": \"Tipo de reporte\","
     },
     {
@@ -127,13 +127,13 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 710,
+      "linea": 714,
       "cita": "\"days\": \"Días\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 708,
+      "linea": 712,
       "cita": "\"hours\": \"Horas\","
     },
     {
@@ -193,13 +193,13 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/reports.json",
-      "linea": 696,
+      "linea": 700,
       "cita": "\"label\": \"Tipo de reporte\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/reports.json",
-      "linea": 704,
+      "linea": 708,
       "cita": "\"hourlySum\": \"Resumen por horas\","
     },
     {
@@ -258,12 +258,12 @@
     {
       "ruta": "Problema: Sin cobrar (nombre)",
       "archivo": "src/locales/es/reports.json",
-      "linea": 613
+      "linea": 617
     },
     {
       "ruta": "Problema: Sin cobrar no cuenta como venta hasta que se cobre",
       "archivo": "src/locales/es/reports.json",
-      "linea": 635
+      "linea": 639
     },
     {
       "ruta": "Problema: menú Ventas › Transacciones",
@@ -323,7 +323,7 @@
     {
       "ruta": "Problema: la leyenda en Ventas por Artículo",
       "archivo": "src/pages/Reports/SalesByItem.tsx",
-      "linea": 857
+      "linea": 878
     },
     {
       "ruta": "Problema: botón Exportar en Transacciones (Pagos)",

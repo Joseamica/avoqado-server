@@ -240,7 +240,7 @@ describe('the templates', () => {
     const lines = say(rows, { total: 6 }).split('\n')
     expect(lines).toHaveLength(7)
     expect(lines[0]).toBe('Cajas de Flautas Coyoacán, jue 12-nov (corte 14:32): 6')
-    expect(lines[6]).toBe('y 1 más; el resto está en Turnos de caja.')
+    expect(lines[6]).toBe('y 1 más; el resto está en Cortes de caja.')
   })
 
   it('one drawer: no closing line', () => expect(say([row()]).split('\n')).toHaveLength(1))
