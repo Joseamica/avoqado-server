@@ -568,7 +568,15 @@ export async function upsertVenueAssignment(
       // A deactivated person still holds this PIN (bajas keep the row). Their PIN
       // has no function anymore — free it so the venue can reuse it. Same client/tx
       // as the upsert, so a failure rolls back both.
-      await client.staffVenue.update({ where: { id: pinHolder.id }, data: { pin: null } })
+      // Guarded write (D12): if another request reactivated that row since we read it, it is
+      // an ACTIVE holder now — count 0 → same 409 as when the requests run one after the other.
+      const { count } = await client.staffVenue.updateMany({
+        where: { id: pinHolder.id, active: false, pin },
+        data: { pin: null },
+      })
+      if (count === 0) {
+        throw new ConflictError('Este PIN ya está en uso en esta sucursal')
+      }
       freedPin = { staffVenueId: pinHolder.id, staffId: pinHolder.staffId }
     }
   }
