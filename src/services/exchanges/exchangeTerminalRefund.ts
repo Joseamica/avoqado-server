@@ -135,7 +135,7 @@ export async function avisarYCongelarSaldoDuplicadoEnTx(
       op: {
         tipo: 'BLOQUEAR',
         reason: 'SUSPICIOUS_ACTIVITY',
-        note: `Doble devolución: la terminal devolvió el cobro ${p.folio}, que ya tenía saldo a favor`,
+        note: `Doble reembolso: la terminal reembolsó el cobro ${p.folio}, que ya tenía saldo a favor`,
       },
     })
     congelados.push(sobre.id)

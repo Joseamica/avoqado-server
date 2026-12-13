@@ -1,19 +1,19 @@
 {
   "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449",
+  "version": "2.24.1 + rama fix/d2-fase2-tpv (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 958,
+      "linea": 964,
       "cita": "label = \"Pagos\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 127,
+      "linea": 130,
       "cita": "title = \"Historial de Pagos\""
     },
     {
@@ -26,7 +26,7 @@
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt",
       "linea": 288,
-      "cita": "text = \"Procesar Reembolso\""
+      "cita": "text = \"Reembolsar\""
     },
     {
       "paso": 3,
@@ -43,7 +43,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2362,
+      "linea": 2641,
       "cita": "allowPartialRefund = BuildConfig.ENABLE_PAX_SDK"
     },
     {
@@ -62,36 +62,36 @@
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
       "linea": 416,
-      "cita": "text = \"Motivo del Reembolso\""
+      "cita": "text = \"Motivo del reembolso\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
       "linea": 529,
-      "cita": "text = \"Procesar Reembolso ${currencyFormatter.format(refundAmount)}\""
+      "cita": "text = \"Reembolsar ${currencyFormatter.format(refundAmount)}\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1356,
+      "linea": 1464,
       "cita": "text = if (isRefund) \"Acerca o inserta la tarjeta para reembolso\" else \"Acerca o inserta la tarjeta\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/PaymentApprovedScreen.kt",
-      "linea": 136,
-      "cita": "text = if (isRefund) \"Reembolso Aprobado\" else \"Aprobado\""
+      "linea": 138,
+      "cita": "text = if (isRefund) \"Reembolso aprobado\" else \"Aprobado\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1778,
+      "linea": 1938,
       "cita": "Text(text = \"Listo\")"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2004,
+      "linea": 2242,
       "cita": "val popped = navController.safePopBackStack(NavRoute.Payments.route, inclusive = false)"
     }
   ],
@@ -107,12 +107,12 @@
     {
       "afirmacion": "Si la devolución de Blumon falla por red: «Sin conexión a internet.» con «Verifique su conexión e intente nuevamente.»",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 5047
+      "linea": 5875
     },
     {
-      "afirmacion": "Devolución hecha y no registrada: «La devolución SÍ se hizo…», en la cola de devoluciones, «se completará sola»",
+      "afirmacion": "Devolución hecha y no registrada: «El reembolso SÍ se hizo…», en la cola de devoluciones, «se completará solo»",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 998
+      "linea": 1312
     },
     {
       "afirmacion": "La cola de devoluciones escribe la fila aunque se cierre la pantalla",
@@ -120,21 +120,21 @@
       "linea": 31
     },
     {
-      "afirmacion": "Rechazo definitivo del servidor: «La devolución SÍ se hizo, pero el servidor la rechazó…» → supervisor",
+      "afirmacion": "Rechazo definitivo del servidor: «El reembolso SÍ se hizo, pero el servidor lo rechazó…» → supervisor",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 1010
+      "linea": 1324
     },
     {
       "afirmacion": "Ni servidor ni cola: «…ni en este equipo). NO vuelvas a reembolsar. Avisa al supervisor…»",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 1022
+      "linea": 1336
     }
   ],
   "rutas": [
     {
       "ruta": "Pagos → detalle → nav:RefundConfirmation → nav:Payment en modo reembolso (PAX)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2543
+      "linea": 2822
     },
     {
       "ruta": "Problema: sin permiso de reembolsos",

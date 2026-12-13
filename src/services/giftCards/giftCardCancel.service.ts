@@ -748,7 +748,7 @@ export async function liberarCancelacionDeVenta(
 ): Promise<{ liberadas: string[] }> {
   if (p?.confirmacionNoDevuelto !== true) {
     throw new BadRequestError(
-      'Para liberar confirma que comprobaste que la devolución NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.',
+      'Para liberar confirma que comprobaste que el reembolso NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.',
     )
   }
   const liberadas = await withDeadlockRetry(

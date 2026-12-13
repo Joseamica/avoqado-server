@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/llego-despues-del-corte",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "04025ff8e47276be7d5e455a30075f3bf047865a",
-  "version": "v2.25.77-148 (c3569effb, el commit de la versión enviada a la Tienda)",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 74,
+      "linea": 77,
       "cita": "HISTORY(\"Historial\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 182,
+      "linea": 189,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
@@ -44,18 +44,18 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
       "linea": 157,
-      "cita": "\"PAY_IN\" -> \"Ingreso\""
+      "cita": "\"PAY_IN\" -> \"Entrada de efectivo\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt",
       "linea": 158,
-      "cita": "\"PAY_OUT\" -> if (m.llave?.startsWith(\"srv-refund:\") == true) \"Devolución en efectivo\" else \"Retiro\""
+      "cita": "\"PAY_OUT\" -> if (m.llave?.startsWith(\"srv-refund:\") == true) \"Reembolso en efectivo\" else \"Retiro de efectivo\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 584,
+      "linea": 589,
       "cita": "text = ld.detalle(m, cierre),"
     },
     {
@@ -67,13 +67,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 603,
+      "linea": 608,
       "cita": "Text(text = ld.VER_MAS, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 607,
+      "linea": 612,
       "cita": "ReportRow(label = \"Total\", value = ld.importeConSigno(l.totalCents), isBold = true)"
     },
     {
@@ -91,19 +91,19 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 546,
+      "linea": 551,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 235,
+      "linea": 247,
       "cita": "p.printLine(LlegoDespues.TITULO.uppercase())"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 242,
+      "linea": 254,
       "cita": "if (l.siguiente != null) p.printLine(\"Hay más: velos en la pantalla.\")"
     }
   ],
@@ -124,7 +124,7 @@
     {
       "afirmacion": "«Ver más» pide la siguiente página al SERVIDOR (GET /history?sesionId=&llegoDespuesCursor=): necesita conexión",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 4453
+      "linea": 4456
     }
   ],
   "rutas": [
@@ -166,7 +166,7 @@
     {
       "ruta": "Cierre del día: «Sin caja» en la tabla «Cajas»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CierreDelDiaPorCaja.kt",
-      "linea": 36
+      "linea": 38
     },
     {
       "ruta": "Cierre del día: título de la tabla",
@@ -186,12 +186,12 @@
     {
       "ruta": "La línea sólo sale con la firma del SERVIDOR y el corte fuera del historial (no en cortes abiertos, parciales ni recientes)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 4337
+      "linea": 4340
     },
     {
       "ruta": "En pantalla va debajo de la frase del corte firmado; el corte parcial no la enseña",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 510
+      "linea": 515
     },
     {
       "ruta": "Cierre del día: el «Debe haber» del Total suma lo que llegó después; el renglón de cada caja no (la app no pinta ese renglón: hz:e442c30d:D2)",

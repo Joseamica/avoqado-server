@@ -93,7 +93,7 @@ describe('GET /api/v1/public/plan-offer', () => {
       expect(res.headers['cache-control']).toBe('public, max-age=30')
       // La huella del JSON de `data` de hoy (la misma de planesPublicos.test.ts).
       expect(createHash('sha256').update(JSON.stringify(res.body.data)).digest('hex')).toBe(
-        'e40b5a229c52c7fb235be86cd29b4b6115f4915089c503241ffc09e2465e4046',
+        'd34bd8fda7907c8822ac6e686b25be6b54fb11c2b33e4ef93658f4fa135a50d7',
       )
     })
 

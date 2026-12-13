@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad",
-  "version": "feat/d661-tarjeta-en-nadie (PR #392)",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -19,19 +19,19 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 389,
+      "linea": 415,
       "cita": "\"toDeliver\": \"Por entregar\""
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 353,
-      "cita": "\"cancelAndRefund\": \"Cancelar y devolver\","
+      "linea": 379,
+      "cita": "\"cancelAndRefund\": \"Cancelar y reembolsar\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/OnlineOrdering/components/FolioSections.tsx",
-      "linea": 317,
+      "linea": 322,
       "cita": "{section === 'toDeliver' && canRefund && <CardRefundButton venueId={venueId} order={order} />}"
     },
     {
@@ -43,8 +43,8 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 352,
-      "cita": "\"open\": \"Devolver\","
+      "linea": 378,
+      "cita": "\"open\": \"Reembolsar\","
     },
     {
       "paso": 2,
@@ -61,7 +61,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 220,
+      "linea": 246,
       "cita": "\"done\": \"Últimas 24 horas\","
     },
     {
@@ -73,14 +73,14 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 354,
-      "cita": "\"title\": \"Devolver el pago · folio {{folio}}\","
+      "linea": 380,
+      "cita": "\"title\": \"Reembolsar el pago · folio {{folio}}\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 357,
-      "cita": "\"amount\": \"Se devuelve completo: {{amount}}\","
+      "linea": 383,
+      "cita": "\"amount\": \"Se reembolsa completo: {{amount}}\","
     },
     {
       "paso": 3,
@@ -91,7 +91,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 356,
+      "linea": 382,
       "cita": "\"kitchen\": \"Si ya se está preparando, avísale a cocina.\","
     },
     {
@@ -103,19 +103,19 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 365,
-      "cita": "\"title\": \"¿A dónde se devuelve?\","
+      "linea": 391,
+      "cita": "\"title\": \"¿A dónde se reembolsa?\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 366,
+      "linea": 392,
       "cita": "\"storeCredit\": \"Saldo a favor en {{negocio}}\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 367,
+      "linea": 393,
       "cita": "\"card\": \"A su tarjeta\","
     },
     {
@@ -133,37 +133,37 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 326,
+      "linea": 352,
       "cita": "\"reason\": \"Motivo\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 790,
+      "linea": 800,
       "cita": "\"RETURNED_GOODS\": \"Productos devueltos\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 791,
+      "linea": 801,
       "cita": "\"ACCIDENTAL_CHARGE\": \"Cargo accidental\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 792,
+      "linea": 802,
       "cita": "\"CANCELLED_ORDER\": \"Pedido cancelado\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 793,
+      "linea": 803,
       "cita": "\"FRAUDULENT_CHARGE\": \"Cargo fraudulento\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 240,
+      "linea": 245,
       "cita": "\"OTHER\": \"Otro\","
     },
     {
@@ -175,20 +175,20 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 327,
+      "linea": 353,
       "cita": "\"note\": \"Nota (opcional)\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 361,
-      "cita": "\"submitCard\": \"Devolver {{amount}} a la tarjeta\","
+      "linea": 387,
+      "cita": "\"submitCard\": \"Reembolsar {{amount}} a la tarjeta\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 362,
-      "cita": "\"submitStoreCredit\": \"Devolver {{amount}} como saldo a favor\""
+      "linea": 388,
+      "cita": "\"submitStoreCredit\": \"Reembolsar {{amount}} como saldo a favor\""
     },
     {
       "paso": 6,
@@ -199,26 +199,26 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 349,
-      "cita": "\"storeCredit\": \"Devuelto como saldo a favor\""
+      "linea": 375,
+      "cita": "\"storeCredit\": \"Reembolsado como saldo a favor\""
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 342,
-      "cita": "\"done\": \"Devuelto a la tarjeta\","
+      "linea": 368,
+      "cita": "\"done\": \"Reembolsado a la tarjeta\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 262,
-      "cita": "\"refunding\": \"Devolviendo…\","
+      "linea": 288,
+      "cita": "\"refunding\": \"Reembolsando…\","
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 259,
-      "cita": "\"refunded\": \"Devuelto\","
+      "linea": 285,
+      "cita": "\"refunded\": \"Reembolsado\","
     }
   ],
   "permisos": [
@@ -248,12 +248,12 @@
     {
       "afirmacion": "El panel necesita internet; si se corta, «No hubo respuesta. Vuelve a intentarlo: no se devuelve dos veces.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 330
+      "linea": 356
     },
     {
       "afirmacion": "*Reintentar* con lo mismo",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 338
+      "linea": 364
     }
   ],
   "rutas": [
@@ -280,12 +280,12 @@
     {
       "ruta": "Antes: «Lo usa al pagar en caja en <tu negocio>; nunca se cambia por efectivo.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 368
+      "linea": 394
     },
     {
       "ruta": "Antes: «Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 369
+      "linea": 395
     },
     {
       "ruta": "Antes: en Transacciones, «Devuelve este pago desde Pedidos en línea…»",
@@ -305,27 +305,27 @@
     {
       "ruta": "Problema: «Stripe está procesando la devolución»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 344
+      "linea": 370
     },
     {
       "ruta": "Problema: «Enviando a Stripe…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 343
+      "linea": 369
     },
     {
       "ruta": "Problema: «La devolución está en proceso; revisa en un momento»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 348
+      "linea": 374
     },
     {
       "ruta": "Problema: «No hubo respuesta…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 330
+      "linea": 356
     },
     {
       "ruta": "Problema: «La respuesta no fue definitiva…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 331
+      "linea": 357
     },
     {
       "ruta": "Problema: «Hubo otra devolución de este pedido…»",
@@ -335,7 +335,7 @@
     {
       "ruta": "Problema: «Hay una devolución nueva en la lista…»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 320
+      "linea": 346
     },
     {
       "ruta": "Problema: «Ya hay una devolución en curso de este pedido…»",
@@ -345,7 +345,7 @@
     {
       "ruta": "Problema: «Devoluciones de este pedido»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 316
+      "linea": 342
     },
     {
       "ruta": "Problema: «Se está imprimiendo la comanda; intenta en un momento»",
@@ -375,67 +375,67 @@
     {
       "ruta": "Problema: «El banco no hizo la devolución; no se anotó nada»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 345
+      "linea": 371
     },
     {
       "ruta": "Problema: «El banco regresó la devolución: se le debe a la clienta»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 263
+      "linea": 289
     },
     {
       "ruta": "Problema: «La devolución falló después: devuélvelo por otro medio»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 346
+      "linea": 372
     },
     {
       "ruta": "Problema: «Devolver por otro medio:» con *Efectivo de la caja* y *Transferencia*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 373
+      "linea": 399
     },
     {
       "ruta": "Problema: *Efectivo de la caja*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 374
+      "linea": 400
     },
     {
       "ruta": "Problema: *Transferencia*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 375
+      "linea": 401
     },
     {
       "ruta": "Problema: «Antes de darle el dinero: …»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 376
+      "linea": 402
     },
     {
       "ruta": "Problema: «Antes de transferir: …»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 377
+      "linea": 403
     },
     {
       "ruta": "Problema: *Sí, registrar* / *Todavía no*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 378
+      "linea": 404
     },
     {
       "ruta": "Problema: *Todavía no*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 379
+      "linea": 405
     },
     {
       "ruta": "Problema: «Registrado: ahora sí, dale $… al cliente»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 380
+      "linea": 406
     },
     {
       "ruta": "Problema: «Registrado: ahora sí, transfiérele $… al cliente»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 381
+      "linea": 407
     },
     {
       "ruta": "Problema: «Ya estaba registrada: …»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 382
+      "linea": 408
     },
     {
       "ruta": "Problema: el 409 de la devolución externa al pagar por otro medio (D668: SERVIDOR fix/d668-efectivo-tras-reversa 0b01c3394, todavía no en esta rama)",
@@ -445,12 +445,12 @@
     {
       "ruta": "Problema: «Ya no queda nada por devolver.»",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 358
+      "linea": 384
     },
     {
       "ruta": "Problema: en «Mi equipo» el botón es *Devolver a la tarjeta*",
       "archivo": "src/locales/es/onlineOrdering.json",
-      "linea": 313
+      "linea": 339
     }
   ],
   "aparato": {

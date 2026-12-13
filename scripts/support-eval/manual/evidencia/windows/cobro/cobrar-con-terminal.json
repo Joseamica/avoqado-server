@@ -1,8 +1,8 @@
 {
   "pagina": "windows/cobro/cobrar-con-terminal",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 457,
+      "linea": 488,
       "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3070,
+      "linea": 3590,
       "cita": "text = \"Ver carrito\","
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 91,
+      "linea": 99,
       "cita": "text = \"¿Cómo fue tu experiencia?\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt",
-      "linea": 121,
+      "linea": 158,
       "cita": "Text(\"Omitir\")"
     },
     {
@@ -61,13 +61,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2274,
+      "linea": 5016,
       "cita": "private fun enterInitialState(amount: Int) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 309,
+      "linea": 800,
       "cita": "text = \"Cobrar con terminal\","
     },
     {
@@ -79,19 +79,19 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 372,
-      "cita": "onTerminalSelected = { viewModel.selectTerminalAndPay(it) },"
+      "linea": 838,
+      "cita": "onTerminalSelected = { if (toqueDeLaFaseVigente(currentState)) viewModel.selectTerminalAndPay(it) },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 753,
+      "linea": 840,
       "cita": "text = \"Esperando respuesta de la terminal\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
-      "linea": 192,
+      "linea": 218,
       "cita": "text = \"Venta nueva\","
     }
   ],
@@ -107,49 +107,49 @@
     {
       "afirmacion": "La lista de terminales sin red dice TARJETA_SIN_RED",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2473
+      "linea": 5560
     },
     {
       "afirmacion": "Texto «Sin conexión: el cobro con tarjeta necesita internet…»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 6312
+      "linea": 10575
     },
     {
       "afirmacion": "El fallo de red de la lista se marca sinRed",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/TerminalPaymentService.kt",
-      "linea": 621
+      "linea": 646
     }
   ],
   "rutas": [
     {
       "ruta": "WINDOWS: la ventana abre maximizada",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 98
+      "linea": 127
     },
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 49
+      "linea": 80
     },
     {
       "ruta": "Diseño de tableta desde el ancho Medium (600 dp); más angosta, el de teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 159
+      "linea": 167
     },
     {
       "ruta": "Problema: sin terminales, la fila dice «No hay terminales conectadas · Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 321
+      "linea": 815
     },
     {
       "ruta": "Problema: «Reintentar» de la fila",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 326
+      "linea": 820
     },
     {
       "ruta": "Problema: la lista vacía dice «No hay terminales conectadas» con «Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2465
+      "linea": 5552
     },
     {
       "ruta": "Problema: botón «Reintentar» de la lista",
@@ -159,7 +159,7 @@
     {
       "ruta": "WINDOWS: la pantalla del cliente va en un segundo monitor, si lo hay",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 138
+      "linea": 163
     },
     {
       "ruta": "WINDOWS: el monitor montado cuenta como pantalla tocable",
@@ -169,7 +169,7 @@
     {
       "ruta": "Ajuste de la computadora «El cliente elige propina y calificación»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
-      "linea": 118
+      "linea": 116
     },
     {
       "ruta": "Ese ajuste está apagado por omisión",
@@ -179,37 +179,37 @@
     {
       "ruta": "El cliente captura sólo con la pantalla montada, el ajuste prendido y la pantalla tocable",
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayState.kt",
-      "linea": 223
+      "linea": 236
     },
     {
       "ruta": "El cobro usa esa condición",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 302
+      "linea": 479
     },
     {
       "ruta": "Sólo con ella la caja espera; si no, califica y elige la propina la caja",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 266
+      "linea": 652
     },
     {
       "ruta": "Pantalla del cliente: el cliente califica",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 268
+      "linea": 654
     },
     {
       "ruta": "Pantalla del cliente: seguir sin calificación",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 270
+      "linea": 656
     },
     {
       "ruta": "Pantalla del cliente: el cliente elige la propina",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 289
+      "linea": 675
     },
     {
       "ruta": "Pantalla del cliente: seguir sin propina",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 291
+      "linea": 677
     },
     {
       "ruta": "Pantalla del cliente: la salida aparece a los 8 segundos (nadie cambia el valor por omisión)",

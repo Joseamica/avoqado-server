@@ -72,7 +72,7 @@ export const SUPPORT_DATA_REFUSALS = deepFreeze({
   /** El candado de plan de «si la venta de ese cobro tiene factura» (C7), el de las ventas con su factura en el panel. */
   PLAN_INVOICES: 'Facturación es parte del plan Premium.',
   /** «Quién abrió o cerró la caja» (C8) sólo contesta hoy y ayer (su `params`). */
-  CASH_DRAWER_TODAY_OR_YESTERDAY: 'Por aquí sólo veo la caja de hoy y de ayer; lo demás está en Turnos de caja.',
+  CASH_DRAWER_TODAY_OR_YESTERDAY: 'Por aquí sólo veo la caja de hoy y de ayer; lo demás está en Cortes de caja.',
 } as const)
 export type DataRefusalKey = keyof typeof SUPPORT_DATA_REFUSALS
 /** Lo que se niega por plan: la llave y cómo se llama en el panel. El plan lo dice la vigente, no este archivo. */
