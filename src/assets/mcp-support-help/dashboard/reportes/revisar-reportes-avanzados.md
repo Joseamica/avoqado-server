@@ -41,7 +41,7 @@ Antes de compartir datos, confirma sucursal, rango de fechas, zona horaria, mone
 1. Abre **Reportes > Resumen de ventas** para establecer el total base.
 2. Usa **Formas de pago** cuando necesites separar tarjeta, efectivo, links u otros medios disponibles.
 3. Usa **Impuestos** para revisar cargos fiscales cuando el reporte esté habilitado.
-4. El reporte **Anulaciones** todavía aparece como «Pronto». Las cancelaciones se revisan en **Ventas > Pedidos** (guía «Ver pedidos»).
+4. El reporte **Anulaciones** todavía aparece como «Pronto». Las cancelaciones se revisan en **Ventas > Historial de ventas** (guía «Ver el historial de ventas»).
 5. Consulta **Ventas por categoría** para comparar grupos del menú.
 6. Entra a **Cuentas por cobrar** para revisar saldos pay later, antigüedad y seguimiento.
 7. Exporta solo después de validar que el periodo y filtros coinciden con la pregunta del negocio.

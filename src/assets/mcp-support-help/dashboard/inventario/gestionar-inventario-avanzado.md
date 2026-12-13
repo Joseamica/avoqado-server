@@ -84,7 +84,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 
 ## Pasos
 
-1. Abre **Inventario > Pedidos** para revisar pedidos a proveedores.
+1. Abre **Inventario > Órdenes de compra** para revisar pedidos a proveedores.
 2. Verifica proveedor, ingredientes, cantidades, costo, IVA, estado y fecha esperada.
 3. Usa **Conteos de inventario** para auditar recuentos físicos y diferencias.
 4. Revisa **Transferencias** cuando existan movimientos entre ubicaciones o áreas.
@@ -94,7 +94,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 
 ## Enviar una orden del reorden automático
 
-1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Pedidos > Por enviar** en el panel.
+1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Órdenes de compra > Por enviar** en el panel.
    Si **Por enviar** no carga, toca **Reintentar** en esa lista o abre el folio desde el aviso del reorden.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**, que suma el IVA de cada insumo
@@ -108,7 +108,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 5. Al confirmar, la orden queda **Enviada** y su **Total con IVA** cuenta para el tope del día. En la ficha verás **Enviando correo…**
    y después **Correo enviado** o un aviso del correo. Si el panel dice que no pudo confirmar si salió, pregúntale al proveedor si
    ya lo recibió. Si la dirección fue rechazada o falta, corrígela en **Proveedores** y vuelve a la ficha.
-6. Si **no le llegó el pedido al proveedor**, en **Inventario > Pedidos** abre la compra y toca **Reenviar correo**. Lee el aviso y
+6. Si **no le llegó el pedido al proveedor**, en **Inventario > Órdenes de compra** abre la compra y toca **Reenviar correo**. Lee el aviso y
    confirma con **Reenviar correo**. Puedes hacerlo incluso si la ficha dice **Correo enviado**. Se envía el mismo folio y resumen.
    Si el proveedor ya lo recibió, le llegará otra vez. El reenvío requiere permiso para editar pedidos y está disponible mientras la
    compra siga **Enviada** y sin recepción, en una sucursal real y con correo del proveedor.
@@ -124,7 +124,7 @@ Si ves «Se rechazó un pedido de uno de estos insumos en los últimos 14 días�
 Para rehacerlo, toca **Cancelar pedido** y después **Ejecutar ahora** en **Inventario > Re-orden automático**. El sistema omite los
 insumos con un rechazo vigente.
 Si ves «No se pudo ejecutar el reorden» o «Hay una corrida o un guardado en curso», vuelve a tocar **Ejecutar ahora** en esa pantalla.
-Si ves «No pudimos confirmar la corrida. Revisa las órdenes de compra antes de volver a ejecutar.», abre **Inventario > Pedidos** antes
+Si ves «No pudimos confirmar la corrida. Revisa las órdenes de compra antes de volver a ejecutar.», abre **Inventario > Órdenes de compra** antes
 de repetirla. **Ejecutar ahora** está apagado mientras tengas cambios sin guardar: toca **Guardar** primero. Si el aviso dice que uno o
 más artículos quedaron fuera por el tope diario, esos no entraron en las órdenes de esta corrida.
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no
@@ -140,7 +140,7 @@ también dice cuántos insumos no se pidieron por esta razón.
 pedir pasa a decir que ya está pedido. Primero salen los insumos que sí se pedirían, con su proveedor; los demás llevan un guion
 en lugar del proveedor y dicen debajo por qué no:
 
-- «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Pedidos**.
+- «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Órdenes de compra**.
 - «No se pide: ningún proveedor tiene su precio.» Abre el insumo en **Inventario > Ingredientes**, elige quién lo surte en
   **Proveedores**, revisa en su renglón cuánto te cobra por unidad del insumo y guarda. Al elegirlo, si el insumo tiene costo, el
   renglón ya lo trae escrito: cámbialo si el proveedor te cobra otro. Si queda vacío, sale «Escribe el precio de este proveedor.»
@@ -219,7 +219,7 @@ está desactivada. Mientras la orden dice **Guardando la orden…**, espera a qu
 Si ves **No pudimos confirmar si el proveedor se guardó. Búscalo en la lista antes de crearlo otra vez.**, cierra la ventana y
 búscalo en la lista de proveedores de la orden.
 
-Al **Editar** una orden, el proveedor sólo se muestra: no se cambia. Para pedirle lo mismo a otro, en **Inventario > Pedidos** abre
+Al **Editar** una orden, el proveedor sólo se muestra: no se cambia. Para pedirle lo mismo a otro, en **Inventario > Órdenes de compra** abre
 los tres puntos de la orden, toca **Duplicar**, cambia ahí el proveedor y cancela la anterior. Si ves **Para guardar cambios necesitas
 el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, **Guardar** queda apagado.
 
@@ -236,7 +236,7 @@ la pantalla vuelve a leer sola y lo que muestra es lo que quedó guardado. Si di
 cuando tengas conexión. Si falta tu cambio, hazlo otra vez y toca **Guardar**.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
-proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Pedidos** de la misma sucursal antes de
+proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Órdenes de compra** de la misma sucursal antes de
 volver a capturar la compra.
 
 Al crear, editar o duplicar una orden, debajo de un artículo puede aparecer **Ya pedido**, por ejemplo «Ya pedido: 30 kg en la orden OC-12
@@ -265,7 +265,7 @@ precio o al volver a elegir la misma «Caja». Para tomar la equivalencia vigent
 artículo y su presentación. Si es el único renglón, agrega el nuevo primero y después quita el anterior. Al **Duplicar**, la compra nueva
 usa la equivalencia vigente de cada presentación.
 
-Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
+Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Órdenes de compra** y revisa las órdenes que quedan. Si el
 servidor rechazó la captura, el mensaje indica qué corregir. Si ves **No se encontraron estos insumos en la sucursal**, revisa que los
 insumos de la captura sigan disponibles en esa sucursal.
 
