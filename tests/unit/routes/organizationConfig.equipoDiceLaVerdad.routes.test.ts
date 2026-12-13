@@ -369,7 +369,9 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
 
       expect(res.status).toBe(200)
       expect(res.body.data.removed).toBe(1)
-      expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(expect.objectContaining({ data: { active: false, pin: null } }))
+      expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { active: false, pin: null, deactivatedBySeatCap: false } }),
+      )
     })
   })
 })

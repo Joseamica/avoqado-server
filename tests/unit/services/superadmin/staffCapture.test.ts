@@ -39,6 +39,7 @@ jest.mock('@/utils/prismaClient', () => {
       updateMany: jest.fn(),
     },
     staffVenue: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn(), upsert: jest.fn() },
+    invitation: { updateMany: jest.fn() },
     staffPasskey: { deleteMany: jest.fn() },
     deviceToken: { deleteMany: jest.fn() },
     mcpAuthCode: { deleteMany: jest.fn() },
@@ -123,6 +124,7 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
         organization: mockPrisma.organization,
         staffOrganization: mockPrisma.staffOrganization,
         staffVenue: mockPrisma.staffVenue,
+        invitation: mockPrisma.invitation,
         venue: mockPrisma.venue,
         staffPasskey: mockPrisma.staffPasskey,
         deviceToken: mockPrisma.deviceToken,
@@ -234,9 +236,15 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
     mockPrisma.staffOrganization.findUnique.mockResolvedValue({ role: OrgRole.MEMBER, isActive: true })
     mockPrisma.venue.findMany.mockResolvedValue([]) // no venues in org → skip cascade
     mockPrisma.staff.findUnique.mockResolvedValue(makeStaffDetail()) // getStaffById
+    mockPrisma.invitation.updateMany.mockResolvedValue({ count: 2 })
 
     await removeFromOrganization(TARGET_STAFF_ID, ORG_ID, ACTOR_ID)
 
+    // hz:4f44541a:D13: sus invitaciones pendientes de esta organización se cancelan en la misma baja, sin importar mayúsculas.
+    expect(mockPrisma.invitation.updateMany).toHaveBeenCalledWith({
+      where: { organizationId: ORG_ID, status: 'PENDING', email: { equals: 'target@example.com', mode: 'insensitive' } },
+      data: { status: 'REVOKED' },
+    })
     expect(mockLogAction).toHaveBeenCalledTimes(1)
     expect(mockLogAction).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -244,7 +252,7 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
         action: 'STAFF_ROLE_REMOVED',
         entity: 'Staff',
         entityId: TARGET_STAFF_ID,
-        data: { organizationId: ORG_ID, role: OrgRole.MEMBER },
+        data: { organizationId: ORG_ID, role: OrgRole.MEMBER, invitacionesCanceladas: 2 },
       }),
     )
   })
@@ -314,8 +322,9 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
     )
     expect(mockPrisma.staffVenue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { staffId: TARGET_STAFF_ID, active: true },
-        data: expect.objectContaining({ active: false, pin: null, posStaffId: null }),
+        // También las suspendidas por cupo, sin la marca (hz:4f44541a:D13).
+        where: { staffId: TARGET_STAFF_ID, OR: [{ active: true }, { deactivatedBySeatCap: true }] },
+        data: expect.objectContaining({ active: false, pin: null, posStaffId: null, deactivatedBySeatCap: false }),
       }),
     )
     expect(mockPrisma.staffPasskey.deleteMany).toHaveBeenCalledWith({ where: { staffId: TARGET_STAFF_ID } })
