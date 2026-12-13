@@ -1,159 +1,108 @@
 import { seccionDelCobro, type FilaParaSeccion } from '../../../../src/services/shared/seccionDelCobro'
 
-// hz:80ad6cb1:D1 — el corte separado: una fila (cobro o devolución) se clasifica por SUS propias columnas.
+// hz:80ad6cb1:D1 — el corte en tres partes: Efectivo (como hoy), Lo deposita Avoqado, Otras formas de pago con su nombre.
 const fila = (f: Partial<FilaParaSeccion>): FilaParaSeccion => ({
   method: 'CREDIT_CARD',
-  source: 'TPV',
+  type: 'REGULAR',
   fundsFlow: null,
   tenderTypeId: null,
-  tenderCountsAsCash: null,
   tenderLabel: null,
   externalSource: null,
-  systemKind: null,
-  esMaquina: false,
-  esDevolucion: false,
+  tenderTypeName: null,
   original: null,
   ...f,
 })
+const clip = { method: 'OTHER', tenderLabel: null, externalSource: 'Clip', tenderTypeName: null }
 
 describe('seccionDelCobro', () => {
-  it('el Pago rápido de la N86 (tarjeta, TPV, sin fundsFlow) es de la terminal', () => {
-    expect(seccionDelCobro(fila({}))).toEqual({ seccion: 'TERMINAL', etiqueta: 'Tarjeta de crédito', destino: null })
-  })
-
-  it('la tarjeta de la terminal ya sellada AVOQADO_PROCESSED también; débito con su nombre', () => {
+  it('el Pago rápido de la N86 (tarjeta, sin fundsFlow) lo deposita Avoqado', () => {
+    expect(seccionDelCobro(fila({ type: 'FAST' }))).toEqual({ seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito' })
     expect(seccionDelCobro(fila({ method: 'DEBIT_CARD', fundsFlow: 'AVOQADO_PROCESSED' }))).toEqual({
-      seccion: 'TERMINAL',
+      seccion: 'AVOQADO',
       etiqueta: 'Tarjeta de débito',
-      destino: null,
     })
   })
 
-  it('«Tarjeta de crédito» registrada a mano en la caja es de MANO, aunque venga del POS', () => {
-    expect(seccionDelCobro(fila({ source: 'POS', fundsFlow: 'EXTERNAL_RECORDED' })).seccion).toBe('MANO')
-    expect(seccionDelCobro(fila({ source: 'TPV', fundsFlow: 'EXTERNAL_RECORDED' })).seccion).toBe('MANO')
+  it('la liga de pago la deposita Avoqado, y una transferencia no sale como tarjeta', () => {
+    expect(seccionDelCobro(fila({ method: 'BANK_TRANSFER', fundsFlow: 'AVOQADO_PROCESSED' }))).toEqual({
+      seccion: 'AVOQADO',
+      etiqueta: 'Transferencia',
+    })
+  })
+
+  it('«Tarjeta de crédito» registrada a mano en la caja va a Otras con su nombre', () => {
+    expect(seccionDelCobro(fila({ fundsFlow: 'EXTERNAL_RECORDED' }))).toEqual({ seccion: 'OTRAS', etiqueta: 'Tarjeta de crédito' })
   })
 
   it('una forma de pago propia sale con su nombre, nunca «Otros»', () => {
-    expect(
-      seccionDelCobro(fila({ method: 'OTHER', source: 'POS', tenderTypeId: 't1', tenderLabel: 'Clip', fundsFlow: 'EXTERNAL_RECORDED' })),
-    ).toEqual({ seccion: 'MANO', etiqueta: 'Clip', destino: null })
-    expect(seccionDelCobro(fila({ method: 'OTHER', source: 'OTHER', externalSource: 'Terminal Clip' })).etiqueta).toBe('Terminal Clip')
-  })
-
-  it('la liga de pago es EN LÍNEA, y una transferencia en línea no sale como tarjeta', () => {
-    expect(seccionDelCobro(fila({ source: 'WEB', fundsFlow: 'AVOQADO_PROCESSED' }))).toEqual({
-      seccion: 'EN_LINEA',
-      etiqueta: 'Tarjeta de crédito',
-      destino: null,
+    expect(seccionDelCobro(fila({ method: 'OTHER', tenderTypeId: 't1', tenderLabel: 'Clip', fundsFlow: 'EXTERNAL_RECORDED' }))).toEqual({
+      seccion: 'OTRAS',
+      etiqueta: 'Clip',
     })
-    expect(seccionDelCobro(fila({ source: 'WEB', method: 'BANK_TRANSFER', fundsFlow: 'AVOQADO_PROCESSED' })).etiqueta).toBe('Transferencia')
-    expect(seccionDelCobro(fila({ source: 'QR' })).seccion).toBe('EN_LINEA')
-    expect(seccionDelCobro(fila({ source: 'SDK' })).seccion).toBe('EN_LINEA')
+    // Tipo propio sin fundsFlow: `paymentIsAvoqadoSettled` dice que no lo deposita Avoqado.
+    expect(seccionDelCobro(fila({ method: 'OTHER', tenderTypeId: 't1', tenderLabel: 'Vales' })).seccion).toBe('OTRAS')
+    expect(seccionDelCobro(fila({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', externalSource: 'Terminal Clip' })).etiqueta).toBe(
+      'Terminal Clip',
+    )
   })
 
-  it('Uber Eats por la integración es PLATAFORMA con su nombre bonito, no «UBER_EATS»', () => {
-    expect(
-      seccionDelCobro(fila({ method: 'OTHER', source: 'DELIVERY_PLATFORM', fundsFlow: 'EXTERNAL_RECORDED', externalSource: 'UBER_EATS' })),
-    ).toEqual({ seccion: 'PLATAFORMA', etiqueta: 'Uber Eats', destino: null })
-    expect(seccionDelCobro(fila({ method: 'OTHER', source: 'DELIVERY_PLATFORM', externalSource: 'DIDI_FOOD' })).etiqueta).toBe('DiDi Food')
-    expect(seccionDelCobro(fila({ method: 'OTHER', source: 'DELIVERY_PLATFORM', tenderLabel: 'Mi reparto' })).etiqueta).toBe('Mi reparto')
+  it('Uber Eats sale con su nombre bonito, no «UBER_EATS»', () => {
+    const uber = fila({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', externalSource: 'UBER_EATS', tenderTypeName: 'Uber Eats' })
+    expect(seccionDelCobro(uber)).toEqual({ seccion: 'OTRAS', etiqueta: 'Uber Eats' })
+    expect(seccionDelCobro(fila({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', externalSource: 'DIDI_FOOD' })).etiqueta).toBe(
+      'DiDi Food',
+    )
   })
 
-  it('el pago de prueba del panel no se acredita a la terminal ni a línea: es de MANO', () => {
-    expect(seccionDelCobro(fila({ source: 'DASHBOARD_TEST' })).seccion).toBe('MANO')
+  it('la devolución de Uber (copia el tipo de pago, sin etiqueta ni externalSource) sale como Uber Eats', () => {
+    const devolucion = fila({
+      type: 'REFUND',
+      method: 'OTHER',
+      fundsFlow: 'EXTERNAL_RECORDED',
+      tenderTypeId: 'tu',
+      tenderTypeName: 'Uber Eats',
+    })
+    expect(seccionDelCobro(devolucion)).toEqual({ seccion: 'OTRAS', etiqueta: 'Uber Eats' })
   })
 
-  it('tarjeta de regalo, saldo a favor y crédito de cambio son SALDO, aunque sean EXTERNAL_RECORDED', () => {
-    for (const systemKind of ['GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT']) {
-      const r = seccionDelCobro(
-        fila({
-          method: 'OTHER',
-          source: 'POS',
-          fundsFlow: 'EXTERNAL_RECORDED',
-          tenderTypeId: 't',
-          tenderLabel: 'Tarjeta de regalo',
-          systemKind,
-        }),
+  it('el efectivo es un solo renglón, como hoy: gaveta, máquina (EXTERNAL_RECORDED) y su devolución', () => {
+    const efectivo = { seccion: 'EFECTIVO', etiqueta: 'Efectivo' }
+    expect(seccionDelCobro(fila({ method: 'CASH', fundsFlow: 'CASH_DRAWER' }))).toEqual(efectivo)
+    expect(seccionDelCobro(fila({ method: 'CASH', fundsFlow: 'EXTERNAL_RECORDED' }))).toEqual(efectivo)
+    expect(seccionDelCobro(fila({ method: 'CASH', type: 'REFUND', fundsFlow: 'CASH_DRAWER' }))).toEqual(efectivo)
+  })
+
+  it('el pago de prueba del superadmin no se presenta como dinero de nadie', () => {
+    expect(seccionDelCobro(fila({ type: 'TEST' }))).toEqual({ seccion: 'OTRAS', etiqueta: 'Pago de prueba' })
+  })
+
+  it('tarjeta de regalo y saldo a favor van a Otras con su nombre', () => {
+    const regalo = fila({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', tenderTypeId: 'g', tenderLabel: 'Tarjeta de regalo' })
+    expect(seccionDelCobro(regalo)).toEqual({ seccion: 'OTRAS', etiqueta: 'Tarjeta de regalo' })
+  })
+
+  describe('devoluciones: por SUS columnas', () => {
+    it('la devolución de la terminal resta en Lo deposita Avoqado', () => {
+      expect(seccionDelCobro(fila({ type: 'REFUND' })).seccion).toBe('AVOQADO')
+    })
+
+    it('«Clip» devuelto por el mismo medio, sin nombre propio, toma el del cobro original', () => {
+      expect(seccionDelCobro(fila({ type: 'REFUND', method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', original: clip })).etiqueta).toBe(
+        'Clip',
       )
-      expect(r.seccion).toBe('SALDO')
-      expect(r.etiqueta).toBe('Tarjeta de regalo')
-    }
-  })
-
-  it('efectivo de la gaveta y de la máquina, con su destino', () => {
-    expect(seccionDelCobro(fila({ method: 'CASH', source: 'POS', fundsFlow: 'CASH_DRAWER' }))).toEqual({
-      seccion: 'EFECTIVO',
-      etiqueta: 'Efectivo',
-      destino: 'GAVETA',
-    })
-    expect(seccionDelCobro(fila({ method: 'CASH', source: 'POS', esMaquina: true }))).toEqual({
-      seccion: 'EFECTIVO',
-      etiqueta: 'Efectivo · máquina',
-      destino: 'MAQUINA',
-    })
-    // Un tipo propio que cuenta como efectivo físico va a la gaveta.
-    expect(seccionDelCobro(fila({ method: 'OTHER', source: 'POS', tenderCountsAsCash: true, tenderLabel: 'Vales' })).destino).toBe('GAVETA')
-  })
-
-  it('la población de la foto manda sobre las columnas (gaveta y máquina salen de sus propias consultas)', () => {
-    expect(seccionDelCobro(fila({ method: 'CASH', source: 'POS' }), { efectivo: 'MAQUINA' }).destino).toBe('MAQUINA')
-    expect(seccionDelCobro(fila({ method: 'CREDIT_CARD', source: 'TPV' }), { efectivo: 'GAVETA' }).seccion).toBe('EFECTIVO')
-    // `efectivo: null` (consulta «los demás») nunca la manda a efectivo.
-    expect(seccionDelCobro(fila({ method: 'CASH', source: 'POS' }), { efectivo: null }).seccion).toBe('MANO')
-  })
-
-  describe('devoluciones: por SUS columnas, no por las del cobro', () => {
-    it('la devolución de un cobro de la máquina hecha desde la gaveta resta en la gaveta', () => {
-      expect(
-        seccionDelCobro(
-          fila({
-            method: 'CASH',
-            source: 'POS',
-            fundsFlow: 'CASH_DRAWER',
-            esDevolucion: true,
-            original: { method: 'CASH', tenderLabel: null, externalSource: null },
-          }),
-        ).destino,
-      ).toBe('GAVETA')
     })
 
-    it('la devolución de la terminal resta en la terminal', () => {
-      expect(seccionDelCobro(fila({ esDevolucion: true })).seccion).toBe('TERMINAL')
-    })
-
-    it('«Clip» devuelto por el mismo medio, sin etiqueta propia, toma la del cobro original', () => {
-      expect(
-        seccionDelCobro(
-          fila({
-            method: 'OTHER',
-            source: 'OTHER',
-            esDevolucion: true,
-            original: { method: 'OTHER', tenderLabel: null, externalSource: 'Clip' },
-          }),
-        ).etiqueta,
-      ).toBe('Clip')
-    })
-
-    it('con otro método no hereda la etiqueta del original', () => {
-      expect(
-        seccionDelCobro(
-          fila({
-            method: 'BANK_TRANSFER',
-            source: 'OTHER',
-            esDevolucion: true,
-            original: { method: 'OTHER', tenderLabel: null, externalSource: 'Clip' },
-          }),
-        ).etiqueta,
-      ).toBe('Transferencia')
+    it('con otro método no toma el nombre del original', () => {
+      const r = seccionDelCobro(fila({ type: 'REFUND', method: 'BANK_TRANSFER', fundsFlow: 'EXTERNAL_RECORDED', original: clip }))
+      expect(r.etiqueta).toBe('Transferencia')
     })
 
     it('sin original (devolución sin venta) se queda con lo suyo', () => {
-      expect(seccionDelCobro(fila({ method: 'OTHER', source: 'OTHER', esDevolucion: true })).etiqueta).toBe('Otro método')
+      expect(seccionDelCobro(fila({ type: 'REFUND', method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED' })).etiqueta).toBe('Otro método')
     })
   })
 
   it('un método que no conoce sale con su clave, nunca vacío', () => {
-    expect(seccionDelCobro(fila({ method: 'ALGO_NUEVO', source: 'OTHER' })).etiqueta).toBe('ALGO_NUEVO')
+    expect(seccionDelCobro(fila({ method: 'ALGO_NUEVO', fundsFlow: 'EXTERNAL_RECORDED' })).etiqueta).toBe('ALGO_NUEVO')
   })
 })
