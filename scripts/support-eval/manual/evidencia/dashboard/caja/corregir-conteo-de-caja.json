@@ -1,43 +1,43 @@
 {
   "pagina": "dashboard/caja/corregir-conteo-de-caja",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
-  "version": "main",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 46,
+      "linea": 47,
       "cita": "\"title\": \"Ventas\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 158,
-      "cita": "\"shifts\": \"Turnos de caja\","
+      "linea": 160,
+      "cita": "\"shifts\": \"Cortes de caja\","
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 501,
+      "linea": 505,
       "cita": "title: t('sidebar:routes.shifts'),"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Shift/Shifts.tsx",
-      "linea": 513,
+      "linea": 516,
       "cita": "to: row.id,"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 128,
-      "cita": "\"title\": \"Arqueo de caja\","
+      "linea": 129,
+      "cita": "\"title\": \"Conteo de efectivo\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 170,
+      "linea": 171,
       "cita": "\"button\": \"Corregir conteo\","
     },
     {
@@ -49,13 +49,13 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 172,
+      "linea": 173,
       "cita": "\"amount\": \"Monto contado\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 173,
+      "linea": 174,
       "cita": "\"reason\": \"Motivo\","
     },
     {
@@ -67,19 +67,19 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 175,
+      "linea": 176,
       "cita": "\"preview\": \"El resultado pasa de {{before}} a {{after}}\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 180,
+      "linea": 181,
       "cita": "\"save\": \"Guardar corrección\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 181,
+      "linea": 182,
       "cita": "\"saved\": \"Conteo corregido\","
     },
     {
@@ -93,12 +93,12 @@
     {
       "permiso": "shifts:update",
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 576
+      "linea": 470
     },
     {
       "permiso": "shifts:update",
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 1066
+      "linea": 965
     }
   ],
   "plan": [],
@@ -107,17 +107,17 @@
     {
       "ruta": "Antes: Turnos de caja sólo sale con turnos prendidos",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 498
+      "linea": 502
     },
     {
       "ruta": "Antes: la ruta pide shifts:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 237
+      "linea": 240
     },
     {
       "ruta": "Antes: el arqueo sólo sale en un turno cerrado",
       "archivo": "src/pages/Shift/ShiftId.tsx",
-      "linea": 1060
+      "linea": 959
     },
     {
       "ruta": "Antes: el botón sólo sale con permiso y con conteo",
@@ -132,7 +132,7 @@
     {
       "ruta": "Problema: ejemplo de razón (con conteo, sin caja ligada)",
       "archivo": "src/locales/es/shifts.json",
-      "linea": 190
+      "linea": 191
     },
     {
       "ruta": "Problema: se prende con otro monto y motivo de 3 o más",
@@ -142,7 +142,7 @@
     {
       "ruta": "Problema: mismo monto",
       "archivo": "src/locales/es/shifts.json",
-      "linea": 179
+      "linea": 180
     },
     {
       "ruta": "Problema: alguien lo cambió",
@@ -152,7 +152,7 @@
     {
       "ruta": "Problema: texto de alguien lo cambió",
       "archivo": "src/locales/es/shifts.json",
-      "linea": 182
+      "linea": 183
     },
     {
       "ruta": "Problema: la lista de correcciones",
@@ -167,17 +167,17 @@
     {
       "ruta": "Problema: texto «Corregido por»",
       "archivo": "src/locales/es/shifts.json",
-      "linea": 183
+      "linea": 184
     },
     {
       "ruta": "T11-10: el panel reintenta una vez cualquier petición tras un error de red, sin llave",
       "archivo": "src/api.ts",
-      "linea": 98
+      "linea": 179
     },
     {
       "ruta": "T11-10: el reintento",
       "archivo": "src/api.ts",
-      "linea": 101
+      "linea": 182
     },
     {
       "ruta": "T11-10: la corrección lleva el conteo y las correcciones que vio (el servidor no la aplica dos veces)",

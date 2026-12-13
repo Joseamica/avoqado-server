@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.77
 sourceRepo: avoqado-android
-sourceRef: 04025ff8e47276be7d5e455a30075f3bf047865a
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 keywords:
   - me pide abrir caja al cobrar
   - abrir caja
@@ -37,7 +37,7 @@ Con la app actualizada, cada aparato cobra su efectivo en la caja que tiene en e
 
 - Si la hoja dice «Hoy ya se cobraron $… en efectivo en esta caja antes de abrir…», el campo dice «Fondo (sin los $…)»: escribe sólo el fondo, porque lo cobrado antes se suma solo.
 - Si sale *Caja cerrada* con «La caja «…» está cerrada. Pide a un gerente o a la cajera que la abra.», tu puesto no puede abrirla: toca *Entendido* y pide que la abran. No se cobró nada.
-- Si al cobrar una mesa sale «Cambió el turno de caja. Revisa la preparación.», no se cobró nada: alguien cerró la caja mientras preparabas el pago. Vuelve a cobrar: se registra una sola vez, en la caja nueva.
+- Si al cobrar una mesa sale «Cambió la caja. Revisa la preparación.» (en versiones anteriores, «Cambió el turno de caja…»), no se cobró nada: alguien cerró la caja mientras preparabas el pago. Vuelve a cobrar: se registra una sola vez, en la caja nueva.
 - Si sale «No se pudo abrir la caja. Intenta de nuevo.», vuelve a tocar *Abrir caja*.
 
 ## Sin internet

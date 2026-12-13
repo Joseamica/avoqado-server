@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 deviceTested: 2026-11-18
 keywords:
   - cobrar con terminal
@@ -17,6 +17,7 @@ keywords:
   - tarjeta
   - terminal
   - seleccionar terminal
+  - método de pago
 ---
 
 ## Pasos
@@ -25,10 +26,11 @@ keywords:
 2. Si salen pantallas antes del pago (*¿Algo más?*, *¿Cómo fue tu experiencia?* o *Propina*), complétalas o sáltalas con *No, gracias*, *Omitir* o *Sin propina*.
 3. Toca *Cobrar con terminal*.
 4. En *Seleccionar terminal*, toca la terminal donde va a pagar el cliente.
-5. En la terminal, si pide elegir la cuenta de cobro, elígela, y si sale *Método de pago*, toca *Tarjeta*. Mientras el POS dice *Esperando respuesta de la terminal*, el cobro sigue ahí; cuando pasa, toca *Venta nueva*.
+5. En la terminal, si pide elegir la cuenta de cobro, elígela, y si sale *Forma de pago*, toca *Tarjeta*. Mientras el POS dice *Esperando respuesta de la terminal*, el cobro sigue ahí; cuando pasa, toca *Venta nueva*.
 
 ## Problemas frecuentes
 
+- En versiones anteriores de la terminal, *Forma de pago* se llama *Método de pago*.
 - Si dice «No hay terminales conectadas», toca *Reintentar*.
 - Si este aparato tiene prendido *El cliente elige propina y calificación* y una pantalla del cliente que se puede tocar, el cliente califica o elige la propina en su pantalla; para seguir sin eso, a los 8 segundos sale *Continuar sin calificación* o *Continuar sin propina*.
 

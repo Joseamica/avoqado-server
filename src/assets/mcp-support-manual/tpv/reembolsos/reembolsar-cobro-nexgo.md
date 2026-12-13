@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.12.5
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: 7810f438f2fdbe991f425903b941e67a7db20449
 deviceTested: 2026-11-18
 keywords:
   - reembolso
@@ -18,6 +18,8 @@ keywords:
   - devolución con tarjeta
   - cancelar un cobro
   - angelpay
+  - procesar reembolso
+  - devolución
 ---
 
 ## Antes de empezar
@@ -27,14 +29,14 @@ En la Nexgo se devuelve siempre el cobro completo (no hay reembolso parcial). De
 ## Pasos
 
 1. En el inicio, toca *Pagos* y, en *Historial de Pagos*, toca el cobro que vas a devolver.
-2. En *Detalle del Pago*, toca *Procesar Reembolso*.
-3. En *Confirmar Reembolso*, revisa *Monto a Reembolsar* (es el total del cobro) y elige el *Motivo del Reembolso*.
-4. Toca *Procesar Reembolso* con el monto y espera mientras dice *Procesando...*.
+2. En *Detalle del Pago*, toca *Reembolsar* (en versiones anteriores, *Procesar Reembolso*).
+3. En *Confirmar reembolso*, revisa *Monto a reembolsar* (es el total del cobro) y elige el *Motivo del reembolso*.
+4. Toca *Reembolsar* con el monto y espera mientras dice *Procesando...*.
 5. Si AngelPay lo devuelve, sale el mensaje del reembolso y la terminal regresa a *Historial de Pagos*.
 
 ## Problemas frecuentes
 
-- «Ya pasó el corte de AngelPay (11 pm del día de la venta). La devolución se gestiona con soporte de AngelPay.»: desde la terminal ya no se puede.
+- «Ya pasó el corte de AngelPay (11 pm del día de la venta). El reembolso se gestiona con soporte de AngelPay.»: desde la terminal ya no se puede.
 - «Solo administradores pueden procesar reembolsos»: tu usuario no tiene el permiso de reembolsos.
 - «Los pagos en efectivo no pueden reembolsarse con tarjeta»: un cobro en efectivo no se devuelve desde aquí.
 - «Este pago pertenece a otro dispositivo (…). Reembolsa desde ese equipo.»: hazlo en la terminal que cobró.

@@ -1,14 +1,14 @@
 {
   "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af",
-  "version": "2.25.68-escritorio",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentResultScreen.kt",
       "linea": 455,
-      "cita": "title = if (isPrintingReceipt) \"Imprimiendo...\" else \"Imprimir recibo\","
+      "cita": "title = if (isPrintingReceipt) \"Imprimiendo...\" else \"Imprimir ticket\","
     },
     {
       "paso": 2,
@@ -19,13 +19,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt",
-      "linea": 485,
+      "linea": 486,
       "cita": "onClick = { viewModel.selectTransaction(transaction.id) },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 48,
+      "linea": 50,
       "cita": "const val MAS_OPCIONES = \"Más opciones\""
     },
     {
@@ -43,13 +43,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
-      "linea": 46,
+      "linea": 48,
       "cita": "const val IMPRIMIR = \"Imprimir\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 624,
+      "linea": 631,
       "cita": "label = \"Pedidos\","
     },
     {
@@ -110,7 +110,7 @@
     {
       "ruta": "Problema: *Ventas* sólo para cajero, gerente, administrador y dueño (por puesto, no por permiso)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 124
+      "linea": 137
     },
     {
       "ruta": "Problema: Imprimir ticket sólo en un pedido que ya no debe y con payments:read",
