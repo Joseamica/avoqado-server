@@ -3,7 +3,7 @@ import { StaffRole } from '@prisma/client'
 import { upsertVenueAssignment } from '@/services/superadmin/staff.superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
-import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/errors/AppError'
 
 export interface VenueAccessGrant {
   staffId: string
@@ -48,13 +48,27 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
   // historically, their PIN — the DB unique (venueId, pin) counts them). Track who got
   // freed so the audit trail says it explicitly.
   const freedPinByStaffId = new Map<string, string>()
-  await prisma.$transaction(async tx => {
-    for (const g of grants) {
-      const result = await upsertVenueAssignment(tx, g.staffId, venueId, g.role, g.pin)
-      if (result?.freedPin) {
-        freedPinByStaffId.set(g.staffId, result.freedPin.staffId)
+  const otorgar = () =>
+    prisma.$transaction(async tx => {
+      freedPinByStaffId.clear()
+      for (const g of grants) {
+        const result = await upsertVenueAssignment(tx, g.staffId, venueId, g.role, g.pin)
+        if (result?.freedPin) {
+          freedPinByStaffId.set(g.staffId, result.freedPin.staffId)
+        }
       }
-    }
+    })
+  // Doble clic (dos POST a la vez): el upsert lee «no existe» en los dos y el segundo choca con la llave única al crear (P2002,
+  // antes un 500). Se repite UNA vez la transacción entera: ya encuentra la ficha y la actualiza, igual que un segundo clic
+  // después del primero. Si vuelve a chocar, 409 con un motivo que el panel pinta tal cual (hz:4f44541a:D8).
+  const esChoque = (e: unknown) => (e as { code?: unknown } | null)?.code === 'P2002'
+  await otorgar().catch(async error => {
+    if (!esChoque(error)) throw error
+    await otorgar().catch(otraVez => {
+      throw esChoque(otraVez)
+        ? new ConflictError('Alguien más cambió el acceso de esta persona al mismo tiempo. Revisa la lista y vuelve a intentarlo.')
+        : otraVez
+    })
   })
 
   for (const g of grants) {

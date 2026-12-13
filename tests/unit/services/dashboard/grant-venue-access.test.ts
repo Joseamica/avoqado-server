@@ -3,6 +3,7 @@ import { grantVenueAccessBatch } from '@/services/dashboard/venue-access.service
 import * as staffSvc from '@/services/superadmin/staff.superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import AppError from '@/errors/AppError'
+import { Prisma } from '@prisma/client'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -18,6 +19,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   // run the interactive-transaction callback with a fake tx client
   m.$transaction.mockImplementation(async (cb: any) => cb({}))
+  upsert.mockReset() // sin esto, un `…Once` que una prueba no consumió pasa a la siguiente
   upsert.mockResolvedValue(undefined)
 })
 
@@ -101,5 +103,39 @@ describe('grantVenueAccessBatch', () => {
       'boom',
     )
     expect(logAction).not.toHaveBeenCalled()
+  })
+
+  // hz:4f44541a:D8 — doble clic: dos POST a la vez para la misma persona y sucursal. El segundo choca con la llave única
+  // (staffId, venueId) al crear la ficha que el primero acaba de crear. Debe terminar como el segundo clic de hoy (uno después del
+  // otro): se repite UNA vez, ya encuentra la ficha y la actualiza. Nunca 500.
+  const choqueDeLlave = () =>
+    new Prisma.PrismaClientKnownRequestError('Unique constraint failed on the fields: (`staffId`,`venueId`)', {
+      code: 'P2002',
+      clientVersion: 'test',
+    })
+
+  it('dos clics a la vez: el choque de la llave única se repite una vez y termina como el segundo clic (200)', async () => {
+    upsert.mockRejectedValueOnce(choqueDeLlave())
+    const res = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(upsert).toHaveBeenCalledTimes(2)
+    expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
+    expect(logAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('si al repetir vuelve a chocar, 409 con un mensaje en español (no 500) y sin bitácora', async () => {
+    upsert.mockRejectedValueOnce(choqueDeLlave()).mockRejectedValueOnce(choqueDeLlave())
+    const err = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any).catch(e => e)
+    expect(err).toBeInstanceOf(AppError)
+    expect(err.statusCode).toBe(409)
+    expect(err.message).toMatch(/al mismo tiempo/)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('otro error dentro de la transacción no se repite', async () => {
+    upsert.mockRejectedValueOnce(new Error('boom'))
+    await expect(grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any }], actor as any)).rejects.toThrow('boom')
+    expect(m.$transaction).toHaveBeenCalledTimes(1)
   })
 })
