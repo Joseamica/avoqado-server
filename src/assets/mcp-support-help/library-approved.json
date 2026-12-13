@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-13T21:03:14.147Z",
-  "approvedHash": "7eb6b41068a9d63265e1520c997ad288b1bec38b784f3fd2cb80fa3bc6d39eef",
+  "approvedAt": "2026-12-13T21:36:43.356Z",
+  "approvedHash": "bc432db9cb653a3f278fefc98da5ce9f96a432e01c1d20906deb3e48288ef4ce",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -500,7 +500,7 @@
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
-      "sha256": "d0b4908f32115358a7cc5d7f14f09c3baa21dde0b44ea8c6405a8221ec3a029c",
+      "sha256": "e86e8db71fbba502d28457761e5a5ebc78e10d620c1b27de34d6827624ae2e17",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -722,7 +722,7 @@
       ]
     },
     "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar": {
-      "sha256": "df1f7dbad7ca3e86b83d9e79d344815ce8f858f46c0c6d0fba32f8b9b3d24bf7",
+      "sha256": "f55bd03239ed74d57bdc9ce2ffef3f4863ebc20c6bf4feb15a64101795b7a7a3",
       "requiredPermissions": [
         "tpv-reports:pay-later-aging",
         "orders:update"
@@ -774,7 +774,7 @@
       "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "5f0ca66fc43365e8f571e9c686fe1b727aa4c3753a861c1a7f24308f2392ed31",
+      "sha256": "35bf6306ae4db817c54a9f43516532f3ab4d19b4bc5da6ee12079c0189311aad",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",
@@ -823,7 +823,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "1b1166e2f39bcb1801e6a2c2b9e4f7e08f7101be3b1ee200f4be9d9b4aeea8d0",
+      "sha256": "640aade5f59cffd4c6d03aaac0dc3abfd11916d997d4e17c7ae5c1fd88dbf12a",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -887,7 +887,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-mercancia": {
-      "sha256": "266b48f04a2b9d81bfc8ddd49c0b3e8c72c26e768c4be0782d802dcf1a2d5e0b",
+      "sha256": "2342aea3c1594443df538d569ca0ef1cc0737100166166395d5930ff0b32b0b4",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -896,7 +896,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-traslado": {
-      "sha256": "f0950211173147dac684c40c8de29263b3af69c1db699bcfb2fe7ed53a27fd8b",
+      "sha256": "ac28fd3095512f8ff7352a039936e28b3f4bc6b9d784c67788b3b604ab5bd5cc",
       "requiredPermissions": [
         "inventory:read",
         "inventory-transfers:read",
@@ -995,7 +995,7 @@
       ]
     },
     "dashboard/pagos/enviar-recibo-por-correo": {
-      "sha256": "c68172d2e7fb7a60120cce1afabab69fccf5a730881fc8f5e4d2ce06f7d034bc",
+      "sha256": "89b48a61a2035ee66a146525305420dddbe731fd090be4c8ead2dadaee2be187",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1007,7 +1007,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "f5d18ad153e35a84f35458efab9772560b6bfc9c9b33fe13cbddfe76faf97220",
+      "sha256": "791058ff51a06aad574d78d8c7dfb69b65e66dd1ccfb62b58830008824be0bf2",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1073,7 +1073,7 @@
       ]
     },
     "dashboard/reportes/dia-de-negocio": {
-      "sha256": "c398a091f6d24bd8b1a4f1d706331c464bd8434803bc57e014531addce77d20d",
+      "sha256": "cf4bff9356eac179df5e3653c095379055b140cc6d22a9a88bce11b6b772871c",
       "requiredPermissions": [
         "home:read",
         "reports:read"

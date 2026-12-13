@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07",
   "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
@@ -38,7 +38,7 @@
       "paso": 2,
       "archivo": "src/locales/es/sidebar.json",
       "linea": 48,
-      "cita": "\"orders\": \"Pedidos\","
+      "cita": "\"orders\": \"Historial de ventas\","
     },
     {
       "paso": 2,

@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 browserTested: 2026-11-21
 keywords:
   - devolver pedido en línea
@@ -40,7 +40,7 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 ## Pasos
 
 1. Si todavía no se entrega, en *Ventas* › *Pedidos en línea* › *Bandeja*, en «Por entregar», toca *Cancelar y reembolsar*.
-2. Si ya se cerró (entregado o «No lo recogió»), abre el pedido en *Ventas* › *Pedidos* y toca *Reembolsar*; en las primeras 24 horas también sale en la *Bandeja*, en «Últimas 24 horas».
+2. Si ya se cerró (entregado o «No lo recogió»), abre el pedido en *Ventas* › *Historial de ventas* y toca *Reembolsar*; en las primeras 24 horas también sale en la *Bandeja*, en «Últimas 24 horas».
 3. En «Reembolsar el pago · folio …», revisa «Se reembolsa completo: $…». Si dice «Si ya se está preparando, avísale a cocina.», avísale tú: la comanda que ya salió no se recoge sola.
 4. En «¿A dónde se reembolsa?», elige *Saldo a favor en <tu negocio>* o *A su tarjeta*.
 5. Elige el *Motivo* (*Productos devueltos*, *Cargo accidental*, *Pedido cancelado*, *Cargo fraudulento* u *Otro*) y, si quieres, escribe una *Nota (opcional)*.
@@ -48,7 +48,7 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 
 ## Problemas frecuentes
 
-- Si la clienta dice «me cobraron y no recogí»: al terminar el día el pedido quedó como «No lo recogió», cobrado. Si el negocio decide devolverlo, sigue los pasos desde *Ventas* › *Pedidos* con *Reembolsar*.
+- Si la clienta dice «me cobraron y no recogí»: al terminar el día el pedido quedó como «No lo recogió», cobrado. Si el negocio decide devolverlo, sigue los pasos desde *Ventas* › *Historial de ventas* con *Reembolsar*.
 - Si sale «Stripe está procesando el reembolso», «Enviando a Stripe…» o «El reembolso está en proceso; revisa en un momento», va en camino: no la repitas.
 - Si la clienta dice que la devolución no le aparece en el banco: con «Reembolsado a la tarjeta», Stripe ya la mandó; cuándo la ve depende de su banco.
 - Si sale «No hubo respuesta. Vuelve a intentarlo: no se reembolsa dos veces.» o «La respuesta no fue definitiva. Reintenta con lo mismo: no se reembolsa dos veces.», toca *Reintentar*: sólo se puede repetir igual hasta saber qué pasó.
