@@ -69,3 +69,25 @@ it('regresión: sin correos demo, invita al dueño y al equipo', async () => {
     expect.arrayContaining([expect.objectContaining({ step: 'invitations', status: 'success' })]),
   )
 })
+
+// hz:f65dda20:D4 (Codex r7 #1): la membresía de dueña no se adelanta a una cuenta que ya entra al panel.
+it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana al aceptar', async () => {
+  p.staff.findUnique.mockImplementation(async (args: any) =>
+    args.where?.email === 'duena@negocio.mx' ? { id: 'staff-existente', email: 'duena@negocio.mx', active: true } : null,
+  )
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staffOrganization.create).not.toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ staffId: 'staff-existente' }) }),
+  )
+  expect(p.invitation.create).toHaveBeenCalledTimes(2)
+})
+
+it('la cuenta nueva nace provisional (no entra hasta aceptar) y con su membresía, como en el panel', async () => {
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staff.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx', active: false, emailVerified: false }) }),
+  )
+  expect(p.staffOrganization.create).toHaveBeenCalledTimes(2)
+})
