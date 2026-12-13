@@ -28,6 +28,7 @@ import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
+import { esDuenoDeEstaOrganizacionOSuperadmin } from '../../services/access/duenoDeEstaOrganizacion'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '../../services/access/supervisorDeLaOrganizacion'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
@@ -1586,12 +1587,21 @@ router.delete('/org-goals/:goalId', orgGoalWriteAccess, async (req: Request, res
 // Requires OWNER+ role (permission-based check was being filtered by white-label feature gate).
 // =============================================================================
 
-const requireOwnerPlus = (req: Request, res: Response, next: NextFunction) => {
-  const access = req.access
-  if (!access || !['OWNER', 'SUPERADMIN'].includes(access.role)) {
+const requireOwnerPlus = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const access = req.access
+    if (access && ['OWNER', 'SUPERADMIN'].includes(access.role)) return next()
+    // También la dueña de la ORGANIZACIÓN (membresía OWNER) aunque su ficha en esta sucursal sea de ADMIN: son los
+    // ajustes de su organización y con la C ya entra a «Ajustes de terminales» (Codex r7 #6, hz:f65dda20:D4).
+    const venueId = req.params.venueId || (req as any).authContext?.venueId
+    const orgId = venueId
+      ? (await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } }))?.organizationId
+      : null
+    if (access && orgId && (await esDuenoDeEstaOrganizacionOSuperadmin((req as any).authContext, orgId))) return next()
     return res.status(403).json({ message: 'Se requiere acceso de propietario' })
+  } catch (error) {
+    next(error)
   }
-  next()
 }
 
 const orgAttendanceAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true }), requireOwnerPlus]
