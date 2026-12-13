@@ -595,14 +595,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
             })
           }
 
-          const existingStaffOrg = cuentaNueva
-            ? null
-            : await prisma.staffOrganization.findUnique({
-                where: {
-                  staffId_organizationId: { staffId: staff.id, organizationId },
-                },
-              })
-          if (cuentaNueva && !existingStaffOrg) {
+          if (cuentaNueva) {
             await prisma.staffOrganization.create({
               data: {
                 staffId: staff.id,
