@@ -105,11 +105,11 @@ describe('grantVenueAccessBatch', () => {
     expect(logAction).not.toHaveBeenCalled()
   })
 
-  // hz:4f44541a:D8 — doble clic: dos POST a la vez para la misma persona y sucursal. El segundo choca con la llave única
-  // (staffId, venueId) al crear la ficha que el primero acaba de crear. Debe terminar como el segundo clic de hoy (uno después del
-  // otro): se repite UNA vez, ya encuentra la ficha y la actualiza. Nunca 500.
+  // hz:4f44541a:D8 — doble clic: dos POST a la vez para la misma persona y sucursal. El segundo choca con una llave única de la
+  // ficha que el primero acaba de crear (visto en la base: la del PIN, (venueId, pin)). Debe terminar como el segundo clic de hoy
+  // (uno después del otro): se repite UNA vez, ya encuentra la ficha y la actualiza. Nunca 500.
   const choqueDeLlave = () =>
-    new Prisma.PrismaClientKnownRequestError('Unique constraint failed on the fields: (`staffId`,`venueId`)', {
+    new Prisma.PrismaClientKnownRequestError('Unique constraint failed on the fields: (`venueId`,`pin`)', {
       code: 'P2002',
       clientVersion: 'test',
     })

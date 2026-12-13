@@ -58,9 +58,11 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
         }
       }
     })
-  // Doble clic (dos POST a la vez): el upsert lee «no existe» en los dos y el segundo choca con la llave única al crear (P2002,
-  // antes un 500). Se repite UNA vez la transacción entera: ya encuentra la ficha y la actualiza, igual que un segundo clic
-  // después del primero. Si vuelve a chocar, 409 con un motivo que el panel pinta tal cual (hz:4f44541a:D8).
+  // Doble clic (dos POST a la vez): los dos leen «no existe» y el segundo choca con una llave única de la ficha al crearla (P2002,
+  // antes un 500). Visto en la base: la del PIN en la sucursal (venueId, pin), que el upsert no cubre; puede ser también la de
+  // persona + sucursal. Se repite UNA vez la transacción entera: ya encuentra la ficha y la actualiza, igual que un segundo clic
+  // después del primero; si el PIN lo tomó otra persona, la revisión de arriba da su 409. Si vuelve a chocar, 409 con un motivo
+  // que el panel pinta tal cual (hz:4f44541a:D8).
   const esChoque = (e: unknown) => (e as { code?: unknown } | null)?.code === 'P2002'
   await otorgar().catch(async error => {
     if (!esChoque(error)) throw error
