@@ -81,9 +81,9 @@ router.get('/access', authenticateTokenMiddleware, async (req: Request, res: Res
 function errorDeAccesoParaElPanel(error: unknown): unknown {
   if (Object.getPrototypeOf(error) !== Error.prototype) return error
   const { message } = error as Error
-  if (/^User \S+ has no access to venue \S+$/.test(message))
+  if (/^User .+ has no access to venue .+$/s.test(message))
     return new ForbiddenError('No tienes acceso a esta sucursal.', 'VENUE_ACCESS_DENIED')
-  if (/^Venue \S+ not found$/.test(message)) return new NotFoundError('Esta sucursal no existe.', 'VENUE_NOT_FOUND')
+  if (/^Venue .+ not found$/s.test(message)) return new NotFoundError('Esta sucursal no existe.', 'VENUE_NOT_FOUND')
   return error
 }
 

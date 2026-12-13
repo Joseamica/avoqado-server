@@ -38,6 +38,11 @@ describe('GET /me/access sin acceso a la sucursal', () => {
     expect(e).toMatchObject({ statusCode: 404, code: 'VENUE_NOT_FOUND', message: 'Esta sucursal no existe.' })
   })
 
+  it('un id con espacios (copiado a mano) también → 404, no 500 (Codex r3)', async () => {
+    const e = await errorDe(new Error('Venue venue ajena  not found'))
+    expect(e).toMatchObject({ statusCode: 404, code: 'VENUE_NOT_FOUND' })
+  })
+
   it('cualquier otro error pasa igual que antes', async () => {
     const otro = new Error('connection reset')
     expect(await errorDe(otro)).toBe(otro)
