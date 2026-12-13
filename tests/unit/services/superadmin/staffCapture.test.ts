@@ -237,9 +237,16 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
     mockPrisma.venue.findMany.mockResolvedValue([]) // no venues in org → skip cascade
     mockPrisma.staff.findUnique.mockResolvedValue(makeStaffDetail()) // getStaffById
     mockPrisma.invitation.findMany.mockResolvedValue([
-      { id: 'inv-propia', organizationId: ORG_ID, permissions: { inviteToAllVenues: true } },
-      { id: 'inv-tienda-trasladada', organizationId: 'org-de-antes', permissions: null },
-      { id: 'inv-todas-de-otra-org', organizationId: 'org-de-antes', permissions: { inviteToAllVenues: true } },
+      { id: 'inv-propia', email: 'Target@Example.com', organizationId: ORG_ID, permissions: { inviteToAllVenues: true } },
+      { id: 'inv-tienda-trasladada', email: 'target@example.com', organizationId: 'org-de-antes', permissions: null },
+      {
+        id: 'inv-todas-de-otra-org',
+        email: 'target@example.com',
+        organizationId: 'org-de-antes',
+        permissions: { inviteToAllVenues: true },
+      },
+      // ILIKE trata «_» como comodín: la consulta trae este correo ajeno y el filtro lo descarta (Codex c2 #1).
+      { id: 'inv-correo-parecido', email: 'targetXexample.com', organizationId: ORG_ID, permissions: null },
     ])
     mockPrisma.invitation.updateMany.mockResolvedValue({ count: 2 })
 

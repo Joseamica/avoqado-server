@@ -435,12 +435,15 @@ export async function removeFromOrganization(staffId: string, organizationId: st
             email: { equals: persona.email, mode: 'insensitive' },
             OR: [{ organizationId }, { venue: { organizationId } }],
           },
-          select: { id: true, organizationId: true, permissions: true },
+          select: { id: true, email: true, organizationId: true, permissions: true },
           take: 500, // ponytail: tope holgado; una persona no junta 500 invitaciones pendientes en una organización
         })
-        // La de OTRA organización sólo si aceptarla daría esta tienda: «a todas las tiendas» da las de su propia organización,
-        // no la que se trasladó aquí (Codex c1 #1).
+        // Prisma escribe «sin importar mayúsculas» como ILIKE, donde «_» y «%» son comodines: aquí se queda sólo su correo
+        // exacto (Codex c2 #1). La de OTRA organización, sólo si aceptarla daría esta tienda: «a todas las tiendas» da las de
+        // su propia organización, no la que se trasladó aquí (Codex c1 #1).
+        const suCorreo = persona.email.toLowerCase()
         const ids = candidatas
+          .filter(i => i.email.toLowerCase() === suCorreo)
           .filter(
             i =>
               i.organizationId === organizationId || (i.permissions as { inviteToAllVenues?: boolean } | null)?.inviteToAllVenues !== true,

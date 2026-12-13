@@ -246,6 +246,18 @@ describe('🔴 «Removido de organización» cancela sus invitaciones pendientes
     expect((await prisma.invitation.findUnique({ where: { id: aceptada.id } }))?.status).toBe('ACCEPTED')
   })
 
+  it('regresión: un guion bajo en el correo no alcanza la invitación de otra persona (Codex c2 #1)', async () => {
+    // Prisma escribe «sin importar mayúsculas» como ILIKE, donde «_» es cualquier carácter: «con_guion» casaba con «conxguion».
+    await persona('con_guion')
+    const deOtra = await invitacion('otra', C, `${tag}-conxguion@example.test`)
+    const propia = await invitacion('con_guion', C)
+
+    await removeFromOrganization(s.con_guion, ORG)
+
+    expect((await prisma.invitation.findUnique({ where: { id: deOtra.id } }))?.status).toBe('PENDING')
+    expect((await prisma.invitation.findUnique({ where: { id: propia.id } }))?.status).toBe('REVOKED')
+  })
+
   it('🔴 si la persona la está aceptando en ese instante, la baja espera (aunque pasen más de 5 s) y la ficha nueva queda apagada', async () => {
     await persona('aceptando')
     await prisma.staffVenue.create({ data: { staffId: s.aceptando, venueId: A, role: 'WAITER' } })
