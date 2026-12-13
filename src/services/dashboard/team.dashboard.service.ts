@@ -16,6 +16,13 @@ import { getRoleDisplayName } from './venueRoleConfig.dashboard.service'
 import { logAction } from './activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { ROLE_HIERARCHY, canAssignRole, ungrantablePermissions } from '../../lib/permissions'
+import {
+  exigirRangoSobreMiembro,
+  FILA_DE_SUPERADMIN,
+  rangoParaMostrar,
+  rangoSegunSusCargos,
+  rolEfectivo,
+} from '../access/rangoEnLaSucursal'
 import { assertCanAddSeat, lockSeatCap } from '../access/seatCap.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { isLiveSlotHold } from './appointmentStaffAssignment.service'
@@ -24,6 +31,8 @@ import { hoyDeLaSede } from './rh/vigencias'
 import { fechaComoDbDate } from './staffPay/periodos'
 import { WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
 import { esCorreoDemo } from '../demo/candadoDemo'
+import { esDuenoDeLaOrgEnSuSesion, esSesionDelPanel, type SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
+import { esSuperadminDeLaSesion } from '../access/rolVigente'
 
 // El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
 // A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
@@ -53,6 +62,8 @@ interface TeamMember {
   permissionSetName: string | null
   /** RH fase 1a: puestos vigentes HOY en la sede (vacío = sin puesto). Lo trae la lista; updateTeamMember no. */
   currentAssignments?: AsignacionDto[]
+  /** El rango con que cuenta (OWNER si es la dueña activa de la organización aunque su ficha aquí sea menor). Opcional. hz:4f44541a:D3 */
+  effectiveRole?: StaffRole
 }
 
 interface PaginatedTeamResponse {
@@ -85,6 +96,9 @@ interface InviteTeamMemberRequest {
    *  inviting someone at or above the inviter's level. Undefined only for internal
    *  callers (system/tests) that bypass the hierarchy check. */
   callerRole?: StaffRole
+  /** De dónde viene la sesión (`authContext`): invitar como Propietario sólo desde la sesión de la propia persona, nunca
+   *  desde un aparato abierto con PIN ni desde «Ver como» (hz:f65dda20:D3). Sin ella (MCP) cuenta como sesión de persona. */
+  sesion?: SesionDelPanel
 }
 
 interface UpdateTeamMemberRequest {
@@ -184,6 +198,16 @@ export async function getTeamMembers(
             lastName: true,
             email: true,
             active: true,
+            // ¿Es SUPERADMIN en alguna sucursal? Su rango cuenta como SUPERADMIN (hz:4f44541a:D3, Codex r3 #1).
+            venues: { where: FILA_DE_SUPERADMIN, select: { id: true }, take: 1 },
+            // ¿Es la dueña activa de la organización? Su rango cuenta como DUEÑO (hz:4f44541a:D3).
+            ...(venueOrg?.organizationId && {
+              organizations: {
+                where: { organizationId: venueOrg.organizationId, role: OrgRole.OWNER, isActive: true },
+                select: { id: true },
+                take: 1,
+              },
+            }),
           },
         },
         venue: {
@@ -275,6 +299,13 @@ export async function getTeamMembers(
       permissionSetId: sv.permissionSet?.id ?? null,
       permissionSetName: sv.permissionSet?.name ?? null,
       currentAssignments: vigentes.get(sv.staff.id) ?? [],
+      effectiveRole: rangoParaMostrar(
+        rangoSegunSusCargos(sv.role, {
+          esDuenaDeLaOrganizacion: Boolean((sv.staff as { organizations?: unknown[] }).organizations?.length),
+          esSuperadmin: sv.staff.active && !!sv.staff.venues?.length,
+        }),
+        veElPin,
+      ),
     }
   })
 
@@ -313,6 +344,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
             },
           },
           timezone: true,
+          organizationId: true, // sólo para el rango efectivo (D3); no sale en la respuesta
         },
       },
       // Huella (hz:45c542ef:D1): `select` explícito. La plantilla cifrada NUNCA sale al DASHBOARD.
@@ -326,7 +358,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
 
   // RH: sus puestos vigentes hoy, con la MISMA definición que la lista de Personas (una consulta indexada).
   // `timezone` sólo se lee para «hoy»: el objeto `venue` de la respuesta no cambia.
-  const { timezone, ...venue } = staffVenue.venue
+  const { timezone, organizationId, ...venue } = staffVenue.venue
   const vigentes = await asignacionesVigentes(venueId, [staffVenue.staffId], hoyDeLaSede(timezone ?? 'America/Mexico_City'))
   const currentAssignments = vigentes.get(staffVenue.staffId) ?? []
 
@@ -378,6 +410,7 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
   const totalOrders = orderStats._count ?? 0
   const averageRating = Number(ratingStats._avg?.overallRating ?? 0)
   const huellaVigente = staffVenue.plantillaDactilar && !staffVenue.plantillaDactilar.quitadaAt ? staffVenue.plantillaDactilar : null
+  const effectiveRole = rangoParaMostrar(await rolEfectivo(staffVenue.staffId, organizationId, staffVenue.role), veElPin)
 
   return {
     id: staffVenue.id,
@@ -404,6 +437,8 @@ export async function getTeamMember(venueId: string, teamMemberId: string, veElP
           registradaPorNombre: huellaVigente.registradaPorNombre,
         }
       : null,
+    // El rango con que cuenta (la dueña de la organización cuenta como DUEÑO): el panel lo compara con el de quien mira (D3).
+    effectiveRole,
   }
 }
 
@@ -438,6 +473,32 @@ async function esNegocioDelEquipoDeVentas(venueId: string): Promise<boolean> {
 /** La entrada del SUPERADMIN, donde vive el CRM. */
 export function urlDeEntradaAlCrm(): string {
   return `${(process.env.SUPERADMIN_URL || 'https://superadmin.avoqado.io').replace(/\/$/, '')}/login`
+}
+
+/** hz:f65dda20:D3 · el texto que ve quien no es dueña de la organización al invitar o reenviar como Propietario. */
+export const SOLO_EL_DUENO_DE_LA_ORG =
+  'Sólo el dueño de la organización puede invitar a otro Propietario o dar acceso a todas las sucursales. Pídeselo al dueño.'
+
+/**
+ * hz:f65dda20:D3 · Dar «Propietario» o «a todas las sucursales»: un superadmin de verdad, o la dueña de ESTA organización desde
+ * su propia sesión (con un PIN en el POS se podía entrar como ella si alguien le cambió el PIN, Codex r1).
+ */
+async function puedeDarAccesoDeDuenaDeLaOrg(
+  staffId: string,
+  role: string | undefined,
+  sesion: SesionDelPanel | undefined,
+  organizationId: string,
+): Promise<boolean> {
+  // Primero de dónde viene la sesión, también para el superadmin: una sesión por PIN bajo su ficha no cuenta (Codex r2).
+  if (sesion && !esSesionDelPanel(sesion)) return false
+  if (await esSuperadminDeLaSesion({ userId: staffId, role })) return true
+  return esDuenoDeLaOrgEnSuSesion({ ...sesion, userId: staffId }, organizationId)
+}
+
+/** La misma pregunta para la vista previa del MCP, que sólo sabe la sucursal. */
+export async function puedeInvitarComoDuenaDeLaOrg(venueId: string, staffId: string, role: string | undefined): Promise<boolean> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { organizationId: true } })
+  return !!venue && puedeDarAccesoDeDuenaDeLaOrg(staffId, role, undefined, venue.organizationId)
 }
 
 export async function inviteTeamMember(
@@ -477,6 +538,21 @@ export async function inviteTeamMember(
 
   if (!venue) {
     throw new NotFoundError('Negocio no encontrado')
+  }
+
+  // Allow inviteToAllVenues for ADMIN and above
+  const shouldInviteToAllVenues = request.inviteToAllVenues && ROLE_HIERARCHY[request.role] >= ROLE_HIERARCHY[StaffRole.ADMIN]
+
+  // hz:f65dda20:D3 · Invitar como Propietario crea (o promueve) a la dueña de TODA la organización (`OrgRole.OWNER`), y «a
+  // todas las sucursales» le da fichas en tiendas donde quien invita no manda: las dos las hace sólo la dueña de ESTA
+  // organización o un superadmin de verdad. La dueña de UNA sucursal invita hasta Administrador, en su sucursal.
+  // Sin `callerRole` (llamadas internas) no se revisa, igual que `canAssignRole` arriba.
+  if (
+    request.callerRole &&
+    (request.role === StaffRole.OWNER || shouldInviteToAllVenues) &&
+    !(await puedeDarAccesoDeDuenaDeLaOrg(inviterStaffId, request.callerRole, request.sesion, venue.organizationId))
+  ) {
+    throw new ForbiddenError(SOLO_EL_DUENO_DE_LA_ORG, 'ORG_OWNER_REQUIRED')
   }
 
   // Get inviter info
@@ -540,9 +616,6 @@ export async function inviteTeamMember(
   let staff = await prisma.staff.findUnique({
     where: { email },
   })
-
-  // Allow inviteToAllVenues for ADMIN and above
-  const shouldInviteToAllVenues = request.inviteToAllVenues && ROLE_HIERARCHY[request.role] >= ROLE_HIERARCHY[StaffRole.ADMIN]
 
   // Whether this email invite, on accept, would ADD a brand-new active seat at THIS venue.
   // False when the staff is already an ACTIVE member here (re-invite to add OTHER venues via
@@ -895,17 +968,17 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
     throw new NotFoundError('Miembro del equipo no encontrado')
   }
 
+  // Nadie toca (PIN, «activo», rol) a alguien de rango mayor (hz:4f44541a:D3).
+  await exigirRangoSobreMiembro(venueId, teamMemberId, updates.callerRole)
+
   // Prevent privilege escalation via role change. `callerRole` is the caller's
   // role resolved for THIS venue (controller sets it from req.resolvedRole). A
-  // caller may only assign — and only touch members currently holding — roles at
-  // or below their own level. This blocks a MANAGER promoting themselves (or
-  // anyone) to OWNER/ADMIN. Absent only for internal/system callers.
+  // caller may only assign roles at or below their own level. This blocks a
+  // MANAGER promoting themselves (or anyone) to OWNER/ADMIN. Absent only for
+  // internal/system callers.
   if (updates.callerRole && updates.role && updates.role !== existingStaffVenue.role) {
     if (!canAssignRole(updates.callerRole, updates.role)) {
       throw new ForbiddenError(`No puedes asignar el rol ${updates.role}`)
-    }
-    if (!canAssignRole(updates.callerRole, existingStaffVenue.role)) {
-      throw new ForbiddenError('No puedes modificar el rol de este miembro')
     }
   }
 
@@ -991,7 +1064,25 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   // Update staff venue. `endDate` lo sella la base al apagar `active` y lo limpia al reactivar (trigger `StaffVenue_sella_baja`, D19).
   const updatedStaffVenue = await prisma.staffVenue
     .update({
-      where: { id: teamMemberId, ...(updates.expectedState ? { venueId, ...updates.expectedState } : {}) },
+      where: {
+        id: teamMemberId,
+        // Sólo si sigue con el rol que se revisó: si alguien lo ascendió mientras tanto, no se pisa (Codex r2 #3, hz:4f44541a:D3).
+        ...(updates.callerRole ? { role: existingStaffVenue.role } : {}),
+        // Ni si mientras tanto la hicieron superadmin o dueña de la organización (fuera de esta ficha, que no cambia; Codex r4 #3).
+        ...(updates.callerRole && updates.callerRole !== StaffRole.SUPERADMIN
+          ? {
+              staff: {
+                venues: { none: FILA_DE_SUPERADMIN },
+                ...(!canAssignRole(updates.callerRole, StaffRole.OWNER)
+                  ? {
+                      organizations: { none: { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: venueId } } } } },
+                    }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(updates.expectedState ? { venueId, ...updates.expectedState } : {}),
+      },
       data: {
         ...(updates.role && { role: updates.role }),
         // Prender o apagar a mano quita la marca de «suspendida por cupo»: la decisión ya es del dueño.
@@ -1006,6 +1097,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
     .catch(error => {
       if (updates.expectedState && error?.code === 'P2025')
         throw new ConflictError('El miembro cambió desde la vista previa. Revisa y confirma de nuevo.')
+      if (updates.callerRole && error?.code === 'P2025') throw new ConflictError(CAMBIO_MIENTRAS_GUARDABAS)
       throw error
     })
 
@@ -1138,7 +1230,10 @@ export async function getDeactivationImpact(venueId: string, teamMemberId: strin
 /**
  * Remove team member from venue
  */
-export async function removeTeamMember(venueId: string, teamMemberId: string): Promise<void> {
+/** Cuando el rol de la persona cambió entre la revisión del rango y el guardado (otra persona la ascendió en ese momento). */
+const CAMBIO_MIENTRAS_GUARDABAS = 'Esta persona cambió mientras guardabas. Abre su ficha otra vez.'
+
+export async function removeTeamMember(venueId: string, teamMemberId: string, callerRole?: StaffRole): Promise<void> {
   // Get current team member
   const existingStaffVenue = await prisma.staffVenue.findFirst({
     where: {
@@ -1150,6 +1245,9 @@ export async function removeTeamMember(venueId: string, teamMemberId: string): P
   if (!existingStaffVenue) {
     throw new NotFoundError('Miembro del equipo no encontrado')
   }
+
+  // Nadie quita del equipo a alguien de rango mayor (hz:4f44541a:D3).
+  await exigirRangoSobreMiembro(venueId, teamMemberId, callerRole)
 
   // Prevent removing yourself if you're the only OWNER/ADMIN
   if (['OWNER', 'ADMIN'].includes(existingStaffVenue.role)) {
@@ -1173,14 +1271,20 @@ export async function removeTeamMember(venueId: string, teamMemberId: string): P
 
   // Soft delete by setting endDate and deactivating. pin: null — the PIN goes back
   // to the venue; a retained PIN blocks reuse via @@unique([venueId, pin]).
-  await prisma.staffVenue.update({
-    where: { id: teamMemberId },
-    data: {
-      active: false,
-      endDate: new Date(),
-      pin: null,
-    },
-  })
+  await prisma.staffVenue
+    .update({
+      // Sólo si sigue con el rol que se revisó (Codex r2 #3, hz:4f44541a:D3).
+      where: { id: teamMemberId, ...(callerRole ? { role: existingStaffVenue.role } : {}) },
+      data: {
+        active: false,
+        endDate: new Date(),
+        pin: null,
+      },
+    })
+    .catch(error => {
+      if (callerRole && error?.code === 'P2025') throw new ConflictError(CAMBIO_MIENTRAS_GUARDABAS)
+      throw error
+    })
 
   logger.info('Team member removed', {
     teamMemberId,
@@ -1240,6 +1344,11 @@ export async function hardDeleteTeamMember(
       // guardas son las mismas que ya protegian la baja suave: sin ellas, abrir la accion al
       // dueno permitiria borrar a un par o dejar el negocio sin nadie que lo administre.
       if (memberRole === StaffRole.OWNER || memberRole === StaffRole.SUPERADMIN) {
+        throw new ConflictError(HARD_DELETE_PROTECTED_ROLE_MESSAGE)
+      }
+      // Ni la ficha normal de quien es superadmin en otra sucursal: el panel la pinta como propietario y esconde el botón
+      // (hz:4f44541a:D3, Codex r6 #2).
+      if (await tx.staffVenue.findFirst({ where: { staffId, ...FILA_DE_SUPERADMIN }, select: { id: true } })) {
         throw new ConflictError(HARD_DELETE_PROTECTED_ROLE_MESSAGE)
       }
 
@@ -1399,7 +1508,13 @@ export async function getPendingInvitations(venueId: string) {
 /**
  * Resend an invitation (extends expiration and sends new email)
  */
-export async function resendInvitation(venueId: string, invitationId: string, _invitedById: string): Promise<void> {
+export async function resendInvitation(
+  venueId: string,
+  invitationId: string,
+  invitedById: string,
+  callerRole?: StaffRole,
+  sesion?: SesionDelPanel,
+): Promise<void> {
   const invitation = await prisma.invitation.findFirst({
     where: {
       id: invitationId,
@@ -1420,6 +1535,16 @@ export async function resendInvitation(venueId: string, invitationId: string, _i
   // Check if the invitation belongs to the same venue
   if (invitation.venueId !== venueId) {
     throw new UnauthorizedError('No se puede reenviar una invitación de otro negocio')
+  }
+
+  // hz:f65dda20:D3 · reenviar le da 7 días más: una invitación de Propietario (o «a todas las sucursales») sólo la
+  // mantiene viva quien podría emitirla hoy, para que una emitida antes del candado no se renueve sin fin.
+  const permisosDeLaInvitacion = invitation.permissions as { inviteToAllVenues?: boolean } | null
+  if (
+    (invitation.role === StaffRole.OWNER || permisosDeLaInvitacion?.inviteToAllVenues === true) &&
+    !(await puedeDarAccesoDeDuenaDeLaOrg(invitedById, callerRole, sesion, invitation.organizationId))
+  ) {
+    throw new ForbiddenError(SOLO_EL_DUENO_DE_LA_ORG, 'ORG_OWNER_REQUIRED')
   }
 
   // Extend expiration date by 7 days
@@ -1516,6 +1641,9 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
   if (!staffVenue) {
     throw new NotFoundError('Miembro del equipo no encontrado en este venue')
   }
+
+  // Nadie le pone ni le quita el conjunto de permisos a alguien de rango mayor (hz:4f44541a:D3).
+  await exigirRangoSobreMiembro(venueId, staffVenueId, callerRole)
 
   // If assigning, verify the permission set exists and belongs to the venue
   if (permissionSetId) {

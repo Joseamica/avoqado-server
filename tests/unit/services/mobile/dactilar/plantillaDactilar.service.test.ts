@@ -7,6 +7,7 @@
 jest.mock('@/middlewares/checkPermission.middleware', () => ({ staffHasPermissionInVenue: jest.fn() }))
 
 import crypto from 'crypto'
+import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import logger from '@/config/logger'
@@ -1200,6 +1201,36 @@ describe('🔴 repartir: la lista no se congela por una fila dañada (revisión 
 
 describe('quitar', () => {
   beforeEach(() => huellaGuardada(ANA))
+
+  // hz:4f44541a:D3 — la misma regla por las tres entradas (panel, caja y MCP), aquí en el servicio común.
+  it('🔴 a alguien de rango mayor no se le quita (el GERENTE a la DUEÑA): nada se escribe', async () => {
+    db.fichas.find(f => f.id === ANA)!.role = 'OWNER'
+    await expect(
+      quitarPlantillaDactilar({
+        venueId: VENUE,
+        staffVenueId: ANA,
+        revision: `crev${ANA}`,
+        quitadaPorStaffVenueId: GERENTE,
+        rolDeQuienQuita: StaffRole.MANAGER,
+        por: 'pos',
+      }),
+    ).rejects.toThrow('No puedes cambiar a alguien con un rol mayor al tuyo.')
+    expect(fila(ANA)!.quitadaAt).toBeNull()
+    expect(fila(ANA)!.plantillasCifradas).not.toBeNull()
+    expect(quitadas()).toHaveLength(0)
+  })
+
+  it('el GERENTE sigue quitándole la huella a una CAJERA', async () => {
+    const r = await quitarPlantillaDactilar({
+      venueId: VENUE,
+      staffVenueId: ANA,
+      revision: `crev${ANA}`,
+      quitadaPorStaffVenueId: GERENTE,
+      rolDeQuienQuita: StaffRole.MANAGER,
+      por: 'pos',
+    })
+    expect(r).toEqual({ quitada: true })
+  })
 
   it('con la revisión vista la quita, deja la constancia y sube la versión', async () => {
     const r = await quitarPlantillaDactilar({
