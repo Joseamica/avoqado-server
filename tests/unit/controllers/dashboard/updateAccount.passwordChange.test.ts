@@ -63,7 +63,7 @@ it('🔴 cambiar la contraseña mueve el corte y cierra las demás sesiones', as
 it('la sesión que hizo el cambio recibe cookies nuevas, emitidas DESPUÉS del corte', async () => {
   const { res } = await llamar({ old_password: 'vieja-123', password: 'nueva-456' })
 
-  expect(switchVenue).toHaveBeenCalledWith('staff-1', 'org-1', 'v-1')
+  expect(switchVenue).toHaveBeenCalledWith('staff-1', 'org-1', 'v-1', expect.objectContaining({ venueId: 'v-1' }))
   expect(cerrarSesiones.mock.invocationCallOrder[0]).toBeLessThan(switchVenue.mock.invocationCallOrder[0])
   expect(res.cookie).toHaveBeenCalledWith('accessToken', 'acc-nuevo', expect.any(Object))
   expect(res.cookie).toHaveBeenCalledWith('refreshToken', 'ref-nuevo', expect.any(Object))

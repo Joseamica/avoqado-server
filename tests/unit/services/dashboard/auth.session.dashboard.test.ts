@@ -231,16 +231,38 @@ describe('Parte A — el dashboard web emite sesiones revocables', () => {
       mockPrisma.staffVenue = { findFirst: jest.fn().mockResolvedValue({ role: StaffRole.ADMIN }) }
     })
 
-    it('🔴 la dueña de la organización con fichas ADMIN entra como OWNER, también a una sucursal sin ficha (hz:f65dda20:D4)', async () => {
-      const { esDuenoDeLaOrganizacion } = jest.requireMock('../../../../src/services/staffOrganization.service')
-      esDuenoDeLaOrganizacion.mockResolvedValueOnce(true)
+    // La regla de la dueña sin ficha OWNER es la misma del perfil y del Excel: membresía OWNER vigente y SIN salida, y sólo
+    // desde su panel (hz:f65dda20:D4, Codex r4 #2 y r5).
+    const duenaVigente = (fila: { id: string } | null) => {
+      mockPrisma.staffOrganization = { findFirst: jest.fn().mockResolvedValue(fila) }
       mockPrisma.staffVenue.findFirst.mockResolvedValue(null)
+    }
+
+    it('🔴 la dueña de la organización con fichas ADMIN entra como OWNER, también a una sucursal sin ficha (hz:f65dda20:D4)', async () => {
+      duenaVigente({ id: 'so-1' })
       await switchVenueForStaff('staff-1', ORG_ID, 'venue-2')
-      expect(esDuenoDeLaOrganizacion).toHaveBeenCalledWith('staff-1', ORG_ID)
+      expect(mockPrisma.staffOrganization.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ staffId: 'staff-1', organizationId: ORG_ID, isActive: true, leftAt: null, role: 'OWNER' }),
+        }),
+      )
       expect(mockJwt.generateAccessToken.mock.calls.at(-1)?.[3]).toBe(StaffRole.OWNER)
     })
 
+    it('🔴 la exdueña (membresía con salida) no recibe OWNER: sin ficha no entra (Codex r5)', async () => {
+      duenaVigente(null)
+      await expect(switchVenueForStaff('staff-1', ORG_ID, 'venue-2')).rejects.toThrow('No tienes acceso')
+    })
+
+    it('🔴 desde la sesión de la ayuda por WhatsApp o un aparato por PIN no se vuelve sesión de dueña (Codex r5)', async () => {
+      duenaVigente({ id: 'so-1' })
+      await expect(switchVenueForStaff('staff-1', ORG_ID, 'venue-2', { venueId: 'support-personal' })).rejects.toThrow('No tienes acceso')
+      await expect(switchVenueForStaff('staff-1', ORG_ID, 'venue-2', { origen: 'POS' })).rejects.toThrow('No tienes acceso')
+      expect(mockPrisma.staffOrganization.findFirst).not.toHaveBeenCalled()
+    })
+
     it('quien no es dueña de la org sigue con su ficha (ADMIN) y sin ficha no entra', async () => {
+      mockPrisma.staffOrganization = { findFirst: jest.fn().mockResolvedValue(null) }
       await switchVenueForStaff('staff-1', ORG_ID, 'venue-2')
       expect(mockJwt.generateAccessToken.mock.calls.at(-1)?.[3]).toBe(StaffRole.ADMIN)
       mockPrisma.staffVenue.findFirst.mockResolvedValue(null)

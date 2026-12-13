@@ -8,6 +8,7 @@ import * as jwtService from '../../jwt.service'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
 import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
+import { esDuenoDeLaOrgEnSuSesion } from '../access/duenoDeEstaOrganizacion'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
 import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from './venueRoleConfig.dashboard.service'
@@ -590,7 +591,7 @@ export async function switchVenueForStaff(
   staffId: string,
   orgId: string,
   targetVenueId: string,
-  source?: { sid?: string; origen?: 'POS'; terminalSerialNumber?: string },
+  source?: { sid?: string; origen?: 'POS'; terminalSerialNumber?: string; venueId?: string; isImpersonating?: boolean },
 ) {
   // Declare roleInNewVenue variable at function scope with StaffRole type
   let roleInNewVenue: StaffRole
@@ -615,6 +616,7 @@ export async function switchVenueForStaff(
 
   // Check roles
   const isSuperAdmin = staff.venues.some(sv => sv.role === StaffRole.SUPERADMIN)
+  const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
 
   // First check if venue exists and is operational
   const targetVenue = await prisma.venue.findUnique({
@@ -650,8 +652,13 @@ export async function switchVenueForStaff(
   // Si es DUEÑO de la organización DESTINO, entra a cualquier sucursal de ella como OWNER.
   // 🔴 De ESA organización: ser dueño en otra no convierte a un mesero en dueño aquí.
   // hz:f65dda20:D4 (Codex r4 #2): también la dueña por membresía cuyas fichas dicen ADMIN, o que no tiene ficha en la
-  // sucursal destino; antes se le exigía una ficha OWNER en alguna parte y el panel le ofrecía sucursales que no podía abrir.
-  else if (await esDuenoDeLaOrganizacion(staffId, targetVenue.organizationId)) {
+  // sucursal destino (antes el panel le ofrecía sucursales que no podía abrir). Con la MISMA regla que el perfil y el Excel
+  // (Codex r5): membresía OWNER vigente y sin salida (`leftAt`), y sólo desde su panel: ni la ayuda por WhatsApp, ni un
+  // aparato abierto por PIN, ni «Ver como». La ficha OWNER sigue entrando como siempre.
+  else if (
+    (isOwner && (await esDuenoDeLaOrganizacion(staffId, targetVenue.organizationId))) ||
+    (await esDuenoDeLaOrgEnSuSesion({ ...source, userId: staffId }, targetVenue.organizationId))
+  ) {
     roleInNewVenue = StaffRole.OWNER
   }
   // Para otros usuarios, verificar acceso normal al venue

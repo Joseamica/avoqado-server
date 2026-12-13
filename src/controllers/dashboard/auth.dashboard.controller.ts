@@ -1271,7 +1271,12 @@ export async function updateAccountController(req: Request, res: Response, next:
       const venueIdActual = req.authContext?.venueId
       if (orgIdActual && venueIdActual && venueIdActual !== 'pending' && !req.authContext?.isImpersonating) {
         try {
-          const tokens = await authService.switchVenueForStaff(staffId, orgIdActual, venueIdActual)
+          // La misma sesión de origen (ayuda por WhatsApp, PIN), sin su `sid`: la regla de la dueña la mira (hz:f65dda20:D4).
+          const tokens = await authService.switchVenueForStaff(staffId, orgIdActual, venueIdActual, {
+            venueId: venueIdActual,
+            origen: req.authContext?.origen,
+            terminalSerialNumber: req.authContext?.terminalSerialNumber,
+          })
           ponerCookiesDeSesion(res, tokens.accessToken, tokens.refreshToken)
         } catch (err) {
           // Sin tokens nuevos la persona vuelve a iniciar sesión: incómodo, nunca inseguro.
