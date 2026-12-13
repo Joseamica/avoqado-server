@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-13T18:11:20.741Z",
-  "approvedHash": "1cde6fe86eec6e2768a7b68e087fed7aa887bf66e919def5cb3c39b773224f32",
+  "approvedAt": "2026-12-13T21:03:14.147Z",
+  "approvedHash": "7eb6b41068a9d63265e1520c997ad288b1bec38b784f3fd2cb80fa3bc6d39eef",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -558,7 +558,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-promociones": {
-      "sha256": "90334b35502245e1dbe999c7cdc346e9eb3a553e76c66c568e662d2f1f6a125e",
+      "sha256": "9000412f85434eb6d8475f7eeafdc9fae687d18cfe2167bff58e04b3476f5f2f",
       "requiredPermissions": [
         "discounts:create"
       ],
@@ -853,7 +853,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario": {
-      "sha256": "4a6917a82ec85ce35da530da3d42fd3efdbc1e63b0232859058243fc207913f6",
+      "sha256": "b55dffe893fb20a84fe0d856c3c4d33aff169aa9d6f5203fe3a75f66a2f23f69",
       "requiredPermissions": [
         "inventory:adjust"
       ],
@@ -861,7 +861,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "031f64137f61eac4d786497c728b3d9a2aee2b29a9aa94ee37d3904cbba8c17f",
+      "sha256": "93f9e8d2cda8ed5ac1fbeb687c8f40aa94fe90a2c7e2fc347602f624bae238f5",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1088,13 +1088,13 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "cd94c45ecc687a83821762ad9e199b6e6d65c8c1516e648e2c15c193595c01ae",
+      "sha256": "3ca88dad627dcb127407affd397800fac9024e65c42c9bf47927a33a6859a329",
       "requiredPermissions": [
         "reports:read"
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "6a811e872760071c1b0cbd7c599bd2449390e2d1f5a4bd4020cd177f42566b02",
+      "sha256": "fb0e899c56c8dcbd400e92256b4fcb170a629723b4ae32198b4985b490da8927",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1108,7 +1108,7 @@
       ]
     },
     "dashboard/reportes/ver-analitica": {
-      "sha256": "553e9ecedee6c81f4af88790590a1904edcc37db705cc24dd073f47ca3820a4d",
+      "sha256": "c5e8f27128b62abf9e6a2bc2eec1e5bbf38ee651f5e07ec6d7de8507828d2ce3",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1267,7 +1267,7 @@
       ]
     },
     "dashboard/ventas/gestionar-cobros-avanzados": {
-      "sha256": "518d088bbb83de7b4734524fea35b1354c963072571d9fde5ead0b5682e2e0a4",
+      "sha256": "b399380ec919733c7cf0b5c79ae91cb27aa1f81df54689b8f6fdcec07f1fee04",
       "requiredPermissions": [
         "payments:routing-read"
       ]
@@ -1279,7 +1279,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ventas/ligar-cliente-a-un-pago": {
-      "sha256": "1fd073070521c3c4c392db07ee80551a0c5c04b727a9a5e4cae3576de3932e49",
+      "sha256": "9433cb24620c556954dcc7d00408526feb9e30749087b5522e3e90c652f09ce1",
       "requiredPermissions": [
         "payments:read",
         "customers:read",
@@ -1311,13 +1311,13 @@
       "gateKind": "FEATURE"
     },
     "dashboard/ventas/ver-pagos": {
-      "sha256": "f829d59feae5751e161b4f9ae495aabaf635fde7a6c0c3aeccf145ed8b568d09",
+      "sha256": "97dad6f7780e3eafe6127e8b6ffa0884d1a93cb429488692b818119fc4db8c1d",
       "requiredPermissions": [
         "payments:read"
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "987f9cc8aa4755771d3766eee1a038b80314a5299f771179710ba01b0d788596",
+      "sha256": "b301a4429aa6d239a5b43b2ebdce46c1ef9f48c52ac6ba059988ee398c554b2c",
       "requiredPermissions": [
         "orders:read"
       ]
