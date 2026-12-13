@@ -363,7 +363,8 @@ describe('🔴 rango: a un superadmin sólo lo cambia otro superadmin', () => {
     expect(res.status).toBe(200)
     expect(prismaMock.staffVenue.updateMany.mock.calls[0][0]).toEqual({
       where: { id: { in: [`sv-admin-b-${VB}`] } },
-      data: { active: false },
+      // Quita también la marca de «suspendida por cupo» (Codex r5 de D9): si no, volver a un plan de pago le devolvía el acceso.
+      data: { active: false, deactivatedBySeatCap: false },
     })
   })
 

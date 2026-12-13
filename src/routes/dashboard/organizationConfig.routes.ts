@@ -772,7 +772,12 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
         }
         // Fuera del SUPERADMIN, nunca una ficha SUPERADMIN, prendida o apagada (D4 y D1, Codex r4).
         if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
-        const { count } = await tx.staffVenue.updateMany({ where: { id: { in: fichas.map(f => f.id) } }, data: { active } })
+        // Prender o apagar a mano quita la marca de «suspendida por cupo» (como «Equipo» de la sucursal): si no, al volver a un plan
+        // de pago esa sucursal le devolvía el acceso a quien la dueña dio de baja (Codex r5 de D9).
+        const { count } = await tx.staffVenue.updateMany({
+          where: { id: { in: fichas.map(f => f.id) } },
+          data: { active, deactivatedBySeatCap: false },
+        })
         // Dentro de la transacción (Codex r3 de D9, #2): si esta lectura falla, no queda guardado nada y la dueña no ve «error»
         // sobre algo que sí se guardó.
         const cuenta = active ? await tx.staff.findUnique({ where: { id: staffId }, select: { active: true } }) : null
