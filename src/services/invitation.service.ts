@@ -134,6 +134,25 @@ function esChoqueDePin(error: unknown): boolean {
   return Array.isArray(target) ? target.includes('pin') : typeof target === 'string' && target.includes('_pin_')
 }
 
+/**
+ * hz:4f44541a:D1 (Codex r3 #2): una invitación SUPERADMIN pendiente de antes del arreglo del alta no da acceso de plataforma,
+ * salvo que quien la mandó siga siendo superadmin de verdad (fila SUPERADMIN activa y persona activa). La usan TODOS los caminos
+ * que aceptan una invitación: el formulario (`acceptInvitation`) y la primera entrada con Google (`loginWithGoogle`).
+ */
+export async function exigirQueQuienInvitaSigaSiendoSuperadmin(
+  tx: Prisma.TransactionClient,
+  invitation: { role: StaffRole; invitedById: string },
+): Promise<void> {
+  if (invitation.role !== StaffRole.SUPERADMIN) return
+  const invitaEsSuperadmin = await tx.staffVenue.findFirst({
+    where: { staffId: invitation.invitedById, role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
+    select: { id: true },
+  })
+  if (!invitaEsSuperadmin) {
+    throw new AppError('Esta invitación ya no es válida. Pide una nueva a quien te invitó.', 403)
+  }
+}
+
 export async function acceptInvitation(
   token: string,
   userData: AcceptInvitationData,
@@ -193,17 +212,7 @@ export async function acceptInvitation(
         throw new AppError('Los usuarios de demostración no pueden unirse a un negocio.', 403)
       }
 
-      // hz:4f44541a:D1 (Codex r3 #2): una invitación SUPERADMIN pendiente de antes del arreglo del alta no da acceso de
-      // plataforma, salvo que quien la mandó siga siendo superadmin de verdad (fila SUPERADMIN activa y persona activa).
-      if (invitation.role === StaffRole.SUPERADMIN) {
-        const invitaEsSuperadmin = await tx.staffVenue.findFirst({
-          where: { staffId: invitation.invitedById, role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
-          select: { id: true },
-        })
-        if (!invitaEsSuperadmin) {
-          throw new AppError('Esta invitación ya no es válida. Pide una nueva a quien te invitó.', 403)
-        }
-      }
+      await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
 
       // Enforce PIN requirement if set by inviter
       if (invitation.requirePin && !userData.pin) {
