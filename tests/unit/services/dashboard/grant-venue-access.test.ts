@@ -144,16 +144,31 @@ describe('grantVenueAccessBatch', () => {
     expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
   })
 
-  it('un plazo vencido de la transacción (P2028: esperó a otro lote con las mismas personas) también se repite una vez', async () => {
+  // Codex r3: el plazo puede vencer con el COMMIT ya hecho (repetir reescribiría y perdería quién soltó el PIN) o porque no hubo
+  // conexión a tiempo (repetir agrega carga). No se repite: 503 con un motivo honesto, nunca 500.
+  it('un plazo vencido de la transacción (P2028) no se repite: 503 que dice que puede que sí haya quedado', async () => {
     m.$transaction.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError('Transaction already closed: A query cannot be executed on an expired transaction.', {
         code: 'P2028',
         clientVersion: 'test',
       }),
     )
-    const res = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any)
+    const err = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any).catch(e => e)
+    expect(m.$transaction).toHaveBeenCalledTimes(1)
+    expect(err).toBeInstanceOf(AppError)
+    expect(err.statusCode).toBe(503)
+    expect(err.message).toMatch(/puede que sí haya quedado/)
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('si el reintento por choque vence el plazo, también 503 (no 409 ni 500)', async () => {
+    upsert.mockRejectedValueOnce(choqueDeLlave())
+    m.$transaction
+      .mockImplementationOnce(async (cb: any) => cb({}))
+      .mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('expired', { code: 'P2028', clientVersion: 'test' }))
+    const err = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any).catch(e => e)
     expect(m.$transaction).toHaveBeenCalledTimes(2)
-    expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
+    expect(err.statusCode).toBe(503)
   })
 
   it('otro error dentro de la transacción no se repite', async () => {

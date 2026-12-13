@@ -4,7 +4,7 @@ import { upsertVenueAssignment } from '@/services/superadmin/staff.superadmin.se
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { isDeadlockError } from '@/utils/serializableRetry'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 
 export interface VenueAccessGrant {
   staffId: string
@@ -64,14 +64,20 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
   // persona + sucursal. Se repite UNA vez la transacción entera: ya encuentra la ficha y la actualiza, igual que un segundo clic
   // después del primero; si el PIN lo tomó otra persona, la revisión de arriba da su 409. Si vuelve a chocar, 409 con un motivo
   // que el panel pinta tal cual (hz:4f44541a:D8). Igual con un bloqueo mutuo (40P01: dos lotes con las mismas personas en orden
-  // distinto, Codex r1 #1) y con el plazo de la transacción vencido (P2028: un lote grande esperó al otro, Codex r2 #3).
-  const esChoque = (e: unknown) => ['P2002', 'P2028'].includes((e as { code?: string } | null)?.code ?? '') || isDeadlockError(e)
+  // distinto, Codex r1 #1). El plazo vencido (P2028: un lote esperó al otro, o no hubo conexión a tiempo) NO se repite: pudo
+  // vencer con el COMMIT ya hecho y repetir agrega carga cuando ya falta (Codex r3 #3 y #4); se dice tal cual, sin 500.
+  const codigo = (e: unknown) => (e as { code?: unknown } | null)?.code
+  const esChoque = (e: unknown) => codigo(e) === 'P2002' || isDeadlockError(e)
+  const sinPlazo = (e: unknown) =>
+    codigo(e) === 'P2028'
+      ? new ServiceUnavailableError('No se pudo guardar a tiempo. Revisa la lista antes de volver a intentar: puede que sí haya quedado.')
+      : e
   await otorgar().catch(async error => {
-    if (!esChoque(error)) throw error
+    if (!esChoque(error)) throw sinPlazo(error)
     await otorgar().catch(otraVez => {
       throw esChoque(otraVez)
         ? new ConflictError('Alguien más cambió este acceso al mismo tiempo. Revisa la lista y vuelve a intentarlo.')
-        : otraVez
+        : sinPlazo(otraVez)
     })
   })
 
