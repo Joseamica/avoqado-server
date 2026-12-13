@@ -133,6 +133,17 @@ describe('grantVenueAccessBatch', () => {
     expect(logAction).not.toHaveBeenCalled()
   })
 
+  it('un bloqueo mutuo (dos lotes con las mismas personas en orden distinto) también se repite una vez', async () => {
+    upsert.mockRejectedValueOnce(
+      new Prisma.PrismaClientUnknownRequestError('QueryError(PostgresError { code: "40P01", message: "deadlock detected" })', {
+        clientVersion: 'test',
+      }),
+    )
+    const res = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
+  })
+
   it('otro error dentro de la transacción no se repite', async () => {
     upsert.mockRejectedValueOnce(new Error('boom'))
     await expect(grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any }], actor as any)).rejects.toThrow('boom')
