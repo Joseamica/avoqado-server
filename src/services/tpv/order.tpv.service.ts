@@ -64,6 +64,7 @@ import {
   porcentajeEnCentavos,
 } from '../shared/repartoDescuento'
 import { conMarcaDeVales } from '../shared/cuentaConVales'
+import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
 import {
   conservarDescuentoHistorico,
   filasDeLaOrden,
@@ -381,7 +382,7 @@ export async function getOrder(
       // relation names, same field selection) — additive only, no existing
       // field removed or renamed.
       // D15: también el reparto, sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
-      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true } },
+      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
       serviceCharges: true,
     },
   })
@@ -447,6 +448,27 @@ export async function getOrder(
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
+    tarjeta: tarjetaParaLaTerminal(order),
+  }
+}
+
+/**
+ * hz:80ad6cb1:D2 (paso B): la tarjeta de la cuenta para Mesas de la TPV (campo nuevo y opcional: las versiones viejas lo ignoran).
+ * Es sólo para pintar: si algo falla, `null` y la TPV enseña la de antes; nunca tumba la lectura con la que se cobra.
+ */
+function tarjetaParaLaTerminal(
+  order: Parameters<typeof tarjetaDeLaCuenta>[0] & {
+    id: string
+    orderDiscounts: Parameters<typeof tarjetaDeLaCuenta>[1]
+    serviceCharges: Parameters<typeof tarjetaDeLaCuenta>[2]
+    payments: Parameters<typeof tarjetaDeLaCuenta>[3]
+  },
+): TarjetaDeLaCuenta | null {
+  try {
+    return tarjetaDeLaCuenta(order, order.orderDiscounts, order.serviceCharges, order.payments)
+  } catch (error) {
+    logger.error('[GET ORDER] No se pudo armar la tarjeta de la cuenta', { orderId: order.id, error })
+    return null
   }
 }
 

@@ -102,7 +102,8 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       expect.objectContaining({
         include: expect.objectContaining({
           // D15: también el reparto, para decir qué fila quedó fija al cobrar vales (no viaja en la respuesta).
-          orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true } },
+          // hz:80ad6cb1:D2: y su fecha, para repartir lo que rebajó cada descuento en orden (la tarjeta de la cuenta).
+          orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
           serviceCharges: true,
         }),
       }),
@@ -200,6 +201,49 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
     expect(result.tableName).toBe('Mesa 5')
     expect(result.lastSplitType).toBe('EQUALPARTS')
     expect(result.paidItemIds).toEqual([])
+  })
+
+  it('hz:80ad6cb1:D2: manda la tarjeta de la cuenta armada por el SERVIDOR (descuento y cargo en su renglón, siempre suma)', async () => {
+    findUniqueMock.mockResolvedValue(
+      buildOrderFixture({
+        orderDiscounts: [{ id: 'od-1', name: '10% cumpleaños', amount: new Decimal('10.00'), createdAt: new Date('2026-07-01T00:00:00Z') }],
+      }),
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta).toEqual({
+      estado: 'ABIERTA',
+      renglones: [
+        { tipo: 'SUBTOTAL', id: null, etiqueta: 'Subtotal', importe: 100 },
+        { tipo: 'DESCUENTO', id: 'od-1', etiqueta: '10% cumpleaños', importe: -10 },
+        { tipo: 'CARGO', id: 'osc-1', etiqueta: 'Servicio grupos 8+', importe: 13 },
+      ],
+      total: 103,
+      pagado: 0,
+      enCurso: 0,
+      restante: 103,
+    })
+    expect(result.amount_left).toBe(103)
+  })
+
+  it('hz:80ad6cb1:D2: si la tarjeta no se puede armar, sale null y la lectura con la que se cobra sigue igual', async () => {
+    findUniqueMock.mockResolvedValue(
+      buildOrderFixture({
+        discountAmount: new Decimal('15.00'),
+        // Dos filas sin fecha: ordenarlas truena (un dato que no debería existir). La lectura no debe caerse por eso.
+        orderDiscounts: [
+          { id: 'od-1', name: 'A', amount: new Decimal('10.00') },
+          { id: 'od-2', name: 'B', amount: new Decimal('5.00') },
+        ],
+      }),
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta).toBeNull()
+    expect(result.amount_left).toBe(98)
+    expect(result.orderDiscounts).toHaveLength(2)
   })
 
   it('D4: la mesa de $50 con la parte 1 de $25 + $10 de propina responde amount_left = 25 (antes 35)', async () => {
