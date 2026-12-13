@@ -10,6 +10,7 @@ import {
   calcularFotoDelDesglose,
   desgloseDeLaFoto,
   guardarFotoDelDesglose,
+  leerFotoConPorOrigen,
   leerFotoDelDesglose,
   type FotoDelDesglose,
 } from '@/services/shared/desgloseAlFirmar'
@@ -18,7 +19,7 @@ const comoSql = (call: any[]) => Prisma.sql(call[0] as TemplateStringsArray, ...
 const d = (v: string) => new Prisma.Decimal(v)
 const CIERRE = new Date('2026-12-08T22:00:00Z')
 
-function db(sesion: Record<string, unknown> | null) {
+function db(sesion: Record<string, unknown> | null, corteQueCuadraEnabled = false) {
   const queryRaw = jest.fn(async (...call: any[]) => {
     const sql = comoSql(call).sql
     if (sql.includes('FROM "CashDrawerEvent" e')) return [{ method: 'CASH', monto: d('300'), tips: d('20') }]
@@ -29,6 +30,7 @@ function db(sesion: Record<string, unknown> | null) {
     $queryRaw: queryRaw,
     $executeRaw: jest.fn().mockResolvedValue(1),
     cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(sesion) },
+    venueSettings: { findUnique: jest.fn().mockResolvedValue({ corteQueCuadraEnabled }) },
   } as any
 }
 
@@ -96,8 +98,66 @@ describe('desgloseAlFirmar', () => {
       { method: 'CARD', total: 550.5, tips: 50 },
       { method: 'CASH', total: 470, tips: 20 },
     ])
-    expect(leerFotoDelDesglose(foto as any)).toBe(foto)
+    expect(leerFotoDelDesglose(foto as any)).toEqual(foto)
     expect(leerFotoDelDesglose(null)).toBeNull()
     expect(leerFotoDelDesglose({ algo: 1 } as any)).toBeNull()
+  })
+
+  describe('hz:80ad6cb1:D1 · corte que cuadra con el banco', () => {
+    it('apagado al firmar: la foto queda IGUAL que antes (sin porOrigen)', async () => {
+      const x = db(SESION, false)
+      await guardarFotoDelDesglose(x, 'v1', 's1', CIERRE)
+      const update = comoSql(x.$executeRaw.mock.calls[0])
+      const guardada = JSON.parse(update.values.find((v: unknown) => typeof v === 'string' && v.startsWith('{')) as string)
+      expect(guardada.porOrigen).toBeUndefined()
+      expect(x.venueSettings.findUnique).toHaveBeenCalledWith({ where: { venueId: 'v1' }, select: { corteQueCuadraEnabled: true } })
+    })
+
+    it('prendido al firmar: la foto guarda porOrigen de las MISMAS filas que metodos', async () => {
+      const x = db(SESION, true)
+      x.$queryRaw.mockImplementation(async (...call: any[]) => {
+        const sql = comoSql(call).sql
+        if (sql.includes('FROM "CashDrawerEvent" e'))
+          return [{ method: 'CASH', type: 'REGULAR', fundsFlow: 'CASH_DRAWER', monto: d('300'), tips: d('20') }]
+        if (sql.includes('"cashMachineRef" IS NOT NULL'))
+          return [{ method: 'CASH', fundsFlow: 'EXTERNAL_RECORDED', monto: d('150'), tips: d('0') }]
+        return [
+          { method: 'CREDIT_CARD', type: 'FAST', fundsFlow: null, merchantAccountId: 'm1', monto: d('457'), tips: d('45.70') },
+          { method: 'CREDIT_CARD', type: 'REGULAR', fundsFlow: 'EXTERNAL_RECORDED', monto: d('457'), tips: d('0') },
+          { method: 'OTHER', type: 'REGULAR', fundsFlow: 'EXTERNAL_RECORDED', tenderTypeName: 'Uber Eats', monto: d('253'), tips: d('0') },
+        ]
+      })
+      await guardarFotoDelDesglose(x, 'v1', 's1', CIERRE)
+      const update = comoSql(x.$executeRaw.mock.calls[0])
+      const guardada = JSON.parse(update.values.find((v: unknown) => typeof v === 'string' && v.startsWith('{')) as string)
+      expect(guardada.metodos).toEqual([
+        { method: 'CASH', destino: 'GAVETA', total: 320, tips: 20 },
+        { method: 'CASH', destino: 'MAQUINA', total: 150, tips: 0 },
+        { method: 'CREDIT_CARD', destino: 'OTRO', total: 959.7, tips: 45.7 },
+        { method: 'OTHER', destino: 'OTRO', total: 253, tips: 0 },
+      ])
+      expect(guardada.porOrigen).toEqual([
+        { seccion: 'EFECTIVO', etiqueta: 'Efectivo', method: 'CASH', total: 470, tips: 20 },
+        { seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 502.7, tips: 45.7 },
+        { seccion: 'OTRAS', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 457, tips: 0 },
+        { seccion: 'OTRAS', etiqueta: 'Uber Eats', method: 'OTHER', total: 253, tips: 0 },
+      ])
+      // Las uniones (tipo de pago y cobro original de la devolución) son por llave y con la misma sucursal.
+      const sql = comoSql(x.$queryRaw.mock.calls[2]).sql
+      expect(sql).toContain(`o.id = p."processorData" ->> 'originalPaymentId' AND o."venueId" = p."venueId"`)
+      expect(sql).toContain(`tt.id = p."tenderTypeId" AND tt."venueId" = p."venueId"`)
+    })
+
+    it('el panel y el MCP leen la foto SIN porOrigen; el POS la lee con él', () => {
+      const porOrigen = [{ seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 10, tips: 0 }]
+      const guardada = { version: 1, firmadoEn: CIERRE.toISOString(), metodos: [], porOrigen }
+      expect(leerFotoDelDesglose(guardada as any)).toEqual({ version: 1, firmadoEn: CIERRE.toISOString(), metodos: [] })
+      expect(leerFotoConPorOrigen(guardada as any)?.porOrigen).toEqual(porOrigen)
+    })
+
+    it('un porOrigen ilegible se ignora: la foto se sigue leyendo como antes', () => {
+      const guardada = { version: 1, firmadoEn: CIERRE.toISOString(), metodos: [], porOrigen: [{ seccion: 'AVOQADO', total: 'x' }] }
+      expect(leerFotoConPorOrigen(guardada as any)).toEqual({ version: 1, firmadoEn: CIERRE.toISOString(), metodos: [] })
+    })
   })
 })

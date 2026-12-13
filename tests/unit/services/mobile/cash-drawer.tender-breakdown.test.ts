@@ -13,6 +13,7 @@ jest.mock('@/config/logger', () => ({
 
 import { getTenderBreakdown, TENDER_BREAKDOWN_MAX_DIAS } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+import { runWithContext } from '@/observability/executionContext'
 
 const VENUE = 'venue-1'
 const DESDE = new Date('2026-09-01T06:00:00Z')
@@ -137,5 +138,137 @@ describe('getTenderBreakdown — agrega en SQL y acota el rango', () => {
     expect((prismaMock as any).payment.groupBy).toHaveBeenCalled()
     expect(r.tenderBreakdown).toEqual([{ method: 'CASH', total: 100, tips: 0 }])
     expect(r).not.toHaveProperty('desgloseAlFirmar')
+  })
+})
+
+// hz:80ad6cb1:D1 «Corte que cuadra con el banco»: el corte en tres partes (`porOrigen`), sólo para el POS y con el switch prendido.
+describe('getTenderBreakdown — corte que cuadra con el banco', () => {
+  const prender = (on: boolean) => (prismaMock as any).venueSettings.findUnique.mockResolvedValue({ corteQueCuadraEnabled: on })
+  const fino = (f: Record<string, unknown>, amount: number, tip: number) => ({
+    method: 'CREDIT_CARD',
+    type: 'REGULAR',
+    fundsFlow: null,
+    tenderTypeId: null,
+    tenderCountsAsCash: null,
+    merchantAccountId: null,
+    ecommerceMerchantId: null,
+    tenderLabel: null,
+    externalSource: null,
+    ...f,
+    _sum: { amount, tipAmount: tip },
+  })
+  // El primer groupBy es el de siempre (por método); el segundo, el fino por las columnas que clasifican.
+  const grupos = (porMetodo: unknown[], finos: unknown[]) =>
+    (prismaMock as any).payment.groupBy.mockImplementation(async (a: any) => (a.by.length === 1 ? porMetodo : finos))
+
+  it('apagado: la respuesta es la de hoy, sin porOrigen ni la consulta fina', async () => {
+    prender(false)
+    grupos([grupo('CREDIT_CARD', 914, 45.7)], [])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect(r).not.toHaveProperty('porOrigen')
+    expect((prismaMock as any).payment.groupBy).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 prendido: el Pago rápido y la «Tarjeta» a mano salen separados, y Uber con su nombre (de su tipo de pago)', async () => {
+    prender(true)
+    grupos(
+      [grupo('CREDIT_CARD', 914, 45.7), grupo('OTHER', 253, 0)],
+      [
+        fino({ type: 'FAST', merchantAccountId: 'm1' }, 457, 45.7),
+        fino({ fundsFlow: 'EXTERNAL_RECORDED' }, 457, 0),
+        fino({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', tenderTypeId: 'tu' }, 253, 0),
+      ],
+    )
+    ;(prismaMock as any).venueTenderType.findMany.mockResolvedValue([{ id: 'tu', name: 'Uber Eats' }])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect(r.porOrigen).toEqual([
+      { seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 502.7, tips: 45.7 },
+      { seccion: 'OTRAS', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 457, tips: 0 },
+      { seccion: 'OTRAS', etiqueta: 'Uber Eats', method: 'OTHER', total: 253, tips: 0 },
+    ])
+    // Mismas filas que `tenderBreakdown`: el mismo `where`.
+    const [deSiempre, deFino] = (prismaMock as any).payment.groupBy.mock.calls.map((c: any[]) => c[0])
+    expect(deFino.where).toEqual(deSiempre.where)
+    expect((prismaMock as any).venueTenderType.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { venueId: VENUE, id: { in: ['tu'] } } }),
+    )
+  })
+
+  it('«Clip» devuelto por el mismo medio, sin nombre propio, toma el nombre de su cobro; la suma del método no cambia', async () => {
+    prender(true)
+    grupos(
+      [grupo('OTHER', 0, 0)],
+      [
+        fino({ method: 'OTHER', source: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', externalSource: 'Clip' }, 100, 0),
+        fino({ method: 'OTHER', type: 'REFUND', fundsFlow: 'EXTERNAL_RECORDED' }, -100, 0),
+      ],
+    )
+    ;(prismaMock as any).payment.findMany
+      .mockResolvedValueOnce([
+        {
+          method: 'OTHER',
+          fundsFlow: 'EXTERNAL_RECORDED',
+          tenderCountsAsCash: null,
+          merchantAccountId: null,
+          ecommerceMerchantId: null,
+          amount: -100,
+          tipAmount: 0,
+          processorData: { originalPaymentId: 'p1' },
+        },
+      ])
+      .mockResolvedValueOnce([{ id: 'p1', method: 'OTHER', tenderLabel: null, externalSource: 'Clip', tenderType: null }])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    const calls = (prismaMock as any).payment.findMany.mock.calls.map((c: any[]) => c[0])
+    expect(calls[0].take).toBe(500)
+    expect(calls[1].where).toEqual({ venueId: VENUE, id: { in: ['p1'] } })
+    expect(r.porOrigen).toEqual([{ seccion: 'OTRAS', etiqueta: 'Clip', method: 'OTHER', total: 0, tips: 0 }])
+  })
+
+  it('🔴 nunca a una terminal: sus «Reportes» usan el mismo endpoint', async () => {
+    prender(true)
+    grupos([grupo('CREDIT_CARD', 100, 0)], [fino({}, 100, 0)])
+    const r: any = await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'GET x', terminalSerial: 'AVQD-1' } as any, () =>
+      getTenderBreakdown(VENUE, DESDE, HASTA),
+    )
+    expect(r).not.toHaveProperty('porOrigen')
+  })
+
+  it('🔴 la firma manda: firmado prendido y hoy apagado, sale con su porOrigen de la foto (y la foto sin él)', async () => {
+    prender(false)
+    const porOrigen = [{ seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 10, tips: 0 }]
+    const metodos = [{ method: 'CREDIT_CARD', destino: 'OTRO', total: 10, tips: 0 }]
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockResolvedValueOnce({
+      desgloseAlFirmar: { version: 1, firmadoEn: '2026-12-08T22:00:00.000Z', metodos, porOrigen },
+      openedAt: DESDE,
+      closedAt: HASTA,
+    })
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect(r.porOrigen).toEqual(porOrigen)
+    expect(r.desgloseAlFirmar).toEqual({ version: 1, firmadoEn: '2026-12-08T22:00:00.000Z', metodos })
+    expect((prismaMock as any).payment.groupBy).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la firma manda: firmado apagado y hoy prendido, sale SIN porOrigen (no se reconstruye)', async () => {
+    prender(true)
+    const metodos = [{ method: 'CREDIT_CARD', destino: 'OTRO', total: 10, tips: 0 }]
+    ;(prismaMock as any).cashDrawerSession.findFirst.mockResolvedValueOnce({
+      desgloseAlFirmar: { version: 1, firmadoEn: '2026-12-08T22:00:00.000Z', metodos },
+      openedAt: DESDE,
+      closedAt: HASTA,
+    })
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect(r).not.toHaveProperty('porOrigen')
+  })
+
+  it('🔴 un corte firmado SIN foto (cierre automático o relevo) sale como hoy aunque esté prendido', async () => {
+    prender(true)
+    ;(prismaMock as any).cashDrawerSession.findFirst
+      .mockResolvedValueOnce({ desgloseAlFirmar: null, openedAt: DESDE, closedAt: HASTA })
+      .mockResolvedValueOnce({ id: 's1', cashRegisterId: null, openedAt: DESDE, closedAt: HASTA })
+    ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
+    grupos([grupo('CREDIT_CARD', 100, 0)], [fino({}, 100, 0)])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect(r).not.toHaveProperty('porOrigen')
+    expect((prismaMock as any).payment.groupBy).toHaveBeenCalledTimes(1)
   })
 })

@@ -1306,6 +1306,11 @@ model VenueSettings {
   /// de plan. Switch canónico en el dashboard; el POS sólo lo lee.
   managerPinOverrideEnabled Boolean @default(false)
 
+  /// hz:80ad6cb1:D1 «Corte que cuadra con el banco»: el corte de caja del POS sale en tres partes (Efectivo, Lo deposita Avoqado,
+  /// Otras formas de pago con su nombre). Nace OFF, todos los planes. Switch canónico en el dashboard; el POS no lo lee: el SERVIDOR
+  /// decide si manda `porOrigen`. Un corte firmado conserva lo que traía al firmar, aunque después se apague.
+  corteQueCuadraEnabled Boolean @default(false)
+
   /// Redondeo del cobro en efectivo al $0.50 (spec 2026-11-27-redondeo-de-efectivo): apagado, hacia abajo, al más cercano
   /// (el empate de 25¢ sube) o hacia arriba. Nace OFF, todos los planes. Switch canónico en el dashboard; el POS sólo lo lee
   /// y decide el ajuste; la venta queda exacta y el ajuste vive aparte en `Payment.cashRoundingAmount`.

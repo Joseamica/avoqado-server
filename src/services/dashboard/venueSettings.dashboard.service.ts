@@ -215,6 +215,8 @@ export async function updateVenueSettings(
     // rama: sin esta línea el switch se vería encendido en el dashboard y la
     // fila nacería en false — el POS nunca ofrecería el PIN.
     ...(typeof updates.managerPinOverrideEnabled === 'boolean' && { managerPinOverrideEnabled: updates.managerPinOverrideEnabled }),
+    // «Corte que cuadra con el banco» (hz:80ad6cb1:D1): mismo caso; sin esta línea el primer «prender» nacía apagado.
+    ...(typeof updates.corteQueCuadraEnabled === 'boolean' && { corteQueCuadraEnabled: updates.corteQueCuadraEnabled }),
     // Redondeo de efectivo: mismo caso. Un venue SIN fila toma esta rama; sin esta línea el primer cambio nacía en OFF.
     ...(typeof updates.cashRoundingMode === 'string' && { cashRoundingMode: updates.cashRoundingMode }),
     ...(typeof updates.exchangesEnabled === 'boolean' && { exchangesEnabled: updates.exchangesEnabled }),
