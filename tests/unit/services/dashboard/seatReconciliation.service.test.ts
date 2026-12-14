@@ -622,14 +622,39 @@ describe('seatReconciliation.service', () => {
       expect(alAlcance[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance de quien tocó
     })
 
-    it('🔴 toma las fichas de la lista antes de leerlas: nadie las cambia entre elegir, prender y explicar (Codex c7 #4)', async () => {
-      prismaMock.$queryRaw.mockResolvedValue([])
-      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['b', 'a', 'b'] })
-      const tomas = prismaMock.$queryRaw.mock.calls.map(c => ({ sql: (c[0] as string[]).join('?'), valores: c.slice(1) }))
-      const fichas = tomas.findIndex(t => t.sql.includes('"StaffVenue"') && t.sql.includes('FOR UPDATE'))
-      expect(fichas).toBeGreaterThan(-1)
-      expect(JSON.stringify(tomas[fichas].valores)).toContain('"a"')
-      expect(prismaMock.$queryRaw.mock.invocationCallOrder[fichas]).toBeLessThan(prismaMock.staffVenue.findMany.mock.invocationCallOrder[0])
+    it('🔴 no toma las fichas de la lista: se cruzaba con la reasignación del PIN de soporte (Codex c8 #3)', async () => {
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['b', 'a'] })
+      const sqls = prismaMock.$queryRaw.mock.calls.map(c => (c[0] as string[]).join('?'))
+      expect(sqls.some(sql => sql.includes('"StaffVenue"'))).toBe(false)
+    })
+
+    it('🔴 si una elegida ya no puede volver al escribir, otra vuelta llena su lugar, hasta agotar la lista (Codex c6 #2, c7 #4 y c8 #4)', async () => {
+      const ficha = (id: string) => ({ id, role: StaffRole.WAITER, endDate: null, staff: { firstName: id, lastName: 'Ruiz' } })
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([ficha('a')]) // hay un lugar: la más reciente
+        .mockResolvedValueOnce([ficha('b')]) // «a» no se prendió (soporte la ascendió): su lugar sigue libre
+        .mockResolvedValueOnce([ficha('c')]) // «b» tampoco
+        .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }]) // de las que faltan, siguen apagadas
+        .mockResolvedValueOnce([]) // y ninguna al alcance de quien tocó
+      prismaMock.staffVenue.updateManyAndReturn
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'c' }])
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+
+      const r = await reactivateSeatCapSuspended('venue_1', {
+        actorStaffId: 'st',
+        callerRole: StaffRole.MANAGER,
+        staffVenueIds: ['a', 'b', 'c'],
+      })
+
+      expect(r.restored).toEqual(['c'])
+      expect(r.notRestored).toEqual([
+        { id: 'a', reason: 'OUT_OF_REACH' },
+        { id: 'b', reason: 'OUT_OF_REACH' },
+      ])
+      expect(prismaMock.staffVenue.findMany.mock.calls[1][0].where.AND.at(-1)).toEqual({ id: { in: ['b', 'c'] } })
+      expect(prismaMock.staffVenue.findMany.mock.calls[2][0].where.AND.at(-1)).toEqual({ id: { in: ['c'] } })
     })
 
     it('🔴 la vista previa con lista dice por qué no volvería cada una de las que nombró (Codex c7 #5)', async () => {

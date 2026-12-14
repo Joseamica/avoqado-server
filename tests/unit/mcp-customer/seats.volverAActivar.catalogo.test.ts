@@ -11,8 +11,9 @@ import { registerSeatTools } from '@/mcp/tools/seats'
 
 const mockPreview = jest.fn()
 const mockReactivate = jest.fn()
+const mockStatus = jest.fn()
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
-  getVenueSeatStatus: jest.fn().mockResolvedValue({ suspendedByCap: { total: 2, people: [] } }),
+  getVenueSeatStatus: (...a: unknown[]) => mockStatus(...a),
   previewSeatCapReactivation: (...a: unknown[]) => mockPreview(...a),
   reactivateSeatCapSuspended: (...a: unknown[]) => mockReactivate(...a),
   getDowngradePreview: jest.fn(),
@@ -43,6 +44,7 @@ const call = async (a: Record<string, unknown>) => {
 
 beforeEach(async () => {
   jest.clearAllMocks()
+  mockStatus.mockResolvedValue({ suspendedByCap: { total: 2, people: [] } })
   // Hay lugar para una: vuelve Ana, la más reciente.
   mockPreview.mockResolvedValue({
     cap: 2,
@@ -131,12 +133,34 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
       room: 1,
       wouldRestore: [],
       people: [],
-      wouldNotRestore: [{ id: ana, reason: 'NOT_SUSPENDED' }],
+      wouldNotRestore: [{ id: ana, reason: 'NOT_SUSPENDED', name: 'Ana Ruiz' }],
     })
     const preview = await call({ venueId, staffVenueIds: [ana] })
     expect(preview.requiresConfirmation).toBe(false)
     expect(preview.message).toMatch(/ya no estaba apagada/)
     expect(preview.message).not.toMatch(/puesto mayor|mejora el plan/)
+  })
+
+  it('🔴 con lista, cada motivo va con su nombre, aunque ya no quede nadie apagado (Codex c8 #6)', async () => {
+    mockStatus.mockResolvedValue({ suspendedByCap: { total: 0, people: [] } })
+    mockPreview.mockResolvedValue({
+      cap: null,
+      room: null,
+      wouldRestore: [],
+      people: [],
+      wouldNotRestore: [
+        { id: ana, reason: 'NOT_SUSPENDED', name: 'Ana Ruiz' },
+        { id: beto, reason: 'OUT_OF_REACH', name: 'Beto Paz' },
+      ],
+    })
+    const preview = await call({ venueId, staffVenueIds: [ana, beto] })
+    expect(preview.message).toMatch(/Ana Ruiz ya no estaba apagada/)
+    expect(preview.message).toMatch(/Beto Paz tiene un puesto mayor/)
+    expect(preview.message).not.toMatch(/No hay nadie apagado/)
+    expect(preview.wouldNotRestore).toEqual([
+      { staffVenueId: ana, name: 'Ana Ruiz', why: expect.stringMatching(/ya no estaba apagada/) },
+      { staffVenueId: beto, name: 'Beto Paz', why: expect.stringMatching(/puesto mayor/) },
+    ])
   })
 
   it('nadie vuelve porque el plan está lleno: ahí sí dice que mejore el plan', async () => {

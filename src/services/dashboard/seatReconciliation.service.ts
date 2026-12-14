@@ -24,7 +24,7 @@
  * planState.reactivatePlan.
  */
 
-import { InvitationStatus, OrgRole, Prisma, StaffRole } from '@prisma/client'
+import { InvitationStatus, OrgRole, StaffRole, type Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError } from '../../errors/AppError'
@@ -506,11 +506,22 @@ export async function previewSeatCapReactivation(
   room: number | null
   wouldRestore: string[]
   people: SeatCapSuspendedPerson[]
-  wouldNotRestore: { id: string; reason: SeatCapNotRestoredReason }[]
+  wouldNotRestore: { id: string; reason: SeatCapNotRestoredReason; name?: string }[]
 }> {
   const { cap, room, ids, people } = await quienesVolverian(prisma, venueId, opts)
   const faltan = [...new Set(opts.staffVenueIds ?? [])].filter(id => !ids.includes(id))
-  return { cap, room, wouldRestore: ids, people, wouldNotRestore: await porQueNoVuelven(prisma, venueId, faltan, opts.callerRole) }
+  if (faltan.length === 0) return { cap, room, wouldRestore: ids, people, wouldNotRestore: [] }
+  // Con su nombre (Codex c8 #6): el MCP dice a quién le toca cada motivo.
+  const [razones, fichas] = await Promise.all([
+    porQueNoVuelven(prisma, venueId, faltan, opts.callerRole),
+    prisma.staffVenue.findMany({
+      where: { venueId, id: { in: faltan } },
+      select: { id: true, staff: { select: { firstName: true, lastName: true } } },
+      take: faltan.length,
+    }),
+  ])
+  const nombres = new Map(fichas.map(f => [f.id, `${f.staff.firstName} ${f.staff.lastName}`.trim()]))
+  return { cap, room, wouldRestore: ids, people, wouldNotRestore: razones.map(r => ({ ...r, name: nombres.get(r.id) })) }
 }
 
 /**
@@ -532,24 +543,32 @@ export async function reactivateSeatCapSuspended(
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     await lockSeatCap(tx, [venueId])
-    // Las fichas de la lista quedan tomadas hasta el final (Codex c7 #4): nadie (soporte, otra pestaña) las cambia entre elegir,
-    // prender y explicar por qué no volvieron. Después del candado del tope, el mismo orden que prender a alguien desde Equipo.
-    const lista = [...new Set(opts.staffVenueIds)].sort()
-    if (lista.length > 0)
-      await tx.$queryRaw`SELECT "id" FROM "StaffVenue" WHERE "venueId" = ${venueId} AND "id" IN (${Prisma.join(lista)}) ORDER BY "id" FOR UPDATE`
-    // El tope se lee ya con el candado: si el plan bajó a Gratis justo antes, este clic respeta el tope nuevo.
-    const { cap, ids } = await quienesVolverian(tx, venueId, opts)
-    const restored: string[] =
-      ids.length > 0
-        ? (
-            await tx.staffVenue.updateManyAndReturn({
-              // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3), con las mismas condiciones de la lectura.
-              where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: ids } }] },
-              data: { active: true, endDate: null, deactivatedBySeatCap: false },
-              select: { id: true },
-            })
-          ).map(row => row.id)
-        : []
+    // Las fichas de la lista NO se toman (Codex c8 #3): se cruzaban con la reasignación del PIN de soporte. Si una elegida ya
+    // no puede volver al escribir (soporte la dio de baja o la ascendió), otra vuelta llena su lugar con la siguiente de la
+    // lista, hasta agotarla (Codex c6 #2, c7 #4, c8 #4): nunca se dice «no cupo» con un lugar libre. Cada vuelta prueba al
+    // menos una nueva, así que son a lo más tantas como la lista (≤ 100). El tope se lee ya con el candado.
+    const lista = [...new Set(opts.staffVenueIds)]
+    const probadas = new Set<string>()
+    const restored: string[] = []
+    let cap: number | null = null
+    for (let vuelta = 0; ; vuelta++) {
+      const resto = lista.filter(id => !probadas.has(id))
+      if (resto.length === 0) break
+      const elegidas = await quienesVolverian(tx, venueId, { ...opts, staffVenueIds: resto })
+      if (vuelta === 0) cap = elegidas.cap
+      if (elegidas.ids.length === 0) break
+      elegidas.ids.forEach(id => probadas.add(id))
+      const prendidas = (
+        await tx.staffVenue.updateManyAndReturn({
+          // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3), con las mismas condiciones de la lectura.
+          where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: elegidas.ids } }] },
+          data: { active: true, endDate: null, deactivatedBySeatCap: false },
+          select: { id: true },
+        })
+      ).map(row => row.id)
+      restored.push(...prendidas)
+      if (prendidas.length === elegidas.ids.length) break // nadie se cayó: ya se llenó el lugar o se acabó la lista
+    }
     if (restored.length > 0) {
       // Bitácora clasificada (Codex c3 #7): con la organización y `actorStaffId`, quién lo hizo no se pierde si después se
       // borra su cuenta (la baja definitiva respeta esa referencia), como el check-in de una reserva.

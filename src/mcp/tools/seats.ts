@@ -135,6 +135,9 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           getVenueSeatStatus(venueId),
           previewSeatCapReactivation(venueId, { callerRole, staffVenueIds }),
         ])
+        // Con lista, el motivo de cada nombre (Codex c7 #5 y c8 #6), no la cuenta de la sucursal.
+        const noVolverian = preview.wouldNotRestore.map(n => ({ staffVenueId: n.id, name: n.name ?? n.id, why: porQue[n.reason] }))
+        const porNombre = noVolverian.map(n => `${n.name} ${n.why}`).join('; ')
         return text({
           ok: false,
           // Sin nadie que vuelva no hay nada que confirmar (Codex c4 #1): sin vista previa con nombres, el catálogo no da token,
@@ -146,21 +149,18 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           // La confirmación queda atada a ESTA lista (Codex c3 #2): con confirm:true sólo vuelven los que aquí se nombraron,
           // aunque luego se libere más lugar.
           ...(preview.wouldRestore.length > 0 ? { staffVenueIds: preview.wouldRestore } : {}),
+          ...(noVolverian.length > 0 ? { wouldNotRestore: noVolverian } : {}),
           message:
-            status.suspendedByCap.total === 0
-              ? 'No hay nadie apagado por el tope de usuarios en esta sucursal.'
-              : preview.wouldRestore.length === 0 && preview.wouldNotRestore.length > 0
-                ? // Con lista, la razón de cada una (Codex c7 #5), no la de la sucursal.
-                  `Nadie de la lista volvería: ${preview.wouldNotRestore
-                    .map(n => porQue[n.reason])
-                    .filter((v, i, a) => a.indexOf(v) === i)
-                    .join('; ')}.`
+            preview.wouldRestore.length === 0 && noVolverian.length > 0
+              ? `Nadie de la lista volvería: ${porNombre}.`
+              : status.suspendedByCap.total === 0
+                ? 'No hay nadie apagado por el tope de usuarios en esta sucursal.'
                 : preview.wouldRestore.length === 0
                   ? // La razón que de verdad la frena (Codex c5 #6): mejorar el plan no ayuda si el plan tiene lugar.
                     preview.room === 0
                     ? `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero el plan ya está lleno. Para volver a activarlas, mejora el plan.`
                     : `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero ninguna está a tu alcance: tienen un puesto mayor al tuyo. Pídele a quien administra el negocio que las vuelva a activar.`
-                  : `Esto volverá a activar a ${preview.wouldRestore.length} de las ${status.suspendedByCap.total} persona(s) apagada(s) por el tope (wouldRestore). Confirma con el operador y vuelve a llamar con confirm:true y esos mismos staffVenueIds.`,
+                  : `Esto volverá a activar a ${preview.wouldRestore.length} de las ${status.suspendedByCap.total} persona(s) apagada(s) por el tope (wouldRestore).${noVolverian.length > 0 ? ` No volverían: ${porNombre}.` : ''} Confirma con el operador y vuelve a llamar con confirm:true y esos mismos staffVenueIds.`,
         })
       }
       const result = await reactivateSeatCapSuspended(venueId, {
