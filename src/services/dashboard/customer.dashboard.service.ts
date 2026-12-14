@@ -418,8 +418,8 @@ export async function createCustomer(
   venueId: string,
   data: CreateCustomerRequest,
   performedBy?: string,
-  // De dónde vino el alta, para SU renglón de bitácora (el MCP pasa `mcpProvenance`): así queda un solo renglón por alta.
-  procedencia?: Record<string, string>,
+  // `sinBitacora`: quien llama ya deja SU renglón del alta (el MCP, esperado y con su procedencia); así queda uno solo.
+  opciones?: { sinBitacora?: boolean },
 ) {
   // D15: "" es «sin ese dato» (el alta de las apps llega aquí sin Zod). Guardar "" chocaría con el único por negocio.
   const phone = data.phone || undefined
@@ -505,15 +505,17 @@ export async function createCustomer(
     customerId: customer.id,
   })
 
-  logAction({
-    // hz:a3cf9914:D28: quién hizo el alta (con «PIN al tocar» la autoriza otra persona, que queda en PERMISSION_OVERRIDE_USED).
-    staffId: performedBy,
-    venueId,
-    action: 'CUSTOMER_CREATED',
-    entity: 'Customer',
-    entityId: customer.id,
-    data: { email: customer.email, phone: customer.phone, ...procedencia },
-  })
+  if (!opciones?.sinBitacora) {
+    logAction({
+      // hz:a3cf9914:D28: quién hizo el alta (con «PIN al tocar» la autoriza otra persona, que queda en PERMISSION_OVERRIDE_USED).
+      staffId: performedBy,
+      venueId,
+      action: 'CUSTOMER_CREATED',
+      entity: 'Customer',
+      entityId: customer.id,
+      data: { email: customer.email, phone: customer.phone },
+    })
+  }
 
   // 🔴 El consentimiento SOLO se otorga vía consent.service (ledger + cache + ActivityLog
   // atómicos, Task 3). Corre DESPUÉS de crear: el cliente ya existe, así que un fallo aquí

@@ -6,7 +6,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
-import { auditMcpWrite, mcpProvenance } from '../audit'
+import { auditMcpWrite } from '../audit'
 import { planGateMessage } from '../planGate'
 import {
   CUSTOMER_EMAIL_TAKEN,
@@ -317,13 +317,13 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       try {
         // `performedBy: scope.staffId` — sin esto, createCustomer no puede atribuir el
         // ConsentEvent a nadie (mismo patrón que decideCustomerApprovalFromDashboard abajo).
-        // hz:a3cf9914:D28: el servicio escribe la bitácora del alta (con quién la hizo) y aquí sólo se le pasa la procedencia;
-        // un `auditMcpWrite` aparte dejaba dos altas a nombre del mismo empleado al filtrar la bitácora.
+        // hz:a3cf9914:D28: el servicio ya escribe la bitácora del alta con quién la hizo; aquí el renglón es el del MCP (abajo,
+        // esperado y con su procedencia), así que se le pide que no escriba el suyo: saldrían dos altas al filtrar por empleado.
         const created = await createCustomer(
           venueId,
           { firstName, lastName, email, phone, notes, tags, marketingConsent },
           scope.staffId,
-          await mcpProvenance(scope),
+          { sinBitacora: true },
         )
         // 🔴 `consentWarning` viaja cuando marketingConsent:true se pidió pero el venue no
         // tiene aviso de privacidad registrado (Task 5) — el customer SÍ se crea, pero el
@@ -333,6 +333,13 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
         const { consentWarning, ...customer } = created as typeof created & {
           consentWarning?: { code: string; reason: string }
         }
+        await auditMcpWrite(scope, {
+          action: 'CUSTOMER_CREATED',
+          entity: 'Customer',
+          entityId: customer.id,
+          venueId,
+          data: { email: email ?? null, phone: phone ?? null, name: `${firstName ?? ''} ${lastName ?? ''}`.trim() || null },
+        })
         return text({
           ok: true,
           customer: {

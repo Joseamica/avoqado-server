@@ -452,17 +452,14 @@ describe('Customer Dashboard Service', () => {
       expect(logActionMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'CUSTOMER_CREATED', staffId: 'staff-1' }))
     })
 
-    it('la bitácora CUSTOMER_CREATED guarda la procedencia que le pasan (el alta por MCP deja un solo renglón)', async () => {
+    it('con `sinBitacora` no escribe CUSTOMER_CREATED: el renglón lo deja quien llama (el MCP, uno solo)', async () => {
       prismaMock.customer.findFirst.mockResolvedValue(null)
       prismaMock.customer.create.mockResolvedValue({ ...createMockCustomer(), customerGroup: null } as any)
       logActionMock.mockClear()
 
-      await createCustomer('venue-123', { phone: '+5215500000000' }, 'staff-1', { source: 'customer-mcp' })
+      await createCustomer('venue-123', { phone: '+5215500000000' }, 'staff-1', { sinBitacora: true })
 
-      expect(logActionMock).toHaveBeenCalledTimes(1)
-      expect(logActionMock).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'CUSTOMER_CREATED', data: expect.objectContaining({ source: 'customer-mcp' }) }),
-      )
+      expect(logActionMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'CUSTOMER_CREATED' }))
     })
 
     it('should create customer with phone only (no email)', async () => {
