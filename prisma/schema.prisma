@@ -600,9 +600,10 @@ model Venue {
   // ==========================================
   // CREDIT PACKS / BUNDLES
   // ==========================================
-  creditPacks         CreditPack[]
-  creditPackPurchases CreditPackPurchase[]
-  creditTransactions  CreditTransaction[]
+  creditPacks            CreditPack[]
+  creditPackPurchases    CreditPackPurchase[]
+  creditTransactions     CreditTransaction[]
+  creditPackLineTitulars CreditPackLineTitular[]
 
   // ==========================================
   // PAYMENT LINKS
@@ -5187,6 +5188,9 @@ model OrderItem {
   creditPack         CreditPack?         @relation(fields: [creditPackId], references: [id], onDelete: Restrict)
   creditPackSnapshot Json?
   creditPackPurchase CreditPackPurchase?
+  /// Tienda en línea (hz:433063d4:D18): a quién se le entrega el paquete de este renglón. Aparte de la foto a propósito: la foto
+  /// la leen todos los lectores de renglones. Sólo la lee `titularDelRenglonEnTx`.
+  creditPackLineTitular CreditPackLineTitular?
 
   // ==========================================
   // SERIALIZED ITEM - Relation for unique barcode items
@@ -17124,6 +17128,20 @@ model CreditPackItem {
 
   @@unique([creditPackId, productId])
   @@index([creditPackId])
+}
+
+/// Tienda en línea (hz:433063d4:D18): la titular (la compradora) de un renglón que vende un paquete. Una fila por renglón.
+/// NO va en `OrderItem.creditPackSnapshot`: la foto sale entera en cada lector de renglones (panel, TPV, POS, MCP). Sin fila
+/// (la caja del POS), la titular es el cliente de la cuenta. La ÚNICA lectura es `titularDelRenglonEnTx`
+/// (`src/services/shared/creditPacksOnPaidOrder.ts`). Sin llave a `Customer` a propósito: la entrega comprueba que sea clienta
+/// del negocio y, si no, retiene el renglón.
+model CreditPackLineTitular {
+  orderItemId String    @id
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  venueId     String
+  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  customerId  String
+  createdAt   DateTime  @default(now())
 }
 
 model CreditPackPurchase {

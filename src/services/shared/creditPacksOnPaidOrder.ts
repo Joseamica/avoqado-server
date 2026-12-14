@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import { Prisma } from '@prisma/client'
+import { IvaTratamiento, Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { ACCESS_TOKEN_SECRET } from '@/config/env'
 import logger from '@/config/logger'
@@ -17,6 +17,8 @@ import type { TxConReintento } from '@/utils/serializableRetry'
  *   · `fulfillCreditPacksForOrder` corre en la MISMA transacción que deja la orden pagada;
  *   · `held > 0` ⇒ el pago queda, pero la venta NO se da por entregada en silencio: hay una `MoneyAnomaly`
  *     `CREDIT_PACK_LINE_HELD` por renglón y la Fase 1 marca la venta retenida.
+ * Tienda en línea (hz:433063d4:D18): la foto trae también la factura de cada producto (clave SAT, unidad, IVA; opcionales), y la
+ * titular del renglón va en su propia fila `CreditPackLineTitular`, nunca en la foto (la foto sale en cada lector de renglones).
  */
 
 export type CreditPackSnapshot = {
@@ -27,8 +29,17 @@ export type CreditPackSnapshot = {
   price: string
   currency: string
   validityDays: number | null
-  /** `unlimited` (D679): sólo en un renglón Ilimitado. Una foto vieja sin el campo es lo que se vendió entonces: normal. */
-  items: { productId: string; quantity: number; unlimited?: boolean }[]
+  /** `unlimited` (D679): sólo en un renglón Ilimitado. Una foto vieja sin el campo es lo que se vendió entonces: normal.
+   *  `satProductKey`, `satUnitKey`, `ivaTratamiento` (D18): la factura del producto al venderse, sólo en la foto de la tienda en
+   *  línea. Una foto sin ellos (vieja, o de la caja del POS) es válida. */
+  items: {
+    productId: string
+    quantity: number
+    unlimited?: boolean
+    satProductKey?: string | null
+    satUnitKey?: string | null
+    ivaTratamiento?: IvaTratamiento
+  }[]
 }
 
 export const CreditPackSnapshotSchema: z.ZodType<CreditPackSnapshot> = z
@@ -40,7 +51,16 @@ export const CreditPackSnapshotSchema: z.ZodType<CreditPackSnapshot> = z
     currency: z.string().min(1),
     validityDays: z.number().int().positive().nullable(),
     items: z
-      .array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(1), unlimited: z.boolean().optional() }))
+      .array(
+        z.object({
+          productId: z.string().min(1),
+          quantity: z.number().int().min(1),
+          unlimited: z.boolean().optional(),
+          satProductKey: z.string().nullable().optional(),
+          satUnitKey: z.string().nullable().optional(),
+          ivaTratamiento: z.nativeEnum(IvaTratamiento).optional(),
+        }),
+      )
       .min(1, 'La foto del paquete no trae productos')
       .refine(items => new Set(items.map(i => i.productId)).size === items.length, 'Producto repetido en la foto del paquete'),
   })
@@ -57,7 +77,7 @@ export function buildCreditPackSnapshot(pack: {
   price: Prisma.Decimal
   currency: string
   validityDays: number | null
-  items: { productId: string; quantity: number; unlimited?: boolean }[]
+  items: CreditPackSnapshot['items']
 }): CreditPackSnapshot {
   const foto: CreditPackSnapshot = {
     v: 1,
@@ -67,7 +87,15 @@ export function buildCreditPackSnapshot(pack: {
     currency: pack.currency,
     validityDays: pack.validityDays,
     // D679 (W6): la marca viaja con lo vendido. Un paquete normal sale igual que antes (sin la llave).
-    items: pack.items.map(i => ({ productId: i.productId, quantity: i.quantity, ...(i.unlimited ? { unlimited: true } : {}) })),
+    // D18: la factura, sólo si viene: la foto de la caja del POS (que no la manda) sale idéntica a hoy.
+    items: pack.items.map(i => ({
+      productId: i.productId,
+      quantity: i.quantity,
+      ...(i.unlimited ? { unlimited: true } : {}),
+      ...(i.satProductKey !== undefined ? { satProductKey: i.satProductKey } : {}),
+      ...(i.satUnitKey !== undefined ? { satUnitKey: i.satUnitKey } : {}),
+      ...(i.ivaTratamiento !== undefined ? { ivaTratamiento: i.ivaTratamiento } : {}),
+    })),
   }
   // Antes de cobrar, no después: una foto que no se podría entregar no se vende (igual que `sellPackInPerson` con un
   // paquete sin artículos).
@@ -121,6 +149,18 @@ export function leerFotoDelPaquete(token: unknown): CreditPackSnapshot | null {
 }
 
 export const CREDIT_PACK_LINE_HELD = 'CREDIT_PACK_LINE_HELD' as const
+
+/**
+ * A quién se le entrega el paquete de un renglón: su fila `CreditPackLineTitular` (tienda en línea) o, sin fila (la caja del POS),
+ * el cliente de la cuenta. La ÚNICA lectura de la titular: la usan la entrega, el retiro y el saldo a favor de la devolución.
+ */
+export async function titularDelRenglonEnTx(
+  tx: Prisma.TransactionClient,
+  p: { orderItemId: string; orderCustomerId: string | null },
+): Promise<string | null> {
+  const fila = await tx.creditPackLineTitular.findUnique({ where: { orderItemId: p.orderItemId }, select: { customerId: true } })
+  return fila?.customerId ?? p.orderCustomerId
+}
 
 /**
  * Entrega, UNA vez, los paquetes que venden los renglones de una orden ya pagada. Va DENTRO de la transacción que la deja
@@ -183,6 +223,23 @@ export async function fulfillCreditPacksForOrder(
       : []
     ).map(p => p.id),
   )
+  // La titular de cada renglón y si es clienta del negocio de la orden (D18: la de la tienda puede no ser el cliente de la cuenta).
+  // ponytail: una lectura por renglón de paquete (un folio no repite paquete); en lote si un folio llegara a traer muchos.
+  const titulares = new Map<string, string | null>()
+  for (const { linea } of lineas) {
+    titulares.set(linea.id, await titularDelRenglonEnTx(tx, { orderItemId: linea.id, orderCustomerId: order.customerId }))
+  }
+  const idsDeTitulares = [...new Set([...titulares.values()].filter((id): id is string => id != null))]
+  const clientasDelVenue = new Set(
+    (idsDeTitulares.length
+      ? await tx.customer.findMany({
+          where: { id: { in: idsDeTitulares }, venueId: order.venueId },
+          select: { id: true },
+          take: idsDeTitulares.length,
+        })
+      : []
+    ).map(c => c.id),
+  )
 
   for (const { linea, foto } of lineas) {
     // El primer motivo que aplique. Cambiar o quitar productos del paquete NO es motivo: se entrega la foto.
@@ -190,11 +247,13 @@ export async function fulfillCreditPacksForOrder(
       if (!foto.success) return { motivo: 'foto inválida' }
       if (foto.data.creditPackId !== linea.creditPackId) return { motivo: 'la foto es de otro paquete' }
       if (linea.quantity !== 1) return { motivo: `cantidad ${linea.quantity} (se vende de uno en uno)` }
-      if (!order.customerId) return { motivo: 'la orden no tiene clienta' }
+      const titular = titulares.get(linea.id) ?? null
+      if (!titular) return { motivo: 'la orden no tiene clienta' }
+      if (!clientasDelVenue.has(titular)) return { motivo: 'la titular no es clienta del negocio' }
       if (!packsDelVenue.has(foto.data.creditPackId)) return { motivo: 'el paquete no es del negocio de la orden' }
       if (foto.data.items.some(i => !productosDelVenue.has(i.productId)))
         return { motivo: 'un producto de la foto no es del negocio de la orden' }
-      return { f: foto.data, customerId: order.customerId }
+      return { f: foto.data, customerId: titular }
     }
     const r = revisar()
 
