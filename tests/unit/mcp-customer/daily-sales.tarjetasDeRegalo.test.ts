@@ -26,6 +26,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     payment: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
     venue: { findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])), findMany: jest.fn() },
     venueTenderType: { findMany: (...a: unknown[]) => mockTenders(...(a as [])) },
   },

@@ -86,6 +86,8 @@ beforeEach(() => {
   estado = 'PENDING'
   sqls = []
   ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (fn: any) => fn(prismaMock))
+  // La llegada asegura el medio «Pagado en línea»: ningún medio propio del negocio ocupa sus nombres (hz:fa9494ad:D14 c3 #7).
+  prismaMock.venueTenderType.findMany.mockResolvedValue([])
   ;(prismaMock.$queryRaw as jest.Mock).mockImplementation(async (sql: TemplateStringsArray, ...vals: unknown[]) => {
     const text = sql.join('?')
     sqls.push({ sql: text, vals })

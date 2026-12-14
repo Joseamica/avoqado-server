@@ -17,18 +17,22 @@ import fs from 'fs'
 import path from 'path'
 
 const SRC = path.resolve(__dirname, '../../../src')
-/** «Lee cobros»: una consulta de Prisma sobre Payment, SQL sobre la tabla, o la relación `payments` de una cuenta. */
+/**
+ * «Lee cobros»: una consulta de Prisma sobre Payment (también por llave única), SQL sobre la tabla, o la relación `payments` de una
+ * cuenta (en línea o con un selector con nombre, `payments: SELECT_ALGO`).
+ */
 const LEE_COBROS = [
-  /\.payment\.(aggregate|groupBy|findMany|findFirst|findFirstOrThrow|count)\(/,
+  /\.payment\.(aggregate|groupBy|findMany|findFirst|findFirstOrThrow|findUnique|findUniqueOrThrow|count)\(/,
   /\b(FROM|JOIN)\s+"Payment"/,
   /"Payment"\s+[a-z]\w{0,2}\s+(CROSS|LEFT|INNER|JOIN|WHERE)\b/,
   /\bpayments:\s*(true|\{)/,
+  /\bpayments:\s*[A-Z][A-Z0-9]*_[A-Z0-9_]*\b/,
 ]
 const TRATA_APARTE_AL_CAMBIO =
   /isExchangeCreditTenderKind\(|sqlPaymentIsNotExchangeCredit\(|WHERE_PAYMENT_IS(_NOT)?_EXCHANGE_CREDIT|'EXCHANGE_CREDIT'/
 /** Los módulos del propio Cambio, del saldo a favor y del anticipo tratan aparte a SU medio: no cuentan para el grep del Cambio. */
 const DUEÑOS_DEL_MEDIO = ['services/exchanges/', 'services/storeCredit/', 'services/reservation/']
-const NOMBRA_AL_ANTICIPO = /RESERVATION_PREPAYMENT|ReservationPrepayment|PagadoEnLinea|PAGADO_EN_LINEA|DEL_ANTICIPO/
+const NOMBRA_AL_ANTICIPO = /RESERVATION_PREPAYMENT|ReservationPrepayment|PagadoEnLinea|PAGADO_EN_LINEA|DEL_ANTICIPO|DelAnticipo/
 
 const APARTE = 'APARTE'
 type Decision = typeof APARTE | `NO-SUMA: ${string}` | `IGUAL: ${string}` | `PENDIENTE: ${string}`
@@ -43,6 +47,7 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/availableBalance.dashboard.service.ts': APARTE,
   'services/dashboard/bankReconciliation.service.ts': APARTE,
   'services/dashboard/generalStats.dashboard.service.ts': APARTE,
+  'services/dashboard/order.dashboard.service.ts': APARTE,
   'services/dashboard/paymentSummary.dashboard.service.ts': APARTE,
   'services/dashboard/refund.dashboard.service.ts': APARTE,
   'services/dashboard/refunds.dashboard.service.ts': APARTE,
@@ -61,6 +66,7 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/destinoDelReembolso.ts': APARTE,
   'services/shared/reasignarCobro.ts': APARTE,
   'services/superadmin/creditAssessment.service.ts': APARTE,
+  'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
   'services/crm/clients.service.ts':
@@ -74,12 +80,14 @@ const LECTORES: Record<string, Decision> = {
   'controllers/superadmin/ecommerceMerchants.superadmin.controller.ts':
     'NO-SUMA: cuenta cobros del comercio en línea para frenar su borrado',
   'controllers/tpv/payment.tpv.controller.ts': 'NO-SUMA: busca el cobro por id para mandar su recibo',
+  'controllers/tpv/b4bit-webhook.tpv.controller.ts': 'NO-SUMA: legacy: negocio de un cobro con cripto, por id',
   'jobs/abandoned-orders-cleanup.job.ts': 'NO-SUMA: ¿tiene cobros? para no borrar una cuenta vacía',
   'jobs/exchange-card-settlement.job.ts': 'NO-SUMA: existencia de cobro en la cuenta nueva de un Cambio',
   'jobs/playtelecomEventSimReassignment.job.ts': 'NO-SUMA: candado y reasignación de los cobros de una cuenta de SIM',
   'jobs/ventas-cobrar-abandonadas.job.ts': 'NO-SUMA: ¿tiene cobros? para anular ventas de Cobrar sin reserva',
   'mcp/tools/lateStamp.ts': 'NO-SUMA: busca la venta por id de cobro para elegirla',
   'mcp/tools/terminals.ts': 'NO-SUMA: cobros por id o llave de la solicitud a la terminal',
+  'middlewares/checkTableOwnership.middleware.ts': 'NO-SUMA: ¿la llave ya cobró esta cuenta? (idempotencia por llave)',
   'routes/campo.tpv.routes.ts': 'NO-SUMA: busca el cobro por id para validar la sucursal',
   'routes/dashboard.routes.ts': 'NO-SUMA: no lee cobros (sólo un comentario de Swagger)',
   'routes/tpv.routes.ts': 'NO-SUMA: verificación de venta de SIM del cobro; el total sale de la cuenta',
@@ -95,6 +103,7 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/testing.dashboard.service.ts': 'NO-SUMA: lista pagos de prueba y borra uno por id',
   'services/dashboard/venue.dashboard.service.ts': 'NO-SUMA: junta ids de cobros para borrar el negocio en cascada',
   'services/dashboard/venueCheckout.service.ts': 'NO-SUMA: busca el cobro de la sesión por su referencia para el recibo',
+  'services/dashboard/badReviewNotification.service.ts': 'NO-SUMA: mesero y negocio de UN cobro por id para el aviso de mala reseña',
   'services/delivery-channels/core/deliveryOrderIngestion.service.ts':
     'NO-SUMA: conteo de idempotencia antes de crear el cobro de la plataforma',
   'services/exchanges/exchange.service.ts': 'NO-SUMA: cobro original del Cambio por id',
@@ -104,13 +113,16 @@ const LECTORES: Record<string, Decision> = {
   'services/exchanges/exchangeTx.ts': 'NO-SUMA: escritor del Cambio: lecturas por id y candados',
   'services/fiscal/cogs.service.ts': 'NO-SUMA: liga insumos que regresaron con el reembolso; no suma su importe',
   'services/fiscal/deliveryFiscalDelta.ts': 'NO-SUMA: datos de devoluciones por id',
+  'services/giftCards/giftCardPayKey.ts': 'NO-SUMA: existencia de un cobro por su llave',
   'services/inventory/costoDelRegreso.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/inventory/regresoConImporte.ts': 'NO-SUMA: liga regresos de insumos con el reembolso; no suma importes',
   'services/liveDemo.service.ts': 'NO-SUMA: tope de cobros simulados de la demo',
   'services/mobile/avisoDeVentaSinRed.ts': 'NO-SUMA: datos del POS de un cobro por id',
   'services/mobile/cortesia-pendiente.mobile.service.ts': 'NO-SUMA: ¿la cuenta ya tiene pagos?',
+  'services/mobile/creditPack.mobile.service.ts': 'NO-SUMA: un cobro por id para acreditar un paquete (sin ruta que lo llame hoy)',
   'services/mobile/stockCountBase.ts': 'NO-SUMA: hora del primer cobro de la venta para fechar el kardex',
   'services/mobile/sync-recovery.mobile.service.ts': 'NO-SUMA: ¿la cuenta tiene pagos?',
+  'services/mobile/sync.mobile.service.ts': 'NO-SUMA: ¿el intento ya cobró esta cuenta? (idempotencia por llave)',
   'services/moneyCases/casosDelVigilante.ts':
     'NO-SUMA: id del último cobro como evidencia, existencia de REFUND, montos por id de cobros con tarjeta',
   'services/moneyCases/cobrosEnSucursalSinVentas.ts': 'NO-SUMA: monto por id del cobro del aviso; la llegada no escribe ese aviso',
@@ -174,7 +186,6 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/customer.dashboard.service.ts': 'IGUAL: lo pagado de la cuenta para saber cuánto falta',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
   'services/dashboard/manualPayment.service.ts': 'IGUAL: cobros de la cuenta para su saldo; llaves de idempotencia',
-  'services/dashboard/order.dashboard.service.ts': 'IGUAL: saldo y detalle de UNA cuenta; sin totales por fecha',
   'services/dashboard/sale-verification.dashboard.service.ts': 'IGUAL: ventas de SIMs; esas tiendas no tienen reservas con anticipo',
   'services/dashboard/sale-verification.org.dashboard.service.ts': 'IGUAL: ventas de SIMs; sin reservas con anticipo',
   'services/dashboard/sales-by-item.dashboard.service.ts': 'IGUAL: ventas por artículo; el cobro sólo reparte la venta por método',
@@ -220,6 +231,8 @@ const LECTORES: Record<string, Decision> = {
     'IGUAL: efectivo por method CASH; lo demás, ventas por vendedor y lo pagado de la cuenta',
   'services/payments/comisionPorCalcular.ts': 'IGUAL: el anticipo nunca lleva costo pendiente',
   'services/payments/deferredTransactionCost.service.ts': 'IGUAL: EXTERNAL_RECORDED ya no genera obligación',
+  'services/payments/transactionCost.service.ts':
+    'IGUAL: costo de UN cobro por id; EXTERNAL_RECORDED no genera costo ni, sin él, su reverso',
   'services/payments/settlementCalculation.service.ts': 'IGUAL: exige transacción y costo; el anticipo no tiene ninguno',
   'services/pos-sync/posSyncOrder.service.ts': 'IGUAL: legacy: SoftRestaurant',
   'services/referrals/referralReversalPolicy.service.ts': 'IGUAL: deshacer la llegada anula la cuenta y eso revierte el referido',
@@ -237,7 +250,6 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/setCajaDelAparato.ts': 'IGUAL: sólo efectivo del aparato',
   'services/shared/ticketTotals.ts': 'IGUAL: el anticipo es cobro de la venta en el ticket, como un abono',
   'services/shared/ventasDelTurno.ts': 'IGUAL: sólo cobros con turno; el anticipo nace sin turno',
-  'services/superadmin/dashboard.service.ts': 'IGUAL: conteo y volumen crudo de 24 h de todas las filas (no es dinero)',
   'services/superadmin/earnings.service.ts': 'IGUAL: sólo costos y cobros de pedidos en línea',
   'services/superadmin/paymentAnalytics.service.ts': 'IGUAL: parte de los costos de cobro; el anticipo no tiene costo',
   'services/superadmin/rateCorrection/rateCorrectionApply.ts': 'IGUAL: filtra un comercio y method no CASH',

@@ -45,6 +45,9 @@ const MOTIVO =
   'El cliente pagó en línea un anticipo que esta cuenta no trae aplicado: si en caja pagó la cuenta completa, devuélvele el anticipo (se cobró dos veces); si todavía debe, cóbrale sólo lo que falta. Ciérralo «Devuelto» con la referencia o «Explicado»'
 const CAUSA_PAGADO_DESPUES =
   'El anticipo se pagó después de abrir la cuenta (se ligó antes del pago, o el aviso del pago llegó tras la llegada): la cuenta nunca lo trajo'
+/** La franja de la holgura: la fecha del pago es ANTERIOR a la cuenta, así que no se afirma el orden (c3 #2). */
+const CAUSA_PAGADO_CASI_A_LA_VEZ =
+  'El anticipo quedó pagado minutos antes de nacer la cuenta y la cuenta no lo trae: el pago y la cuenta se cruzaron, o la cuenta se abrió sin aplicar el anticipo'
 const CAUSA_DESHECHA =
   'Se deshizo la llegada (su anticipo se anuló) y la cuenta volvió a abrirse con un cobro posterior: ya no trae el anticipo'
 
@@ -107,10 +110,15 @@ export async function abrirCasosDeAnticiposSinAplicarEn(db: Pick<Prisma.Transact
   return abrirCasos(
     db,
     filas.map((r): CasoNuevo => {
-      const pagadoDespues =
-        r.deposito_pagado !== null &&
-        new Date(r.deposito_pagado).getTime() > new Date(r.cuenta_abierta).getTime() - HOLGURA_DEL_PAGO_MIN * 60_000
-      const causa = [r.deshecha ? CAUSA_DESHECHA : null, pagadoDespues ? CAUSA_PAGADO_DESPUES : null].filter(Boolean).join(' · ')
+      const pagado = r.deposito_pagado === null ? null : new Date(r.deposito_pagado).getTime()
+      const abierta = new Date(r.cuenta_abierta).getTime()
+      const porLaFecha =
+        pagado === null || pagado <= abierta - HOLGURA_DEL_PAGO_MIN * 60_000
+          ? null
+          : pagado > abierta
+            ? CAUSA_PAGADO_DESPUES
+            : CAUSA_PAGADO_CASI_A_LA_VEZ
+      const causa = [r.deshecha ? CAUSA_DESHECHA : null, porLaFecha].filter(Boolean).join(' · ')
       return {
         category: CATEGORIA_ANTICIPO_SIN_APLICAR,
         key: llaveDeAnticipoSinAplicar(r.order_id),

@@ -9,6 +9,15 @@ export function isReservationPrepaymentTenderKind(systemKind: string | null | un
   return systemKind === 'RESERVATION_PREPAYMENT'
 }
 
+/**
+ * Los pagos sin el reverso de «Deshacer llegada» (un REFUND con el medio «Pagado en línea»): no le regresó dinero a nadie (el anticipo
+ * vuelve a la reserva), así que no cuenta como devolución en `refundState`/`refundedAmount`. Una devolución real sigue. Una sola regla
+ * para el MCP (`find_order`, órdenes recientes) y el panel (detalle y lista de cuentas); quien la use debe leer `tenderType.systemKind`.
+ */
+export const sinReversoDelAnticipo = <P extends { type: string | null; tenderType?: { systemKind: string | null } | null }>(
+  pagos: readonly P[],
+): P[] => pagos.filter(p => !(p.type === 'REFUND' && isReservationPrepaymentTenderKind(p.tenderType?.systemKind)))
+
 /** Lo que ve quien intenta devolver, mover o cobrar con ese pago desde la caja, la terminal, el panel o el MCP. */
 export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
   'Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.'

@@ -15,6 +15,8 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.venueTenderType.findFirst.mockReset()
+    // Los nombres ocupados por medios PROPIOS del negocio (una sola consulta con tope); por default, ninguno.
+    prismaMock.venueTenderType.findMany.mockReset().mockResolvedValue([])
     prismaMock.venueTenderType.create.mockReset()
     prismaMock.venueTenderTypeRevision.findFirst.mockReset()
   })
@@ -31,7 +33,7 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
   })
 
   it('lo crea oculto en el POS, fuera del cajón, sin propina, sin forma SAT y con su revisión 1 en la MISMA escritura', async () => {
-    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null)
     prismaMock.venueTenderType.create.mockResolvedValue({ id: 'tt-linea', revision: 1 })
 
     await expect(ensureReservationPrepaymentTender(prismaMock, VENUE)).resolves.toEqual({ id: 'tt-linea', revision: 1 })
@@ -61,7 +63,8 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
   })
 
   it('si el negocio ya tiene un medio PROPIO llamado «Pagado en línea», el de sistema usa el nombre alterno', async () => {
-    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'tt-propio' })
+    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null)
+    prismaMock.venueTenderType.findMany.mockResolvedValue([{ normalizedName: 'pagado en linea' }])
     prismaMock.venueTenderType.create.mockResolvedValue({ id: 'tt-linea', revision: 1 })
 
     await ensureReservationPrepaymentTender(prismaMock, VENUE)
@@ -71,11 +74,34 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
     })
   })
 
+  it('🔴 si el negocio ya tiene medios propios con los DOS nombres, elige uno libre sin renombrar los suyos (c3 #7)', async () => {
+    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null)
+    prismaMock.venueTenderType.findMany.mockResolvedValue([
+      { normalizedName: 'pagado en linea' },
+      { normalizedName: 'pagado en linea (avoqado)' },
+    ])
+    prismaMock.venueTenderType.create.mockResolvedValue({ id: 'tt-linea', revision: 1 })
+
+    await expect(ensureReservationPrepaymentTender(prismaMock, VENUE)).resolves.toEqual({ id: 'tt-linea', revision: 1 })
+    const data = prismaMock.venueTenderType.create.mock.calls[0][0].data
+    expect(data).toMatchObject({ name: 'Pagado en línea (Avoqado 2)', normalizedName: 'pagado en linea (avoqado 2)' })
+    expect(data.revisions.create.name).toBe('Pagado en línea (Avoqado 2)')
+    expect(prismaMock.venueTenderType.update).not.toHaveBeenCalled()
+  })
+
+  it('todos los nombres del tope ocupados ⇒ truena con un mensaje que dice qué hacer (no crea nada)', async () => {
+    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null)
+    const consulta = () => prismaMock.venueTenderType.findMany.mock.calls[0][0]
+    prismaMock.venueTenderType.findMany.mockImplementation((async (args: any) =>
+      args.where.normalizedName.in.map((normalizedName: string) => ({ normalizedName }))) as never)
+
+    await expect(ensureReservationPrepaymentTender(prismaMock, VENUE)).rejects.toThrow(/renombra/)
+    expect(prismaMock.venueTenderType.create).not.toHaveBeenCalled()
+    expect(consulta()).toMatchObject({ where: { venueId: VENUE }, take: consulta().where.normalizedName.in.length })
+  })
+
   it('dos llegadas que lo crean a la vez: la perdedora (P2002) devuelve el de la ganadora, nunca un 500', async () => {
-    prismaMock.venueTenderType.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: 'tt-ganador', revision: 1 })
+    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'tt-ganador', revision: 1 })
     prismaMock.venueTenderType.create.mockRejectedValue({ code: 'P2002' })
 
     await expect(ensureReservationPrepaymentTender(prismaMock, VENUE)).resolves.toEqual({ id: 'tt-ganador', revision: 1 })

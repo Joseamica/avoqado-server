@@ -641,6 +641,17 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
     })
   })
 
+  it('el pago quedó sellado minutos ANTES de la cuenta (la holgura) ⇒ la causa dice lo que se ve, sin afirmar que se pagó después (c3 #2)', async () => {
+    responder({ anticipos: [anticipo({ deposito_pagado: new Date('2026-12-14T17:50:00Z') })] })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+    await casos.abrirCasosPorDetectores([])
+
+    const { observedState } = casoDeAnticipo()!.data[0]
+    expect(observedState.causa).toContain('minutos antes de nacer la cuenta')
+    expect(observedState.causa).not.toContain('después de abrir la cuenta')
+  })
+
   it('una cuenta a la que se le deshizo el anticipo y volvió a abrirse ⇒ su causa lo dice', async () => {
     responder({ anticipos: [anticipo({ deshecha: true, deposito_pagado: new Date('2026-12-10T12:00:00Z') })] })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })

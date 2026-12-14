@@ -14,7 +14,7 @@ import { hasPermission } from '@/services/access/access.service'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { summarizeRefunds } from '@/services/shared/orderBalance'
-import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
+import { sinReversoDelAnticipo } from '@/services/reservation/reservationPrepaymentPredicates'
 import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
 import { FUERA_LA_CUENTA_UNIDA } from '@/services/shared/cuentaUnida'
 import AppError from '@/errors/AppError'
@@ -55,9 +55,6 @@ const ORDER_TYPE_MAP: Record<string, OrderType> = {
 //   - all venues     → restrict to the venues where the caller actually holds orders:read,
 //     so a low-role staffer can't reconstruct org-wide revenue via search_orders/list.
 // Exportado para que `voided_items` (voidedItems.ts) use EXACTAMENTE la misma regla de alcance.
-// hz:fa9494ad:D14: el reverso de «Deshacer llegada» no le regresó dinero a nadie (el anticipo vuelve a la reserva): no es devolución.
-const sinReversoDelAnticipo = <P extends { type: string | null; tenderType?: { systemKind: string | null } | null }>(pagos: readonly P[]) =>
-  pagos.filter(p => !(p.type === 'REFUND' && isReservationPrepaymentTenderKind(p.tenderType?.systemKind)))
 
 export const orderReadableVenuesFor =
   (guard: ReturnType<typeof createGuard>, scope: McpScope) =>

@@ -8,8 +8,10 @@
  */
 import { registerSalesTools } from '../../../src/mcp/tools/sales'
 import type { McpScope } from '../../../src/mcp/scope'
+import { sqlCuentaQueEsVenta } from '../../../src/services/dashboard/salesSummaryPoblacion'
 
 const mockGroupBy = jest.fn()
+const mockQueryRaw = jest.fn()
 const mockVenueFind = jest.fn()
 
 jest.mock('@/services/access/access.service', () => ({
@@ -33,6 +35,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     payment: { groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
+    $queryRaw: (...a: unknown[]) => mockQueryRaw(...(a as [])),
     venue: { findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])), findMany: jest.fn() },
     venueTenderType: { findMany: jest.fn().mockResolvedValue([]) },
   },
@@ -61,25 +64,36 @@ const fila = (method: string, type: string, amount: number, tenderTypeId: string
   _count: { _all: 1 },
 })
 const json = (w: unknown) => JSON.stringify(w)
-/** La base contesta como Postgres: sin la marca que lo excluye, el grupo trae el anticipo (o su reverso). */
-function baseCon(cobros: ReturnType<typeof fila>[], aplicadoVivo: number) {
+type Anticipo = { amount: number; cuentaEsVenta: boolean }
+/**
+ * La base contesta como Postgres: sin la marca que lo excluye, el grupo trae el anticipo (o su reverso); la suma de lo aplicado
+ * trae todas las cuentas vivas salvo que pida la MISMA bandera de venta del panel (c3 #4).
+ */
+function baseCon(cobros: ReturnType<typeof fila>[], anticipos: Anticipo[]) {
   mockGroupBy.mockImplementation(async ({ by, where }: { by: string[]; where: unknown }) => {
     if (by.includes('tenderTypeId'))
       return json(where).includes('{"not":"RESERVATION_PREPAYMENT"}') ? cobros.filter(c => c.tenderTypeId !== 'tender-anticipo') : cobros
-    if (json(where).includes('"systemKind":"RESERVATION_PREPAYMENT"'))
-      return aplicadoVivo ? [{ venueId: 'v1', _sum: { amount: aplicadoVivo } }] : []
+    // Un filtro de Prisma sólo ve «cuenta viva»: no sabe si la cuenta ya es venta.
+    if (json(where).includes('"systemKind":"RESERVATION_PREPAYMENT"') && anticipos.length)
+      return [{ venueId: 'v1', _sum: { amount: anticipos.reduce((s, x) => s + x.amount, 0) } }]
     return []
+  })
+  mockQueryRaw.mockImplementation(async (consulta: { sql: string }) => {
+    if (!consulta.sql.includes("'RESERVATION_PREPAYMENT'")) return []
+    const cuentan = consulta.sql.includes(sqlCuentaQueEsVenta('o')) ? anticipos.filter(a => a.cuentaEsVenta) : anticipos
+    return cuentan.length ? [{ venueId: 'v1', aplicado: cuentan.reduce((s, a) => s + a.amount, 0) }] : []
   })
 }
 
 beforeEach(() => {
   mockGroupBy.mockReset()
+  mockQueryRaw.mockReset()
   mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City', currency: 'MXN' })
 })
 
 it('🔴 el día de la llegada: lo cobrado no trae el anticipo y lo aplicado sale aparte', async () => {
   // Cuenta de $116: $50 los pagó la clienta en línea al reservar, $66 en efectivo al llegar.
-  baseCon([fila('CASH', 'REGULAR', 66, null), fila('OTHER', 'REGULAR', 50, 'tender-anticipo')], 50)
+  baseCon([fila('CASH', 'REGULAR', 66, null), fila('OTHER', 'REGULAR', 50, 'tender-anticipo')], [{ amount: 50, cuentaEsVenta: true }])
   const out = parse(await handlers.get('daily_sales')!({ venueId: 'v1', date: '2026-12-10' }, {}))
   expect(out.gross).toBe(66)
   expect(out.byMethod).toEqual({ CASH: 66 })
@@ -89,7 +103,7 @@ it('🔴 el día de la llegada: lo cobrado no trae el anticipo y lo aplicado sal
 })
 
 it('🔴 «Deshacer llegada» otro día no resta dinero de ese día', async () => {
-  baseCon([fila('OTHER', 'REFUND', -50, 'tender-anticipo')], 0)
+  baseCon([fila('OTHER', 'REFUND', -50, 'tender-anticipo')], [])
   const out = parse(await handlers.get('daily_sales')!({ venueId: 'v1', date: '2026-12-11' }, {}))
   expect(out.gross).toBe(0)
   expect(out.byMethod).toEqual({})
@@ -97,10 +111,28 @@ it('🔴 «Deshacer llegada» otro día no resta dinero de ese día', async () =
   expect(out.reservationPrepaymentsApplied).toBe(0)
 })
 
-it('lo aplicado sólo cuenta cuentas vivas (una llegada deshecha no es venta)', async () => {
-  baseCon([], 0)
+it('🔴 una cuenta de $880 con $300 de anticipo que todavía debe ⇒ lo aplicado da 0, como el panel (c3 #4)', async () => {
+  baseCon([fila('OTHER', 'REGULAR', 300, 'tender-anticipo')], [{ amount: 300, cuentaEsVenta: false }])
+  const out = parse(await handlers.get('daily_sales')!({ venueId: 'v1', date: '2026-12-10' }, {}))
+  expect(out.gross).toBe(0)
+  expect(out.reservationPrepaymentsApplied).toBe(0)
+  expect(out.totalsByCurrency[0]).toMatchObject({ reservationPrepaymentsApplied: 0 })
+})
+
+it('🔴 la misma cuenta ya cubierta ($580 en caja) ⇒ lo aplicado da 300', async () => {
+  baseCon([fila('CASH', 'REGULAR', 580, null), fila('OTHER', 'REGULAR', 300, 'tender-anticipo')], [{ amount: 300, cuentaEsVenta: true }])
+  const out = parse(await handlers.get('daily_sales')!({ venueId: 'v1', date: '2026-12-10' }, {}))
+  expect(out.gross).toBe(580)
+  expect(out.reservationPrepaymentsApplied).toBe(300)
+})
+
+it('lo aplicado: la bandera de venta del panel (una llegada deshecha o una cuenta que debe no es venta), en la ventana del día', async () => {
+  baseCon([], [])
   await handlers.get('daily_sales')!({ venueId: 'v1', date: '2026-12-10' }, {})
-  const consulta = mockGroupBy.mock.calls.find(([a]) => json(a.where).includes('"systemKind":"RESERVATION_PREPAYMENT"'))
+  const consulta = mockQueryRaw.mock.calls.find(([c]) => c.sql.includes("'RESERVATION_PREPAYMENT'"))?.[0]
   expect(consulta).toBeDefined()
-  expect(json(consulta![0].where)).toContain('"status":{"notIn":["CANCELLED","DELETED"]}')
+  expect(consulta.sql).toContain(sqlCuentaQueEsVenta('o'))
+  expect(consulta.sql).toContain(`o.status NOT IN ('CANCELLED', 'DELETED')`)
+  expect(consulta.sql).toContain(`p.status = 'COMPLETED'`)
+  expect(consulta.values).toContain('v1')
 })

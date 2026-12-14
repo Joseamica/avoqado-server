@@ -161,7 +161,9 @@ describe('D14 · anticipo pagado en línea que la cuenta viva no trae', () => {
 
     const [caso] = await casosDe(o.id)
     expect(caso).toBeDefined()
-    expect((caso.observedState as { causa: string }).causa).toContain('después de abrir la cuenta')
+    // La causa dice lo que se ve sin afirmar el orden: la fecha del pago es ANTERIOR a la cuenta (c3 #2).
+    expect((caso.observedState as { causa: string }).causa).toContain('minutos antes de nacer la cuenta')
+    expect((caso.observedState as { causa: string }).causa).not.toContain('después de abrir la cuenta')
   })
 
   it('no abre la cuenta histórica: el anticipo se pagó antes de nacer la cuenta y nunca se deshizo', async () => {

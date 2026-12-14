@@ -17,6 +17,16 @@ export { isReservationPrepaymentTenderKind } from './reservationPrepaymentPredic
 
 const SYSTEM_KIND = 'RESERVATION_PREPAYMENT' as const
 
+/**
+ * Los nombres que prueba, en orden, sin renombrar nunca un medio PROPIO del negocio (c3 #7: con «Pagado en línea» y «Pagado en línea
+ * (Avoqado)» ya ocupados, la cuenta de la llegada no nacía). Tope corto: más medios propios con estos nombres no es un caso real.
+ */
+const NOMBRES_DEL_MEDIO = [
+  NOMBRE_MEDIO_PAGADO_EN_LINEA,
+  NOMBRE_MEDIO_PAGADO_EN_LINEA_ALTERNO,
+  ...[2, 3, 4, 5].map(n => `Pagado en línea (Avoqado ${n})`),
+]
+
 /** Llamar con el cliente GLOBAL, fuera de transacciones de dinero: el `create` puede chocar en una carrera (P2002). */
 export async function ensureReservationPrepaymentTender(
   db: Prisma.TransactionClient | PrismaClient,
@@ -28,11 +38,17 @@ export async function ensureReservationPrepaymentTender(
   })
   if (existente) return existente
 
-  const nombreOcupado = await db.venueTenderType.findFirst({
-    where: { venueId, normalizedName: normalizeTenderName(NOMBRE_MEDIO_PAGADO_EN_LINEA) },
-    select: { id: true },
+  const ocupados = await db.venueTenderType.findMany({
+    where: { venueId, normalizedName: { in: NOMBRES_DEL_MEDIO.map(normalizeTenderName) } },
+    select: { normalizedName: true },
+    take: NOMBRES_DEL_MEDIO.length,
   })
-  const nombre = nombreOcupado ? NOMBRE_MEDIO_PAGADO_EN_LINEA_ALTERNO : NOMBRE_MEDIO_PAGADO_EN_LINEA
+  const nombre = NOMBRES_DEL_MEDIO.find(n => !ocupados.some(o => o.normalizedName === normalizeTenderName(n)))
+  if (!nombre) {
+    throw new Error(
+      `El negocio ${venueId} ya usa todos los nombres de «Pagado en línea» en sus formas de pago: renombra una para abrir la cuenta con su anticipo.`,
+    )
+  }
 
   try {
     return await db.venueTenderType.create({

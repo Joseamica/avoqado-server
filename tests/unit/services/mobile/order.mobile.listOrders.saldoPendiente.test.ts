@@ -82,3 +82,28 @@ describe('D12 · saldo por cobrar en la lista', () => {
       expect(fila).toHaveProperty(k)
   })
 })
+
+// hz:fa9494ad:D14 (Codex c3 #5) · el reverso de «Deshacer llegada» no le devolvió dinero a nadie: la lista no dice «Reembolsado».
+describe('lista del POS con una llegada deshecha', () => {
+  const ANTICIPO = { systemKind: 'RESERVATION_PREPAYMENT' }
+  it('🔴 el reverso del anticipo no cuenta como devolución', async () => {
+    const o = orden({
+      status: 'CANCELLED',
+      payments: [
+        { ...pago(100), method: 'OTHER', tenderType: ANTICIPO },
+        { ...pago(-100, 0, 'REFUND'), method: 'OTHER', tenderType: ANTICIPO },
+      ],
+    })
+    prismaMock.order.findMany.mockResolvedValue([o])
+    const fila = (await listOrders('v1', { page: 1, pageSize: 20 })).data[0]
+    expect(fila.refundState).toBe('NONE')
+    expect(fila.refundedAmount).toBe(0)
+  })
+
+  it('una devolución real sigue contando (regresión)', async () => {
+    prismaMock.order.findMany.mockResolvedValue([orden({ payments: [pago(100), pago(-100, 0, 'REFUND')] })])
+    const fila = (await listOrders('v1', { page: 1, pageSize: 20 })).data[0]
+    expect(fila.refundState).toBe('FULL')
+    expect(fila.refundedAmount).toBe(100)
+  })
+})

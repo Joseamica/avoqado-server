@@ -37,6 +37,8 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     payment: { findMany: (...a: unknown[]) => mockFindMany(...(a as [])), groupBy: (...a: unknown[]) => mockGroupBy(...(a as [])) },
+    // «Pagado en línea» aplicado (hz:fa9494ad:D14, c3 #4): su suma va por SQL con la bandera de venta del panel.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     venue: {
       findUnique: (...a: unknown[]) => mockVenueFind(...(a as [])),
       findMany: (...a: unknown[]) => mockVenuesFind(...(a as [])),
@@ -196,8 +198,9 @@ it('separa monedas en el resumen general sin inventar conversión ni sumar MXN c
       expect.objectContaining({ currency: 'USD', gross: 50 }),
     ]),
   )
-  // ventas, tarjetas cargadas, el dinero de tarjetas por comercio y lo pagado en línea (hz:fa9494ad:D14): cuatro consultas, nunca
-  // una por sucursal
-  expect(mockGroupBy).toHaveBeenCalledTimes(4)
+  // ventas, tarjetas cargadas y el dinero de tarjetas por comercio (tres agrupaciones), más lo pagado en línea (hz:fa9494ad:D14, c3 #4:
+  // una consulta SQL con la bandera de venta del panel): nunca una por sucursal
+  expect(mockGroupBy).toHaveBeenCalledTimes(3)
+  expect(jest.requireMock('@/utils/prismaClient').default.$queryRaw).toHaveBeenCalledTimes(1)
   expect(out.completedCount).toBe(3)
 })
