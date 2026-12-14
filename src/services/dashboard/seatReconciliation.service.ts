@@ -384,6 +384,25 @@ const APAGADOS_POR_EL_TOPE = (venueId: string) =>
 /** Lo que el aviso de Equipo enseña: cuántos son y los nombres de los últimos en apagarse. */
 const NOMBRES_EN_EL_AVISO = 20
 
+export interface SeatCapSuspendedPerson {
+  id: string
+  firstName: string
+  lastName: string
+  role: StaffRole
+  since: Date | null
+}
+
+const PERSONA_DEL_AVISO = {
+  id: true,
+  role: true,
+  endDate: true,
+  staff: { select: { firstName: true, lastName: true } },
+} satisfies Prisma.StaffVenueSelect
+
+function personaDelAviso(row: Prisma.StaffVenueGetPayload<{ select: typeof PERSONA_DEL_AVISO }>): SeatCapSuspendedPerson {
+  return { id: row.id, firstName: row.staff.firstName, lastName: row.staff.lastName, role: row.role, since: row.endDate }
+}
+
 /**
  * Nunca a alguien de rango mayor que quien toca, con el rango COMPLETO (`rangoSegunSusCargos`): su ficha, ser dueña de la
  * organización o superadmin en cualquier sucursal (Codex p2 #2), como la edición de una ficha en Equipo.
@@ -410,7 +429,7 @@ async function quienesVolverian(
   db: Prisma.TransactionClient,
   venueId: string,
   opts: { callerRole: StaffRole; staffVenueIds?: string[] },
-): Promise<{ cap: number | null; room: number | null; ids: string[] }> {
+): Promise<{ cap: number | null; room: number | null; ids: string[]; people: SeatCapSuspendedPerson[] }> {
   const cap = await getVenueSeatCap(venueId)
   let room: number | null = null
   if (cap !== null) {
@@ -422,7 +441,7 @@ async function quienesVolverian(
     ])
     room = Math.max(0, cap - active - pending)
   }
-  if (room === 0) return { cap, room, ids: [] }
+  if (room === 0) return { cap, room, ids: [], people: [] }
   const rows = await db.staffVenue.findMany({
     where: {
       AND: [
@@ -433,18 +452,19 @@ async function quienesVolverian(
     },
     orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
     take: Math.min(room ?? NOMBRES_EN_EL_AVISO, opts.staffVenueIds?.length ?? NOMBRES_EN_EL_AVISO),
-    select: { id: true },
+    select: PERSONA_DEL_AVISO,
   })
-  return { cap, room, ids: rows.map(row => row.id) }
+  const people = rows.map(personaDelAviso)
+  return { cap, room, ids: people.map(p => p.id), people }
 }
 
 /** Vista previa de «Volver a activarlas» (el MCP la enseña antes de confirmar): quiénes volverían, sin escribir nada. */
 export async function previewSeatCapReactivation(
   venueId: string,
   opts: { callerRole: StaffRole; staffVenueIds?: string[] },
-): Promise<{ cap: number | null; room: number | null; wouldRestore: string[] }> {
-  const { cap, room, ids } = await quienesVolverian(prisma, venueId, opts)
-  return { cap, room, wouldRestore: ids }
+): Promise<{ cap: number | null; room: number | null; wouldRestore: string[]; people: SeatCapSuspendedPerson[] }> {
+  const { cap, room, ids, people } = await quienesVolverian(prisma, venueId, opts)
+  return { cap, room, wouldRestore: ids, people }
 }
 
 /**
@@ -466,20 +486,29 @@ export async function reactivateSeatCapSuspended(
     let restored: string[] = []
     if (ids.length > 0) {
       const rows = await tx.staffVenue.updateManyAndReturn({
-        where: { AND: [APAGADOS_POR_EL_TOPE(venueId), { id: { in: ids } }] },
+        // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3): si soporte la ascendió entre leer y escribir, no se prende.
+        where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: ids } }] },
         data: { active: true, endDate: null, deactivatedBySeatCap: false },
         select: { id: true },
       })
       restored = rows.map(row => row.id)
     }
     if (restored.length > 0) {
-      await writeLegacyActivityAuditTx(tx, {
-        staffId: opts.actorStaffId,
-        venueId,
-        action: 'SEAT_CAP_RESTORED',
-        entity: 'Venue',
-        entityId: venueId,
-        data: { restored, cap, reason: 'OWNER', ...opts.auditData } as Prisma.InputJsonValue,
+      // Bitácora clasificada (Codex c3 #7): con la organización y `actorStaffId`, quién lo hizo no se pierde si después se
+      // borra su cuenta (la baja definitiva respeta esa referencia), como el check-in de una reserva.
+      const { organizationId } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { organizationId: true } })
+      await tx.activityLog.create({
+        data: {
+          actorType: 'HUMAN',
+          organizationId,
+          staffId: opts.actorStaffId,
+          actorStaffId: opts.actorStaffId,
+          venueId,
+          action: 'SEAT_CAP_RESTORED',
+          entity: 'Venue',
+          entityId: venueId,
+          data: { restored, cap, reason: 'OWNER', ...opts.auditData } as Prisma.InputJsonValue,
+        },
       })
     }
     const remaining = await tx.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) })
@@ -522,10 +551,18 @@ export async function clearPendingReconciliation(venueId: string): Promise<boole
 export interface SeatCapSuspended {
   total: number
   /** The most recently turned off first, at most {@link NOMBRES_EN_EL_AVISO}; `total` always counts them all. */
-  people: Array<{ id: string; firstName: string; lastName: string; role: StaffRole; since: Date | null }>
+  people: SeatCapSuspendedPerson[]
+  /**
+   * Exactly who «Volver a activarlas» would bring back NOW for the person asking: room in the plan and their reach (Codex c3
+   * #1 and #8). The notice names them all and the button sends these ids. Only when the caller's role is known.
+   */
+  wouldRestore?: SeatCapSuspendedPerson[]
 }
 
-export async function getVenueSeatStatus(venueId: string): Promise<{
+export async function getVenueSeatStatus(
+  venueId: string,
+  opts: { callerRole?: StaffRole } = {},
+): Promise<{
   cap: number | null
   active: number
   pending: number
@@ -547,21 +584,15 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
       where: APAGADOS_POR_EL_TOPE(venueId),
       orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
       take: NOMBRES_EN_EL_AVISO,
-      select: { id: true, role: true, endDate: true, staff: { select: { firstName: true, lastName: true } } },
+      select: PERSONA_DEL_AVISO,
     }),
   ])
   const current = active + pending
   // Unlimited (cap null) is always allowed; otherwise allowed only while current < cap.
   const allowed = cap === null ? true : current < cap
-  const suspendedByCap: SeatCapSuspended = {
-    total: suspendedTotal,
-    people: suspended.map(row => ({
-      id: row.id,
-      firstName: row.staff.firstName,
-      lastName: row.staff.lastName,
-      role: row.role,
-      since: row.endDate,
-    })),
+  const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
+  if (opts.callerRole && suspendedTotal > 0) {
+    suspendedByCap.wouldRestore = (await quienesVolverian(prisma, venueId, { callerRole: opts.callerRole })).people
   }
   return { cap, active, pending, current, allowed, exempt, suspendedByCap }
 }

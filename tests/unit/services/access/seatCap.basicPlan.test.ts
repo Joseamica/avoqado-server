@@ -166,6 +166,7 @@ beforeEach(() => {
     return { count: hit.length }
   })
   prismaMock.activityLog.create.mockResolvedValue({})
+  prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
   prismaMock.hybridContract.findMany.mockImplementation(async (a: any) => {
     const w = a.where.grants?.some
     if (!w) return [] // otras lecturas de contratos (los vencidos de endLapsedHybridContracts se ponen por prueba)
@@ -445,7 +446,10 @@ describe('volver a cubrir: nadie vuelve solo, la dueña los regresa (hz:4f44541a
     await laDuenaLasReactiva()
     expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        actorType: 'HUMAN',
+        organizationId: 'org_1',
         staffId: 'st_0',
+        actorStaffId: 'st_0',
         venueId: VENUE,
         action: 'SEAT_CAP_RESTORED',
         entity: 'Venue',

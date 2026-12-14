@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17",
+  "sourceRef": "35cad45152eb5e658cf300243b5cd378b77f23f6",
   "version": "main",
   "pasos": [
     {
@@ -419,17 +419,17 @@
     {
       "ruta": "Problema: volver a activarlas en Equipo (botón)",
       "archivo": "src/locales/es/team.json",
-      "linea": 147
+      "linea": 152
     },
     {
       "ruta": "Problema: plan lleno → Mejora tu plan",
       "archivo": "src/locales/es/team.json",
-      "linea": 149
+      "linea": 154
     },
     {
       "ruta": "Problema: el aviso en Equipo",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 991
+      "linea": 993
     }
   ],
   "aparato": {

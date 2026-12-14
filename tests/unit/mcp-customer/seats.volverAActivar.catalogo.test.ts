@@ -1,0 +1,88 @@
+/**
+ * «Volver a activarlas» por el MCP atravesando el catálogo REAL (hz:4f44541a:D13, Codex c3 #2): la confirmación queda atada a
+ * las personas que la vista previa NOMBRÓ. Si después se libera más lugar, confirmar con la lista original no prende a nadie más.
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { configureToolCatalog } from '@/mcp/catalog'
+import type { McpScope } from '@/mcp/scope'
+import { registerSeatTools } from '@/mcp/tools/seats'
+
+const mockPreview = jest.fn()
+const mockReactivate = jest.fn()
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  getVenueSeatStatus: jest.fn().mockResolvedValue({ suspendedByCap: { total: 2, people: [] } }),
+  previewSeatCapReactivation: (...a: unknown[]) => mockPreview(...a),
+  reactivateSeatCapSuspended: (...a: unknown[]) => mockReactivate(...a),
+  getDowngradePreview: jest.fn(),
+  scheduleDowngradeToFree: jest.fn(),
+}))
+jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn(), mcpProvenance: async () => ({ source: 'customer-mcp' }) }))
+jest.mock('@/services/access/access.service', () => ({
+  hasPermission: (access: { corePermissions: string[] }, permission: string) => access.corePermissions.includes(permission),
+}))
+
+const venueId = 'cm12345678901234567890123'
+const ana = 'cm52345678901234567890123'
+const beto = 'cm62345678901234567890123'
+const scope: McpScope = {
+  staffId: 'cm32345678901234567890123',
+  activeOrg: 'cm42345678901234567890123',
+  scopes: ['mcp:read', 'mcp:write'],
+  allowedVenueIds: [venueId],
+  perVenueAccess: new Map([[venueId, { role: 'OWNER', corePermissions: ['teams:read', 'teams:update'] } as never]]),
+}
+
+let server: McpServer
+let client: Client
+const call = async (a: Record<string, unknown>) => {
+  const r = await client.callTool({ name: 'reactivate_seat_cap_suspended_users', arguments: a })
+  return JSON.parse((r.content as Array<{ text: string }>)[0].text)
+}
+
+beforeEach(async () => {
+  jest.clearAllMocks()
+  // Hay lugar para una: vuelve Ana, la más reciente.
+  mockPreview.mockResolvedValue({
+    cap: 2,
+    room: 1,
+    wouldRestore: [ana],
+    people: [{ id: ana, firstName: 'Ana', lastName: 'Ruiz', role: 'WAITER', since: null }],
+  })
+  mockReactivate.mockResolvedValue({ restored: [ana], cap: 2, remaining: 1 })
+  server = new McpServer({ name: 'equipo', version: '1' })
+  configureToolCatalog(server, scope)
+  registerSeatTools(server, scope)
+  client = new Client({ name: 'volver-a-activar', version: '1' })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(a), client.connect(b)])
+})
+afterEach(async () => {
+  await client.close()
+  await server.close()
+})
+
+describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
+  it('🔴 la vista previa nombra a Ana y la confirmación firmada prende SÓLO a Ana', async () => {
+    const preview = await call({ venueId, staffVenueIds: [ana, beto] })
+    expect(preview.requiresConfirmation).toBe(true)
+    expect(preview.wouldRestore).toEqual([{ staffVenueId: ana, name: 'Ana Ruiz' }])
+    expect(preview.confirmationArguments).toEqual({ venueId, staffVenueIds: [ana] })
+
+    const out = await call({ ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
+
+    expect(out.ok).toBe(true)
+    expect(mockReactivate).toHaveBeenCalledWith(venueId, expect.objectContaining({ staffVenueIds: [ana], callerRole: 'OWNER' }))
+  })
+
+  it('🔴 confirmar con la lista original (Ana y Beto) y el token de la vista previa se rechaza', async () => {
+    const preview = await call({ venueId, staffVenueIds: [ana, beto] })
+
+    const out = await call({ venueId, staffVenueIds: [ana, beto], confirm: true, confirmationToken: preview.confirmationToken })
+
+    expect(out.ok).toBe(false)
+    expect(out.needsInput).toBe(true)
+    expect(mockReactivate).not.toHaveBeenCalled()
+  })
+})

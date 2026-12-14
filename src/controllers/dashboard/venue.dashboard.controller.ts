@@ -765,7 +765,9 @@ export async function downgradeVenueToFree(
 export async function getVenueSeatStatus(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const status = await seatReconciliationService.getVenueSeatStatus(venueId)
+    // Con el puesto de quien pide (lo pone checkPermission('teams:read')): el aviso de Equipo nombra a quiénes volverían con SU
+    // alcance, y el botón «Volver a activarlas» manda exactamente esos (hz:4f44541a:D13, Codex c3 #1 y #8).
+    const status = await seatReconciliationService.getVenueSeatStatus(venueId, { callerRole: (req as any).resolvedRole })
     res.status(200).json({ success: true, data: status })
   } catch (error) {
     logger.error('Error getting venue seat status', {

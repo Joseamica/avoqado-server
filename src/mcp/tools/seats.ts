@@ -130,13 +130,15 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           getVenueSeatStatus(venueId),
           previewSeatCapReactivation(venueId, { callerRole, staffVenueIds }),
         ])
-        const names = new Map(status.suspendedByCap.people.map(p => [p.id, `${p.firstName} ${p.lastName}`.trim()]))
         return text({
           ok: false,
           requiresConfirmation: true,
           waiting: status.suspendedByCap.total,
           room: preview.room, // null = unlimited
-          wouldRestore: preview.wouldRestore.map(id => ({ staffVenueId: id, name: names.get(id) ?? null })),
+          wouldRestore: preview.people.map(p => ({ staffVenueId: p.id, name: `${p.firstName} ${p.lastName}`.trim() })),
+          // La confirmación queda atada a ESTA lista (Codex c3 #2): con confirm:true sólo vuelven los que aquí se nombraron,
+          // aunque luego se libere más lugar.
+          ...(preview.wouldRestore.length > 0 ? { staffVenueIds: preview.wouldRestore } : {}),
           message:
             status.suspendedByCap.total === 0
               ? 'No hay nadie apagado por el tope de usuarios en esta sucursal.'

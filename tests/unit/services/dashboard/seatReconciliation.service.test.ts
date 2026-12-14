@@ -567,6 +567,28 @@ describe('seatReconciliation.service', () => {
       expect(alcance.staff.venues).toEqual({ none: { role: StaffRole.SUPERADMIN, active: true } })
     })
 
+    it('🔴 el alcance se vuelve a exigir AL ESCRIBIR, y la bitácora queda clasificada a nombre de quien tocó (Codex c3 #3 y #7)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        { id: 'a', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Ana', lastName: 'Ruiz' } },
+      ])
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+
+      const r = await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.MANAGER, staffVenueIds: ['a'] })
+
+      expect(r.restored).toEqual(['a'])
+      const escritura = prismaMock.staffVenue.updateManyAndReturn.mock.calls[0][0].where.AND
+      expect(escritura[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance que al leer: un ascenso a medias no se cuela
+      expect(escritura[2]).toEqual({ id: { in: ['a'] } })
+      expect(prismaMock.activityLog.create.mock.calls[0][0].data).toMatchObject({
+        actorType: 'HUMAN',
+        organizationId: 'org_1',
+        staffId: 'st',
+        actorStaffId: 'st',
+        action: 'SEAT_CAP_RESTORED',
+      })
+    })
+
     it('sin nadie que prender no escribe nada', async () => {
       const r = await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['a'] })
       expect(r).toEqual({ restored: [], cap: null, remaining: 0 })
@@ -632,6 +654,25 @@ describe('seatReconciliation.service', () => {
       prismaMock.invitation.count.mockResolvedValue(4)
       const status = await getVenueSeatStatus('venue_1')
       expect(status).toEqual({ cap: null, active: 5, pending: 4, current: 9, allowed: true, exempt: true, ...nadieEspera })
+    })
+
+    it('con el puesto de quien pide, dice EXACTAMENTE a quiénes prendería el botón (Codex c3 #1 y #8)', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: true })
+      activeCountMock.mockResolvedValue(1)
+      prismaMock.invitation.count.mockResolvedValue(0)
+      prismaMock.staffVenue.count.mockResolvedValue(2)
+      const fila = { id: 'b', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Beto', lastName: 'Paz' } }
+      prismaMock.staffVenue.findMany.mockResolvedValue([fila])
+
+      const status = await getVenueSeatStatus('venue_1', { callerRole: StaffRole.MANAGER })
+
+      expect(status.suspendedByCap.wouldRestore).toEqual([
+        { id: 'b', firstName: 'Beto', lastName: 'Paz', role: StaffRole.WAITER, since: null },
+      ])
+      const lectura = prismaMock.staffVenue.findMany.mock.calls.at(-1)![0].where.AND
+      expect(lectura[1].role.in).not.toContain(StaffRole.ADMIN) // con el alcance del gerente
+      // Sin puesto (el MCP de estado), igual que antes: no calcula a quiénes.
+      expect((await getVenueSeatStatus('venue_1')).suspendedByCap.wouldRestore).toBeUndefined()
     })
 
     it('pending invitation count filters PENDING, not-yet-expired, non-SUPERADMIN', async () => {
