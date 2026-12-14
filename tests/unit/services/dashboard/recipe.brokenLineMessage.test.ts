@@ -209,4 +209,16 @@ describe('Recipe line quantity guard in the service layer', () => {
   it('still accepts the smallest storable quantity', async () => {
     await expect(addRecipeLine(VENUE_ID, PRODUCT_ID, { rawMaterialId: LEMON.id, quantity: 0.001, unit: 'GRAM' })).resolves.toBeDefined()
   })
+
+  // hz:090f52b0:D2: Decimal(12,3) stores up to 999,999,999.999; a larger value reached Postgres and answered 500.
+  it('refuses a quantity that does not fit the column, naming the ingredient', async () => {
+    const error = await addRecipeLine(VENUE_ID, PRODUCT_ID, { rawMaterialId: LEMON.id, quantity: 1e12, unit: 'GRAM' }).catch(
+      (caught: AppError) => caught,
+    )
+
+    expect((error as AppError).code).toBe('RECIPE_QUANTITY_TOO_LARGE')
+    expect((error as AppError).statusCode).toBe(400)
+    expect((error as AppError).message).toBe('La cantidad de "Limón Amarillo" es demasiado grande: el máximo es 999,999,999.999.')
+    expect(prisma.recipeLine.create).not.toHaveBeenCalled()
+  })
 })

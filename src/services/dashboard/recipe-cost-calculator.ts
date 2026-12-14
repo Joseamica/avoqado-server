@@ -83,6 +83,16 @@ export function storesAsNonzeroRecipeQuantityV1(quantity: Decimal | number | str
   return value.isFinite() && value.toDecimalPlaces(RECIPE_QUANTITY_SCALE, Decimal.ROUND_HALF_UP).gt(0)
 }
 
+/** Largest quantity a Decimal(12,3) column (RecipeLine.quantity, Modifier.quantityPerUnit) stores. */
+const MAX_STORABLE_QUANTITY = '999999999.999'
+export const CANTIDAD_MUY_GRANDE = 'es demasiado grande: el máximo es 999,999,999.999'
+
+/** Does it fit the column once Postgres rounds it? A larger one reached the database and answered 500 (hz:090f52b0:D2). */
+export function fitsQuantityColumnV1(quantity: Decimal | number | string): boolean {
+  const value = new Decimal(quantity)
+  return value.isFinite() && value.toDecimalPlaces(RECIPE_QUANTITY_SCALE, Decimal.ROUND_HALF_UP).lte(MAX_STORABLE_QUANTITY)
+}
+
 export interface RecipeCostLineDescriptionV1 {
   id: string
   ingredientName: string

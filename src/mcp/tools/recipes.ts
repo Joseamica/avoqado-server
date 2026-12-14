@@ -10,6 +10,8 @@ import { planGateMessage } from '../planGate'
 import { createRecipe, getRecipe } from '@/services/dashboard/recipe.service'
 import {
   calculateRecipeCostV1,
+  CANTIDAD_MUY_GRANDE,
+  fitsQuantityColumnV1,
   MIN_STORABLE_RECIPE_QUANTITY,
   RecipeCostCalculationError,
   storesAsNonzeroRecipeQuantityV1,
@@ -499,6 +501,9 @@ export function registerRecipeTools(server: McpServer, scope: McpScope) {
             ok: false,
             error: `La unidad ${unit} no es compatible con "${rawMaterial.name}", que se guarda en ${rawMaterial.unit}. Usa una unidad del mismo tipo (peso con peso, volumen con volumen).`,
           })
+        }
+        if (!fitsQuantityColumnV1(line.quantity)) {
+          return text({ ok: false, error: `La cantidad de "${rawMaterial.name}" ${CANTIDAD_MUY_GRANDE}.` }) // hz:090f52b0:D2
         }
         if (!storesAsNonzeroRecipeQuantityV1(line.quantity)) {
           return text({

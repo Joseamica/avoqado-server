@@ -7,7 +7,9 @@ import { logAction } from './activity-log.service'
 import { areUnitsCompatible } from '../../utils/unitConversion'
 import {
   calculateRecipeCostV1,
+  CANTIDAD_MUY_GRANDE,
   describeRecipeCostErrorV1,
+  fitsQuantityColumnV1,
   MIN_STORABLE_RECIPE_QUANTITY,
   RecipeCostCalculationError,
   storesAsNonzeroRecipeQuantityV1,
@@ -48,8 +50,11 @@ function calculateRecipeCostForMutationV1(
  */
 function assertRecipeLineQuantitiesAreStorable(lines: ReadonlyArray<{ quantity: number; ingredientName?: string }>): void {
   for (const line of lines) {
-    if (storesAsNonzeroRecipeQuantityV1(line.quantity)) continue
     const subject = line.ingredientName ? `de "${line.ingredientName}" ` : ''
+    if (!fitsQuantityColumnV1(line.quantity)) {
+      throw new AppError(`La cantidad ${subject}${CANTIDAD_MUY_GRANDE}.`, 400, true, 'RECIPE_QUANTITY_TOO_LARGE') // hz:090f52b0:D2
+    }
+    if (storesAsNonzeroRecipeQuantityV1(line.quantity)) continue
     throw new AppError(
       `La cantidad ${subject}es demasiado pequeña: se guarda con 3 decimales, así que debe ser al menos ${MIN_STORABLE_RECIPE_QUANTITY}.`,
       400,
