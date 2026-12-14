@@ -11,7 +11,7 @@ const row = (kind: string | null, type: PaymentType = PaymentType.REGULAR) => ({
   merchantAccount: null,
   ecommerceMerchant: null,
   tenderType: { systemKind: kind },
-  order: { status: OrderStatus.COMPLETED, orderNumber: '1' },
+  order: { status: OrderStatus.COMPLETED, orderNumber: '1', items: [] as Array<{ giftCardId: string | null }> },
 })
 describe('exchange credit auto posting', () => {
   it.each([PaymentType.REGULAR, PaymentType.REFUND])('excludes the EC %s row', type => {
