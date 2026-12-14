@@ -1,6 +1,6 @@
 ---
 title: Ver pagos
-description: Consulta pagos, filtros, recibos y detalle de transacciones.
+description: Consulta pagos, filtros, tickets y detalle de transacciones.
 product: dashboard
 category: ventas
 featureCode: AVOQADO_PAYMENTS
@@ -22,6 +22,7 @@ keywords:
   - transacciones
   - buscar un pago por monto
   - recibo de un pago
+  - ticket de un pago
   - no aparece un pago
   - el pago aparece pero el saldo no
   - el cliente pagó por liga
@@ -35,7 +36,7 @@ keywords:
 
 La vista de pagos sirve para consultar transacciones cobradas, revisar detalles y validar información antes de conciliar. Necesitas permiso para leer pagos y, en algunos locales, KYC completo para ver operación de cobros.
 
-Ten claro que pagos y pedidos no siempre son lo mismo: un pedido puede contener productos, mesa o mesero; un pago es la transacción de cobro. Para investigar una venta completa, revisa ambos cuando aplique.
+Ten claro que pagos y ventas no siempre son lo mismo: una venta puede contener productos, mesa o mesero; un pago es la transacción de cobro. Para investigar una venta completa, revisa ambos cuando aplique.
 
 ## Pasos
 

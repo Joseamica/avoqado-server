@@ -49,8 +49,8 @@ Para campañas sensibles, deja una nota interna con responsable, fecha de inicio
 
 Antes de publicar una promoción, prueba un caso que debe aplicar y otro que no debe aplicar. Revisa producto, categoría, horario, sucursal, monto mínimo y cliente objetivo si existen restricciones. Esto evita descuentos accidentales o campañas que el equipo no puede operar.
 
-Si la promoción usa cupón, confirma el código exacto, mayúsculas o minúsculas si aplican, fecha de expiración y límite de uso. Si es descuento automático, confirma que el equipo sepa cómo identificarlo en pedido o recibo.
+Si la promoción usa cupón, confirma el código exacto, mayúsculas o minúsculas si aplican, fecha de expiración y límite de uso. Si es descuento automático, confirma que el equipo sepa cómo identificarlo en la venta o el ticket.
 
 ## Cuándo pedir ayuda
 
-Pide soporte si una promoción activa no aplica después de validar restricciones, si aplica a productos fuera de alcance o si el reporte muestra descuentos duplicados. Comparte nombre de promoción, sucursal, producto, fecha y ejemplo del pedido.
+Pide soporte si una promoción activa no aplica después de validar restricciones, si aplica a productos fuera de alcance o si el reporte muestra descuentos duplicados. Comparte nombre de promoción, sucursal, producto, fecha y ejemplo de la venta.

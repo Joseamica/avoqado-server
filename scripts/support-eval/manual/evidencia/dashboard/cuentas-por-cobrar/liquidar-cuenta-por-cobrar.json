@@ -1,20 +1,20 @@
 {
   "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 112,
+      "linea": 113,
       "cita": "\"title\": \"Reportes\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 113,
-      "cita": "\"payLaterAging\": \"Cuentas por Cobrar\","
+      "linea": 114,
+      "cita": "\"payLaterAging\": \"Cuentas por cobrar\","
     },
     {
       "paso": 1,
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 421,
+      "linea": 428,
       "cita": "\"settle\": \"Liquidar Orden\","
     },
     {
@@ -37,25 +37,25 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 443,
+      "linea": 450,
       "cita": "\"balance\": \"Saldo pendiente\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 445,
+      "linea": 452,
       "cita": "\"notesLabel\": \"Notas (opcional)\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 449,
+      "linea": 456,
       "cita": "\"confirm\": \"Liquidar Orden\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 436,
+      "linea": 443,
       "cita": "\"successTitle\": \"Orden Liquidada\","
     },
     {
@@ -67,19 +67,19 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 422,
+      "linea": 429,
       "cita": "\"cancel\": \"Cancelar orden\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 455,
+      "linea": 462,
       "cita": "\"reasonLabel\": \"Motivo\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 459,
+      "linea": 466,
       "cita": "\"confirm\": \"Cancelar orden\","
     },
     {
@@ -93,12 +93,12 @@
     {
       "permiso": "tpv-reports:pay-later-aging",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 295
+      "linea": 306
     },
     {
       "permiso": "tpv-reports:pay-later-aging",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 883
+      "linea": 910
     },
     {
       "permiso": "orders:update",
@@ -137,7 +137,7 @@
     {
       "ruta": "Antes: la ayuda de la nota",
       "archivo": "src/locales/es/reports.json",
-      "linea": 447
+      "linea": 454
     },
     {
       "ruta": "Problema: Cancelar orden sólo con permiso, sin pagos y sin mesa",
@@ -147,7 +147,7 @@
     {
       "ruta": "Problema: no se puede deshacer",
       "archivo": "src/locales/es/reports.json",
-      "linea": 454
+      "linea": 461
     },
     {
       "ruta": "Problema: motivo de 3 o más",
@@ -162,7 +162,7 @@
     {
       "ruta": "Problema: texto «Ya estaba cancelada»",
       "archivo": "src/locales/es/reports.json",
-      "linea": 463
+      "linea": 470
     },
     {
       "ruta": "Antes: el SERVIDOR pide orders:update para liquidar (el renglón no tiene candado propio)",
@@ -177,7 +177,7 @@
     {
       "ruta": "Problema: texto «Error» al liquidar",
       "archivo": "src/locales/es/reports.json",
-      "linea": 438
+      "linea": 445
     },
     {
       "ruta": "Problema: la razón del SERVIDOR al liquidar",
@@ -192,7 +192,7 @@
     {
       "ruta": "Problema: texto «No se canceló»",
       "archivo": "src/locales/es/reports.json",
-      "linea": 465
+      "linea": 472
     },
     {
       "ruta": "Problema: la razón al cancelar",
