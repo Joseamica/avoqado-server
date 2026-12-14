@@ -434,7 +434,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/tpv/order.tpv.service.ts#compItems',
       'src/services/tpv/order.tpv.service.ts#removeOrderItem',
       'src/services/tpv/order.tpv.service.ts#voidItems',
-      'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+      // Rumbo A del combo (hz:ca384958:D3): la fila del premio salió de canjearPremioEnTx (ver «El canje del premio: la cadena»).
+      'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx',
     ],
     proof: proof(
       REPARTO,
@@ -593,7 +594,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceChargesInTransaction',
       'src/services/promotions/promotion.service.ts#applyPromotionInTransaction',
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
-      'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+      // Rumbo A del combo (hz:ca384958:D3): el recálculo del premio salió de canjearPremioEnTx (ver «El canje del premio: la cadena»).
+      'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx',
     ],
     proof: T4('applyOrderDiscount'),
   },
@@ -632,7 +634,17 @@ const WRITERS: Record<string, Writer> = {
     lock: LOCK,
     proof: T4('redeemPointsToOrder'),
   },
-  'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': { class: 'LOCKED', lock: LOCK, proof: T4('redeemStampReward') },
+  // Rumbo A del combo (hz:ca384958:D3): el canje se partió en leerElCanjeEnTx (candado fuerte de la cuenta y sus rechazos) →
+  // calcularElCanjeEnTx → esta fila con su recálculo. Sus dos llamadores (el canje y su simulacro de la cotización) llaman ANTES a
+  // calcularElCanjeEnTx en la misma transacción; su parámetro es ese resultado. La cadena la fija «El canje del premio: la cadena».
+  'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+      'src/services/wallet/redeemStampReward.service.ts#simularCanjeEnTx',
+    ],
+    proof: T4('redeemStampReward'),
+  },
   'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx': {
     class: 'PRIVATE_CREATION',
     creates: ['.order.create('],
@@ -953,6 +965,10 @@ const LOCK_HOLDERS: Record<string, string[]> = {
   // la fija «S10 · quien hereda la cuenta» (abajo).
   'src/services/dashboard/discountEngine.service.ts#aplicarDescuentosDelMotorEnTx': [],
   'src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx': [],
+  // Rumbo A del combo (hz:ca384958:D3): el canje y su simulacro toman el candado al llamar a calcularElCanjeEnTx, que llama a
+  // leerElCanjeEnTx (bloquearCuentaParaEditar en modo COBRO). «El canje del premio: la cadena» (abajo) fija los dos saltos.
+  'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': ['calcularElCanjeEnTx('],
+  'src/services/wallet/redeemStampReward.service.ts#simularCanjeEnTx': ['calcularElCanjeEnTx('],
   // D7: los dos que le pasan la cuenta a la cadena la acaban de crear en su misma transacción (nadie más la ve); «S10 · quien hereda
   // la cuenta» fija además que la crean ANTES de llamarla.
   'src/services/online-ordering/beneficios.service.ts#simularLaCadena': ['crearCuentaDelPedidoEnTx('],
@@ -1337,6 +1353,35 @@ describe('Plan 3b final manifest of the writers the documentary capture depends 
         if (marcas.length === 2) expect(cuerpo.indexOf(marcas[0])).toBeLessThan(cuerpo.indexOf(marcas[1]))
       }
     }
+  })
+
+  it('El canje del premio: la cadena (rumbo A, hz:ca384958:D3): la fila sólo se escribe después del candado y los rechazos', () => {
+    const W = 'src/services/wallet/redeemStampReward.service.ts'
+    const llamadores = [`${W}#canjearPremioEnTx`, `${W}#simularCanjeEnTx`]
+    // 1. Sólo el canje y su simulacro escriben la fila, y cada uno calcula ANTES (misma transacción) lo que escribe.
+    expect([...new Set(calls.filter(c => c.callee === 'escribirLaFilaDelPremioEnTx').map(c => c.owner))].sort()).toEqual(llamadores)
+    for (const llamador of llamadores) {
+      const cuerpo = codeOf(llamador)
+      const calcula = cuerpo.indexOf('calcularElCanjeEnTx(')
+      expect({ llamador, calculaAntes: calcula >= 0 && calcula < cuerpo.indexOf('escribirLaFilaDelPremioEnTx(') }).toEqual({
+        llamador,
+        calculaAntes: true,
+      })
+    }
+    // 2. El cálculo empieza leyendo con leerElCanjeEnTx. 3. Ésa toma el candado COBRO de la cuenta y luego rechaza.
+    expect(codeOf(`${W}#calcularElCanjeEnTx`)).toContain('leerElCanjeEnTx(')
+    const leer = codeOf(`${W}#leerElCanjeEnTx`)
+    expect(marcadorDeCandadoFiscal(leer, 'lockExistingOrderForPayment(')).toBe(true)
+    for (const rechazo of [
+      'rechazarSiCuentaCancelada(',
+      'rechazarSiEsImportada(',
+      'rechazarSiEsCuentaDeTarjetas(',
+      'rechazarPremioConAbonoOCobro(',
+    ])
+      expect({ rechazo, despuesDelCandado: leer.indexOf(rechazo) > leer.indexOf('bloquearCuentaParaEditar(') }).toEqual({
+        rechazo,
+        despuesDelCandado: true,
+      })
   })
 
   it('C06/C09/C13 exchange recovery delegates to one budgeted opener and inherits its Order union', () => {
@@ -1772,12 +1817,17 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
     'src/services/dashboard/paymentLink.service.ts#finalizePaymentLinkCheckout',
     // S10: el cupón de la tienda va sobre la cuenta que la cotización (o el folio) acaba de crear en la misma transacción.
     'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',
+    // Rumbo A del combo (hz:ca384958:D3): el ayudante del canje; sus llamadores rechazan la importada en leerElCanjeEnTx antes
+    // («El canje del premio: la cadena», en el manifiesto de arriba).
+    'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx',
   ])
   const rearman = [
     ...new Set(calls.filter(c => c.callee === 'sincronizarRepartos' || c.callee === 'recalculateOrderTotals').map(c => c.owner)),
   ].filter(o => !EXENTOS.has(o))
-  it('la red encuentra a los escritores (contados el 4-oct tras B2c T5: 23; si colapsa, se rompió el escáner)', () => {
-    expect(rearman.length).toBeGreaterThanOrEqual(23)
+  // Recontados el 14-dic (rumbo A, hz:ca384958:D3): 22, porque el ayudante del canje (escribirLaFilaDelPremioEnTx) pasó a EXENTOS
+  // con su cadena comprobada; ningún escritor desapareció.
+  it('la red encuentra a los escritores (contados el 14-dic: 22; si colapsa, se rompió el escáner)', () => {
+    expect(rearman.length).toBeGreaterThanOrEqual(22)
   })
   it.each([...rearman].sort())('%s rechaza (o, si es automático, salta) las órdenes importadas', key => {
     const cuerpo = code.get(key) ?? ''

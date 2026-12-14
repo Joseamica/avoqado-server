@@ -1367,10 +1367,10 @@
       "loops": 0,
       "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
     },
-    "src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx#bloquearCuentaParaEditar": {
+    "src/services/wallet/redeemStampReward.service.ts#leerElCanjeEnTx#bloquearCuentaParaEditar": {
       "count": 1,
       "loops": 0,
-      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. Tarjetas 1b S2b: la función se extrajo sin cambiarla (el mismo sitio, otro dueño). S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
+      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. Tarjetas 1b S2b: la función se extrajo sin cambiarla (el mismo sitio, otro dueño). Rumbo A del combo (hz:ca384958:D3): el mismo sitio pasó a leerElCanjeEnTx, que llaman el canje, su simulacro y la valoración del combo, una vez por cuenta (la cuenta nueva de la cotización o la que se canjea). S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
     },
     "src/services/dashboard/order.dashboard.service.ts#updateOrder#bloquearCuentaParaEditar": {
       "count": 1,
