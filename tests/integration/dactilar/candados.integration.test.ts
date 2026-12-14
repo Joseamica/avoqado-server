@@ -16,7 +16,7 @@
 import '../../__helpers__/integration-setup'
 import crypto from 'crypto'
 import prisma from '@/utils/prismaClient'
-import { aparcarLaSiguienteTransaccion, aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { abrirLlave } from '@/services/mobile/dactilar/llaveDeAlta'
 import { VERSION_VIGENTE_DEL_PERMISO, textoDelPermiso } from '@/services/mobile/dactilar/textosDelPermiso'
 import { revokeSessionsForDevice } from '@/services/auth/session.service'
@@ -177,7 +177,7 @@ it('🔴 dos altas a la vez en la sucursal: la segunda espera el candado y recib
   try {
     const guardandoA = guardar(llaveA, v)
     const pidA = await aTiempo(aparcada.pid, 10_000, 'el alta de A no llegó a su commit')
-    const guardandoB = guardar(llaveB, v)
+    const guardandoB = enEspera(guardar(llaveB, v))
     expect(await esperarBloqueado(prisma, { bloqueadoPor: [pidA], consulta: /DactilarDeLaSucursal/ })).not.toBeNull()
     aparcada.soltar()
 
@@ -205,7 +205,7 @@ it('🔴 llave que vence mientras espera el candado de la sucursal ⇒ HUELLA_LL
       async tx => tx.$queryRaw`SELECT 1 FROM "DactilarDeLaSucursal" WHERE "venueId" = ${venueId} FOR UPDATE`,
     )
     const pid = await aTiempo(aparcada.pid, 10_000, 'la escritura de la sucursal no tomó su candado')
-    const guardando = guardar(llave, v)
+    const guardando = enEspera(guardar(llave, v))
     expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /DactilarDeLaSucursal/ })).not.toBeNull()
     // Mientras espera, pasan los 3 min.
     jest.spyOn(Date, 'now').mockReturnValue(venceAt)
@@ -235,7 +235,7 @@ it('🔴 le quitan teams:update a quien autorizó mientras el guardar espera la 
       async tx => tx.$queryRaw`SELECT 1 FROM "DactilarDeLaSucursal" WHERE "venueId" = ${venueId} FOR UPDATE`,
     )
     const pid = await aTiempo(aparcada.pid, 10_000, 'la escritura de la sucursal no tomó su candado')
-    const guardando = guardar(llave, v)
+    const guardando = enEspera(guardar(llave, v))
     expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /DactilarDeLaSucursal/ })).not.toBeNull()
     // Mientras espera, el DUEÑO guarda el puesto de gerente sin «Editar equipo» (lista exacta, como el editor de «Roles y permisos»).
     await prisma.venueRolePermission.create({
@@ -368,7 +368,7 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
       const sacando = revokeSessionsForDevice({ venueId: venueId!, deviceId: caja.deviceUid, reason: 'device_removed_from_dashboard' })
       const pid = await aTiempo(aparcada.pid, 10_000, '«Sacar aparato» no llegó a su commit')
       // La activación ya leyó la sesión viva (el cierre de «Sacar aparato» todavía no se ve) y va a escribir.
-      const activando = activarCaja({ venueId: venueId!, sesionId: caja.sesion, autorizoStaffVenueId: gerente })
+      const activando = enEspera(activarCaja({ venueId: venueId!, sesionId: caja.sesion, autorizoStaffVenueId: gerente }))
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /pg_advisory_xact_lock/ })).not.toBeNull()
       aparcada.soltar()
 
@@ -392,14 +392,16 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
       const sacando = revokeSessionsForDevice({ venueId: venueId!, deviceId: caja.deviceUid, reason: 'device_removed_from_dashboard' })
       const pid = await aTiempo(aparcada.pid, 10_000, '«Sacar aparato» no llegó a su commit')
       // El quitar ya vio la sesión viva (el cierre todavía no se ve) y va a escribir: la espera es la fila de la sesión.
-      const quitando = quitarPlantillaDactilar({
-        venueId: venueId!,
-        staffVenueId: p.staffVenueId,
-        revision,
-        quitadaPorStaffVenueId: gerente,
-        por: 'pos',
-        caja: { sesionId: caja.sesion, secreto: caja.secreto },
-      })
+      const quitando = enEspera(
+        quitarPlantillaDactilar({
+          venueId: venueId!,
+          staffVenueId: p.staffVenueId,
+          revision,
+          quitadaPorStaffVenueId: gerente,
+          por: 'pos',
+          caja: { sesionId: caja.sesion, secreto: caja.secreto },
+        }),
+      )
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Session"/ })).not.toBeNull()
       aparcada.soltar()
 
@@ -464,7 +466,7 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
     try {
       const cambiando = prisma.$transaction(async tx => tx.terminal.update({ where: { id: caja.terminalId }, data: cambio() }))
       const pid = await aTiempo(aparcada.pid, 10_000, 'el cambio de la caja no llegó a su commit')
-      const guardando = guardar(llave, v, caja.sesion, caja.secreto)
+      const guardando = enEspera(guardar(llave, v, caja.sesion, caja.secreto))
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Terminal"/ })).not.toBeNull()
       aparcada.soltar()
       await cambiando
@@ -484,7 +486,7 @@ describe('🔴 la caja contra «Sacar aparato», retirarla o mudarla, a media pe
     try {
       const retirando = prisma.$transaction(async tx => tx.terminal.update({ where: { id: caja.terminalId }, data: { status: 'RETIRED' } }))
       const pid = await aTiempo(aparcada.pid, 10_000, 'retirar la caja no llegó a su commit')
-      const repartiendo = huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: caja.secreto })
+      const repartiendo = enEspera(huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: caja.secreto }))
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Terminal"/ })).not.toBeNull()
       aparcada.soltar()
       await retirando
@@ -507,7 +509,7 @@ it('🔴 guardar toma la sucursal ANTES que a la persona (Codex código r1 #11):
     // Como el SUPERADMIN al editar a la dueña: toma la sucursal y después iría por la ficha de la persona.
     const editando = prisma.$transaction(async tx => tx.$queryRaw`SELECT "id" FROM "Venue" WHERE "id" = ${venueId} FOR UPDATE`)
     const pid = await aTiempo(aparcada.pid, 10_000, 'la edición no tomó la sucursal')
-    const guardando = guardar(llave, v)
+    const guardando = enEspera(guardar(llave, v))
     expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Venue"/ })).not.toBeNull()
     // Mientras el alta espera, la ficha de la persona está libre: la edición la tomaría sin trabarse con el alta.
     await prisma.$transaction(async tx => tx.$queryRaw`SELECT "id" FROM "Staff" WHERE "id" = ${p.staffId} FOR UPDATE NOWAIT`)
@@ -537,7 +539,7 @@ describe('🔴 la sesión cerrada a media petición (Codex código r2 #1): la tr
     try {
       const cerrando = cerrar(caja.sesion)
       const pid = await aTiempo(aparcada.pid, 10_000, 'el cierre de la sesión no llegó a su commit')
-      const repartiendo = huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: caja.secreto })
+      const repartiendo = enEspera(huellasParaLaCaja({ venueId: venueId!, sesionId: caja.sesion, secreto: caja.secreto }))
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Session"/ })).not.toBeNull()
       aparcada.soltar()
       await cerrando
@@ -559,7 +561,7 @@ describe('🔴 la sesión cerrada a media petición (Codex código r2 #1): la tr
     try {
       const cerrando = cerrar(caja.sesion)
       const pid = await aTiempo(aparcada.pid, 10_000, 'el cierre de la sesión no llegó a su commit')
-      const guardando = guardar(llave, v, caja.sesion, caja.secreto)
+      const guardando = enEspera(guardar(llave, v, caja.sesion, caja.secreto))
       expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FROM "Session"/ })).not.toBeNull()
       aparcada.soltar()
       await cerrando
