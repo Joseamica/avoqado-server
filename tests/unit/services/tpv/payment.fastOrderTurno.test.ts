@@ -282,8 +282,8 @@ describe('recordFastPayment — la orden FAST cae en el turno de caja del NEGOCI
 
     const result = await recordFastPayment(VENUE, cobroRapido(), 'user-1')
 
-    expect(result.orderNumber).toBe(datosDeLaOrden().orderNumber)
-    expect(result.orderNumber).toMatch(/^FAST-/)
+    expect(result).toHaveProperty('orderNumber', datosDeLaOrden().orderNumber)
+    expect(datosDeLaOrden().orderNumber).toMatch(/^FAST-/)
   })
 
   it.each(['FAILED', 'PENDING'] as const)(
