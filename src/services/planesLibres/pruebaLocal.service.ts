@@ -113,17 +113,19 @@ export async function escribirPruebaLocal(
   tx: Prisma.TransactionClient,
   venueId: string,
   i: EntradaDeLaPrueba,
+  /**
+   * D8 (Codex b1b r9 #3): la conversión de demo decide la oferta y el plan UNA vez, ANTES de limpiar la demo, y aquí no se vuelven a
+   * decidir (como la conversión clásica): un cambio en medio ya no da 409 con la demo borrada. Un plan con tarjeta que empezara a cobrar
+   * en ese instante lo registra su aviso de cobro como caso de dinero (`casoSiSeCobraEncimaDeUnPlanLocal`).
+   */
+  decidida?: { vigente: OfertaVigente; plan: PlanDeLaVersion & { trialDays: number } },
 ): Promise<{ contrato: ContratoLocal; yaExistia: boolean }> {
   const previa = await pruebaDe(tx, venueId)
   if (previa) return { contrato: previa, yaExistia: true }
-  const vigente = await ofertaVigente(tx)
-  const plan = exigir(puedeEmpezarPruebaLocal(vigente, i.planId, i.ligaToken))
   const startsAt = new Date()
-  // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda. Se lee con `tx`, bajo el candado de
-  // obligaciones que ya tomó quien llama.
-  if (await mandaUnPlanPagado(venueId, startsAt, tx)) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
-  // D8 (rumbo B): tampoco encima de un plan clásico con tarjeta que ya no manda (suspendido por un cobro fallido), que podría volver.
-  if (await tienePlanClasicoConTarjeta(tx, venueId)) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+  const vigente = decidida?.vigente ?? (await ofertaVigente(tx))
+  const plan = decidida?.plan ?? exigir(puedeEmpezarPruebaLocal(vigente, i.planId, i.ligaToken))
+  if (!decidida) await exigirSinPlanPagado(tx, venueId, startsAt)
   // D8: sin el intento del candado de «Reactivar» (Codex b1b r4 #2: tras limpiar la demo daba 409). No hace falta: con un plan clásico
   // con tarjeta vivo no hay prueba (arriba), así que «Reactivar» no tiene nada que volver a cobrar encima.
   const contrato = await crearContratoLocal(tx, {
@@ -139,6 +141,16 @@ export async function escribirPruebaLocal(
     creadoPorId: i.staffId ?? null,
   })
   return { contrato, yaExistia: false }
+}
+
+/**
+ * C1 (Codex b1b r1 #1) + D8 (rumbo B): una prueba local nunca nace encima de un plan pagado que ya manda, ni de un plan clásico con
+ * tarjeta vivo que ya no manda (suspendido por un cobro fallido) y podría volver. Con `tx`, bajo el candado de obligaciones de quien
+ * llama; la conversión de demo lo pregunta con la conexión de siempre ANTES de limpiar (y ya no después).
+ */
+export async function exigirSinPlanPagado(db: Prisma.TransactionClient | typeof prisma, venueId: string, ahora: Date): Promise<void> {
+  if ((await mandaUnPlanPagado(venueId, ahora, db)) || (await tienePlanClasicoConTarjeta(db, venueId)))
+    throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
 }
 
 export const MENSAJE_CLAVE_EN_USO = 'No pudimos empezar tu prueba. Intenta de nuevo.'

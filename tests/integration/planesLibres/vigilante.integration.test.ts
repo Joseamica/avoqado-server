@@ -5,7 +5,8 @@
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { CATEGORIA_DOS_PLANES, casoDeDosPlanes, vigilarNegocio } from '@/services/planesLibres/vigilante.service'
+import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
+import { CATEGORIA_DOS_PLANES, casoSiSeCobraEncimaDeUnPlanLocal } from '@/services/planesLibres/cobroEncimaDeUnPlanLocal'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -161,53 +162,35 @@ describe('«Quién se queda» pendiente y dos planes cobrando a la vez', () => {
     expect((await prisma.venue.findUnique({ where: { id: v } }))!.pendingSeatReconciliation).toBeNull()
   }, 30_000)
 
-  /** Un Pro clásico activo: con tarjeta (Stripe) o regalado (sin Stripe). */
-  async function conPro(venueId: string, conTarjeta: boolean) {
-    let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
-    if (!pro) {
-      pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 1 } })
-      ids.features.push(pro.id)
-    }
-    await prisma.venueFeature.create({
-      data: {
-        venueId,
-        featureId: pro.id,
-        active: true,
-        monthlyPrice: 0,
-        startDate: new Date(Date.now() - DIA),
-        ...(conTarjeta ? { stripeSubscriptionId: unico('sub_test') } : {}),
-      },
-    })
-  }
+  // D8 (Codex b1b r9 #1/#2): el cobro con tarjeta encima de un plan local se registra en su aviso, con la factura como llave.
+  const factura = (id: string, pagadaHace: number, centavos = 115_884) =>
+    ({ id, amount_paid: centavos, status_transitions: { paid_at: Math.floor((Date.now() - pagadaHace) / 1000) } }) as never
 
-  it('🔴 r7 #1/#2: un plan con tarjeta activo encima de una cortesía vigente → UN caso de dinero (la segunda pasada no lo repite)', async () => {
+  it('🔴 una factura pagada mientras había una cortesía → UN caso por factura, con el monto en pesos (el mismo aviso otra vez no lo repite)', async () => {
     const v = await negocio()
-    await crear(v) // la cortesía ya estaba (o un Checkout abierto antes se pagó después)
-    await conPro(v, true)
-    expect(await casoDeDosPlanes(v)).toBe(1)
-    expect(await casoDeDosPlanes(v)).toBe(0)
-    const casos = await prisma.moneyAnomaly.findMany({ where: { venueId: v }, take: 5 })
-    expect(casos).toHaveLength(1)
-    expect(casos[0]).toMatchObject({ category: CATEGORIA_DOS_PLANES, resolvedAt: null })
+    await crear(v)
+    expect(await casoSiSeCobraEncimaDeUnPlanLocal(v, 'sub_test_1', factura(unico('in'), 0))).toBe(1)
+    const id = unico('in')
+    expect(await casoSiSeCobraEncimaDeUnPlanLocal(v, 'sub_test_1', factura(id, 0))).toBe(1)
+    expect(await casoSiSeCobraEncimaDeUnPlanLocal(v, 'sub_test_1', factura(id, 0))).toBe(0)
+    const caso = await prisma.moneyAnomaly.findFirst({ where: { venueId: v, stripeEventId: `factura:${id}` } })
+    expect(caso).toMatchObject({ category: CATEGORIA_DOS_PLANES, resolvedAt: null })
+    expect(caso!.amount!.toString()).toBe('1158.84')
   }, 30_000)
 
-  it('🔴 r8 #1: la cortesía dejó de cubrir hace 1 h y el plan con tarjeta se activó antes → el caso se abre igual', async () => {
+  it('🔴 un aviso que llega tarde mira el momento del cobro: la cortesía ya se terminó después, pero cubría cuando se pagó → caso', async () => {
     const v = await negocio()
-    // Su gracia (fin + 3 días) acabó hace una hora.
-    await crear(v, { startsAt: new Date(Date.now() - 40 * DIA), endsAt: new Date(Date.now() - 3 * DIA - HORA) })
-    await conPro(v, true)
-    await prisma.venueFeature.updateMany({ where: { venueId: v }, data: { updatedAt: new Date(Date.now() - 2 * HORA) } })
-    expect(await casoDeDosPlanes(v)).toBe(1)
+    const c = await crear(v)
+    await prisma.contratoLocal.update({ where: { id: c.id }, data: { endedAt: new Date() } })
+    expect(await casoSiSeCobraEncimaDeUnPlanLocal(v, 'sub_test_2', factura(unico('in'), 2 * HORA))).toBe(1)
   }, 30_000)
 
-  it('un Pro regalado (sin tarjeta) con una cortesía, o un plan con tarjeta sin plan local vigente: sin caso', async () => {
-    const regalo = await negocio()
-    await crear(regalo)
-    await conPro(regalo, false)
-    expect(await casoDeDosPlanes(regalo)).toBe(0)
-    const vencida = await negocio()
-    await crear(vencida, { startsAt: new Date(Date.now() - 40 * DIA), endsAt: new Date(Date.now() - 5 * DIA) })
-    await conPro(vencida, true)
-    expect(await casoDeDosPlanes(vencida)).toBe(0)
+  it('sin plan local cuando se cobró (o una factura en $0) → sin caso', async () => {
+    const v = await negocio()
+    await crear(v, { startsAt: new Date(Date.now() - 40 * DIA), endsAt: new Date(Date.now() - 5 * DIA) })
+    expect(await casoSiSeCobraEncimaDeUnPlanLocal(v, 'sub_test_3', factura(unico('in'), 0))).toBe(0)
+    const otra = await negocio()
+    await crear(otra)
+    expect(await casoSiSeCobraEncimaDeUnPlanLocal(otra, 'sub_test_4', factura(unico('in'), 0, 0))).toBe(0)
   }, 30_000)
 })

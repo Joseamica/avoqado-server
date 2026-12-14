@@ -106,7 +106,13 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       where: { id: VENUE_ID, status: VenueStatus.TRIAL },
       data: expect.objectContaining({ status: VenueStatus.PENDING_ACTIVATION, kycStatus: 'PENDING_REVIEW' }),
     })
-    expect(escribirPruebaLocal).toHaveBeenCalledWith(tx, VENUE_ID, { planId: 'BASICO_2', ligaToken: 'liga-1', staffId: STAFF_ID })
+    // D8 (Codex b1b r9 #3): la oferta y el plan decididos ANTES de limpiar viajan a la transacción, que ya no los vuelve a decidir.
+    expect(escribirPruebaLocal).toHaveBeenCalledWith(
+      tx,
+      VENUE_ID,
+      { planId: 'BASICO_2', ligaToken: 'liga-1', staffId: STAFF_ID },
+      { vigente: expect.objectContaining({ number: 7 }), plan: expect.objectContaining({ id: 'BASICO_2' }) },
+    )
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
     expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: false } })

@@ -81,13 +81,8 @@ import {
   type PlanPagado,
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
-import {
-  escribirPruebaLocal,
-  mandaUnPlanPagado,
-  MENSAJE_PLAN_YA_ACTIVO,
-  puedeEmpezarPruebaLocal,
-} from '../planesLibres/pruebaLocal.service'
-import { cobroEnCursoSiVencio, tienePlanClasicoConTarjeta, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { escribirPruebaLocal, exigirSinPlanPagado, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
+import { cobroEnCursoSiVencio, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
 import {
@@ -1240,13 +1235,15 @@ export async function convertDemoVenue(
   // no toca nada. Sin ella, `plan` no se lee y todo sigue como hoy.
   // Planes libres B5 (E3): con `planId`, la prueba local se revisa también ANTES de limpiar (un 409 deja la demo como estaba) y
   // reemplaza al plan del editor; se vuelve a revisar dentro de la transacción de la conversión.
+  let pruebaDecidida: Parameters<typeof escribirPruebaLocal>[3]
   if (pruebaPedida) {
-    const r = puedeEmpezarPruebaLocal(await ofertaVigente(), pruebaPedida.planId, pruebaPedida.ligaToken)
+    const ofertaDeLaPrueba = await ofertaVigente()
+    const r = puedeEmpezarPruebaLocal(ofertaDeLaPrueba, pruebaPedida.planId, pruebaPedida.ligaToken)
     if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
-    // C1 + R3: un plan PAGADO que ya manda también se rechaza ANTES de limpiar (dentro lo vuelve a revisar `escribirPruebaLocal`).
-    // D8 (Codex b1b r7 #3): la misma regla que la escritura de la prueba, ANTES de limpiar la demo (si no, 409 con la demo ya borrada).
-    if ((await mandaUnPlanPagado(venueId, new Date())) || (await tienePlanClasicoConTarjeta(prisma, venueId)))
-      throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+    // C1 + R3 + D8: un plan pagado que manda, o uno clásico con tarjeta vivo, se rechaza ANTES de limpiar. La oferta, el plan y esta
+    // regla se deciden aquí UNA vez y la transacción ya no los vuelve a decidir (Codex b1b r9 #3, como la conversión clásica).
+    await exigirSinPlanPagado(prisma, venueId, new Date())
+    pruebaDecidida = { vigente: ofertaDeLaPrueba, plan: r.plan }
   }
   const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
   const compra = vigente ? await revisarPlanDeLaConversion(vigente, venueId, conversionData.plan) : null
@@ -1378,7 +1375,7 @@ export async function convertDemoVenue(
   let pruebaLocal: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
   let conLaPrueba: Awaited<ReturnType<typeof convertirConLaPrueba>> = null
   if (pruebaPedida) {
-    conLaPrueba = await convertirConLaPrueba(venueId, staffId, datosDeLaConversion, pruebaPedida)
+    conLaPrueba = await convertirConLaPrueba(venueId, staffId, datosDeLaConversion, pruebaPedida, pruebaDecidida)
     // C4: el CAS perdió (otra pestaña la convirtió): con su PRUEBA se contesta como la primera vez; sin ella, el 409 de siempre.
     if (!conLaPrueba) {
       const yaHecha = await conversionYaHechaConLaPrueba(venueId)
@@ -1570,6 +1567,7 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
   staffId: string,
   datos: D,
   pedida: { planId: string; ligaToken?: string },
+  decidida: Parameters<typeof escribirPruebaLocal>[3],
 ) {
   const transaccion = prisma.$transaction(
     async tx => {
@@ -1578,7 +1576,7 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
       // C4: el CAS perdió; nada se escribió (sólo candados). Quien llama decide con la PRUEBA que haya dejado la otra pestaña.
       if (cas.count !== 1) return null
-      const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pedida, staffId })
+      const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pedida, staffId }, decidida)
       // C2: la demo era sin límite; si el plan de la prueba trae tope, el equipo se ajusta aquí, con el tope leído con `tx` (regla
       // de Shopify: el dueño se queda; quien no cabe se apaga con `deactivatedBySeatCap`). Inofensivo si el equipo cabe.
       const tope = await topeDeUsuarios(venueId, new Date(), tx)

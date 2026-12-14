@@ -8,15 +8,12 @@
  * espera que el barrido del Básico de D13: una renovación tardía no apaga a quien sí pagó. Recorta con `executeSeatReconciliation`, el de
  * siempre (invitaciones → tope, marca `deactivatedBySeatCap`), que le vuelve a preguntar la espera bajo los candados.
  *
- * El negocio que tiene pendiente su «Quién se queda» (`pendingSeatReconciliation`) lo recorta el fin de su plan clásico con esa
- * selección, no el vigilante (Codex b1b r7 #5).
+ * «Quién se queda» (`pendingSeatReconciliation`): mientras su fecha no llega, recorta el fin de su plan clásico, con esa selección, no
+ * el vigilante (r7 #5); si su fecha ya pasó sin aplicarse, el recorte de siempre la aplica y la borra (r8 #4).
  *
  * La otra mitad de A (una renovación clásica reactivada encima de un plan local) ya no existe: el founder eligió el 14-dic «un solo plan
  * cobrando a la vez» (`tienePlanClasicoConTarjeta`, docs/audit/2026-12-04-planes-libres/direccion-d8.md). Lo que esa regla no alcanza a
- * prevenir (un Checkout abierto antes de la cortesía que se paga después, un plan suspendido que vuelve al pagar, r7 #1 y #2) queda como
- * estado: un plan local vigente Y un plan clásico con tarjeta activo. El vigilante no adivina nada: lo ve y abre UN caso de dinero
- * (`CARD_PLAN_OVER_LOCAL_PLAN`, bandeja del SUPERADMIN, llave por fila de plan y contrato), con 🚨. No toca Stripe ni el contrato: decide
- * una persona (devolver o terminar uno de los dos).
+ * prevenir termina en una factura pagada y lo registra su aviso como caso de dinero (`cobroEncimaDeUnPlanLocal.ts`).
  *
  * Idempotente: una segunda pasada encuentra al equipo dentro del tope y no cambia nada.
  * ponytail: el cursor vive en memoria (un reinicio empieza desde el primer negocio), como `plan-access-reconciliation`.
@@ -26,11 +23,9 @@ import type { Prisma } from '@prisma/client'
 import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
-import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import { finDeGraciaDe, GRACIA_DIAS, tienePlanClasicoConTarjeta } from './planQueManda'
+import { finDeGraciaDe, GRACIA_DIAS } from './planQueManda'
 
 const DIA_MS = 86_400_000
 /** Negocios por pasada: acota el trabajo de cada vuelta. */
@@ -40,14 +35,9 @@ export const ESPERA_TRAS_PERDER_COBERTURA_MS = DIA_MS
 /** Hasta cuántos días después de perder la cobertura se sigue mirando un negocio (unas pasadas perdidas no lo dejan fuera). */
 const VENTANA_DIAS = 8
 
-/** Caso de dinero: el negocio paga un plan clásico con tarjeta y además tiene un plan local vigente (dos planes a la vez). */
-export const CATEGORIA_DOS_PLANES = 'CARD_PLAN_OVER_LOCAL_PLAN'
-const OBLIGACIONES = ['PRUEBA', 'PREPAGO', 'CORTESIA']
-
 export interface ResultadoDelVigilante {
   revisados: number
   recortados: number
-  casosAbiertos: number
   fallidos: number
 }
 
@@ -73,25 +63,17 @@ export async function pasadaDelVigilante(ahora: Date = new Date()): Promise<Resu
   )
   // Fin de la lista: la siguiente pasada vuelve a empezar.
   cursor = grupos.length === LOTE_DEL_VIGILANTE ? grupos[grupos.length - 1].venueId : null
-  const r: ResultadoDelVigilante = { revisados: grupos.length, recortados: 0, casosAbiertos: 0, fallidos: 0 }
-  // Cada revisión por su lado: un negocio (o una revisión) que falla no detiene lo demás; la siguiente vuelta lo intenta otra vez.
-  const intentar = async (venueId: string, fn: () => Promise<void>) => {
+  const r: ResultadoDelVigilante = { revisados: grupos.length, recortados: 0, fallidos: 0 }
+  for (const { venueId } of grupos) {
     try {
-      await fn()
+      if (await vigilarNegocio(venueId, ahora)) r.recortados += 1
     } catch (error) {
+      // Un negocio que falla no detiene a los demás: la siguiente vuelta lo intenta otra vez.
       r.fallidos += 1
       logger.error('Vigilante de planes libres: negocio fallido', { venueId, error })
     }
   }
-  for (const { venueId } of grupos) {
-    await intentar(venueId, async () => {
-      if (await vigilarNegocio(venueId, ahora)) r.recortados += 1
-    })
-    await intentar(venueId, async () => {
-      r.casosAbiertos += await casoDeDosPlanes(venueId, ahora)
-    })
-  }
-  if (r.recortados || r.casosAbiertos || r.fallidos) logger.info('Vigilante de planes libres', r)
+  if (r.recortados || r.fallidos) logger.info('Vigilante de planes libres', r)
   return r
 }
 
@@ -163,54 +145,4 @@ export async function vigilarNegocio(venueId: string, ahora: Date = new Date()):
       apagados,
     })
   return apagados > 0
-}
-
-/**
- * r7 #1/#2: ¿el negocio tiene a la vez un plan local vigente (la misma regla que `hayObligacionLocal`) y un plan clásico con tarjeta
- * activo? Abre UN caso de dinero por cada pareja (la llave no lo repite). Devuelve cuántos nacieron.
- */
-export async function casoDeDosPlanes(venueId: string, ahora: Date = new Date()): Promise<number> {
-  if (!(await tienePlanClasicoConTarjeta(prisma, venueId))) return 0
-  // Los planes locales vigentes, y los que dejaron de cubrir hace menos de un día (r8 #1: el cruce pudo durar menos que una vuelta).
-  const haceUnDia = ahora.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS
-  const locales = (
-    await prisma.contratoLocal.findMany({
-      where: { venueId, tipo: { in: OBLIGACIONES }, ...relevantesDesde(ahora) },
-      select: { id: true, tipo: true, planId: true, endsAt: true, endedAt: true },
-      take: 20,
-    })
-  ).filter(c => coberturaPerdidaEn(c).getTime() > haceUnDia)
-  if (locales.length === 0) return 0
-  const filas = await prisma.venueFeature.findMany({
-    where: { venueId, active: true, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
-    select: { id: true, stripeSubscriptionId: true, updatedAt: true, feature: { select: { code: true } } },
-    take: 5,
-  })
-  const nacieron = await abrirCasos(
-    prisma,
-    filas.flatMap(f =>
-      // Vigente ahora, o ya vencido pero la fila del plan con tarjeta no se ha vuelto a escribir desde entonces (se activó antes).
-      locales
-        .filter(c => ahora < coberturaPerdidaEn(c) || f.updatedAt < coberturaPerdidaEn(c))
-        .map(c => ({
-          category: CATEGORIA_DOS_PLANES,
-          // r8 #2: con la suscripción en la llave: una nueva en la misma fila de plan no se esconde tras un caso ya cerrado.
-          key: `${f.id}:${f.stripeSubscriptionId}:${c.id}`,
-          venueId,
-          amount: null,
-          expectedState: { regla: 'un solo plan cobrando a la vez', contratoLocal: c.id },
-          observedState: {
-            subscriptionId: f.stripeSubscriptionId,
-            plan: f.feature.code,
-            contratoLocal: { id: c.id, tipo: c.tipo, planId: c.planId },
-          },
-        })),
-    ),
-  )
-  if (nacieron > 0)
-    logger.warn('🚨 Vigilante de planes libres: el negocio paga un plan con tarjeta y tiene un plan local vigente; se abrió el caso', {
-      venueId,
-      casos: nacieron,
-    })
-  return nacieron
 }

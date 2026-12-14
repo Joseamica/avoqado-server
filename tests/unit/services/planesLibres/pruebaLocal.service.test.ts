@@ -154,6 +154,22 @@ describe('escribirPruebaLocal — dentro de la transacción de quien llama', () 
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 
+  // D8 (Codex b1b r9 #3): la conversión de demo decide oferta, plan y regla ANTES de limpiar; aquí ya no se vuelven a decidir.
+  it('🔴 con la decisión previa de la demo no vuelve a leer la oferta ni la regla del plan pagado: escribe con lo decidido', async () => {
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+    prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'cvf' } as never) // un Pro con tarjeta que llegó después de decidir
+    ;(crearContratoLocal as jest.Mock).mockImplementation(async (_tx, c) => ({ id: 'cnuevo', ...c }))
+    const vigente = v2()
+    const plan = (vigente.definition as PlanOfferDefinitionV2).planes.find(p => p.id === 'BASICO_2')! as never
+    const r = await escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF }, { vigente, plan })
+    expect(r.yaExistia).toBe(false)
+    expect(ofertaVigente).not.toHaveBeenCalled()
+    expect(planQueManda).not.toHaveBeenCalled()
+    expect(prismaMock.venueFeature.findFirst).not.toHaveBeenCalled()
+    expect(crearContratoLocal).toHaveBeenCalledWith(tx, expect.objectContaining({ planId: 'BASICO_2', ofertaNumero: vigente.number }))
+    prismaMock.venueFeature.findFirst.mockReset()
+  })
+
   // D8 (rumbo B, 14-dic): tampoco encima de un plan clásico con tarjeta que ya no manda (suspendido por un cobro fallido).
   it('🔴 con un plan clásico con tarjeta vivo (aunque no mande) → 409 PLAN_YA_ACTIVO y no escribe', async () => {
     ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())

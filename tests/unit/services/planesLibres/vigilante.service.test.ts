@@ -30,7 +30,7 @@ beforeEach(() => {
 describe('pasadaDelVigilante', () => {
   it('sin contratos locales (el interruptor apagado): una lectura, no toca nada', async () => {
     prismaMock.contratoLocal.groupBy.mockResolvedValue([] as never)
-    expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, casosAbiertos: 0, fallidos: 0 })
+    expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, fallidos: 0 })
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
     expect(executeSeatReconciliation).not.toHaveBeenCalled()
   })
