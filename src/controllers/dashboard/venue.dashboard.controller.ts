@@ -31,6 +31,7 @@ import { conElPlanDeLaV2 } from '../../services/billing/planOfferV2'
 import { getVenuePlanInfo } from '../../services/access/basePlan.service'
 import * as seatReconciliationService from '../../services/dashboard/seatReconciliation.service'
 import type { CancellationInput } from '@/services/shared/cancellationReason'
+import { vistaDeDatosDeLaSucursal } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { sinCamposReservados } from '../../services/access/camposReservados'
 import { CreateVenueDto, ListVenuesQueryDto, ConvertDemoVenueDto } from '../../schemas/dashboard/venue.schema'
 import { EnhancedCreateVenueBody } from '../../schemas/dashboard/cost-management.schema'
@@ -129,7 +130,9 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
     const conDocumentosKyc = await puedeVerDocumentosKyc(venueId, req.authContext)
     const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck, conDocumentosKyc })
 
-    res.status(200).json(toLegacyVenuePayload(venue)) // 5. Enviar respuesta HTTP (Controller)
+    const payload = toLegacyVenuePayload(venue)
+    // hz:a3cf9914:D31 (Codex r4 #1): quien entra sólo con «Editar datos de la sucursal» recibe sólo los datos que «Este local» usa.
+    res.status(200).json((req as any).soloDatosDeLaSucursal ? vistaDeDatosDeLaSucursal(payload as Record<string, unknown>) : payload) // 5. Enviar respuesta HTTP (Controller)
   } catch (error) {
     next(error) // 6. Manejo de error HTTP (Controller)
   }
@@ -177,7 +180,8 @@ export async function updateVenue(req: Request<{ venueId: string }, any, any>, r
 
     res.status(200).json({
       success: true,
-      data: updatedVenue,
+      // hz:a3cf9914:D31 (Codex r4 #1): quien no administra la sucursal recibe sólo los datos.
+      data: (req as any).soloDatosDeLaSucursal ? vistaDeDatosDeLaSucursal(updatedVenue as Record<string, unknown>) : updatedVenue,
       message: 'Venue updated successfully',
     })
   } catch (error) {

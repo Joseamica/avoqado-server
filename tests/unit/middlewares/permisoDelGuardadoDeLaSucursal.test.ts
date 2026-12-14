@@ -31,6 +31,7 @@ import {
   permisoDelGuardadoDeLaSucursal,
   queNecesitaElGuardado,
   verLaSucursal,
+  vistaDeDatosDeLaSucursal,
 } from '@/middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 
 const GUARDADA = {
@@ -217,6 +218,20 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     expect(error).toBeUndefined()
   })
 
+  it('un dato que no es texto es un 400 (no un 500 de la base) (Codex r4 #4)', async () => {
+    for (const cuerpo of [{ phone: 5512345678 }, { name: { set: 'X' } }, { logo: ['a'] }]) {
+      const { error } = await correr(cuerpo, [PERMISO_DATOS_DE_LA_SUCURSAL])
+      expect(error?.statusCode).toBe(400)
+    }
+  })
+
+  it('🔴 quien guarda sin venues:manage recibe de vuelta sólo los datos (Codex r4 #1)', async () => {
+    const sinAdministrar = await correr({ name: 'N' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
+    expect(sinAdministrar.req.soloDatosDeLaSucursal).toBe(true)
+    const conAdministrar = await correr({ name: 'N' }, [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL])
+    expect(conAdministrar.req.soloDatosDeLaSucursal).toBeUndefined()
+  })
+
   it('si la base falla, error (nunca «tiene permiso»)', async () => {
     mockVenue.findUnique.mockRejectedValue(new Error('db caída'))
     const { error } = await correr({ name: 'N' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
@@ -227,16 +242,43 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
 
 describe('verLaSucursal (GET /venues/:venueId, Codex r3 #1)', () => {
   beforeEach(() => jest.clearAllMocks())
+  let req: any
   const pedir = async (tiene: string[]) => {
     mockTiene.mockImplementation(async (_r: unknown, _v: string, ps: string[]) => Object.fromEntries(ps.map(p => [p, tiene.includes(p)])))
     const next = jest.fn()
-    await verLaSucursal({ params: { venueId: 'venue1' }, authContext: { userId: 's' } } as any, {} as any, next)
+    req = { params: { venueId: 'venue1' }, authContext: { userId: 's' } }
+    await verLaSucursal(req, {} as any, next)
     return next
   }
-  it('🔴 con «Editar datos de la sucursal» lee SU sucursal sin pasar por venues:read', async () => {
+  it('🔴 con «Editar datos de la sucursal» lee SU sucursal sin pasar por venues:read, y sólo sus datos (Codex r4 #1)', async () => {
     const next = await pedir([PERMISO_DATOS_DE_LA_SUCURSAL])
     expect(next).toHaveBeenCalledWith()
     expect(mockPideLectura).not.toHaveBeenCalled()
+    expect(req.soloDatosDeLaSucursal).toBe(true)
+  })
+  it('con venues:read (ADMIN, DUEÑO) va por el checkPermission de siempre y recibe la ficha completa', async () => {
+    await pedir(['venues:read', PERMISO_DATOS_DE_LA_SUCURSAL])
+    expect(mockPideLectura).toHaveBeenCalledTimes(1)
+    expect(req.soloDatosDeLaSucursal).toBeUndefined()
+  })
+  it('🔴 la vista de datos no lleva KYC, Stripe ni aparatos', () => {
+    const vista = vistaDeDatosDeLaSucursal({
+      id: 'v1',
+      name: 'Centro',
+      phone: '55',
+      email: 'a@b.mx',
+      timezone: 'America/Mexico_City',
+      settings: { enableShifts: true },
+      kycStatus: 'REJECTED',
+      kycRejectionReason: 'Falta INE',
+      stripeCustomerId: 'cus_1',
+      stripeAccountId: 'acct_1',
+      terminals: [{ activationCode: 'X' }],
+      apiKeyA: 'k',
+      wifiPassword: 'w',
+      features: [],
+    })
+    expect(Object.keys(vista).sort()).toEqual(['email', 'id', 'name', 'phone', 'settings', 'timezone'])
   })
   it('sin la casilla decide el checkPermission(venues:read) de siempre (mismo 403 para las apps)', async () => {
     await pedir([])

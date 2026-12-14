@@ -119,6 +119,11 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
       })
     } else {
       sinCamposReservados(req.body) // 400 de siempre aunque el campo reservado llegue igual a lo guardado
+      // Codex r4 #4: los datos son texto (o null para quitarlo); otra cosa es un 400 aquí, no un 500 de la base.
+      for (const [campo, valor] of Object.entries(cuerpo)) {
+        if (!DATOS_DE_LA_SUCURSAL.has(campo) || campo in ESCALA_DECIMAL) continue
+        if (valor !== null && typeof valor !== 'string') throw new BadRequestError(`«${campo}» debe ser texto.`)
+      }
       // Codex r2 #10: una latitud o longitud que no es número es un 400 aquí, no un 500 de Prisma.
       for (const campo of Object.keys(ESCALA_DECIMAL)) {
         const valor = cuerpo[campo]
@@ -131,6 +136,8 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
           throw new BadRequestError(`«${nombre}» debe estar entre -${RANGO[campo]} y ${RANGO[campo]}.`)
       }
       req.body = cuerpo
+      // Quien no administra la sucursal recibe de vuelta sólo los datos (Codex r4 #1).
+      if (!tiene[PERMISO_ADMINISTRAR_SUCURSAL]) (req as any).soloDatosDeLaSucursal = true
     }
   } catch (error) {
     rechazo = error ?? new Error('No se pudo revisar el permiso para guardar la sucursal')
@@ -149,11 +156,40 @@ const pideVerLaSucursal = checkPermission('venues:read')
 export const verLaSucursal = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId
-    if (venueId && (await permisosEnElVenue(req, venueId, [PERMISO_DATOS_DE_LA_SUCURSAL]))[PERMISO_DATOS_DE_LA_SUCURSAL]) return next()
+    if (venueId) {
+      const tiene = await permisosEnElVenue(req, venueId, ['venues:read', PERMISO_DATOS_DE_LA_SUCURSAL])
+      // Con la casilla y sin `venues:read`: sólo los datos que «Este local» usa (Codex r4 #1), nunca KYC, Stripe ni aparatos.
+      if (!tiene['venues:read'] && tiene[PERMISO_DATOS_DE_LA_SUCURSAL]) {
+        ;(req as any).soloDatosDeLaSucursal = true
+        return next()
+      }
+    }
   } catch (error) {
     return next(error)
   }
   return pideVerLaSucursal(req, res, next)
 }
+
+/**
+ * Lo que «Este local» lee y guarda (Codex r4 #1): los datos, lo que la pantalla enseña apagado (giro, papel, ventas, zona horaria,
+ * moneda, correo) y los ajustes que pinta. Para quien entra sólo con «Editar datos de la sucursal»: no lleva KYC, Stripe ni aparatos.
+ */
+const VISTA_DE_DATOS: ReadonlySet<string> = new Set([
+  'id',
+  'slug',
+  ...DATOS_DE_LA_SUCURSAL,
+  'email',
+  'type',
+  'operationalRole',
+  'salesEnabled',
+  'timezone',
+  'currency',
+  'settings',
+  'exchangesEnabledEffective',
+  'storeCreditOnly',
+  'storeCreditAvailable',
+])
+export const vistaDeDatosDeLaSucursal = <T extends Record<string, unknown>>(venue: T): Partial<T> =>
+  Object.fromEntries(Object.entries(venue).filter(([campo]) => VISTA_DE_DATOS.has(campo))) as Partial<T>
 ;(verLaSucursal as any).requiredPermission = 'venues:read'
 ;(verLaSucursal as any).alsoAccepts = [PERMISO_DATOS_DE_LA_SUCURSAL]
