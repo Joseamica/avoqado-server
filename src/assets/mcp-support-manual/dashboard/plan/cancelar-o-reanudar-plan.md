@@ -10,8 +10,8 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 47ff93d81fc49ab2665ce3cf3c54f045543412bc
-browserTested: 2026-11-12
+sourceRef: c84fe103f9be28f760716c65653320a5f5169d52
+browserTested: 2026-12-14
 keywords:
   - cancelar plan
   - cómo cancelo

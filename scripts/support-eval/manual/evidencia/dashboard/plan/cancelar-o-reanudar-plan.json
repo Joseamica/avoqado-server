@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d601978c44105152f055fd9ca618a39182eeeec8",
+  "sourceRef": "c84fe103f9be28f760716c65653320a5f5169d52",
   "version": "main",
   "pasos": [
     {
@@ -419,12 +419,12 @@
     {
       "ruta": "Problema: volver a activarlas en Equipo (botón)",
       "archivo": "src/locales/es/team.json",
-      "linea": 159
+      "linea": 160
     },
     {
       "ruta": "Problema: plan lleno → Mejora tu plan",
       "archivo": "src/locales/es/team.json",
-      "linea": 160
+      "linea": 161
     },
     {
       "ruta": "Problema: el aviso en Equipo",
@@ -444,12 +444,12 @@
     {
       "ruta": "Problema: la ventana se cierra con Entendido",
       "archivo": "src/locales/es/team.json",
-      "linea": 158
+      "linea": 159
     },
     {
       "ruta": "Problema: el resultado sale en una ventana (parada 3, founder «a»)",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
-      "linea": 180
+      "linea": 200
     }
   ],
   "aparato": {
