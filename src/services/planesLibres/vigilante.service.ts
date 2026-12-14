@@ -24,7 +24,7 @@
 import logger from '@/config/logger'
 import type { Prisma } from '@prisma/client'
 import { getActiveSeatCount, getPendingInvitationCount, lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
-import { ajustarEquipoEn } from '@/services/dashboard/seatReconciliation.service'
+import { ajustarEquipoEn, executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
@@ -112,9 +112,18 @@ type Db = Prisma.TransactionClient | typeof prisma
  * ¿Perdió una cobertura hace menos de un día? Un contrato local (`endedAt` o el fin de su gracia) o un Básico (su renovación se cobra
  * ~1 h después de acabar: la misma espera que su barrido, D13). Se pregunta antes de los candados y otra vez bajo ellos (r6 #5).
  */
-const tieneSeleccionPendiente = async (db: Db, venueId: string) =>
-  ((await db.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } }))?.pendingSeatReconciliation ??
-    null) !== null
+/**
+ * La selección de «Quién se queda» que la dueña guardó para el fin de su plan clásico: `'esperando'` mientras ese fin no llega (lo
+ * recorta el fin del plan, con ella), `'vencida'` si su fecha ya pasó y nadie la aplicó (r8 #4: p. ej. el Pro terminó con una cortesía
+ * sin límite vigente; la aplica el vigilante), o `null`.
+ */
+async function seleccionPendiente(db: Db, venueId: string, ahora: Date): Promise<'esperando' | 'vencida' | null> {
+  const p = (await db.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } }))
+    ?.pendingSeatReconciliation as { scheduledFor?: string } | null | undefined
+  if (!p) return null
+  const fecha = Date.parse(p.scheduledFor ?? '')
+  return Number.isFinite(fecha) && fecha > ahora.getTime() ? 'esperando' : 'vencida'
+}
 
 async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: Date): Promise<boolean> {
   const hace24h = new Date(ahora.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS)
@@ -134,18 +143,27 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
 /** El recorte de UN negocio: `true` si apagó a alguien. Idempotente. */
 export async function vigilarNegocio(venueId: string, ahora: Date = new Date()): Promise<boolean> {
   // Sin candados primero (como develop): con una cobertura recién perdida, sin tope o con el equipo dentro, no se abre la transacción.
-  if ((await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) || (await tieneSeleccionPendiente(prisma, venueId))) return false
+  if (await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) return false
+  const seleccion = await seleccionPendiente(prisma, venueId, ahora)
+  if (seleccion === 'esperando') return false
   const cap = await topeDeUsuarios(venueId, ahora)
   if (cap === null) return false
   const [activos, pendientes] = await Promise.all([getActiveSeatCount(venueId), getPendingInvitationCount(venueId)])
   if (activos + pendientes <= cap) return false
+  // Una selección que ya venció sin aplicarse: el recorte de siempre la aplica (salvo que mande otro plan) y la borra (r8 #4).
+  if (seleccion === 'vencida') {
+    const apagados = await executeSeatReconciliation(venueId)
+    if (apagados > 0)
+      logger.warn('🪑 Vigilante de planes libres: se aplicó la selección de «Quién se queda» que quedó sin aplicar', { venueId, apagados })
+    return apagados > 0
+  }
   // Bajo los candados de siempre (invitaciones FOR UPDATE → tope), con el reloj de DESPUÉS de esperarlos: si mientras tanto venció una
   // cobertura (r6 #5) o llegó otra, se ve aquí. Nunca prende a nadie; apaga con la marca de «Volver a activarlas».
   const apagados = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     await lockSeatCap(tx, [venueId])
     const despues = new Date()
-    if ((await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues)) || (await tieneSeleccionPendiente(tx, venueId))) return 0
+    if ((await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues)) || (await seleccionPendiente(tx, venueId, despues)) !== null) return 0
     return ajustarEquipoEn(tx, venueId, { cap: await topeDeUsuarios(venueId, despues, tx) })
   })
   if (apagados > 0)
@@ -165,34 +183,40 @@ export async function vigilarNegocio(venueId: string, ahora: Date = new Date()):
  */
 export async function casoDeDosPlanes(venueId: string, ahora: Date = new Date()): Promise<number> {
   if (!(await tienePlanClasicoConTarjeta(prisma, venueId))) return 0
+  // Los planes locales vigentes, y los que dejaron de cubrir hace menos de un día (r8 #1: el cruce pudo durar menos que una vuelta).
+  const haceUnDia = ahora.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS
   const locales = (
     await prisma.contratoLocal.findMany({
-      where: { venueId, endedAt: null, tipo: { in: OBLIGACIONES }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_DIAS * DIA_MS) } },
-      select: { id: true, tipo: true, planId: true, endsAt: true },
+      where: { venueId, tipo: { in: OBLIGACIONES }, ...relevantesDesde(ahora) },
+      select: { id: true, tipo: true, planId: true, endsAt: true, endedAt: true },
       take: 20,
     })
-  ).filter(c => ahora < finDeGraciaDe(c.tipo, c.endsAt))
+  ).filter(c => coberturaPerdidaEn(c).getTime() > haceUnDia)
   if (locales.length === 0) return 0
   const filas = await prisma.venueFeature.findMany({
     where: { venueId, active: true, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
-    select: { id: true, stripeSubscriptionId: true, feature: { select: { code: true } } },
+    select: { id: true, stripeSubscriptionId: true, updatedAt: true, feature: { select: { code: true } } },
     take: 5,
   })
   const nacieron = await abrirCasos(
     prisma,
     filas.flatMap(f =>
-      locales.map(c => ({
-        category: CATEGORIA_DOS_PLANES,
-        key: `${f.id}:${c.id}`,
-        venueId,
-        amount: null,
-        expectedState: { regla: 'un solo plan cobrando a la vez', contratoLocal: c.id },
-        observedState: {
-          subscriptionId: f.stripeSubscriptionId,
-          plan: f.feature.code,
-          contratoLocal: { id: c.id, tipo: c.tipo, planId: c.planId },
-        },
-      })),
+      // Vigente ahora, o ya vencido pero la fila del plan con tarjeta no se ha vuelto a escribir desde entonces (se activó antes).
+      locales
+        .filter(c => ahora < coberturaPerdidaEn(c) || f.updatedAt < coberturaPerdidaEn(c))
+        .map(c => ({
+          category: CATEGORIA_DOS_PLANES,
+          // r8 #2: con la suscripción en la llave: una nueva en la misma fila de plan no se esconde tras un caso ya cerrado.
+          key: `${f.id}:${f.stripeSubscriptionId}:${c.id}`,
+          venueId,
+          amount: null,
+          expectedState: { regla: 'un solo plan cobrando a la vez', contratoLocal: c.id },
+          observedState: {
+            subscriptionId: f.stripeSubscriptionId,
+            plan: f.feature.code,
+            contratoLocal: { id: c.id, tipo: c.tipo, planId: c.planId },
+          },
+        })),
     ),
   )
   if (nacieron > 0)

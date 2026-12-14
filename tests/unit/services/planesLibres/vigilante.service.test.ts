@@ -8,10 +8,13 @@ jest.mock('@/services/access/seatCap.service', () => ({
   getPendingInvitationCount: jest.fn(),
   lockSeatCap: jest.fn(),
 }))
-jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ ajustarEquipoEn: jest.fn().mockResolvedValue(2) }))
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  ajustarEquipoEn: jest.fn().mockResolvedValue(2),
+  executeSeatReconciliation: jest.fn().mockResolvedValue(2),
+}))
 
 import { getActiveSeatCount, getPendingInvitationCount, lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
-import { ajustarEquipoEn } from '@/services/dashboard/seatReconciliation.service'
+import { ajustarEquipoEn, executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import {
   LOTE_DEL_VIGILANTE,
   pasadaDelVigilante,
@@ -87,9 +90,19 @@ describe('vigilarNegocio', () => {
     expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, V, { cap: 2 })
   })
 
-  it('🔴 r7 #5: con «Quién se queda» pendiente no recorta (lo hace el fin de su plan con esa selección)', async () => {
-    prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: { keepStaffVenueIds: ['a'] } } as never)
+  it('🔴 r7 #5: con «Quién se queda» esperando el fin de su plan no recorta (lo hace ese fin, con la selección)', async () => {
+    const scheduledFor = new Date(Date.now() + 3 * DIA).toISOString()
+    prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: { keepStaffVenueIds: ['a'], scheduledFor } } as never)
     expect(await vigilarNegocio(V)).toBe(false)
+    expect(ajustarEquipoEn).not.toHaveBeenCalled()
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
+  })
+
+  it('🔴 r8 #4: una selección cuya fecha ya pasó sin aplicarse → la aplica el recorte de siempre (que la borra)', async () => {
+    const scheduledFor = new Date(Date.now() - 3 * DIA).toISOString()
+    prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: { keepStaffVenueIds: ['a'], scheduledFor } } as never)
+    expect(await vigilarNegocio(V)).toBe(true)
+    expect(executeSeatReconciliation).toHaveBeenCalledWith(V)
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
   })
 
