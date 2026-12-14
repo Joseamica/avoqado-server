@@ -9,8 +9,10 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { checkInReservationAndOpenOrder, type CheckInActor } from '@/services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 
 const RUN = Date.now()
 
@@ -51,6 +53,41 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
 
   const llegada = (reservationId: string) =>
     checkInReservationAndOpenOrder({ reservationId, venueId: venueId!, actor, source: 'DASHBOARD', now: new Date() })
+
+  /** «Deshacer llegada» del panel: la misma transacción que abre el controlador. */
+  const deshacer = (reservationId: string) =>
+    withDeadlockRetry(tx => undoCheckInConSello(tx, { reservationId, venueId: venueId!, actor, source: 'DASHBOARD', now: new Date() }), {
+      etiqueta: 'undoCheckIn',
+      ...PRESUPUESTO_DEL_SELLO,
+    })
+
+  /** Las cuentas VIVAS de la reserva y los anticipos que siguen aplicados en ellas (sin su devolución). */
+  const vivasDeLaReserva = async (reservationId: string) => {
+    const vivas = await prisma.order.findMany({
+      where: { venueId, reservationId, status: { notIn: ['CANCELLED', 'DELETED'] } },
+      include: { payments: { where: { status: 'COMPLETED' }, include: { tenderType: { select: { systemKind: true } } } } },
+    })
+    const anticiposVivos = vivas.flatMap(o =>
+      o.payments.filter(
+        p =>
+          p.type !== 'REFUND' &&
+          p.tenderType?.systemKind === 'RESERVATION_PREPAYMENT' &&
+          !o.payments.some(
+            r => r.type === 'REFUND' && (r.processorData as { originalPaymentId?: string } | null)?.originalPaymentId === p.id,
+          ),
+      ),
+    )
+    return { vivas, anticiposVivos }
+  }
+
+  /** Lo que falta en una cuenta, con la misma cuenta del Resumen de ventas. */
+  const faltaDe = async (orderId: string) => {
+    const [fila] = await prisma.$queryRawUnsafe<Array<{ falta: Prisma.Decimal }>>(
+      `SELECT cuenta.falta FROM "Order" o ${sqlLateralDeLaCuenta('o')} WHERE o.id = $1`,
+      orderId,
+    )
+    return Number(fila.falta)
+  }
 
   /** La cuenta de la reserva, sus pagos con su medio, y lo que la caja ve que falta (la misma cuenta del Resumen de ventas). */
   const cuentaDeLaReserva = async (reservationId: string) => {
@@ -200,6 +237,64 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
 
     expect(pagos).toHaveLength(1)
     expect(falta).toBe(120)
+  })
+
+  // Codex c1 #1: la apertura de la cuenta y el deshacer toman el MISMO candado de la fila de la reserva y deciden con lo leído después.
+  // Antes, un deshacer que entraba mientras la cuenta se abría dejaba la reserva «Confirmada» con una cuenta viva y su anticipo aplicado.
+  it('🔴 abrir la cuenta y deshacer la llegada A LA VEZ: o la llegada sigue con su anticipo, o queda «Confirmada» sin anticipo vivo', async () => {
+    for (let vuelta = 0; vuelta < 5; vuelta += 1) {
+      // Llegada ya marcada cuya cuenta no nació (el primer intento falló): el siguiente toque la abre mientras otro la deshace.
+      const r = await conAnticipo(80, {
+        status: 'CHECKED_IN',
+        checkedInAt: new Date(),
+        statusLog: [
+          { status: 'CONFIRMED', at: new Date(Date.now() - 60_000).toISOString(), by: null },
+          { status: 'CHECKED_IN', at: new Date().toISOString(), by: staffId!, source: 'DASHBOARD' },
+        ],
+      })
+      await Promise.allSettled([llegada(r.id), deshacer(r.id)])
+
+      const { status } = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })
+      const { vivas, anticiposVivos } = await vivasDeLaReserva(r.id)
+      if (status === 'CHECKED_IN') {
+        expect(vivas).toHaveLength(1)
+        expect(anticiposVivos).toHaveLength(1)
+        expect(await faltaDe(vivas[0].id)).toBe(120)
+      } else {
+        expect(status).toBe('CONFIRMED')
+        expect(anticiposVivos).toHaveLength(0)
+      }
+    }
+  })
+
+  // Llegada → deshacer → llegada otra vez: la cuenta anulada NO se reabre; nace otra con su propia llave (`resdep:<la nueva>`), que no
+  // choca con la del primero ni con la de su anulación (`resdep-undo:<la anulada>`).
+  it('🔴 llegada → deshacer → llegada: una sola cuenta viva con un solo «Pagado en línea», y se puede deshacer otra vez', async () => {
+    const r = await conAnticipo(80)
+    await llegada(r.id)
+    await deshacer(r.id)
+    const segunda = await llegada(r.id)
+
+    const { vivas, anticiposVivos } = await vivasDeLaReserva(r.id)
+    expect(vivas).toHaveLength(1)
+    expect(segunda.orderId).toBe(vivas[0].id)
+    expect(anticiposVivos).toHaveLength(1)
+    expect(anticiposVivos[0].idempotencyKey).toBe(`resdep:${vivas[0].id}`)
+    expect(Number(anticiposVivos[0].amount)).toBe(80)
+    expect(await faltaDe(vivas[0].id)).toBe(120)
+
+    await deshacer(r.id)
+    const despues = await vivasDeLaReserva(r.id)
+    expect(despues.vivas).toHaveLength(0)
+    expect(despues.anticiposVivos).toHaveLength(0)
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('CONFIRMED')
+    // Cada anulación con su llave; el depósito sigue pagado en la reserva.
+    const anulaciones = await prisma.payment.findMany({
+      where: { venueId, type: 'REFUND', idempotencyKey: { startsWith: 'resdep-undo:' }, order: { reservationId: r.id } },
+      select: { idempotencyKey: true },
+    })
+    expect(anulaciones).toHaveLength(2)
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).depositStatus).toBe('PAID')
   })
 
   it('el primer anticipo del negocio crea solo su medio de sistema, una vez', async () => {

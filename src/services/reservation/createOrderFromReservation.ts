@@ -50,6 +50,9 @@ export async function abrirCuentaDeLaLlegadaEnTx(
   tx: TxConReintento,
   input: CreateOrderFromReservationInput,
 ): Promise<CreateOrderResult | null> {
+  // Codex c1 #1: el MISMO candado de la fila de la reserva que el deshacer (`undoCheckIn`), antes de leer nada. Si el deshacer ya
+  // pasó, esta transacción ve la reserva «Confirmada» o se repite (40001) y la ve: la cuenta no nace con su anticipo.
+  await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${input.reservationId} AND "venueId" = ${input.venueId} FOR UPDATE`
   return createOrderFromReservation(tx, input, tx)
 }
 

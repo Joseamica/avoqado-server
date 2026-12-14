@@ -24,6 +24,7 @@ import { costoPromedioAlEntrar, crearLoteEnTx, pagarDeudaAlEntrar } from '@/serv
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { centavos, importeInicial, interruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
+import { faltaPorReponerEnTx, renglonesQueSeReponen } from '@/services/inventory/reponerLoQueFalta'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
@@ -107,6 +108,32 @@ type PromedioDelInsumo = {
   importe: Prisma.Decimal
   cantidad: Prisma.Decimal
   entroConPrecio: boolean
+}
+
+/**
+ * Codex c1 #3 (hz:fa9494ad:D14): por línea del vale SALE, cuánto de su renglón falta por regresar («lo que salió menos lo que ya
+ * regresó», la regla de las devoluciones en `reponerLoQueFalta`). Sin devoluciones anotadas, `null`: todo regresa, como siempre. Una
+ * línea cuyo renglón esa regla no repone no entra (regresa como siempre).
+ */
+async function parteQueFalta(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  orderId: string,
+  lineas: Array<{ id: string; orderItemId: string | null }>,
+): Promise<Map<string, { faltan: number; de: number }> | null> {
+  const devuelta = await tx.inventoryPostingLine.findFirst({
+    where: { posting: { venueId, orderId, effectKind: 'CUSTOMER_RETURN' } },
+    select: { id: true },
+  })
+  if (!devuelta) return null
+  const de = new Map((await renglonesQueSeReponen(tx, venueId, orderId)).map(r => [r.orderItemId, r.quantity]))
+  const falta = await faltaPorReponerEnTx(tx, venueId, orderId)
+  const parte = new Map<string, { faltan: number; de: number }>()
+  for (const l of lineas) {
+    const total = l.orderItemId ? de.get(l.orderItemId) : undefined
+    if (total) parte.set(l.id, { faltan: falta.get(l.orderItemId!)?.falta ?? 0, de: total })
+  }
+  return parte
 }
 
 export interface ReverseResult {
@@ -210,7 +237,7 @@ export async function reverseSalePostingEnTx(
 
   const venta = await tx.inventoryPosting.findUnique({
     where: { id: bloqueada.id },
-    include: { lines: { select: { id: true } } },
+    include: { lines: { select: { id: true, orderItemId: true } } },
   })
   if (!venta || venta.lines.length === 0) return { outcome: 'NOTHING_TO_REVERSE' as const, movements: 0 }
 
@@ -226,6 +253,26 @@ export async function reverseSalePostingEnTx(
   }
   if (deducciones.producto.length + deducciones.materia.length === 0) {
     return { outcome: 'NOTHING_TO_REVERSE' as const, movements: 0 }
+  }
+
+  // Codex c1 #3 (hz:fa9494ad:D14): lo que una devolución ya resolvió (repuso o dejó fuera) no regresa otra vez; la venta se cancela
+  // igual (su vale de abajo). Cada salida se toma en la parte de su renglón que falta, a la escala de sus columnas.
+  // ponytail: la parte proporcional se redondea a 3 decimales (costo a 4); una receta repartida en partes no divisibles puede dejar
+  // menos de una milésima en el kardex. Regresar por línea de la devolución si eso llega a importar.
+  const parte = await parteQueFalta(tx, venueId, orderId, venta.lines)
+  const enLoQueFalta = <M extends { postingLineId: string | null; quantity: Prisma.Decimal; costImpact?: Prisma.Decimal | null }>(
+    m: M,
+  ): M | null => {
+    const p = m.postingLineId ? parte?.get(m.postingLineId) : undefined
+    if (!p || p.faltan >= p.de) return m
+    const escala = (v: Prisma.Decimal, decimales: number) => v.mul(p.faltan).div(p.de).toDecimalPlaces(decimales)
+    const quantity = escala(m.quantity, 3)
+    if (p.faltan <= 0 || quantity.isZero()) return null
+    return { ...m, quantity, ...(m.costImpact != null ? { costImpact: escala(m.costImpact, 4) } : {}) }
+  }
+  const devolver = {
+    producto: deducciones.producto.map(enLoQueFalta).filter(m => m != null),
+    materia: deducciones.materia.map(enLoQueFalta).filter(m => m != null),
   }
 
   // 🔴 EL CANDADO DE IDEMPOTENCIA. Se crea ANTES de tocar una sola cantidad: el UNIQUE
@@ -247,7 +294,7 @@ export async function reverseSalePostingEnTx(
 
   let escritos = 0
 
-  for (const m of deducciones.producto) {
+  for (const m of devolver.producto) {
     const cantidad = m.quantity.abs()
     const inv = await tx.inventory.update({
       where: { id: m.inventoryId },
@@ -287,7 +334,7 @@ export async function reverseSalePostingEnTx(
       cantidadSinCosto: Prisma.Decimal
     }
   >()
-  for (const m of deducciones.materia) {
+  for (const m of devolver.materia) {
     const clave = `${m.rawMaterialId}::${m.batchId ?? 'sin-lote'}`
     const previo = porLote.get(clave)
     const salioConCosto = previo?.salioConCosto ?? new Prisma.Decimal(0)

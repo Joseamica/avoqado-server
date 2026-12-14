@@ -416,9 +416,9 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
   // otra vez la que nunca nació (su primer intento falló).
   // hz:a3cf9914:D27: primero «¿ya hubo cuenta?» y DESPUÉS «¿cuál sigue viva?». Leídas al revés, la cuenta del ganador podía
   // guardarse entre las dos lecturas y el perdedor contestaba «ya hubo cuenta» con orderId null.
+  // Codex c1 #5 (hz:fa9494ad:D14): el kiosco también reintenta la que nunca nació; antes contestaba «ya llegaste» sin cuenta para siempre.
   if (result.outcome === 'ALREADY_CHECKED_IN') {
     const yaHuboCuenta =
-      cmd.source === 'KIOSK' ||
       (await prisma.order.findFirst({ where: { reservationId: cmd.reservationId, venueId: cmd.venueId }, select: { id: true } })) != null
     if (yaHuboCuenta) {
       const alive = await prisma.order.findFirst({
@@ -548,6 +548,9 @@ export async function undoCheckIn(
   /** hz:fa9494ad:D14: la MISMA transacción, abierta con reintento. Sin ella, una llegada con anticipo se rechaza como hoy. */
   conReintento?: TxConReintento,
 ): Promise<UndoCheckInResult> {
+  // Codex c1 #1: el MISMO candado de la fila de la reserva que la apertura de su cuenta (`abrirCuentaDeLaLlegadaEnTx`), antes de leer
+  // nada: el estado, las cuentas y los cobros de abajo ya ven la cuenta (y su anticipo) que esa apertura acaba de guardar.
+  await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${cmd.reservationId} AND "venueId" = ${cmd.venueId} FOR UPDATE`
   const current = await tx.reservation.findFirst({ where: { id: cmd.reservationId, venueId: cmd.venueId } })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
 

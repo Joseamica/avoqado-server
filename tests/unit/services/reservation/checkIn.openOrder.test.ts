@@ -216,7 +216,9 @@ describe('checkInReservationAndOpenOrder', () => {
   // 0.e — la cola del kiosco reenvía el toque: un reenvío nunca reabre una venta.
   it('KIOSK ya registrada: devuelve la orden viva y NO crea otra, aunque la anterior se haya cancelado', async () => {
     armReservation('CHECKED_IN')
-    prismaMock.order.findFirst.mockResolvedValue(null) // la orden del primer toque ya se canceló
+    // La orden del primer toque ya se canceló: hubo cuenta, pero ninguna sigue viva.
+    prismaMock.order.findFirst.mockImplementation(((args: any) =>
+      Promise.resolve(args?.where?.status ? null : { id: 'ord-cancelada' })) as any)
     ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-nueva', created: true })
 
     const r = await checkInReservationAndOpenOrder({
@@ -232,6 +234,20 @@ describe('checkInReservationAndOpenOrder', () => {
       where: { reservationId: 'res-1', venueId: 'v1', status: { notIn: ['CANCELLED', 'DELETED'] } },
       select: { id: true },
     })
+  })
+
+  // Codex c1 #5 (hz:fa9494ad:D14): la llegada quedó guardada pero su cuenta nunca nació (p. ej. no se pudo asegurar el medio del
+  // anticipo); el reintento del kiosco contestaba «ya llegaste» sin cuenta para siempre. Igual que recepción: la intenta otra vez.
+  it('🔴 KIOSK ya registrada que nunca tuvo cuenta (su primer intento falló) ⇒ sí intenta abrirla, sin reabrir una anulada', async () => {
+    armReservation('CHECKED_IN')
+    prismaMock.order.findFirst.mockResolvedValue(null)
+    ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-1', created: true })
+
+    const r = await checkInReservationAndOpenOrder({ ...cmd, actor: { type: 'SERVICE', servicePrincipalId: 'kiosk' }, source: 'KIOSK' })
+
+    expect(createOrderFromReservation).toHaveBeenCalledTimes(1)
+    expect(createOrderFromReservation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ noReabrirAnulada: true }))
+    expect(r).toMatchObject({ outcome: 'already', orderId: 'ord-1', orderCreated: true })
   })
 
   it('KIOSK ya registrada con orden viva ⇒ devuelve ESA orden', async () => {

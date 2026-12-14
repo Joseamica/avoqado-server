@@ -35,6 +35,7 @@ describe('Fase 5 · deshacer el check-in', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'res-1' }]),
       reservation: {
         findFirst: jest.fn().mockResolvedValue({ ...base }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),

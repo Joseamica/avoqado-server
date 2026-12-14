@@ -184,6 +184,31 @@ describe('la cuenta de la llegada nace con el anticipo pagado en línea', () => 
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
+  // Codex c1 #1: el deshacer de la llegada toma el MISMO candado. Leída sin él, la reserva podía estar ya «Confirmada» (deshecha) y la
+  // cuenta nacía con su anticipo vivo de todos modos.
+  it('🔴 toma el candado de la fila de la reserva ANTES de leer sus cuentas y la reserva', async () => {
+    await abrir()
+
+    const llamadas = (prismaMock.$queryRaw as jest.Mock).mock.calls as [string[], ...unknown[]][]
+    const i = llamadas.findIndex(([trozos]) => /FROM "Reservation" WHERE id = \? AND "venueId" = \? FOR UPDATE/.test(trozos.join('?')))
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(llamadas[i].slice(1)).toEqual(['reservation-1', VENUE])
+    const candado = (prismaMock.$queryRaw as jest.Mock).mock.invocationCallOrder[i]
+    expect(candado).toBeLessThan((prismaMock.order.findFirst as jest.Mock).mock.invocationCallOrder[0])
+    expect(candado).toBeLessThan((prismaMock.reservation.findFirst as jest.Mock).mock.invocationCallOrder[0])
+  })
+
+  // Llegada → deshacer → llegada: la cuenta del primero quedó anulada (con su anticipo devuelto). La nueva llegada no la reabre: abre
+  // otra con su anticipo y su propia llave.
+  it('🔴 una llegada nueva tras deshacer la anterior: no reabre la cuenta anulada, abre otra con su anticipo y su llave', async () => {
+    ;(prismaMock.order.findFirst as jest.Mock).mockImplementation(async ({ where }: any) => (where.status ? null : { id: 'order-anulada' }))
+    prismaMock.order.create.mockResolvedValue({ id: 'order-2' } as any)
+
+    await expect(abrir()).resolves.toEqual({ orderId: 'order-2', created: true })
+    expect(pagoEscrito()).toEqual(expect.objectContaining({ orderId: 'order-2', idempotencyKey: 'resdep:order-2' }))
+    expect(Number(pagoEscrito().amount)).toBe(80)
+  })
+
   it('regresión: la cuenta que ya existe se devuelve tal cual, sin otro anticipo', async () => {
     prismaMock.order.findFirst.mockResolvedValue({ id: 'order-existente' } as any)
     await expect(abrir()).resolves.toEqual({ orderId: 'order-existente', created: false })

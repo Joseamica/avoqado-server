@@ -79,6 +79,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'res-1' }]),
       reservation: {
         findFirst: jest.fn().mockResolvedValue({ ...reserva }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -169,6 +170,25 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
     const cobro = (bloquearCobroParaReembolso as jest.Mock).mock.invocationCallOrder[0]
     expect(cas).toBeLessThan(candado)
     expect(candado).toBeLessThan(cobro)
+  })
+
+  // Codex c1 #1: la apertura de la cuenta toma el MISMO candado de la fila de la reserva. Leer la reserva y sus cuentas ANTES de
+  // tenerlo dejaba pasar una cuenta con anticipo que la apertura guardaba en medio: la reserva quedaba «Confirmada» con su anticipo vivo.
+  it('🔴 toma el candado de la fila de la reserva ANTES de leer la reserva, sus cuentas y sus cobros', async () => {
+    const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
+
+    await undoCheckIn(tx, cmd(), tx)
+
+    const candados = (tx.$queryRaw.mock.calls as [string[], ...unknown[]][]).map(([trozos, ...valores]) => ({
+      sql: trozos.join('?'),
+      valores,
+    }))
+    const i = candados.findIndex(c => /FROM "Reservation" WHERE id = \? AND "venueId" = \? FOR UPDATE/.test(c.sql))
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(candados[i].valores).toEqual(['res-1', 'venue-1'])
+    const candado = tx.$queryRaw.mock.invocationCallOrder[i]
+    expect(candado).toBeLessThan(tx.reservation.findFirst.mock.invocationCallOrder[0])
+    expect(candado).toBeLessThan(tx.order.findMany.mock.invocationCallOrder[0])
   })
 
   it('🔴 un cobro real vivo junto al anticipo: el rechazo de siempre, sin tocar nada', async () => {
