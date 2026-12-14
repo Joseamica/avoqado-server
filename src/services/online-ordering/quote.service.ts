@@ -45,6 +45,8 @@ export interface PricedLine {
   modifiers: PricedModifier[]
   note: string | null
   lineTotal: Prisma.Decimal
+  /** Índice (desde 0) del renglón del carrito de entrada. Opcional: las cotizaciones guardadas antes no lo traen. */
+  lineIndex?: number
 }
 export type QuoteIssueCode =
   | 'EMPTY_CART'
@@ -229,6 +231,7 @@ export async function quoteCart(
       modifiers: picked,
       note: item.note?.trim().slice(0, NOTE_MAX_LENGTH) || null,
       lineTotal,
+      lineIndex,
     })
   }
 
@@ -251,6 +254,8 @@ export interface PublicQuote {
     modifiers: Array<{ modifierId: string; name: string; quantity: number; price: number }>
     note: string | null
     lineTotal: number
+    /** Lugar (desde 0) del renglón en el carrito que se mandó. Opcional. */
+    lineIndex?: number
   }>
   subtotal: number
   /** S10: con sesión y beneficios calculados, el total CON beneficios (el que la caja cobraría); si no, el de siempre. */
@@ -305,6 +310,7 @@ function toPublicQuoteBase(q: QuoteResult, total: Prisma.Decimal): PublicQuote {
       modifiers: l.modifiers.map(m => ({ modifierId: m.modifierId, name: m.name, quantity: m.quantity, price: n(m.unitPrice) })),
       note: l.note,
       lineTotal: n(l.lineTotal),
+      ...(l.lineIndex !== undefined ? { lineIndex: l.lineIndex } : {}),
     })),
     subtotal: n(q.subtotal),
     total: n(total),
