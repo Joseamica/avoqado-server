@@ -357,7 +357,11 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
 
         expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
         expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
-        expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+        expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledTimes(1)
+        expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledWith({
+          where: { id: PO_ID },
+          data: { status: 'PARTIAL', updatedAt: expect.any(Date) },
+        })
       })
 
       it('🔴 con número: 200 sin sumar otra vez y sin constancia (como develop)', async () => {

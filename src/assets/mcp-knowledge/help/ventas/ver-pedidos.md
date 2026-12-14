@@ -27,7 +27,7 @@ pueden llegar con estados o datos diferentes.
 
 ## Pasos
 
-1. Abre **Ventas > Pedidos**.
+1. Abre **Ventas > Historial de ventas** (antes se llamaba **Ventas > Pedidos**).
 2. Selecciona el rango de fechas.
 3. Filtra por estado, mesa, mesero, cliente o busqueda cuando aplique.
 4. Abre un pedido para revisar productos, modificadores, descuentos, propina y total.

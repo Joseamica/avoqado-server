@@ -198,6 +198,9 @@ export async function verifyPasskeyAssertion(
                   kycStatus: true,
                   organizationId: true,
                   timezone: true,
+                  // hz:ddfcd1d0:D5: el POS guarda por sucursal si es almacén y si vende (sirve sin red).
+                  operationalRole: true,
+                  salesEnabled: true,
                   organization: ALTA_DEL_ASISTENTE,
                 },
               },
@@ -354,6 +357,9 @@ export async function verifyPasskeyAssertion(
           status: sv.venue.status,
           kycStatus: sv.venue.kycStatus,
           timezone: sv.venue.timezone,
+          // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
+          operationalRole: sv.venue.operationalRole,
+          salesEnabled: sv.venue.salesEnabled,
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -594,6 +600,9 @@ export const STAFF_DEL_LOGIN_POS = {
           organizationId: true,
           type: true,
           timezone: true,
+          // hz:ddfcd1d0:D5: el POS guarda por sucursal si es almacén y si vende (sirve sin red).
+          operationalRole: true,
+          salesEnabled: true,
           organization: ALTA_DEL_ASISTENTE,
         },
       },
@@ -764,6 +773,9 @@ export async function emitirSesionDelPos(
           status: sv.venue.status,
           kycStatus: sv.venue.kycStatus,
           timezone: sv.venue.timezone,
+          // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
+          operationalRole: sv.venue.operationalRole,
+          salesEnabled: sv.venue.salesEnabled,
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -915,6 +927,8 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
               status: true,
               organizationId: true,
               timezone: true,
+              operationalRole: true,
+              salesEnabled: true,
               organization: ALTA_DEL_ASISTENTE,
             },
           },
@@ -1070,6 +1084,13 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     // Internos (el controlador no los manda): quién y en qué sucursal quedó la sesión, para el alta del aparato.
     staffId: staff.id,
     venueId: selectedVenue.venueId,
+    // hz:ddfcd1d0:D5 (S12, nuevo y opcional): de CADA sucursal de la persona, si es almacén y si vende. El POS lo guarda por id en
+    // sus tres renovaciones: una sesión de una versión anterior lo aprende sin volver a entrar, y «Cambiar sucursal» sin red ya lo tiene.
+    marcasDeSucursal: staff.venues.map(sv => ({
+      venueId: sv.venueId,
+      operationalRole: sv.venue.operationalRole,
+      salesEnabled: sv.venue.salesEnabled,
+    })),
   }
 }
 

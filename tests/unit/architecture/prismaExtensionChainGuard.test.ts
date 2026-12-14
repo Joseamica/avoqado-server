@@ -32,6 +32,9 @@ const APPROVED_CHAIN = [
   // hz:6ee38407:D1 (revisado): sólo agrega `createdByDeviceUid` a los argumentos de un create de Order/Payment y llama a `query(args)`;
   // no lanza consultas propias, así que una operación de un lote sigue siendo una. Antes de la de transacciones a propósito.
   { name: 'extensionAparatoDelPos', module: './aparatoDelPos', file: 'utils/aparatoDelPos.ts' },
+  // hz:ddfcd1d0:D5 (revisado): sólo envuelve la promesa de `query(args)` de una escritura de Order y cambia el error del disparador de
+  // ventas apagadas por el 403; no lanza consultas propias, así que una operación de un lote sigue siendo una.
+  { name: 'extensionVentasApagadas', module: './ventasApagadas', file: 'utils/ventasApagadas.ts' },
   { name: 'extensionCancellableTransactions', module: './requestCancellation', file: 'utils/requestCancellation.ts' },
 ]
 const APPROVED_NAMES = new Set(APPROVED_CHAIN.map(e => e.name))
@@ -43,6 +46,8 @@ const APPROVED_RUNTIME_DEPENDENCIES: Record<string, string[]> = {
   'utils/readOnlySql.ts': [],
   'utils/aparatoDelPos.ts': ['../observability/executionContext', './requestDeviceUid'],
   'utils/requestDeviceUid.ts': [],
+  'utils/ventasApagadas.ts': ['../errors/AppError'],
+  'errors/AppError.ts': [],
   'observability/executionContext.ts': ['node:async_hooks'],
 }
 

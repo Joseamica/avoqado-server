@@ -24,9 +24,19 @@ export async function getAvailablePacks(req: Request, res: Response, next: NextF
   try {
     const { venueSlug } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
-    const { productId } = req.query as { productId?: string }
-
-    const packs = await creditPackPublicService.getAvailablePacks(venue.id, productId)
+    const { productId, seats, startsAt, classSessionId } = req.query as {
+      productId?: string
+      seats?: string
+      startsAt?: string
+      classSessionId?: string
+    }
+    // hz:58b8415a:D2: con el horario de la reserva, cada paquete dice si llega a él y si la paga.
+    const hora = await creditPackPublicService.horaDeLaReserva(venue.id, { startsAt, classSessionId })
+    const packs = await creditPackPublicService.getAvailablePacks(
+      venue.id,
+      productId,
+      hora ? { startsAt: hora.startsAt, seats: seats ? Math.max(1, parseInt(seats, 10) || 1) : undefined, productId } : undefined,
+    )
 
     res.json(packs)
   } catch (error) {
@@ -75,10 +85,12 @@ export async function getCustomerBalance(req: Request, res: Response, next: Next
     // La ruta ya corrió resolveVenueBySlug (req.publicVenue); no repetir la consulta.
     const venue = ((req as any).publicVenue as { id: string } | undefined) ?? (await resolveVenueBySlug(venueSlug))
     const sessionCustomerId = ((req as any).customerAuth?.customerId as string | undefined) ?? ''
-    const { seats, productId, productIds } = req.query as {
+    const { seats, productId, productIds, startsAt, classSessionId } = req.query as {
       seats?: string
       productId?: string
       productIds?: string
+      startsAt?: string
+      classSessionId?: string
     }
 
     const seatsNum = seats ? Math.max(1, parseInt(seats, 10) || 1) : undefined
@@ -93,10 +105,13 @@ export async function getCustomerBalance(req: Request, res: Response, next: Next
             .slice(0, 20)
         : undefined
 
+    // hz:58b8415a:D2: con el horario (o la clase), cada saldo trae el veredicto del canje.
+    const hora = await creditPackPublicService.horaDeLaReserva(venue.id, { startsAt, classSessionId })
     const result = await creditPackPublicService.lookupCustomerCredits(venue.id, sessionCustomerId, {
       seats: seatsNum,
       productId,
       productIds: productIdsArr,
+      ...(hora ? { startsAt: hora.startsAt, classSessionId: hora.classSessionId } : {}),
     })
 
     res.json(result)
@@ -112,7 +127,7 @@ export async function createCheckout(req: Request, res: Response, next: NextFunc
   try {
     const { venueSlug, packId } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
-    const { email, phone, successUrl, cancelUrl } = req.body
+    const { email, phone, successUrl, cancelUrl, paraLaClase } = req.body
     // Fase 0.B: con sesión (authenticateCustomerOptional ya validó el token contra el slug),
     // la compra se liga al customer del token; el email del body no manda.
     const sessionCustomerId = ((req as any).customerAuth?.customerId as string | undefined) ?? null
@@ -122,6 +137,7 @@ export async function createCheckout(req: Request, res: Response, next: NextFunc
 
     const result = await creditPackPublicService.createCheckoutSession(venue.id, packId, email, phone, successUrl, cancelUrl, {
       customerId: sessionCustomerId,
+      paraLaClase,
     })
 
     res.json(result)

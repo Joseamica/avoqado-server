@@ -19,6 +19,7 @@ import { procesarAvisoDeResend } from '../../services/marketing/campaignWebhook.
 import { procesarAvisoCrm } from '../../services/crm/email/campaignWebhook.service'
 import { recordSuppression } from '../../services/marketing/emailSuppression.service'
 import { FALLO_FINAL_DE_CORREO, marcarEntregaFallidaPorMensaje } from '../../services/giftCards/giftCardDelivery.service'
+import { recordAutoReorderEmailEvent } from '../../services/dashboard/autoReorderDispatch.service'
 
 /**
  * Los avisos que CAMBIAN un estado en algún carril: si uno truena antes de llegar al carril que lo maneja, se contesta 500 para que
@@ -155,6 +156,13 @@ export async function handleResendWebhook(req: Request, res: Response, _next: Ne
         logger.error('📧 [Resend Webhook] Falló marcar la entrega de una tarjeta de regalo:', error)
         return res.status(500).json({ success: false, error: 'Error procesando el aviso de una tarjeta de regalo' })
       }
+    }
+
+    try {
+      if (await recordAutoReorderEmailEvent(event)) return res.status(200).json({ success: true, handled: true })
+    } catch (error) {
+      logger.error('Failed to record purchase order email status', { error })
+      return res.status(500).json({ success: false, error: 'Error procesando el aviso de una orden de compra' })
     }
 
     // Handle the event — TRES carriles distintos comparten este webhook:

@@ -12,6 +12,8 @@ import { DEVICE_MENUS_CODE, MAX_MENUS_POR_APARATO, POS_TERMINAL_TYPES } from '..
 import { appliesDeviceMenus } from '../devices/deviceMenusAppVersion'
 import { SCREEN_LOCK_UPDATED_ACTION } from '../devices/screenLock.service'
 import { SCREEN_LOCK_TERMINAL_TYPES } from '../device-capabilities.service'
+import { type CajaDeAjustes, cajaParaAjustes, versionGuardada } from '../shared/cajaDelAparato'
+import { aparatoConCaja } from '../shared/setCajaDelAparato'
 
 export interface ExtrasDeLaFicha {
   /** Los vales por área están prendidos en el negocio (plan + interruptor): sólo así «Emitir vales» cambia lo que hace la PC. */
@@ -20,15 +22,40 @@ export interface ExtrasDeLaFicha {
   deviceMenus?: { menus: Array<{ id: string; name: string }>; needsAppUpdate: boolean }
   /** Bloqueo de pantalla (sólo POS de ANDROID y WINDOWS): el último cambio de la bitácora, para la pestaña «Seguridad». */
   screenLock?: { lastChange: { at: Date; by: string | null; source: string | null } | null }
+  /**
+   * Varias cajas (Task 11, para el DASHBOARD): la caja EFECTIVA del aparato, con la misma forma que `deviceTerminal.caja` de
+   * `/settings`. Si la ficha dice otra (app vieja), `efectiva: false` y `fichaNombre` = la de la ficha: así el panel puede decir
+   * «Actualiza la app…» al abrirla. Sólo TPV y POS (impresoras y KDS no tienen caja). La versión es la guardada del aparato.
+   */
+  caja?: CajaDeAjustes
 }
 
 export async function extrasDeLaFicha(
   venueId: string,
-  terminal: { id: string; type: TerminalType; version: string | null },
+  terminal: {
+    id: string
+    type: TerminalType
+    version: string | null
+    cashRegisterId?: string | null
+    sinCaja?: boolean
+    systemInfo?: unknown
+  },
 ): Promise<ExtrasDeLaFicha> {
   try {
     const esPos = POS_TERMINAL_TYPES.includes(terminal.type)
-    const [ajustes, filas] = await Promise.all([
+    // Un letrero más: si su lectura falla, la ficha sale sin él (no sin los demás).
+    const leerCaja = aparatoConCaja(terminal.type)
+      ? cajaParaAjustes(
+          prisma,
+          venueId,
+          { type: terminal.type, cashRegisterId: terminal.cashRegisterId ?? null, sinCaja: terminal.sinCaja ?? false },
+          versionGuardada(terminal.systemInfo),
+        ).catch(error => {
+          logger.warn('[Ficha del aparato] no se pudo leer su caja; se muestra sin ella', { venueId, terminalId: terminal.id, error })
+          return undefined
+        })
+      : Promise.resolve(undefined)
+    const [ajustes, filas, caja] = await Promise.all([
       prisma.venueAreaTicketSettings.findUnique({ where: { venueId }, select: { enabled: true } }),
       esPos
         ? prisma.terminalMenu.findMany({
@@ -38,9 +65,11 @@ export async function extrasDeLaFicha(
             take: MAX_MENUS_POR_APARATO,
           })
         : Promise.resolve(null),
+      leerCaja,
     ])
     const areaTicketsEnabled = Boolean(ajustes?.enabled) && (await venueHasFeatureAccess(venueId, 'AREA_TICKETS'))
-    if (!filas) return { areaTicketsEnabled }
+    const conCaja = caja ? { caja } : {}
+    if (!filas) return { areaTicketsEnabled, ...conCaja }
     // Un letrero más: si su lectura falla, la ficha sale sin él (no sin los demás).
     const screenLock = SCREEN_LOCK_TERMINAL_TYPES.includes(terminal.type)
       ? await ultimoCambioDelCandado(venueId, terminal.id).catch(() => undefined)
@@ -51,6 +80,7 @@ export async function extrasDeLaFicha(
       areaTicketsEnabled,
       deviceMenus: { menus, needsAppUpdate: menus.length > 0 && !appliesDeviceMenus(terminal.type, terminal.version) },
       ...(screenLock ? { screenLock } : {}),
+      ...conCaja,
     }
   } catch (error) {
     logger.warn('[Ficha del aparato] no se pudieron leer papel y menú; se muestra sin ellos', { venueId, terminalId: terminal.id, error })

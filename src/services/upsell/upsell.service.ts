@@ -240,6 +240,8 @@ export async function listActiveRulesForPos(venueId: string): Promise<PosUpsellR
           buyQuantity: true,
           validFrom: true,
           validUntil: true,
+          // hz:3f9045b4:D2: uno con cupón activo sólo se da con su código, nunca desde la sugerencia.
+          _count: { select: { couponCodes: { where: { active: true } } } },
         },
       },
     },
@@ -280,6 +282,8 @@ export interface LinkedDiscountEligibilityInput {
   buyQuantity: number | null
   validFrom: Date | null
   validUntil: Date | null
+  /** Cupones ACTIVOS ligados (hz:3f9045b4:D2). Requerido para que los dos `select` no se desincronicen. */
+  _count: { couponCodes: number }
 }
 
 /** `null` = el POS lo puede cobrar sin riesgo. Cualquier otro valor es el motivo por el que no. */
@@ -294,6 +298,7 @@ export type LinkedDiscountRejectReason =
   | 'PRODUCT_NOT_TARGETED'
   | 'NOT_YET_STARTED'
   | 'EXPIRED'
+  | 'COUPON_ONLY'
 
 /**
  * La ÚNICA cadena de condiciones que decide si un descuento ligado a una regla
@@ -325,6 +330,8 @@ export function evaluateLinkedDiscountForPos(
   ahora: Date,
 ): LinkedDiscountRejectReason | null {
   if (!discount.active) return 'DISABLED'
+  // hz:3f9045b4:D2 (regla «a» del founder, 8-dic): con un cupón activo se da sólo tecleando su código.
+  if ((discount._count?.couponCodes ?? 0) > 0) return 'COUPON_ONLY'
   if (discount.type !== 'PERCENTAGE' && discount.type !== 'FIXED_AMOUNT') return 'UNSUPPORTED_TYPE'
   if (discount.buyQuantity !== null) return 'BUY_X_GET_Y_FREE'
   if (discount.minPurchaseAmount !== null) return 'HAS_MIN_PURCHASE'

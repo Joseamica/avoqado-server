@@ -1,8 +1,8 @@
 {
   "pagina": "android/caja/reimprimir-un-retiro",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "adc29e59deece813637b183210db8f6f5905110f",
-  "version": "2.25.62",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,37 +13,37 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 704,
+      "linea": 741,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 55,
-      "cita": "CURRENT(\"Turno en curso\"),"
+      "linea": 76,
+      "cita": "CURRENT(\"Caja actual\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1131,
+      "linea": 1161,
       "cita": "text = \"Movimientos\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1229,
-      "cita": "CashDrawerEventType.PAY_OUT.name -> Triple(\"Egreso\", Error, \"-\")"
+      "linea": 1259,
+      "cita": "CashDrawerEventType.PAY_OUT.name -> Triple(\"Retiro de efectivo\", Error, \"-\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1267,
+      "linea": 1297,
       "cita": "Icon(imageVector = Icons.Filled.Print, contentDescription = \"Reimprimir retiro\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1173,
+      "linea": 1203,
       "cita": "onReimprimir = if (event.type == CashDrawerEventType.PAY_OUT.name) { { onReimprimirRetiro(event) } } else null,"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 421,
+      "linea": 467,
       "cita": "AvoqadoSuccessToast(message = \"¡Retiro reimpreso!\", onDismiss = { viewModel.descartarRetiroReimpreso() })"
     }
   ],
@@ -71,12 +71,12 @@
     {
       "afirmacion": "La reimpresión busca el papel guardado en el aparato, sin red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 604
+      "linea": 752
     },
     {
       "afirmacion": "Sin papel guardado, se arma con el movimiento de la caja del aparato",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 605
+      "linea": 753
     },
     {
       "afirmacion": "El papel impreso se guarda 45 días en el aparato",
@@ -88,12 +88,12 @@
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 700
+      "linea": 737
     },
     {
       "ruta": "Antes: canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 329
+      "linea": 402
     },
     {
       "ruta": "Sin «Autorizado por» cuando el aparato no tiene el papel guardado",

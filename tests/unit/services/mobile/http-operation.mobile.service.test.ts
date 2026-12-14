@@ -481,6 +481,76 @@ describe('Ola 5 — huella y recibo del juez', () => {
   })
 })
 
+// hz:ddfcd1d0:D5 (B, Codex r4 #6): «la sucursal no vende» (403 VENUE_SALES_DISABLED, del candado del código o de la base) es un rechazo
+// de negocio definitivo: se guarda como recibo terminal REJECTED, para que el reenvío del mismo toque reciba lo mismo (nunca RETRY).
+describe('D5 — ventas apagadas en el protocolo con llave', () => {
+  it('el 403 VENUE_SALES_DISABLED se guarda como recibo terminal REJECTED', async () => {
+    const AppErrorReal = jest.requireActual('@/errors/AppError').default
+    const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
+    ;(prismaMock as any).posSyncIntent = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'reserva-1' }),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1' } as any)
+    try {
+      const reply = await executeHttpOperation(
+        {
+          venueId: 'v1',
+          actorId: 'staff-1',
+          operation: { version: 1, id: ID, deviceId: DEVICE } as any,
+          manifest: { action: 'cancelOrder', refs: { orderId: 'order-1' }, payload: { reason: null } } as any,
+        },
+        (async () => {
+          throw new AppErrorReal('Esta sucursal no está habilitada para registrar ventas', 403, true, 'VENUE_SALES_DISABLED')
+        }) as any,
+      )
+      expect(reply).toMatchObject({
+        kind: 'TERMINAL',
+        envelope: { outcome: 'REJECTED', rejection: { status: 403, code: 'VENUE_SALES_DISABLED' } },
+      })
+      const guardado = (prismaMock as any).posSyncIntent.update.mock.calls.find((c: any) => c[0].data.status === 'REJECTED')
+      expect(guardado[0].where).toEqual({ id: 'reserva-1' })
+      expect(guardado[0].data).toMatchObject({ errorCode: 'VENUE_SALES_DISABLED' })
+    } finally {
+      ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
+    }
+  })
+
+  it('otro 403 (sin permiso) sigue como hoy: se contesta y no se guarda recibo', async () => {
+    const { ForbiddenError } = jest.requireActual('@/errors/AppError')
+    const posSyncIntentOriginal = (prismaMock as any).posSyncIntent
+    ;(prismaMock as any).posSyncIntent = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'reserva-1' }),
+      update: jest.fn().mockResolvedValue({}),
+    }
+    prismaMock.$queryRaw.mockResolvedValue([] as any)
+    prismaMock.$transaction.mockImplementation(((cb: any) => cb(prismaMock)) as any)
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-1' } as any)
+    try {
+      await expect(
+        executeHttpOperation(
+          {
+            venueId: 'v1',
+            actorId: 'staff-1',
+            operation: { version: 1, id: ID, deviceId: DEVICE } as any,
+            manifest: { action: 'cancelOrder', refs: { orderId: 'order-1' }, payload: { reason: null } } as any,
+          },
+          (async () => {
+            throw new ForbiddenError('Sin permiso', 'PERMISSION_DENIED')
+          }) as any,
+        ),
+      ).rejects.toMatchObject({ statusCode: 403 })
+      expect((prismaMock as any).posSyncIntent.update.mock.calls.filter((c: any) => c[0].data.status === 'REJECTED')).toHaveLength(0)
+    } finally {
+      ;(prismaMock as any).posSyncIntent = posSyncIntentOriginal
+    }
+  })
+})
+
 // hz:6d7988af:D4 · Codex r10: el respaldo (un rechazo decidido se guarda en una transacción nueva si la única cae) no debe guardar el
 // rechazo de un intento que la red por traba iba a repetir. Si el reintento ni siquiera abre, no se decidió nada: RETRY.
 describe('D4 — el respaldo del rechazo y la red por traba', () => {

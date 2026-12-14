@@ -27,6 +27,18 @@ jest.mock('@/communication/sockets', () => ({
   default: { getBroadcastingService: jest.fn(() => null) },
 }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
+// hz:de3ca3e4:D1 (plan v12 §6): la foto de «Métodos de pago» tiene su propia prueba (desgloseAlFirmar.test.ts); aquí sólo se cuenta.
+jest.mock('@/services/shared/desgloseAlFirmar', () => ({
+  ...jest.requireActual('@/services/shared/desgloseAlFirmar'),
+  guardarFotoDelDesglose: jest.fn().mockResolvedValue(undefined),
+}))
 import { closeSession, openSession, syncEvents } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -140,7 +152,9 @@ describe('/sync sólo acepta lo que un POS puede haber hecho sin internet', () =
 describe('/sync no deja retirar sin el permiso del retiro (misma regla con y sin red)', () => {
   const lote = () => [movimiento({ localId: 'in-1' }), movimiento({ type: 'PAY_OUT', amount: 50, localId: 'out-1' })] as never
   const tiposGuardados = () =>
-    ((prismaMock as any).cashDrawerEvent.createManyAndReturn as jest.Mock).mock.calls.flatMap((c: any) => c[0]?.data ?? []).map((f: any) => f.type)
+    ((prismaMock as any).cashDrawerEvent.createManyAndReturn as jest.Mock).mock.calls
+      .flatMap((c: any) => c[0]?.data ?? [])
+      .map((f: any) => f.type)
 
   it('sin permiso, el PAY_OUT del lote no se crea y se cuenta', async () => {
     armarSesionAbierta()

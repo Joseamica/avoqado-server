@@ -475,7 +475,7 @@ describe('writeRefundInTx con aSaldoAFavor', () => {
 
   it('regresa el abono junto con la fila', async () => {
     const r = await writeRefundInTx(tx as unknown as TxConReintento, entrada())
-    expect(r).toEqual({ refundPaymentId: REFUND, replay: false, abono: abonoHecho(100) })
+    expect(r).toEqual({ refundPaymentId: REFUND, replay: false, abono: abonoHecho(100), caja: { tipo: 'PRINCIPAL' } })
     expect(abonar).toHaveBeenCalledWith(tx, REFUND, preparado(), { orderId: ORDER, montoCents: 10000 })
   })
 })

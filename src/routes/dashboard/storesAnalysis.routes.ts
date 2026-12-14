@@ -139,7 +139,8 @@ router.get('/venues', whiteLabelAccess, async (req: Request, res: Response, next
       })
     }
 
-    const performance = await organizationDashboardService.getStorePerformance(orgId, 100)
+    // Es el selector de sucursales (asistencia, «Estado de Inventario»): el almacén sí sale (hz:ddfcd1d0:D5).
+    const performance = await organizationDashboardService.getStorePerformance(orgId, 100, undefined, undefined, undefined, true)
 
     res.json({
       success: true,
@@ -1045,6 +1046,7 @@ router.patch(
         nivelDelActorEnSucursal: ROLE_HIERARCHY[(req as any).resolvedRole as keyof typeof ROLE_HIERARCHY] ?? 0,
         filasDelObjetivo: currentAssignments,
         sucursalesPedidas: validVenueIds,
+        rolQueSeDa: defaultRole,
       })
       if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
@@ -1505,6 +1507,9 @@ router.delete(
 // =============================================================================
 
 const orgGoalAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true, permission: 'goals:org-manage' })]
+// Escribirlas, además, sólo la dueña de la organización: la dueña de UNA sucursal tiene `goals:org-manage` de fábrica
+// y cambiaba las metas de todas (hz:f65dda20:D1).
+const orgGoalWriteAccess = [...orgGoalAccess, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
 
 /**
  * GET /dashboard/venues/:venueId/stores-analysis/org-goals
@@ -1524,7 +1529,7 @@ router.get('/org-goals', orgGoalAccess, async (req: Request, res: Response, next
  * POST /dashboard/venues/:venueId/stores-analysis/org-goals
  * Creates a new org-level sales goal
  */
-router.post('/org-goals', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/org-goals', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goal, goalType, period } = req.body
@@ -1543,7 +1548,7 @@ router.post('/org-goals', orgGoalAccess, async (req: Request, res: Response, nex
  * PATCH /dashboard/venues/:venueId/stores-analysis/org-goals/:goalId
  * Updates an existing org-level sales goal
  */
-router.patch('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/org-goals/:goalId', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goalId } = req.params
@@ -1564,7 +1569,7 @@ router.patch('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Resp
  * DELETE /dashboard/venues/:venueId/stores-analysis/org-goals/:goalId
  * Deletes an org-level sales goal
  */
-router.delete('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/org-goals/:goalId', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goalId } = req.params

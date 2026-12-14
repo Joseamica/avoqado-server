@@ -21,7 +21,8 @@ const ORG_B = cuid()
 const ORG_C = cuid() // módulo apagado
 const DIA = 24 * 60 * 60 * 1000
 
-// Columnas de Venue que se copian (diseño, «Cambios tras Codex r1», punto 3).
+// Columnas de Venue que se copian (diseño, «Cambios tras Codex r1», punto 3). Si la modelo es un almacén, `operationalRole` y
+// `salesEnabled` no: la nueva nace STORE y vende (hz:ddfcd1d0:D5).
 const COLUMNAS = [
   'type',
   'currency',
@@ -403,7 +404,8 @@ describe('duplicateVenue — qué copia', () => {
   })
 
   it('no copia conexiones, suscripciones ni comisiones', async () => {
-    const v = await prisma.venue.findUniqueOrThrow({ where: { id: nueva } })
+    // Las llaves de Google salen del omit global (hz:b82ca1b7:D1): se piden a propósito para comprobar que no se copian.
+    const v = await prisma.venue.findUniqueOrThrow({ where: { id: nueva }, omit: { googleAccessToken: false, googleRefreshToken: false } })
     expect(v).toMatchObject({
       googleBusinessProfileConnected: false,
       googlePlaceId: null,
@@ -466,6 +468,28 @@ describe('duplicateVenue — qué copia', () => {
     const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'VENUE_DUPLICATED', entityId: nueva } })
     expect(log).toMatchObject({ staffId: s.owner, venueId: nueva, organizationId: ORG_A, entity: 'Venue' })
     expect(log.data).toMatchObject({ templateVenueId: modeloId, organizationId: ORG_A, idempotencyKey: llave })
+  })
+})
+
+describe('duplicateVenue — un almacén de modelo (hz:ddfcd1d0:D5)', () => {
+  it('🔴 la tienda nueva nace STORE y vende, aunque la modelo sea un almacén sin ventas', async () => {
+    const almacen = await tienda(ORG_A, `ALMACEN ${tag}`, { active: true, operationalRole: 'CEDIS', salesEnabled: false })
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const { venueId } = await duplicateVenue(entrada({ templateVenueId: almacen }))
+    jest.restoreAllMocks()
+
+    const v = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { operationalRole: true, salesEnabled: true } })
+    expect(v).toEqual({ operationalRole: 'STORE', salesEnabled: true })
+  })
+
+  it('una modelo HYBRID con las ventas apagadas se copia tal cual (sólo el almacén se convierte en tienda)', async () => {
+    const hibrida = await tienda(ORG_A, `HIBRIDA ${tag}`, { active: true, operationalRole: 'HYBRID', salesEnabled: false })
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const { venueId } = await duplicateVenue(entrada({ templateVenueId: hibrida }))
+    jest.restoreAllMocks()
+
+    const v = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { operationalRole: true, salesEnabled: true } })
+    expect(v).toEqual({ operationalRole: 'HYBRID', salesEnabled: false })
   })
 })
 
@@ -742,6 +766,175 @@ describe('duplicateVenue — con el script de la lista exacta corriendo a la vez
         where: waiter,
         data: { exactPermissions: sembrada.exactPermissions, exactSince: sembrada.exactSince },
       })
+      jest.restoreAllMocks()
+    }
+  })
+})
+
+// hz:4f44541a:D9 (Codex r2, #2): la dueña desactiva al supervisor en «Usuarios» mientras SOPORTE duplica una tienda con él. La
+// duplicación lo validaba sin candado y lo copiaba prendido a la tienda nueva después de la baja: apagado en sus tiendas y prendido
+// en la nueva, un resultado que no sale de ningún orden (baja antes: se rechaza; duplicación antes: la baja apaga también la nueva).
+describe('duplicateVenue — con «Desactivar» de la dueña a la vez (hz:4f44541a:D9)', () => {
+  it('🔴 espera la baja del supervisor y lo rechaza: no le deja una ficha prendida en la tienda nueva', async () => {
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const antes = await tiendasDe(ORG_A)
+    const prendidas = await prisma.staffVenue.findMany({
+      where: { staffId: s.supervisor, active: true, venue: { organizationId: ORG_A } },
+      select: { id: true },
+      take: 50,
+    })
+    let soltar: () => void = () => undefined
+    const puedeSoltar = new Promise<void>(r => (soltar = r))
+    let avisar: (pid: number) => void = () => undefined
+    const pidBaja = new Promise<number>(r => (avisar = r))
+    // Lo mismo que hace «Desactivar»: toma las fichas de la persona en la organización y las apaga; aquí se queda sin commit.
+    const baja = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`
+          SELECT sv.id FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
+          WHERE sv."staffId" = ${s.supervisor} AND v."organizationId" = ${ORG_A} ORDER BY sv.id FOR UPDATE OF sv`
+        await tx.staffVenue.updateMany({ where: { id: { in: prendidas.map(f => f.id) } }, data: { active: false } })
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        avisar(Number(pid))
+        await aTiempo(puedeSoltar, 20_000, 'nadie soltó la baja')
+      },
+      { timeout: 30_000 },
+    )
+    baja.catch(() => undefined)
+    let duplicada: ReturnType<typeof duplicateVenue> | undefined
+    try {
+      const pid = await aTiempo(pidBaja, 10_000, 'la baja no tomó las fichas')
+      duplicada = duplicateVenue(entrada())
+      duplicada.catch(() => undefined)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /FOR SHARE/i })).not.toBeNull()
+    } finally {
+      soltar()
+    }
+    try {
+      await aTiempo(baja, 10_000, 'la baja no terminó')
+      await expect(aTiempo(duplicada!, 15_000, 'la duplicación no terminó')).rejects.toMatchObject({
+        code: 'SUPERVISOR_NOT_IN_ORG',
+        statusCode: 400,
+      })
+      expect(await tiendasDe(ORG_A)).toBe(antes)
+    } finally {
+      await prisma.staffVenue.updateMany({ where: { id: { in: prendidas.map(f => f.id) } }, data: { active: true } })
+      jest.restoreAllMocks()
+    }
+  })
+})
+
+// hz:4f44541a:D9 (Codex r3, #1): SOPORTE saca al supervisor de la organización mientras la dueña duplica una tienda con él.
+// «Removido de organización» apaga la membresía, lee la lista de tiendas y luego apaga sus fichas en ESAS tiendas; la duplicación
+// validaba al supervisor sin esperar a la membresía y la tienda nueva quedaba fuera de esa lista: ficha prendida de quien ya salió.
+describe('duplicateVenue — con «Removido de organización» de SOPORTE a la vez (hz:4f44541a:D9)', () => {
+  it('🔴 si sacan a quien la crea (dueña sin ficha en la modelo), espera y no le da ficha OWNER en la tienda nueva (Codex r4)', async () => {
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const prendidas = await prisma.staffVenue.findMany({
+      where: { staffId: s.owner2, active: true, venue: { organizationId: ORG_A } },
+      select: { id: true },
+      take: 50,
+    })
+    let soltar: () => void = () => undefined
+    const puedeSoltar = new Promise<void>(r => (soltar = r))
+    let avisar: (pid: number) => void = () => undefined
+    const pidBaja = new Promise<number>(r => (avisar = r))
+    const baja = prisma.$transaction(
+      async tx => {
+        await tx.staffOrganization.update({
+          where: { staffId_organizationId: { staffId: s.owner2, organizationId: ORG_A } },
+          data: { isActive: false, leftAt: new Date() },
+        })
+        const tiendas = await tx.venue.findMany({ where: { organizationId: ORG_A }, select: { id: true }, take: 500 })
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        avisar(Number(pid))
+        await aTiempo(puedeSoltar, 20_000, 'nadie soltó la baja')
+        await tx.staffVenue.updateMany({
+          where: { staffId: s.owner2, venueId: { in: tiendas.map(t => t.id) }, active: true },
+          data: { active: false },
+        })
+      },
+      { timeout: 30_000 },
+    )
+    baja.catch(() => undefined)
+    let duplicada: ReturnType<typeof duplicateVenue> | undefined
+    try {
+      const pid = await aTiempo(pidBaja, 10_000, 'la baja no tomó la membresía')
+      duplicada = duplicateVenue(entrada({ actorStaffId: s.owner2 }))
+      duplicada.catch(() => undefined)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /StaffOrganization/i })).not.toBeNull()
+    } finally {
+      soltar()
+    }
+    try {
+      await aTiempo(baja, 10_000, 'la baja no terminó')
+      const { venueId } = await aTiempo(duplicada!, 15_000, 'la duplicación no terminó')
+      expect(await prisma.staffVenue.count({ where: { staffId: s.owner2, venueId } })).toBe(0)
+      expect(await prisma.staffVenue.count({ where: { staffId: s.owner2, active: true, venue: { organizationId: ORG_A } } })).toBe(0)
+    } finally {
+      await prisma.staffOrganization.update({
+        where: { staffId_organizationId: { staffId: s.owner2, organizationId: ORG_A } },
+        data: { isActive: true, leftAt: null },
+      })
+      await prisma.staffVenue.updateMany({ where: { id: { in: prendidas.map(f => f.id) } }, data: { active: true } })
+      jest.restoreAllMocks()
+    }
+  })
+
+  it('🔴 espera a que soporte lo saque y lo rechaza: ninguna ficha prendida en la organización', async () => {
+    jest.spyOn(notificationService, 'sendNotification').mockResolvedValue(null)
+    const antes = await tiendasDe(ORG_A)
+    const prendidas = await prisma.staffVenue.findMany({
+      where: { staffId: s.supervisor, active: true, venue: { organizationId: ORG_A } },
+      select: { id: true },
+      take: 50,
+    })
+    let soltar: () => void = () => undefined
+    const puedeSoltar = new Promise<void>(r => (soltar = r))
+    let avisar: (pid: number) => void = () => undefined
+    const pidBaja = new Promise<number>(r => (avisar = r))
+    // Los pasos de `removeFromOrganization`, en su orden: membresía, lista de tiendas y, al soltarla, sus fichas en esa lista.
+    const baja = prisma.$transaction(
+      async tx => {
+        await tx.staffOrganization.update({
+          where: { staffId_organizationId: { staffId: s.supervisor, organizationId: ORG_A } },
+          data: { isActive: false, leftAt: new Date() },
+        })
+        const tiendas = await tx.venue.findMany({ where: { organizationId: ORG_A }, select: { id: true }, take: 500 })
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        avisar(Number(pid))
+        await aTiempo(puedeSoltar, 20_000, 'nadie soltó la baja')
+        await tx.staffVenue.updateMany({
+          where: { staffId: s.supervisor, venueId: { in: tiendas.map(t => t.id) }, active: true },
+          data: { active: false },
+        })
+      },
+      { timeout: 30_000 },
+    )
+    baja.catch(() => undefined)
+    let duplicada: ReturnType<typeof duplicateVenue> | undefined
+    try {
+      const pid = await aTiempo(pidBaja, 10_000, 'la baja no tomó la membresía')
+      duplicada = duplicateVenue(entrada())
+      duplicada.catch(() => undefined)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /StaffOrganization/i })).not.toBeNull()
+    } finally {
+      soltar()
+    }
+    try {
+      await aTiempo(baja, 10_000, 'la baja no terminó')
+      await expect(aTiempo(duplicada!, 15_000, 'la duplicación no terminó')).rejects.toMatchObject({
+        code: 'SUPERVISOR_NOT_IN_ORG',
+        statusCode: 400,
+      })
+      expect(await tiendasDe(ORG_A)).toBe(antes)
+      expect(await prisma.staffVenue.count({ where: { staffId: s.supervisor, active: true, venue: { organizationId: ORG_A } } })).toBe(0)
+    } finally {
+      await prisma.staffOrganization.update({
+        where: { staffId_organizationId: { staffId: s.supervisor, organizationId: ORG_A } },
+        data: { isActive: true, leftAt: null },
+      })
+      await prisma.staffVenue.updateMany({ where: { id: { in: prendidas.map(f => f.id) } }, data: { active: true } })
       jest.restoreAllMocks()
     }
   })

@@ -295,7 +295,7 @@ export function assertDeviceActionSupported(
 
   if (!capabilities.canAcceptTerminalPaymentRequests) {
     throw new ValidationError(
-      'Este dispositivo no puede recibir solicitudes de pago o devolución. Selecciona una TPV Android compatible.',
+      'Este dispositivo no puede recibir solicitudes de pago o reembolso. Selecciona una TPV Android compatible.',
       'DEVICE_ACTION_UNSUPPORTED',
     )
   }

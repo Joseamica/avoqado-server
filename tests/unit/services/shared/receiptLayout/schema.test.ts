@@ -11,7 +11,7 @@ describe('blockSchema', () => {
       showTip: true,
     })
     expect(blockSchema.parse({ type: 'reference' })).toEqual({ type: 'reference', showTransactionId: true, showAppVersion: false })
-    expect(blockSchema.parse({ type: 'qr' })).toEqual({ type: 'qr', caption: 'Escanea para tu recibo y factura' })
+    expect(blockSchema.parse({ type: 'qr' })).toEqual({ type: 'qr', caption: 'Escanea para tu ticket y factura' })
   })
 
   it('🔴 rechaza un tipo desconocido con mensaje en español', () => {

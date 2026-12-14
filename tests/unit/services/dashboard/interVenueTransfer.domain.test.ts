@@ -31,7 +31,22 @@ describe('interVenueTransfer.domain', () => {
       ['REJECTED', 'APPROVE'],
       ['CANCELLED', 'DISPATCH'],
     ] as const)('rechaza %s -> %s', (status, action) => {
-      expect(() => assertTransferTransition(status, action)).toThrow('Transición de traslado no permitida')
+      expect(() => assertTransferTransition(status, action)).toThrow('No se puede')
+    })
+
+    it('dice en llano por qué (sin códigos) y responde 409', () => {
+      let error: any
+      try {
+        assertTransferTransition('CANCELLED', 'DISPATCH')
+      } catch (e) {
+        error = e
+      }
+      expect(error.statusCode).toBe(409)
+      expect(error.message).toBe('No se puede despachar este traslado: ya está cancelado.')
+      expect(error.message).not.toMatch(/CANCELLED|DISPATCH|->/)
+      // La app distingue este 409 de «existencia insuficiente» por su código y pone el estado real sin otra lectura.
+      expect(error.code).toBe('TRANSFER_STATE_CHANGED')
+      expect(error.details).toEqual({ status: 'CANCELLED' })
     })
   })
 

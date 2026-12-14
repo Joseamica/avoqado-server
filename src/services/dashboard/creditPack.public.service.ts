@@ -26,6 +26,9 @@ import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payme
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
+import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
+import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
+import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
@@ -42,7 +45,32 @@ function getStripeChargeBounds() {
 /**
  * Get active credit packs for a venue (public)
  */
-export async function getAvailablePacks(venueId: string, productId?: string) {
+/**
+ * hz:58b8415a:D2: el horario de una reserva para los paquetes en venta. `startsAt` ya resuelto (de la clase, su hora VIGENTE).
+ * `seats` y `productId`, si vienen, dicen además si el paquete paga ESA reserva.
+ */
+/**
+ * hz:58b8415a:D2: la hora de la reserva que se está armando. Una clase cuenta con su hora VIGENTE (recepción pudo moverla), leída
+ * aquí y nunca la que trae la página. `null` si no se pidió horario o la clase no es de este negocio.
+ */
+export async function horaDeLaReserva(
+  venueId: string,
+  q: { startsAt?: string; classSessionId?: string },
+): Promise<{ startsAt: Date; classSessionId?: string } | null> {
+  if (q.classSessionId) {
+    const clase = await prisma.classSession.findFirst({ where: { id: q.classSessionId, venueId }, select: { startsAt: true } })
+    return clase ? { startsAt: clase.startsAt, classSessionId: q.classSessionId } : null
+  }
+  if (q.startsAt) {
+    const d = new Date(q.startsAt)
+    return Number.isNaN(d.getTime()) ? null : { startsAt: d }
+  }
+  return null
+}
+
+export type ReservaParaPaquetes = { startsAt: Date; seats?: number; productId?: string }
+
+export async function getAvailablePacks(venueId: string, productId?: string, reserva?: ReservaParaPaquetes | Date) {
   // D679 (Codex código r2 #3): paquete y renglones en UNA foto de la base (Prisma los lee en dos consultas). Con esta lista el POS
   // firma la foto con la que vende sin red; una lectura partida contra una edición daría un Ilimitado con la vigencia vieja.
   const leidos = await prisma.$transaction(
@@ -73,11 +101,18 @@ export async function getAvailablePacks(venueId: string, productId?: string) {
   const packs = leidos.filter(pack => pack.validityDays != null || !pack.items.some(item => item.unlimited))
 
   // If productId filter, only return packs that include that product
-  if (productId) {
-    return packs.filter(pack => pack.items.some(item => item.productId === productId))
-  }
+  const filtrados = productId ? packs.filter(pack => pack.items.some(item => item.productId === productId)) : packs
+  if (!reserva) return filtrados
 
-  return packs
+  // hz:58b8415a:D2: ¿la vigencia (entrega ahora + días) llega al horario, y paga esa reserva? Campos nuevos, sólo con el horario.
+  const r: ReservaParaPaquetes = reserva instanceof Date ? { startsAt: reserva } : reserva
+  const ahora = Date.now()
+  return filtrados.map(pack => {
+    const llega = llegaAlHorario(pack, r.startsAt, ahora)
+    const renglon = r.productId ? pack.items.find(item => item.productId === r.productId) : undefined
+    const alcanza = !renglon || (renglon.unlimited ? (r.seats ?? 1) <= 1 : renglon.quantity >= (r.seats ?? 1))
+    return { ...pack, llegaAlHorario: llega, sirveParaLaReserva: llega && alcanza }
+  })
 }
 
 /**
@@ -97,7 +132,15 @@ export async function getAvailablePacks(venueId: string, productId?: string) {
 export async function lookupCustomerCredits(
   venueId: string,
   customerId: string,
-  opts?: { seats?: number; productId?: string; productIds?: string[] },
+  opts?: {
+    seats?: number
+    productId?: string
+    productIds?: string[]
+    /** hz:58b8415a:D2: el horario de la reserva; con él, cada saldo trae el veredicto del canje (`sirve`, `motivo`, `faltan`). */
+    startsAt?: Date
+    /** En una clase: su id (la hora ya resuelta va en `startsAt`); suma el motivo YA_EN_LA_CLASE del Ilimitado. */
+    classSessionId?: string
+  },
 ) {
   if (!customerId) {
     throw new UnauthorizedError('Inicia sesión para consultar tus créditos', 'CUSTOMER_AUTH_REQUIRED')
@@ -144,6 +187,22 @@ export async function lookupCustomerCredits(
     orderBy: { expiresAt: 'asc' },
   })
 
+  // hz:58b8415a:D2: la clienta ya tiene un lugar en esta clase pagado con un Ilimitado suyo (la misma consulta que `revisarPase`).
+  const startsAt = opts?.startsAt
+  const paseYaEnLaClase =
+    startsAt && opts?.classSessionId && purchases.some(p => p.itemBalances.some(b => b.unlimited))
+      ? !!(await prisma.creditTransaction.findFirst({
+          where: {
+            venueId,
+            type: 'REDEEM',
+            customerId: customer.id,
+            creditItemBalance: { unlimited: true },
+            reservation: { classSessionId: opts.classSessionId, status: { in: LUGAR_DEL_PASE } },
+          },
+          select: { id: true },
+        }))
+      : false
+
   // Annotate each balance with `sufficient` flag when seats was requested.
   // Drop empty purchases (no matching balances) when productId filter was applied.
   const annotated = purchases
@@ -153,6 +212,7 @@ export async function lookupCustomerCredits(
         ...b,
         // D679 (N2): un Ilimitado es personal, cubre 1 lugar; su 99,999 no cuenta como «alcanza para 2».
         sufficient: seats == null ? true : b.unlimited ? seats <= 1 : b.remainingQuantity >= seats,
+        ...(startsAt ? veredictoDelSaldo({ ...b, expiresAt: p.expiresAt }, seats ?? 1, startsAt, paseYaEnLaClase) : {}),
       })),
     }))
     .filter(p => (productId || productIds ? p.itemBalances.length > 0 : true))
@@ -167,6 +227,8 @@ export async function lookupCustomerCredits(
     },
     purchases: annotated,
     requestedSeats: seats ?? null,
+    // hz:58b8415a:D2: el eco de la selección del veredicto; la página sólo lo pinta si coincide con lo que tiene elegido.
+    ...(startsAt ? { requestedStartsAt: startsAt.toISOString(), requestedClassSessionId: opts?.classSessionId ?? null } : {}),
   }
 }
 
@@ -190,8 +252,12 @@ export async function createCheckoutSession(
     shown?: { priceCents: number; validityDays: number | null }
     /** `'kiosk'` = el QR de la D3: la página `/compra` y el WhatsApp sólo existen para esas sesiones. */
     source?: 'kiosk'
+    /** hz:cc60a312:D1: la clase para la que se compra, desde su confirmación. Se coteja con su hora ACTUAL. */
+    paraLaClase?: string
   },
 ) {
+  // hz:ddfcd1d0:D5: un almacén no vende paquetes en línea (ni por el QR del kiosco): se corta antes de ir a Stripe.
+  await assertVenueSalesEnabled(venueId)
   const sessionCustomerId = identity?.customerId ?? null
 
   // 🔴 Fase 1 — el gate va ANTES de Stripe, no después. Si el negocio no aprobó a esta
@@ -215,6 +281,18 @@ export async function createCheckoutSession(
   const shown = identity?.shown
   if (shown && (new Prisma.Decimal(pack.price).mul(100).toNumber() !== shown.priceCents || pack.validityDays !== shown.validityDays)) {
     throw new ConflictError('El paquete cambió. Revísalo antes de pagar.', 'KIOSK_PACK_CHANGED')
+  }
+
+  // hz:cc60a312:D1 (Codex código r6 #1): si recepción movió la clase mientras la clienta pagaba, el paquete puede ya no llegar a ella
+  // y el canje lo rechazaría DESPUÉS de cobrarlo. Mismo corte que el canje: empieza en o después del vencimiento.
+  if (identity?.paraLaClase && pack.validityDays) {
+    const clase = await prisma.classSession.findFirst({ where: { id: identity.paraLaClase, venueId }, select: { startsAt: true } })
+    if (clase && !llegaAlHorario(pack, clase.startsAt)) {
+      throw new ConflictError(
+        'Este paquete vence antes de la clase: cambió de horario. Elige otra clase u otro paquete.',
+        'CREDIT_PACK_ENDS_BEFORE_CLASS',
+      )
+    }
   }
 
   // 🔒 Gate + money routing: a pack can only be sold when the venue can collect
@@ -487,7 +565,7 @@ export async function getKioskPackCheckoutStatus(args: {
   })
   if (compra) return { status: 'PAID', purchase: reciboDeCompra(compra) }
 
-  const merchant = await resolveChargeableStripeMerchant(venueId)
+  const merchant = await resolveChargeableStripeMerchant(venueId, { paraLeerUnCobroYaHecho: true })
   const stripeAccount = (merchant?.providerCredentials as { connectAccountId?: string } | null)?.connectAccountId
   if (!stripeAccount) return { status: 'OPEN' }
 
@@ -533,7 +611,7 @@ export async function getKioskPurchaseForPhone(args: { venueSlug: string; sessio
   if (!venue) throw noEncontrada()
 
   // El origen (`source`) y la hora de creación viven en la sesión de Stripe: sin leerla no se afirma nada.
-  const merchant = await resolveChargeableStripeMerchant(venue.id)
+  const merchant = await resolveChargeableStripeMerchant(venue.id, { paraLeerUnCobroYaHecho: true })
   const stripeAccount = (merchant?.providerCredentials as { connectAccountId?: string } | null)?.connectAccountId
   if (!merchant || !stripeAccount) return { status: 'DESCONOCIDO' }
 
@@ -956,10 +1034,12 @@ export async function refundCreditsForReservation(
     }
     reasonPrefix?: string
     onlyIfReservationStatus?: ReservationStatus
+    /** Instante con que se mide el plazo (el de la decisión de cancelar); sin él, ahora. */
+    ahora?: Date
   },
   db?: Prisma.TransactionClient,
 ): Promise<{ creditsRefunded: number; policyApplied: string; skipped?: 'STATUS_CHANGED' }> {
-  const { venueId, reservationId, startsAt, policy, reasonPrefix, onlyIfReservationStatus } = args
+  const { venueId, reservationId, startsAt, policy, reasonPrefix, onlyIfReservationStatus, ahora } = args
 
   // Find the original REDEEM transaction(s) for this reservation.
   // We sum their negative quantities to know how many credits were spent on it.
@@ -975,7 +1055,7 @@ export async function refundCreditsForReservation(
   if (totalSpent <= 0) return { creditsRefunded: 0, policyApplied: 'no-credits-used' }
 
   // Compute refund amount based on policy
-  const { percent: refundPercent, policyApplied, tardia } = porcentajeDeDevolucion(policy, startsAt, new Date())
+  const { percent: refundPercent, policyApplied, tardia } = porcentajeDeDevolucion(policy, startsAt, ahora ?? new Date())
   const esIlimitado = (t: (typeof redeems)[number]) => t.creditItemBalance?.unlimited === true
   // D687: el % tardío es de los paquetes normales; un Ilimitado regresa completo, así que su razón no lo enseña (decía «(0%)»).
   const politicaDelPase = tardia ? 'TIME_BASED:late' : policyApplied

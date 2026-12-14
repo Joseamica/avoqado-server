@@ -8,6 +8,7 @@ import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { UserRole } from '../../services/dashboard/table-access-control.service'
 import { getUserAccess, type ImpersonationAccessOverride } from '../../services/access/access.service'
+import { rolVigente } from '../../services/access/rolVigente'
 
 const CREATE_PRODUCT_ACTION_COMMAND_PREFIX = '__AIOPS_CREATE_PRODUCT__:'
 type SensitiveRiskLevel = 'none' | 'medium' | 'high' | 'critical'
@@ -225,10 +226,20 @@ const resolveAuthenticatedVenueContext = async (
     }
   }
 
+  // hz:0817eb11:D6: el SUPERADMIN del token (24 h) abre lo sensible, no redacta datos personales y trae hasta 5,000 filas.
+  // Lo confirma la base: quien ya no es superadmin sigue con el rol que SÍ tiene hoy, y quien ya no tiene acceso se corta.
+  // Los demás roles no consultan nada extra (el token ya los acota igual que antes).
+  let role: string = req.authContext.role
+  if (role === 'SUPERADMIN') {
+    const vigente = await rolVigente(req.authContext)
+    if (!vigente) throw new ForbiddenError('Tu sesión ya no tiene acceso a este negocio.')
+    role = vigente
+  }
+
   return {
     venueId: req.authContext.venueId,
     userId: req.authContext.userId,
-    role: req.authContext.role,
+    role,
     venueSlug: currentVenueRecord.slug,
   }
 }

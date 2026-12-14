@@ -1,10 +1,11 @@
 import { Router, type RequestHandler } from 'express'
 import { MovementType } from '@prisma/client'
+import { z } from 'zod'
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
 import { venueHasFeatureAccess } from '../../services/access/basePlan.service'
-import { simCustodyIdempotency, conClave } from '../../middlewares/simCustodyIdempotency.middleware'
+import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
 import { checkInterVenueTransferCancelPermission } from '../../middlewares/interVenueTransferCancelPermission.middleware'
 import * as autoReorderController from '../../controllers/dashboard/auto-reorder.controller'
 
@@ -79,6 +80,7 @@ import {
   RejectPurchaseOrderSchema,
   GetPurchaseOrdersQuerySchema,
   PurchaseOrderIdParamsSchema,
+  YaPedidoQuerySchema,
   UpdatePurchaseOrderFeesSchema,
   UpdatePurchaseOrderItemStatusSchema,
   ReceiveAllItemsSchema,
@@ -1010,6 +1012,14 @@ router.get(
 // la validación de cuid lo rechazaba y este endpoint era INALCANZABLE — devolvía 400
 // para todo el mundo. Cualquier ruta ESTÁTICA de este grupo tiene que quedar arriba.
 router.get('/purchase-orders/stats', checkPermission('inventory:read'), purchaseOrderController.getPurchaseOrderStats)
+router.get('/purchase-orders/pending', checkPermission('inventory:read'), purchaseOrderController.getPendingPurchaseOrders)
+// D54: lo que ya viene de estos artículos en OTRAS órdenes abiertas (aviso del asistente; sólo lee). Estática: va aquí arriba.
+router.get(
+  '/purchase-orders/on-order',
+  checkPermission('inventory:read'),
+  validateRequest(YaPedidoQuerySchema),
+  purchaseOrderController.getYaPedido,
+)
 
 /**
  * @openapi
@@ -1049,6 +1059,7 @@ router.post(
   '/purchase-orders',
   checkPermission('inventory:create'),
   validateRequest(CreatePurchaseOrderSchema),
+  (req, res, next) => (req.body.status === 'CONFIRMED' ? checkPermission('inventory:update')(req, res, next) : next()),
   purchaseOrderController.createPurchaseOrder,
 )
 
@@ -1087,6 +1098,40 @@ router.delete(
  *     tags: [Inventory - Purchase Orders]
  *     summary: Approve a purchase order
  */
+router.post(
+  '/purchase-orders/:purchaseOrderId/confirm-auto-reorder',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({ reviewKey: z.string().regex(/^[a-f0-9]{64}$/, 'Vuelve a abrir la orden para revisar su resumen') }),
+    }),
+  ),
+  purchaseOrderController.confirmAutoReorderSend,
+)
+
+router.post(
+  '/purchase-orders/:purchaseOrderId/resend-auto-reorder-email',
+  checkPermission('inventory:update'),
+  validateRequest(
+    z.object({
+      params: z.object({
+        venueId: z.string().cuid('Sucursal inválida'),
+        purchaseOrderId: z.string().cuid('Orden de compra inválida'),
+      }),
+      body: z.object({
+        confirmationKey: z
+          .string()
+          .regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i, 'La confirmación del reenvío no es válida'),
+      }),
+    }),
+  ),
+  purchaseOrderController.resendAutoReorder,
+)
+
 router.post('/purchase-orders/:purchaseOrderId/approve', checkPermission('inventory:update'), purchaseOrderController.approvePurchaseOrder)
 
 /**
@@ -1151,6 +1196,12 @@ router.post('/purchase-orders/:purchaseOrderId/cancel', checkPermission('invento
  *     summary: Update purchase order fees (tax and/or commission rates)
  */
 router.put(
+  '/purchase-orders/:purchaseOrderId/fees',
+  checkPermission('inventory:update'),
+  validateRequest(UpdatePurchaseOrderFeesSchema),
+  purchaseOrderController.updatePurchaseOrderFees,
+)
+router.patch(
   '/purchase-orders/:purchaseOrderId/fees',
   checkPermission('inventory:update'),
   validateRequest(UpdatePurchaseOrderFeesSchema),
@@ -1870,24 +1921,25 @@ router.post(
   validateRequest(TransferDecisionSchema),
   interVenueTransferController.cancelTransfer,
 )
+// hz:35560d5d:D1: la `Idempotency-Key` de despachar, recibir y cerrar diferencia la resuelve SÓLO el servicio (candado del traslado y
+// único por traslado; el controlador exige el header). El control HTTP genérico era un segundo dueño: tras una caída dejaba la llave
+// «en curso» 24 h, guardaba por la plantilla de la ruta (la misma llave en otro traslado contestaba lo del primero) y su 409 tenía
+// otro formato. Prueba: tests/unit/routes/interVenueTransfer.unSoloDuenoDeLaLlave.test.ts.
 router.post(
   '/inter-venue-transfers/:transferId/dispatch',
   checkPermission('inventory-transfers:dispatch'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(DispatchInterVenueTransferSchema),
   interVenueTransferController.dispatchTransfer,
 )
 router.post(
   '/inter-venue-transfers/:transferId/receive',
   checkPermission('inventory-transfers:receive'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(ReceiveInterVenueTransferSchema),
   interVenueTransferController.receiveTransfer,
 )
 router.post(
   '/inter-venue-transfers/:transferId/resolve-variance',
   checkPermission('inventory-transfers:receive'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(ResolveInterVenueTransferVarianceSchema),
   interVenueTransferController.resolveVariance,
 )

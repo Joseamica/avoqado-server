@@ -25,7 +25,10 @@ import { PrismaClient, BatchStatus, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { areUnitsCompatible, convertUnit } from '../src/utils/unitConversion'
 
-const prisma = new PrismaClient()
+// «Lotes con importe» (hz:77bc0e80:D41): este cliente no trae el omit global de src/utils/prismaClient.ts; sin el suyo, cada
+// SELECT/RETURNING de lotes pediría la columna nueva del importe (también en --dry-run, y apagado). Mismas llaves que el global
+// (lo vigila tests/unit/architecture/clientesPropiosSinElImporte.test.ts).
+const prisma = new PrismaClient({ omit: { stockBatch: { remainingValue: true } } })
 
 const DEFAULT_VENUE_ID = 'cmisvi38o001fhr2828ygmxi2' // Mindform
 
@@ -231,6 +234,14 @@ async function main() {
   const dryRun = !args.includes('--execute')
   const venueArg = args.find(a => a.startsWith('--venue-id='))
   const venueId = venueArg ? venueArg.split('=')[1] : DEFAULT_VENUE_ID
+
+  // «Lotes con importe» (hz:77bc0e80:D41, T9): este script crea y cambia lotes (cantidad, unidad y costo) sin que el importe del
+  // lote (`remainingValue`) se mueva con él. Se detiene ANTES de abrir conexión; `--dry-run` sigue igual. Reescríbelo con las
+  // reglas de `importeDelLote.ts` antes de usarlo.
+  if (!dryRun) {
+    console.error('❌ --execute detenido: este script escribe lotes sin su importe; reescríbelo antes de usarlo (hz:77bc0e80:D41).')
+    process.exit(1)
+  }
 
   console.log(`\n=== Inventory Recovery (${dryRun ? 'DRY-RUN' : 'EXECUTE'}) — venue ${venueId} ===\n`)
 

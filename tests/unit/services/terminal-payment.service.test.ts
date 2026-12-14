@@ -2389,6 +2389,8 @@ describe('TerminalPaymentService — lápida de admisión: contención, choque d
     { failureCode: 'REJECTED_ORDER_PAID_BY_CARD', httpStatus: 412, code: 'ONLINE_ORDER_PAID_BY_CARD', clase: AppError },
     // hz:e9ce0be7:D53
     { failureCode: 'REJECTED_ORDER_BALANCE_CHANGED', httpStatus: 412, code: 'ORDER_BALANCE_CHANGED', clase: AppError },
+    // hz:ddfcd1d0:D5 (Codex r7 #3)
+    { failureCode: 'REJECTED_VENUE_SALES_DISABLED', httpStatus: 403, code: 'VENUE_SALES_DISABLED', clase: AppError },
   ])(
     'la réplica de una lápida $failureCode reproduce el rechazo ($httpStatus $code) aunque su respuesta guardada no se pueda leer',
     async ({ failureCode, httpStatus, code, clase }) => {
@@ -2411,6 +2413,15 @@ describe('TerminalPaymentService — lápida de admisión: contención, choque d
       expect(directEmit).not.toHaveBeenCalled()
     },
   )
+
+  it('🔴 hz:ddfcd1d0:D5 (Codex r7 #3): con las ventas apagadas no se manda un cobro nuevo a la terminal; queda lápida con el 403', async () => {
+    prismaMock.venue.findUnique.mockResolvedValueOnce({ salesEnabled: false } as any)
+    const error = await errorDe(send({ terminalId: 'T-ALM', requestId: 'REQ-ALM' }))
+    expect(error).toMatchObject({ statusCode: 403, code: 'VENUE_SALES_DISABLED', details: { requestId: 'REQ-ALM' } })
+    expect(tpr().create).toHaveBeenCalledTimes(1)
+    expect(tpr().create.mock.calls[0][0].data).toMatchObject({ status: 'FAILED', failureCode: 'REJECTED_VENUE_SALES_DISABLED' })
+    expect(directEmit).not.toHaveBeenCalled()
+  })
 
   it('P2 el 409 de la orden trae details.scope ORDER y el de la terminal TERMINAL', async () => {
     // A5 (contrato SERVIDOR → POS): el POS distingue «esta VENTA tiene un cobro pendiente» de «esta TERMINAL está ocupada».

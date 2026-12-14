@@ -47,6 +47,7 @@ const venue = {
       legalName: 'TESTARUDO CAFE S.A.P.I. DE C.V.',
       rfc: 'TCA2501231A6',
       lugarExpedicion: '06600',
+      regimenFiscal: '626',
       merchantConfigs: [{ merchantAccountId: 'maA' }, { merchantAccountId: null }],
     },
   ],
@@ -87,6 +88,17 @@ const payment = {
 }
 
 describe('buildReceiptInput', () => {
+  it('D3 «Atendió» es el mesero de la cuenta, no quien cobró (founder 14-oct)', () => {
+    const conMesero = { ...order, servedBy: { firstName: 'Luis', lastName: 'Pérez' } }
+    expect(buildReceiptInput({ order: conMesero as never, payment: payment as never, venue: venue as never }).sale.staffName).toBe(
+      'Luis Pérez',
+    )
+  })
+
+  it('D3 sin mesero (mostrador), «Atendió» es quien cobró', () => {
+    expect(buildReceiptInput({ order: order as never, payment: payment as never, venue: venue as never }).sale.staffName).toBe('Ana')
+  })
+
   it('🔴 el dinero llega al intérprete en CENTAVOS ENTEROS', () => {
     const input = buildReceiptInput({ order: order as never, payment: payment as never, venue: venue as never })
     expect(input.sale.totalCents).toBe(12000)
@@ -147,6 +159,10 @@ describe('buildReceiptInput', () => {
     const lines = interpret(CANONICAL_LAYOUT, input, 48)
     expect(lines.length).toBeGreaterThan(0)
     for (const l of lines) if (l.kind === 'text') expect(l.double ? l.text.length * 2 : l.text.length).toBeLessThanOrEqual(48)
+  })
+
+  it('D3 la vista previa y el MCP imprimen el régimen del emisor con su nombre', () => {
+    expect(buildVenueInfo(venue as never).fiscalEmisors[0].regimenFiscal).toBe('626 Régimen Simplificado de Confianza (RESICO)')
   })
 
   it('buildVenueInfo es el MISMO mapeo que usa buildReceiptInput (no se duplica)', () => {

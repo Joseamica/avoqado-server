@@ -190,8 +190,8 @@ describe('case 44: opened and closed the same day or on different days', () => {
     expect(await say()).toMatch(/^No encontré cajas abiertas ni cerradas hoy en Norte \(corte \d{2}:\d{2}\)\.$/)
   })
 
-  // «Dos abiertas a la vez» ya no se puede guardar: desde el 27-ago la base deja UNA caja abierta por sucursal (el índice único parcial
-  // `CashDrawerSession_venueId_open_key`, migración 20260827151634). «Hay N cajas abiertas al mismo tiempo.» queda en la plantilla como
+  // «Dos abiertas a la vez» de la MISMA caja ya no se puede guardar: la base deja UNA abierta por caja (la principal, con el índice único
+  // parcial `CashDrawerSession_venueId_open_key`; cada caja extra, con `CashDrawerSession_cashRegisterId_open_key`). «Hay N cajas abiertas al mismo tiempo.» queda en la plantilla como
   // el aviso del panel (`MULTIPLE_OPEN_SESSIONS`) y se prueba ahí (cashDrawer.test.ts); aquí, varias cajas del día con una abierta.
   it('two open at once cannot be saved (one open drawer per venue); several drawers of the day: all of them, no «Hay N cajas abiertas»', async () => {
     const { ana, luis } = await people()
@@ -433,8 +433,8 @@ type PlanNode = { 'Node Type': string; 'Relation Name'?: string; 'Index Name'?: 
 const NEW_INDEXES = ['CashDrawerSession_venueId_openedAt_idx', 'CashDrawerSession_venueId_closedAt_idx']
 /**
  * Los índices que el plan puede usar: los dos de C8 para las ramas con fecha y, para la rama «sigue abierta», uno de los dos que leen sólo
- * cajas ABIERTAS: el único parcial de la caja abierta por sucursal (`CashDrawerSession_venueId_open_key`, migración 20260827151634) o
- * `CashDrawerSession_status_idx` (las abiertas de todas las sucursales: como mucho una por sucursal, por ese mismo único; medido en la nube
+ * cajas ABIERTAS: el único parcial de la caja principal abierta (`CashDrawerSession_venueId_open_key`, migración 20261209100000) o
+ * `CashDrawerSession_status_idx` (las abiertas de todas las sucursales: como mucho una por caja, por los únicos; medido en la nube
  * en la ronda 1, el planificador lo eligió). No: `CashDrawerSession_venueId_idx`, que recorre toda la historia de cajas de la sucursal.
  */
 const VENUE_INDEXES = [...NEW_INDEXES, 'CashDrawerSession_venueId_open_key', 'CashDrawerSession_status_idx']
@@ -453,7 +453,13 @@ describe('case 46: the indexes of the drawer', () => {
     const def = (r: { def: string }) => r.def.slice(r.def.indexOf('USING')).replace(/::"?CashDrawerStatus"?/g, '')
     expect(rows.map(r => [r.name, r.valid, r.ready, def(r)])).toEqual([
       ['CashDrawerSession_venueId_closedAt_idx', true, true, 'USING btree ("venueId", "closedAt")'],
-      ['CashDrawerSession_venueId_open_key', true, true, `USING btree ("venueId") WHERE (status = 'OPEN')`],
+      // Varias cajas (migración 20261209100000): este único es ya sólo el de la caja PRINCIPAL; las cajas extra tienen el suyo aparte.
+      [
+        'CashDrawerSession_venueId_open_key',
+        true,
+        true,
+        `USING btree ("venueId") WHERE ((status = 'OPEN') AND ("cashRegisterId" IS NULL))`,
+      ],
       ['CashDrawerSession_venueId_openedAt_idx', true, true, 'USING btree ("venueId", "openedAt")'],
     ])
     expect(await cashDrawerIndexesReady()).toBe(true)

@@ -14,6 +14,8 @@ import { getVenueName } from '../observability/venueNames'
 import { estadoDeSesionCached } from '../services/auth/sessionCache'
 import { codigoDeSesionCerrada } from '../services/auth/session.service'
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError'
+import { esSuperadminReal, superadminPorConfirmar } from '../services/access/rolVigente'
+import logger from '../config/logger'
 
 // ────────────────────────────────────────────────────────────────────────────────────────
 // SESIONES REVOCABLES — corte del rollout legacy (Parte A, Task 15)
@@ -192,6 +194,28 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
       )
     }
 
+    // hz:89b928ef:D1: el token (24 h; 30 días en la TPV) dice SUPERADMIN por cómo era al emitirse. Se confirma en la base en
+    // cada petición, antes de que cualquier puerta se fíe del puesto. «Ver como» (`act`) lo confirma el guard de abajo.
+    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión).
+    const superadmin = decoded.act ? null : superadminPorConfirmar(decoded)
+    if (superadmin) {
+      let sigueSiendolo: boolean
+      try {
+        sigueSiendolo = await esSuperadminReal(superadmin)
+      } catch (err) {
+        logger.error('[AUTH] No se pudo confirmar al superadmin del token', { staffId: superadmin, error: (err as Error)?.message })
+        res.status(503).json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+        return
+      }
+      if (!sigueSiendolo) {
+        res.clearCookie('accessToken')
+        res
+          .status(401)
+          .json({ error: 'Unauthorized', code: 'SUPERADMIN_REVOKED', message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
+        return
+      }
+    }
+
     // Construir el contexto con semántica de impersonación (RFC 8693 act claim).
     const authContext: AuthContext = buildAuthContextFromPayload(decoded)
 
@@ -219,7 +243,7 @@ export const authenticateTokenMiddleware = async (req: Request, res: Response, n
       if (!guard.ok) {
         if (guard.clearCookie) res.clearCookie('accessToken')
         res.status(guard.status).json({
-          error: guard.status === 401 ? 'Unauthorized' : 'Forbidden',
+          error: guard.status === 401 ? 'Unauthorized' : guard.status === 503 ? 'ServiceUnavailable' : 'Forbidden',
           code: guard.code,
           message: guard.message,
         })

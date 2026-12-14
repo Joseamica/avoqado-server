@@ -118,19 +118,27 @@ function turnoDeLaVentaDelCuerpo(body: Record<string, unknown>): { valido: false
 
 /**
  * S3 «Efectivo sin red en el turno correcto»: `cashDrawerSessionId`, la caja que el POS (ANDROID/iOS) tenía abierta al cobrar. Misma
- * frontera que `shiftIdDeLaVenta`: sólo en un replay de la cola, texto de hasta 64, otra cosa es un 400. El servicio la convierte en
- * el turno de la venta por la liga 1:1 caja↔turno.
+ * frontera que `shiftIdDeLaVenta`: texto de hasta 64, otra cosa es un 400. El servicio la convierte en el turno de la venta por la liga
+ * 1:1 caja↔turno. Al crear la orden sólo cuenta en un replay de la cola; al pagar (`enElCobro`), también en línea (vc-r7 #2): el primer
+ * envío de un cobro hecho con la caja A abierta va a A, o aparte si ya la firmaron, nunca a la que se abrió después.
  */
-function cajaDeLaVentaDelCuerpo(body: Record<string, unknown>): { valido: false } | { valido: true; caja: string | null } {
-  const id = idDeLaColaDelCuerpo(body, 'cashDrawerSessionId')
+function cajaDeLaVentaDelCuerpo(
+  body: Record<string, unknown>,
+  enElCobro = false,
+): { valido: false } | { valido: true; caja: string | null } {
+  const id = idDeLaColaDelCuerpo(body, 'cashDrawerSessionId', enElCobro)
   return id.valido ? { valido: true, caja: id.id } : id
 }
 
-function idDeLaColaDelCuerpo(body: Record<string, unknown>, campo: string): { valido: false } | { valido: true; id: string | null } {
+function idDeLaColaDelCuerpo(
+  body: Record<string, unknown>,
+  campo: string,
+  tambienEnLinea = false,
+): { valido: false } | { valido: true; id: string | null } {
   const valor = body[campo]
   if (valor === undefined || valor === null || valor === '') return { valido: true, id: null }
   if (typeof valor !== 'string' || valor.length > 64) return { valido: false }
-  return { valido: true, id: body.isOfflineReplay === true ? valor : null }
+  return { valido: true, id: tambienEnLinea || body.isOfflineReplay === true ? valor : null }
 }
 
 /**
@@ -619,7 +627,7 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
     if (!turnoDeLaVenta.valido) {
       return res.status(400).json({ success: false, message: TURNO_DE_LA_VENTA_INVALIDO })
     }
-    const cajaDeLaVenta = cajaDeLaVentaDelCuerpo(req.body)
+    const cajaDeLaVenta = cajaDeLaVentaDelCuerpo(req.body, true)
     if (!cajaDeLaVenta.valido) {
       return res.status(400).json({ success: false, message: CAJA_DE_LA_VENTA_INVALIDA })
     }
@@ -740,7 +748,7 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       propiedadDeMesa: res.locals?.propiedadDeMesa,
       // «Cobrar sin red» (D4): el turno en que se vendió, sólo en un replay de la cola. Sólo puede dejar el pago sin turno.
       shiftIdDeLaVenta: turnoDeLaVenta.turno ?? undefined,
-      // S3: la caja que el POS tenía abierta al cobrar, sólo en un replay de la cola.
+      // S3: la caja que el POS tenía abierta al cobrar (en un replay de la cola y, desde vc-r7 #2, también en línea).
       cashDrawerSessionId: cajaDeLaVenta.caja ?? undefined,
       // S6: la hora en que se cobró (sólo cuenta en un replay) y la terminal del TOKEN: pago de terminal y comanda tardía.
       createdAtLocal:
@@ -861,16 +869,11 @@ export const addItemsToOrder = async (req: Request, res: Response, next: NextFun
     // Mesas mandan RONDAS (deltas): cada Enviar crea sus propias filas (modelo Square). Cada renglón con la llave de su ronda
     // (`sync:<ronda>:<n>`, decisión 1 de D7): las apps ya la mandan, la misma que su reenvío por la cola; otra forma se reemplaza.
     const conLlave = llavesDeLaRonda(items, llaveDeRondaEnLinea(items))
-    const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true)
-
-    // Cobros automáticos por comensales: al crecer el subtotal la regla puede
-    // empezar a aplicar (el recompute del TPV ya refresca los % existentes).
-    try {
-      const { syncAutomaticServiceCharges } = await import('../../services/mobile/service-charge.mobile.service')
-      await syncAutomaticServiceCharges(venueId, orderId)
-    } catch {
-      // no-fatal: el cargo se aplicará en el siguiente recálculo
-    }
+    // Cobros automáticos por comensales: al crecer el subtotal la regla puede empezar a aplicar. Se sincronizan DENTRO de la ronda
+    // (D3, Codex r8 #2): si el total final baja con la terminal cobrando, el rechazo llega a quien llamó, no se traga.
+    const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true, undefined, undefined, {
+      sincronizarCargosAutomaticos: true,
+    })
 
     return res.status(200).json({
       success: true,
@@ -1099,6 +1102,8 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
       const r = await orderMobileService.updateOrderDetailsInTransaction(tx, venueId, orderId, manifest.payload, opciones)
       return {
         response: { status: 200, body: { success: true, data: r.data } },
+        // hz:1b1ff063:D1: lo que quitó el cambio de clienta sale en el retorno del intento ganador (R65 b), no afuera del cuerpo.
+        audit: r.descuentosQuitados,
         affectedRefs: [
           { kind: 'Order', id: orderId },
           ...r.affectedServiceChargeIds.map(id => ({ kind: 'OrderServiceCharge' as const, id })),
@@ -1106,7 +1111,13 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
         ],
       }
     })
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) avisarQueCambioLaCuenta(venueId, orderId)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
+      const descuentosQuitados = Array.isArray(reply.audit)
+        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.updateOrderDetailsInTransaction>>['descuentosQuitados'])
+        : []
+      orderMobileService.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, actorId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)

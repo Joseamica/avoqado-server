@@ -8,6 +8,7 @@ import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, Prisma, type OnlineOrd
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
+import { VENUE_SALES_DISABLED } from '@/utils/ventasApagadas'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -289,6 +290,10 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
     } catch (error) {
       // D661 (Ruling 10): nada se creó y el cargo sigue PENDING_AUTH; se libera como cualquier apartado que no se vuelve pedido.
       if (error instanceof AutorizacionTardia) return releaseLate(charge, auth, 'NADIE_DEADLINE_PASSED', { limites })
+      // hz:ddfcd1d0:D5 (B): la sucursal apagó sus ventas entre el apartado y el pedido; la base no lo deja nacer. Es un apartado, no un
+      // cobro: se libera, nunca se queda la tarjeta apartada sin pedido.
+      if (error instanceof AppError && error.code === VENUE_SALES_DISABLED)
+        return releaseLate(charge, auth, VENUE_SALES_DISABLED, { limites })
       // La llave ya tiene cuenta (no debería: la guarda de llaves de la tarea 4). Nada se creó: se libera la tarjeta.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         return releaseLate(charge, auth, 'EXTERNAL_ID_TAKEN', { limites })

@@ -1,0 +1,140 @@
+{
+  "pagina": "windows/inventario/despachar-traslado",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "f32771f9ad5e9c997defb2bbc4cc77529baa8509",
+  "version": "sin publicar; sale en 2.25.78 o después",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 85,
+      "cita": "INTER_VENUE(\"Traslados\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 133,
+      "cita": "label = { Text(\"Requiere mi acción\") },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 382,
+      "cita": "PrimaryButton(text = \"Aprobar\", onClick = { viewModel.approve(d.id) }, isLoading = isMutating)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 229,
+      "cita": "fun approve(id: String) = mutate(\"Traslado aprobado\") { api.approve(id) }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 242,
+      "cita": "/** Despacho v1: manda TODO lo solicitado (short-ship se hace en dashboard). */"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 388,
+      "cita": "viewModel.abrirDespacho()"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 403,
+      "cita": "title = \"¿Despachar traslado?\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 255,
+      "cita": "mutate(\"Traslado despachado\", movesStock = true, transferId = id, sinRed = SIN_RED_AL_DESPACHAR) {"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1890
+    },
+    {
+      "permiso": "inventory-transfers:approve",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt",
+      "linea": 268
+    },
+    {
+      "permiso": "inventory-transfers:dispatch",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1930
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 592
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión dice que toque otra vez «Despachar» al volver la red; no hay cola",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 445
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Aprobar y despachar sólo en el origen; cancelar antes del envío",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/transfers/InterVenueTransferModels.kt",
+      "linea": 251
+    },
+    {
+      "ruta": "Confirmar «Cancelar traslado»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 433
+    },
+    {
+      "ruta": "Motivo de mínimo 3 caracteres",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 467
+    },
+    {
+      "ruta": "«Existencia insuficiente para despachar…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 643
+    },
+    {
+      "ruta": "«Stock insuficiente para el traslado»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 138
+    },
+    {
+      "ruta": "Ya despachado no se puede volver a despachar ni cancelar",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 53
+    },
+    {
+      "ruta": "El despacho lleva su llave y la versión que vio: «Despachar» otra vez no sale dos veces",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 238
+    },
+    {
+      "ruta": "«Este traslado cambió mientras capturabas…»: no sale nada",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 601
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "No se probó en el POS de WINDOWS: el mismo código de ANDROID (sourceRef f32771f9a) se probó el 11-dic en la SAMSUNG con respuesta perdida, servidor colgado, sin red y red lenta (evidencia de android/inventario/…). Falta el recorrido en el escritorio del Alien."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

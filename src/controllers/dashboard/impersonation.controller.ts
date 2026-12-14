@@ -11,9 +11,11 @@ import {
   getImpersonationStatus,
   resolveImpersonationVenueId,
 } from '../../services/dashboard/impersonation.service'
-import { IMPERSONATION_REASON_MIN_LENGTH } from '../../types/impersonation'
+import { IMPERSONATION_ERROR_CODES, IMPERSONATION_REASON_MIN_LENGTH } from '../../types/impersonation'
 import { getRealRole, getRealUserId, isImpersonatingRequest } from '../../security'
 import logger from '../../config/logger'
+import { exigirSesionDePersona } from '../../services/access/duenoDeEstaOrganizacion'
+import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
 
 const NODE_ENV = process.env.NODE_ENV
 const IS_SECURE_COOKIE_ENV = NODE_ENV === 'production' || NODE_ENV === 'staging'
@@ -105,6 +107,15 @@ export async function startHandler(req: Request, res: Response, _next: NextFunct
     const ctx = req.authContext
     if (!ctx) {
       res.status(401).json({ error: 'Unauthorized' })
+      return
+    }
+    // «Ver como» sólo desde el panel de la propia persona (hz:b18b3ed3:D4): una sesión abierta por PIN en la TPV o el POS,
+    // o la de la ayuda por WhatsApp, no arranca aunque la cuenta sea SUPERADMIN. El token de «Ver como» ya no lleva la
+    // marca de aparato: con él, una terminal compartida leería lo de cualquier negocio.
+    try {
+      exigirSesionDePersona(ctx)
+    } catch (e) {
+      res.status(403).json({ error: 'Forbidden', code: 'PANEL_SESSION_REQUIRED', message: (e as Error).message })
       return
     }
     const realRole = getRealRole(ctx)
@@ -218,6 +229,8 @@ export async function extendHandler(req: Request, res: Response, _next: NextFunc
       },
     })
   } catch (err) {
+    // hz:0817eb11:D6: a quien ya no es superadmin se le cierra también la cookie de «Ver como».
+    if (err instanceof ImpersonationError && err.code === IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN) res.clearCookie('accessToken')
     sendImpersonationError(res, err, 'No se pudo extender la impersonación.')
   }
 }
@@ -255,6 +268,7 @@ export async function stopHandler(req: Request, res: Response, _next: NextFuncti
       impersonation: { isImpersonating: false },
     })
   } catch (err) {
+    if (err instanceof ImpersonationError && err.code === IMPERSONATION_ERROR_CODES.NOT_SUPERADMIN) res.clearCookie('accessToken')
     sendImpersonationError(res, err, 'No se pudo terminar la impersonación.')
   }
 }
@@ -279,8 +293,8 @@ export async function eligibleTargetsHandler(req: Request, res: Response, _next:
       res.status(401).json({ error: 'Unauthorized' })
       return
     }
-    const realRole = getRealRole(ctx)
-    if (realRole !== StaffRole.SUPERADMIN) {
+    // hz:0817eb11:D6: superadmin de verdad = la base lo confirma hoy (y, en «Ver como», la persona REAL que actúa).
+    if (!(await esSuperadminDeLaSesion({ userId: getRealUserId(ctx), role: getRealRole(ctx) }))) {
       res.status(403).json({ error: 'Forbidden', message: 'Solo un SUPERADMIN puede consultar targets.' })
       return
     }

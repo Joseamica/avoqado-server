@@ -5,6 +5,7 @@ import logger from '../../config/logger'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
 import { withSerializableRetry } from '../../utils/serializableRetry'
 import { BatchAllocationOrder, calculateFIFOAllocations, deductStockFIFOInTx, lockWasteBatchesInTx } from '../dashboard/fifoBatch.service'
+import { interruptorDeLotes } from '../inventory/importeDelLote'
 import { adjustInventoryStockInTx } from '../dashboard/productInventory.service'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { getUserAccess, hasPermission, UserAccess } from '../access/access.service'
@@ -483,6 +484,8 @@ export async function logWaste<T>(
       let cost = new Decimal(0)
       let snapshot: Prisma.Decimal | null = null
       const order: BatchAllocationOrder = payload.reasonCode === 'EXPIRED' ? 'FEFO' : 'FIFO'
+      // Lotes con importe (hz:77bc0e80:D41): una sola lectura para el costo del reporte y para sus movimientos, que salen con R1.
+      const { prendido } = interruptorDeLotes()
 
       if (payload.itemType === 'RAW_MATERIAL') {
         const rows = await tx.$queryRaw<LockedRawMaterial[]>`
@@ -502,13 +505,13 @@ export async function logWaste<T>(
           throw new ConflictError('La unidad del artículo cambió.', 'UNIT_MISMATCH')
         }
 
-        const batches = await lockWasteBatchesInTx(tx, venueId, raw.id, order)
+        const batches = await lockWasteBatchesInTx(tx, venueId, raw.id, order, prendido)
         const available = batches.reduce((sum, batch) => sum.add(batch.remainingQuantity), new Decimal(0))
         const stock = Decimal.max(0, raw.currentStock)
         byBatches = Decimal.min(payload.quantity, stock, available)
 
         if (byBatches.gt(0)) {
-          const allocations = calculateFIFOAllocations(batches, byBatches)
+          const allocations = calculateFIFOAllocations(batches, byBatches, prendido)
           const usedIds = new Set(allocations.allocations.map(allocation => allocation.batchId))
           if (batches.some(batch => usedIds.has(batch.id) && batch.unit !== raw?.unit)) {
             throw new ConflictError('La unidad de un lote no coincide.', 'UNIT_MISMATCH')
@@ -618,6 +621,7 @@ export async function logWaste<T>(
               createdBy: actorStaffId,
               wasteReportId: report.id,
               createdAt,
+              prendido,
             },
             order,
           )

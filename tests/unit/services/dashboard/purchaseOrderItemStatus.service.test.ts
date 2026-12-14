@@ -23,6 +23,7 @@ jest.mock('@/utils/prismaClient', () => ({
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
   },
 }))
 
@@ -40,6 +41,7 @@ const mockedPrisma = prisma as unknown as {
   rawMaterialMovement: { create: jest.Mock }
   $transaction: jest.Mock
   $queryRaw: jest.Mock
+  $executeRaw: jest.Mock
 }
 
 const VENUE_ID = 'venue-1'
@@ -88,6 +90,7 @@ function wireTransaction() {
       stockBatch: mockedPrisma.stockBatch,
       rawMaterialMovement: mockedPrisma.rawMaterialMovement,
       $queryRaw: mockedPrisma.$queryRaw,
+      $executeRaw: mockedPrisma.$executeRaw,
     }
     return cb(tx)
   })
@@ -134,6 +137,37 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
           quantityReceived: 4,
         } as any),
       ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('otra sucursal') })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    // hz:e178c47d:D1: el GERENTE borra el insumo con la compra en camino y el COMPRADOR la recibe. Sin freno, el saldo subía
+    // en un insumo que ya no se ve en ningún lado (el costo de esa mercancía quedaba escondido).
+    it('🔴 un insumo borrado mientras tanto da 409 al recibir y no crea lote, saldo ni movimiento', async () => {
+      const vivo = makeItem()
+      const borrado = makeItem()
+      borrado.rawMaterial = { ...borrado.rawMaterial, deletedAt: new Date('2026-12-11T12:00:00Z') } as any
+      // La primera lectura (antes del candado del insumo) lo ve vivo; la relectura con el insumo bloqueado, ya borrado.
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValueOnce(vivo).mockResolvedValue(borrado)
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 4,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('«Carne» se borró del inventario') })
+      expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.rawMaterialMovement.create).not.toHaveBeenCalled()
+    })
+
+    it('un insumo borrado se puede cerrar como «No recibido» (no entra nada)', async () => {
+      const item = makeItem()
+      item.rawMaterial = { ...item.rawMaterial, deletedAt: new Date('2026-12-11T12:00:00Z') } as any
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED } as any)
+
       expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
       expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
     })
@@ -1035,6 +1069,7 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
             stockBatch: mockedPrisma.stockBatch,
             rawMaterialMovement: mockedPrisma.rawMaterialMovement,
             $queryRaw: mockedPrisma.$queryRaw,
+            $executeRaw: mockedPrisma.$executeRaw,
           })
         } finally {
           dentro = false
@@ -1488,7 +1523,11 @@ describe('updatePurchaseOrderItemStatus — robust state machine', () => {
         'staff-que-marco',
       )
 
-      expect(mockedPrisma.purchaseOrder.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledTimes(1)
+      expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledWith({
+        where: { id: PO_ID },
+        data: { status: 'PARTIAL', updatedAt: expect.any(Date) },
+      })
     })
   })
 

@@ -132,7 +132,8 @@ describe('sendToSupplier — audit capture', () => {
     expect(mockedPrisma.purchaseOrder.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'SENT' }),
-        where: { id: PO_ID },
+        // Sólo pasa a Enviada la orden de ESTA sucursal que sigue Aprobada (no pisa un cambio de otra pestaña).
+        where: expect.objectContaining({ id: PO_ID, venueId: VENUE_ID, status: 'APPROVED' }),
       }),
     )
   })

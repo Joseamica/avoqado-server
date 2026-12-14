@@ -12,7 +12,8 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { operationHash } from '@/utils/operationHash'
 import { validateStaffVenue } from '@/utils/staff-venue.util'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
-import { turnoAbiertoDelNegocio } from '@/services/shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
+import { cajaDelCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import {
   decryptGiftCardCode,
   encryptGiftCardCode,
@@ -336,7 +337,7 @@ export async function createGiftCardOrder(
   try {
     const cuenta = await withDeadlockRetry(
       async tx => {
-        const turno = await turnoAbiertoDelNegocio(tx, venueId)
+        const turno = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDelCobroDeLaPeticion(tx, venueId))
         const ids: string[] = []
         for (let i = 0; i < pedido.sobres.length; i++) {
           const s = pedido.sobres[i]

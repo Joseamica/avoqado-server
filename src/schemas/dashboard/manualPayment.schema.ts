@@ -55,7 +55,7 @@ export const createManualPaymentSchema = z.object({
         .optional()
         .default('0'),
       method: z.nativeEnum(PaymentMethod, {
-        errorMap: () => ({ message: 'Método de pago inválido' }),
+        errorMap: () => ({ message: 'Forma de pago inválida' }),
       }),
       source: z.nativeEnum(PaymentSource, {
         errorMap: () => ({ message: 'Origen del pago inválido' }),

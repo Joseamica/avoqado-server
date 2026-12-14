@@ -5,6 +5,7 @@
  * Base path: /api/v1/mobile
  */
 
+import { cajaDelCobroDelCuerpo } from '../services/shared/cajaDelCobro'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import prisma from '../utils/prismaClient'
 import { getMobile as getServiceCourses } from '../controllers/dashboard/serviceCourse.controller'
@@ -61,6 +62,8 @@ import {
 } from '../schemas/mobile/cashMachine.schema'
 import { ponerLlaveDelRetiro } from '../lib/llaveDelRetiro'
 import * as purchaseOrderMobileController from '../controllers/mobile/purchase-order.mobile.controller'
+import { getYaPedido } from '../controllers/dashboard/inventory/purchaseOrder.controller'
+import { YaPedidoQuerySchema } from '../schemas/dashboard/inventory.schema'
 import * as transferMobileController from '../controllers/mobile/transfer.mobile.controller'
 import * as refundMobileController from '../controllers/mobile/refund.mobile.controller'
 import * as exchangeMobileController from '../controllers/mobile/exchange.mobile.controller'
@@ -124,14 +127,25 @@ import {
   pinOverrideRateLimiter,
   pinSwitchUserRateLimiter,
   pinScreenLockLearnRateLimiter,
+  pinAltaDactilarRateLimiter,
 } from '../middlewares/pin-login-rate-limit.middleware'
+import * as dactilarMobileController from '../controllers/mobile/dactilar.mobile.controller'
+import {
+  empezarAltaSchema,
+  guardarAltaSchema,
+  huellasSchema,
+  permisoSchema,
+  personasSchema,
+  quitarSchema,
+} from '../schemas/mobile/dactilar.mobile.schema'
 import { capturarVenueDeLaRuta, registerDeviceMiddleware } from '../middlewares/registerDevice.middleware'
 import { validateRequest } from '../middlewares/validation'
 import { finishKdsOrderSchema } from '../schemas/mobile/kdsFinish.mobile.schema'
 import { googleLoginSchema } from '../schemas/mobile/googleLogin.mobile.schema'
 import rateLimit from 'express-rate-limit'
 import { ipDelCliente } from '../utils/clientIp'
-import { recordFastPaymentParamsSchema, recordMobileFastPaymentBodySchema } from '../schemas/tpv.schema'
+import { applyCouponCodeSchema, recordFastPaymentParamsSchema, recordMobileFastPaymentBodySchema } from '../schemas/tpv.schema'
+import * as discountTpvController from '../controllers/tpv/discount.tpv.controller'
 import {
   gatewayHeartbeatSchema,
   impresoraObservadaSchema,
@@ -1101,6 +1115,10 @@ router.post(
   authenticateTokenMiddleware,
   avisarSiLaVentaDeLaColaFalla,
   checkPermission('payments:create'),
+  // Varias cajas: DESPUÉS del aviso (un 400 por `cajaDelCobro` de una venta de la cola también avisa al gerente) y del permiso (el
+  // aviso exige el permiso justo detrás), y ANTES de validar
+  // el cuerpo: esta ruta no tiene `validateRequest`, pero si se le pone uno reemplazaría el cuerpo y borraría `cajaDelCobro`.
+  cajaDelCobroDelCuerpo,
   checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
   orderMobileController.payCash,
 )
@@ -1448,6 +1466,159 @@ router.post(
 )
 
 // ============================================================================
+// HUELLA EN LUGAR DEL PIN (hz:45c542ef:D1) — el lector de huellas de la caja (POS de WINDOWS en fase 1)
+// Todas: JWT → membresía → sin `DACTILAR_PLANTILLA_KEY`, 422 HUELLA_NO_DISPONIBLE antes de todo. Sólo una caja activada de la
+// sucursal, no retirada y con el secreto que recibió al activarse (encabezado `X-Dactilar-Caja`), recibe huellas o registra
+// (HUELLA_APARATO). Una sesión de otra sucursal contesta HUELLA_SESION en todas (Codex windows r2 #3): falla la sesión, no la
+// caja, y la caja no debe borrar su secreto. Activar no lo pide: lo entrega. Registrar y quitar piden internet; nada se encola.
+// ============================================================================
+const dactilar = [authenticateTokenMiddleware, requireVenueMembership, dactilarMobileController.exigirDactilar]
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/caja:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — activar el lector en esta caja y recibir su secreto
+ *     description: "Con `teams:update` efectivo o la autorización de un gerente que lo tenga (de un uso, sin llave de operación). 200 `{ activadaAt, secreto }`: la caja guarda el secreto y lo manda en `X-Dactilar-Caja` en las demás rutas. Sale UNA vez; activar otra vez da la misma fecha y otro secreto (el anterior ya no sirve)."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ activadaAt, secreto }" }
+ *       422: { description: "HUELLA_NO_DISPONIBLE, HUELLA_APARATO, HUELLA_SESION (la sesión es de otra sucursal: la caja no borra su secreto) o HUELLA_AUTORIZO (quien autorizó ya no tiene teams:update)" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.post('/venues/:venueId/dactilar/caja', ...dactilar, checkPermission('teams:update'), dactilarMobileController.activarCaja)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/altas:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — empezar el alta (la persona acepta el permiso con su PIN)
+ *     description: |
+ *       Revisa la caja (con su `X-Dactilar-Caja`), el aviso que la persona vio (`consentimientoSha256`, el de
+ *       `GET …/dactilar/permiso`), la persona y su PIN ANTES de gastar la autorización del gerente (`teams:update`); el PIN se
+ *       compara sólo ahí. Contesta una llave de alta cifrada que vale 3 min, con el texto aceptado. Limitador propio por sesión
+ *       (10 cada 15 min, devuelve los aciertos). Tu propia huella: la autorización de OTRO gerente se gasta aunque la sesión
+ *       tenga `teams:update`; sin ella, HUELLA_TU_MISMO.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [staffVenueId, pinDeLaPersona, consentimientoVersion, consentimientoSha256]
+ *             properties:
+ *               staffVenueId: { type: string }
+ *               pinDeLaPersona: { type: string, description: "4 a 10 dígitos" }
+ *               consentimientoVersion: { type: string }
+ *               consentimientoSha256: { type: string, description: "sha256 (64 hex en minúsculas) del texto que la caja mostró" }
+ *     responses:
+ *       201: { description: "{ llave, revision, venceAt, version }" }
+ *       403: { description: "Sin teams:update ni autorización" }
+ *       404: { description: "La persona no es de esta sucursal o está dada de baja" }
+ *       422: { description: "HUELLA_APARATO, HUELLA_SESION (la sesión es de otra sucursal), HUELLA_PERMISO_CAMBIO (el aviso cambió: mostrarlo otra vez), HUELLA_SIN_PIN, HUELLA_PIN_DE_LA_PERSONA, HUELLA_TU_MISMO" }
+ *       429: { description: "Demasiados intentos" }
+ */
+router.post(
+  '/venues/:venueId/dactilar/altas',
+  ...dactilar,
+  pinAltaDactilarRateLimiter,
+  validateRequest(empezarAltaSchema),
+  dactilarMobileController.revisarPersonaDelAlta,
+  checkPermission('teams:update', { gastarAutorizacionAunqueTenga: dactilarMobileController.gastarAutorizacionDelAltaPropia }),
+  dactilarMobileController.empezarAlta,
+)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/altas/guardar:
+ *   post:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — guardar el alta con su llave
+ *     description: |
+ *       Sin checkPermission: el permiso se gastó al empezar y se vuelve a revisar dentro (quien autorizó). Con `X-Dactilar-Caja`.
+ *       Reintentar con la misma llave es seguro: 200 si ya estaba guardada; HUELLA_CAMBIO si alguien la quitó o la registró otra vez.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "Ya estaba guardada con esta llave" }
+ *       201: { description: "{ staffVenueId, staffId, revision, cambio, version }" }
+ *       422: { description: "HUELLA_APARATO (también si la sesión se cerró o el secreto ya no es el de la caja), HUELLA_SESION (la sesión es de otra sucursal), HUELLA_LLAVE (también si la caja se reactivó), HUELLA_CAMBIO, HUELLA_LISTA_VIEJA, HUELLA_TOPE, HUELLA_FORMATO, HUELLA_AUTORIZO" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.post(
+  '/venues/:venueId/dactilar/altas/guardar',
+  ...dactilar,
+  validateRequest(guardarAltaSchema),
+  dactilarMobileController.guardarAlta,
+)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/personas:
+ *   get:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — personas de la sucursal para registrar (50 por página, sin PIN)
+ *     description: "Con `X-Dactilar-Caja`."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ personas, total, pagina }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
+ */
+router.get('/venues/:venueId/dactilar/personas', ...dactilar, validateRequest(personasSchema), dactilarMobileController.personas)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/permiso:
+ *   get:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — el texto del permiso que la persona acepta con su PIN
+ *     description: "Con `X-Dactilar-Caja`. La caja manda el `sha256` al empezar el alta (`consentimientoSha256`); el texto trae la versión del aviso de privacidad publicado."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ version, texto, sha256 }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
+ */
+router.get('/venues/:venueId/dactilar/permiso', ...dactilar, validateRequest(permisoSchema), dactilarMobileController.permiso)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar:
+ *   get:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — la lista de huellas de la sucursal para esta caja
+ *     description: "Con `X-Dactilar-Caja`. Con `?version=` igual a la vigente, `{ version, sinCambios: true }`; si no, `{ version, total, huellas }`: `total` son las huellas vigentes de la sucursal; si trae menos `huellas` que `total` (una plantilla que no se pudo descifrar, o más del tope) la lista está incompleta y la caja no la sella."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "La lista o «sin cambios»" }
+ *       422: { description: "HUELLA_APARATO (de la caja: sin activar, retirada, con otro secreto, o la sesión se cerró) o HUELLA_SESION (la sesión es de otra sucursal: ahora no; la caja conserva su secreto)" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.get('/venues/:venueId/dactilar', ...dactilar, validateRequest(huellasSchema), dactilarMobileController.huellas)
+
+/**
+ * @openapi
+ * /api/v1/mobile/venues/{venueId}/dactilar/{staffVenueId}:
+ *   delete:
+ *     tags: [Mobile Auth]
+ *     summary: Huella — quitar desde la caja la huella que se vio (`?revision=`)
+ *     description: "Con `X-Dactilar-Caja`."
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ quitada: true } o { quitada: false, motivo: 'ya-no-estaba' | 'cambio' }" }
+ *       422: { description: "HUELLA_APARATO o HUELLA_SESION (la sesión es de otra sucursal)" }
+ *       503: { description: "HUELLA_REINTENTA" }
+ */
+router.delete(
+  '/venues/:venueId/dactilar/:staffVenueId',
+  ...dactilar,
+  validateRequest(quitarSchema), // antes del permiso: una petición sin `revision` no gasta la autorización del gerente
+  checkPermission('teams:update'),
+  dactilarMobileController.quitar,
+)
+
+// ============================================================================
 // TIME CLOCK (Reloj Checador)
 // PIN-based identification - no JWT required
 // ============================================================================
@@ -1592,6 +1763,9 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *             properties:
  *               pin:
  *                 type: string
+ *               timeEntryId:
+ *                 type: string
+ *                 description: "Opcional: el turno que muestra la caja (`currentEntry.id` de identify). Si ya no es el abierto, 409 y no se cierra nada."
  *               checkOutPhotoUrl:
  *                 type: string
  *               latitude:
@@ -1605,6 +1779,8 @@ router.post('/venues/:venueId/time-clock/clock-in', pinLoginRateLimiter, timeEnt
  *         description: Not clocked in
  *       401:
  *         description: Invalid PIN
+ *       409:
+ *         description: "TURNO_YA_CERRADO: con `timeEntryId`, ese turno ya no es el abierto (ya se cerró, o hay otro). Opcional: `clockOutTime` (ISO), la hora en que se cerró ese turno, si se conoce."
  */
 router.post('/venues/:venueId/time-clock/clock-out', pinLoginRateLimiter, timeEntryMobileController.clockOut)
 
@@ -2131,6 +2307,7 @@ router.get(
 router.post(
   '/venues/:venueId/fast',
   authenticateTokenMiddleware,
+  cajaDelCobroDelCuerpo,
   checkPermission('payments:create'),
   validateRequest(recordFastPaymentParamsSchema),
   // Redondeo de efectivo: esquema propio (el de la TPV con `cashRoundingCents`/`cashRoundingMode` dentro de `body`).
@@ -3466,6 +3643,9 @@ router.get(
 /**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/current
  * Get current open cash drawer session with events.
+ * `aparatosSinConectar?: Array<{ nombre: string; ultimaVez: string (ISO) }>` (aditivo, plan v12 §9): las otras cajas POS de la sucursal
+ * calladas hace más de 60 s y menos de 12 h (sin la que pide ni las retiradas; ≤ 50, la más reciente primero). Sin el campo si su
+ * lectura falla.
  */
 router.get(
   '/venues/:venueId/cash-drawer/current',
@@ -3484,7 +3664,9 @@ router.get(
  * Abre el TURNO DE CAJA DEL NEGOCIO desde la tablet: un solo gesto que deja abiertos y ligados el
  * cajón físico (`CashDrawerSession`) y el turno (`Shift`).
  * Body: { startingAmount: number (pesos), deviceName?: string, staffName?: string,
- *         localId?: string, openedAt?: string ISO-8601 | number epoch ms }
+ *         localId?: string, openedAt?: string ISO-8601 | number epoch ms, cajaId?: string }
+ *
+ * `cajaId` (varias cajas, aditivo): la caja que se abre. Ausente = la principal, aunque el aparato ya esté en otra.
  *
  * `localId` y `openedAt` son ADITIVOS (Task 8b N1, 5-sep-2026): la llave idempotente de la apertura
  * reproducida desde la cola offline (la misma llave ⇒ la MISMA caja, 200 en vez de 201) y la hora REAL
@@ -3566,7 +3748,9 @@ router.post(
 /**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/history
  * List closed cash drawer sessions (paginated).
- * Query: { page?: number, pageSize?: number }
+ * Query: { page?: number, pageSize?: number, sesionId?: string, llegoDespuesCursor?: string }
+ * B9 (aditivo): cada sesión trae su primera página de `llegoDespues` (≤ 200) y `llegoDespuesSiguiente` (cursor o null); con
+ * `sesionId` + `llegoDespuesCursor` sale sólo esa sesión con su página siguiente. Cursor sin `sesionId` o ilegible → 400.
  */
 router.get(
   '/venues/:venueId/cash-drawer/history',
@@ -3665,6 +3849,28 @@ router.post(
   exigirPermisoDeDescuentoManual,
   checkTableOwnership('order'),
   orderMobileController.applyManualOrderDiscount,
+)
+
+/**
+ * POST /api/v1/mobile/venues/:venueId/orders/:orderId/discounts/coupon
+ * hz:9520ac8a:D2: «Cupón» en una cuenta de MESAS del POS. Desde hz:3f9045b4:D2 el descuento con cupón no sale en la lista y se da con su
+ * código. Es el MISMO servicio de la TPV (`applyCouponCode`: valida bajo el candado de la cuenta, rechaza con abono o con la terminal
+ * cobrando, uno por cuenta, aparta el uso) con los candados de Mesas y el permiso de canjear cupones del POS (`coupons:redeem`, el de
+ * «Validar cupón» de Cobrar). Sólo en línea: el POS no lo encola. Sin recibos HTTP: el segundo toque tras perder la respuesta recibe
+ * «ya está en la cuenta» y no lo pone dos veces.
+ */
+router.post(
+  '/venues/:venueId/orders/:orderId/discounts/coupon',
+  authenticateTokenMiddleware,
+  httpOperationGuard(false),
+  checkFeatureAccess('TABLE_SERVICE'),
+  validateRequest(applyCouponCodeSchema),
+  // Codex r1 #7: «Editar órdenes» como todo cambio de la cuenta de Mesas (también «Quitar», que lo pide): quien pone el cupón lo
+  // puede quitar. Y el de canjear cupones del POS.
+  checkPermission('orders:update'),
+  checkPermission('coupons:redeem'),
+  checkTableOwnership('order'),
+  discountTpvController.applyCouponCode,
 )
 
 /**
@@ -3859,6 +4065,18 @@ router.get(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/cash-without-drawer?fecha=&cursor=&limite=
+ * «Efectivo sin corte» (hz:de3ca3e4:D1, plan v12 §4): el efectivo del día que no entró a ninguna caja, renglón por renglón, con su
+ * total exacto. Mismo permiso que el Cierre del día, donde vive su total («Sin caja»).
+ */
+router.get(
+  '/venues/:venueId/cash-without-drawer',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  cashDrawerMobileController.getEfectivoSinCorte,
+)
+
+/**
  * GET /api/v1/mobile/venues/:venueId/cash-drawer/tender-breakdown?from=&to=
  * Payments grouped by method for the corte de caja Z-report (card + cash + other).
  */
@@ -4015,6 +4233,20 @@ router.post(
 )
 
 /**
+ * GET /api/v1/mobile/venues/:venueId/purchase-orders/on-order
+ * D54: por artículo, las órdenes abiertas que ya lo traen (aviso de «Nueva orden» en la tablet). Sólo lee.
+ * Query: { productIds?, rawMaterialIds?, excludeOrderId? } — ids separados por coma, hasta 100.
+ * 🔴 Estática: va ANTES de `/purchase-orders/:poId`, o «on-order» se lee como un id.
+ */
+router.get(
+  '/venues/:venueId/purchase-orders/on-order',
+  authenticateTokenMiddleware,
+  checkPermission('inventory:read'),
+  validateRequest(YaPedidoQuerySchema),
+  getYaPedido,
+)
+
+/**
  * GET /api/v1/mobile/venues/:venueId/purchase-orders/:poId
  * Get purchase order detail with items.
  */
@@ -4071,7 +4303,8 @@ router.get(
 /**
  * POST /api/v1/mobile/venues/:venueId/transfers
  * Create a new inventory transfer.
- * Body: { fromLocationName, toLocationName, items: [{ productId, productName, quantity }], notes?, staffName }
+ * Body: { fromLocationName, toLocationName, items: [{ productId, productName, quantity }], notes? }
+ * Quién la crea sale de la sesión.
  */
 router.post(
   '/venues/:venueId/transfers',

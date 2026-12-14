@@ -12,8 +12,8 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import logger from '../../config/logger'
 import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from '../../services/dashboard/reglasDeDescuento'
-import { validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
-import { textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
+import { esPremioDeReferidos, PREMIO_SIN_CUPON_NUEVO, validateCouponCode } from '../../services/dashboard/coupon.dashboard.service'
+import { CUPON_DIRIGIDO_EN_CAJA, textoDeRechazoDeCupon } from '../../services/shared/cuponDeLaVenta'
 
 // ==========================================
 // LIST COUPONS
@@ -97,6 +97,10 @@ export async function createCoupon(req: Request, res: Response) {
     })
     if (!discount) {
       return res.status(404).json({ success: false, message: 'Descuento no encontrado' })
+    }
+    // hz:9520ac8a:D4 · B (Codex B r1 #5): el premio de referidos es de UNA clienta; un código nuevo lo podría canjear cualquiera.
+    if (esPremioDeReferidos(discount)) {
+      return res.status(400).json({ success: false, message: PREMIO_SIN_CUPON_NUEVO })
     }
 
     // Normalize code to uppercase
@@ -347,6 +351,11 @@ export async function validateCoupon(req: Request, res: Response) {
         success: true,
         data: { valid: false, error: textoDeRechazoDeCupon(validation), errorCode: validation.errorCode },
       })
+    }
+
+    // hz:3f9045b4:D2: crear la venta lo rechaza (`cuponDeLaVenta`); se dice aquí, antes de cobrar el efectivo.
+    if (validation.coupon.discount.scope !== 'ORDER') {
+      return res.json({ success: true, data: { valid: false, error: CUPON_DIRIGIDO_EN_CAJA, errorCode: 'SCOPE_NOT_ORDER' } })
     }
 
     return res.json({ success: true, data: { valid: true, coupon: validation.coupon } })

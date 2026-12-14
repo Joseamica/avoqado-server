@@ -9,7 +9,10 @@ jest.mock('@/config/logger', () => ({
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
-jest.mock('@/services/shared/cashDrawerPosting', () => ({ postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED') }))
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED'),
+  marcaDeLaCajaAlGuardar: jest.fn().mockResolvedValue({ cajaAlGuardar: 'NINGUNA' }),
+}))
 jest.mock('@/services/shared/saldoReabiertoAlReembolsar', () => ({
   ...jest.requireActual('@/services/shared/saldoReabiertoAlReembolsar'),
   fijarSaldoReabiertoEnTx: jest.fn(),

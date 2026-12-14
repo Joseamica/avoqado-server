@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import logger from '../config/logger' // Ajusta la ruta si es necesario
 import { getContext, runWithContext } from '../observability/executionContext'
 import { CORRELATION_HEADER, resolveCorrelationId } from '../observability/correlationId'
+import { parseVersionCode } from '../utils/appHeaders'
 import { normalizeEntrypoint, redactPathSecrets } from '../observability/entrypoint'
 
 /** Parámetros de query cuyo VALOR nunca puede llegar a un log. */
@@ -89,7 +90,11 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
   // line people actually search — without a tenant.
   // La app que llama (`importePorPeso.ts`); un encabezado repetido llega como arreglo y se ignora.
   const corto = (v: unknown) => (typeof v === 'string' ? v.slice(0, 32) : undefined)
-  const cliente = { plataforma: corto(req.headers['x-device-platform']), version: corto(req.headers['x-app-version']) }
+  const cliente = {
+    plataforma: corto(req.headers['x-device-platform']),
+    version: corto(req.headers['x-app-version']),
+    versionCode: parseVersionCode(req.headers['x-app-version-code']),
+  }
   runWithContext(
     { correlationId, source: 'http', entrypoint: normalizeEntrypoint(req.method, fullUrl), cliente, llegadaAt: Date.now() },
     () => {

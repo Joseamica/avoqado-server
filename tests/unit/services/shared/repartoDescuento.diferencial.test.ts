@@ -5,13 +5,16 @@
  *   el de develop, en miles de cuentas generadas. Dentro de una llena sólo cambia un caso: un % de ámbito topado que conserva un
  *   renglón con valor se recorta en vez de retirarse.
  * - `importesDeLasFilas`: sin exceso (Σ filas re-derivadas ≤ Σ renglones) da lo mismo que develop, centavo a centavo, salvo un %
- *   dirigido que no cabe en SU ámbito (D1, Codex r3 #1): ése guarda sólo lo que de verdad se le reparte.
+ *   dirigido que no cabe en SU ámbito (D1, Codex r3 #1): ése guarda sólo lo que de verdad se le reparte; y un % de CUENTA, que desde
+ *   hz:feb65e93:D1 va sobre lo que les queda a los renglones sin promoción después de su descuento propio y de todo lo dirigido (sólo
+ *   las filas con la marca `sobreLoRebajado`: las de antes siguen centavo a centavo como develop), en cascada por fecha (founder, 9-dic).
  *
  * Las dos funciones de develop están copiadas TAL CUAL como oráculo (sólo cambian sus nombres); las piezas que usan no cambiaron.
  */
 import { Prisma } from '@prisma/client'
 import {
   aCentavos,
+  aportacionCents,
   cuentaLlena,
   enAmbito,
   estaRegalado,
@@ -212,6 +215,7 @@ function cuentaAlAzar(azar: () => number) {
           conPromociones: azar() < 0.5,
           base: azar() < 0.3 ? destinos : null,
           tope: azar() < 0.2 ? pesos(3000) : null,
+          sobreLoRebajado: azar() < 0.7, // hz:feb65e93:D1: también filas de antes, que deben seguir igual que develop
         }),
         createdAt,
       }
@@ -331,11 +335,12 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
     expect(exactas).toBeGreaterThan(1_000) // Codex r8: también cuentas EXACTAMENTE llenas, no sólo excedidas
   })
 
-  it(`importesDeLasFilas: en ${CASOS.toLocaleString('es-MX')} cuentas generadas SIN exceso, los importes y la cabecera = develop salvo el medio centavo de D2 y el tope del ámbito de D1`, () => {
+  it(`importesDeLasFilas: en ${CASOS.toLocaleString('es-MX')} cuentas generadas SIN exceso, los importes y la cabecera = develop salvo el medio centavo de D2, el tope del ámbito de D1 y el % de cuenta sobre lo rebajado`, () => {
     const azar = mulberry32(12112026)
     let sinExceso = 0
     let medioCentavo = 0
     let topadas = 0
+    let deCuenta = 0
     for (let i = 0; i < CASOS; i++) {
       const { renglones, filas } = cuentaAlAzar(azar)
       const exacto = importesDeDevelopEnCentavos(renglones, filas)
@@ -357,12 +362,61 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
       }
       const colocadoConDevelop = colocado(exacto.montosRederivados)
       const colocadoConNuevo = colocado(nuevo.montosRederivados)
+      // hz:feb65e93:D1: la base de un % de cuenta = Σ, en los renglones sin promoción, lo que les queda después de su descuento propio y
+      // de lo que les coloca lo DIRIGIDO no espejo (develop: Σ total sin lo regalado).
+      const finalesNuevos = repartosDeLaOrden(
+        renglones,
+        filas.map(f => (nuevo.montosRederivados.has(f.id) ? { ...f, amount: nuevo.montosRederivados.get(f.id)! } : f)),
+        { rederivadas },
+      )
+      const dirigidas = filas.filter(f => {
+        const r = leerReparto(f.reparto)
+        return r?.alcance === 'DIRIGIDO' && !r.espejo
+      })
+      const baseDeCuenta = renglones
+        .filter(x => !x.orderPromotionId)
+        .reduce((s, x) => s + aportacionCents(x) - dirigidas.reduce((d, f) => d + (finalesNuevos.get(f.id)?.renglones[x.id] ?? 0), 0), 0)
+      // Codex r1 #2 y r2 #1/#2: cada marcado, el % de esa base (con su tope), pero nunca más de lo que de verdad le cabe en SUS
+      // destinos en el reparto canónico (en su turno, después de lo dirigido y de las filas de cuenta más viejas).
+      // En cascada (founder, 9-dic): por fecha, cada marcado va sobre la base menos lo que guardaron los % de cuenta anteriores (las de
+      // antes con su importe de develop, igual que aquí).
+      const sinTope = new Map<string, number>()
+      let yaRebajado = 0
+      const ms = (f: (typeof filas)[number]) => (f.createdAt ? new Date(f.createdAt).getTime() : 0)
+      const porFecha = (a: (typeof filas)[number], b: (typeof filas)[number]) => ms(a) - ms(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      for (const f of filas.filter(seRecalculaComoPorcentajeDeCuenta).sort(porFecha)) {
+        if (!leerReparto(f.reparto)?.sobreLoRebajado) {
+          yaRebajado += aCentavos(exacto.montosRederivados.get(f.id)!)
+          continue
+        }
+        const tope = leerReparto(f.reparto)?.tope ?? null
+        const pct = new Prisma.Decimal(Math.max(0, baseDeCuenta - yaRebajado))
+          .mul(String(f.value))
+          .div(100)
+          .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+          .toNumber()
+        const monto = tope === null ? pct : Math.min(pct, aCentavos(tope))
+        sinTope.set(f.id, monto)
+        yaRebajado += monto
+      }
+      const montosSinTope = new Map(nuevo.montosRederivados)
+      for (const [id, cents] of sinTope) montosSinTope.set(id, cents / 100)
+      const cabeConSinTope = colocado(montosSinTope)
+      const esperadoDeCuenta = new Map([...sinTope].map(([id, cents]) => [id, Math.min(cents, cabeConSinTope(id))] as const))
       let quitado = 0
       for (const [id, monto] of exacto.montosRederivados) {
         const ahora = nuevo.montosRederivados.get(id)!
+        const fila = filas.find(f => f.id === id)!
+        if (esperadoDeCuenta.has(id)) {
+          expect({ caso: i, fila: id, monto: aCentavos(ahora) }).toEqual({ caso: i, fila: id, monto: esperadoDeCuenta.get(id) })
+          expect(aCentavos(ahora)).toBeLessThanOrEqual(aCentavos(monto)) // nunca rebaja más que develop
+          expect({ caso: i, fila: id, colocado: colocadoConNuevo(id) }).toEqual({ caso: i, fila: id, colocado: aCentavos(ahora) }) // y cuadra
+          if (aCentavos(ahora) < aCentavos(monto)) deCuenta++
+          quitado += aCentavos(monto) - aCentavos(ahora)
+          continue
+        }
         if (aCentavos(ahora) === aCentavos(monto)) continue
         topadas++
-        const fila = filas.find(f => f.id === id)!
         expect({ caso: i, fila: id, deAmbito: seRecalculaDentroDeSuAmbito(fila) }).toEqual({ caso: i, fila: id, deAmbito: true })
         expect(aCentavos(ahora)).toBeLessThan(aCentavos(monto))
         expect(colocadoConDevelop(id)).toBeLessThan(aCentavos(monto)) // con develop de verdad no cabía
@@ -382,5 +436,6 @@ describe('W7 A1 · diferencial contra develop (61125d8e0)', () => {
     expect(sinExceso).toBeGreaterThan(1_000)
     expect(medioCentavo).toBeGreaterThan(0)
     expect(topadas).toBeGreaterThan(0) // el generador de verdad ejercita el tope del ámbito
+    expect(deCuenta).toBeGreaterThan(0) // y un % de cuenta sobre lo ya rebajado
   })
 })

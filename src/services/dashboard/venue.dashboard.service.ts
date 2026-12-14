@@ -25,6 +25,7 @@
  * - Framework independent: Could switch from Express to Fastify without touching services
  */
 import prisma from '../../utils/prismaClient'
+import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { effectiveExchangesEnabled } from '../exchanges/exchangeRules'
 import { storeCreditAvailable } from '../storeCredit/storeCreditTender'
@@ -43,6 +44,7 @@ import {
 } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
+import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -174,7 +176,7 @@ export async function listVenuesForOrganization(orgId: string, _queryOptions: an
 export async function getVenueById(
   orgId: string,
   venueId: string,
-  options?: { skipOrgCheck?: boolean },
+  options?: { skipOrgCheck?: boolean; conDocumentosKyc?: boolean },
 ): Promise<Venue & { exchangesEnabledEffective: boolean; storeCreditOnly: boolean; storeCreditAvailable: boolean }> {
   // SUPERADMIN can access venues across organizations (skipOrgCheck = true)
   // Other roles (including OWNER) are restricted to their own organization
@@ -185,6 +187,8 @@ export async function getVenueById(
 
   const venue = await prisma.venue.findFirst({
     where: whereClause,
+    // Las ligas del KYC sólo para quien puede verlas (hz:9ec1f8a5:D2); el controlador lo decide con puedeVerDocumentosKyc.
+    ...(options?.conDocumentosKyc ? { omit: CON_DOCUMENTOS_KYC } : {}),
     // 🔴 Aquí NUNCA se incluyen relaciones que crecen con cada venta (orders, payments,
     // transactions, shifts, reviews). Incidente 2026-09-01: con 33k órdenes + 33k pagos
     // de Testarudo, cada carga del dashboard materializaba ~66k filas → bloqueos del
@@ -196,7 +200,9 @@ export async function getVenueById(
       modifierGroups: true,
       menus: true,
       terminals: true,
-      staff: true,
+      // El PIN del personal nunca sale aquí: casi todo el personal tiene venues:read, y con el PIN de su gerente un mesero
+      // autorizaba descuentos o retiros en la caja (hz:82a72277:D1). Ningún cliente lo lee de esta ficha.
+      staff: { omit: { pin: true } },
       inventories: true,
       tables: true,
       features: true,
@@ -242,8 +248,13 @@ export async function assertVenueAccessible(orgId: string, venueId: string, opti
  * Get venue by slug (for KYC resubmission page)
  * Returns minimal venue data with KYC status
  */
-export async function getVenueBySlug(orgId: string, venueSlug: string, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
-  const whereClause: any = { slug: venueSlug }
+export async function getVenueBySlug(
+  orgId: string,
+  venueSlug: string,
+  options?: { skipOrgCheck?: boolean; venueId?: string },
+): Promise<Venue> {
+  // Con `venueId` (la sucursal cuyo permiso ya se revisó) se busca por id: el slug pudo cambiar de dueño entre las dos lecturas.
+  const whereClause: any = options?.venueId ? { id: options.venueId } : { slug: venueSlug }
   if (!options?.skipOrgCheck) {
     whereClause.organizationId = orgId
   }
@@ -268,7 +279,30 @@ export async function getVenueBySlug(orgId: string, venueSlug: string, options?:
   return venue as Venue
 }
 
-export async function updateVenue(orgId: string, venueId: string, updateData: any, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
+// hz:f32fb920:D6 — campos cuyo VALOR no va a la bitácora, sólo que cambiaron: los que por su nombre son llaves, contraseñas, tokens o
+// cuentas de cobro (también uno que se agregue después), y las imágenes, cuya liga de Firebase trae el token de descarga (Codex r1 #1).
+// Por nombre y no con una lista de comillas: GitGuardian tomaba la lista por contraseñas reales.
+const NOMBRE_SENSIBLE = /pass|key|token|secret|merchantid|account|image|logo/i
+const sinValorEnBitacora = (campo: string) => NOMBRE_SENSIBLE.test(campo)
+
+/** Lo que cambió en un guardado, campo por campo (antes → después), para la bitácora. Los campos sin cambio no se anotan. */
+function cambiosParaLaBitacora(antes: Record<string, unknown>, despues: Record<string, unknown>, campos: string[]) {
+  const cambios: Record<string, { antes: unknown; despues: unknown } | { cambio: true }> = {}
+  for (const campo of campos) {
+    const a = antes[campo] ?? null
+    const d = despues[campo] ?? null
+    if (JSON.stringify(a) === JSON.stringify(d)) continue
+    cambios[campo] = sinValorEnBitacora(campo) ? { cambio: true } : { antes: a, despues: d }
+  }
+  return cambios
+}
+
+export async function updateVenue(
+  orgId: string,
+  venueId: string,
+  updateData: any,
+  options?: { skipOrgCheck?: boolean; staffId?: string },
+): Promise<Venue> {
   // Verify that the venue belongs to the organization (unless SUPERADMIN)
   const whereClause: any = { id: venueId }
   if (!options?.skipOrgCheck) {
@@ -289,12 +323,117 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
   // tenía guardada pasa: altas viejas traen «GMT-6» y la pantalla de Ajustes la reenvía en cada guardado.
   const zona = safeUpdateData.timezone
   if (zona != null && zona !== existingVenue.timezone && !isValidIANATimezone(zona)) throw new BadRequestError('Zona horaria inválida')
+  // hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal llegan del formulario de Editar; antes se
+  // descartaban al armar el UPDATE y el panel decía «actualizado» con la sucursal vendiendo igual.
+  if (safeUpdateData.salesEnabled !== undefined && typeof safeUpdateData.salesEnabled !== 'boolean')
+    throw new BadRequestError('salesEnabled debe ser booleano.')
+  if (
+    safeUpdateData.operationalRole !== undefined &&
+    !Object.values(VenueOperationalRole).includes(safeUpdateData.operationalRole as VenueOperationalRole)
+  )
+    throw new BadRequestError('Papel de la sucursal inválido.')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
   if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
   }
 
+  // Prepare the update data
+  const venueUpdateData: any = {
+    name: safeUpdateData.name,
+    address: safeUpdateData.address,
+    city: safeUpdateData.city,
+    state: safeUpdateData.state,
+    country: safeUpdateData.country,
+    zipCode: safeUpdateData.zipCode,
+    latitude: safeUpdateData.latitude !== undefined ? safeUpdateData.latitude : undefined,
+    longitude: safeUpdateData.longitude !== undefined ? safeUpdateData.longitude : undefined,
+    phone: safeUpdateData.phone,
+    email: safeUpdateData.email,
+    website: safeUpdateData.website,
+    instagram: safeUpdateData.instagram,
+    image: safeUpdateData.image,
+    logo: safeUpdateData.logo,
+    logoFull: safeUpdateData.logoFull,
+    heroImageUrl: safeUpdateData.heroImageUrl,
+    primaryColor: safeUpdateData.primaryColor,
+    secondaryColor: safeUpdateData.secondaryColor,
+    cuisine: safeUpdateData.cuisine,
+    type: safeUpdateData.type,
+    timezone: safeUpdateData.timezone,
+    utc: safeUpdateData.utc,
+    language: safeUpdateData.language,
+    dynamicMenu: safeUpdateData.dynamicMenu,
+    wifiName: safeUpdateData.wifiName,
+    wifiPassword: safeUpdateData.wifiPassword,
+    posName: safeUpdateData.posName,
+    posUniqueId: safeUpdateData.posUniqueId,
+    softRestaurantVenueId: safeUpdateData.softRestaurantVenueId,
+    tipPercentage1: safeUpdateData.tipPercentage1,
+    tipPercentage2: safeUpdateData.tipPercentage2,
+    tipPercentage3: safeUpdateData.tipPercentage3,
+    tipPercentages: safeUpdateData.tipPercentages,
+    askNameOrdering: safeUpdateData.askNameOrdering,
+    googleBusinessId: safeUpdateData.googleBusinessId,
+    stripeAccountId: safeUpdateData.stripeAccountId,
+    specialPayment: safeUpdateData.specialPayment,
+    specialPaymentRef: safeUpdateData.specialPaymentRef,
+    operationalRole: safeUpdateData.operationalRole,
+    salesEnabled: safeUpdateData.salesEnabled,
+  }
+
+  // Handle feature updates if provided
+  if (safeUpdateData.feature) {
+    venueUpdateData.feature = safeUpdateData.feature
+  }
+
+  // Handle menta updates if provided (simplified for now)
+  if (safeUpdateData.merchantIdA !== undefined) venueUpdateData.merchantIdA = safeUpdateData.merchantIdA
+  if (safeUpdateData.merchantIdB !== undefined) venueUpdateData.merchantIdB = safeUpdateData.merchantIdB
+  if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
+  if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
+
+  // Remove null/undefined values
+  Object.keys(venueUpdateData).forEach(key => {
+    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
+      delete venueUpdateData[key]
+    }
+  })
+
+  // hz:f32fb920:D6 (Codex r2 #1): el «antes» de la bitácora es la fila releída con la sucursal tomada (la toma quien llama a `escribir`):
+  // con dos guardados casi a la vez, el segundo no se atribuye lo que ya cambió el primero, en ningún campo.
+  let antesDelGuardado: Record<string, unknown> = existingVenue
+  const escribir = async (client: Prisma.TransactionClient) => {
+    antesDelGuardado = (await client.venue.findUnique({ where: { id: venueId } })) ?? existingVenue
+    return client.venue.update({
+      where: { id: venueId },
+      data: venueUpdateData,
+      include: {
+        features: true,
+      },
+    })
+  }
+  // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
+  // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
+  // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
+  const updatedVenue =
+    venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
+      ? await apagarVentasSoloSinEstrenar(venueId, (tx, antes) => {
+          if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
+            venueUpdateData.type = VenueType.OTHER
+            venueUpdateData.salesEnabled = false
+          }
+          return escribir(tx)
+        })
+      : await prisma.$transaction(
+          async tx => {
+            await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+            return escribir(tx)
+          },
+          { timeout: 15_000 }, // Codex r4 #2: espera la fila como el UPDATE suelto de antes, no los 5 s de Prisma
+        )
+
+  // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
   if (safeUpdateData.logo !== undefined) {
     // Logo field is being updated
@@ -345,80 +484,16 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     }
   }
 
-  // Prepare the update data
-  const venueUpdateData: any = {
-    name: safeUpdateData.name,
-    address: safeUpdateData.address,
-    city: safeUpdateData.city,
-    state: safeUpdateData.state,
-    country: safeUpdateData.country,
-    zipCode: safeUpdateData.zipCode,
-    latitude: safeUpdateData.latitude !== undefined ? safeUpdateData.latitude : undefined,
-    longitude: safeUpdateData.longitude !== undefined ? safeUpdateData.longitude : undefined,
-    phone: safeUpdateData.phone,
-    email: safeUpdateData.email,
-    website: safeUpdateData.website,
-    instagram: safeUpdateData.instagram,
-    image: safeUpdateData.image,
-    logo: safeUpdateData.logo,
-    logoFull: safeUpdateData.logoFull,
-    heroImageUrl: safeUpdateData.heroImageUrl,
-    primaryColor: safeUpdateData.primaryColor,
-    secondaryColor: safeUpdateData.secondaryColor,
-    cuisine: safeUpdateData.cuisine,
-    type: safeUpdateData.type,
-    timezone: safeUpdateData.timezone,
-    utc: safeUpdateData.utc,
-    language: safeUpdateData.language,
-    dynamicMenu: safeUpdateData.dynamicMenu,
-    wifiName: safeUpdateData.wifiName,
-    wifiPassword: safeUpdateData.wifiPassword,
-    posName: safeUpdateData.posName,
-    posUniqueId: safeUpdateData.posUniqueId,
-    softRestaurantVenueId: safeUpdateData.softRestaurantVenueId,
-    tipPercentage1: safeUpdateData.tipPercentage1,
-    tipPercentage2: safeUpdateData.tipPercentage2,
-    tipPercentage3: safeUpdateData.tipPercentage3,
-    tipPercentages: safeUpdateData.tipPercentages,
-    askNameOrdering: safeUpdateData.askNameOrdering,
-    googleBusinessId: safeUpdateData.googleBusinessId,
-    stripeAccountId: safeUpdateData.stripeAccountId,
-    specialPayment: safeUpdateData.specialPayment,
-    specialPaymentRef: safeUpdateData.specialPaymentRef,
-  }
-
-  // Handle feature updates if provided
-  if (safeUpdateData.feature) {
-    venueUpdateData.feature = safeUpdateData.feature
-  }
-
-  // Handle menta updates if provided (simplified for now)
-  if (safeUpdateData.merchantIdA !== undefined) venueUpdateData.merchantIdA = safeUpdateData.merchantIdA
-  if (safeUpdateData.merchantIdB !== undefined) venueUpdateData.merchantIdB = safeUpdateData.merchantIdB
-  if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
-  if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
-
-  // Remove null/undefined values
-  Object.keys(venueUpdateData).forEach(key => {
-    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
-      delete venueUpdateData[key]
-    }
-  })
-
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: venueUpdateData,
-    include: {
-      features: true,
-    },
-  })
-
-  logAction({
+  // hz:f32fb920:D6: quién guardó y qué cambió (antes → después). Antes iba sin autor y sólo con los nombres de los campos enviados.
+  void logAction({
+    staffId: options?.staffId ?? null,
     venueId,
     action: 'VENUE_UPDATED',
     entity: 'Venue',
     entityId: venueId,
-    data: { changes: Object.keys(venueUpdateData) },
+    data: {
+      changes: cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData)),
+    } as Prisma.InputJsonValue,
   })
 
   return updatedVenue
@@ -495,11 +570,16 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       // (`getOrCreateStripeCustomer` lo reclama con un UPDATE condicional) espera, y ya no encuentra el negocio.
       const [bloqueada] = await tomarCandado(
         tx,
-        () => tx.$queryRaw<{ stripeCustomerId: string | null }[]>`
-      SELECT "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
+        () => tx.$queryRaw<{ status: VenueStatus; stripeCustomerId: string | null }[]>`
+      SELECT "status", "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
         { presupuesto },
       )
       if (bloqueada?.stripeCustomerId) throw negocioConCuentaDeCobro()
+      // El estado se leyó antes de bloquear: si Avoqado la cerró mientras tanto, ya no es demo y se conserva (Codex r6 #2 de
+      // hz:82a72277:D2).
+      if (bloqueada && !canDeleteVenue(bloqueada.status)) {
+        throw new BadRequestError('Este negocio ya no es de demostración: no se puede borrar. Vuelve a cargarlo.')
+      }
       // Pago al personal (fase 3, B9): con la fila ya bloqueada, en OTRA sentencia, ve el primer devengo que confirmó quien
       // esperábamos. Una sede con historia de pago al personal no se borra.
       if (await historiaDeSede(tx, venueId)) throw sedeConPagoAlPersonalError('borrar')
@@ -709,6 +789,30 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
         where: { venueId },
       })
       logger.info(`  ✓ Deleted ${deletedTerminals.count} Terminals`)
+
+      // La caja, en el orden de liveDemoCleanup: eventos → sesiones → turnos. Sesión y turno apuntan al venue con RESTRICT
+      // (una sucursal de prueba con un turno no se podía borrar) y a su caja extra también (hz:de3ca3e4:D1).
+      const deletedCashDrawerEvents = await tx.cashDrawerEvent.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerEvents.count} CashDrawerEvents`)
+
+      const deletedCashDrawerSessions = await tx.cashDrawerSession.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerSessions.count} CashDrawerSessions`)
+
+      const deletedShifts = await tx.shift.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedShifts.count} Shifts`)
+
+      // Varias cajas (hz:de3ca3e4:D1): la caja extra apunta al venue con RESTRICT; se va después de las terminales, sesiones,
+      // turnos y pagos que la referencian, y antes del venue.
+      const deletedCashRegisters = await tx.cashRegister.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashRegisters.count} CashRegisters`)
 
       // 15. Delete Reviews (not linked to payments, which cascade delete automatically)
       const deletedReviews = await tx.review.deleteMany({
@@ -1190,8 +1294,10 @@ export async function convertDemoVenue(
 
     try {
       // Get organization to obtain contact email and name
+      // La organización de la SUCURSAL, no la de la sesión: un dueño con dos organizaciones convierte la demo de la otra desde la
+      // liga, y su cliente de Stripe salía con el correo y el nombre de la organización equivocada (hz:82a72277:D2).
       const organization = await prisma.organization.findUnique({
-        where: { id: orgId },
+        where: { id: existingVenue.organizationId },
         include: {
           staffOrganizations: {
             include: { staff: true },
@@ -1202,7 +1308,7 @@ export async function convertDemoVenue(
       })
 
       if (!organization) {
-        throw new NotFoundError(`Organization with ID ${orgId} not found`)
+        throw new NotFoundError(`Organization with ID ${existingVenue.organizationId} not found`)
       }
 
       // Use organization email or first staff member's email for Stripe customer
@@ -1591,6 +1697,83 @@ const VALID_STATUS_TRANSITIONS: Record<VenueStatus, VenueStatus[]> = {
 }
 
 /**
+ * ¿La sucursal está operativa? La misma lista que usa el selector de sucursal (`switchVenueForStaff`) para dejar entrar a alguien
+ * que no es superadmin. El panel la usa para abrir desde la liga una sucursal de OTRA organización (rumbo A de hz:82a72277:D2):
+ * suspendida o cerrada, conserva el filtro de la organización de la sesión, como antes de D2. Con `oSuspendida` (sólo reactivar)
+ * acepta además la que el dueño suspendió (SUSPENDED): es la salida de lo que la misma liga dejó suspender.
+ */
+export async function sucursalOperativa(venueId: string, opciones: { oSuspendida?: boolean } = {}): Promise<boolean> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+  return !!venue && seAbreDesdeOtraOrganizacion(venue.status, opciones)
+}
+
+function seAbreDesdeOtraOrganizacion(status: VenueStatus, { oSuspendida = false }: { oSuspendida?: boolean } = {}): boolean {
+  return OPERATIONAL_VENUE_STATUSES.includes(status) || (oSuspendida && status === VenueStatus.SUSPENDED)
+}
+
+/** Qué deja en la bitácora cada estado que guarda el panel del negocio (hz:54570a1c:D5). */
+const ACCION_DEL_ESTADO = {
+  [VenueStatus.SUSPENDED]: 'VENUE_SUSPENDED',
+  [VenueStatus.CLOSED]: 'VENUE_CLOSED',
+  [VenueStatus.ACTIVE]: 'VENUE_REACTIVATED',
+} as const
+
+/**
+ * Guarda el cambio de estado sólo si el estado sigue siendo el que se leyó (CAS, como `venueAdministration.updateVenueStatus` del
+ * SUPERADMIN). Si Avoqado suspende la sucursal entre la lectura y la escritura, el cambio del negocio no se guarda encima de la
+ * suspensión (Codex r5 de hz:82a72277:D2).
+ */
+async function guardarEstadoSiNoCambio(
+  venueId: string,
+  estadoLeido: VenueStatus,
+  data: Omit<Prisma.VenueUpdateInput, 'status' | 'statusChangedBy' | 'suspensionReason'> & {
+    status: keyof typeof ACCION_DEL_ESTADO
+    statusChangedBy: string
+    suspensionReason: string | null
+  },
+): Promise<Venue> {
+  try {
+    const guardada = await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
+    // hz:54570a1c:D5: suspender, cerrar y reactivar quedan en la bitácora del dueño, sólo si este CAS guardó (la repetición que sale
+    // bien en el catch no deja otra fila). Fuera de transacción y sin esperarla: nunca tumba el cambio.
+    void logAction({
+      staffId: data.statusChangedBy,
+      venueId,
+      action: ACCION_DEL_ESTADO[data.status],
+      entity: 'Venue',
+      entityId: venueId,
+      data: { previousStatus: estadoLeido, newStatus: data.status, reason: data.suspensionReason },
+    })
+    return guardada
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      // Dos personas con el mismo botón a la vez: si ya quedó EXACTAMENTE como pidió (estado y motivo), sale bien, como antes del
+      // CAS (Codex r6 #4 de D2). Con otro motivo no: el suyo no quedó guardado (Codex r7 #1).
+      const ahora = await prisma.venue.findUnique({ where: { id: venueId } })
+      if (ahora?.status === data.status && ahora.suspensionReason === data.suspensionReason) return ahora
+      throw new ConflictError('El estado de la sucursal cambió mientras tanto. Vuelve a cargarla e inténtalo otra vez.')
+    }
+    throw error
+  }
+}
+
+/**
+ * Rumbo A de hz:82a72277:D2, en la MISMA lectura que después usa el CAS (Codex r6 #1): el controlador ya lo revisó con
+ * `sucursalOperativa`, pero si otro la suspende entre esa lectura y ésta, una sucursal de OTRA organización ya no operativa da el
+ * 404 de antes de D2. El superadmin, siempre (como el selector).
+ */
+function exigirOperativaSiEsDeOtraOrganizacion(
+  venue: { id: string; organizationId: string; status: VenueStatus },
+  orgId: string,
+  esSuperadmin?: boolean,
+  opciones: { oSuspendida?: boolean } = {},
+): void {
+  if (venue.organizationId !== orgId && !esSuperadmin && !seAbreDesdeOtraOrganizacion(venue.status, opciones)) {
+    throw new NotFoundError(`Venue with ID ${venue.id} not found`)
+  }
+}
+
+/**
  * Suspend venue (user-initiated)
  * Venue owner or admin can suspend their own venue
  * Staff can no longer login, but all data is retained
@@ -1631,15 +1814,12 @@ export async function suspendVenue(
   }
 
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.SUSPENDED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason,
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.SUSPENDED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason,
+    active: false, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} suspended successfully. Reason: ${reason}`)
@@ -1705,7 +1885,7 @@ export async function closeVenue(
   venueId: string,
   staffId: string,
   reason: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.warn(`⚠️ CLOSING venue ${venueId} permanently (terminal state) by staff ${staffId}`)
 
@@ -1720,6 +1900,7 @@ export async function closeVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin)
 
   // Validate transition - can only close from SUSPENDED or ADMIN_SUSPENDED
   if (!VALID_STATUS_TRANSITIONS[venue.status].includes(VenueStatus.CLOSED)) {
@@ -1728,16 +1909,19 @@ export async function closeVenue(
     )
   }
 
+  // Una suspensión de Avoqado no se vuelve cierre sin el superadmin: el cierre borra su motivo y no tiene vuelta (Codex r4 de
+  // hz:82a72277:D2; misma regla que reactivateVenue). Ningún cliente llama esta ruta.
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
+    throw new BadRequestError('ADMIN_SUSPENDED venues can only be closed by a superadmin.')
+  }
+
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.CLOSED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.CLOSED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
+    active: false, // Backwards compatibility
   })
 
   logger.warn(`⚠️ Venue ${venueId} CLOSED permanently. This action cannot be reversed. Reason: ${reason}`)
@@ -1757,7 +1941,7 @@ export async function reactivateVenue(
   orgId: string,
   venueId: string,
   staffId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.info(`🔓 Reactivating venue ${venueId} by staff ${staffId}`)
 
@@ -1772,9 +1956,11 @@ export async function reactivateVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin, { oSuspendida: true })
 
   // Can only reactivate SUSPENDED venues (user-initiated)
-  // ADMIN_SUSPENDED requires superadmin role (validated in controller via skipOrgCheck)
+  // ADMIN_SUSPENDED sólo la levanta el superadmin: lo dice `esSuperadmin`, NO `skipOrgCheck` (que desde hz:82a72277:D2 también
+  // se prende para el dueño en la sesión del panel).
   if (venue.status !== VenueStatus.SUSPENDED && venue.status !== VenueStatus.ADMIN_SUSPENDED) {
     throw new BadRequestError(
       `Cannot reactivate venue from status ${venue.status}. Only SUSPENDED or ADMIN_SUSPENDED venues can be reactivated.`,
@@ -1782,20 +1968,17 @@ export async function reactivateVenue(
   }
 
   // If ADMIN_SUSPENDED, only superadmin can reactivate
-  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.skipOrgCheck) {
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
     throw new BadRequestError('ADMIN_SUSPENDED venues can only be reactivated by a superadmin.')
   }
 
   // Update venue status back to ACTIVE
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.ACTIVE,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: null, // Clear suspension reason
-      active: true, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.ACTIVE,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: null, // Clear suspension reason
+    active: true, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} reactivated successfully`)
@@ -2100,11 +2283,16 @@ export async function createVenuePlanCheckoutSession(
       slug: true,
       stripeCustomerId: true,
       organizationId: true,
+      status: true,
     },
   })
 
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
+  }
+  // Una sucursal cerrada no contrata un plan: quedaría pagando una suscripción que no puede usar (Codex r5 de hz:82a72277:D2).
+  if (venue.status === VenueStatus.CLOSED) {
+    throw new BadRequestError('La sucursal está cerrada: no se puede contratar un plan para ella.')
   }
 
   // If venue doesn't have Stripe customer, create one (same flow as billing-portal).
@@ -2525,7 +2713,11 @@ async function exigirSinAceptacionNueva(tx: Prisma.TransactionClient, venueId: s
  * @param options - Optional parameters
  * @returns Array of payment methods
  */
-export async function listVenuePaymentMethods(orgId: string, venueId: string, options: { skipOrgCheck?: boolean } = {}) {
+export async function listVenuePaymentMethods(
+  orgId: string,
+  venueId: string,
+  options: { skipOrgCheck?: boolean; puedeElegirPredeterminada?: () => Promise<boolean> } = {},
+) {
   const venue = await prisma.venue.findFirst({
     where: {
       id: venueId,
@@ -2549,8 +2741,9 @@ export async function listVenuePaymentMethods(orgId: string, venueId: string, op
 
   const paymentMethods = await listPaymentMethods(venue.stripeCustomerId)
 
-  // Auto-set first payment method as default if none is set
-  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId) {
+  // Auto-set first payment method as default if none is set. Sólo si quien la abre puede ADMINISTRAR tarjetas en esta sucursal: ver
+  // la lista no puede cambiar qué tarjeta se cobra (Codex r2 de hz:82a72277:D2). Sin la pregunta, no escribe.
+  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId && (await options.puedeElegirPredeterminada?.())) {
     const firstPaymentMethod = paymentMethods[0]
     logger.info('🔄 Auto-setting first payment method as default', {
       venueId,
@@ -2608,7 +2801,7 @@ export async function detachVenuePaymentMethod(
     throw new BadRequestError('Venue does not have Stripe customer configured')
   }
 
-  await detachPaymentMethod(paymentMethodId)
+  await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
 }
 

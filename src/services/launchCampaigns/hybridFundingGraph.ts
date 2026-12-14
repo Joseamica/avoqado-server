@@ -152,7 +152,7 @@ export async function assertHybridBalanceUsable(venueId: string, customerId: str
   if (!observed.nominal.eq(fromStripeAmount(-balance))) throw unverified()
   if (!observed.valid.eq(observed.nominal))
     throw new ConflictError(
-      'Una devolución afectó el saldo transferido. Revisaremos ese saldo antes de abrir otra compra.',
+      'Un reembolso afectó el saldo transferido. Revisaremos ese saldo antes de abrir otra compra.',
       'HYBRID_TRANSFER_REVERSED',
     )
 }

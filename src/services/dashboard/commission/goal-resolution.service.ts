@@ -69,7 +69,7 @@ async function getOrgIdFromVenue(venueId: string, db: Prisma.TransactionClient =
     where: { id: venueId },
     select: { organizationId: true },
   })
-  if (!venue) throw new NotFoundError('Venue not found')
+  if (!venue) throw new NotFoundError('No encontramos la sucursal.')
   return venue.organizationId
 }
 
@@ -214,7 +214,7 @@ export async function createOrgGoal(venueId: string, input: OrgGoalInput): Promi
   })
 
   if (existing) {
-    throw new BadRequestError('An org goal with this period and type already exists')
+    throw new BadRequestError('Ya hay una meta de la organización con ese periodo y tipo. Edita la que ya existe.')
   }
 
   const created = await prisma.organizationSalesGoalConfig.create({
@@ -262,7 +262,7 @@ export async function updateOrgGoal(venueId: string, goalId: string, input: OrgG
     where: { id: goalId, organizationId },
   })
   if (!existing) {
-    throw new NotFoundError('Org goal not found')
+    throw new NotFoundError('Esa meta ya no existe. Recarga la página.')
   }
 
   const updated = await prisma.organizationSalesGoalConfig.update({
@@ -310,7 +310,7 @@ export async function deleteOrgGoal(venueId: string, goalId: string): Promise<vo
     where: { id: goalId, organizationId },
   })
   if (!existing) {
-    throw new NotFoundError('Org goal not found')
+    throw new NotFoundError('Esa meta ya no existe. Recarga la página.')
   }
 
   await prisma.organizationSalesGoalConfig.delete({

@@ -5,14 +5,16 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
-import { applyItemReceiveStatusInTx } from './purchaseOrder.service'
+import { applyItemReceiveStatusInTx, apartarFolio } from './purchaseOrder.service'
 import { costosDeLaEntrada } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
+import { mismoNombre } from '../../utils/mismoNombre'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
+import { interruptorDeLotes } from '../inventory/importeDelLote'
 
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
@@ -79,10 +81,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
   let supplierName = supplier?.name ?? (invoice.emisorNombre.trim() || supplierRfc)
   if (!supplier) {
     if (invoice.purchaseOrder) throw new ConflictError('La orden ya no tiene un proveedor válido. Revisa su historial.')
-    const sameName = await db.supplier.findFirst({ where: { venueId, name: { equals: supplierName, mode: 'insensitive' } } })
+    const sameName = await db.supplier.findFirst({ where: { venueId, name: mismoNombre(supplierName) } })
     // A name alone cannot identify an issuer: preserve vendors with no RFC or a different RFC.
     if (sameName) supplierName = `${supplierName} (${supplierRfc})`
-    if (sameName && (await db.supplier.findFirst({ where: { venueId, name: { equals: supplierName, mode: 'insensitive' } } })))
+    if (sameName && (await db.supplier.findFirst({ where: { venueId, name: mismoNombre(supplierName) } })))
       throw new ConflictError(
         'El nombre y RFC del emisor coinciden con otro registro. Revisa los proveedores antes de preparar esta compra.',
       )
@@ -301,6 +303,8 @@ export async function confirmSupplierInvoiceInventory(
 ) {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora de cada renglón
   // nace en cada intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor para toda la factura, la misma para cada renglón.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { createdSupplier, asientos, insumos, ...result } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -326,6 +330,7 @@ export async function confirmSupplierInvoiceInventory(
       })
       if (claim.count !== 1) throw new ConflictError('Otra persona ya procesó esta factura. Actualiza la pantalla para ver su estado.')
       if (review.action === 'PREPARE') {
+        await apartarFolio(tx, venueId)
         let supplierId = review.supplierId
         let createdSupplier: Awaited<ReturnType<typeof createSupplierInTx>> | null = null
         if (!supplierId) {
@@ -444,6 +449,7 @@ export async function confirmSupplierInvoiceInventory(
           staffId,
           asientos,
           insumos,
+          lotesConImporte,
         )
       }
       return {

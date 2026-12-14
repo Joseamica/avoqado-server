@@ -57,6 +57,7 @@ beforeEach(() => {
 describe('attach — el código aprendido casa aunque el importe sea otro (traducción por material)', () => {
   it('código → insumo → renglón de ESTA orden, y gana sobre el importe', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po-1',
       total: 1160,
       supplierId: 'sup-1',
@@ -78,6 +79,7 @@ describe('attach — el código aprendido casa aunque el importe sea otro (tradu
 
   it('al casar, APRENDE: upsert de SupplierItemCode con el insumo del renglón', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po-1',
       total: 1160,
       supplierId: 'sup-1',
@@ -99,6 +101,7 @@ describe('attach — el código aprendido casa aunque el importe sea otro (tradu
     // En una parcial, el importe del renglón (media orden) NUNCA casa por importe contra el
     // renglón completo: ahí es donde el código aprendido salva — casa por código, no por importe.
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po-1',
       total: 2320, // la orden completa
       supplierId: 'sup-1',
@@ -170,6 +173,7 @@ describe('registerSupplierInvoice — la factura sin orden', () => {
       }),
     )
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po',
       total: 1160,
       supplierId: 'sup-1',

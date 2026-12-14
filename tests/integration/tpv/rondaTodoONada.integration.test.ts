@@ -275,7 +275,22 @@ describe('regresión: la ronda que sí se guarda', () => {
       ['sync:rep:0', 2, 100],
       ['sync:rep:1', 1, 30],
     ])
-    expect(await leer(o.id)).toMatchObject({ version: v + 2, subtotal: 130, total: 130 })
+    // D3 (Codex r13, hz:bfdfe409:D3): la réplica no trae nada nuevo, así que no toca la cuenta (ni su versión).
+    expect(await leer(o.id)).toMatchObject({ version: v + 1, subtotal: 130, total: 130 })
+  })
+
+  it('D3 (Codex r15 #1): la réplica a una cuenta CERRADA sin cobrar la reabre y deja rastro, como en develop', async () => {
+    const o = await cuenta()
+    const ronda = [{ productId: taco, quantity: 2, externalId: 'sync:rep-cerrada:0' }]
+    const { version: v } = await leer(o.id)
+    await addItemsToOrder(venueId, o.id, ronda, v, true)
+    // El flujo viejo del panel la deja «Completado» sin cobrarla.
+    await prisma.order.update({ where: { id: o.id }, data: { status: 'COMPLETED', completedAt: new Date() } })
+    await addItemsToOrder(venueId, o.id, ronda, v + 1, true)
+
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('PENDING')
+    expect(await prisma.activityLog.count({ where: { entityId: o.id, action: 'ORDER_REOPENED_BY_LATE_ROUND' } })).toBe(1)
+    expect(await renglones(o.id)).toHaveLength(1)
   })
 
   it('🔴 réplica de una ronda con CORTESÍA: el platillo regalado sigue en $0 (auditoría Codex 3.6)', async () => {

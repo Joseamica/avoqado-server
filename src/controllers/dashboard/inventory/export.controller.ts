@@ -15,6 +15,7 @@ import { PurchaseOrderStatus } from '@prisma/client'
 import * as rawMaterialService from '../../../services/dashboard/rawMaterial.service'
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as supplierService from '../../../services/dashboard/supplier.service'
+import { etiquetaDelEstadoDeLaOrden } from '../../../services/shared/etiquetasDeCompra'
 import {
   encodeExport,
   sendExport,
@@ -38,20 +39,6 @@ const MOVEMENT_TYPE_LABEL: Record<string, string> = {
   TRANSFER_IN: 'Traspaso entrada',
   COUNT: 'Conteo físico',
   RETURN: 'Devolución',
-}
-
-/** Purchase-order status in the reader's language. Same reason as the movement types. */
-const PURCHASE_ORDER_STATUS_LABEL: Record<string, string> = {
-  DRAFT: 'Borrador',
-  PENDING_APPROVAL: 'Pendiente de aprobación',
-  REJECTED: 'Rechazada',
-  APPROVED: 'Aprobada',
-  SENT: 'Enviada',
-  CONFIRMED: 'Confirmada',
-  SHIPPED: 'En tránsito',
-  PARTIAL: 'Recibida parcial',
-  RECEIVED: 'Recibida',
-  CANCELLED: 'Cancelada',
 }
 
 /** Per-line receive status. A line can lag its order, which is the point of the column. */
@@ -298,7 +285,7 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
       { id: 'supplierName', label: 'Proveedor', value: r => r.supplierName ?? '' },
       // Fall back to the raw enum instead of a blank cell: an untranslated status still tells
       // the reader where the order stands, an empty one loses it.
-      { id: 'status', label: 'Estado', value: r => PURCHASE_ORDER_STATUS_LABEL[r.status] ?? r.status ?? '' },
+      { id: 'status', label: 'Estado', value: r => etiquetaDelEstadoDeLaOrden(r.status) },
       // XOR: a line is either a raw material or a resale product, never both and never neither
       // (there is a CHECK constraint on the table). Reading only `rawMaterial` is how resale
       // lines ended up anonymous everywhere else in this codebase.

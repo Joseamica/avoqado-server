@@ -21,6 +21,7 @@ const POR_QUE_NO_LA_HEREDA: Record<string, string> = {
   ActivityLog: 'bitácora: la del negocio queda con el id viejo y no se ve en el nuevo; la de organización ' + DE_ORGANIZACION,
   IdempotencyRequest: 'llaves de idempotencia del sistema: no se muestran ni cambian nada',
   McpToolCall: 'bitácora del MCP: un demo sólo consulta (soloNegociosDemo)',
+  McpFeedback: 'reportes de fallas del MCP: es escritura y un demo sólo consulta (soloNegociosDemo); no se muestran en el panel',
   CommissionConfig: 'comisiones: ' + CERRADO,
   OrganizationPayoutConfig: 'comisiones: ' + CERRADO,
   OrganizationSalesGoalConfig: 'comisiones: ' + CERRADO,

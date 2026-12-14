@@ -43,6 +43,8 @@ export async function uploadSingleKycDocument(req: Request, res: Response) {
     res.status(error.statusCode || 500).json({
       success: false,
       message: error.message || 'Failed to upload document',
+      // Aditivo: el código del rechazo (p. ej. PANEL_SESSION_REQUIRED, hz:9ec1f8a5:D4) para que el cliente sepa qué pasó
+      ...(error.code ? { code: error.code } : {}),
     })
   }
 }
@@ -68,6 +70,8 @@ export async function submitKycForReview(req: Request, res: Response) {
     res.status(error.statusCode || 500).json({
       success: false,
       message: error.message || 'Failed to submit KYC',
+      // Aditivo: el código del rechazo (p. ej. PANEL_SESSION_REQUIRED, hz:9ec1f8a5:D4) para que el cliente sepa qué pasó
+      ...(error.code ? { code: error.code } : {}),
     })
   }
 }
@@ -102,6 +106,8 @@ export async function resubmitKycDocuments(req: Request, res: Response) {
     res.status(error.statusCode || 500).json({
       success: false,
       message: error.message || 'Failed to resubmit KYC documents',
+      // Aditivo: el código del rechazo (p. ej. PANEL_SESSION_REQUIRED, hz:9ec1f8a5:D4) para que el cliente sepa qué pasó
+      ...(error.code ? { code: error.code } : {}),
     })
   }
 }

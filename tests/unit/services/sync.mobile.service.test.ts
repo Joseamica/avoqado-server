@@ -1653,6 +1653,17 @@ describe('sync.mobile.service processIntents', () => {
         payload: { orderId: 'order-12', discountId: 'disc-1' },
       },
       { type: 'COMP_ORDER', escritor: () => compItemService.compWholeOrder as jest.Mock, payload: { orderId: 'order-12', reason: 'x' } },
+      // D3 (Codex r5 #5): la ronda y los comensales también esperan.
+      {
+        type: 'ADD_ITEMS',
+        escritor: () => orderTpvService.addItemsToOrder as jest.Mock,
+        payload: { orderId: 'order-12', items: [{ quantity: 1, customName: 'Prueba', customUnitPriceCents: 100 }] },
+      },
+      {
+        type: 'UPDATE_DETAILS',
+        escritor: () => orderMobileService.updateOrderDetails as jest.Mock,
+        payload: { orderId: 'order-12', covers: 3 },
+      },
     ]
     beforeEach(() => {
       ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
@@ -3396,6 +3407,41 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     const [ack] = await processIntents(baseParams([pago()]))
 
     expect(ack).toEqual({ id: 'i-pay', status: 'REJECTED', errorCode: errorCode ?? undefined, message: texto, result: undefined })
+  })
+
+  it('D3: la cortesía de toda la cuenta (COMP_ORDER) repetida sobre una cuenta con abono habla de la cortesía, no del descuento', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
+      ...reserva('COMP_ORDER', 'i-comp', 0, null),
+      status: 'REJECTED',
+      errorCode: 'CUENTA_CON_ABONO',
+    })
+
+    const [ack] = await processIntents(
+      baseParams([{ id: 'i-comp', seq: 9, type: 'COMP_ORDER', payload: { orderId: 'order-9', reason: 'x' } }]),
+    )
+
+    expect(ack).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'CUENTA_CON_ABONO',
+      message: 'Esa cuenta ya tenía un pago aplicado y no admitió la cortesía. Revisa la cuenta antes de repetirla.',
+    })
+  })
+
+  it('D3 (Codex r2 #5): un cargo por servicio repetido sobre una cuenta con abono habla del cargo, no del descuento', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue({
+      ...reserva('APPLY_SERVICE_CHARGE', 'i-cargo', 0, null),
+      status: 'REJECTED',
+      errorCode: 'CUENTA_CON_ABONO',
+    })
+
+    const [ack] = await processIntents(
+      baseParams([{ id: 'i-cargo', seq: 9, type: 'APPLY_SERVICE_CHARGE', payload: { orderId: 'order-9', serviceChargeId: 'sc-1' } }]),
+    )
+
+    expect(ack).toMatchObject({
+      status: 'REJECTED',
+      message: 'Esa cuenta ya tenía un pago aplicado y no admitió el cargo por servicio. Revisa la cuenta antes de repetirlo.',
+    })
   })
 
   it('D20: un ACKED repetido sigue igual que siempre (sin texto añadido)', async () => {

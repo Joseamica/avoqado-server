@@ -480,9 +480,31 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       expect(res.body).toMatchObject({ code: 'CREDIT_UNLIMITED_AFTER_EXPIRY', message: venceTexto(expiresAt!) })
     })
 
-    it('paquete normal con la misma clase sí pasa (regresión)', async () => {
+    // hz:cc60a312:D1 (founder, «2»): antes un paquete normal sí pagaba una clase posterior a su vencimiento; ahora tampoco.
+    it('paquete normal con una clase después del vencimiento → CREDIT_PACK_AFTER_EXPIRY y el saldo no baja', async () => {
+      const { balanceId, expiresAt } = await comprar({ unlimited: false, vence: new Date(Date.now() + 3 * D) })
+      const res = await reservar({ classSessionId: await clase(5 * 24 + 1), creditItemBalanceId: balanceId })
+      expect(res.status).toBe(400)
+      expect(res.body).toMatchObject({
+        code: 'CREDIT_PACK_AFTER_EXPIRY',
+        message: `Tu paquete vence el ${formatInTimeZone(expiresAt!, TZ, "d 'de' MMMM", { locale: es })}, antes de este horario.`,
+      })
+      expect(await saldo(balanceId)).toBe(5)
+    })
+
+    it('paquete normal con una clase antes del vencimiento sí pasa (regresión)', async () => {
       const { balanceId } = await comprar({ unlimited: false, vence: new Date(Date.now() + 3 * D) })
-      expect((await reservar({ classSessionId: await clase(5 * 24 + 1), creditItemBalanceId: balanceId })).status).toBe(201)
+      expect((await reservar({ classSessionId: await clase(2 * 24), creditItemBalanceId: balanceId })).status).toBe(201)
+    })
+
+    it('paquete normal y una CITA después del vencimiento → CREDIT_PACK_AFTER_EXPIRY y la cita no se crea', async () => {
+      const { balanceId } = await comprar({ unlimited: false, productId: masaje, vence: new Date(Date.now() + 3 * D) })
+      const antes = await prisma.reservation.count({ where: { venueId: venue!.id } })
+      const res = await reservarCita(5 * 24, { creditItemBalanceIds: [balanceId] })
+      expect(res.status).toBe(400)
+      expect(res.body.code).toBe('CREDIT_PACK_AFTER_EXPIRY')
+      expect(await prisma.reservation.count({ where: { venueId: venue!.id } })).toBe(antes)
+      expect(await saldo(balanceId)).toBe(5)
     })
   })
 
@@ -715,6 +737,21 @@ describe('D679 · reglas del Ilimitado (integración, base real)', () => {
       const otra = await reservar({ classSessionId: await clase(15), creditItemBalanceId: balanceId })
       expect(otra.status).toBe(400)
       expect(await saldo(balanceId)).toBe(4)
+    })
+
+    // hz:cc60a312:D1: cambiar de clase pasa lo que ya estaba pagado, aunque la clase nueva caiga después del vencimiento.
+    it('🔴 paquete normal vigente y la clase nueva empieza después de que vence: el cambio pasa con el mismo canje', async () => {
+      const { balanceId, purchaseId, vieja } = await conPaqueteNormal(13)
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt: new Date(Date.now() + 20 * H) } })
+      const destino = await clase(30)
+
+      const nueva = await cambiar(vieja.id, destino)
+
+      expect(nueva).toMatchObject({ classSessionId: destino, status: 'CONFIRMED' })
+      expect(await saldo(balanceId)).toBe(4)
+      // Una reserva NUEVA para esa misma hora con ese paquete sí se frena.
+      const otra = await reservar({ classSessionId: await clase(31), creditItemBalanceId: balanceId })
+      expect(otra.body.code).toBe('CREDIT_PACK_AFTER_EXPIRY')
     })
 
     // Codex D11 r1 #1: una clase que YA empezó (la tomó y nadie marcó su llegada) no paga otra con el paquete vencido.

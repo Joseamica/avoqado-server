@@ -81,6 +81,7 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
     select: {
       id: true,
       total: true,
+      updatedAt: true,
       supplierId: true,
       supplier: { select: { id: true, name: true, taxId: true } },
       items: { select: { id: true, total: true, quantityOrdered: true, rawMaterialId: true, productId: true } },
@@ -152,54 +153,67 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
     unmatchedOrderItemIds: match.unmatchedOrderItemIds,
   })
 
-  const invoice = await prisma.purchaseOrderInvoice
-    .create({
-      data: {
-        purchaseOrderId,
-        venueId,
-        // Se guarda el proveedor de la ORDEN aunque el emisor no coincida: el desajuste vive
-        // en `matchStatus`, y perder la referencia haría más difícil verlo.
-        supplierId: order.supplierId,
-        uuid: expense.uuid ?? '',
-        serie: expense.serie ?? null,
-        folio: expense.folio ?? null,
-        emisorRfc: expense.proveedorRfc,
-        emisorNombre: expense.proveedorNombre,
-        fechaEmision: new Date(`${expense.fechaEmision}T00:00:00.000Z`),
-        subtotalCents: expense.subtotalCents,
-        descuentoCents: expense.descuentoCents ?? 0,
-        ivaCents: expense.ivaCents ?? 0,
-        totalCents: expense.totalCents,
-        currency,
-        cfdiType,
-        iepsCents: expense.iepsCents ?? 0,
-        xmlUrl: xmlUrl ?? null,
-        matchStatus: verdict.status,
-        matchNotes: verdict.notes as unknown as object,
-        uploadedById: uploadedById ?? null,
-        lines: {
-          create: match.lines.map(line => {
-            const item = line.purchaseOrderItemId ? order.items.find(i => i.id === line.purchaseOrderItemId) : null
-            const known = line.concepto.supplierItemCode ? knownMaterials.get(line.concepto.supplierItemCode) : null
-            return {
-              purchaseOrderItemId: line.purchaseOrderItemId,
-              // Qué ES el renglón: del renglón casado, o del código ya aprendido. Nunca por texto.
-              rawMaterialId: item?.rawMaterialId ?? known?.rawMaterialId ?? null,
-              productId: item?.rawMaterialId ? null : (item?.productId ?? (known?.rawMaterialId ? null : (known?.productId ?? null))),
-              supplierItemCode: line.concepto.supplierItemCode,
-              descripcion: line.concepto.descripcion,
-              claveProdServ: line.concepto.claveProdServ,
-              claveUnidad: line.concepto.claveUnidad,
-              cantidad: line.concepto.cantidad,
-              valorUnitarioCents: line.concepto.valorUnitarioCents,
-              importeCents: line.concepto.importeCents,
-              descuentoCents: line.concepto.descuentoCents,
-              iepsCents: line.concepto.iepsCents ?? 0,
-            }
-          }),
+  const invoice = await prisma
+    .$transaction(async tx => {
+      // D51 (Codex r1 #3): con la orden bloqueada (orden → renglones, como toda escritura de la orden) y subiendo su versión. Así
+      // una edición que se abrió antes y guarda después recibe «La orden cambió mientras la editabas» en vez de recrear los
+      // renglones encima de la factura recién conciliada, que perdía su liga sin que nadie lo viera. Y si la orden cambió
+      // mientras se leía la factura, la conciliación de arriba ya no vale: se pide subirla otra vez.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+      const vigente = await tx.purchaseOrder.findFirst({ where: { id: purchaseOrderId, venueId }, select: { updatedAt: true } })
+      if (!vigente || vigente.updatedAt.getTime() !== order.updatedAt.getTime()) {
+        throw new ConflictError('La orden cambió mientras se revisaba la factura; vuelve a subirla.', 'PURCHASE_ORDER_CHANGED')
+      }
+      const creada = await tx.purchaseOrderInvoice.create({
+        data: {
+          purchaseOrderId,
+          venueId,
+          // Se guarda el proveedor de la ORDEN aunque el emisor no coincida: el desajuste vive
+          // en `matchStatus`, y perder la referencia haría más difícil verlo.
+          supplierId: order.supplierId,
+          uuid: expense.uuid ?? '',
+          serie: expense.serie ?? null,
+          folio: expense.folio ?? null,
+          emisorRfc: expense.proveedorRfc,
+          emisorNombre: expense.proveedorNombre,
+          fechaEmision: new Date(`${expense.fechaEmision}T00:00:00.000Z`),
+          subtotalCents: expense.subtotalCents,
+          descuentoCents: expense.descuentoCents ?? 0,
+          ivaCents: expense.ivaCents ?? 0,
+          totalCents: expense.totalCents,
+          currency,
+          cfdiType,
+          iepsCents: expense.iepsCents ?? 0,
+          xmlUrl: xmlUrl ?? null,
+          matchStatus: verdict.status,
+          matchNotes: verdict.notes as unknown as object,
+          uploadedById: uploadedById ?? null,
+          lines: {
+            create: match.lines.map(line => {
+              const item = line.purchaseOrderItemId ? order.items.find(i => i.id === line.purchaseOrderItemId) : null
+              const known = line.concepto.supplierItemCode ? knownMaterials.get(line.concepto.supplierItemCode) : null
+              return {
+                purchaseOrderItemId: line.purchaseOrderItemId,
+                // Qué ES el renglón: del renglón casado, o del código ya aprendido. Nunca por texto.
+                rawMaterialId: item?.rawMaterialId ?? known?.rawMaterialId ?? null,
+                productId: item?.rawMaterialId ? null : (item?.productId ?? (known?.rawMaterialId ? null : (known?.productId ?? null))),
+                supplierItemCode: line.concepto.supplierItemCode,
+                descripcion: line.concepto.descripcion,
+                claveProdServ: line.concepto.claveProdServ,
+                claveUnidad: line.concepto.claveUnidad,
+                cantidad: line.concepto.cantidad,
+                valorUnitarioCents: line.concepto.valorUnitarioCents,
+                importeCents: line.concepto.importeCents,
+                descuentoCents: line.concepto.descuentoCents,
+                iepsCents: line.concepto.iepsCents ?? 0,
+              }
+            }),
+          },
         },
-      },
-      include: { lines: true },
+        include: { lines: true },
+      })
+      await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { updatedAt: new Date() } })
+      return creada
     })
     .catch(invoiceCreationError)
 

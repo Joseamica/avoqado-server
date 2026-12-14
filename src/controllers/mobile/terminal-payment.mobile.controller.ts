@@ -266,7 +266,9 @@ export async function sendTerminalPayment(req: Request, res: Response) {
         // hz:e9ce0be7:D53: la cuenta cambió mientras se cobraba (y su réplica, que sale de la rama `default` de la lápida).
         error.code === 'ORDER_BALANCE_CHANGED' ||
         error.code === 'RAPPI_CASH_ORDER_CASH_ONLY' ||
-        error.code === 'ONLINE_ORDER_PAID_BY_CARD')
+        error.code === 'ONLINE_ORDER_PAID_BY_CARD' ||
+        // hz:ddfcd1d0:D5 (Codex r11 #1): la sucursal apagó sus ventas; antes salía como 500 y el POS consultaba un cobro que no existe.
+        error.code === 'VENUE_SALES_DISABLED')
     ) {
       return res.status(error.statusCode).json({
         success: false,

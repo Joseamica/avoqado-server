@@ -38,7 +38,8 @@ import {
 } from '../shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { generateDigitalReceipt, generateReceiptUrl } from '../tpv/digitalReceipt.tpv.service'
 import { enqueuePaymentCommissionInTx } from '../tpv/paymentEffects.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
@@ -397,7 +398,9 @@ export async function initiateCryptoPayment(
       //
       // `null` es un desenlace legítimo: un negocio sin turno abierto sigue vendiendo, y el cobro se
       // registra sin turno — nunca en uno ajeno ni en uno cerrado.
-      const turnoDelNegocio = await turnoAbiertoDelNegocio(tx, venueId)
+      // Varias cajas: la caja del cobro se resuelve UNA vez y queda en el pago pendiente (`prepararCajaDelCobro` la pone en su create);
+      // al confirmar, el claim busca el turno en ESA caja (`cajaDelPago`), no en la del aparato que haya en el aviso.
+      const turnoDelNegocio = await turnoAbiertoDeLaCaja(tx, venueId, await prepararCajaDelCobro(tx, venueId, { clientCreatedAt: null }))
 
       if (!orderIdToUse) {
         // Generate order number
@@ -1120,6 +1123,9 @@ async function completeAndAttributeB4BitPaymentInTx(
     amount: Prisma.Decimal | number
     tipAmount: Prisma.Decimal | number
     processedById: string | null
+    /** Varias cajas: la caja que el pago pendiente guardó al iniciarse (el turno se busca en ella). */
+    cashRegisterId?: string | null
+    sinCaja?: boolean | null
   },
   processorPatch: Prisma.InputJsonObject,
   reconciliationEnabled: boolean,
@@ -1132,6 +1138,7 @@ async function completeAndAttributeB4BitPaymentInTx(
   const paymentAmount = payment.amount
   const paymentTipAmount = payment.tipAmount
   const paymentProcessedById = payment.processedById
+  const cajaDelPago = { cashRegisterId: payment.cashRegisterId ?? null, sinCaja: payment.sinCaja ?? null }
 
   let vales: ValesBloqueados = null
   if (paymentOrderId) {
@@ -1214,6 +1221,7 @@ async function completeAndAttributeB4BitPaymentInTx(
   const tipPesos = new Prisma.Decimal(paymentTipAmount)
   const shiftClaim = await claimShiftForCapturedPayment(tx, {
     venueId: paymentVenueId,
+    cajaDelPago,
     amountPesos,
     tipPesos,
     incrementTotalOrders: Boolean(paymentOrderId) && priorCompletedPaymentCount === 0,
@@ -1315,6 +1323,8 @@ async function settleOrderForConfirmedCryptoPayment(
     processorData: Prisma.JsonValue
     /** Quién cobró: queda como autor del vale de inventario y de su aplicación. */
     processedById: string | null
+    cashRegisterId?: string | null
+    sinCaja?: boolean | null
   },
   processorPatch: Prisma.InputJsonObject,
   reconciliationEnabled: boolean,

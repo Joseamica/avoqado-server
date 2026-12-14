@@ -167,7 +167,7 @@ const recordPaymentBodyFields = z.object({
   // congelada, no el cliente. El refine de abajo exige exactamente uno de los dos.
   method: z
     .enum(['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'DIGITAL_WALLET', 'BANK_TRANSFER', 'OTHER'], {
-      message: 'Método de pago inválido.',
+      message: 'Forma de pago inválida.',
     })
     .optional(),
 
@@ -175,10 +175,10 @@ const recordPaymentBodyFields = z.object({
   // Viaja SOLO la referencia {id, revisión}: comisión, cajón y forma SAT los
   // resuelve el server desde `VenueTenderTypeRevision`, para que editar el
   // catálogo mañana NO reinterprete un cobro de hoy.
-  tenderTypeId: z.string().cuid({ message: 'El ID del tipo de pago debe ser un CUID válido.' }).optional(),
+  tenderTypeId: z.string().cuid({ message: 'El ID de la forma de pago debe ser un CUID válido.' }).optional(),
   // La revisión que el cajero tenía enfrente. Sin ella la referencia no es
   // verificable y el server no podría congelar la semántica correcta.
-  tenderRevision: z.number().int().nonnegative({ message: 'La versión del tipo de pago debe ser un entero no negativo.' }).optional(),
+  tenderRevision: z.number().int().nonnegative({ message: 'La versión de la forma de pago debe ser un entero no negativo.' }).optional(),
   // 🔴 "Esta venta YA OCURRIÓ y viene de mi cola offline."
   //
   // Sólo lo manda la cola de reintentos del POS, nunca un cobro en vivo. Cambia una
@@ -200,8 +200,9 @@ const recordPaymentBodyFields = z.object({
   // dejarla fuera de turno (visible), nunca rechazarla. El `shiftId` que la terminal ya manda sigue sin declararse.
   shiftIdDeLaVenta: z.string().max(64, { message: 'El turno de la venta es demasiado largo.' }).nullish(),
   // S3 «Efectivo sin red en el turno correcto»: la caja que el POS (ANDROID/iOS) tenía abierta al cobrar; la manda su cola al
-  // reproducir una venta rápida por `/mobile/…/fast`. El servicio la convierte en el turno de la venta (liga 1:1 caja↔turno) y sólo
-  // la usa con `isOfflineReplay === true`. Misma forma que `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
+  // reproducir una venta rápida por `/mobile/…/fast`, y desde vc-r7 #2 también el primer envío en línea. El servicio la convierte en el
+  // turno de la venta (liga 1:1 caja↔turno) y su efectivo va a ESA caja, o aparte si ya la firmaron. Misma forma que
+  // `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
   // Este esquema también valida `/tpv/orders/:o` (`recordOrderPayment`), donde se IGNORA a propósito: la TPV no tiene caja y
   // manda `shiftIdDeLaVenta`. Sólo la lee `recordFastPayment` (la venta rápida del POS por `/mobile/…/fast`).
   cashDrawerSessionId: z.string().max(64, { message: 'La caja de la venta es demasiado larga.' }).nullish(),
@@ -422,7 +423,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (tieneTender && data.method != null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'No envíes method junto con tenderTypeId: el tipo de pago del catálogo ya define el método.',
+            message: 'No envíes method junto con tenderTypeId: la forma de pago del catálogo ya define el método.',
             path: ['method'],
           })
         }
@@ -430,7 +431,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (!tieneTender && data.method == null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'Método de pago inválido.',
+            message: 'Forma de pago inválida.',
             path: ['method'],
           })
         }
@@ -440,7 +441,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (tieneTender && data.tenderRevision == null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'Falta la versión del tipo de pago (tenderRevision).',
+            message: 'Falta la versión de la forma de pago (tenderRevision).',
             path: ['tenderRevision'],
           })
         }
@@ -448,7 +449,7 @@ function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) 
         if (!tieneTender && data.tenderRevision != null) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: 'tenderRevision sin tenderTypeId no identifica ningún tipo de pago.',
+            message: 'tenderRevision sin tenderTypeId no identifica ninguna forma de pago.',
             path: ['tenderTypeId'],
           })
         }
@@ -741,7 +742,7 @@ export const voidItemsSchema = z.object({
   body: z.object({
     itemIds: z
       .array(z.string().cuid({ message: 'Los IDs de ítems deben ser CUIDs válidos.' }))
-      .min(1, { message: 'Debe proporcionar al menos un ítem para anular.' }),
+      .min(1, { message: 'Elige al menos un producto para cancelar.' }),
     reason: z.string().min(1, { message: 'La razón es requerida.' }),
     staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
     expectedVersion: z.number().int().nonnegative({ message: 'La versión debe ser un entero no negativo.' }),

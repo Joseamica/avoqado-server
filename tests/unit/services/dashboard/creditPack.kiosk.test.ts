@@ -18,6 +18,8 @@ jest.mock('stripe', () => {
 
 import { prismaMock } from '../../../__helpers__/setup'
 
+// El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('@/utils/serializableRetry', () => ({
   withSerializableRetry: jest.fn((fn: any) => fn(prismaMock)),
   withDeadlockRetry: jest.fn((fn: any) => fn(prismaMock)),

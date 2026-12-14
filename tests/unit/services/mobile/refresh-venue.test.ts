@@ -399,7 +399,14 @@ describe('D19 · eco tardío: la respuesta de la renovación se perdió minutos 
     const r = await refreshAccessToken('refresh-R0')
 
     // Misma forma de respuesta de siempre: las apps no se enteran de que fue un eco tardío.
-    expect(r).toEqual({ accessToken: 'access-nuevo', refreshToken: 'refresh-N', staffId: STAFF_ID, venueId: 'venue_actual' })
+    // (`marcasDeSucursal` es el campo nuevo y opcional de hz:ddfcd1d0:D5.)
+    expect(r).toEqual({
+      accessToken: 'access-nuevo',
+      refreshToken: 'refresh-N',
+      staffId: STAFF_ID,
+      venueId: 'venue_actual',
+      marcasDeSucursal: expect.any(Array),
+    })
     expect(logger.info).toHaveBeenCalledWith('🔐 [MOBILE AUTH] Refresh tardío tras respuesta perdida', {
       sessionId: SESSION_ID,
       minutosDesdeElConsumo: 29,

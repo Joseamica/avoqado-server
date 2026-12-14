@@ -258,8 +258,11 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { id } = req.params
+    // La razón que tecleó el personal (panel o POS). Las apps ya publicadas pueden no mandar nada: se acepta cualquier cuerpo y una
+    // razón demasiado larga se recorta, para que cancelar nunca falle por una nota.
+    const razon = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : ''
 
-    const reservation = await reservationService.cancelReservation(venueId, id, userId, 'Cancelada por staff')
+    const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff')
     res.json(reservation)
   } catch (error) {
     next(error)

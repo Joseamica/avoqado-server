@@ -10,8 +10,12 @@ import prisma from '../../utils/prismaClient'
 import { ACTIVATABLE_TERMINAL_TYPES, type DeviceManagementDto, toDeviceManagementDto } from '../device-capabilities.service'
 import emailService from '../email.service'
 import { logAction } from './activity-log.service'
+import { cajaPorDefectoDelNegocio } from '../shared/cajaPorDefecto'
+import { subirVersionDeCajas } from '../shared/versionDeCajas'
+import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
 import { extrasDeLaFicha, type ExtrasDeLaFicha } from './tpvDetailExtras'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
+import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { configSinLlaveReservada, sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
 
 /**
@@ -340,11 +344,22 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   const data: Prisma.TerminalUncheckedUpdateInput = {}
   if (updateData.name !== undefined) data.name = updateData.name
   if (updateData.type !== undefined) data.type = updateData.type
+  // Varias cajas (D-M18, Codex r1 #11): otro tipo de aparato toma la caja que le toca a ese tipo en su sucursal.
+  if (updateData.type !== undefined && updateData.type !== existingTerminal.type) {
+    const caja = await cajaPorDefectoDelNegocio(prisma, venueId, updateData.type)
+    data.cashRegisterId = caja.cashRegisterId
+    data.sinCaja = caja.sinCaja
+  }
   if (updateData.status !== undefined) data.status = updateData.status
   // Un superadmin que pone «Activa» a una terminal que nunca se activó la ACTIVA: se sella `activatedAt`, igual que en
   // su propia ruta (terminals.superadmin.service). Sin esto la terminal decía «Activa» y seguía pidiendo código. Sólo el
   // superadmin: dueños y gerentes también entran aquí con `tpv:update`, y para ellos el código de activación es el candado.
-  if (updateData.status === TerminalStatus.ACTIVE && actor.role === 'SUPERADMIN' && !existingTerminal.activatedAt) {
+  // hz:0817eb11:D6: «superadmin» lo confirma la base, no el token (24 h): quien ya no lo es no se salta el código.
+  if (
+    updateData.status === TerminalStatus.ACTIVE &&
+    !existingTerminal.activatedAt &&
+    (await esSuperadminDeLaSesion({ userId: actor.staffId, role: actor.role }))
+  ) {
     data.activatedAt = new Date()
     data.activatedBy = actor.staffId ?? null
   }
@@ -367,14 +382,23 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
 
   // 4. Actualizar la terminal, acotada a su negocio: si se mudó entre la lectura y la escritura, no se escribe.
   let updatedTerminal: Terminal
+  // hz:de3ca3e4:D1 (salida A, S1; Codex plan r2 #1): si el cambio de tipo le cambió la caja, el número de las cajas de la sucursal
+  // sube en la MISMA transacción, como última escritura.
+  const cambiaLaCaja = 'cashRegisterId' in data || 'sinCaja' in data
   try {
-    updatedTerminal = await prisma.terminal.update({
-      where: {
-        id: tpvId,
-        venueId,
-      },
-      data,
-    })
+    updatedTerminal = cambiaLaCaja
+      ? await prisma.$transaction(async tx => {
+          const t = await tx.terminal.update({ where: { id: tpvId, venueId }, data })
+          await subirVersionDeCajas(tx, venueId)
+          return t
+        })
+      : await prisma.terminal.update({
+          where: {
+            id: tpvId,
+            venueId,
+          },
+          data,
+        })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       throw new NotFoundError(`Terminal con ID ${tpvId} no encontrada en el venue ${venueId}.`)
@@ -384,6 +408,8 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
     }
     throw error
   }
+  // Codex plan r3 #1: después del commit, la foto de las cajas guardada todavía trae al aparato en su caja de antes.
+  if (cambiaLaCaja) olvidarCajasAbiertas(venueId)
 
   logAction({
     venueId,
@@ -425,6 +451,7 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
       name,
       serialNumber: normalizedSerialNumber,
       type: terminalType,
+      sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, terminalType)).sinCaja,
       status: (status as any) || TerminalStatus.INACTIVE,
       config: configSinLlaveReservada(payload.config) as any,
     },

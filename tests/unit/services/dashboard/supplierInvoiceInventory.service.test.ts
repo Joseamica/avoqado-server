@@ -3,6 +3,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 
 const applyReceive = jest.fn()
 jest.mock('@/services/dashboard/purchaseOrder.service', () => ({
+  ...jest.requireActual('@/services/dashboard/purchaseOrder.service'),
   applyItemReceiveStatusInTx: (...args: unknown[]) => applyReceive(...args),
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
@@ -229,6 +230,7 @@ describe('regresiones: orden y recepción existentes', () => {
       'staff',
       expect.any(Array), // los asientos de la bitácora, que se escriben al confirmar (Codex D14 r6)
       expect.any(Set), // los insumos cuyo costo se movió: sus recetas se recalculan al confirmar (hz:a66e7173:D10)
+      false, // el interruptor de los lotes con importe, leído una vez para la factura (hz:77bc0e80:D41)
     )
     expect(prismaMock.purchaseOrder.create).not.toHaveBeenCalled()
   })

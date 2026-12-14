@@ -130,7 +130,8 @@ export function prepararArnes(prismaMock: any): Arnes {
           remainingBalance: D(arnes.subtotal.pesos),
         },
   )
-  prismaMock.order.create.mockImplementation(async ({ data }: any) => ({ id: 'order-1', ...data, items: [], promotions: [] }))
+  // hz:ddfcd1d0:D5: la máquina crea su venta con el id que declaró (`declararSinVentaNuevaEnTx`); el doble la sigue llamando 'order-1'.
+  prismaMock.order.create.mockImplementation(async ({ data }: any) => ({ ...data, id: 'order-1', items: [], promotions: [] }))
   prismaMock.order.update.mockImplementation(async ({ data }: any) => ({
     id: 'order-1',
     orderNumber: 'ORD-1',

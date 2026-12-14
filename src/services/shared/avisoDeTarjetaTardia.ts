@@ -1,7 +1,8 @@
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
+import { abrirCasos, type CasoNuevo } from '../moneyCases/abrirCasos'
 
 /** Una tarjeta que llega a registrarse menos de esto después de su intento no es «tardía»: es el registro normal. */
 export const TARDIA_DESDE_MS = 60_000
@@ -28,6 +29,36 @@ export function horaDelIntentoParaGuardar(p: { method?: string | null; edadDelIn
   const edad = p.edadDelIntentoMs
   if (typeof edad !== 'number' || !Number.isSafeInteger(edad) || edad < 0) return {}
   return { intentoAbiertoEn: llegada.getTime() - edad }
+}
+
+/** La llave del caso de una tarjeta tardía en la bandeja: la tarjeta. La comparten el aviso y el detector del vigilante. */
+export const llaveDelCasoDeTarjetaTardia = (paymentId: string) => `tarjeta-tardia:${paymentId}`
+
+/** Lo que el aviso guarda en la bitácora (`ActivityLog.data`) y de lo que nace su caso. */
+export type DatosDeTarjetaTardia = {
+  paymentId: string
+  orderId: string | null
+  terminalId: string | null
+  amount: number
+  tipAmount: number
+  attemptStartedAt: string
+  recordedAt: string
+  minutesLate: number
+}
+
+/** El caso de la bandeja de una tarjeta tardía (hz:cf0cb7d8:D2): monto = tarjeta + propina, en pesos. */
+export function casoDeTarjetaTardia(paymentId: string, venueId: string | null, datos: DatosDeTarjetaTardia): CasoNuevo {
+  return {
+    category: ACCION_TARJETA_CONFIRMADA_TARDE,
+    key: llaveDelCasoDeTarjetaTardia(paymentId),
+    venueId,
+    amount: new Prisma.Decimal(datos.amount ?? 0).plus(datos.tipAmount ?? 0).toFixed(2),
+    expectedState: {
+      orderId: datos.orderId,
+      motivo: 'El banco aprobó tarde esta tarjeta de Pago rápido: revisar si esa venta ya se había cobrado de otra forma (efectivo)',
+    },
+    observedState: datos,
+  }
 }
 
 export type TarjetaGuardada = {
@@ -74,7 +105,7 @@ export async function revisarTarjetaTardia(
     const intento = leerHoraDelIntento(pd.intentoAbiertoEn ?? intentoEntrante, tarjeta.createdAt)
     if (!intento || tarjeta.createdAt.getTime() - intento.getTime() < TARDIA_DESDE_MS) return
     const { id: paymentId, venueId } = tarjeta
-    const datos = {
+    const datos: DatosDeTarjetaTardia = {
       paymentId,
       orderId: tarjeta.orderId,
       terminalId: tarjeta.terminalId,
@@ -110,6 +141,19 @@ export async function revisarTarjetaTardia(
       logger.error('🚨 [Tarjeta tardía] Llegó aprobada tarde una tarjeta de Pago rápido: revisar si esa venta se cobró de otra forma', {
         venueId,
         ...datos,
+      })
+    }
+    // Bandeja de casos de dinero (hz:cf0cb7d8:D2): la tarjeta tardía abre su caso. Va APARTE del aviso y DESPUÉS del 🚨 (Codex r1
+    // y r2): si la bandeja falla o se tarda, el aviso y el 🚨 de siempre ya quedaron. Y se intenta en CADA revisión de una tarjeta
+    // tardía, también si el aviso ya estaba (de antes de la bandeja, o de una revisión cuyo caso falló): la llave es la tarjeta, así
+    // que nunca nacen dos.
+    try {
+      await abrirCasos(prisma, [casoDeTarjetaTardia(paymentId, venueId, datos)])
+    } catch (error) {
+      logger.warn('⚠️ [Tarjeta tardía] no se pudo abrir el caso en la bandeja; el aviso y el cobro ya quedaron', {
+        venueId,
+        paymentId,
+        error: error instanceof Error ? error.message : String(error),
       })
     }
   } catch (error) {

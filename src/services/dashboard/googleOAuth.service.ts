@@ -6,7 +6,7 @@ import { AuthenticationError, ConflictError, ForbiddenError } from '../../errors
 import prisma from '../../utils/prismaClient'
 import { StaffRole, OrgRole, InvitationStatus, AuthMethod, Prisma } from '@prisma/client'
 import { esCuentaProvisional } from '../cuentaProvisional'
-import { acceptInvitation } from '../invitation.service'
+import { acceptInvitation, exigirQueQuienInvitaSigaSiendoSuperadmin } from '../invitation.service'
 import * as jwtService from '../../jwt.service'
 import logger from '@/config/logger'
 import { getPrimaryOrganizationId } from '../staffOrganization.service'
@@ -363,6 +363,8 @@ export async function loginWithGoogle(
         // seat-cap lock shared with restoring seats and creating invitations (final review #8), taken after this
         // invitation's row — the same order as invitation.service and the restore, so they never deadlock.
         if (canAutoAccept) {
+          // Este camino no pasa por acceptInvitation: la misma revisión de la invitación SUPERADMIN vieja (hz:4f44541a:D1).
+          await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
           await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${invitation.id} AND "status" = 'PENDING' FOR UPDATE`
           await lockSeatCap(tx, venueIdsToAssign)
           await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id }, tx)

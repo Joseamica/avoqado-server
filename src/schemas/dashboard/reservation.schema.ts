@@ -435,6 +435,9 @@ const codigoVisto = z.string().min(1).max(64).optional()
 export const cancelBodySchema = z.object({
   reason: z.string().max(1000).optional(),
   expectedConfirmationCode: codigoVisto,
+  // hz:6ecaa6e1:D2 (Codex r5 #1): las clases que la página prometió devolver («Si cancelas ahora, te devolvemos N»). Si al confirmar
+  // se devolverían menos (empezó la clase, cruzó un plazo), 409 REFUND_CHANGED y la página relee. Sin él, como siempre.
+  expectedCreditsRefunded: z.number().int().min(0).max(10_000).optional(),
 })
 
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.

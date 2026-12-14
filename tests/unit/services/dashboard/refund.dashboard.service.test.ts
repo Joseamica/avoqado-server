@@ -1008,7 +1008,9 @@ describe('refund.dashboard.service', () => {
       // (i) el turno se busca por NEGOCIO. Igualdad EXACTA del `where`, no `objectContaining`:
       //     con él, volver a colar `staffId` seguiría pasando.
       expect(prismaMock.shift.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { venueId: 'venue-1', endTime: null, status: { in: ['OPEN', 'CLOSING'] } } }),
+        expect.objectContaining({
+          where: { venueId: 'venue-1', cashRegisterId: null, endTime: null, status: { in: ['OPEN', 'CLOSING'] } },
+        }),
       )
 
       // (ii) el Payment del reembolso se ata al turno de HOY, no al del cobro original.
@@ -1354,6 +1356,8 @@ describe('refund.dashboard.service', () => {
           audits: [...committed.audits],
         }
         const tx = {
+          // v12.1 B2: el reembolso lee la gaveta abierta de su caja al guardarse (`cajaAlGuardar`).
+          cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
           $queryRaw: jest
             .fn()
             .mockResolvedValueOnce([{ id: 'order-1' }])
@@ -1413,6 +1417,8 @@ describe('refund.dashboard.service', () => {
       prismaMock.$transaction.mockImplementationOnce(async (callback: any) => {
         const staged = { payments: [...committed.payments], audits: [...committed.audits] }
         const tx = {
+          // v12.1 B2: el reembolso lee la gaveta abierta de su caja al guardarse (`cajaAlGuardar`).
+          cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
           $queryRaw: jest
             .fn()
             .mockResolvedValueOnce([{ id: 'order-1' }])

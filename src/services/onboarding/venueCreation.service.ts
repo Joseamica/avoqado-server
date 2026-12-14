@@ -755,6 +755,11 @@ export async function processTeamInvites(
         logger.warn(`⚠️  Invalid role ${invite.role} for ${normalizedEmail}, skipping`)
         continue
       }
+      // Nunca SUPERADMIN: al aceptar daría acceso a toda la plataforma (hz:4f44541a:D1, Codex r2 #3). «Equipo» ya lo rechazaba.
+      if (invite.role === StaffRole.SUPERADMIN) {
+        logger.warn(`⚠️  Rol SUPERADMIN rechazado en la invitación del alta para ${normalizedEmail}`)
+        continue
+      }
 
       // hz:f26b3afc:D4: un usuario demo tiene contraseña pública; aquí la membresía nace antes de aceptar (Codex r1).
       if (esCorreoDemo(normalizedEmail)) {

@@ -88,6 +88,8 @@ function handshake(payload: Record<string, unknown>) {
   return {
     handshake: { auth: { token: firmar(payload) }, address: '127.0.0.1', headers: {} },
     id: 'sock-1',
+    // Un socket ya abierto (la revalidación se detiene sola si la conexión nunca llegó a abrirse: hz:89b928ef:D1).
+    connected: true,
     disconnect: jest.fn(),
     on: jest.fn(),
   } as unknown as AuthenticatedSocket & { disconnect: jest.Mock; on: jest.Mock }

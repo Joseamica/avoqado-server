@@ -139,6 +139,19 @@ describe('applyLineRemoval (Tarea 12)', () => {
     expect(await prisma.activityLog.count({ where: { venueId, action: 'DELIVERY_ITEM_REMOVED', entityId: order.id } })).toBe(1)
   })
 
+  it('hz:e313e873:D1 · el primer retiro sube la versión de la cuenta; el reparador (ya retirado) no la sube', async () => {
+    const { order, itemA } = await sembrar()
+    const version = async () => (await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { version: true } })).version
+    const antes = await version()
+    const retiro = () =>
+      withDeliveryOrderLock(order.id, tx => applyLineRemoval(tx, { orderId: order.id, orderItemId: itemA.id, origin: 'PROVIDER' }))
+
+    await retiro()
+    expect(await version()).toBe(antes + 1)
+    await retiro()
+    expect(await version()).toBe(antes + 1)
+  })
+
   it('es REPARADORA: con OrderItem.removedAt ya puesto, marca una comanda que nacio sin la marca', async () => {
     const { order, itemA } = await sembrar()
     await prisma.orderItem.update({ where: { id: itemA.id }, data: { removedAt: new Date() } })

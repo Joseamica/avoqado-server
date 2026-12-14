@@ -8,6 +8,7 @@
  * va al POS y NUNCA a la bitácora ni al log.
  */
 import type { Request, Response } from 'express'
+import { marcarCobroDeLaPeticion } from '../../services/shared/cajaDelCobro'
 import { Prisma } from '@prisma/client'
 import { createGiftCardOrder } from '@/services/giftCards/giftCardOrder.service'
 import { lookupGiftCards } from '@/services/giftCards/giftCardLookup.service'
@@ -101,6 +102,7 @@ export async function lookup(req: Request, res: Response) {
 }
 
 export async function payWithBalance(req: Request, res: Response) {
+  marcarCobroDeLaPeticion({ cajaDelCobro: req.body?.cajaDelCobro, deLaCola: req.body?.isOfflineReplay === true }) // varias cajas (D-M4)
   const { venueId, orderId } = req.params
   const staffId = staffDe(req)
   const { idempotencyKey, proof, amount, tip } = req.body as {
@@ -145,6 +147,7 @@ export async function payWithBalance(req: Request, res: Response) {
  * sesión (Q76). El cobro es SIEMPRE de la sesión (Q110); `iniciadoPor` sólo va como nota en la bitácora, nunca en un `replay`.
  */
 export async function payNewOrder(req: Request, res: Response) {
+  marcarCobroDeLaPeticion({ cajaDelCobro: req.body?.cajaDelCobro, deLaCola: req.body?.isOfflineReplay === true }) // varias cajas (D-M4)
   const { venueId } = req.params
   const staffId = staffDe(req)
   const lectura = leerVentaDeMostrador(req.body, { conPropinaDeOrden: false, venueId, usuario: staffId })

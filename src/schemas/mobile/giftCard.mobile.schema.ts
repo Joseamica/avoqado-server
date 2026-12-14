@@ -3,6 +3,7 @@
  * nueva que el servidor puede mandar campos que éste todavía no conoce (se ignoran). Montos en PESOS, nunca centavos.
  */
 import { z } from 'zod'
+import { cajaDelCobroSchema } from '../../services/shared/cajaDelCobro'
 import { MAX_SOBRES_POR_CUENTA } from '@/services/giftCards/giftCardLimits'
 import { PAGE_TOKEN_RE } from '@/services/giftCards/giftCardProof'
 import type { GiftCardErrorCode } from '@/services/giftCards/giftCardErrors'
@@ -157,6 +158,7 @@ export const payGiftCardSchema = z.object({
     amount: pesosPositivos('el monto'),
     tip: pesos('la propina').optional(),
     ...segunElAparato,
+    cajaDelCobro: cajaDelCobroSchema.optional(),
   }),
   query: z.any().optional(),
 })
@@ -179,6 +181,7 @@ export const payNewOrderSchema = z.object({
       amount: pesosPositivos('el monto'),
       tip: pesos('la propina').optional(),
       ...segunElAparato,
+      cajaDelCobro: cajaDelCobroSchema.optional(),
     })
     .passthrough()
     .superRefine((b, ctx) => {

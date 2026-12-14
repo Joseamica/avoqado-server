@@ -1,0 +1,161 @@
+{
+  "pagina": "dashboard/inventario/despachar-traslado",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "aa7b0bb65a236af9656fe560d18c499f585f13fa",
+  "version": "sin publicar; sale con el PR de hz:35560d5d:D1 a develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 456,
+      "cita": "title: t('inventory:interVenueTransfers.title', { defaultValue: 'Traslados entre sucursales' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1520,
+      "cita": "\"requiresAction\": \"Requieren mi acción\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 495,
+      "cita": "<Button onClick={() => actionMutation.mutate({ kind: 'approve' })} disabled={actionMutation.isPending}>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 505,
+      "cita": "<Button onClick={() => abrirVentana('dispatch')}><Send"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 192,
+      "cita": "return foto.items.map(item => ({ itemId: item.id, quantity: Number(item.quantityRequested), shortfallReason: '' }))"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1565,
+      "cita": "\"shortfallReason\": \"Motivo de la cantidad no despachada\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1593,
+      "cita": "\"dispatch\": \"Esta acción descontará inventario FIFO del origen y no se puede deshacer desde este flujo.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1009
+    },
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1030
+    },
+    {
+      "permiso": "inventory-transfers:approve",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 494
+    },
+    {
+      "permiso": "inventory-transfers:dispatch",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 504
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx",
+      "linea": 123
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "«Cerrar diferencia» de lo no despachado",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 203
+    },
+    {
+      "ruta": "La cantidad no acepta 0",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 276
+    },
+    {
+      "ruta": "«Cancelar» sólo en «Solicitado» o «Aprobado»",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 460
+    },
+    {
+      "ruta": "Permiso de cancelar según la sucursal",
+      "archivo": "avoqado-server/src/middlewares/interVenueTransferCancelPermission.middleware.ts",
+      "linea": 25
+    },
+    {
+      "ruta": "Motivo de mínimo 3 caracteres",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 53
+    },
+    {
+      "ruta": "«Existencia insuficiente para despachar…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 643
+    },
+    {
+      "ruta": "«Stock insuficiente para el traslado»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts",
+      "linea": 138
+    },
+    {
+      "ruta": "«No supimos si se guardó. Vuelve a tocar «Confirmar»…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1647
+    },
+    {
+      "ruta": "La ventana congela su llave y la versión al abrirse; su respuesta sólo toca esa ventana",
+      "archivo": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx",
+      "linea": 352
+    },
+    {
+      "ruta": "«Este traslado cambió mientras capturabas. Si tú ya habías tocado «Confirmar»…»",
+      "archivo": "src/locales/es/inventory.json",
+      "linea": 1569
+    },
+    {
+      "ruta": "«Este traslado cambió mientras capturabas…»: no sale nada",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 601
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "http://localhost:3007 (SERVIDOR fix/d1-traslado-misma-llave c93d402fa, base desechable av-db-25-d1-traslado) detrás de Toxiproxy; panel en Vite :5900 (MacBook) y :5177 (Mac mini)",
+    "fecha": "2026-12-11",
+    "fotos": [
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/16-panel-despachar-respuesta-perdida.png",
+      "docs/audit/2026-12-11-d1-traslado-llave/full-testing/screenshots/17-panel-despachar-otra-vez.png"
+    ],
+    "filasCreadas": [
+      "Traslado de FULLTEST-D1 Sal panel (3 kg) despachado desde «Avoqado Empty»: 1 TRANSFER_OUT, origen 50 → 47 kg, INTER_VENUE_TRANSFER_DISPATCHED × 1"
+    ],
+    "nota": "11-dic: «Despachar» → «Confirmar» con la respuesta perdida: el SERVIDOR sí despachó; la ventana sigue abierta con «Este traslado cambió mientras capturabas. Si tú ya habías tocado «Confirmar», tócalo otra vez: no se suma dos veces.»; al tocarlo otra vez, «El traslado se actualizó correctamente.», «En tránsito» y una sola salida."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

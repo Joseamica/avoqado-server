@@ -563,7 +563,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           return text({
             ok: false,
             code: 'CHANGE_KEY_REUSED',
-            error: 'Esa confirmación ya se usó con otra clase o con otros lugares. Pide una vista previa nueva llamando sin confirmationToken.',
+            error:
+              'Esa confirmación ya se usó con otra clase o con otros lugares. Pide una vista previa nueva llamando sin confirmationToken.',
           })
         }
         if (!yaGuardado && !validConfirmation(confirmationToken, scope, 'change_reservation_class', binding)) {
@@ -915,6 +916,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           checkInMethod: true,
           checkedInBy: { select: { firstName: true, lastName: true } },
           noShowAt: true,
+          classTimeChangedAt: true,
           createdAt: true,
           table: { select: { number: true } },
           productId: true,
@@ -967,6 +969,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           checkInMethod: r.checkInMethod ?? null,
           checkedInBy: r.checkedInBy ? [r.checkedInBy.firstName, r.checkedInBy.lastName].filter(Boolean).join(' ') : null,
           noShowAt: r.noShowAt?.toISOString() ?? null,
+          // hz:6ecaa6e1:D2: cuándo el negocio cambió la hora de su clase ya reservada; mientras exista, cancelarla no le cuesta a
+          // la clienta (créditos y depósito) hasta que empiece. null = nunca.
+          classTimeChangedAt: r.classTimeChangedAt?.toISOString() ?? null,
           specialRequests: r.specialRequests,
           internalNotes: r.internalNotes,
           createdAt: r.createdAt.toISOString(),

@@ -189,21 +189,21 @@ export const cardRefundSchema = z.object({
     // La última devolución que vio el operador (`null`: ninguna). Obligatorio: sin él no se sabe sobre qué decidió.
     expectedLatestRefundId: z
       .string({
-        required_error: 'Falta la última devolución que viste (null si no hay ninguna)',
-        invalid_type_error: 'La última devolución que viste debe ser un id o null',
+        required_error: 'Falta el último reembolso que viste (null si no hay ninguno)',
+        invalid_type_error: 'El último reembolso que viste debe ser un id o null',
       })
-      .min(1, 'La última devolución que viste debe ser un id o null')
-      .max(64, 'La última devolución que viste debe ser un id o null')
+      .min(1, 'El último reembolso que viste debe ser un id o null')
+      .max(64, 'El último reembolso que viste debe ser un id o null')
       .nullable(),
     // D661: a dónde va el dinero; sin él, a la tarjeta (como siempre). Saldo a favor llega con la Task 6.
     destino: z
-      .enum(['CARD', 'STORE_CREDIT'], { errorMap: () => ({ message: 'El destino de la devolución debe ser CARD o STORE_CREDIT' }) })
+      .enum(['CARD', 'STORE_CREDIT'], { errorMap: () => ({ message: 'El destino del reembolso debe ser CARD o STORE_CREDIT' }) })
       .optional(),
   }),
 })
 /** «Devolver por otro medio» de una devolución a la tarjeta que falló después (sólo efectivo o transferencia). */
 export const cardRefundResolveSchema = z.object({
-  params: orderParams.extend({ refundId: z.string().min(1, 'Devolución inválida') }),
+  params: orderParams.extend({ refundId: z.string().min(1, 'Reembolso inválido') }),
   body: z.object({
     method: z.enum(['CASH', 'BANK_TRANSFER'], { errorMap: () => ({ message: 'El método debe ser efectivo o transferencia' }) }),
     note: z.string().trim().max(200, 'La nota admite hasta 200 caracteres').optional(),

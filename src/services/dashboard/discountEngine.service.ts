@@ -26,6 +26,7 @@ import {
   comoJson,
   esFilaDeValeV7,
   estaRegalado,
+  fueraDeLaBaseDeCuenta,
   ambitoDeLosRenglones,
   importesDeLasFilas,
   nuevoRepartoDeCuenta,
@@ -36,6 +37,8 @@ import {
   repartosDeLaOrden,
   type AlcanceDeDescuento,
   type Ambito,
+  type FilaParaReparto,
+  type RenglonParaReparto,
 } from '../shared/repartoDescuento'
 import {
   conservarDescuentoHistorico,
@@ -50,7 +53,14 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { MOTIVO_BENEFICIO_REGRESADO } from '../online-ordering/cortesiaDeFolio'
 import { baseDeCargos, recalcularCargosPorServicio } from '../shared/serviceCharges'
 import { devolverUsoDelDescuentoEnTx, usosOcupadosDelTope } from '../shared/usoDelDescuento'
-import { cobroDeTerminalEnCurso, rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import {
+  alBajarElTotalEnTx,
+  cobroDeTerminalEnCurso,
+  rechazarSiHayCobroEnLaTerminal,
+  rechazarSiTieneAbonoEnTx,
+  tieneAbonoEnTx,
+  totalSinPropinaDeLaCabecera,
+} from '../shared/cuentaConAbono'
 import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
 
 // ==========================================
@@ -70,6 +80,11 @@ interface OrderContext {
   taxAmount?: number
   /** R8: lo ya regalado dentro de `subtotal`; sólo la base de un % lo descuenta. Ausente = 0 (contextos armados a mano). */
   subtotalRegalado?: number
+  /**
+   * hz:feb65e93:D1: lo que la base de un % de CUENTA deja fuera de `subtotal` (descuento propio de cada renglón, lo regalado y todo lo
+   * dirigido; `fueraDeLaBaseDeCuenta`). Ausente = `subtotalRegalado` (contextos armados a mano).
+   */
+  subtotalFueraDeCuenta?: number
 }
 
 interface OrderItemContext {
@@ -87,6 +102,8 @@ interface OrderItemContext {
   regalado?: boolean
   /** D1 (hz:6d7988af): lo ya regalado del renglón en pesos (R8 entero, o la pieza de un premio de sellos). Ausente = según `regalado`. */
   regaladoPesos?: number
+  /** hz:feb65e93:D1: lo que la base de un % de cuenta deja fuera de este renglón, en pesos. Ausente = lo regalado. */
+  fueraDeCuentaPesos?: number
   modifiers: Array<{
     id: string
     modifierGroupId: string
@@ -165,6 +182,10 @@ interface DiscountCalculationResult {
   tope?: number | null
   /** D16 (B2b): `applyBeforeTax` del catálogo — la fila participa en D16 aunque su reducción resulte 0. */
   reduceImpuesto?: boolean
+  /** hz:2a215c44:D1 (Codex r3 #2): un 2×1 («compra X y lleva Y»), aunque su tipo sea «Monto fijo», no es un fijo de producto. */
+  dosPorUno?: boolean
+  /** hz:b269897f:D16: la «Compra mínima» del catálogo, sólo si la tiene; el lote la vuelve a medir antes de aplicar cada uno. */
+  compraMinima?: number
 }
 
 interface ApplyDiscountResult {
@@ -193,6 +214,26 @@ function agotado(
 }
 
 /**
+ * hz:b269897f:D16: contra qué se mide la «Compra mínima» de un descuento en una cuenta abierta: lo que QUEDA después de los
+ * descuentos ya puestos, nunca abajo de $0, en pesos. Founder (6-dic): «la base se queda DESPUÉS de los otros descuentos», la misma
+ * que Mesas del POS (`applyOrderDiscountInTransaction`): Σ `total` de los renglones menos las filas con la regla de los recalculadores
+ * (`importesDeLasFilas`, cortesía incluida). No la cabecera: el motor la escribe sumando sin re-derivar un % y puede diferir (Codex
+ * r1 #1). `sinContar` deja fuera filas (el cupón que se vuelve a teclear no se mide contra sí mismo). Antes la TPV medía contra el
+ * subtotal y dejaba pasar uno que Mesas rechazaba. Codex r2 #1: también cuenta lo que la cabecera trae fuera de toda fila (cuenta
+ * vieja), que Mesas congela en su fila con `conservarDescuentoHistorico` antes de medir; aquí se suma sin escribir, con su misma cuenta.
+ */
+export function baseDeLaCompraMinima<F extends FilaParaReparto>(
+  order: { items: RenglonParaReparto[]; orderDiscounts: F[]; discountAmount?: unknown },
+  sinContar?: (fila: F) => boolean,
+): number {
+  const { montosRederivados } = importesDeLasFilas(order.items, order.orderDiscounts)
+  const renglones = order.items.reduce((s, r) => s + aCentavos(r.total), 0)
+  const puestos = order.orderDiscounts.reduce((s, f) => (sinContar?.(f) ? s : s + aCentavos(montosRederivados.get(f.id) ?? f.amount)), 0)
+  const historico = Math.max(0, aCentavos(order.discountAmount) - order.orderDiscounts.reduce((s, f) => s + aCentavos(f.amount), 0))
+  return Math.max(0, renglones - puestos - historico) / 100
+}
+
+/**
  * Get all discounts that could potentially apply to an order
  * Filters by venue, active status, time validity, and basic eligibility
  *
@@ -218,10 +259,26 @@ export async function getEligibleDiscounts(
     where: {
       venueId,
       active: true,
-      // Date validity
-      AND: [{ OR: [{ validFrom: null }, { validFrom: { lte: now } }] }, { OR: [{ validUntil: null }, { validUntil: { gte: now } }] }],
+      AND: [
+        // Date validity
+        { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+        { OR: [{ validUntil: null }, { validUntil: { gte: now } }] },
+        // hz:3f9045b4:D1: un premio de referidos es de UNA clienta: aquí sólo entra si la clienta de la cuenta tiene su asignación
+        // activa; se le ponía solo a cualquier cuenta (el permanente nace automático) y la lista de la TPV lo ofrecía a todas. A su
+        // dueña le sigue entrando por aquí, con la misma prioridad de antes (Codex r4: excluirlo del todo lo dejaba sólo con la
+        // prioridad de asignación, +100, y desplazaba otras promociones). El `OR` conserva lo sin origen (un `not` deja fuera el null).
+        {
+          OR: [
+            { source: null },
+            { source: { not: 'REFERRAL_TIER' } },
+            ...(customerId ? [{ customerDiscounts: { some: { customerId, active: true } } }] : []),
+          ],
+        },
+      ],
     },
-    orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }],
+    // hz:b269897f:D16 (Codex r1 #3): con la compra mínima medida tras los anteriores, el orden decide; `id` desempata igual siempre
+    // (cotizar y confirmar un pedido en línea leen en el mismo orden).
+    orderBy: [{ priority: 'desc' }, { stackPriority: 'desc' }, { id: 'asc' }],
   })
 
   // hz:6d7988af:D9: el tope cuenta también los usos que un cupón de ese descuento ya apartó en una venta sin pagar, como el cupón y
@@ -336,6 +393,10 @@ export async function getEligibleDiscounts(
 /** hz:2a215c44:D4: lo que lee la cajera al tocar un descuento que sólo se da con su código. */
 export const DESCUENTO_SOLO_CON_CODIGO = 'Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».'
 
+/** hz:9520ac8a:D4: lo que lee la cajera al poner en la cuenta de otra persona el premio de referidos de un cliente. */
+export const PREMIO_DE_OTRO_CLIENTE =
+  'Este descuento es el premio de referidos de un cliente: elige a ese cliente en la cuenta para aplicarlo.'
+
 /**
  * hz:2a215c44:D4 (founder, 8-dic: «a», como Toast): un descuento con algún cupón activo sólo se da tecleando su código; la caja no
  * lo ofrece ni lo pone a mano, salvo el que la clienta de la cuenta puede usar hoy como asignado (premio de referidos, descuento de
@@ -381,6 +442,8 @@ export async function getCustomerDiscounts(
     include: {
       discount: true,
     },
+    // hz:b269897f:D16 (Codex r1 #3): orden fijo, para que dos con la misma prioridad salgan siempre igual.
+    orderBy: [{ discountId: 'asc' }, { id: 'asc' }],
   })
 
   // D3 (3): el tope por clienta es el de la asignación (el esquema lo llama override) o, si no trae, el del catálogo. `usageCount`
@@ -510,8 +573,15 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
   // orden sin promos conserva su subtotal tal cual (que no siempre es la suma
   // de las líneas — órdenes legacy y contextos parciales dependen de eso).
   const renglonesDeLaCuenta = context.items // D4: el ámbito se anota sobre todos, también las líneas de promoción
+  // hz:39c8d06e:D5 (founder, 11-dic: «B»): un FIJO de toda la cuenta sí cae en el combo, así que se topa con la cuenta completa.
+  const subtotalDeLaCuenta = context.subtotal
   const conPromociones = context.items.some(i => i.orderPromotionId)
-  if (conPromociones) {
+  // 🔴 hz:6bbbf4a8:D1: la cortesía de TODA la cuenta sí regala el combo (como «Cortesía en la cuenta» del POS, D13 «b» y la cola sin red):
+  // su base es la cuenta entera y se reparte «con promociones» (`cuentaConLaFilaNueva`).
+  // La AUTOMÁTICA no: nada automático se encima a un combo (invariante 7 de promociones; Codex r1 #3). Se decide por cómo está
+  // configurada, la aplique el lote o la elija el gerente de la lista (Codex r2 #2): así guarda lo mismo que reparte en los dos.
+  const regalaLaCuenta = discount.type === 'COMP' && ALCANCE_DE_CUENTA.has(discount.scope) && !discount.isAutomatic
+  if (conPromociones && !regalaLaCuenta) {
     const elegibles = context.items.filter(i => !i.orderPromotionId)
     context = {
       ...context,
@@ -519,6 +589,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       subtotal: elegibles.reduce((sum, i) => sum + i.total, 0),
       // R8: lo regalado que queda en esa base sin promociones.
       subtotalRegalado: elegibles.reduce((sum, i) => sum + pesosRegalados(i), 0),
+      subtotalFueraDeCuenta: elegibles.reduce((sum, i) => sum + (i.fueraDeCuentaPesos ?? pesosRegalados(i)), 0),
     }
   }
 
@@ -544,7 +615,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
     alcance: (ALCANCE_DE_CUENTA.has(discount.scope) ? 'CUENTA' : 'DIRIGIDO') as AlcanceDeDescuento,
     pesosPorRenglon: applicableBase.pesos,
     // C1 (Codex r1 #4): con promociones, la base del % fueron los renglones con producto y sin promoción; el reparto usa ESA.
-    idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones ? context.items.map(i => i.id) : null,
+    idsBase: ALCANCE_DE_CUENTA.has(discount.scope) && conPromociones && !regalaLaCuenta ? context.items.map(i => i.id) : null,
     ambito,
     // D4 (hz:518a5782; Codex r1 #1): qué renglón entraba a su ámbito, con ESTA lectura (la de los pesos); el recálculo lo conserva.
     ambitoPorRenglon: ambito ? ambitoDeLosRenglones(renglonesDeLaCuenta, ambito) : null,
@@ -571,6 +642,7 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       ...reparto,
       pesosPorRenglon: bogoResult.pesosPorRenglon,
       reduceImpuesto: discount.applyBeforeTax,
+      dosPorUno: true,
     }
   }
 
@@ -581,7 +653,12 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
       amount = porcentajeEnCentavos(aCentavos(baseDelPorcentaje(discount, context, applicableBase)), discount.value) / 100
       break
     case 'FIXED_AMOUNT':
-      amount = Math.min(discount.value, applicableBase.amount) // Can't discount more than the base
+      // Can't discount more than the base (la de toda la cuenta, con combos, si es de cuenta y no es automático: hz:39c8d06e:D5; un
+      // automático nunca se le encima a un combo, ver arriba).
+      amount = Math.min(
+        discount.value,
+        ALCANCE_DE_CUENTA.has(discount.scope) && !discount.isAutomatic ? subtotalDeLaCuenta : applicableBase.amount,
+      )
       break
     case 'COMP':
       amount = applicableBase.amount // 100% off
@@ -612,16 +689,18 @@ export function calculateDiscountAmount(discount: DiscountCandidate['discount'],
 }
 
 /**
- * R8 (founder, 2-oct; acotado por Codex r3 V6): la base de un % de cuenta, o por artículo o categoría, sin lo ya regalado.
- * SÓLO eso: la elegibilidad, el mínimo de compra, el fijo, la cortesía, los extras y el 2×1 siguen con la base de hoy —
- * cambiarlos sería otra decisión comercial (residual R10).
+ * R8 (founder, 2-oct; acotado por Codex r3 V6): la base de un % por artículo o categoría, sin lo ya regalado. Un % de CUENTA, desde
+ * hz:feb65e93:D1 (founder: D6 27-oct, 6-dic), sobre lo ya rebajado de cada renglón: sin su descuento propio ni lo dirigido, la misma
+ * regla que el recálculo (`importesDeLasFilas`). SÓLO la base del %: la elegibilidad, el mínimo de compra, el fijo, la cortesía, los
+ * extras y el 2×1 siguen con la base de hoy.
  */
 function baseDelPorcentaje(
   discount: DiscountCandidate['discount'],
   context: OrderContext,
   base: { amount: number; itemIds: string[] },
 ): number {
-  if (discount.scope === 'ORDER' || discount.scope === 'CUSTOMER_GROUP') return Math.max(0, base.amount - (context.subtotalRegalado ?? 0))
+  if (discount.scope === 'ORDER' || discount.scope === 'CUSTOMER_GROUP')
+    return Math.max(0, base.amount - (context.subtotalFueraDeCuenta ?? context.subtotalRegalado ?? 0))
   if (discount.scope === 'ITEM' || discount.scope === 'CATEGORY') {
     const regalado = context.items.filter(i => base.itemIds.includes(i.id)).reduce((s, i) => s + pesosRegalados(i), 0)
     return Math.max(0, base.amount - regalado)
@@ -910,12 +989,15 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
   // D1 (hz:6d7988af): la pieza que regaló un premio de sellos también está regalada (su fila no marca el renglón), con la MISMA regla
   // que el recálculo (`regaladoPorRenglon`): el premio va antes que los %.
   const regalado = regaladoPorRenglon(order.items, order.orderDiscounts)
+  // hz:feb65e93:D1: y la base de un % de cuenta, sobre lo ya rebajado de cada renglón (la regla del recálculo).
+  const fueraDeCuenta = fueraDeLaBaseDeCuenta(order.items, order.orderDiscounts)
   return {
     orderId: order.id,
     venueId: order.venueId,
     customerId: order.customerId ?? undefined,
     subtotal: Number(order.subtotal),
     subtotalRegalado: order.items.reduce((s, item) => s + (regalado.get(item.id) ?? 0), 0) / 100,
+    subtotalFueraDeCuenta: order.items.reduce((s, item) => s + (fueraDeCuenta.get(item.id) ?? 0), 0) / 100,
     // D16 (spec §4.8): el contrato y el impuesto de la cabecera y de cada renglón (el `include` ya los trae).
     contratoDePrecio: order.contratoDePrecio ?? null,
     taxAmount: Number(order.taxAmount ?? 0),
@@ -934,6 +1016,7 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
         taxAmount: Number(item.taxAmount ?? 0),
         regalado: estaRegalado(item),
         regaladoPesos: (regalado.get(item.id) ?? 0) / 100,
+        fueraDeCuentaPesos: (fueraDeCuenta.get(item.id) ?? 0) / 100,
         modifiers: item.modifiers
           .filter(m => m.modifier) // Skip modifiers that were deleted
           .map(m => ({
@@ -972,14 +1055,25 @@ function cuentaConLaFilaNueva(
           ambito: discount.ambito ?? null,
           ambitoPorRenglon: discount.ambitoPorRenglon ?? null,
           tope: discount.tope ?? null,
+          // hz:2a215c44:D6: el fijo de D1 (abajo, `fijoDirigido`) lo declara, para que un recálculo lo baje si pierde lugar. El 2×1 no.
+          guardaLoQueCabe: discount.type === 'FIXED_AMOUNT' && !discount.dosPorUno,
         })
-      : nuevoRepartoDeCuenta({ conPromociones: false, base: discount.idsBase ?? null, tope: discount.tope ?? null })),
+      : nuevoRepartoDeCuenta({
+          // hz:39c8d06e:D5 (founder, 11-dic: «B»): el fijo de TODA la cuenta rebaja también el combo, como el POS y Square (visto): va a
+          // todos los renglones de HOY, sin base. hz:6bbbf4a8:D1: la cortesía de toda la cuenta también va al combo (su importe ya lo
+          // cuenta, `calculateDiscountAmount`, y su `idsBase` es nulo). El % de cuenta deja fuera las promociones (D5 de hz:518a5782) y un
+          // AUTOMÁTICO también: nunca se le encima a un combo (`calculateDiscountAmount`).
+          conPromociones: (discount.type === 'FIXED_AMOUNT' || discount.type === 'COMP') && !discount.isAutomatic,
+          base: discount.type === 'FIXED_AMOUNT' && !discount.isAutomatic ? null : (discount.idsBase ?? null),
+          tope: discount.tope ?? null,
+        })),
     // Codex r2 N3: la fila PARTICIPA en D16 aunque su reducción resulte 0; así un re-reparto posterior la recalcula.
     ...(discount.reduceImpuesto && order.contratoDePrecio === 'IVA_APARTE' ? { reduceImpuesto: true } : {}),
   }
   // Una cuenta sin renglones (anterior a B2, un cobro sin productos) no tiene de dónde re-derivar: guarda lo evaluado, como antes.
-  if (renglones.length === 0) return { pedido, repartoNuevo, descuento: alreadyDiscounted + pedido, noRebajaNada: false }
-  const provisional = {
+  if (renglones.length === 0)
+    return { pedido, repartoNuevo, descuento: alreadyDiscounted + pedido, noRebajaNada: false, fijoDirigido: false }
+  const evaluado = {
     id: '~nueva',
     type: discount.type,
     value: discount.value,
@@ -988,17 +1082,37 @@ function cuentaConLaFilaNueva(
     reparto: repartoNuevo,
     createdAt: new Date(),
   }
+  // 🔴 hz:2a215c44:D1 (founder 8-dic: «A»): un FIJO dirigido (de producto, categoría o extras) no se re-deriva, así que guarda lo que el
+  // reparto le pone como la fila más nueva, nunca más, y así se queda (quitar otro descuento después no lo agranda). Antes guardaba lo
+  // evaluado aunque sus renglones ya estuvieran rebajados (100 % a A y $50 fijo a A ⇒ $50 guardados, $0 repartidos, la cuenta $50 abajo).
+  // Lo que le cabe se mide con las demás filas como quedan SIN él (Codex r3 #1, r4 #1): con su importe, el tope de exceso recortaba otro %
+  // y le abría un lugar que desaparecía al guardar menos. El 2×1 (también el de «Monto fijo»), las cortesías y el fijo de cuenta siguen
+  // como hoy (R10: un 2×1 cuenta lo regalado para armar el par; ver la deuda de D1).
+  // 🔴 hz:6bbbf4a8:D2: lo mismo para el fijo y la cortesía AUTOMÁTICOS de toda la cuenta: no tocan el combo, y topados contra TODA la
+  // cuenta guardaban de más (50 % y $250 sobre A + B + combo: $200 guardados, $100 repartidos) y la cabecera se comía el combo. Al aplicarse
+  // guardan lo que les cabe y así se quedan (como el fijo dirigido). Lo de después (anular, regalar) sigue como hoy: ver la deuda de D2.
+  const fijoDirigido =
+    (discount.type === 'FIXED_AMOUNT' && repartoNuevo.alcance === 'DIRIGIDO' && !discount.dosPorUno) ||
+    ((discount.type === 'FIXED_AMOUNT' || discount.type === 'COMP') && repartoNuevo.alcance === 'CUENTA' && !!discount.isAutomatic)
+  let cabe = pedido
+  if (fijoDirigido) {
+    const { montosRederivados: sinEl } = importesDeLasFilas(renglones, [...filas, { ...evaluado, amount: 0 }])
+    const conMontos = [...filas.map(f => (sinEl.has(f.id) ? { ...f, amount: sinEl.get(f.id)! } : f)), evaluado]
+    const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(sinEl.keys()) }).get(evaluado.id)
+    cabe = Math.min(pedido, Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0) / 100)
+  }
+  const provisional = { ...evaluado, amount: cabe }
   const enMemoria = [...filas, provisional]
   const { montosRederivados: montos, descuento } = importesDeLasFilas(renglones, enMemoria)
   // Lo que la fila nueva REPARTIRÍA tras el recálculo (no sólo su importe): un % de cuenta cuyos renglones ya están cubiertos guarda su
-  // importe pero no rebaja ningún producto (Codex r8 #2). Sólo para lo que se re-deriva (un %); el fijo es hz:2a215c44:D1.
-  let noRebajaNada = false
+  // importe pero no rebaja ningún producto (Codex r8 #2). Un fijo dirigido que no cabe tampoco rebaja nada (D1).
+  let noRebajaNada = fijoDirigido && aCentavos(cabe) <= 0
   if (montos.has(provisional.id)) {
     const conMontos = enMemoria.map(f => (montos.has(f.id) ? { ...f, amount: montos.get(f.id)! } : f))
     const final = repartosDeLaOrden(renglones, conMontos, { rederivadas: new Set(montos.keys()) }).get(provisional.id)
     noRebajaNada = Object.values(final?.renglones ?? {}).reduce((suma, c) => suma + c, 0) <= 0
   }
-  return { pedido, repartoNuevo, descuento, noRebajaNada }
+  return { pedido: cabe, repartoNuevo, descuento, noRebajaNada, fijoDirigido }
 }
 
 // 🔴 S9 (P2-5; Codex r1 P1, ruling del controlador): la cuenta de un folio anulado y revivido conserva el precio que vio la clienta.
@@ -1050,13 +1164,14 @@ async function evaluateOrderDiscounts(
 
   const conservaSuPrecio = conservaElPrecioQueVio(order)
 
-  // Get eligible automatic discounts
-  const eligibleDiscounts = await getEligibleDiscounts(order.venueId, order.customerId ?? undefined, context.subtotal, db)
+  // Get eligible automatic discounts. D16 (hz:b269897f): el mínimo contra lo que queda tras los descuentos ya puestos.
+  const baseDelMinimo = baseDeLaCompraMinima(order)
+  const eligibleDiscounts = await getEligibleDiscounts(order.venueId, order.customerId ?? undefined, baseDelMinimo, db)
 
   // Also get customer-specific discounts if customer is identified
   let customerDiscounts: DiscountCandidate['discount'][] = []
   if (order.customerId && !conservaSuPrecio) {
-    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, context.subtotal, db)
+    customerDiscounts = await getCustomerDiscounts(order.venueId, order.customerId, baseDelMinimo, db)
   }
 
   return descuentosQueEntran(context, eligibleDiscounts, customerDiscounts, conservaSuPrecio, forceDiscountId)
@@ -1102,7 +1217,7 @@ function descuentosQueEntran(
     const calculation = calculateDiscountAmount(discount, context)
 
     if (calculation.amount > 0) {
-      results.push(calculation)
+      results.push(discount.minPurchaseAmount != null ? { ...calculation, compraMinima: discount.minPurchaseAmount } : calculation)
 
       if (!discount.isStackable) {
         appliedNonStackable = true
@@ -1180,7 +1295,7 @@ export async function applyDiscountToOrder(
             where: { id: discountId, venueId: order.venueId, active: true },
             select: { id: true },
           })
-          if (!catalog) throw new NotFoundError('Discount not found or inactive')
+          if (!catalog) throw new NotFoundError('Este descuento ya no está disponible')
           // D4: con cupón activo, sólo si es el asignado que esta clienta puede usar hoy (la misma regla que su lista).
           if ((await conCuponActivo(tx, [discountId])).size > 0) {
             const suyos = order.customerId ? await getCustomerDiscounts(order.venueId, order.customerId, Number(order.subtotal), tx) : []
@@ -1189,14 +1304,14 @@ export async function applyDiscountToOrder(
             }
           }
         } else if (order.orderDiscounts.some(od => od.discountId === discountId && !esFilaDeValeV7(od.reparto))) {
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Discount already applied to this order' }
+          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento ya está en la cuenta' }
         }
 
         // `forceDiscountId`: a hand-picked rule is not automatic; every other eligibility and stacking rule still runs.
         const fresh = (await evaluateOrderDiscounts(order, discountId, tx)).find(d => d.discountId === discountId)
         if (!fresh) {
-          if (picked) throw new BadRequestError('This discount cannot be applied to this order')
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'This discount cannot be applied to this order' }
+          if (picked) throw new BadRequestError('Este descuento no aplica a esta cuenta')
+          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Este descuento no aplica a esta cuenta' }
         }
 
         // D1 (hz:f34960c5:D1): el tipo se lee aquí, bajo el candado; regalar la cuenta pide el permiso de cortesía, como D14 y `/comp`.
@@ -1204,7 +1319,12 @@ export async function applyDiscountToOrder(
         // D2 (hz:f34960c5:D2): «requiere aprobación» sólo lo cumple una cortesía, aprobada con `orders:comp`. Para otro tipo no hay
         // todavía permiso que apruebe: se rechaza aunque llegue un autorizador (antes valía cualquier id que mandara la app).
         if (fresh.requiresApproval && fresh.type !== 'COMP') {
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'This discount requires manager approval' }
+          return {
+            success: false,
+            amount: 0,
+            newOrderTotal: Number(order.total),
+            error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
+          }
         }
         // Aquí una COMP ya trae `orders:comp` verificado: ésa ES la aprobación, aunque no quede autorizador registrado (dueño de la
         // organización sin membresía en la sucursal, como la cortesía manual).
@@ -1257,7 +1377,7 @@ async function applyEvaluatedDiscount(
       success: false,
       amount: 0,
       newOrderTotal: Number(order.total),
-      error: 'Discount already applied to this order',
+      error: 'Este descuento ya está en la cuenta',
     }
   }
 
@@ -1267,7 +1387,7 @@ async function applyEvaluatedDiscount(
       success: false,
       amount: 0,
       newOrderTotal: Number(order.total),
-      error: 'This discount requires manager approval',
+      error: 'Este descuento requiere aprobación: no se puede aplicar desde la terminal',
     }
   }
 
@@ -1302,14 +1422,17 @@ async function applyEvaluatedDiscount(
   await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   const renglones = await renglonesParaReparto(tx, orderId)
   const recalcula = renglones.length > 0
-  const { pedido, repartoNuevo, noRebajaNada } = cuentaConLaFilaNueva(
+  // hz:2a215c44:D1: un FIJO dirigido ya viene con lo que le cabe (`pedido`, medido en `cuentaConLaFilaNueva`); si no le cabe nada, tampoco
+  // se pone en el lote (un % en $0 sí, porque puede crecer, D5; un fijo nunca crecería).
+  const { pedido, repartoNuevo, noRebajaNada, fijoDirigido } = cuentaConLaFilaNueva(
     order,
     discount,
     renglones,
     recalcula ? await filasDeLaOrden(tx, orderId) : [],
   )
+  const guardar = pedido
   const enLote = deferredUses !== undefined // sólo el lote automático difiere sus contadores
-  if (noRebajaNada && !enLote) {
+  if (noRebajaNada && (!enLote || fijoDirigido)) {
     return {
       success: false,
       amount: 0,
@@ -1326,7 +1449,7 @@ async function applyEvaluatedDiscount(
       type: discount.type,
       name: discount.name,
       value: discount.value,
-      amount: pedido, // un % lo re-deriva el recálculo de abajo, en esta misma transacción
+      amount: guardar, // un % lo re-deriva el recálculo de abajo, en esta misma transacción; lo demás, lo que le cupo (D1)
       // D16: nace en 0 —la escribe la sincronización de abajo—; con la vista previa aquí, el tope de cabecera (impuesto +
       // Σ guardadas) se inflaba y el IVA se restaba dos veces.
       taxReduction: 0,
@@ -1341,16 +1464,41 @@ async function applyEvaluatedDiscount(
   const filas = await filasDeLaOrden(tx, orderId)
   const { montosRederivados, descuento } = recalcula
     ? importesDeLasFilas(renglones, filas)
-    : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + pedido }
+    : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + guardar }
   // ponytail: el lote automático recalcula la cuenta una vez por descuento (filas × descuentos escrituras); con decenas de automáticos
   // acumulables en una cuenta, recalcular una sola vez al final del lote.
   const sincronizado = await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })
-  const appliedAmount = montosRederivados.get(orderDiscount.id) ?? pedido
+  // D1 (Codex r5 #1): medirlo sin él puede diferir del reparto final por un centavo de redondeo (el tope de exceso movió un % que reparte
+  // por centavos). El fijo se queda con lo que de verdad repartió: bajarlo a eso no mueve el reparto de nadie (no cupo, así que sus
+  // renglones ya están llenos), y la cabecera baja lo mismo. Si no repartió nada, a mano se deshace todo (sin fila ni uso).
+  const repartio = Object.values(sincronizado.repartos.get(orderDiscount.id)?.renglones ?? {}).reduce((s, c) => s + c, 0)
+  const medido = recalcula && fijoDirigido ? Math.max(0, aCentavos(guardar) - repartio) : 0
+  // hz:2a215c44:D6: la regla única (`importesDeLasFilas`) ya baja el fijo marcado a lo que reparte, y `descuento` ya lo trae; aquí sólo
+  // se resta lo que ella no bajó (sin esto, la cabecera restaba dos veces ese centavo).
+  const sobra = medido > 0 ? Math.max(0, aCentavos(montosRederivados.get(orderDiscount.id) ?? guardar) - repartio) : 0
+  // Codex r6 #2: en el lote, un fijo que no repartió nada se quita (sin fila ni uso, como al tocarlo a mano); la cabecera de abajo ya lo
+  // descuenta entero (`sobra`). El centavo que eso puede regresarle a otro % en la siguiente ronda es el límite aceptado de D1 (founder,
+  // 9-dic: «lo que tú consideres»; docs/audit/huecos-extremadamente-raros.md): el aviso de abajo mide cuántas veces pasa.
+  const fueraDelLote = medido > 0 && repartio <= 0 && enLote
+  if (medido > 0) {
+    if (repartio <= 0 && !enLote)
+      throw new BadRequestError(`El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`)
+    if (fueraDelLote) await tx.orderDiscount.delete({ where: { id: orderDiscount.id } })
+    else await tx.orderDiscount.update({ where: { id: orderDiscount.id }, data: { amount: repartio / 100 } })
+    logger.warn('[D1] Un fijo de producto repartió menos de lo medido; se guardó lo repartido (centavo de redondeo)', {
+      orderId,
+      discountId: discount.discountId,
+      medidoCentavos: aCentavos(guardar),
+      repartidoCentavos: repartio,
+      enLote,
+    })
+  }
+  const appliedAmount = medido > 0 ? repartio / 100 : (montosRederivados.get(orderDiscount.id) ?? aCentavos(guardar) / 100)
   // D16 (spec §4.8; Codex r1 #1, #2, r3 V3): la reducción de la fila nueva la calcula y la escribe SÓLO la sincronización —con
   // el reparto FINAL, sobre el importe ya recortado, en Decimal, con un redondeo y topada al impuesto que la orden trae—, igual
   // que la de las filas anteriores, para CUENTA y DIRIGIDO. Aquí sólo se suma lo que movió: calcularla también aquí la restaba
   // dos veces ($100 + $16 con $10 de descuento quedaba en IVA $12.80).
-  const newDiscountAmount = descuento
+  const newDiscountAmount = (aCentavos(descuento) - sobra) / 100
   const newTaxAmount = new Prisma.Decimal(order.taxAmount).plus(sincronizado.impuestoDevuelto)
   // 🔴 MONEY: el total sale de `computeStoredOrderTotal` —la ÚNICA definición de la regla—
   // y no de una suma escrita aquí. Escrita aquí OMITÍA `serviceChargeAmount`, que el schema
@@ -1382,6 +1530,14 @@ async function applyEvaluatedDiscount(
       remainingBalance: Math.max(0, newTotal - Number(order.paidAmount)),
     },
   })
+
+  if (fueraDelLote)
+    return {
+      success: false,
+      amount: 0,
+      newOrderTotal: newTotal,
+      error: `El descuento "${discount.name}" no rebaja nada en esta cuenta, así que no se aplicó`,
+    }
 
   // Increment discount usage counter — the automatic batch defers it (see `applyAutomaticDiscounts`)
   if (deferredUses) deferredUses.push(discount.discountId)
@@ -1457,7 +1613,7 @@ export async function removeDiscountFromOrder(
         })
 
         if (!orderDiscount) {
-          return { success: false, amount: 0, newOrderTotal: 0, error: 'Discount not found on this order' }
+          return { success: false, amount: 0, newOrderTotal: 0, error: 'Ese descuento ya no está en la cuenta' }
         }
         // Tarjeta na24531d: la fila que nació al cobrar vales V7 (marcada) no se quita desde la caja (cancelar y volver a armar).
         rechazarSiQuitaUnDescuentoDeVale(orderDiscount)
@@ -1519,16 +1675,15 @@ export async function removeDiscountFromOrder(
         }).toNumber()
 
         // B (Codex r5 #1): re-derivar puede BAJAR la cuenta (dos % que nacieron sobre lo que quedaba vuelven a su % de la cuenta). La
-        // TPV, a diferencia del móvil, deja quitar con un abono: si la cuenta quedara abajo de lo ya cobrado, se cobró de más sin
-        // devolución registrada. Se rechaza ANTES de guardar (la transacción revierte devoluciones y borrado) y se dice qué hacer.
-        const cobrado = Number(order.paidAmount ?? 0)
-        if (cobrado > 0 && newTotal < cobrado) {
-          throw new BadRequestError(
-            `Al quitar este descuento los demás se vuelven a calcular y la cuenta quedaría en $${newTotal.toFixed(2)}, menos de los $${cobrado.toFixed(2)} que ya se cobraron. Primero reembolsa lo cobrado y luego quita el descuento.`,
-            'QUITAR_DESCUENTO_BAJO_LO_COBRADO',
-            { totalNuevo: newTotal, cobrado },
-          )
-        }
+        // TPV, a diferencia del móvil, deja quitar con un abono. D3 «D»: la puerta de todo lo que baja el total, con lo cobrado de los
+        // cobros registrados (no sólo la cabecera, Codex r6 #1) y sin propina. Antes de guardar: la transacción revierte todo.
+        await alBajarElTotalEnTx(tx, {
+          venueId: order.venueId,
+          orderId,
+          cabecera: order,
+          antesSinPropina: totalSinPropinaDeLaCabecera(order),
+          nuevoSinPropina: new Prisma.Decimal(newTotal).minus(order.tipAmount ?? 0),
+        })
 
         await tx.order.update({
           where: { id: orderId },
@@ -1663,6 +1818,7 @@ export async function aplicarDescuentosDelMotorEnTx(
   const seSalta = esOrdenImportada(order) || esPedidoDePlataforma(order) || tieneRenglonDeTarjeta(order.items)
   const discounts = seSalta ? [] : await evaluateOrderDiscounts(order, undefined, tx)
   const usedDiscountIds: string[] = []
+  const filaDeCadaUno: (string | undefined)[] = [] // la fila que creó cada uno de `applied`, en el mismo orden
 
   for (const discount of discounts) {
     // Skip discounts requiring approval in automatic mode
@@ -1672,11 +1828,37 @@ export async function aplicarDescuentosDelMotorEnTx(
 
     const current = await tx.order.findUnique({ where: { id: orderId, venueId: order.venueId }, include: { orderDiscounts: true } })
     if (!current) throw new NotFoundError('Order not found')
+    // hz:b269897f:D16: cada uno con mínimo se mide contra lo que dejó el anterior del lote (la cuenta releída bajo el mismo candado),
+    // como si la CAJERA los pusiera uno por uno; si ya no llega, no se pone.
+    if (
+      discount.compraMinima != null &&
+      baseDeLaCompraMinima({
+        items: await renglonesParaReparto(tx, orderId),
+        orderDiscounts: current.orderDiscounts,
+        discountAmount: current.discountAmount,
+      }) < discount.compraMinima
+    )
+      continue
     const outcome = await applyEvaluatedDiscount(tx, current, discount, audits, o.appliedById, undefined, usedDiscountIds)
 
     if (outcome.success) {
       applied.push(discount)
+      filaDeCadaUno.push(outcome.orderDiscountId)
     }
+  }
+  // hz:feb65e93:D1 (Codex r3 #1): cada uno informa lo que su fila guardó al terminar el lote, no lo evaluado antes de aplicarlo: en
+  // cascada, el segundo % va sobre lo que dejó el primero (50 % y 20 % de $100 guardan $50 y $10, no $50 y $20), y uno dirigido que entra
+  // después baja la base de un % de cuenta anterior.
+  if (applied.length > 0) {
+    const guardadas = await tx.order.findUnique({
+      where: { id: orderId, venueId },
+      select: { orderDiscounts: { select: { id: true, amount: true } } },
+    })
+    const importe = new Map(guardadas?.orderDiscounts.map(f => [f.id, Number(f.amount)]))
+    applied.forEach((d, i) => {
+      const guardado = importe.get(filaDeCadaUno[i] ?? '')
+      if (guardado !== undefined) applied[i] = { ...d, amount: guardado }
+    })
   }
 
   // Usage counters go LAST and in ascending id order, so two batches never lock the same Discount rows in opposite
@@ -1759,11 +1941,14 @@ export async function applyManualDiscount(
       }
     }
 
+    // hz:f0b1dac7:D3 (Codex r1 #1): el 100 % de toda la cuenta es la cortesía de toda la cuenta. Así la manda el botón «Cortesía» de
+    // «Órdenes» en las TPV 2.12–2.20; se guarda como cortesía (esas TPV la pintan como 100 %) y regala también el combo (hz:6bbbf4a8:D1).
+    const cortesia = type === 'COMP' || (type === 'PERCENTAGE' && value === 100)
     let amount = 0
     switch (type) {
       case 'PERCENTAGE':
         if (value < 0 || value > 100) {
-          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'Percentage must be 0-100' }
+          return { success: false, amount: 0, newOrderTotal: Number(order.total), error: 'El porcentaje debe estar entre 0 y 100' }
         }
         // D2: en centavos enteros, mitad hacia arriba (antes $2.13 por 10 % de $21.35).
         amount = porcentajeEnCentavos(aCentavos(remainingDiscountable), value) / 100
@@ -1781,44 +1966,65 @@ export async function applyManualDiscount(
     // Defensa final: el monto nunca puede exceder lo que queda por descontar.
     amount = Math.min(Math.round(amount * 100) / 100, remainingDiscountable)
 
-    // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es regalar la cuenta, aunque sea un % o un fijo.
-    // En centavos y con ESTE importe, no con el % del cliente (Codex r1 #1). La propina y el cargo por servicio no cuentan (r1 #2).
-    const regala = Math.round(amount * 100) >= Math.round(remainingDiscountable * 100)
-    if (regala && type !== 'COMP') {
-      if (!puedeRegalar) throw new RegaloSinPermisoError()
-      // Codex r2 #2: en un regalo nunca queda el `authorizedById` del cliente; sin autorizador verificado, queda vacío.
-      authorizedById = autorizadorSiRegala
-    }
-
     // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
     await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
     // Create order discount record (no discountId since it's manual)
     const orderDiscount = await tx.orderDiscount.create({
       data: {
         orderId,
-        type,
+        type: cortesia ? 'COMP' : type,
         name,
         value,
         amount,
         taxReduction: 0, // Manual discounts don't adjust tax by default
         isAutomatic: false,
         isManual: true,
-        isComp: type === 'COMP',
+        isComp: cortesia,
         compReason,
         appliedById,
-        authorizedById,
-        // B2 (spec §4.1, D7): % o fijo de lo que queda, con las promociones en la base; se reparte sobre la cuenta.
-        reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true })),
+        // `authorizedById` se escribe abajo, cuando el recálculo dice si es un regalo (el del cliente nunca queda en un regalo).
+        // hz:f0b1dac7:D3: el % de toda la cuenta deja fuera los combos (founder 8-dic «A», D5 de hz:518a5782), como el cupón y el POS;
+        // el fijo y la cortesía de toda la cuenta sí los rebajan (founder 11-dic «B», hz:6bbbf4a8:D1).
+        reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: cortesia || type !== 'PERCENTAGE' })),
       },
     })
+    // hz:f0b1dac7:D3: el importe del % sale de la MISMA regla que la siguiente ronda (`importesDeLasFilas`), como el cupón
+    // (hz:9520ac8a:D2). Antes guardaba el % con el combo y el siguiente recálculo lo bajaba: la cuenta subía después. El fijo no
+    // recalcula las demás filas, como siempre (Codex r1 #2).
+    const renglones = type === 'FIXED_AMOUNT' ? [] : await renglonesParaReparto(tx, orderId)
+    const recalcula = renglones.length > 0
+    let filas = recalcula ? await filasDeLaOrden(tx, orderId) : []
+    const { montosRederivados, descuento: rederivado } = recalcula
+      ? importesDeLasFilas(renglones, filas)
+      : { montosRederivados: new Map<string, number>(), descuento: alreadyDiscounted + amount }
+    let descuento = rederivado
+    if (montosRederivados.has(orderDiscount.id)) amount = montosRederivados.get(orderDiscount.id)!
+    // Codex r1 #2: la cortesía completa lo que la ronda deja: un % guardado antes del arreglo (con el combo) baja en la ronda, y la
+    // cuenta debe seguir en $0 ahora y después.
+    const falta = cortesia && recalcula ? aCentavos(subtotal) - aCentavos(descuento) : 0
+    if (falta > 0) {
+      amount = (aCentavos(amount) + falta) / 100
+      descuento = (aCentavos(descuento) + falta) / 100
+      await tx.orderDiscount.update({ where: { id: orderDiscount.id }, data: { amount } })
+      filas = filas.map(f => (f.id === orderDiscount.id ? { ...f, amount: new Prisma.Decimal(amount) } : f))
+    }
+    // Codex r1 #3: lo que no rebaja ni un centavo no se guarda (un % que la columna redondea a 0, un fijo de $0.001). Rechazar deshace
+    // la transacción: no queda la fila.
+    if (aCentavos(amount) <= 0) throw new BadRequestError('El descuento no rebaja nada en esta cuenta, así que no se aplicó.')
+    // hz:e0b12f00:D1 (founder, 6-nov): dejar en $0 lo que queda de los productos es regalar la cuenta, aunque sea un % o un fijo.
+    // Se decide con el resultado del recálculo, no con una predicción (como el POS): un 99 % con un combo no regala la cuenta. La
+    // propina y el cargo por servicio no cuentan (Codex r1 #2).
+    const regala = aCentavos(subtotal) - aCentavos(descuento) <= 0 && type !== 'COMP'
+    if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
+    // Codex r2 #2: en un regalo nunca queda el `authorizedById` del cliente; sin autorizador verificado, queda vacío.
+    const autorizo = regala ? autorizadorSiRegala : authorizedById
+    if (autorizo) await tx.orderDiscount.update({ where: { id: orderDiscount.id }, data: { authorizedById: autorizo } })
     // B2b (D16): la sincronización ya escribió en `Order.taxAmount` lo que devolvió al re-repartir las filas marcadas.
-    const sincronizado = await sincronizarRepartos(tx, orderId)
+    const sincronizado = await sincronizarRepartos(tx, orderId, recalcula ? { renglones, filas, montosRederivados } : undefined)
 
-    // Update order totals. `amount <= remainingDiscountable` garantiza que newDiscountAmount
-    // nunca supere el subtotal, así que el total no puede quedar negativo; el clamp de la
-    // mercancía que hace `computeStoredOrderTotal` es cinturón-y-tirantes por si alguien
-    // cambia el cálculo de arriba.
-    const newDiscountAmount = alreadyDiscounted + amount
+    // Update order totals. El recálculo topa el exceso y `amount <= remainingDiscountable`, así que el total no queda
+    // negativo; el clamp de la mercancía que hace `computeStoredOrderTotal` es cinturón-y-tirantes.
+    const newDiscountAmount = descuento
     // 🔴 MONEY: misma regla compartida — sin ella este camino omitía `serviceChargeAmount`.
     // 🔴 MONEY: un cargo por servicio PORCENTUAL se mueve CON la base (subtotal − descuentos),
     // y `order.serviceChargeAmount` es el snapshot CONGELADO. Regla compartida en

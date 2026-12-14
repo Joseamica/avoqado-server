@@ -8,6 +8,7 @@ import prisma from '../../../utils/prismaClient'
 import { OPERATIONAL_VENUE_STATUSES } from '../../../lib/venueStatus.constants'
 import { isSessionAliveCached } from '../../../services/auth/sessionCache'
 import { onWithContext } from '../../../observability/socketContext'
+import { esSuperadminReal, superadminPorConfirmar } from '../../../services/access/rolVigente'
 
 /**
  * Cada cuánto se revalida, SOBRE EL MISMO SOCKET, que la sesión sigue viva y que
@@ -182,6 +183,14 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
       }
     }
 
+    // hz:89b928ef:D1: el token dice SUPERADMIN (o trae «Ver como») por cómo era al emitirse; se confirma en la base antes de
+    // que el puesto salte la revisión de sucursal de abajo. Si la base truena, cae al catch: no conecta (falla cerrado).
+    const superadmin = superadminPorConfirmar(decoded)
+    if (superadmin && !(await esSuperadminReal(superadmin))) {
+      logger.warn('Socket connection rejected: no longer SUPERADMIN', { correlationId, socketId: socket.id, staffId: superadmin })
+      return next(new SocketAuthenticationError('Ya no eres SUPERADMIN. Inicia sesión de nuevo.', socket.id, correlationId))
+    }
+
     // Security Enhancement: Verify venue is operational before allowing connection
     // This prevents TPV at suspended venues from maintaining active socket connections
     // EXCEPTION: SUPERADMIN can connect to any venue for management purposes
@@ -201,6 +210,11 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
 
         return next(new SocketAuthorizationError('Venue is not operational. Contact support for assistance.', socket.id, correlationId))
       }
+    }
+
+    // hz:89b928ef:D1 (Codex r3): las consultas de arriba pueden tardar; si el token venció mientras tanto, no se abre.
+    if (typeof decoded.exp === 'number' && Date.now() >= decoded.exp * 1000) {
+      return next(new SocketAuthenticationError('Invalid or expired token', socket.id, correlationId))
     }
 
     // Create socket auth context (extends the existing AuthContext pattern)
@@ -243,6 +257,13 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
           socket.disconnect(true)
         }
 
+        // hz:89b928ef:D1 (Codex r2 #3): si la conexión se cayó mientras este middleware esperaba a la base, Socket.IO la
+        // descarta sin emitir «disconnect» y este intervalo quedaría vivo hasta el vencimiento (30 días en la TPV).
+        if (!socket.connected) {
+          clearInterval(intervaloRevalidacion)
+          return
+        }
+
         try {
           // Sólo si el token trae `sid` — un legacy no tiene sesión que consultar, pero
           // SÍ tiene `exp`, que se comprueba abajo sin importar `sid`.
@@ -254,8 +275,35 @@ export const socketAuthenticationMiddleware = async (socket: AuthenticatedSocket
             }
           }
 
+          // Codex r2 #2: el vencimiento (sólo el reloj) va antes de esperar a la base.
           if (Date.now() >= decoded.exp! * 1000) {
             cerrar('token expired')
+            return
+          }
+
+          // hz:89b928ef:D1 (Codex r1 #4): un «no» de la base corta; una FALLA de la base no (la TPV no reconecta sola tras
+          // un cierre del servidor): se vuelve a preguntar en la siguiente vuelta.
+          if (superadmin) {
+            let sigue = true
+            try {
+              sigue = await esSuperadminReal(superadmin)
+            } catch (error) {
+              logger.warn('Socket SUPERADMIN check failed; retrying next revalidation', {
+                correlationId,
+                socketId: socket.id,
+                staffId: superadmin,
+                error: error instanceof Error ? error.message : 'Unknown error',
+              })
+            }
+            if (!sigue) {
+              cerrar('no longer SUPERADMIN', { staffId: superadmin })
+              return
+            }
+            // Codex r3: la consulta pudo tardar; si el token venció mientras tanto, se corta en esta misma vuelta.
+            if (Date.now() >= decoded.exp! * 1000) {
+              cerrar('token expired')
+              return
+            }
           }
         } catch (error) {
           // Falla CERRADO: si no se puede confirmar que la sesión sigue viva (la base

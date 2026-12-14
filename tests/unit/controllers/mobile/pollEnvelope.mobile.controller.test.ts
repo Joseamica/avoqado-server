@@ -127,6 +127,7 @@ it('las huellas se piden con el id que devolvió la BASE, y con la solicitud com
     terminal: expect.objectContaining({ id: 't1' }),
     hasRequest: true,
     staffId: 's1', // la persona de la sesión: su versión del PIN entra a la huella si el candado está prendido
+    salidaDeLaCaja: {}, // varias cajas: el orquestador la llena sólo para una app nueva
   })
   await request(app()).get(URL).set(headers) // la fila de siempre, sin solicitud
   expect(collectPollFingerprintsMock).toHaveBeenLastCalledWith({
@@ -134,6 +135,7 @@ it('las huellas se piden con el id que devolvió la BASE, y con la solicitud com
     terminal: expect.objectContaining({ id: 't1' }),
     hasRequest: false,
     staffId: 's1',
+    salidaDeLaCaja: {},
   })
 })
 
@@ -153,4 +155,27 @@ it('si las huellas revientan, el poll NO: la solicitud se entrega y las huellas 
 it('el sobre cabe de sobra en el tope de 64 KB del cliente Android', async () => {
   const r = await request(app()).get(URL).set(headers)
   expect(Buffer.byteLength(JSON.stringify(r.body))).toBeLessThan(2_048)
+})
+
+it('varias cajas: una app vieja (el orquestador no llena la caja) recibe el sobre de siempre, sin cajaDelAparato', async () => {
+  const r = await request(app()).get(URL).set(headers)
+  expect(r.body.data).not.toHaveProperty('cajaDelAparato')
+})
+
+it('varias cajas: una app nueva recibe cajaDelAparato junto a su huella; sin la huella, no se entrega', async () => {
+  const caja = { id: 'barra', nombre: 'Barra', ninguna: false, abierta: null }
+  collectPollFingerprintsMock.mockImplementation(async (input: any) => {
+    input.salidaDeLaCaja.valor = caja
+    return { settings: 's'.repeat(32), cajaDelAparato: 'k'.repeat(32) }
+  })
+  const r = await request(app()).get(URL).set(headers)
+  expect(r.body.data.cajaDelAparato).toEqual(caja)
+  expect(r.body.data.fingerprints.cajaDelAparato).toBe('k'.repeat(32))
+
+  collectPollFingerprintsMock.mockImplementation(async (input: any) => {
+    input.salidaDeLaCaja.valor = caja
+    return { settings: 's'.repeat(32) }
+  })
+  const sinHuella = await request(app()).get(URL).set(headers)
+  expect(sinHuella.body.data).not.toHaveProperty('cajaDelAparato')
 })

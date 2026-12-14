@@ -249,6 +249,13 @@ describe('sendTerminalPayment — cada rechazo de admisión sale con su código 
     },
   )
 
+  it('hz:ddfcd1d0:D5 (Codex r11 #1): sucursal con las ventas apagadas ⇒ 403 con su código y su texto, nunca 500', async () => {
+    const mensaje = 'La sucursal "Centro" no está habilitada para registrar ventas'
+    const res = await responder(new AppError(mensaje, 403, true, 'VENUE_SALES_DISABLED'))
+    expect(res.statusCode).toBe(403)
+    expect(res.payload).toEqual({ success: false, status: 'failed', code: 'VENUE_SALES_DISABLED', message: mensaje, errorMessage: mensaje })
+  })
+
   it('un conflicto de solicitud (BadRequest sin código) sigue saliendo como 400 con sólo su mensaje', async () => {
     const res = await responder(
       new BadRequestError('Esta solicitud ya pertenece a otro cobro. Consulta el resultado original antes de continuar.'),

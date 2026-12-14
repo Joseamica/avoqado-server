@@ -12,14 +12,18 @@ import { cerrarLealtadDeLaVenta, registrarErrorDeLealtad } from '@/services/shar
 
 import type { CreateManualPaymentInput } from '@/schemas/dashboard/manualPayment.schema'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
+import { cajaDelPago } from '@/services/shared/cajaDelAparato'
+import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
 import {
   claimShiftForCapturedPayment,
   lockExistingOrderForPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '@/services/shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
@@ -197,6 +201,9 @@ export async function createManualPayment(
       // Order, así que conserva el camino seguro Shift → INSERT Order.
       if (input.orderId) {
         await lockExistingOrderForPayment(tx, { venueId, orderId: input.orderId })
+        // hz:ddfcd1d0:D5 (Codex r7 #2): una sucursal con las ventas apagadas no cobra una cuenta, tampoco desde el panel (como el efectivo del POS,
+        // Codex r3 #1). Bajo el candado de las ventas, después del de la venta: o termina antes del apagado o ya lo lee.
+        await assertVenueSalesEnabledInTx(tx, venueId)
         // Bajo ese candado y antes de la primera escritura (el reclamo del turno), lo que la venta dice HOY. El reintento por
         // serialización vuelve a entrar aquí desde cero, así que también vuelve a evaluar la regla.
         const venta = await tx.order.findFirst({
@@ -477,6 +484,17 @@ export async function createManualPayment(
         reconciliationEnabled,
       })
 
+      // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+      // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+      await guardarLaCajaDelCobroEnTx(tx, {
+        venueId,
+        paymentId: payment.id,
+        caja: cajaDelPago(payment),
+        llegada: payment.createdAt,
+        horaDelCobro: payment.horaDelCobro ?? null,
+        efectivo: paymentCountsAsDrawerCash(payment),
+      })
+
       // Mirror the TPV recordFastPayment side effects so financial reports stay
       // aligned. These three writes used to be skipped for manual payments,
       // causing settlement / shift / payment-allocation reports to under-count
@@ -680,6 +698,7 @@ export async function createManualPayment(
   await postCashSaleToDrawer({
     venueId,
     paymentId: result.id,
+    caja: cajaDelPago(result),
     method: result.method,
     fundsFlow: result.fundsFlow,
     tenderTypeId: result.tenderTypeId,

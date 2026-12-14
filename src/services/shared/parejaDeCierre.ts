@@ -20,7 +20,7 @@ import { ESTADOS_DE_TURNO_VIVO } from './turnoDeCaja'
  *     Cuando la tarde cierre, su conteo cerrará un turno cuyos totales cubren TODO el día,
  *     incluida la mañana que ya se contó aparte. Un solo turno firmando dos arqueos.
  *   · **ACEPTAR DINERO SOBRE UNA GAVETA CUYO TURNO YA CERRÓ.** La PAX cierra el turno a las 20:05
- *     y la mitad de la gaveta falla. `turnoAbiertoDelNegocio` ya devuelve `null`, así que cada
+ *     y la mitad de la gaveta falla. `turnoAbiertoDeLaCaja` ya devuelve `null`, así que cada
  *     cobro nuevo nace sin turno — pero `cashDrawerPosting` sigue posteando su `CASH_SALE` a la
  *     gaveta, que sigue OPEN. El efectivo se acumula en una caja que ya nadie va a cuadrar.
  *
@@ -284,6 +284,8 @@ export async function buscarParejasAMedias(db: LectorDeParejas, opciones: { limi
     select: {
       id: true,
       venueId: true,
+      // Varias cajas (D-M17e): «¿el negocio siguió?» se pregunta por la caja de la gaveta.
+      cashRegisterId: true,
       shiftId: true,
       status: true,
       openedAt: true,
@@ -306,7 +308,7 @@ export async function buscarParejasAMedias(db: LectorDeParejas, opciones: { limi
     },
     orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
     take: opciones.limit,
-  })) as (GavetaDeLaPareja & { shift: TurnoDeLaPareja | null })[]
+  })) as (GavetaDeLaPareja & { cashRegisterId?: string | null; shift: TurnoDeLaPareja | null })[]
 
   if (filas.length === 0) return { escaneadas: 0, parejas: [], bloqueadas: [] }
 
@@ -317,7 +319,11 @@ export async function buscarParejasAMedias(db: LectorDeParejas, opciones: { limi
   // hasta el 5-sep-2026) contaba también un CLOSED con `endTime` nulo —la anomalía que
   // `sanarTurnosCerradosSinCierre` existe para curar— y marcaba EL_NEGOCIO_SIGUIO con un motivo
   // falso: la pareja no se reparaba y, pasado el lookback, tampoco se reportaba.
-  const venues = [...new Set(filas.map(f => f.venueId))]
+  //
+  // Varias cajas (D-M17e, vc-r1 #12): se pregunta por (sucursal, caja). El turno vivo de la principal no protege la gaveta huérfana
+  // de Barra (nadie cobra con ella), y el de Barra sí.
+  const caja = (f: { venueId: string; cashRegisterId?: string | null }) => `${f.venueId}:${f.cashRegisterId ?? ''}`
+  const pares = [...new Map(filas.map(f => [caja(f), { venueId: f.venueId, cashRegisterId: f.cashRegisterId ?? null }])).values()]
   //
   // 🔴 `groupBy` y no el `distinct` de Prisma: sin `previewFeatures = ["nativeDistinct"]` —que este
   // schema NO activa— el `distinct` se resuelve **en memoria del cliente**, así que traería una fila
@@ -325,18 +331,18 @@ export async function buscarParejasAMedias(db: LectorDeParejas, opciones: { limi
   // de anuncios. El `take` que otra sesión añadió aquí se conserva y queda mejor justificado: no
   // puede haber más grupos que negocios preguntados, así que acota sin poder esconder ninguno.
   const vivos = await db.shift.groupBy({
-    by: ['venueId'],
-    where: { venueId: { in: venues }, endTime: null, status: { in: [...ESTADOS_DE_TURNO_VIVO] } },
-    orderBy: { venueId: 'asc' },
-    take: venues.length,
+    by: ['venueId', 'cashRegisterId'],
+    where: { OR: pares, endTime: null, status: { in: [...ESTADOS_DE_TURNO_VIVO] } },
+    orderBy: [{ venueId: 'asc' }, { cashRegisterId: 'asc' }],
+    take: pares.length,
   })
-  const conTurnoVivo = new Set(vivos.map(v => v.venueId))
+  const conTurnoVivo = new Set(vivos.map(caja))
 
   const parejas: ReparacionDelCierre[] = []
   const bloqueadas: ParejaBloqueada[] = []
   for (const fila of filas) {
     if (!fila.shift) continue
-    const decision = decidirReparacionDelCierre(fila, fila.shift, { hayTurnoAbierto: conTurnoVivo.has(fila.venueId) })
+    const decision = decidirReparacionDelCierre(fila, fila.shift, { hayTurnoAbierto: conTurnoVivo.has(caja(fila)) })
     if (decision.reparable) parejas.push(decision)
     else if (MOTIVOS_QUE_SE_REPORTAN.has(decision.motivo)) {
       bloqueadas.push({ venueId: fila.venueId, shiftId: fila.shift.id, cashDrawerSessionId: fila.id, motivo: decision.motivo })

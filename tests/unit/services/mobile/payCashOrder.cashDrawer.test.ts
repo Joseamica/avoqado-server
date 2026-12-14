@@ -115,26 +115,32 @@ describe('payCashOrder → cajón', () => {
       amount: 100,
       tipAmount: 15,
       orderId: 'order-1',
-      // A la caja abierta AL COBRAR y sólo si sigue abierta: un proceso que despierta tarde no la cambia por otra.
+      // hz:de3ca3e4:D1 (v12 §3): la caja abierta AL COBRAR es su captura: va a ESA (cerrada para entonces → «llegó después»), nunca a otra.
       targetSessionId: 'caja-abierta',
-      exigirAbierta: true,
     })
   })
 
-  it('🔴 sin caja abierta al cobrar no hay movimiento (no entra a la que se abra después)', async () => {
+  it('🔴 sin caja abierta al cobrar no hay captura: decide la regla de hoy con la LLEGADA del pago (v12 §3)', async () => {
     installFakeStore()
     prismaMock.cashDrawerSession.findFirst.mockResolvedValue(null)
 
     const res = await payCashOrder('venue-1', 'order-1', { amount: 10000, tip: 0, staffId: 'staff-1' })
 
     expect(res.paymentId).toBe('payment-1')
-    expect(postCashSaleToDrawer).not.toHaveBeenCalled()
+    const arg = (postCashSaleToDrawer as jest.Mock).mock.calls[0][0]
+    expect(arg).not.toHaveProperty('targetSessionId')
+    expect(arg).toHaveProperty('llegada')
   })
 
   it('🔴 la caja que se ABRIÓ después del cobro no se lo queda (cierre A + apertura B a media transacción)', async () => {
     installFakeStore()
     const cobradoEn = new Date('2026-10-13T20:00:00.000Z')
-    prismaMock.payment.create.mockImplementation(async ({ data }: any) => ({ id: 'payment-1', ...data, createdAt: cobradoEn, receipts: [] }))
+    prismaMock.payment.create.mockImplementation(async ({ data }: any) => ({
+      id: 'payment-1',
+      ...data,
+      createdAt: cobradoEn,
+      receipts: [],
+    }))
     const sesiones = [
       { id: 'caja-A', status: 'CLOSED', openedAt: new Date('2026-10-13T08:00:00.000Z') },
       { id: 'caja-B', status: 'OPEN', openedAt: new Date('2026-10-13T20:00:00.500Z') },
@@ -147,7 +153,8 @@ describe('payCashOrder → cajón', () => {
     const res = await payCashOrder('venue-1', 'order-1', { amount: 10000, tip: 0, staffId: 'staff-1' })
 
     expect(res.paymentId).toBe('payment-1')
-    expect(postCashSaleToDrawer).not.toHaveBeenCalled()
+    // Sin captura: la decide la regla de hoy por la llegada (A ya no la cubría; B abrió después → «antes de abrir» o sin corte).
+    expect((postCashSaleToDrawer as jest.Mock).mock.calls[0][0]).not.toHaveProperty('targetSessionId')
   })
 
   it('🔴 un cobro declarado a mano (transferencia) NO toca el cajón', async () => {

@@ -60,6 +60,23 @@ beforeEach(() => {
   mockAutorizar.mockReset().mockImplementation(async (_v: string, _c: string, _i: unknown, crear: () => Promise<unknown>) => crear())
 })
 
+describe('🔴 sucursal cerrada (Codex r5 de hz:82a72277:D2)', () => {
+  it('no abre una compra de plan para una sucursal CLOSED', async () => {
+    const prisma = jest.requireMock('@/utils/prismaClient').default
+    prisma.venue.findFirst.mockResolvedValueOnce({
+      id: 'venue-1',
+      name: 'Cafe',
+      slug: 'cafe',
+      stripeCustomerId: 'cus_1',
+      organizationId: 'org-1',
+      status: 'CLOSED',
+    })
+    await expect(createVenuePlanCheckoutSession('org-1', 'venue-1', 'monthly', 'PRO')).rejects.toThrow(/cerrada/)
+    expect(mockCheckout).not.toHaveBeenCalled()
+    expect(mockAutorizar).not.toHaveBeenCalled()
+  })
+})
+
 describe('createVenuePlanCheckoutSession — pasa por la regla común de compra', () => {
   it('pide autorización para UN plan del tier pedido, con el cliente del negocio, y crea la sesión DENTRO', async () => {
     await expect(createVenuePlanCheckoutSession('org-1', 'venue-1', 'monthly', 'PREMIUM')).resolves.toBe('https://checkout.stripe.test/x')

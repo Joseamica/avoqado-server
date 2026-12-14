@@ -861,3 +861,144 @@ describe('ajustes de la org — nunca un cambio guardado sin asiento, y el asien
     ])
   })
 })
+
+// hz:ddfcd1d0:D5 · CEDIS fase 0 (S5-S9): el almacén no compite en lo comercial (ranking, metas, promedios, «Sin Check-ins»),
+// pero sus avisos de inventario y de asistencia siguen llegando (Codex r1 #8 y #9).
+describe('CEDIS fase 0: el tablero de la organización no trata al almacén como tienda sin ventas', () => {
+  const ALTO = new Error('alto: sólo se revisa la consulta de sucursales')
+  const SIN_CEDIS = { not: 'CEDIS' }
+
+  it('🔴 visión global: la lista y el conteo de tiendas se saltan los almacenes', async () => {
+    prismaMock.venue.findMany.mockResolvedValueOnce([])
+    prismaMock.venue.count.mockResolvedValueOnce(3)
+
+    const r = await organizationDashboardService.getVisionGlobalSummary(orgId, 'America/Mexico_City', undefined, undefined, 'v1')
+
+    expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).toMatchObject({ organizationId: orgId, operationalRole: SIN_CEDIS })
+    expect(prismaMock.venue.count.mock.calls[0][0]!.where).toMatchObject({ organizationId: orgId, operationalRole: SIN_CEDIS })
+    // Codex r3 #6: consultar el almacén no borra las 3 tiendas de la organización.
+    expect(r.totalStores).toBe(3)
+  })
+
+  it('🔴 Codex r3 #4: el selector de sucursales (asistencia, inventario) sí lista el almacén', async () => {
+    prismaMock.venue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(organizationDashboardService.getStorePerformance(orgId, 100, undefined, undefined, undefined, true)).rejects.toBe(ALTO)
+
+    expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).not.toHaveProperty('operationalRole')
+  })
+
+  it.each([
+    ['getRevenueVsTarget', (v?: string) => organizationDashboardService.getRevenueVsTarget(orgId, v)],
+    ['getVolumeVsTarget', (v?: string) => organizationDashboardService.getVolumeVsTarget(orgId, v)],
+  ])('🔴 Codex r3 #6 · %s: consultar el almacén no le pone la meta de la organización; una tienda la conserva', async (_n, llamar) => {
+    const metas = jest.spyOn(organizationDashboardService, 'getOrCreateWeeklyGoals').mockResolvedValue({
+      find: () => ({ salesTarget: 1000, volumeTarget: 5 }),
+    } as any)
+    try {
+      prismaMock.order.aggregate.mockResolvedValue({ _sum: { total: 0 } } as any)
+      prismaMock.order.count.mockResolvedValue(0)
+
+      prismaMock.venue.findMany.mockResolvedValueOnce([]) // el almacén no sale de la consulta comercial
+      expect((await llamar('cedis')).weekTotal.target).toBe(0)
+
+      prismaMock.venue.findMany.mockResolvedValueOnce([{ id: 'v1' }] as any)
+      expect((await llamar('v1')).weekTotal.target).toBeGreaterThan(0)
+    } finally {
+      metas.mockRestore()
+    }
+  })
+
+  it.each([
+    ['getStorePerformance', () => organizationDashboardService.getStorePerformance(orgId, 10)],
+    ['getRevenueVsTarget', () => organizationDashboardService.getRevenueVsTarget(orgId)],
+    ['getVolumeVsTarget', () => organizationDashboardService.getVolumeVsTarget(orgId)],
+  ])('🔴 %s pide las sucursales sin los almacenes', async (_nombre, llamar) => {
+    prismaMock.venue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(llamar()).rejects.toBe(ALTO)
+
+    expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).toMatchObject({ organizationId: orgId, operationalRole: SIN_CEDIS })
+  })
+
+  it('🔴 tablero del gerente: sus tiendas, sin los almacenes', async () => {
+    prismaMock.staff.findFirst.mockResolvedValueOnce({ id: 'gerente', firstName: 'G', lastName: 'G', email: 'g@x.mx', phone: null } as any)
+    prismaMock.staffVenue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(organizationDashboardService.getManagerDashboard(orgId, 'gerente')).rejects.toBe(ALTO)
+
+    expect(prismaMock.staffVenue.findMany.mock.calls[0][0]!.where).toMatchObject({
+      venue: { organizationId: orgId, operationalRole: SIN_CEDIS },
+    })
+  })
+
+  it('🔴 anomalías: el almacén sin checadas no sale «Sin Check-ins», pero su «Stock Bajo» sí; la tienda sigue igual', async () => {
+    prismaMock.organizationAttendanceConfig.findUnique.mockResolvedValue(null)
+    prismaMock.venue.findMany.mockResolvedValue([
+      { id: 'cedis', name: 'Almacén', latitude: null, longitude: null, operationalRole: 'CEDIS' },
+      { id: 'v1', name: 'Store A', latitude: null, longitude: null, operationalRole: 'STORE' },
+    ] as any)
+    prismaMock.timeEntry.groupBy.mockResolvedValue([]) // nadie checó hoy
+    prismaMock.cashDeposit.groupBy.mockResolvedValue([])
+    prismaMock.stockAlertConfig.findMany.mockResolvedValue([
+      { venueId: 'cedis', categoryId: 'cat-1', minimumStock: 10, category: { name: 'Chips' } },
+    ] as any)
+    prismaMock.serializedItem.groupBy.mockResolvedValue([{ venueId: 'cedis', categoryId: 'cat-1', _count: 5 }] as any)
+    prismaMock.timeEntry.findMany.mockResolvedValue([])
+
+    const result = await organizationDashboardService.getCrossStoreAnomalies(orgId)
+
+    expect(result.filter(a => a.storeId === 'cedis').map(a => a.type)).toEqual(['LOW_STOCK'])
+    expect(result.filter(a => a.storeId === 'v1').map(a => a.type)).toEqual(['NO_CHECKINS'])
+    // El almacén sigue en la consulta: sus avisos de inventario no se pierden.
+    const consulta = prismaMock.venue.findMany.mock.calls[0][0]!
+    expect(consulta.where).not.toHaveProperty('operationalRole')
+    expect(consulta.select).toMatchObject({ operationalRole: true })
+  })
+})
+
+// hz:ddfcd1d0:D5 · CEDIS fase 0, Codex r2 #7: dos comparativas más que contaban el almacén como tienda sin ventas.
+describe('CEDIS fase 0: mapa de calor de ventas y lista de gerentes', () => {
+  const ALTO = new Error('alto: sólo se revisa la consulta')
+
+  it('🔴 mapa de calor de VENTAS: sin filas del personal del almacén', async () => {
+    prismaMock.venue.findMany.mockResolvedValueOnce([{ id: 'v1' }, { id: 'cedis' }] as any)
+    prismaMock.staffVenue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(organizationDashboardService.getSalesHeatmap(orgId, '2026-02-01', '2026-02-07', 'OWNER', 'dueno')).rejects.toBe(ALTO)
+
+    expect(prismaMock.staffVenue.findMany.mock.calls[0][0]!.where).toMatchObject({ venue: { operationalRole: { not: 'CEDIS' } } })
+  })
+
+  it('mapa de calor de ASISTENCIA: el almacén sigue (sus checadas importan)', async () => {
+    prismaMock.venue.findMany.mockResolvedValueOnce([{ id: 'v1' }, { id: 'cedis' }] as any)
+    prismaMock.staffVenue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(organizationDashboardService.getAttendanceHeatmap(orgId, '2026-02-01', '2026-02-07', 'OWNER', 'dueno')).rejects.toBe(ALTO)
+
+    expect(prismaMock.staffVenue.findMany.mock.calls[0][0]!.where).not.toHaveProperty('venue')
+  })
+
+  it('🔴 gerentes: el almacén no cuenta como tienda (ni en «tiendas» ni en «activas»)', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValueOnce([
+      {
+        staffId: 'g1',
+        venueId: 'v1',
+        staff: { id: 'g1', firstName: 'Gerente', lastName: 'Uno', email: null },
+        venue: { id: 'v1', operationalRole: 'STORE' },
+      },
+      {
+        staffId: 'g1',
+        venueId: 'cedis',
+        staff: { id: 'g1', firstName: 'Gerente', lastName: 'Uno', email: null },
+        venue: { id: 'cedis', operationalRole: 'CEDIS' },
+      },
+    ] as any)
+    prismaMock.order.groupBy.mockResolvedValueOnce([{ venueId: 'v1', _sum: { total: 100 } }] as any)
+
+    const [gerente] = await organizationDashboardService.getOrgManagers(orgId)
+
+    expect(gerente).toMatchObject({ id: 'g1', storeCount: 1, activeStores: 1, todaySales: 100 })
+    expect(prismaMock.staffVenue.findMany.mock.calls[0][0]!.include.venue.select).toMatchObject({ operationalRole: true })
+  })
+})

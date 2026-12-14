@@ -65,7 +65,7 @@
     },
     {
       "type": "qr",
-      "caption": "Escanea para tu recibo y factura"
+      "caption": "Escanea para tu ticket y factura"
     },
     {
       "type": "fiscalNotice"
@@ -77,7 +77,7 @@
     {
       "type": "text",
       "lines": [
-        "Gracias por su compra"
+        "Gracias por tu compra"
       ],
       "align": "center",
       "emphasis": "normal"
@@ -138,6 +138,7 @@
           "legalName": "AMAENA BELLEZA S.A. DE C.V.",
           "rfc": "ABE180505AB1",
           "lugarExpedicion": "06600",
+          "regimenFiscal": "601 General de Ley Personas Morales",
           "merchantAccountIds": [
             "maA"
           ]
@@ -147,6 +148,7 @@
           "legalName": "MARÍA LÓPEZ GARCÍA",
           "rfc": "LOGM850101AB2",
           "lugarExpedicion": "06700",
+          "regimenFiscal": "626 Régimen Simplificado de Confianza (RESICO)",
           "merchantAccountIds": [
             "maB"
           ]
@@ -193,6 +195,27 @@
     },
     {
       "kind": "text",
+      "text": "Régimen: 626 Régimen",
+      "align": "center",
+      "bold": false,
+      "double": false
+    },
+    {
+      "kind": "text",
+      "text": "Simplificado de Confianza",
+      "align": "center",
+      "bold": false,
+      "double": false
+    },
+    {
+      "kind": "text",
+      "text": "(RESICO)",
+      "align": "center",
+      "bold": false,
+      "double": false
+    },
+    {
+      "kind": "text",
       "text": "Lugar de expedición: CP 06700",
       "align": "center",
       "bold": false,
@@ -228,7 +251,7 @@
     },
     {
       "kind": "text",
-      "text": "Orden #:                    2077",
+      "text": "Folio:                      2077",
       "align": "left",
       "bold": false,
       "double": false
@@ -369,7 +392,7 @@
     },
     {
       "kind": "text",
-      "text": "Escanea para tu recibo y factura",
+      "text": "Escanea para tu ticket y factura",
       "align": "center",
       "bold": false,
       "double": false
@@ -388,7 +411,7 @@
     },
     {
       "kind": "text",
-      "text": "Este comprobante no es un CFDI",
+      "text": "Este ticket no es una factura",
       "align": "center",
       "bold": false,
       "double": false
@@ -402,7 +425,7 @@
     },
     {
       "kind": "text",
-      "text": "Gracias por su compra",
+      "text": "Gracias por tu compra",
       "align": "center",
       "bold": false,
       "double": false

@@ -1,19 +1,19 @@
 {
   "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449",
+  "version": "2.24.1 + rama fix/d2-fase2-tpv (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 958,
+      "linea": 964,
       "cita": "label = \"Pagos\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt",
-      "linea": 127,
+      "linea": 130,
       "cita": "title = \"Historial de Pagos\""
     },
     {
@@ -26,37 +26,37 @@
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt",
       "linea": 288,
-      "cita": "text = \"Procesar Reembolso\""
+      "cita": "text = \"Reembolsar\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
       "linea": 145,
-      "cita": "title = \"Confirmar Reembolso\""
+      "cita": "title = \"Confirmar reembolso\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
       "linea": 255,
-      "cita": "text = \"Monto a Reembolsar\""
+      "cita": "text = \"Monto a reembolsar\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2362,
+      "linea": 2641,
       "cita": "allowPartialRefund = BuildConfig.ENABLE_PAX_SDK"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
       "linea": 416,
-      "cita": "text = \"Motivo del Reembolso\""
+      "cita": "text = \"Motivo del reembolso\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt",
       "linea": 529,
-      "cita": "text = \"Procesar Reembolso ${currencyFormatter.format(refundAmount)}\""
+      "cita": "text = \"Reembolsar ${currencyFormatter.format(refundAmount)}\","
     },
     {
       "paso": 4,
@@ -67,19 +67,19 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2359,
+      "linea": 2638,
       "cita": "isProcessing = isNexgoRefundProcessing"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2464,
+      "linea": 2743,
       "cita": "Toast.makeText(context, message, Toast.LENGTH_LONG).show()"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2469,
+      "linea": 2832,
       "cita": "navController.safePopBackStack()"
     }
   ],
@@ -95,12 +95,12 @@
     {
       "afirmacion": "Sin red no se encuentra la venta en AngelPay: «No se pudo consultar la venta en AngelPay (…). No se reembolsó nada.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordAngelPayRefundUseCase.kt",
-      "linea": 237
+      "linea": 233
     },
     {
       "afirmacion": "AngelPay devolvió y Avoqado no registró: «quedó guardada en este equipo y se completará sola. NO vuelvas a reembolsar.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2489
+      "linea": 2765
     },
     {
       "afirmacion": "La devolución pendiente queda en la cola de devoluciones",
@@ -110,24 +110,24 @@
     {
       "afirmacion": "Rechazo definitivo: «El servidor rechazó el registro… Avisa al supervisor…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2484
+      "linea": 2760
     },
     {
       "afirmacion": "Ni servidor ni equipo: «…ni en el servidor ni en este equipo. NO vuelvas a reembolsar. Avisa al supervisor…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2492
+      "linea": 2768
     },
     {
       "afirmacion": "Otro fallo: «Backend no registró el reembolso — contacta soporte.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2494
+      "linea": 2770
     }
   ],
   "rutas": [
     {
       "ruta": "Pagos → detalle → nav:RefundConfirmation → cancelación AngelPay (Nexgo, sin pantalla de cobro)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2417
+      "linea": 2696
     },
     {
       "ruta": "Antes: corte a las 23:00 (−06:00) del día de la venta; desde las 23:00, el del día siguiente",

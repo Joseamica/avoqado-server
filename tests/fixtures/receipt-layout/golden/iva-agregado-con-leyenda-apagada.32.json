@@ -89,6 +89,7 @@
           "legalName": "TESTARUDO CAFE S.A.P.I. DE C.V.",
           "rfc": "TCA2501231A6",
           "lugarExpedicion": "06600",
+          "regimenFiscal": "601 General de Ley Personas Morales",
           "merchantAccountIds": [
             "maA"
           ]
@@ -111,7 +112,7 @@
     },
     {
       "kind": "text",
-      "text": "Orden #:                    2077",
+      "text": "Folio:                      2077",
       "align": "left",
       "bold": false,
       "double": false
