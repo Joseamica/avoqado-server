@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T05:20:40.582Z",
-  "approvedHash": "e4359a0508db6c11659f13133953604a32124a35a60e1843fc8402b301ceb999",
+  "approvedAt": "2026-12-14T16:49:50.508Z",
+  "approvedHash": "a093f05f818a56304cce972cefac5c9e542dc228c1802335289fd107ad94f1cd",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1531,7 +1531,7 @@
       "requiredPermissions": []
     },
     "tpv/reembolsos/reembolsar-cobro-nexgo": {
-      "sha256": "fe5c6f63158994973cb0c86bcd0b2688239cd5e3c11d6006436a22a82ba7f9dd",
+      "sha256": "c9459d646d435ff5b00663e3b069e8d863854bedfdb79ce44a70aed932011e72",
       "requiredPermissions": [
         "payments:refund"
       ]

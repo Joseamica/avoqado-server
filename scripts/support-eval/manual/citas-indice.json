@@ -8038,11 +8038,11 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reportes/ver-reportes-de-otros-dias",
@@ -8172,11 +8172,11 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
@@ -8484,11 +8484,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/RefundQueueRepositoryImpl.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt": [
@@ -8524,13 +8524,17 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordAngelPayRefundUseCase.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
+      },
+      {
+        "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonDeclineDetection.kt": [
@@ -8644,7 +8648,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ReviewScreen.kt": [
@@ -8766,7 +8770,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/PaymentApprovedScreen.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt": [
@@ -8776,11 +8780,11 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
@@ -8790,21 +8794,21 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt": [
@@ -8828,11 +8832,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/reports/data/repository/ReportsRepositoryImpl.kt": [
@@ -9260,7 +9264,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:avoqado-server/src/controllers/tpv/discount.tpv.controller.ts": [
