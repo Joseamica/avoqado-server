@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T05:20:40.582Z",
-  "approvedHash": "e4359a0508db6c11659f13133953604a32124a35a60e1843fc8402b301ceb999",
+  "approvedAt": "2026-12-14T18:50:20.972Z",
+  "approvedHash": "2f3e79d69ac059595f4232274315e4fde575cdd7693938684fefdb7b6a8eb700",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -399,7 +399,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "222ee555fc281cf0138451257ddf94b1e04eaa179ce2717fb48e05bf04bc17d4",
+      "sha256": "8035503838d217a2e877975ba75ea8d90bd3e83916730120465df9325979fd3d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -774,7 +774,7 @@
       "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "35bf6306ae4db817c54a9f43516532f3ab4d19b4bc5da6ee12079c0189311aad",
+      "sha256": "7f0cfdd2b7e5c53f24b65bc2518f06f54b9eb32832d3c84190e77fe4abc58d7f",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",
@@ -1053,7 +1053,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "ea0922991e17d617df4948c74096e294123fead07ff5f6cfa3138fefeae71659",
+      "sha256": "e6ba75229dfc8758fb31e606366c70dbca59fff30578abcccbfe3ae0c0a6c547",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1065,7 +1065,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "5166247dfc70645c2e9c4e74a5b31a7b00cbecf513ca639684db6a9090929a16",
+      "sha256": "697b99e96550ac59d89cbb83fa6b49cd67cba9bf2ea98343dd1644bd3d10b16c",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1138,7 +1138,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/ver-ventas-por-canal": {
-      "sha256": "ba9eb48c9b8c3950f65b249402243cb8868a86512f53dba9a0e2e9b6407985c6",
+      "sha256": "8d6334572ce7fa657de02c295b29160ddfd563ade31a501f78abc7e859df8588",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1943,7 +1943,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "5c9d0d68d8d5969017c8a1891d815e395d15260df2759a1817004db59d84933b",
+      "sha256": "9abe5d0e16d34a010aa16dab2bf05a3e34c38e476d2803941816336b68a79dd7",
       "requiredPermissions": [
         "reservations:update"
       ],

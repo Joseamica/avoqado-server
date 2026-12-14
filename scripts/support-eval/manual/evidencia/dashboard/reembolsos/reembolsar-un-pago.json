@@ -345,6 +345,51 @@
       "ruta": "T11-12: la tarjeta del reembolso muestra la hora sólo al minuto; dos reembolsos iguales no se distinguen",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
       "linea": 591
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 40
+    },
+    {
+      "ruta": "Problema (D14): texto exacto del rechazo al reembolsar el anticipo desde la caja",
+      "archivo": "avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts",
+      "linea": 13
+    },
+    {
+      "ruta": "Problema (D14): ninguna entrada de la caja lo devuelve (panel, POS, terminal)",
+      "archivo": "avoqado-server/src/services/shared/destinoDelReembolso.ts",
+      "linea": 117
+    },
+    {
+      "ruta": "Problema (D14): deshacer la llegada sólo existe por la API (sin botón en el panel ni en el POS)",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 204
+    },
+    {
+      "ruta": "Problema (D14): un cobro real sin devolver frena el deshacer; uno ya devuelto completo no",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 698
+    },
+    {
+      "ruta": "Problema (D14): al deshacer, la reservación vuelve al estado de antes de la llegada",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 604
+    },
+    {
+      "ruta": "Problema (D14): el método OTHER se pinta «Otro» (sólo saldo a favor tiene nombre propio)",
+      "archivo": "src/pages/Payment/etiquetaDeMetodo.ts",
+      "linea": 26
+    },
+    {
+      "ruta": "Problema (D14): el origen OTHER sin externalSource se pinta «Otro»",
+      "archivo": "src/components/PaymentSourceBadge.tsx",
+      "linea": 85
+    },
+    {
+      "ruta": "Problema (D14): el panel sólo ofrece Cancelar con la reservación pendiente o confirmada (a788542b)",
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 331
     }
   ],
   "aparato": {

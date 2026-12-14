@@ -17,6 +17,10 @@ keywords:
   - devolución
   - emitir reembolso
   - reembolso en el panel
+  - no me deja reembolsar el anticipo
+  - reembolsar el depósito de una reservación
+  - devolver el anticipo después del check-in
+  - pagado en línea
 ---
 
 ## Antes de empezar
@@ -37,3 +41,4 @@ Necesitas permiso para reembolsar. Si el pago fue con tarjeta bancaria, el reemb
 - *Reembolsar* se prende hasta elegir el motivo. Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable».
 - Si después de tocar *Reembolsar* sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
 - Si sale «Devuelve este pago desde Pedidos en línea para que regrese a la tarjeta del cliente.», ese pago no se reembolsa aquí; *Ver la cuenta* abre su cuenta.
+- Si sale «Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.», es el depósito que la clienta pagó al reservar y que se puso en su cuenta al hacer *Check-in* (en *Transacciones* sale como «Otro», sin empleado ni dispositivo). No se reembolsa aquí. Con el *Check-in* hecho, la reservación ya no ofrece *Cancelar*, y deshacer la llegada todavía no tiene botón en el panel ni en el POS: pide que lo haga una persona del equipo de Avoqado (si la cuenta ya tiene otro cobro, primero se reembolsa ese). Ya deshecha, la reservación vuelve a como estaba y se cancela con las reglas de *Cancelación* de tu negocio. Si el depósito era más que la cuenta, la cuenta sólo tomó lo que cubre: no devuelvas la diferencia por tu cuenta.
