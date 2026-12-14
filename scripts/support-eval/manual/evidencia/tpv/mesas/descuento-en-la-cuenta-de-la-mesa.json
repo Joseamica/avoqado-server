@@ -1,19 +1,19 @@
 {
   "pagina": "tpv/mesas/descuento-en-la-cuenta-de-la-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "ed0d96706cc4b314b9f694d9b01093123b24e2fe",
+  "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e",
   "version": "2.24.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 409,
+      "linea": 442,
       "cita": "title = \"Cobrar · ${session.label}\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 485,
+      "linea": 518,
       "cita": "text = \"+ Agregar descuento\","
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 415,
+      "linea": 448,
       "cita": "else -> \"Restante ${moneyDisplay(state.remaining)}\""
     },
     {
@@ -55,19 +55,19 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 679,
+      "linea": 712,
       "cita": "}) { Text(\"Quitar\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 303,
+      "linea": 326,
       "cita": "onPayCash = { viewModel.payCash(chargeableAmount, restanteDeLaPantalla = restanteDelBoton, cuentaDeLaPantalla = pantalla.check) },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 618,
+      "linea": 651,
       "cita": "PreguntaDeQuitar(\"¿Quitar el descuento?\", \"${it.name.ifBlank { \"Descuento\" }} · ${moneyDisplay(importe)}\")"
     }
   ],
@@ -104,17 +104,17 @@
     {
       "afirmacion": "Quitar descuento siempre online",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 153
+      "linea": 168
     },
     {
       "afirmacion": "Lista sin cargar: «Sin conexión: la lista de descuentos necesita internet.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1722
+      "linea": 1749
     },
     {
       "afirmacion": "Descuento de toda la cuenta sin red: «Sin conexión — descuento guardado; se sincronizará solo»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1756
+      "linea": 1783
     },
     {
       "afirmacion": "Descuento de producto o categoría sin red: aviso «Sin conexión: no pudimos confirmar el descuento…» hasta «Entendido»",
@@ -124,12 +124,12 @@
     {
       "afirmacion": "El aviso se queda abajo de la cuenta con su botón «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1222
+      "linea": 1255
     },
     {
       "afirmacion": "La mesa no se cobra: «Falta confirmar el último cambio de esta cuenta…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1984
+      "linea": 2011
     },
     {
       "afirmacion": "La mesa no se cobra: «Esta mesa tiene cambios sin sincronizar…»",

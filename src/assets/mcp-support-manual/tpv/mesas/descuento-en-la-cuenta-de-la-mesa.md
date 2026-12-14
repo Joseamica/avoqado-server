@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.8.1
 sourceRepo: avoqado-tpv
-sourceRef: ed0d96706cc4b314b9f694d9b01093123b24e2fe
+sourceRef: 744f19298bfe21ef345db77a6e1aa4a40ba0558e
 deviceTested: 2026-12-08
 keywords:
   - el descuento fijo también rebajó el combo

@@ -1,7 +1,7 @@
 {
   "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "ed0d96706cc4b314b9f694d9b01093123b24e2fe",
+  "sourceRef": "744f19298bfe21ef345db77a6e1aa4a40ba0558e",
   "version": "2.24.1",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 514,
+      "linea": 547,
       "cita": "text = \"Cómo dividir el cobro\","
     },
     {
@@ -43,79 +43,79 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 533,
+      "linea": 566,
       "cita": "label = { Text(\"Monto a cobrar\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 971,
+      "linea": 1004,
       "cita": "Text(\"Dividir entre\", style = MaterialTheme.typography.bodyMedium)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 980,
+      "linea": 1013,
       "cita": "Text(\"Cobrando\", style = MaterialTheme.typography.bodyMedium)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1039,
+      "linea": 1072,
       "cita": "Checkbox(checked = selected, onCheckedChange = { onToggle() })"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 581,
+      "linea": 614,
       "cita": "label = { Text(\"Propina (opcional)\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 580,
+      "linea": 613,
       "cita": "onValueChange = { text -> onTipChanged(text.toBigDecimalOrNull() ?: BigDecimal.ZERO) },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1269,
+      "linea": 1302,
       "cita": "label = if (!cashSupportsThisSplit) \"Efectivo no disponible\" else \"Efectivo\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1278,
+      "linea": 1311,
       "cita": "label = if (cardAvailable) \"Tarjeta\" else \"Tarjeta no disponible\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1394,
+      "linea": 1427,
       "cita": "else -> \"Cobro registrado\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1461,
+      "linea": 1494,
       "cita": "TextButton(onClick = onDismiss) { Text(\"Cerrar\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1721,
+      "linea": 1722,
       "cita": "navController.navigate(getPaymentRoute())"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 415,
+      "linea": 448,
       "cita": "else -> \"Restante ${moneyDisplay(state.remaining)}\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 699,
+      "linea": 732,
       "cita": "SummaryRow(label = \"Restante\", amount = remaining, emphasized = true)"
     },
     {
@@ -127,19 +127,19 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2404,
+      "linea": 2430,
       "cita": "Timber.i(\"🪑 [Navigation] Mesas: volviendo a la cuenta de la mesa (orden %s)\", continueOrderId)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1096,
+      "linea": 1129,
       "cita": "internal const val TEXTO_CERRAR_EN_CERO = \"Cerrar cuenta (\\$0.00)\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1392,
+      "linea": 1425,
       "cita": "cierre -> \"Cuenta cerrada\""
     }
   ],
@@ -166,7 +166,7 @@
     {
       "afirmacion": "Sin red la tarjeta se apaga: «Tarjeta no disponible» y la cuenta se queda abierta",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1088
+      "linea": 1121
     },
     {
       "afirmacion": "La tarjeta necesita red",
@@ -181,12 +181,12 @@
     {
       "afirmacion": "El efectivo encolado sale como «Cobro guardado»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1393
+      "linea": 1426
     },
     {
       "afirmacion": "Aviso de la app al encolar (la página no lo repite: en 2.13.2 el envío en segundo plano no procesa la cola de Mesas)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1362
+      "linea": 1389
     },
     {
       "afirmacion": "Al volver la red: abrir Mesas desde el inicio crea la pantalla y la carga del plano vacía primero la cola de Mesas (igual en 2.13.2 y 031f14db)",
@@ -201,12 +201,12 @@
     {
       "afirmacion": "Una cuenta en $0.00 sólo se cierra con conexión: sin ella el botón se apaga con «Esta cuenta está en $0.00: ciérrala cuando vuelva la conexión.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 2034
+      "linea": 2063
     },
     {
       "afirmacion": "El efectivo cobrado sin red sale aparte, en «Efectivo por confirmar», hasta que llega al sistema",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 834
+      "linea": 867
     }
   ],
   "rutas": [
@@ -223,7 +223,7 @@
     {
       "ruta": "La propina de la casilla sólo va con el efectivo (payCash la manda; el cargo con tarjeta no la lleva)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1340
+      "linea": 1367
     },
     {
       "ruta": "El cargo con tarjeta no lleva propina",
@@ -238,32 +238,32 @@
     {
       "ruta": "Por artículo no admite efectivo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1186
+      "linea": 1219
     },
     {
       "ruta": "«Por artículo» sólo sale con productos",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 941
+      "linea": 974
     },
     {
       "ruta": "Nexgo: tarjeta sólo con la cuenta completa",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1177
+      "linea": 1210
     },
     {
       "ruta": "Problema Nexgo: el mensaje de la división",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1146
+      "linea": 1179
     },
     {
       "ruta": "Tarjeta parcial: «Continuar pagando» regresa a la cuenta de la mesa",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 2404
+      "linea": 2430
     },
     {
       "ruta": "Desde 2.13.2 el recibo del efectivo se ve aunque el cobro salde la cuenta (antes la pantalla podía quedar en blanco: 95bedba7)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 241
+      "linea": 256
     },
     {
       "ruta": "En versiones anteriores a la 2.21 la casilla de propina se queda escrita tras un cobro en efectivo: el éxito de payCash no la vacía (v2.20.0 igual; desde v2.21.0, e292e9d3, sí: «D9: la propina ya se cobró con ESTE pago»). Visto en el aparato (H6)",
@@ -273,27 +273,27 @@
     {
       "ruta": "En versiones anteriores a la 2.21 el siguiente cobro en efectivo la vuelve a sumar: payCash manda lo que tenga la casilla al cobrar",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutViewModel.kt",
-      "linea": 1308
+      "linea": 1335
     },
     {
       "ruta": "Problema D15: «Fija: viene del cobro de vales»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1604
+      "linea": 1637
     },
     {
       "ruta": "Problema D15: «Esta rebaja quedó fija al cobrar los vales…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 1605
+      "linea": 1638
     },
     {
       "ruta": "Problema D15: el botón de quitar (−) en gris",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 730
+      "linea": 763
     },
     {
       "ruta": "Problema D15: ventana «Rebaja fija» con «Entendido»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 658
+      "linea": 691
     },
     {
       "ruta": "Problema D15, versión anterior: el 400 «Este descuento quedó fijo…»",
