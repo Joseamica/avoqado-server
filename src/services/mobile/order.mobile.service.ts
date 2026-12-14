@@ -38,8 +38,10 @@ import AppError, {
   DescuentoDeCuentaSinPermisoError,
   ForbiddenError,
   GerenteQueAutorizoNoActivoError,
+  InternalServerError,
   NotFoundError,
   RegaloSinPermisoError,
+  ServiceUnavailableError,
 } from '../../errors/AppError'
 import { operationHash } from '../../utils/operationHash'
 import prisma from '../../utils/prismaClient'
@@ -111,7 +113,15 @@ import {
   type DescuentoManualDeMesa,
 } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
-import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
+import {
+  aCentavos,
+  comoJson,
+  esFilaDeValeV7,
+  leerReparto,
+  nuevoRepartoDeCuenta,
+  porcentajeEnCentavos,
+  repartirConTopes,
+} from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
@@ -237,8 +247,8 @@ import { tieneRenglonDeTarjeta } from '../giftCards/giftCardPredicados'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
-import type { CalculoDelPremio, OrigenDelCanje, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
-import { tieneVariasPartes, type ParteSinUsar } from '../wallet/partesDelPremio'
+import type { CalculoDelPremio, OpcionesDelCanje, OrigenDelCanje, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
+import { textoDeFaltantes, tieneVariasPartes, type ParteDelPremio, type ParteSinUsar } from '../wallet/partesDelPremio'
 import { STAMP_COMBO_ONE_PAYMENT } from '../wallet/ventaConCombo'
 import {
   CobroYaRegistrado,
@@ -1283,9 +1293,15 @@ async function juzgarDescuentoDeCuentaEnTx(
   orderId: string,
   enLaCola: boolean,
   juzga: LoQueSeJuzga,
+  /** hz:ca384958:D3 (S2c): la cotización del combo no comprueba ni gasta el PIN; la condición que ningún PIN resuelve, sí. */
+  sinFirma = false,
 ): Promise<AutoridadDeLaCuenta> {
   const comboDeLaCola = enLaCola && juzga.combos
   if ((juzga.etiqueta === null && !comboDeLaCola) || input.descuentoConPermisoPropio === true) return {}
+  if (sinFirma) {
+    if (juzga.etiquetaQueCambioDeAlcance != null) throw descuentoQueCambioDeAlcance(juzga.etiquetaQueCambioDeAlcance)
+    return {}
+  }
   const sesion = () => membresiaDeLaSesion(tx, venueId, input.performedBy)
   // Codex B r1 #2: el PIN por encabezado de este request (ya gastado por la ruta o el controlador) va PRIMERO: con él no se gasta
   // además el del cuerpo. Su gerente, con la fila tomada (#5): si lo borraron, no autoriza.
@@ -1338,14 +1354,15 @@ async function juzgarDescuentoDeCuentaEnTx(
   }
   // Publicar 6-dic: el descuento cambió de alcance con el carrito abierto. Como D13 (Mesas): se rechaza con el porqué y la salida, nunca
   // con el teclado del gerente (su PIN sería de la llave vieja). ANDROID muestra este texto tal cual (mismo código que el de arriba).
-  if (juzga.etiquetaQueCambioDeAlcance != null) {
-    throw new ForbiddenError(
-      `El descuento «${juzga.etiquetaQueCambioDeAlcance}» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
-      DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
-    )
-  }
+  if (juzga.etiquetaQueCambioDeAlcance != null) throw descuentoQueCambioDeAlcance(juzga.etiquetaQueCambioDeAlcance)
   throw new DescuentoDeCuentaSinPermisoError()
 }
+
+const descuentoQueCambioDeAlcance = (nombre: string) =>
+  new ForbiddenError(
+    `El descuento «${nombre}» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta. Quítalo de la cuenta para cobrar.`,
+    DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
+  )
 
 /**
  * D6: el rastro del descuento de cuenta (libre o del catálogo; no el cupón ni el del cliente, que tienen el suyo), en la MISMA
@@ -2108,7 +2125,7 @@ export async function prepararVentaDeMostrador(
    */
   revisaElTotal = false,
   /** hz:ddfcd1d0:D5 (Codex r6 #1): la venta ya tiene su dinero en la mano (la máquina de efectivo): no la frena la sucursal sin ventas. */
-  opciones: { dineroYaRecibido?: boolean } = {},
+  opciones: { dineroYaRecibido?: boolean; /** Sólo la cotización del combo (hz:ca384958:D3, S2c). */ sinFirma?: boolean } = {},
 ): Promise<PreparacionDeVenta> {
   // En línea, la hora de la venta es la llegada; de la cola, la captura del aparato (acotada a la llegada), y la llegada
   // también acota la ventana de cada línea (`ventanaDeLaLinea`: el reloj del aparato puede ir atrasado o adelantado).
@@ -2209,7 +2226,7 @@ export async function prepararVentaDeMostrador(
     throw new BadRequestError('El descuento del cliente requiere el cliente de la venta')
   }
   const descuentoDelCliente = input.descuentoDelCliente
-    ? await autorizarDescuentoDelCliente(venueId, input, normalizedCustomerId!, resolvedCustomerName)
+    ? await autorizarDescuentoDelCliente(venueId, input, normalizedCustomerId!, resolvedCustomerName, opciones.sinFirma === true)
     : null
 
   // Validate the optional reservation link belongs to this venue. We never
@@ -2259,10 +2276,12 @@ async function autorizarDescuentoDelCliente(
   input: CreateOrderInput,
   customerId: string,
   nombreDelCliente: string | null,
+  /** hz:ca384958:D3 (S2c): la cotización del combo no lee el PIN (la firma la juzga el alta real). */
+  sinFirma = false,
 ): Promise<DescuentoDelClienteAutorizado> {
   const { discountId, montoCents } = input.descuentoDelCliente!
   let authorizedById: string | null = null
-  if (input.descuentoConPermisoPropio !== true) {
+  if (input.descuentoConPermisoPropio !== true && !sinFirma) {
     const pin = await leerAutorizacionDelDescuentoConTope(venueId, input.autorizacionDelDescuento ?? undefined, customerId, discountId)
     if (!pin || montoCents > pin.topeCents) {
       throw new ForbiddenError(textoDelDescuentoSinPermiso(nombreDelCliente), DESCUENTO_DEL_CLIENTE_SIN_AUTORIZACION)
@@ -2330,6 +2349,11 @@ export async function crearVentaDeMostradorEnTx(
   prep: PreparacionDeVenta,
   /** hz:ddfcd1d0:D5: el id que quien llama ya declaró con `declararSinVentaNuevaEnTx` (sin él, el de siempre). */
   idDeLaVenta?: string,
+  /**
+   * Sólo `cotizarComboEnVentaNueva` (hz:ca384958:D3): el alta «de mentiras» que se deshace. Folio propio (no avanza la secuencia) y el
+   * cupón sin su candado. Lo demás (llave, mesa, reserva, cobro) quien la llama ya lo quitó de la venta.
+   */
+  simulacro?: { folio: string },
 ): Promise<VentaDeMostradorEnTx> {
   const {
     precioMostrado,
@@ -2425,7 +2449,7 @@ export async function crearVentaDeMostradorEnTx(
           normalizedCustomerId,
         )
       : null
-  if (cupon) await apartarCupon(tx, venueId, cupon, normalizedCustomerId)
+  if (cupon) await apartarCupon(tx, venueId, cupon, normalizedCustomerId, simulacro ? { conCandado: false } : {})
   // Descuento de catálogo de la CUENTA (como `/tpv/with-items`): del negocio y vigente, o la venta entera se rechaza.
   const orderDiscount =
     cupon?.discount ?? (input.orderDiscountId ? await tx.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null)
@@ -2647,7 +2671,9 @@ export async function crearVentaDeMostradorEnTx(
       ...(idDeLaVenta ? { id: idDeLaVenta } : {}),
       venueId,
       shiftId: turnoDeLaOrden?.id ?? null,
-      // D30: sin `orderNumber` — el folio lo pone la base (`order_number_next()`); la respuesta lee el insertado.
+      // D30: sin `orderNumber` — el folio lo pone la base (`order_number_next()`); la respuesta lee el insertado. El simulacro trae el
+      // suyo: un `nextval` no se deshace con el rollback.
+      ...(simulacro ? { orderNumber: simulacro.folio } : {}),
       externalId,
       reservationId: linkedReservationId,
       tableId: input.tableId || null,
@@ -2719,27 +2745,35 @@ export async function crearVentaDeMostradorEnTx(
       : null
   // D6 · B: el juicio del descuento de cuenta, con lo que la venta aplica. Con el PIN de un gerente o de la cola sin permiso, lo puso
   // quien pidió el PIN (o la sesión), no el vendedor elegido (como D4); su autorizador queda en la fila.
-  const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(tx, venueId, input, createdOrder.id, enLaCola, {
-    etiqueta: etiquetaDelJuicio,
-    combos: promocionesUnicas.length > 0,
-    // 🔴 D21: por id, el importe lo calcula el SERVIDOR con el valor del catálogo de HOY, así que el de la llave debe ser ése; el
-    // importe libre es el de la caja y el PIN lo acota (`cubreElImporte`).
-    // El valor de la llave, como lo arma la caja (`valorDelPinDeCuenta`): % en diezmilésimas hacia arriba, monto en centavos half-up.
-    cuadra: orderDiscount
-      ? v => {
-          const valor = new Prisma.Decimal(orderDiscount.value.toString())
-          if (orderDiscount.type === 'PERCENTAGE')
-            return v.tipo === 'p' && valor.mul(10000).toDecimalPlaces(0, Prisma.Decimal.ROUND_CEIL).eq(v.n)
-          if (orderDiscount.type === 'FIXED_AMOUNT')
-            return v.tipo === 'm' && valor.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).eq(v.n)
-          return false
-        }
-      : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
-    etiquetaQueCambioDeAlcance:
-      !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
-        ? (etiquetaDeCuenta.name ?? 'del catálogo')
-        : null,
-  })
+  const autoridadDeLaCuenta = await juzgarDescuentoDeCuentaEnTx(
+    tx,
+    venueId,
+    input,
+    createdOrder.id,
+    enLaCola,
+    {
+      etiqueta: etiquetaDelJuicio,
+      combos: promocionesUnicas.length > 0,
+      // 🔴 D21: por id, el importe lo calcula el SERVIDOR con el valor del catálogo de HOY, así que el de la llave debe ser ése; el
+      // importe libre es el de la caja y el PIN lo acota (`cubreElImporte`).
+      // El valor de la llave, como lo arma la caja (`valorDelPinDeCuenta`): % en diezmilésimas hacia arriba, monto en centavos half-up.
+      cuadra: orderDiscount
+        ? v => {
+            const valor = new Prisma.Decimal(orderDiscount.value.toString())
+            if (orderDiscount.type === 'PERCENTAGE')
+              return v.tipo === 'p' && valor.mul(10000).toDecimalPlaces(0, Prisma.Decimal.ROUND_CEIL).eq(v.n)
+            if (orderDiscount.type === 'FIXED_AMOUNT')
+              return v.tipo === 'm' && valor.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).eq(v.n)
+            return false
+          }
+        : v => cubreElImporte(v, input.discount ?? 0, input.subtotalDeLaCaja),
+      etiquetaQueCambioDeAlcance:
+        !enLaCola && etiquetaDelJuicio === 'manual' && input.descuentoDeCatalogoId && etiquetaDeCuenta && etiquetaDeCuenta.scope !== 'ORDER'
+          ? (etiquetaDeCuenta.name ?? 'del catálogo')
+          : null,
+    },
+    !!simulacro,
+  )
   const aplicoLaCuenta = autoridadDeLaCuenta.aplico ?? appliedByStaffVenue?.id ?? null
   // D12: el renglón ajustado lleva el ajuste Y, si tiene, su descuento de catálogo; la fila del catálogo sólo explica lo suyo.
   const ajusteDelRenglon = new Map(ajustesDePrecio.map(a => [a.itemId, a.pesos]))
@@ -3409,6 +3443,260 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
     propina: prep.tipDecimal,
     total: subtotal - descuento + prep.tipDecimal,
     cambiosDePrecio,
+  }
+}
+
+// ── S1–S5 del rumbo A (hz:ca384958:D3): la cotización del combo en una venta nueva ────────────────────────────────────────────────
+
+/** El dinero de la cotización, en centavos enteros: lo que la caja pinta y, tal cual, lo que manda al alta. */
+export interface DesgloseDelCombo {
+  subtotalCents: number
+  otrosDescuentosCents: number
+  /** El importe de la fila del premio: el `stampRewardExpectedDiscount` del alta. */
+  rewardCents: number
+  /** Lo que falta cobrar, sin propina ni redondeo: el `stampRewardExpectedTotal` del alta. */
+  totalCents: number
+}
+export interface RegaloDelCombo {
+  parte: number
+  nombreDeLaParte: string
+  producto: string
+  cents: number
+}
+export type FaltanteDelCombo = { parte: number; nombre: string } & ParteSinUsar
+export interface CotizacionDelCombo {
+  rewardId: string
+  /** El `createdAt` del premio (ISO): el `stampRewardVersion` del alta. `null` si el premio no existe en este negocio. */
+  version: string | null
+  aplica: boolean
+  motivo?: string
+  desglose: DesgloseDelCombo
+  regala: RegaloDelCombo[]
+  faltantes: FaltanteDelCombo[]
+  usarSin: { partes: ParteSinUsar[]; desglose: DesgloseDelCombo; regala: RegaloDelCombo[] } | null
+}
+
+/** El resultado viaja como error para que la transacción se deshaga (como `Simulada` de la tienda): sale al primer intento. */
+export class SimulacroDelAlta extends Error {
+  constructor(readonly resultado: CotizacionDelCombo) {
+    super('cotización del combo: se deshace a propósito')
+  }
+}
+
+/** Una transacción que SIEMPRE se deshace: el `throw` va dentro. Si regresara sin lanzar, algo pudo quedar escrito: 500. */
+export async function deshacerSiempre(
+  fn: (tx: TxConReintento) => Promise<CotizacionDelCombo>,
+  transaccion: { maxWait: number; timeout: number },
+): Promise<CotizacionDelCombo> {
+  try {
+    await withDeadlockRetry(
+      async tx => {
+        throw new SimulacroDelAlta(await fn(tx))
+      },
+      { etiqueta: 'cotizarComboEnVentaNueva', ...transaccion },
+    )
+  } catch (error) {
+    if (error instanceof SimulacroDelAlta) return error.resultado
+    throw error
+  }
+  throw new InternalServerError('La cotización del combo no se deshizo')
+}
+
+export const COTIZACION_OCUPADA = 'STAMP_QUOTE_BUSY'
+const cotizacionOcupada = () => new ServiceUnavailableError('No se pudo calcular el premio ahora. Intenta de nuevo.', COTIZACION_OCUPADA)
+
+/**
+ * La venta del simulacro: sin llave, mesa, reserva, cobro, «Usar sin …» (la cotización valora el combo completo) ni marcas de la cola.
+ * S2c: se omite SÓLO la firma (comprobar y gastar el PIN o la aprobación del gerente: cortesía, D4, regalo, descuento de cuenta o del
+ * cliente), como si se fuera a dar; la juzga y la gasta el alta real. El permiso propio de la sesión (`descuentoConPermisoPropio`) es el
+ * real, y toda condición de negocio de esos jueces se conserva (plan, sucursal, vendedor, vigencias, el descuento que cambió).
+ */
+function ventaDelSimulacro(input: CreateOrderInput): CreateOrderInput {
+  return {
+    ...input,
+    externalId: null,
+    tableId: null,
+    reservationId: null,
+    payLater: null,
+    metodoDePago: null,
+    stampRewardCash: undefined,
+    stampRewardSkipParts: undefined,
+    isOfflineReplay: false,
+    ventaDeTerminal: undefined,
+    cuponSinIdentificar: undefined,
+    createdAtLocal: null,
+    shiftIdDeLaVenta: null,
+    cashDrawerSessionId: null,
+    turnoPorConciliar: false,
+    turnoDelServidor: false,
+    canCompItems: true,
+    performedBy: input.sesionStaffId ?? input.performedBy,
+    regaloAutorizadoPor: undefined,
+    cortesiaDeCuentaConPin: false,
+    aprobacionDelDescuento: {},
+    descuentoDeCuentaAutorizadoPor: undefined,
+    autorizacionDelDescuento: null,
+  }
+}
+
+const esNoDelCanje = (error: unknown): error is AppError => error instanceof AppError && error.statusCode >= 400 && error.statusCode < 500
+
+/** Lo que cobra la cuenta ahora, del recálculo real (centavos). `rewardCents` = la fila del premio, si ya se canjeó. */
+async function desgloseEnTx(tx: TxConReintento, venueId: string, orderId: string, rewardCents: number): Promise<DesgloseDelCombo> {
+  const totalCents = aCentavos(await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId))
+  const cuenta = await tx.order.findUnique({ where: { id: orderId }, select: { subtotal: true, discountAmount: true } })
+  return {
+    subtotalCents: aCentavos(cuenta?.subtotal ?? 0),
+    otrosDescuentosCents: aCentavos(cuenta?.discountAmount ?? 0) - rewardCents,
+    rewardCents,
+    totalCents,
+  }
+}
+
+/**
+ * El canje de la cotización (`simularCanjeEnTx`: la fila del premio y el recálculo real, sin quemar el premio), bajo un SAVEPOINT: un «no»
+ * (4xx) deja la cuenta como estaba y se cuenta como «no aplica».
+ */
+async function canjeDeLaCotizacionEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+  opciones: OpcionesDelCanje,
+  partes: ParteDelPremio[],
+): Promise<{ desglose: DesgloseDelCombo; regala: RegaloDelCombo[] } | { no: string }> {
+  const { simularCanjeEnTx } = await import('../wallet/redeemStampReward.service')
+  await tx.$executeRawUnsafe('SAVEPOINT canje_de_la_cotizacion')
+  let canje: Awaited<ReturnType<typeof simularCanjeEnTx>>
+  try {
+    canje = await simularCanjeEnTx(tx, venueId, orderId, rewardId, opciones)
+  } catch (error) {
+    if (!esNoDelCanje(error)) throw error
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT canje_de_la_cotizacion')
+    return { no: error.message }
+  }
+  const fila = await tx.orderDiscount.findFirst({ where: { id: canje.filaId, orderId }, select: { amount: true, reparto: true } })
+  // Lo que cada renglón recibió de la fila (ya topado) se reparte entre las piezas que cayeron en él, por lo que vale cada una.
+  const porRenglon = leerReparto(fila?.reparto)?.renglones ?? {}
+  const ids = [...new Set(canje.piezas.map(p => p.renglonId))]
+  const nombres = new Map(
+    (await tx.orderItem.findMany({ where: { orderId, id: { in: ids } }, select: { id: true, productName: true }, take: ids.length })).map(
+      r => [r.id, r.productName] as const,
+    ),
+  )
+  const regala: RegaloDelCombo[] = []
+  for (const id of ids) {
+    const suyas = canje.piezas.filter(p => p.renglonId === id)
+    const cents = repartirConTopes(
+      porRenglon[id] ?? 0,
+      suyas.map(p => ({ peso: p.centavos, tope: p.centavos })),
+    )
+    suyas.forEach((p, k) =>
+      regala.push({ parte: p.parte, nombreDeLaParte: partes[p.parte]?.nombre ?? '', producto: nombres.get(id) ?? '', cents: cents[k] }),
+    )
+  }
+  regala.sort((a, b) => a.parte - b.parte)
+  return { desglose: await desgloseEnTx(tx, venueId, orderId, aCentavos(fila?.amount ?? 0)), regala }
+}
+
+/** Dentro del simulacro: crea la venta, valora el combo completo y, según falte o no algo, canjea el combo o «Usar sin …». */
+async function cotizarEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  venta: CreateOrderInput,
+  prep: PreparacionDeVenta,
+  version: string | null,
+): Promise<CotizacionDelCombo> {
+  const { techosDeLaSimulacionEnTx } = await import('../online-ordering/beneficios.service')
+  const { valorarComboEnTx } = await import('../wallet/redeemStampReward.service')
+  await techosDeLaSimulacionEnTx(tx)
+  const creada = await crearVentaDeMostradorEnTx(tx, venueId, venta, prep, undefined, { folio: `COTIZACION-${cuid()}` })
+  if ('existente' in creada) throw new InternalServerError('La cotización del combo encontró una venta con llave')
+  const orderId = creada.order.id
+  const rewardId = venta.stampRewardId!
+  // Canje inmediato (el combo se cobra en el momento), con lo que la caja declara: entiende partes y combos y la versión que escaneó.
+  const generacionEsperada = generacionDelPremio(venta)
+  const origen = origenDeLaCaja(venta, true)
+  const opciones: OpcionesDelCanje = {
+    origen,
+    ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
+  }
+  const sinPremio = await desgloseEnTx(tx, venueId, orderId, 0)
+  const noAplica = (motivo: string, faltantes: FaltanteDelCombo[] = []): CotizacionDelCombo => ({
+    rewardId,
+    version,
+    aplica: false,
+    motivo,
+    desglose: sinPremio,
+    regala: [],
+    faltantes,
+    usarSin: null,
+  })
+
+  let valor: Awaited<ReturnType<typeof valorarComboEnTx>>
+  try {
+    valor = await valorarComboEnTx(tx, venueId, orderId, rewardId, opciones)
+  } catch (error) {
+    if (esNoDelCanje(error)) return noAplica(error.message)
+    throw error
+  }
+  const { partes } = valor
+  if (valor.faltantes.length === 0) {
+    const completo = await canjeDeLaCotizacionEnTx(tx, venueId, orderId, rewardId, opciones, partes)
+    if ('no' in completo) return noAplica(completo.no)
+    return { rewardId, version, aplica: true, ...completo, faltantes: [], usarSin: null }
+  }
+
+  const faltantes: FaltanteDelCombo[] = valor.faltantes.map(i => {
+    const p = partes[i]
+    return p.tipo === 'PRODUCTO'
+      ? { parte: i, nombre: p.nombre, productId: p.productId }
+      : { parte: i, nombre: p.nombre, categoryId: p.categoryId }
+  })
+  const cotizacion = noAplica(textoDeFaltantes(partes, valor.faltantes), faltantes)
+  const sinLas = valor.sinLasFaltantes
+  if (!sinLas) return cotizacion
+  // «Usar sin …»: el canje real con las partes que faltan y el importe YA topado que dio la valoración (hallazgo 5).
+  const usarSin = await canjeDeLaCotizacionEnTx(
+    tx,
+    venueId,
+    orderId,
+    rewardId,
+    { ...opciones, origen: { ...origen, sinPartes: sinLas.sinPartes }, descuentoEsperado: sinLas.monto },
+    partes,
+  )
+  return 'no' in usarSin ? cotizacion : { ...cotizacion, usarSin: { partes: sinLas.sinPartes, ...usarSin } }
+}
+
+/**
+ * 🔴 DINERO. S2 del rumbo A (hz:ca384958:D3): qué regala el combo en esta venta nueva, cuánto baja y qué falta, haciendo el alta «de
+ * mentiras» (`crearVentaDeMostradorEnTx` + el canje real + el recálculo real) en una transacción que SIEMPRE se deshace. Con el MISMO
+ * cupo y techos que las simulaciones de la tienda: cupo lleno, techo vencido o pool sin cupo ⇒ 503 `STAMP_QUOTE_BUSY` (nunca «no
+ * aplica»). Un «no» del canje ⇒ `aplica:false` con su motivo; lo demás (precio cambiado, plan, sucursal) sale como del alta.
+ */
+export async function cotizarComboEnVentaNueva(venueId: string, input: CreateOrderInput): Promise<CotizacionDelCombo> {
+  if (!input.stampRewardId) throw new BadRequestError('Falta el premio que se va a cotizar', 'STAMP_REWARD_REQUIRED')
+  validarOrigenYTipoDeVenta(input)
+  const venta = ventaDelSimulacro(input)
+  const { tomarLugar, cedeLaSimulacion, SIMULACION } = await import('../online-ordering/beneficios.service')
+  const soltar = await tomarLugar(venueId)
+  if (!soltar) throw cotizacionOcupada()
+  try {
+    const premio = await prisma.stampReward.findFirst({
+      where: { id: input.stampRewardId, venueId },
+      select: { parts: true, createdAt: true },
+    })
+    if (premio && !tieneVariasPartes(premio.parts)) {
+      throw new BadRequestError('Este premio no es un combo: no se cotiza', 'STAMP_REWARD_NOT_COMBO')
+    }
+    const prep = await prepararVentaDeMostrador(venueId, venta, undefined, false, { sinFirma: true })
+    const version = premio ? premio.createdAt.toISOString() : null
+    return await deshacerSiempre(tx => cotizarEnTx(tx, venueId, venta, prep, version), SIMULACION.transaccion)
+  } catch (error) {
+    if (cedeLaSimulacion(error)) throw cotizacionOcupada()
+    throw error
+  } finally {
+    soltar()
   }
 }
 

@@ -25,7 +25,17 @@ import {
 import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrden } from '../shared/repartoDescuentoTx'
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
-import { elegirPiezas, esCombo, leerPartes, quitarPartes, textoDeFaltantes, tieneVariasPartes, type ParteSinUsar } from './partesDelPremio'
+import {
+  elegirPiezas,
+  esCombo,
+  leerPartes,
+  quitarPartes,
+  textoDeFaltantes,
+  tieneVariasPartes,
+  type ParteDelPremio,
+  type ParteSinUsar,
+  type PiezaDelPremio,
+} from './partesDelPremio'
 import { rechazarSiHayCobroEnLaTerminal, rechazarSiTieneAbonoEnTx } from '../shared/cuentaConAbono'
 
 const PREMIO_CON_ABONO =
@@ -64,8 +74,8 @@ export type CalculoDelPremio = 'PARTES' | 'COMO_HOY'
  * topado en proporción a lo que regala cada uno. Sin `pesos`, todo cae en `renglonPremiadoId` (la fila de siempre).
  */
 type Descuento =
-  | { monto: number; renglonPremiadoId: string | null; pesos?: Record<string, number> }
-  | { faltante: string }
+  | { monto: number; renglonPremiadoId: string | null; pesos?: Record<string, number>; piezas?: PiezaDelPremio[] }
+  | { faltante: string; faltantes: number[] }
   | { ilegible: true }
 
 /**
@@ -208,14 +218,14 @@ function descuentoDelPremio(
       const piezas = elegidas.piezas.map(p => ({ ...p, parte: indices[p.parte] }))
       const faltantes = elegidas.faltantes.map(i => indices[i])
       const { totalCents } = elegidas
-      if (faltantes.length > 0) return { faltante: textoDeFaltantes(partes, faltantes) }
+      if (faltantes.length > 0) return { faltante: textoDeFaltantes(partes, faltantes), faltantes }
       // D1 (Codex r3 #5): la pieza está, pero otra rebaja ya la deja en $0: no baja la cuenta, así que no se ofrece ni se quema.
       if (piezas.every(p => (quedan.get(p.renglonId) ?? 0) <= 0)) return { monto: 0, renglonPremiadoId: null }
       // Una parte: todo el monto cae en su renglón (la fila de hoy). Un combo dirige a TODOS sus renglones, cada uno con su regalo.
       if (!esCombo(partes)) return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null }
       const pesos: Record<string, number> = {}
       for (const p of piezas) pesos[p.renglonId] = ((pesos[p.renglonId] ?? 0) * 100 + p.centavos) / 100
-      return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null, pesos }
+      return { monto: totalCents / 100, renglonPremiadoId: piezas[0]?.renglonId ?? null, pesos, piezas }
     }
 
     // D1 (Codex r3 #2 y r4 #1): como `elegirPiezas`, gana la pieza que más BAJA la cuenta (lo que cobra con lo dirigido: un café cubierto
@@ -361,24 +371,10 @@ export type StampRewardCanjeado = StampReward
 export type TotalesDeOrden = Awaited<ReturnType<typeof recalculateOrderTotals>>
 
 /**
- * El canje de un premio con la transacción de quien llama (extraído de `redeemStampReward` SIN cambiarlo, S2b): candado de la
- * orden, todo lo que decide el canje bajo ese candado, quemar el premio, su fila de descuento y el recálculo. No abre otra
- * transacción ni escribe bitácora (eso va después del commit, `avisarPremioCanjeado`).
+ * Lo que el canje y su valoración leen y revisan antes de calcular (extraído de `canjearPremioEnTx` sin cambiarlo, S3 del rumbo A): candado
+ * de la cuenta, sus guardas, el premio con su versión y las reglas del combo.
  */
-export async function canjearPremioEnTx(
-  tx: TxConReintento,
-  venueId: string,
-  orderId: string,
-  rewardId: string,
-  opciones: OpcionesDelCanje,
-): Promise<{
-  reward: StampRewardCanjeado
-  discountAmount: number
-  /** D1: cuánto bajó de verdad lo que la cuenta cobra por su mercancía (el premio menos lo que dejaron de descontar los % re-derivados). */
-  baja: number
-  totals: TotalesDeOrden
-  renglonPremiadoId: string | null
-}> {
+async function leerElCanjeEnTx(tx: TxConReintento, venueId: string, orderId: string, rewardId: string, opciones: OpcionesDelCanje) {
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
@@ -416,6 +412,15 @@ export async function canjearPremioEnTx(
   }
   const combo = tieneVariasPartes(reward.parts)
   revisarOrigenDelCanje(reward, combo, opciones)
+  return { order, reward, combo, customerId }
+}
+
+/**
+ * Lo que el canje decide bajo el candado de la cuenta, antes de escribir (extraído de `canjearPremioEnTx` sin cambiarlo, S2d del rumbo
+ * A): partes que quedan, monto topado por la base y los importes que quien canjea ya confirmó. Lo comparten el canje y su simulacro.
+ */
+async function calcularElCanjeEnTx(tx: TxConReintento, venueId: string, orderId: string, rewardId: string, opciones: OpcionesDelCanje) {
+  const { order, reward, combo, customerId } = await leerElCanjeEnTx(tx, venueId, orderId, rewardId, opciones)
   const restantes = partesQueQuedan(reward, combo, opciones)
 
   // COMO_HOY sólo para la caja que no declara partes, en un premio de una parte (un combo ya se rechazó arriba).
@@ -440,30 +445,19 @@ export async function canjearPremioEnTx(
       { discount: discountAmount },
     )
   }
+  const piezas = 'piezas' in calculo ? (calculo.piezas ?? []) : []
+  return { order, reward, customerId, restantes, discountAmount, renglonPremiadoId, pesos, piezas }
+}
 
-  // 🔴 Quemar de forma CONDICIONAL. El mismo premio puede estar canjeándose sobre OTRA
-  // cuenta (otro candado de orden): lo único que separa un café regalado de dos es que
-  // este UPDATE exija el estado anterior. Si no encuentra la fila en PENDING, alguien
-  // más ganó la carrera y aquí no se crea ningún descuento.
-  // Y exige la MISMA versión que se leyó (D1, Codex r1 #2): una devolución puede cancelar este premio y una compra
-  // reactivarlo con las condiciones de hoy mientras este canje calculaba el descuento con las de antes.
-  // 🔴 D4 (21-oct): quemar y dejar el rastro al descuento en UNA sola escritura. Antes eran dos, y Postgres vuelve a comprobar
-  // las llaves foráneas de una fila que la misma transacción ya actualizó: la segunda pedía el cliente y cerraba un círculo
-  // con la liquidación de varias cuentas y las métricas del cobro (Codex D3-r5 #2). El id del descuento se genera aquí
-  // (cuid v1, como `@default(cuid())`) y el descuento nace abajo sólo si el premio sí se quemó.
-  // Tarjetas 1b (Cierre B): esta función también corre DENTRO de la transacción de `pay-new-order`; la fila del premio se sigue
-  // escribiendo UNA sola vez en toda esa transacción (nada más la toca después).
-  const descuentoId = cuid()
-  const quemado = await tx.stampReward.updateMany({
-    where: { id: rewardId, venueId, customerId, status: StampRewardStatus.PENDING, updatedAt: reward.updatedAt },
-    data: { status: StampRewardStatus.REDEEMED, redeemedAt: new Date(), orderDiscountId: descuentoId },
-  })
-  if (quemado.count === 0) {
-    throw new BadRequestError('Este premio ya fue canjeado.')
-  }
-
-  await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'PREMIO_CANJEADO' })
-
+/** La fila del descuento del premio y el recálculo (extraído de `canjearPremioEnTx` sin cambiarlo): igual en el canje y su simulacro. */
+async function escribirLaFilaDelPremioEnTx(
+  tx: TxConReintento,
+  orderId: string,
+  descuentoId: string,
+  c: Awaited<ReturnType<typeof calcularElCanjeEnTx>>,
+  opciones: OpcionesDelCanje,
+): Promise<{ totals: TotalesDeOrden; baja: number }> {
+  const { order, reward, restantes, discountAmount, renglonPremiadoId, pesos } = c
   // Codex r1 P1: lo que la cabecera trae fuera de toda fila (orden anterior a B2…) queda en su fila antes de crear ésta.
   await conservarDescuentoHistorico(tx, order.id, order.discountAmount)
   await tx.orderDiscount.create({
@@ -507,8 +501,135 @@ export async function canjearPremioEnTx(
       },
     )
   }
+  return { totals, baja: bajaCents / 100 }
+}
+
+/**
+ * El canje de un premio con la transacción de quien llama (extraído de `redeemStampReward` SIN cambiarlo, S2b): candado de la
+ * orden, todo lo que decide el canje bajo ese candado, quemar el premio, su fila de descuento y el recálculo. No abre otra
+ * transacción ni escribe bitácora (eso va después del commit, `avisarPremioCanjeado`).
+ */
+export async function canjearPremioEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+  opciones: OpcionesDelCanje,
+): Promise<{
+  reward: StampRewardCanjeado
+  discountAmount: number
+  /** D1: cuánto bajó de verdad lo que la cuenta cobra por su mercancía (el premio menos lo que dejaron de descontar los % re-derivados). */
+  baja: number
+  totals: TotalesDeOrden
+  renglonPremiadoId: string | null
+}> {
+  const c = await calcularElCanjeEnTx(tx, venueId, orderId, rewardId, opciones)
+  const { reward, customerId, discountAmount, renglonPremiadoId } = c
+
+  // 🔴 Quemar de forma CONDICIONAL. El mismo premio puede estar canjeándose sobre OTRA
+  // cuenta (otro candado de orden): lo único que separa un café regalado de dos es que
+  // este UPDATE exija el estado anterior. Si no encuentra la fila en PENDING, alguien
+  // más ganó la carrera y aquí no se crea ningún descuento.
+  // Y exige la MISMA versión que se leyó (D1, Codex r1 #2): una devolución puede cancelar este premio y una compra
+  // reactivarlo con las condiciones de hoy mientras este canje calculaba el descuento con las de antes.
+  // 🔴 D4 (21-oct): quemar y dejar el rastro al descuento en UNA sola escritura. Antes eran dos, y Postgres vuelve a comprobar
+  // las llaves foráneas de una fila que la misma transacción ya actualizó: la segunda pedía el cliente y cerraba un círculo
+  // con la liquidación de varias cuentas y las métricas del cobro (Codex D3-r5 #2). El id del descuento se genera aquí
+  // (cuid v1, como `@default(cuid())`) y el descuento nace abajo sólo si el premio sí se quemó.
+  // Tarjetas 1b (Cierre B): esta función también corre DENTRO de la transacción de `pay-new-order`; la fila del premio se sigue
+  // escribiendo UNA sola vez en toda esa transacción (nada más la toca después).
+  const descuentoId = cuid()
+  const quemado = await tx.stampReward.updateMany({
+    where: { id: rewardId, venueId, customerId, status: StampRewardStatus.PENDING, updatedAt: reward.updatedAt },
+    data: { status: StampRewardStatus.REDEEMED, redeemedAt: new Date(), orderDiscountId: descuentoId },
+  })
+  if (quemado.count === 0) {
+    throw new BadRequestError('Este premio ya fue canjeado.')
+  }
+
+  await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'PREMIO_CANJEADO' })
+
+  const { totals, baja } = await escribirLaFilaDelPremioEnTx(tx, orderId, descuentoId, c, opciones)
   // D8: el renglón que P11 premió (sólo FREE_PRODUCT), para que la tienda diga «Café gratis en tu Latte».
-  return { reward, discountAmount, baja: bajaCents / 100, totals, renglonPremiadoId }
+  return { reward, discountAmount, baja, totals, renglonPremiadoId }
+}
+
+/**
+ * S2d del rumbo A (hz:ca384958:D3): el canje de la cotización del combo. Mismo cálculo y guardas que `canjearPremioEnTx` y la misma fila
+ * con su recálculo real, pero SIN quemar el premio ni escribir su aviso de Wallet: la cotización no toca la fila del premio, así no hace
+ * esperar al canje real de otra caja. Sólo para una transacción que se deshace (`cotizarComboEnVentaNueva`).
+ */
+export async function simularCanjeEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+  opciones: OpcionesDelCanje,
+): Promise<{ filaId: string; discountAmount: number; piezas: PiezaDelPremio[]; totals: TotalesDeOrden }> {
+  const c = await calcularElCanjeEnTx(tx, venueId, orderId, rewardId, opciones)
+  const filaId = cuid()
+  const { totals } = await escribirLaFilaDelPremioEnTx(tx, orderId, filaId, c, opciones)
+  return { filaId, discountAmount: c.discountAmount, piezas: c.piezas, totals }
+}
+
+/** S3 del rumbo A: lo que regalaría un combo, con el importe ya topado por la base y la pieza de cada parte. */
+export interface ComboValorado {
+  monto: number
+  piezas: PiezaDelPremio[]
+}
+
+export interface ValoracionDelCombo {
+  partes: ParteDelPremio[]
+  /** Índices (en `partes`) de las que no tienen pieza en la cuenta. */
+  faltantes: number[]
+  completo: ComboValorado | null
+  sinLasFaltantes: (ComboValorado & { sinPartes: ParteSinUsar[] }) | null
+}
+
+/**
+ * S3 del rumbo A (PURA): el combo COMPLETO sobre la cuenta de ahora, con el mismo cálculo del canje. Si faltan partes, también lo que
+ * regalaría «Usar sin …» con las partes que la caja mandaría (`sinPartes`, que el canje vuelve a quitar con `quitarPartes`) y su importe
+ * YA topado: el `descuentoEsperado` que el canje exige. `null` = no hay con qué (ninguna pieza, o nada que bajar).
+ */
+function valorarCombo(
+  base: number,
+  reward: PremioParaCalcular,
+  cuenta: CuentaDelPremio | null,
+  partes: ParteDelPremio[],
+): ValoracionDelCombo {
+  const valorado = (restantes?: number[]): ComboValorado | null => {
+    const d = descuentoDelPremio(base, reward, 'PARTES', cuenta, restantes)
+    const monto = 'monto' in d ? Math.min(d.monto, base) : 0
+    return 'monto' in d && monto > 0 ? { monto, piezas: d.piezas ?? [] } : null
+  }
+  const todo = descuentoDelPremio(base, reward, 'PARTES', cuenta)
+  if (!('faltante' in todo)) return { partes, faltantes: [], completo: valorado(), sinLasFaltantes: null }
+  const sinPartes: ParteSinUsar[] = todo.faltantes.map(i => {
+    const p = partes[i]
+    return p.tipo === 'PRODUCTO' ? { productId: p.productId } : { categoryId: p.categoryId }
+  })
+  const quitadas = quitarPartes(partes, sinPartes)
+  const parcial = 'restantes' in quitadas && quitadas.restantes.length > 0 ? valorado(quitadas.restantes) : null
+  return { partes, faltantes: todo.faltantes, completo: null, sinLasFaltantes: parcial ? { ...parcial, sinPartes } : null }
+}
+
+/**
+ * S3 del rumbo A (hz:ca384958:D3): valora un combo SIN confirmar nada ni escribir, con las MISMAS lecturas y guardas que el canje
+ * (`leerElCanjeEnTx`) y el mismo cálculo (`valorarCombo`). La escritura sigue siendo `canjearPremioEnTx`, que exige lo de siempre.
+ */
+export async function valorarComboEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  rewardId: string,
+  opciones: OpcionesDelCanje,
+): Promise<ValoracionDelCombo & { reward: StampReward }> {
+  const { order, reward, combo } = await leerElCanjeEnTx(tx, venueId, orderId, rewardId, opciones)
+  if (!combo) throw new BadRequestError('Este premio no es un combo', 'STAMP_REWARD_NOT_COMBO')
+  const partes = leerPartes(reward.parts)
+  if (!partes) throw new BadRequestError('No se pudo leer el premio; avisa a soporte', 'STAMP_REWARD_PARTS_UNREADABLE')
+  const cuenta = await leerCuentaDelPremio(tx, order.id)
+  return { reward, ...valorarCombo(baseDelCanje(order, reward, cuenta), reward, cuenta, partes) }
 }
 
 /** 🔴 LEALTAD (hz:a8104ac8:D1, Codex r1 #2): anular una venta le devuelve al cliente su premio; repetir la creación de esa venta (misma

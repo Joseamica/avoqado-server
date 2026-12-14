@@ -707,8 +707,11 @@ class Lugares {
 const lugaresGlobales = new Lugares(() => SIMULACION.global)
 const lugaresPorNegocio = new Map<string, Lugares>()
 
-/** Un lugar del negocio y uno global, con UNA espera total de `esperaPorLugarMs`; `null` si no alcanzó (R5'', R8'''). */
-async function tomarLugar(venueId: string): Promise<(() => void) | null> {
+/**
+ * Un lugar del negocio y uno global, con UNA espera total de `esperaPorLugarMs`; `null` si no alcanzó (R5'', R8'''). También lo toma la
+ * cotización del combo de la caja (hz:ca384958:D3): el mismo cupo para las dos.
+ */
+export async function tomarLugar(venueId: string): Promise<(() => void) | null> {
   if (SIMULACION.global <= 0) return null
   const limite = Date.now() + SIMULACION.esperaPorLugarMs
   let delNegocio = lugaresPorNegocio.get(venueId)
@@ -757,6 +760,12 @@ export function cedeLaSimulacion(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientUnknownRequestError && /code: "(55P03|57014)"/.test(error.message)
 }
 
+/** Cede la simulación, nunca la caja: espera poco un candado y nunca deja una sentencia larga. También la usa la cotización del combo. */
+export async function techosDeLaSimulacionEnTx(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`
+  await tx.$executeRaw`SET LOCAL statement_timeout = '500ms'`
+}
+
 /** El resultado de la simulación viaja como error para que la transacción se deshaga; no es una traba: sale al primer intento. */
 class Simulada extends Error {
   constructor(readonly resultado: Awaited<ReturnType<typeof aplicarBeneficiosEnTx>>) {
@@ -782,9 +791,7 @@ async function simularLaCadena(
   const folio = `COTIZACION-${cuid()}`
   return withDeadlockRetry(
     async tx => {
-      // Cede ella, nunca la caja: espera poco un candado y nunca deja una sentencia larga.
-      await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`
-      await tx.$executeRaw`SET LOCAL statement_timeout = '500ms'`
+      await techosDeLaSimulacionEnTx(tx)
       const { orderId } = await crearCuentaDelPedidoEnTx(tx, {
         venueId,
         externalId: folio,

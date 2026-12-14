@@ -614,6 +614,33 @@ export const createOrder = async (req: Request, res: Response, next: NextFunctio
 }
 
 /**
+ * S1 del rumbo A (hz:ca384958:D3): qué regala el premio combo en esta venta nueva, con el MISMO cuerpo del alta. No crea nada ni gasta
+ * ningún PIN: el SERVIDOR hace el alta y la deshace. 200 con la cotización; un «no» del canje sale como `aplica:false`.
+ *
+ * @route POST /api/v1/mobile/venues/:venueId/orders/stamp-reward-quote
+ */
+export const quoteStampReward = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId } = req.params
+    const venta = leerVentaDeMostrador(req.body, { conPropinaDeOrden: true, venueId, usuario: req.authContext?.userId })
+    if ('error' in venta) {
+      return res.status(400).json({ success: false, message: venta.error })
+    }
+    const quote = await orderMobileService.cotizarComboEnVentaNueva(venueId, {
+      ...venta.input,
+      // Como `autoridadDeLaVenta`: la terminal y la sesión del TOKEN, nunca del cuerpo. El permiso propio de descuentos, el real (S2c).
+      terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
+      sesionStaffId: req.authContext?.userId,
+      performedBy: req.authContext?.userId,
+      descuentoConPermisoPropio: await tienePermisoEnVenue(req, 'discounts:apply'),
+    })
+    res.status(200).json({ success: true, quote })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
  * D9: «cerrar la llave» de una «Pagar después» que el SERVIDOR rechazó al reenviarse. 200 `{ released: true }` si la cuenta no
  * existe (y ya no podrá crearse), o `{ released: false, order }` si existe. Ver `services/mobile/pagarDespuesLlave.ts`.
  *
