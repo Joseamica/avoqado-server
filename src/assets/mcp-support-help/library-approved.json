@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T17:25:07.115Z",
-  "approvedHash": "86f95b5d9d8c9efb15d5e510927291e9504e812fe9cc741f44c9bef76494fe05",
+  "approvedAt": "2026-12-14T22:04:17.942Z",
+  "approvedHash": "280913aa3a3bad09489cf86fdf6557fd4dd914ffbcbbd381201f43f46d064b76",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -15,6 +15,12 @@
     "android/ayuda/ajustes-de-este-aparato": {
       "sha256": "d982057b6d02e5b4f674da94459b18f755378838fa9671d57849ee1e20f10f24",
       "requiredPermissions": []
+    },
+    "android/ayuda/cambiar-modo-del-aparato": {
+      "sha256": "c35576aae7346f260d99b413dc9f31fdc8b9d354163214b26627c5b4475b8045",
+      "requiredPermissions": [
+        "tpv-terminal:settings"
+      ]
     },
     "android/ayuda/ver-version-de-la-app": {
       "sha256": "f434941305f824772e4a91f2e37b91f73321b9e27dadf2fd1ba01c559cd1ad2e",
@@ -1577,6 +1583,12 @@
     "windows/ayuda/ajustes-de-este-aparato": {
       "sha256": "07d8fb72cb2fefe86cefe8adc0681df314d4ffd4cfec5562b0fd76b34a417d11",
       "requiredPermissions": []
+    },
+    "windows/ayuda/cambiar-modo-del-aparato": {
+      "sha256": "361e85c60db7ec79b62ed1b5669806c4061125148a0fe2fe96c72f9c9e95afea",
+      "requiredPermissions": [
+        "tpv-terminal:settings"
+      ]
     },
     "windows/ayuda/pantalla-lenta-o-trabada": {
       "sha256": "97ea64803668818798d31dee274d1cb203c7c564d9e567a6379655fca68b4dca",
