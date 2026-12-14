@@ -5,7 +5,7 @@
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
+import { CATEGORIA_DOS_PLANES, casoDeDosPlanes, vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
 const stamp = `${Date.now()}${process.pid}`
@@ -26,6 +26,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.activityLog.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.invitation.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.staffVenue.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.capabilityGrant.deleteMany({ where: { venueId: { in: ids.venues } } })
@@ -123,5 +124,62 @@ describe('el equipo dentro del tope (sólo recorta; nunca prende a nadie)', () =
     await crear(v)
     expect(await vigilarNegocio(v)).toBe(false)
     expect(await activos(v)).toBe(5)
+  }, 30_000)
+})
+
+describe('«Quién se queda» pendiente y dos planes cobrando a la vez', () => {
+  it('🔴 r7 #5: con una selección pendiente de «Quién se queda», el vigilante no recorta (lo hace el fin de su plan con esa selección)', async () => {
+    const v = await negocio()
+    await equipo(v, [StaffRole.OWNER, StaffRole.WAITER, StaffRole.WAITER, StaffRole.CASHIER])
+    await crear(v, { startsAt: new Date(Date.now() - 40 * DIA), endsAt: new Date(Date.now() - 5 * DIA) })
+    await prisma.venue.update({
+      where: { id: v },
+      data: {
+        pendingSeatReconciliation: { keepStaffVenueIds: [], scheduledFor: new Date().toISOString(), createdAt: new Date().toISOString() },
+      },
+    })
+    expect(await vigilarNegocio(v)).toBe(false)
+    expect(await activos(v)).toBe(4)
+  }, 30_000)
+
+  /** Un Pro clásico activo: con tarjeta (Stripe) o regalado (sin Stripe). */
+  async function conPro(venueId: string, conTarjeta: boolean) {
+    let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
+    if (!pro) {
+      pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 1 } })
+      ids.features.push(pro.id)
+    }
+    await prisma.venueFeature.create({
+      data: {
+        venueId,
+        featureId: pro.id,
+        active: true,
+        monthlyPrice: 0,
+        startDate: new Date(Date.now() - DIA),
+        ...(conTarjeta ? { stripeSubscriptionId: unico('sub_test') } : {}),
+      },
+    })
+  }
+
+  it('🔴 r7 #1/#2: un plan con tarjeta activo encima de una cortesía vigente → UN caso de dinero (la segunda pasada no lo repite)', async () => {
+    const v = await negocio()
+    await crear(v) // la cortesía ya estaba (o un Checkout abierto antes se pagó después)
+    await conPro(v, true)
+    expect(await casoDeDosPlanes(v)).toBe(1)
+    expect(await casoDeDosPlanes(v)).toBe(0)
+    const casos = await prisma.moneyAnomaly.findMany({ where: { venueId: v }, take: 5 })
+    expect(casos).toHaveLength(1)
+    expect(casos[0]).toMatchObject({ category: CATEGORIA_DOS_PLANES, resolvedAt: null })
+  }, 30_000)
+
+  it('un Pro regalado (sin tarjeta) con una cortesía, o un plan con tarjeta sin plan local vigente: sin caso', async () => {
+    const regalo = await negocio()
+    await crear(regalo)
+    await conPro(regalo, false)
+    expect(await casoDeDosPlanes(regalo)).toBe(0)
+    const vencida = await negocio()
+    await crear(vencida, { startsAt: new Date(Date.now() - 40 * DIA), endsAt: new Date(Date.now() - 5 * DIA) })
+    await conPro(vencida, true)
+    expect(await casoDeDosPlanes(vencida)).toBe(0)
   }, 30_000)
 })

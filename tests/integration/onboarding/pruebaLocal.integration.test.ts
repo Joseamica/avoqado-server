@@ -124,7 +124,10 @@ afterAll(async () => {
   await paso('equipo', () => prisma.staffVenue.deleteMany({ where: { venueId: { in: ids.venues } } }))
   await paso('membresías', () => prisma.staffOrganization.deleteMany({ where: { organizationId: { in: ids.orgs } } }))
   await paso('progreso', () => prisma.onboardingProgress.deleteMany({ where: { organizationId: { in: ids.orgs } } }))
+  await paso('clientes', () => prisma.customer.deleteMany({ where: { venueId: { in: ids.venues } } }))
+  await paso('planes clásicos', () => prisma.venueFeature.deleteMany({ where: { venueId: { in: ids.venues } } }))
   await paso('negocios', () => prisma.venue.deleteMany({ where: { id: { in: ids.venues } } }))
+  if (featuresCreadas.length) await paso('funciones', () => prisma.feature.deleteMany({ where: { id: { in: featuresCreadas } } }))
   await paso('organizaciones', () => prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } }))
   await paso('personas', () => prisma.staff.deleteMany({ where: { id: { in: personas } } }))
   await paso('versión', () => prisma.planOfferVersion.delete({ where: { id: ids.version } }))
@@ -157,6 +160,27 @@ async function sembrar(status: 'ONBOARDING' | 'TRIAL' = 'ONBOARDING') {
   return { orgId: org.id, venueId: venue.id, staffId: duena.id, token }
 }
 type Negocio = Awaited<ReturnType<typeof sembrar>>
+
+const featuresCreadas: string[] = []
+/** D8: un Pro clásico pagado con tarjeta de Stripe que YA no da acceso (su prueba se venció sin gracia) pero sigue vivo en la base. */
+async function conProConTarjetaSinAcceso(venueId: string) {
+  let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
+  if (!pro) {
+    pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 1 } })
+    featuresCreadas.push(pro.id)
+  }
+  await prisma.venueFeature.create({
+    data: {
+      venueId,
+      featureId: pro.id,
+      active: true,
+      monthlyPrice: 0,
+      startDate: new Date(Date.now() - 40 * 86_400_000),
+      endDate: new Date(Date.now() - 20 * 86_400_000),
+      stripeSubscriptionId: unico('sub_test'),
+    },
+  })
+}
 
 const empezar = (a: Negocio, planId = 'BASICO_2', extra: { clientKey?: string; ligaToken?: string } = {}) =>
   empezarPruebaLocal(a.orgId, a.staffId, { planId, clientKey: extra.clientKey ?? unico('llave'), ligaToken: extra.ligaToken })
@@ -497,6 +521,19 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(await estado(a.venueId)).toBe('PENDING_ACTIVATION')
     const [c] = await pruebas(a.venueId)
     expect(c).toMatchObject({ planId: 'OCULTO_B5', ofertaNumero: OFERTA, creadoPorId: a.staffId })
+  })
+
+  // D8 (Codex b1b r7 #3): «un solo plan cobrando a la vez» se revisa ANTES de limpiar la demo; si no, 409 con la demo ya borrada.
+  it('🔴 con un plan clásico con tarjeta vivo (aunque ya no dé acceso): 409 PLAN_YA_ACTIVO ANTES de limpiar; la demo sigue con sus datos', async () => {
+    const a = await sembrar('TRIAL')
+    await conProConTarjetaSinAcceso(a.venueId)
+    const cliente = await prisma.customer.create({ data: { venueId: a.venueId, firstName: 'Demo', email: `${unico('c')}@demo.com` } })
+    const r = await convertir(a, { planId: 'BASICO_2' })
+    expect(r.status).toBe(409)
+    expect(r.body).toMatchObject({ code: 'PLAN_YA_ACTIVO' })
+    expect(await estado(a.venueId)).toBe('TRIAL')
+    expect(await pruebas(a.venueId)).toHaveLength(0)
+    expect(await prisma.customer.findUnique({ where: { id: cliente.id } })).not.toBeNull()
   })
 
   it('🔴 con una liga inválida: 409 PLAN_FUERA_DE_VENTA y la demo sigue igual', async () => {

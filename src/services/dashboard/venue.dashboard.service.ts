@@ -87,7 +87,7 @@ import {
   MENSAJE_PLAN_YA_ACTIVO,
   puedeEmpezarPruebaLocal,
 } from '../planesLibres/pruebaLocal.service'
-import { cobroEnCursoSiVencio, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { cobroEnCursoSiVencio, tienePlanClasicoConTarjeta, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
 import {
@@ -1244,7 +1244,9 @@ export async function convertDemoVenue(
     const r = puedeEmpezarPruebaLocal(await ofertaVigente(), pruebaPedida.planId, pruebaPedida.ligaToken)
     if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
     // C1 + R3: un plan PAGADO que ya manda también se rechaza ANTES de limpiar (dentro lo vuelve a revisar `escribirPruebaLocal`).
-    if (await mandaUnPlanPagado(venueId, new Date())) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+    // D8 (Codex b1b r7 #3): la misma regla que la escritura de la prueba, ANTES de limpiar la demo (si no, 409 con la demo ya borrada).
+    if ((await mandaUnPlanPagado(venueId, new Date())) || (await tienePlanClasicoConTarjeta(prisma, venueId)))
+      throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
   }
   const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
   const compra = vigente ? await revisarPlanDeLaConversion(vigente, venueId, conversionData.plan) : null
