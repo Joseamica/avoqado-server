@@ -49,13 +49,24 @@ describe('create_customer (write)', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
-  it('creates the customer, audits it, and returns the new record', async () => {
+  // hz:a3cf9914:D28: el renglón del alta por MCP lo escribe el MCP (esperado, con nombre y procedencia) y le pide al servicio
+  // que no escriba el suyo: al filtrar la bitácora por empleado saldrían dos altas por un solo cliente.
+  it('creates the customer, audits it once (the service is told to skip its own row), and returns the new record', async () => {
     mockCreate.mockResolvedValueOnce({ id: 'c-new', firstName: 'Ana', lastName: 'López', email: 'ana@x.com', phone: null })
     const out = parse(await call({ venueId: 'v1', firstName: 'Ana', lastName: 'López', email: 'ana@x.com', tags: ['VIP'] }))
 
-    expect(mockCreate).toHaveBeenCalledWith('v1', expect.objectContaining({ firstName: 'Ana', email: 'ana@x.com', tags: ['VIP'] }), 's1')
+    expect(mockCreate).toHaveBeenCalledWith('v1', expect.objectContaining({ firstName: 'Ana', email: 'ana@x.com', tags: ['VIP'] }), 's1', {
+      sinBitacora: true,
+    })
     expect(out).toMatchObject({ ok: true, customer: { id: 'c-new', name: 'Ana López', email: 'ana@x.com' } })
-    expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CUSTOMER_CREATED', entity: 'Customer', entityId: 'c-new', venueId: 'v1' })
+    expect(mockAudit).toHaveBeenCalledTimes(1)
+    expect(mockAudit.mock.calls[0][1]).toMatchObject({
+      action: 'CUSTOMER_CREATED',
+      entity: 'Customer',
+      entityId: 'c-new',
+      venueId: 'v1',
+      data: expect.objectContaining({ name: 'Ana López' }),
+    })
   })
 
   // Task 8: `create_customer` ya NO escribe marketingConsent directo — le pasa el actor a
@@ -69,6 +80,7 @@ describe('create_customer (write)', () => {
       'v1',
       expect.objectContaining({ marketingConsent: true }),
       's1', // scope.staffId
+      { sinBitacora: true },
     )
   })
 
