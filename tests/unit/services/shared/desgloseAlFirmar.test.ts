@@ -29,8 +29,8 @@ function db(sesion: Record<string, unknown> | null, corteQueCuadraEnabled = fals
   return {
     $queryRaw: queryRaw,
     $executeRaw: jest.fn().mockResolvedValue(1),
-    cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(sesion) },
-    venueSettings: { findUnique: jest.fn().mockResolvedValue({ corteQueCuadraEnabled }) },
+    // El switch llega en la MISMA lectura de la sesión (Codex r6 #5).
+    cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(sesion && { ...sesion, venue: { settings: { corteQueCuadraEnabled } } }) },
   } as any
 }
 
@@ -110,7 +110,16 @@ describe('desgloseAlFirmar', () => {
       const update = comoSql(x.$executeRaw.mock.calls[0])
       const guardada = JSON.parse(update.values.find((v: unknown) => typeof v === 'string' && v.startsWith('{')) as string)
       expect(guardada.porOrigen).toBeUndefined()
-      expect(x.venueSettings.findUnique).toHaveBeenCalledWith({ where: { venueId: 'v1' }, select: { corteQueCuadraEnabled: true } })
+      expect(x.cashDrawerSession.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.objectContaining({ venue: { select: { settings: { select: { corteQueCuadraEnabled: true } } } } }) }),
+      )
+      // 🔴 r6 #5: apagado, la consulta es la de antes de D1 tal cual: por método, sin uniones ni columnas de más.
+      for (const call of x.$queryRaw.mock.calls) {
+        const sql = comoSql(call).sql
+        expect(sql).toContain('GROUP BY p.method')
+        expect(sql).not.toContain('LEFT JOIN')
+        expect(sql).not.toContain('"merchantAccountId"')
+      }
     })
 
     it('prendido al firmar: la foto guarda porOrigen de las MISMAS filas que metodos', async () => {
@@ -146,6 +155,28 @@ describe('desgloseAlFirmar', () => {
       const sql = comoSql(x.$queryRaw.mock.calls[2]).sql
       expect(sql).toContain(`o.id = p."processorData" ->> 'originalPaymentId' AND o."venueId" = p."venueId"`)
       expect(sql).toContain(`tt.id = p."tenderTypeId" AND tt."venueId" = p."venueId"`)
+    })
+
+    it('🔴 r6 #2 y #8: la devolución toma del original la evidencia en línea y si era de prueba', async () => {
+      const x = db(SESION, true)
+      x.$queryRaw.mockImplementation(async (...call: any[]) => {
+        const sql = comoSql(call).sql
+        if (sql.includes('FROM "CashDrawerEvent" e') || sql.includes('"cashMachineRef" IS NOT NULL')) return []
+        return [
+          { method: 'CREDIT_CARD', type: 'REGULAR', ecommerceMerchantId: 'e1', monto: d('100'), tips: d('0') },
+          { method: 'CREDIT_CARD', type: 'REFUND', oMethod: 'CREDIT_CARD', oType: 'REGULAR', oEcommerceMerchantId: 'e1', monto: d('-40'), tips: d('0') },
+          { method: 'CREDIT_CARD', type: 'TEST', monto: d('50'), tips: d('0') },
+          { method: 'CREDIT_CARD', type: 'REFUND', oMethod: 'CREDIT_CARD', oType: 'TEST', monto: d('-50'), tips: d('0') },
+        ]
+      })
+      const foto = await calcularFotoDelDesglose(x, 'v1', 's1', CIERRE)
+      expect(foto?.porOrigen).toEqual([
+        { seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 60, tips: 0 },
+        { seccion: 'OTRAS', etiqueta: 'Pago de prueba', method: 'CREDIT_CARD', total: 0, tips: 0 },
+      ])
+      const sql = comoSql(x.$queryRaw.mock.calls[2]).sql
+      expect(sql).toContain('o.type::text AS "oType"')
+      expect(sql).toContain('o."ecommerceMerchantId" AS "oEcommerceMerchantId"')
     })
 
     it('el panel y el MCP leen la foto SIN porOrigen; el POS la lee con él', () => {

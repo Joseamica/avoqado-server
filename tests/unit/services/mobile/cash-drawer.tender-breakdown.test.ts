@@ -157,9 +157,23 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     ...f,
     _sum: { amount, tipAmount: tip },
   })
-  // El primer groupBy es el de siempre (por método); el segundo, el fino por las columnas que clasifican.
+  // Apagado: el groupBy de siempre (por método). Prendido: UNO solo, el fino por las columnas que clasifican (Codex r6 #1).
   const grupos = (porMetodo: unknown[], finos: unknown[]) =>
     (prismaMock as any).payment.groupBy.mockImplementation(async (a: any) => (a.by.length === 1 ? porMetodo : finos))
+  const devolucion = (f: Record<string, unknown>, amount: number, original: string) => ({
+    method: 'CREDIT_CARD',
+    fundsFlow: null,
+    tenderTypeId: null,
+    tenderCountsAsCash: null,
+    merchantAccountId: null,
+    ecommerceMerchantId: null,
+    tenderLabel: null,
+    externalSource: null,
+    ...f,
+    amount,
+    tipAmount: 0,
+    processorData: { originalPaymentId: original },
+  })
 
   it('apagado: la respuesta es la de hoy, sin porOrigen ni la consulta fina', async () => {
     prender(false)
@@ -186,9 +200,13 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
       { seccion: 'OTRAS', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 457, tips: 0 },
       { seccion: 'OTRAS', etiqueta: 'Uber Eats', method: 'OTHER', total: 253, tips: 0 },
     ])
-    // Mismas filas que `tenderBreakdown`: el mismo `where`.
-    const [deSiempre, deFino] = (prismaMock as any).payment.groupBy.mock.calls.map((c: any[]) => c[0])
-    expect(deFino.where).toEqual(deSiempre.where)
+    // 🔴 r6 #1: `tenderBreakdown` sale de la MISMA agrupación (una sola lectura), así nunca contradice a las partes.
+    expect((prismaMock as any).payment.groupBy).toHaveBeenCalledTimes(1)
+    expect(r.tenderBreakdown).toEqual([
+      { method: 'CREDIT_CARD', total: 959.7, tips: 45.7 },
+      { method: 'OTHER', total: 253, tips: 0 },
+    ])
+    expect(r.totalTips).toBe(45.7)
     expect((prismaMock as any).venueTenderType.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { venueId: VENUE, id: { in: ['tu'] } } }),
     )
@@ -204,18 +222,7 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
       ],
     )
     ;(prismaMock as any).payment.findMany
-      .mockResolvedValueOnce([
-        {
-          method: 'OTHER',
-          fundsFlow: 'EXTERNAL_RECORDED',
-          tenderCountsAsCash: null,
-          merchantAccountId: null,
-          ecommerceMerchantId: null,
-          amount: -100,
-          tipAmount: 0,
-          processorData: { originalPaymentId: 'p1' },
-        },
-      ])
+      .mockResolvedValueOnce([devolucion({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED' }, -100, 'p1')])
       .mockResolvedValueOnce([{ id: 'p1', method: 'OTHER', tenderLabel: null, externalSource: 'Clip', tenderType: null }])
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
     const calls = (prismaMock as any).payment.findMany.mock.calls.map((c: any[]) => c[0])
@@ -270,5 +277,33 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
     expect(r).not.toHaveProperty('porOrigen')
     expect((prismaMock as any).payment.groupBy).toHaveBeenCalledTimes(1)
+  })
+  it('🔴 r6 #2: la devolución de una liga (sin comercio propio) resta en «Lo deposita Avoqado», donde entró su cobro', async () => {
+    prender(true)
+    grupos([], [fino({ ecommerceMerchantId: 'e1' }, 100, 0), fino({ type: 'REFUND' }, -40, 0)])
+    ;(prismaMock as any).payment.findMany
+      .mockResolvedValueOnce([devolucion({}, -40, 'p1')])
+      .mockResolvedValueOnce([{ id: 'p1', method: 'CREDIT_CARD', type: 'REGULAR', fundsFlow: null, ecommerceMerchantId: 'e1', tenderType: null }])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect(r.porOrigen).toEqual([{ seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 60, tips: 0 }])
+    expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 60, tips: 0 }])
+  })
+
+  it('🔴 r6 #8: la devolución de un pago de prueba es de prueba, no una devolución de tarjeta real', async () => {
+    prender(true)
+    grupos([], [fino({ type: 'TEST' }, 100, 0), fino({ type: 'REFUND' }, -100, 0)])
+    ;(prismaMock as any).payment.findMany
+      .mockResolvedValueOnce([devolucion({}, -100, 'p1')])
+      .mockResolvedValueOnce([{ id: 'p1', method: 'CREDIT_CARD', type: 'TEST', fundsFlow: null, ecommerceMerchantId: null, tenderType: null }])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect(r.porOrigen).toEqual([{ seccion: 'OTRAS', etiqueta: 'Pago de prueba', method: 'CREDIT_CARD', total: 0, tips: 0 }])
+  })
+
+  it('🔴 r6 #5: si no se puede leer el ajuste, el corte sale como hoy (no truena)', async () => {
+    ;(prismaMock as any).venueSettings.findUnique.mockRejectedValue(new Error('se cayó la base un momento'))
+    grupos([grupo('CREDIT_CARD', 100, 0)], [])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 100, tips: 0 }])
+    expect(r).not.toHaveProperty('porOrigen')
   })
 })

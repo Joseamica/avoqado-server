@@ -130,6 +130,8 @@ export async function updateVenueSettings(
   venueId: string,
   updates: Prisma.VenueSettingsUpdateInput,
   actorStaffId?: string,
+  /** De dónde vino el cambio (p. ej. `mcpProvenance` del MCP): va en la MISMA entrada de bitácora, sin otra aparte. */
+  procedencia?: Record<string, string>,
 ): Promise<VenueSettings> {
   // Verify venue exists
   const venue = await prisma.venue.findUnique({
@@ -311,6 +313,7 @@ export async function updateVenueSettings(
     changes: Object.fromEntries(
       updatedFields.map(k => [k, { from: previous?.[k], to: (updates as Record<string, unknown>)[k] }]),
     ) as unknown as Prisma.InputJsonValue,
+    ...procedencia,
   })
 
   // Redondeo de efectivo (Codex código r3 #3): el botón del DASHBOARD manda sólo el modo. Leer el «antes», guardar y escribir la

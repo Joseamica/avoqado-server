@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboard.service'
 import prisma from '@/utils/prismaClient'
+import { mcpProvenance } from '../audit'
 import { createGuard } from '../guard'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { text } from '../respond'
@@ -39,8 +40,8 @@ export function registerCorteQueCuadraTools(server: McpServer, scope: McpScope):
           message: `«Corte que cuadra con el banco»: ${antes ? 'Prendido' : 'Apagado'} → ${enabled ? 'Prendido' : 'Apagado'}. Confirma con el operador antes de guardar.`,
         })
       }
-      // El servicio compartido del panel registra al actor y los valores de antes y después.
-      await updateVenueSettings(venueId, { corteQueCuadraEnabled: enabled }, scope.staffId)
+      // El servicio compartido del panel registra al actor, los valores de antes y después y que vino del MCP (Codex r6 #6), en UNA entrada.
+      await updateVenueSettings(venueId, { corteQueCuadraEnabled: enabled }, scope.staffId, await mcpProvenance(scope))
       return text({ ok: true, venueId, corteQueCuadraEnabled: await actual(venueId) })
     },
   )

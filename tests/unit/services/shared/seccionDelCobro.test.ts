@@ -126,6 +126,23 @@ describe('seccionDelCobro', () => {
       expect(r.etiqueta).toBe('Transferencia')
     })
 
+    it('🔴 r6 #2: la devolución de una liga (sin comercio propio) toma la evidencia en línea de su cobro, como el Resumen', () => {
+      const liga = { method: 'CREDIT_CARD', ecommerceMerchantId: 'e1', tenderLabel: null, externalSource: null, tenderTypeName: null }
+      expect(seccionDelCobro(fila({ type: 'REFUND', original: liga })).seccion).toBe('AVOQADO')
+      // Devuelta con otro medio registrado (transferencia a mano): no la deposita Avoqado, aunque el cobro fuera en línea.
+      expect(seccionDelCobro(fila({ type: 'REFUND', method: 'BANK_TRANSFER', fundsFlow: 'EXTERNAL_RECORDED', original: liga })).seccion).toBe(
+        'OTRAS',
+      )
+      // Sólo una devolución lo toma del original: un cobro con «original» no.
+      expect(seccionDelCobro(fila({ original: liga })).seccion).toBe('OTRAS')
+    })
+
+    it('🔴 r6 #8: la devolución de un pago de prueba es de prueba; en efectivo sigue en Efectivo (como el cobro)', () => {
+      const prueba = { method: 'CREDIT_CARD', type: 'TEST', tenderLabel: null, externalSource: null, tenderTypeName: null }
+      expect(seccionDelCobro(fila({ type: 'REFUND', original: prueba }))).toEqual({ seccion: 'OTRAS', etiqueta: 'Pago de prueba' })
+      expect(seccionDelCobro(fila({ type: 'REFUND', method: 'CASH', original: { ...prueba, method: 'CASH' } })).seccion).toBe('EFECTIVO')
+    })
+
     it('sin original (devolución sin venta) se queda con lo suyo', () => {
       expect(seccionDelCobro(fila({ type: 'REFUND', method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED' })).etiqueta).toBe('Otro método')
     })

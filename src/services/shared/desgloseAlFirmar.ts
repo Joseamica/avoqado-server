@@ -26,7 +26,7 @@ export interface FotoDelDesglose {
   porOrigen?: RenglonPorOrigen[]
 }
 
-type Db = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw' | 'cashDrawerSession' | 'venueSettings'>
+type Db = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw' | 'cashDrawerSession'>
 type Fila = {
   method: string | null
   type: string | null
@@ -39,6 +39,9 @@ type Fila = {
   externalSource: string | null
   tenderTypeName: string | null
   oMethod: string | null
+  oType: string | null
+  oFundsFlow: string | null
+  oEcommerceMerchantId: string | null
   oTenderLabel: string | null
   oExternalSource: string | null
   oTenderTypeName: string | null
@@ -48,13 +51,16 @@ type Fila = {
 
 // Las columnas que clasifican el cobro en el corte (`seccionDelCobro`). Las uniones son por llave primaria: no multiplican filas.
 const COLUMNAS = Prisma.sql`p.method::text AS method, p.type::text AS type, p."fundsFlow"::text AS "fundsFlow", p."tenderTypeId",
-  p."tenderCountsAsCash", p."merchantAccountId", p."ecommerceMerchantId", p."tenderLabel", p."externalSource", tt.name AS "tenderTypeName", o.method::text AS "oMethod", o."tenderLabel" AS "oTenderLabel",
-  o."externalSource" AS "oExternalSource", ott.name AS "oTenderTypeName",
+  p."tenderCountsAsCash", p."merchantAccountId", p."ecommerceMerchantId", p."tenderLabel", p."externalSource", tt.name AS "tenderTypeName", o.method::text AS "oMethod", o.type::text AS "oType", o."fundsFlow"::text AS "oFundsFlow",
+  o."ecommerceMerchantId" AS "oEcommerceMerchantId", o."tenderLabel" AS "oTenderLabel", o."externalSource" AS "oExternalSource", ott.name AS "oTenderTypeName",
   SUM(p.amount) AS monto, SUM(COALESCE(p."tipAmount", 0)) AS tips`
 const UNIONES = Prisma.sql`LEFT JOIN "VenueTenderType" tt ON tt.id = p."tenderTypeId" AND tt."venueId" = p."venueId"
   LEFT JOIN "Payment" o ON p.type = 'REFUND' AND o.id = p."processorData" ->> 'originalPaymentId' AND o."venueId" = p."venueId"
   LEFT JOIN "VenueTenderType" ott ON ott.id = o."tenderTypeId" AND ott."venueId" = o."venueId"`
-const AGRUPAR = Prisma.sql`GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14`
+const AGRUPAR = Prisma.sql`GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17`
+// Apagado (Codex r6 #5): la consulta de antes de D1, tal cual. Ni uniones ni columnas de más.
+const COLUMNAS_DE_SIEMPRE = Prisma.sql`p.method::text AS method, SUM(p.amount) AS monto, SUM(COALESCE(p."tipAmount", 0)) AS tips`
+const AGRUPAR_DE_SIEMPRE = Prisma.sql`GROUP BY p.method`
 
 const aFila = (f: Fila): FilaConDinero => ({
   method: f.method || 'OTHER',
@@ -68,7 +74,15 @@ const aFila = (f: Fila): FilaConDinero => ({
   externalSource: f.externalSource,
   tenderTypeName: f.tenderTypeName,
   original: f.oMethod
-    ? { method: f.oMethod, tenderLabel: f.oTenderLabel, externalSource: f.oExternalSource, tenderTypeName: f.oTenderTypeName }
+    ? {
+        method: f.oMethod,
+        type: f.oType,
+        fundsFlow: f.oFundsFlow,
+        ecommerceMerchantId: f.oEcommerceMerchantId,
+        tenderLabel: f.oTenderLabel,
+        externalSource: f.oExternalSource,
+        tenderTypeName: f.oTenderTypeName,
+      }
     : null,
   monto: Number(f.monto ?? 0),
   tips: Number(f.tips ?? 0),
@@ -82,23 +96,34 @@ export async function calcularFotoDelDesglose(
   venueId: string,
   sesionId: string,
   cerradaEn: Date,
-  conPorOrigen = false,
+  /** Sin él, lo que diga el switch de la sucursal, leído en la MISMA consulta de la sesión (r6 #5: sin otra lectura que pueda fallar). */
+  conPorOrigen?: boolean,
 ): Promise<FotoDelDesglose | null> {
   const s = await db.cashDrawerSession.findFirst({
     where: { id: sesionId, venueId },
-    select: { id: true, cashRegisterId: true, openedAt: true, shiftId: true },
+    select: {
+      id: true,
+      cashRegisterId: true,
+      openedAt: true,
+      shiftId: true,
+      venue: { select: { settings: { select: { corteQueCuadraEnabled: true } } } },
+    },
   })
   if (!s) return null
+  const detalle = conPorOrigen ?? s.venue?.settings?.corteQueCuadraEnabled === true
+  const COLUMNAS_ = detalle ? COLUMNAS : COLUMNAS_DE_SIEMPRE
+  const UNIONES_ = detalle ? UNIONES : Prisma.empty
+  const AGRUPAR_ = detalle ? AGRUPAR : AGRUPAR_DE_SIEMPRE
   const gaveta = db.$queryRaw<Fila[]>`
-    SELECT ${COLUMNAS}
+    SELECT ${COLUMNAS_}
     -- ve-posteriores: foto al firmar: sólo los movimientos del corte (posteriorAlCierre = false)
     FROM "CashDrawerEvent" e
     JOIN "Payment" p ON p.id = split_part(e."localId", ':', 2) AND p."venueId" = e."venueId"
-    ${UNIONES}
+    ${UNIONES_}
     WHERE e."sessionId" = ${s.id} AND e."posteriorAlCierre" = false
       AND (e."localId" LIKE 'srv-cash-sale:%' OR e."localId" LIKE 'srv-refund:%')
       AND p.status = 'COMPLETED' AND p."cashMachineRef" IS NULL
-    ${AGRUPAR}
+    ${AGRUPAR_}
   `
   const caja = s.cashRegisterId === null ? Prisma.sql`p."cashRegisterId" IS NULL` : Prisma.sql`p."cashRegisterId" = ${s.cashRegisterId}`
   // La máquina: los del turno de la gaveta; sin turno ligado, los de su ventana y su caja.
@@ -106,25 +131,30 @@ export async function calcularFotoDelDesglose(
     ? Prisma.sql`p."shiftId" = ${s.shiftId}`
     : Prisma.sql`${caja} AND p."createdAt" >= ${utcTs(s.openedAt)} AND p."createdAt" <= ${utcTs(cerradaEn)}`
   const maquina = db.$queryRaw<Fila[]>`
-    SELECT ${COLUMNAS}
+    SELECT ${COLUMNAS_}
     FROM "Payment" p
-    ${UNIONES}
+    ${UNIONES_}
     WHERE p."venueId" = ${venueId} AND ${deLaMaquina} AND p.status = 'COMPLETED' AND p."cashMachineRef" IS NOT NULL
-    ${AGRUPAR}
+    ${AGRUPAR_}
   `
   const otros = db.$queryRaw<Fila[]>`
-    SELECT ${COLUMNAS}
+    SELECT ${COLUMNAS_}
     FROM "Payment" p
-    ${UNIONES}
+    ${UNIONES_}
     WHERE p."venueId" = ${venueId} AND p.status = 'COMPLETED' AND ${caja} AND p."sinCaja" = false
       AND p."createdAt" >= ${utcTs(s.openedAt)} AND p."createdAt" <= ${utcTs(cerradaEn)}
       AND (p."horaDelCobro" IS NULL OR p."horaDelCobro" >= ${utcTs(s.openedAt)})
       AND p."cashMachineRef" IS NULL
       -- IS NOT TRUE, no NOT: tenderCountsAsCash es nullable y NOT (NULL) dejaría fuera las tarjetas.
       AND (${SQL_ES_EFECTIVO('p')}) IS NOT TRUE
-    ${AGRUPAR}
+    ${AGRUPAR_}
   `
   const [g, m, o] = await Promise.all([gaveta, maquina, otros])
+  if (!detalle) {
+    const filas = (xs: Fila[], destino: DestinoDelDesglose) =>
+      xs.map(f => ({ method: f.method || 'OTHER', destino, total: pesos(Number(f.monto ?? 0) + Number(f.tips ?? 0)), tips: pesos(f.tips) }))
+    return { version: 1, firmadoEn: cerradaEn.toISOString(), metodos: [...filas(g, 'GAVETA'), ...filas(m, 'MAQUINA'), ...filas(o, 'OTRO')] }
+  }
   const conDinero = [g, m, o].map(xs => xs.map(aFila))
   // Un renglón por método y destino, como antes: las filas más finas del mismo método se suman.
   const filas = (xs: FilaConDinero[], destino: DestinoDelDesglose) => {
@@ -141,7 +171,7 @@ export async function calcularFotoDelDesglose(
     version: 1,
     firmadoEn: cerradaEn.toISOString(),
     metodos: [...filas(conDinero[0], 'GAVETA'), ...filas(conDinero[1], 'MAQUINA'), ...filas(conDinero[2], 'OTRO')],
-    ...(conPorOrigen && { porOrigen: porOrigenDe(conDinero.flat()) }),
+    porOrigen: porOrigenDe(conDinero.flat()),
   }
 }
 
@@ -150,8 +180,7 @@ export async function calcularFotoDelDesglose(
  */
 export async function guardarFotoDelDesglose(db: Db, venueId: string, sesionId: string, cerradaEn: Date): Promise<void> {
   // hz:80ad6cb1:D1: el switch se lee en la MISMA transacción que firma: la foto dice lo que estaba prendido al firmar.
-  const ajustes = await db.venueSettings.findUnique({ where: { venueId }, select: { corteQueCuadraEnabled: true } })
-  const foto = await calcularFotoDelDesglose(db, venueId, sesionId, cerradaEn, ajustes?.corteQueCuadraEnabled === true)
+  const foto = await calcularFotoDelDesglose(db, venueId, sesionId, cerradaEn)
   if (!foto) return
   await db.$executeRaw`
     UPDATE "CashDrawerSession" SET "desgloseAlFirmar" = ${JSON.stringify(foto)}::jsonb

@@ -25,7 +25,17 @@ export interface FilaParaSeccion {
   /** `VenueTenderType.name` de su `tenderTypeId`, el nombre de HOY: el cobro y su devolución lo comparten aunque lo renombren (r5 #3). */
   tenderTypeName: string | null
   /** El cobro original de una devolución (`processorData.originalPaymentId`, misma sucursal); `null` si no tiene. */
-  original: { method: string; tenderLabel: string | null; externalSource: string | null; tenderTypeName: string | null } | null
+  original: {
+    method: string
+    /** Codex r6 #8: la devolución de un pago de prueba también es de prueba. */
+    type?: string | null
+    /** Codex r6 #2: la evidencia en línea del original (el Resumen de ventas también la toma de él). */
+    fundsFlow?: string | null
+    ecommerceMerchantId?: string | null
+    tenderLabel: string | null
+    externalSource: string | null
+    tenderTypeName: string | null
+  } | null
 }
 
 export interface SeccionDeLaFila {
@@ -66,9 +76,14 @@ const nombrePropio = (f: ConNombre) => {
   )
 }
 
+// `sqlEnLineaDeAvoqado` del Resumen: sello en línea o comercio en línea.
+const enLineaDeAvoqado = (x: { fundsFlow?: string | null; ecommerceMerchantId?: string | null }) =>
+  x.fundsFlow === 'AVOQADO_PROCESSED' || x.ecommerceMerchantId != null
+
 export function seccionDelCobro(f: FilaParaSeccion): SeccionDeLaFila {
   if (f.method === PaymentMethod.CASH) return { seccion: 'EFECTIVO', etiqueta: 'Efectivo' }
-  if (f.type === 'TEST') return { seccion: 'OTRAS', etiqueta: 'Pago de prueba' }
+  const original = f.type === 'REFUND' ? f.original : null
+  if (f.type === 'TEST' || original?.type === 'TEST') return { seccion: 'OTRAS', etiqueta: 'Pago de prueba' }
   const metodo = NOMBRE_DEL_METODO[f.method] ?? f.method
   const destino = destinationOf({
     method: f.method,
@@ -76,12 +91,12 @@ export function seccionDelCobro(f: FilaParaSeccion): SeccionDeLaFila {
     tenderCountsAsCash: f.tenderCountsAsCash,
     hasTender: f.tenderTypeId != null,
     hasMerchant: f.merchantAccountId != null,
-    // `sqlEnLineaDeAvoqado` del Resumen: sello en línea o comercio en línea.
-    enLinea: f.fundsFlow === 'AVOQADO_PROCESSED' || f.ecommerceMerchantId != null,
+    // Como el Resumen (`sqlEnLineaDeAvoqado` de `p` O de `orig`): la devolución de una liga resta donde entró su cobro (r6 #2).
+    enLinea: enLineaDeAvoqado(f) || (!!original && enLineaDeAvoqado(original)),
   })
   if (destino === 'terminal' || destino === 'online') return { seccion: 'AVOQADO', etiqueta: metodo }
   // Sólo una devolución sin nombre propio y por el MISMO medio toma el nombre de su cobro («Clip» devuelto como Clip; r2 N5).
-  const delOriginal = f.type === 'REFUND' && f.original && f.original.method === f.method ? nombrePropio(f.original) : null
+  const delOriginal = original && original.method === f.method ? nombrePropio(original) : null
   return { seccion: 'OTRAS', etiqueta: nombrePropio(f) ?? delOriginal ?? metodo }
 }
 

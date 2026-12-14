@@ -112,5 +112,6 @@ it('con la vista previa + token guarda por el servicio del panel, con quién lo 
     confirmationToken: preview.confirmationToken,
   })
   expect(r).toMatchObject({ ok: true, corteQueCuadraEnabled: true })
-  expect(mockSettingsUpdate).toHaveBeenCalledWith(venueId, { corteQueCuadraEnabled: true }, staffId)
+  // r6 #6: la misma entrada de bitácora dice que vino del MCP.
+  expect(mockSettingsUpdate).toHaveBeenCalledWith(venueId, { corteQueCuadraEnabled: true }, staffId, { source: 'customer-mcp' })
 })
