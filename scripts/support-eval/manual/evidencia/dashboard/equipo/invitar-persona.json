@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/invitar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "8dcd0511379bd05c347c539a9fe284de57ac590e",
+  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
   "version": "main",
   "pasos": [
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 910,
+      "linea": 925,
       "cita": "{t('header.inviteButton')}"
     },
     {

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
   "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {

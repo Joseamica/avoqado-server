@@ -46,9 +46,9 @@ Antes de editar, identifica qué producto o menú será afectado. Un modificador
 6. Abre **Menú > Paquetes de Créditos** si el local vende créditos o consumo anticipado.
 7. Prueba el flujo de venta después de guardar cambios relevantes.
 
-## Un extra que es un platillo del menú
+## Un extra que es un producto del menú
 
-En la ficha de un extra, **Este extra es un platillo del menú** lo liga a un platillo (por ejemplo, la opción «Papa» del paquete con la «Flauta de papa»). Si el platillo lleva inventario, cada venta del extra lo descuenta (sus piezas o su receta). Si no lleva inventario, el extra no descuenta nada y la liga sólo sirve para contarlo. En los dos casos, sus unidades salen en **Reportes > Ventas por artículo**, columna **Dentro de paquete**, y no como venta suelta del platillo.
+En la ficha de un extra, **Este extra es un producto del menú** lo liga a un producto (por ejemplo, la opción «Papa» del paquete con la «Flauta de papa»). Si el platillo lleva inventario, cada venta del extra lo descuenta (sus piezas o su receta). Si no lleva inventario, el extra no descuenta nada y la liga sólo sirve para contarlo. En los dos casos, sus unidades salen en **Reportes > Ventas por producto**, columna **Dentro de paquete**, y no como venta suelta del platillo.
 
 Ligar un extra y llevar inventario dependen de tu plan (míralo en https://avoqado.io/pricing); quitar la liga siempre se puede. Para que el extra descuente inventario, el platillo tiene que llevar inventario. Un platillo que se vende por kilo no se puede ligar.
 

@@ -34,6 +34,18 @@ const signupIntentSchema = z
  * falla con el aviso (reintenta y entra). Si llega a importar, una cookie por state.
  */
 export const GOOGLE_OAUTH_STATE_COOKIE = 'avq_google_oauth_state'
+/**
+ * La invitación que la persona abrió (/invite/:token), atada al MISMO intento de Google que su `state`: se guarda en la
+ * misma respuesta que lo estrena y la lee la vuelta que pasa su revisión. Así, si en un navegador se cruzan dos intentos,
+ * la invitación siempre es la del intento que entra, nunca la de otro (hz:77148fd2:D2, rumbo B del founder; Google
+ * recomienda el `state` justo para «llevar al usuario al recurso correcto»). Sin ella, la entrada es un login normal.
+ */
+export const GOOGLE_OAUTH_INVITE_COOKIE = 'avq_google_oauth_invite'
+
+/** Un código de invitación con forma de código (los tokens son hex/base64url); cualquier otra cosa se ignora. */
+function codigoDeInvitacion(valor: unknown): string | undefined {
+  return typeof valor === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(valor) ? valor : undefined
+}
 const GOOGLE_OAUTH_STATE_TTL_MS = 10 * 60 * 1000 // lo que tarda de sobra ir a Google y volver
 
 function opcionesCookieDelState() {
@@ -62,6 +74,10 @@ export async function getGoogleAuthUrl(req: Request, res: Response, next: NextFu
     const state = crypto.randomBytes(32).toString('base64url')
     const authUrl = googleOAuthService.getGoogleAuthUrl(state)
     res.cookie(GOOGLE_OAUTH_STATE_COOKIE, state, { ...opcionesCookieDelState(), maxAge: GOOGLE_OAUTH_STATE_TTL_MS })
+    // Cada intento estrena (o borra) su invitación junto con su state: nunca sobrevive la de un intento anterior.
+    const invitacion = codigoDeInvitacion(req.query?.invitationToken)
+    if (invitacion) res.cookie(GOOGLE_OAUTH_INVITE_COOKIE, invitacion, { ...opcionesCookieDelState(), maxAge: GOOGLE_OAUTH_STATE_TTL_MS })
+    else res.clearCookie(GOOGLE_OAUTH_INVITE_COOKIE, opcionesCookieDelState())
 
     res.status(200).json({
       success: true,
@@ -80,7 +96,9 @@ export async function googleOAuthCallback(req: Request, res: Response, next: Nex
     // Se gasta en el intento, salga bien o mal: un state sirve UNA vez. Y vale también para el camino
     // `token`, que si no sería la puerta trasera de esta misma prueba.
     const esperado = req.cookies?.[GOOGLE_OAUTH_STATE_COOKIE]
+    const invitationToken = codigoDeInvitacion(req.cookies?.[GOOGLE_OAUTH_INVITE_COOKIE])
     res.clearCookie(GOOGLE_OAUTH_STATE_COOKIE, opcionesCookieDelState())
+    res.clearCookie(GOOGLE_OAUTH_INVITE_COOKIE, opcionesCookieDelState())
     if (!stateCoincide(esperado, req.body?.state)) {
       throw new ForbiddenError(
         'No pudimos confirmar que este inicio de sesión con Google lo empezaste tú en este navegador. Vuelve a intentarlo.',
@@ -99,12 +117,16 @@ export async function googleOAuthCallback(req: Request, res: Response, next: Nex
     const sobre = signupIntentSchema.safeParse(req.body?.signup)
     const signup = sobre.success && sobre.data ? { ...sobre.data, ipAddress: ipDelCliente(req) ?? null } : undefined
 
-    const result = await googleOAuthService.loginWithGoogle(
-      code || token,
-      !!code, // isCode = true if code is provided
-      signup,
-      ...(req.body?.purpose === 'support-whatsapp' ? (['support-whatsapp'] as const) : ([] as const)),
-    )
+    const purpose = req.body?.purpose === 'support-whatsapp' ? ('support-whatsapp' as const) : undefined
+
+    const result = invitationToken
+      ? await googleOAuthService.loginWithGoogle(code || token, !!code, signup, purpose, invitationToken)
+      : await googleOAuthService.loginWithGoogle(
+          code || token,
+          !!code, // isCode = true if code is provided
+          signup,
+          ...(purpose ? ([purpose] as const) : ([] as const)),
+        )
 
     // Cookie maxAge must match JWT expiration (24h default for OAuth login)
     const accessTokenMaxAge = 24 * 60 * 60 * 1000 // 24 hours

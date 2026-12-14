@@ -77,7 +77,7 @@ export async function getOrganizationVenues(req: Request, res: Response, next: N
 export async function getOrganizationTeam(req: Request, res: Response, next: NextFunction) {
   try {
     const { orgId } = req.params
-    const team = await organizationService.getOrganizationTeam(orgId)
+    const team = await organizationService.getOrganizationTeam(orgId, req.authContext)
     res.json(team)
   } catch (error) {
     next(error)
