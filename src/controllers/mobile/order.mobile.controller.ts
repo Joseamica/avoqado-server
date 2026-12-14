@@ -925,6 +925,8 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
           reason: manifest.payload.reason,
           tableIds: result.tables.map(table => table.id),
           valesSoltados: result.valesSoltados ?? null,
+          // hz:95925cb6:D1: ya estaba anulada; el barrido sólo avisa la mesa y audita los vales que esta vez sí se soltaron.
+          ...(result.yaEstabaCancelada ? { repetida: true as const } : {}),
         },
       }
     })

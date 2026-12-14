@@ -2575,6 +2575,14 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTab.kt": [
       {
+        "pagina": "android/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
         "pagina": "android/ayuda/ver-version-de-la-app",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -2689,6 +2697,14 @@
       {
         "pagina": "android/reservas/lista-de-espera",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "windows/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
       {
         "pagina": "windows/ayuda/pantalla-lenta-o-trabada",
@@ -3877,6 +3893,12 @@
         "sourceRef": "e7d51ad0634df24ba3522a7364884567fd82009d"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/SonidoDeNoCobro.kt": [
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt": [
       {
         "pagina": "android/cobro/dividir-la-cuenta",
@@ -4041,6 +4063,16 @@
       {
         "pagina": "windows/cobro/agregar-propina",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/LadoDelCarrito.kt": [
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt": [
@@ -4561,6 +4593,12 @@
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
         "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt": [
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/search/SearchOverlayView.kt": [
@@ -5233,6 +5271,14 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt": [
       {
+        "pagina": "android/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
         "pagina": "android/ayuda/ver-version-de-la-app",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5343,6 +5389,14 @@
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      },
+      {
+        "pagina": "windows/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
       {
         "pagina": "windows/ayuda/pantalla-lenta-o-trabada",
@@ -5515,12 +5569,20 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt": [
       {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
         "pagina": "android/clientes/pantalla-del-cliente",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5541,12 +5603,28 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt": [
       {
+        "pagina": "android/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
         "pagina": "android/clientes/pantalla-del-cliente",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+      },
+      {
+        "pagina": "windows/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5567,6 +5645,24 @@
       {
         "pagina": "windows/personal/registrar-huellas",
         "sourceRef": "6202879ff84c188528446e7618b56ac6f6c41718"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt": [
+      {
+        "pagina": "android/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/actualizar-la-app",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/EnElPanelWeb.kt": [
@@ -5625,6 +5721,16 @@
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PreferenciasDelAparato.kt": [
+      {
+        "pagina": "android/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PreferenciasDelMenu.kt": [
@@ -7761,6 +7867,12 @@
         "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
+    "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AvisoDeFallaDeGuardado.kt": [
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      }
+    ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt": [
       {
         "pagina": "windows/ayuda/ver-version-de-la-app",
@@ -7863,6 +7975,12 @@
       {
         "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      }
+    ],
+    "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/payment/presentation/SonidoDeNoCobro.kt": [
+      {
+        "pagina": "windows/ayuda/ajustes-de-este-aparato",
+        "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt": [
@@ -8070,11 +8188,11 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reportes/ver-reportes-de-otros-dias",
@@ -8204,11 +8322,11 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
@@ -8516,11 +8634,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/RefundQueueRepositoryImpl.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/CobroSinRed.kt": [
@@ -8556,13 +8674,17 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/processor/AngelPayCorte.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordAngelPayRefundUseCase.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
+      },
+      {
+        "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonDeclineDetection.kt": [
@@ -8676,7 +8798,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/ReviewScreen.kt": [
@@ -8798,7 +8920,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/components/PaymentApprovedScreen.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt": [
@@ -8808,11 +8930,11 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
@@ -8822,21 +8944,21 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt": [
@@ -8860,11 +8982,11 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/refund/presentation/RefundConfirmationScreen.kt": [
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/reports/data/repository/ReportsRepositoryImpl.kt": [
@@ -9292,7 +9414,7 @@
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-pax",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936"
       }
     ],
     "avoqado-tpv:avoqado-server/src/controllers/tpv/discount.tpv.controller.ts": [

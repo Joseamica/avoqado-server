@@ -12,6 +12,17 @@ export function aTiempo<T>(p: Promise<T>, ms: number, que: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timeout: ${que}`)), ms).unref())])
 }
 
+/**
+ * La petición que se queda esperando el candado y se revisa DESPUÉS de esperar otra (`await cambiando`, `await sacando`): si su
+ * rechazo llega primero, nadie lo escucha todavía, Node lo da por «rechazo sin manejar» y Jest pone la prueba en rojo con el error
+ * suelto, aunque sea el rechazo que la prueba espera (hz:abdd85a0:D6, CI del 13-dic). Se escucha desde que nace; `expect(p).rejects`
+ * ve el mismo rechazo.
+ */
+export function enEspera<T>(p: Promise<T>): Promise<T> {
+  p.catch(() => undefined)
+  return p
+}
+
 export interface TransaccionAparcada {
   /** El pid del backend de la transacción aparcada (resuelve cuando su cuerpo terminó y espera, sin commit). */
   pid: Promise<number>
