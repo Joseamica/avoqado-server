@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-13T22:56:45.551Z",
-  "approvedHash": "7b5f752f304f959ab80fc60f79883d3379dc5d90e148234a5027f42a7856d313",
+  "approvedAt": "2026-12-14T05:20:40.582Z",
+  "approvedHash": "e4359a0508db6c11659f13133953604a32124a35a60e1843fc8402b301ceb999",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1909,7 +1909,7 @@
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
-      "sha256": "a3a5bf335ddff02e78a8be70889a119760b2ec86a34b4033abc97a53588376f2",
+      "sha256": "424e458bec036cde982c5643efeb4c94926e55730c2c4ef92a5e2605a88e70f4",
       "requiredPermissions": [
         "teams:update"
       ]
