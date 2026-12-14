@@ -47,13 +47,8 @@ import {
   clearPendingReconciliation,
   getVenueSeatStatus,
   assertKeepSelection,
-  restaurarLugares,
-  restaurarLugaresSinTumbar,
-  REINTENTOS_DE_RESTAURAR,
+  reactivateSeatCapDeactivated,
 } from '@/services/dashboard/seatReconciliation.service'
-import logger from '@/config/logger'
-import { logAction } from '@/services/dashboard/activity-log.service'
-import { getContext, runWithContext } from '@/observability/executionContext'
 
 const cancelPlanMock = planState.cancelPlan as jest.Mock
 const activeCountMock = getActiveSeatCount as jest.Mock
@@ -83,17 +78,6 @@ function planStateResult(overrides: Record<string, unknown> = {}) {
     ...overrides,
   }
 }
-
-/** Ola 3 F2: the LOCKED restore runs only with a finite cap (a Básico, a new contract); unlimited is develop's single statement. */
-function topeFinito() {
-  ;(getVenueSeatCap as jest.Mock).mockResolvedValue(5)
-  prismaMock.staffVenue.count.mockResolvedValue(1)
-  prismaMock.invitation.count.mockResolvedValue(0)
-  prismaMock.staffVenue.findMany.mockResolvedValue([{ id: 'a' }])
-  prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
-}
-const topeReal = () =>
-  (getVenueSeatCap as jest.Mock).mockImplementation(jest.requireActual('@/services/access/seatCap.service').getVenueSeatCap)
 
 describe('seatReconciliation.service', () => {
   beforeEach(() => {
@@ -266,7 +250,7 @@ describe('seatReconciliation.service', () => {
     afterEach(() => capMock.mockImplementation(jest.requireActual('@/services/access/seatCap.service').getVenueSeatCap))
 
     // C12 (Codex b1b r1 #12): a courtesy saved while this waited for the locks starts AFTER a clock read before the wait; the
-    // plan that governs is read with the time taken AFTER the locks (like restaurarLugares).
+    // plan that governs is read with the time taken AFTER the locks.
     it('🔴 reads the cap with the time taken AFTER the locks, not before the wait', async () => {
       const antes = new Date('2026-12-08T10:00:00.000Z')
       const despues = new Date('2026-12-08T10:00:20.000Z')
@@ -575,207 +559,30 @@ describe('seatReconciliation.service', () => {
     })
   })
 
-  // ── restaurarLugares (the only restorer, planes libres B3) ───────────────────────────────
-  describe('restaurarLugares', () => {
-    it('unlimited (paid plan, no new contracts): brings back exactly the cap-deactivated rows and clears the flag', async () => {
-      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(null)
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+  // ── reactivateSeatCapDeactivated ─────────────────────────────────────────────────────────
+  describe('reactivateSeatCapDeactivated', () => {
+    it('reactivates exactly the cap-deactivated rows (active, endDate null, flag cleared) and returns the count', async () => {
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 3 })
 
-      expect(await restaurarLugares('venue_1')).toBe(3)
+      const reactivated = await reactivateSeatCapDeactivated('venue_1')
+      expect(reactivated).toBe(3)
+
       // Targets ONLY rows the cap turned off — never people who were fired/quit.
-      const { where, data } = prismaMock.staffVenue.updateManyAndReturn.mock.calls[0][0]
+      const where = prismaMock.staffVenue.updateMany.mock.calls[0][0].where
       expect(where).toEqual({ venueId: 'venue_1', deactivatedBySeatCap: true })
-      expect(data).toEqual({ active: true, endDate: null, deactivatedBySeatCap: false }) // cleared so a re-run is a no-op
+
+      const data = prismaMock.staffVenue.updateMany.mock.calls[0][0].data
+      expect(data.active).toBe(true)
+      expect(data.endDate).toBeNull()
+      expect(data.deactivatedBySeatCap).toBe(false) // cleared so a re-run is a no-op
     })
 
-    it('is idempotent: nobody left to bring back → 0', async () => {
-      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(null)
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([])
-      expect(await restaurarLugares('venue_1')).toBe(0)
-    })
+    it('is idempotent: no cap-deactivated rows → returns 0 (still a single no-op updateMany)', async () => {
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 })
 
-    // Ola 3 F2 (Codex b1b r3 #2, REGRESSION): paid Pro is develop's single statement again. No transaction, no lock_timeout, no
-    // invitation FOR UPDATE nor seat-cap lock: an accept holding its invitation can't make the Stripe webhook wait or fail.
-    it('🔴 unlimited: ONE statement, no transaction, no SET LOCAL, no FOR UPDATE; audited like today', async () => {
-      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(null)
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }])
-
-      expect(await restaurarLugares('venue_1', { enLinea: true })).toBe(2)
-      expect(prismaMock.$transaction).not.toHaveBeenCalled()
-      expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
-      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
-      expect(prismaMock.staffVenue.updateManyAndReturn).toHaveBeenCalledTimes(1)
-      expect(logAction).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'SEAT_CAP_RESTORED', venueId: 'venue_1', data: { restored: ['a', 'b'], cap: null } }),
-      )
-    })
-
-    // Menor m3 (ola 2b re-review): the lock_timeout is only for the inline attempt and the detached retries.
-    it('a finite cap called directly: the locked path with Prisma defaults and no SET LOCAL', async () => {
-      topeFinito()
-      try {
-        expect(await restaurarLugares('venue_1')).toBe(1)
-        expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
-        expect(prismaMock.$transaction.mock.calls[0]).toHaveLength(1)
-        expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
-        expect((prismaMock.$queryRaw.mock.calls[0][0] as string[]).join('?')).toContain('FOR UPDATE')
-      } finally {
-        topeReal()
-      }
-    })
-
-    it('🔴 a cap outside but unlimited under the locks → everyone the cap turned off comes back', async () => {
-      ;(getVenueSeatCap as jest.Mock).mockResolvedValueOnce(3).mockResolvedValueOnce(null)
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }])
-      expect(await restaurarLugares('venue_1')).toBe(2)
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
-      expect(prismaMock.staffVenue.updateManyAndReturn.mock.calls[0][0].where).toEqual({ venueId: 'venue_1', deactivatedBySeatCap: true })
-    })
-  })
-
-  // ── C13 (Codex b1b r1 #13): paying Pro must not leave the team suspended over one lock wait ─────────
-  describe('restaurarLugares with REINTENTOS_DE_RESTAURAR (how the webhook and the hybrid delivery call it)', () => {
-    const { retry } = jest.requireActual('@/utils/retry')
-    const espera = Object.assign(new Error('lock timeout'), { code: 'P2028' })
-    // Ola 3 F2: the retries are for the LOCKED restore, i.e. a finite cap (the hybrid Básico, a new contract).
-    beforeEach(() => topeFinito())
-    afterEach(topeReal)
-
-    it('🔴 a transient failure is retried: 2 failures then success → the count (3 attempts)', async () => {
-      const real = prismaMock.$transaction.getMockImplementation()!
-      prismaMock.$transaction.mockRejectedValueOnce(espera).mockRejectedValueOnce(espera)
-      expect(await retry(() => restaurarLugares('venue_1'), REINTENTOS_DE_RESTAURAR)).toBe(1)
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(3)
-      prismaMock.$transaction.mockImplementation(real)
-    })
-
-    it('three failures → the last error propagates (the caller decides)', async () => {
-      prismaMock.$transaction.mockRejectedValueOnce(espera).mockRejectedValueOnce(espera).mockRejectedValueOnce(espera)
-      await expect(retry(() => restaurarLugares('venue_1'), REINTENTOS_DE_RESTAURAR)).rejects.toBe(espera)
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(3)
-    })
-
-    it('short and growing: 2 retries from 200 ms', () => {
-      expect(REINTENTOS_DE_RESTAURAR).toMatchObject({ retries: 2, initialDelay: 200 })
-    })
-  })
-
-  // ── R2 (Codex b1b r2 #2): the first attempt is develop's (inline, default timeouts); only the detached retries are new ─────
-  describe('restaurarLugaresSinTumbar', () => {
-    const espera = Object.assign(new Error('lock timeout'), { code: 'P2028' })
-    let real: (...a: any[]) => any
-    let tope: (...a: any[]) => any
-
-    beforeEach(() => {
-      jest.useFakeTimers()
-      real = prismaMock.$transaction.getMockImplementation()!
-      tope = (getVenueSeatCap as jest.Mock).getMockImplementation()!
-      // Ola 3 F2: the inline attempt with locks and the detached retries are the FINITE-cap path; unlimited has its own test.
-      topeFinito()
-    })
-    afterEach(() => {
-      jest.clearAllTimers()
-      jest.useRealTimers()
-      prismaMock.$transaction.mockImplementation(real)
-      ;(getVenueSeatCap as jest.Mock).mockImplementation(tope)
-    })
-
-    // logAction is mocked globally (setup.ts): assert on what it was asked to write.
-    const fallidas = () => ((logAction as jest.Mock).mock.calls as any[]).filter(([a]) => a.action === 'SEAT_CAP_RESTORE_FAILED')
-
-    it('the first attempt is inline with the lock restorer: Prisma default timeouts, lock_timeout 4 s, nothing scheduled', async () => {
-      expect(await restaurarLugaresSinTumbar('venue_1')).toBe(1)
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
-      expect(prismaMock.$transaction.mock.calls[0]).toHaveLength(1) // no options: Prisma's defaults
-      expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1)
-      expect((prismaMock.$executeRaw.mock.calls[0][0] as string[]).join('?')).toBe("SET LOCAL lock_timeout = '4s'")
-      expect(jest.getTimerCount()).toBe(0)
-    })
-
-    it('🔴 ola 3 F2: paid Pro (unlimited) → one statement inline, no transaction nor lock_timeout, nothing scheduled', async () => {
-      ;(getVenueSeatCap as jest.Mock).mockResolvedValue(null)
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }, { id: 'b' }])
-      expect(await restaurarLugaresSinTumbar('venue_1')).toBe(2)
-      expect(prismaMock.$transaction).not.toHaveBeenCalled()
-      expect(prismaMock.$executeRaw).not.toHaveBeenCalled()
-      expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
-      expect(jest.getTimerCount()).toBe(0)
-    })
-
-    it('🔴 the first attempt fails: the caller gets null right away (one attempt), never an error', async () => {
-      prismaMock.$transaction.mockRejectedValueOnce(espera)
-      await expect(restaurarLugaresSinTumbar('venue_1')).resolves.toBeNull()
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
-      expect(jest.getTimerCount()).toBe(1) // one unref'd retry waiting
-    })
-
-    it('a detached retry 5 s later succeeds: patient (lock_timeout 20 s, timeout 30 s, maxWait 10 s) and the seats come back', async () => {
-      prismaMock.$transaction.mockRejectedValueOnce(espera)
-      await restaurarLugaresSinTumbar('venue_1')
-      await jest.advanceTimersByTimeAsync(4_999)
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
-      await jest.advanceTimersByTimeAsync(1)
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
-      expect(prismaMock.$transaction.mock.calls[1][1]).toEqual({ timeout: 30_000, maxWait: 10_000 })
-      // the inline attempt was rejected before its body ran; the detached one is the only SET LOCAL, with 20 s
-      expect(prismaMock.$executeRaw).toHaveBeenCalledTimes(1)
-      expect((prismaMock.$executeRaw.mock.calls[0][0] as string[]).join('?')).toBe("SET LOCAL lock_timeout = '20s'")
-      expect(prismaMock.staffVenue.updateManyAndReturn).toHaveBeenCalled()
-      expect(fallidas()).toHaveLength(0)
-      expect(jest.getTimerCount()).toBe(0)
-    })
-
-    it('ola 2b: the inline attempt gives up on its 4 s lock_timeout; the detached one waits with 20 s', async () => {
-      prismaMock.$queryRaw.mockRejectedValueOnce(Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' }))
-      await expect(restaurarLugaresSinTumbar('venue_1')).resolves.toBeNull()
-      await jest.advanceTimersByTimeAsync(5_000)
-      const sets = prismaMock.$executeRaw.mock.calls.map((c: unknown[]) => (c[0] as string[]).join('?'))
-      expect(sets).toEqual(["SET LOCAL lock_timeout = '4s'", "SET LOCAL lock_timeout = '20s'"])
-      expect(prismaMock.staffVenue.updateManyAndReturn).toHaveBeenCalledTimes(1)
-    })
-
-    it('five failures (inline + 5, 10, 20, 30 s): gives up with the 🚨 and ONE SEAT_CAP_RESTORE_FAILED row', async () => {
-      prismaMock.$transaction.mockRejectedValue(espera)
-      await restaurarLugaresSinTumbar('venue_1')
-      for (const ms of [5_000, 10_000, 20_000]) await jest.advanceTimersByTimeAsync(ms)
-      expect(fallidas()).toHaveLength(0)
-      await jest.advanceTimersByTimeAsync(30_000)
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(5)
-      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('🚨'), expect.objectContaining({ venueId: 'venue_1' }))
-      expect(fallidas()).toHaveLength(1)
-      expect(fallidas()[0][0]).toMatchObject({
-        venueId: 'venue_1',
-        entity: 'Venue',
-        entityId: 'venue_1',
-        data: { intentos: 5, error: 'lock timeout' },
-      })
-      expect(jest.getTimerCount()).toBe(0)
-    })
-
-    it('rule 8: the retry runs with a COPY of the scheduling context, without its cancellation', async () => {
-      const vistos: unknown[] = []
-      prismaMock.$transaction.mockRejectedValueOnce(espera).mockImplementationOnce(((fn: any) => {
-        vistos.push(getContext())
-        return fn(prismaMock)
-      }) as never)
-      const cancellation = { signal: new AbortController().signal } as never
-      await runWithContext({ correlationId: 'c-pago', source: 'http', entrypoint: 'POST /x', venueId: 'venue_1', cancellation }, () =>
-        restaurarLugaresSinTumbar('venue_1'),
-      )
-      await jest.advanceTimersByTimeAsync(5_000)
-      expect(vistos[0]).toMatchObject({ correlationId: 'c-pago', venueId: 'venue_1' })
-      expect(vistos[0]).not.toHaveProperty('cancellation')
-    })
-
-    it('scheduled with no context: the retry runs with none', async () => {
-      const vistos: unknown[] = []
-      prismaMock.$transaction.mockRejectedValueOnce(espera).mockImplementationOnce(((fn: any) => {
-        vistos.push(getContext())
-        return fn(prismaMock)
-      }) as never)
-      await restaurarLugaresSinTumbar('venue_1')
-      await jest.advanceTimersByTimeAsync(5_000)
-      expect(vistos).toEqual([undefined])
+      const reactivated = await reactivateSeatCapDeactivated('venue_1')
+      expect(reactivated).toBe(0)
+      expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledTimes(1)
     })
   })
 

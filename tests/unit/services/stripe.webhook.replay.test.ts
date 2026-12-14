@@ -62,7 +62,7 @@ jest.mock('@/services/dashboard/token-budget.service', () => ({ tokenBudgetServi
 jest.mock('@/services/dashboard/creditPack.public.service', () => ({ fulfillPurchase: jest.fn() }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: jest.fn(),
-  restaurarLugaresSinTumbar: jest.fn(),
+  reactivateSeatCapDeactivated: jest.fn(),
 }))
 
 jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({ handleHybridStripeEvent: jest.fn().mockResolvedValue(false) }))

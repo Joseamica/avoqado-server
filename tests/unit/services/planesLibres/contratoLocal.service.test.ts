@@ -24,7 +24,6 @@ import {
   errorDeSeleccion,
   finDeLasConcesiones,
   moverFinDelContratoLocal,
-  restaurarLugares,
   sincronizarTierDelNegocio,
   terminarContratoLocal,
   type NuevoContratoLocal,
@@ -202,51 +201,6 @@ describe('ajustarEquipoEn: «quién se queda» con el tope que le pasan', () => 
     expect(await ajustarEquipoEn(tx, V, { cap: null })).toBe(0)
     expect(prismaMock.staffVenue.findMany).not.toHaveBeenCalled()
     expect(activos()).toHaveLength(3)
-  })
-})
-
-describe('restaurarLugares: relee el tope bajo los candados', () => {
-  const apagado = (id: string, fin: string) => ({
-    ...seat(id, StaffRole.WAITER, null),
-    active: false,
-    deactivatedBySeatCap: true,
-    endDate: D(fin),
-  })
-
-  it('ilimitado → regresa a todos los que apagó el tope (con auditoría)', async () => {
-    equipo = [seat('duena', StaffRole.OWNER, null), apagado('a', '2026-12-01'), apagado('b', '2026-12-02'), apagado('c', '2026-12-03')]
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
-    expect(await restaurarLugares(V)).toBe(3)
-    expect(activos()).toEqual(['a', 'b', 'c', 'duena'])
-  })
-
-  it('si otro cambio ya lo bajó a 3 antes de que corra → sólo hasta 3 (los apagados más recientes primero)', async () => {
-    equipo = [seat('duena', StaffRole.OWNER, null), apagado('a', '2026-12-01'), apagado('b', '2026-12-02'), apagado('c', '2026-12-03')]
-    // Quien la llamó creía «ilimitado»; el tope que manda ahora es 3: lo relee ella.
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
-    expect(await restaurarLugares(V)).toBe(2)
-    expect(activos()).toEqual(['b', 'c', 'duena'])
-  })
-
-  it('con tope: invitaciones pendientes FOR UPDATE → lockSeatCap → releer el tope, todo en su transacción', async () => {
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
-    await restaurarLugares(V)
-    const sql = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => (c[0] as unknown as string[]).join('?'))
-    expect(sql[0]).toContain('"Invitation"')
-    expect(sql[0]).toContain('FOR UPDATE')
-    expect(sql[1]).toContain('pg_advisory_xact_lock')
-    // Ola 3 F2: la primera lectura es sin candados (decide el camino); la que manda es la de después de los candados, con la tx.
-    const tope = topeDeUsuarios as jest.Mock
-    expect(prismaMock.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(tope.mock.invocationCallOrder[1])
-    expect(tope.mock.calls[1][2]).toBe(prismaMock) // con la transacción, no con la conexión global
-  })
-
-  it('ola 3 F2: ilimitado leído sin candados → la sentencia de develop, sin transacción ni candados', async () => {
-    equipo = [seat('duena', StaffRole.OWNER, null), apagado('a', '2026-12-01')]
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
-    expect(await restaurarLugares(V)).toBe(1)
-    expect(prismaMock.$transaction).not.toHaveBeenCalled()
-    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 })
 

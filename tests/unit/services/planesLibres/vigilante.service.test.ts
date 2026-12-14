@@ -1,0 +1,56 @@
+// D8: la pasada del vigilante de planes libres — el lote, el cursor rotativo y que un negocio que falla no detiene a los demás.
+// Lo que hace en cada negocio se prueba contra Postgres en `tests/integration/planesLibres/vigilante.integration.test.ts`.
+import { prismaMock } from '@tests/__helpers__/setup'
+
+jest.mock('@/services/access/seatCap.service', () => ({
+  topeDeUsuarios: jest.fn().mockResolvedValue(null),
+  getActiveSeatCount: jest.fn(),
+  getPendingInvitationCount: jest.fn(),
+}))
+jest.mock('@/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('@/services/planesLibres/planQueManda'),
+  hayObligacionLocal: jest.fn().mockResolvedValue(false),
+}))
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ executeSeatReconciliation: jest.fn() }))
+jest.mock('@/services/stripe.service', () => ({ retrievePlanSubscription: jest.fn(), setSubscriptionCancelAtPeriodEnd: jest.fn() }))
+
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { LOTE_DEL_VIGILANTE, pasadaDelVigilante, reiniciarCursorDelVigilante } from '@/services/planesLibres/vigilante.service'
+
+const negocios = (n: number, desde = 0) =>
+  Array.from({ length: n }, (_, i) => ({ venueId: `cvenue${String(desde + i).padStart(19, '0')}` })) as never
+
+beforeEach(() => {
+  reiniciarCursorDelVigilante()
+  prismaMock.contratoLocal.findMany.mockResolvedValue([])
+})
+
+describe('pasadaDelVigilante', () => {
+  it('sin contratos locales (el interruptor apagado): una lectura, no toca nada', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValue([] as never)
+    expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, renovacionesDetenidas: 0, fallidos: 0 })
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
+  })
+
+  it('un lote lleno deja el cursor en el último; la siguiente pasada sigue desde ahí y, al acabarse, vuelve a empezar', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValueOnce(negocios(LOTE_DEL_VIGILANTE)).mockResolvedValueOnce(negocios(3, 100))
+    await pasadaDelVigilante()
+    expect((prismaMock.contratoLocal.groupBy.mock.calls[0][0] as any).take).toBe(LOTE_DEL_VIGILANTE)
+    expect((prismaMock.contratoLocal.groupBy.mock.calls[0][0] as any).where.venueId).toBeUndefined()
+    await pasadaDelVigilante()
+    expect((prismaMock.contratoLocal.groupBy.mock.calls[1][0] as any).where.venueId).toEqual({
+      gt: `cvenue${String(LOTE_DEL_VIGILANTE - 1).padStart(19, '0')}`,
+    })
+    prismaMock.contratoLocal.groupBy.mockResolvedValueOnce([] as never)
+    await pasadaDelVigilante()
+    expect((prismaMock.contratoLocal.groupBy.mock.calls[2][0] as any).where.venueId).toBeUndefined()
+  })
+
+  it('un negocio que falla cuenta como fallido y los demás siguen', async () => {
+    prismaMock.contratoLocal.groupBy.mockResolvedValue(negocios(2))
+    prismaMock.contratoLocal.findMany.mockRejectedValueOnce(new Error('se cayó')).mockResolvedValueOnce([])
+    expect(await pasadaDelVigilante()).toMatchObject({ revisados: 2, fallidos: 1 })
+    expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(2)
+  })
+})

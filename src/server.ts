@@ -111,6 +111,7 @@ import { supportWhatsappJob } from './jobs/support-whatsapp.job'
 import { supportNoticesJob } from './jobs/support-notices.job'
 import { cashDrawerReconcilerJob } from './jobs/cash-drawer-reconciler.job'
 import { planAccessReconciliationJob } from './jobs/plan-access-reconciliation.job'
+import { planesLibresVigilanteJob } from './jobs/planes-libres-vigilante.job'
 import { altasAMedioPagoJob } from './jobs/altas-a-medio-pago.job'
 import { planOfferRenameJob } from './jobs/plan-offer-rename.job'
 import { pagadaAparteJob } from './jobs/pagada-aparte.job'
@@ -229,6 +230,7 @@ const gracefulShutdown = async (signal: string) => {
       supportNoticesJob.stop()
       cashDrawerReconcilerJob.stop()
       planAccessReconciliationJob.stop()
+      planesLibresVigilanteJob.stop()
       documentRequestsJob.stop()
       altasAMedioPagoJob.stop()
       planOfferRenameJob.stop()
@@ -634,6 +636,8 @@ const startApplication = async (retries = 3) => {
       supportNoticesJob.start()
       cashDrawerReconcilerJob.start()
       planAccessReconciliationJob.start()
+      // D8 (planes libres): recorta al equipo que no cabe y detiene una renovación clásica encima de un plan local (cada 5 min).
+      planesLibresVigilanteJob.start()
       documentRequestsJob.start()
       altasAMedioPagoJob.start()
       // Planes editables: el nombre del producto de Stripe de cada plan converge con la oferta vigente (cada minuto).

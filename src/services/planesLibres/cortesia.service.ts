@@ -8,8 +8,8 @@
  *
  * Cada una, en UNA transacción: `tomarCandadosDelPlan` (obligaciones → invitaciones → seat-cap) → el tope de antes → el escritor de B3
  * (que ya deja su propia auditoría y reescribe `Venue.planTier`) → la auditoría de esta acción con antes y después → el tope de
- * después. Si el tope baja, se recorta dentro con `ajustarEquipoEn`; si sube, `restaurarLugares` después del commit, de mejor
- * esfuerzo (lo guardado nunca se vuelve un 500).
+ * después. Si el tope baja, se recorta dentro con `ajustarEquipoEn`; si sube, nadie vuelve solo (rumbo B de hz:4f44541a:D13): la
+ * dueña los regresa desde Equipo.
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -28,7 +28,7 @@ import {
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
 } from './planQueManda'
-import { planesLibresAbiertos, restaurarLugaresSinTumbar } from './pruebaLocal.service'
+import { planesLibresAbiertos } from './pruebaLocal.service'
 
 const DIA_MS = 86_400_000
 const CORREGIBLES = ['PRUEBA', 'PREPAGO', 'CORTESIA']
@@ -38,11 +38,9 @@ export const MENSAJE_CORTESIA_APAGADA =
 
 type Tope = number | null
 const baja = (antes: Tope, despues: Tope) => despues !== null && (antes === null || despues < antes)
-const sube = (antes: Tope, despues: Tope) => antes !== null && (despues === null || despues > antes)
 
 /**
- * La transacción común: candados → tope de antes → `escribir` (contrato + auditoría) → tope de después y recorte si bajó; después
- * del commit, restaurar si subió.
+ * La transacción común: candados → tope de antes → `escribir` (contrato + auditoría) → tope de después y recorte si bajó.
  */
 async function cambiarElPlan(
   venueId: string,
@@ -66,15 +64,13 @@ async function cambiarElPlan(
       const topeDespues = await topeDeUsuarios(venueId, new Date(), tx)
       await auditar(topeDespues)
       if (baja(topeAntes, topeDespues)) await ajustarEquipoEn(tx, venueId, { cap: topeDespues })
-      return { contrato, subio: sube(topeAntes, topeDespues) }
+      return contrato
     },
     { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
   )
-  const r = await transaccion.catch(e => {
+  return transaccion.catch(e => {
     throw cobroEnCursoSiVencio(e)
   })
-  if (r.subio) await restaurarLugaresSinTumbar(venueId)
-  return r.contrato
 }
 
 /** Una CORTESIA de `planId` (de la vigente, en cualquier estado: también un plan oculto) desde ahora hasta `hasta`. */

@@ -1,12 +1,12 @@
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { topeDeUsuarios } from '@/services/access/seatCap.service'
+import { getVenueSeatCap } from '@/services/access/seatCap.service'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import {
   clearPendingReconciliation,
   executeSeatReconciliation,
-  REINTENTOS_DE_RESTAURAR,
-  restaurarLugares,
+  reactivateSeatCapDeactivated,
+  reactivateSeatCapDeactivatedUpTo,
 } from '@/services/dashboard/seatReconciliation.service'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { hybridHash } from './hybridProvider'
@@ -32,9 +32,7 @@ export async function settleSeatsAfterHybridDelivery(
     select: { resultHash: true },
   })
   if (done?.resultHash) return
-  // Only ROUTES the step: each write re-reads the cap under the seat-cap lock (planes libres B3). Unlimited now but a cap by
-  // the time it runs → restaurarLugares brings people back only up to it; a cap now but unlimited then → the trim is a no-op.
-  const cap = await topeDeUsuarios(venueId, new Date())
+  const cap = await getVenueSeatCap(venueId)
   let outcome: Record<string, number | boolean>
   if (cap === null) {
     const replacedClassicPlan =
@@ -44,8 +42,7 @@ export async function settleSeatsAfterHybridDelivery(
         select: { id: true },
       }))
     outcome = {
-      // C13: the restore waits for locks; retried before the delivery gives up (the last error still propagates: no SEATS row).
-      reactivated: await retry(() => restaurarLugares(venueId), REINTENTOS_DE_RESTAURAR),
+      reactivated: await reactivateSeatCapDeactivated(venueId),
       pendingCleared: replacedClassicPlan ? await clearPendingReconciliation(venueId) : false,
     }
   } else if (quote.replaces.length) {
@@ -120,10 +117,9 @@ export async function endLapsedHybridContracts(venueId: string, purchaseId: stri
 /**
  * A paid Plan Básico period was delivered (every invoice, not only the first): the team follows its cap again. Checks
  * FIRST that a Básico grant covers now, so a replayed old invoice brings nobody back. The effective cap decides (a paid
- * plan or grandfathering above the Básico stays unlimited): trim to it if over it (a no-op when unlimited), then
- * `restaurarLugares` brings people back up to it — both re-read the cap under the seat-cap lock (planes libres B3), so a
- * plan change landing in between is never undone with a stale cap. A pending downgrade selection is dropped first. All
- * steps are idempotent.
+ * plan or grandfathering above the Básico stays unlimited): unlimited → everyone the cap turned off comes back; finite →
+ * trim to the cap if over it, then bring people back up to it. A pending downgrade selection is dropped first. All steps
+ * are idempotent.
  *
  * @returns the number of seats reactivated.
  */
@@ -132,9 +128,10 @@ export async function restoreBasicSeats(venueId: string): Promise<number> {
   // The «who stays» choice of an earlier Pro→Free downgrade belongs to THAT downgrade, not to this paid Básico (final
   // review #4): a late Pro webhook must not apply it over the Básico's cap.
   await clearPendingReconciliation(venueId)
+  const cap = await getVenueSeatCap(venueId)
+  if (cap === null) return reactivateSeatCapDeactivated(venueId, { reason: 'BASIC_PLAN' })
   await executeSeatReconciliation(venueId)
-  // C13: retried like the other post-payment restores; the last error still propagates (the sweep retries).
-  return retry(() => restaurarLugares(venueId, { motivo: 'BASIC_PLAN' }), REINTENTOS_DE_RESTAURAR)
+  return reactivateSeatCapDeactivatedUpTo(venueId, cap)
 }
 
 const LAPSE_WINDOW_MS = 7 * 24 * 3600 * 1000

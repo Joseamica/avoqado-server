@@ -3,13 +3,11 @@ const seatCap = jest.fn()
 const execute = jest.fn()
 const reactivate = jest.fn()
 const clearPending = jest.fn()
-// Planes libres B3 (I-1): the step is routed by topeDeUsuarios and the paid branch restores through restaurarLugares.
-jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: (...args: unknown[]) => seatCap(...args) }))
+jest.mock('@/services/access/seatCap.service', () => ({ getVenueSeatCap: (...args: unknown[]) => seatCap(...args) }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: (...args: unknown[]) => execute(...args),
-  restaurarLugares: (...args: unknown[]) => reactivate(...args),
+  reactivateSeatCapDeactivated: (...args: unknown[]) => reactivate(...args),
   clearPendingReconciliation: (...args: unknown[]) => clearPending(...args),
-  REINTENTOS_DE_RESTAURAR: { retries: 2, initialDelay: 1 },
 }))
 import { settleSeatsAfterHybridDelivery, endLapsedHybridContracts } from '@/services/launchCampaigns/hybridSeats'
 
@@ -34,8 +32,7 @@ describe('settleSeatsAfterHybridDelivery', () => {
     seatCap.mockResolvedValue(null)
     prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'vf_pro' })
     await settleSeatsAfterHybridDelivery('venue', 'purchase', replacing as never)
-    expect(seatCap).toHaveBeenCalledWith('venue', expect.any(Date)) // routed by topeDeUsuarios (I-1)
-    expect(reactivate).toHaveBeenCalledWith('venue') // the single restorer: it re-reads the cap under the lock
+    expect(reactivate).toHaveBeenCalledWith('venue')
     expect(clearPending).toHaveBeenCalledWith('venue')
     expect(execute).not.toHaveBeenCalled()
     expect(prismaMock.venueFeature.findFirst).toHaveBeenCalledWith(
@@ -95,22 +92,6 @@ describe('settleSeatsAfterHybridDelivery', () => {
     seatCap.mockResolvedValue(2)
     execute.mockRejectedValue(new Error('db down'))
     await expect(settleSeatsAfterHybridDelivery('venue', 'purchase', replacing as never)).rejects.toThrow('db down')
-    expect(prismaMock.hybridBillingOperation.upsert).not.toHaveBeenCalled()
-  })
-  // C13 (Codex b1b r1 #13): the restore now waits for locks; a busy wait is retried before the delivery gives up.
-  it('🔴 two failed restores then success: retried, the SEATS row is written with the count', async () => {
-    seatCap.mockResolvedValue(null)
-    reactivate.mockReset().mockRejectedValueOnce(new Error('lock')).mockRejectedValueOnce(new Error('lock')).mockResolvedValueOnce(3)
-    await settleSeatsAfterHybridDelivery('venue', 'purchase', adding as never)
-    expect(reactivate).toHaveBeenCalledTimes(3)
-    expect(prismaMock.hybridBillingOperation.upsert).toHaveBeenCalled()
-  })
-
-  it('three failed restores: the error still propagates and NO SEATS row is written (the sweep retries, as before)', async () => {
-    seatCap.mockResolvedValue(null)
-    reactivate.mockReset().mockRejectedValue(new Error('lock'))
-    await expect(settleSeatsAfterHybridDelivery('venue', 'purchase', adding as never)).rejects.toThrow('lock')
-    expect(reactivate).toHaveBeenCalledTimes(3)
     expect(prismaMock.hybridBillingOperation.upsert).not.toHaveBeenCalled()
   })
 })

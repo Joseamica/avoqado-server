@@ -16,7 +16,7 @@ import Stripe from 'stripe'
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  restaurarLugaresSinTumbar: jest.fn().mockResolvedValue(0),
+  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(0),
 }))
 
 // Mock the Stripe service module to avoid SDK init at import time.
@@ -68,11 +68,11 @@ jest.mock('@/config/logger', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { fulfillPlanCheckout } from '@/services/stripe.service'
-import { executeSeatReconciliation, restaurarLugaresSinTumbar } from '@/services/dashboard/seatReconciliation.service'
+import { executeSeatReconciliation, reactivateSeatCapDeactivated } from '@/services/dashboard/seatReconciliation.service'
 import { handleSubscriptionUpdated, handleSubscriptionDeleted, handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
 const execMock = executeSeatReconciliation as jest.Mock
-const reactivateMock = restaurarLugaresSinTumbar as jest.Mock
+const reactivateMock = reactivateSeatCapDeactivated as jest.Mock
 const fulfillMock = fulfillPlanCheckout as jest.Mock
 
 function baseplanFeature(overrides: Record<string, unknown> = {}) {
@@ -219,8 +219,7 @@ describe('the origin of a hybrid replacement: its delivery settles the team, not
 })
 
 describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', () => {
-  const logger = jest.requireMock('@/config/logger').default as { error: jest.Mock; warn: jest.Mock; info: jest.Mock }
-  it('runs restaurarLugares (re-reads the cap) on a base-plan Free→paid transition (status=active)', async () => {
+  it('runs reactivateSeatCapDeactivated on a base-plan Free→paid transition (status=active)', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
     ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
 
@@ -243,20 +242,16 @@ describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', 
     expect(reactivateMock).not.toHaveBeenCalled() // add-ons don't trigger seat reactivation
   })
 
-  // R2 (Codex b1b r2 #2): the webhook makes ONE inline attempt, as develop; the retries run detached and never throw (their own
-  // tests: seatReconciliation.service.test, «restaurarLugaresSinTumbar»).
-  it('🔴 the first attempt fails (null): the webhook answers true right away, without retrying inline', async () => {
+  it('a reactivation failure never throws (webhook must not fail)', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
-    reactivateMock.mockResolvedValueOnce(null)
+    reactivateMock.mockRejectedValueOnce(new Error('boom'))
     ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
 
     await expect(handleSubscriptionUpdated({ id: 'sub_7', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
-    expect(reactivateMock).toHaveBeenCalledTimes(1)
     expect(reactivateMock).toHaveBeenCalledWith('venue_1')
-    expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining('reactivated seat-cap'), expect.anything())
   })
 
-  it('runs restaurarLugares on fulfillPlanCheckout (base-plan checkout.session.completed)', async () => {
+  it('runs reactivateSeatCapDeactivated on fulfillPlanCheckout (base-plan checkout.session.completed)', async () => {
     ;(prisma.webhookEvent.create as jest.Mock).mockResolvedValue({ id: 'whe_1' })
     ;(prisma.webhookEvent.update as jest.Mock).mockResolvedValue({})
     ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ id: 'venue_1' })

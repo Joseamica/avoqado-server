@@ -21,7 +21,6 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   crearContratoLocal: jest.fn(),
   moverFinDelContratoLocal: jest.fn(),
   ajustarEquipoEn: jest.fn().mockResolvedValue(0),
-  restaurarLugaresSinTumbar: jest.fn().mockResolvedValue(0),
 }))
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
@@ -37,12 +36,7 @@ import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
-import {
-  ajustarEquipoEn,
-  crearContratoLocal,
-  moverFinDelContratoLocal,
-  restaurarLugaresSinTumbar,
-} from '@/services/planesLibres/contratoLocal.service'
+import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
 import { intentarCandadoDeCancelarElPlan, planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
@@ -148,19 +142,13 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
     expect(c).toMatchObject({ id: 'cnueva', tipo: 'CORTESIA' })
   })
 
-  it('el tope sube (3 → sin límite): no recorta dentro y restaura los lugares DESPUÉS del commit', async () => {
+  // D8: nadie vuelve solo (rumbo B de hz:4f44541a:D13); la dueña los regresa desde Equipo. Sólo se audita el tope nuevo.
+  it('el tope sube (3 → sin límite): no recorta ni prende a nadie, y audita el tope nuevo', async () => {
     ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(3).mockResolvedValueOnce(null)
-    await darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })
-    expect(ajustarEquipoEn).not.toHaveBeenCalled()
-    expect(restaurarLugaresSinTumbar).toHaveBeenCalledWith(VENUE)
-    expect(auditoria('PLAN_LOCAL_CORTESIA')!.data).toMatchObject({ antes: { tope: 3 }, despues: { tope: null } })
-  })
-
-  it('si restaurar falla, la cortesía ya quedó: no se vuelve un error (R2: sigue en segundo plano)', async () => {
-    ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(2).mockResolvedValueOnce(null)
-    ;(restaurarLugaresSinTumbar as jest.Mock).mockResolvedValueOnce(null)
     await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).resolves.toMatchObject({ id: 'cnueva' })
-    expect(restaurarLugaresSinTumbar).toHaveBeenCalledTimes(1)
+    expect(ajustarEquipoEn).not.toHaveBeenCalled()
+    expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    expect(auditoria('PLAN_LOCAL_CORTESIA')!.data).toMatchObject({ antes: { tope: 3 }, despues: { tope: null } })
   })
 
   // R1 (Codex b1b r2 #1): «Reactivar» (setCancelIntent) comprueba que no haya plan local bajo SU candado y luego habla con Stripe.
@@ -174,7 +162,6 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
     })
     expect(crearContratoLocal).not.toHaveBeenCalled()
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
-    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
   })
 
   // R5b: varias esperas pueden sumar el plazo de la transacción (P2028): 409, nunca 500.
@@ -271,10 +258,9 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
     expect(crearContratoLocal).toHaveBeenCalledTimes(1)
   })
 
-  it('si la auditoría falla, el error sale (la transacción revierte el contrato) y no restaura nada', async () => {
+  it('si la auditoría falla, el error sale (la transacción revierte el contrato)', async () => {
     ;(writeLegacyActivityAuditTx as jest.Mock).mockRejectedValueOnce(new Error('audit'))
     await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).rejects.toThrow('audit')
-    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
   })
 })
 
@@ -359,7 +345,6 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
     ;(topeDeUsuarios as jest.Mock).mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce(2)
     await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'cortesía negativa' })
     expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE, { cap: 2 })
-    expect(restaurarLugaresSinTumbar).not.toHaveBeenCalled()
   })
 
   // M1: cuando la corrección TERMINA el contrato (hasta ≤ inicio), la fila guarda también el `hasta` que se pidió.

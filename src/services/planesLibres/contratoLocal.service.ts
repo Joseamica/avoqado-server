@@ -4,8 +4,8 @@
  *
  * Se llama DENTRO de una transacción que ya tomó `tomarCandadosDelPlan` (B2); quien llama decide qué candados y en qué orden.
  * Cada escritura deja su auditoría en la misma transacción y vuelve a escribir `Venue.planTier` (lo que leen las apps viejas).
- * «Quién se queda» (`ajustarEquipoEn`, `errorDeSeleccion`) y el restaurador (`restaurarLugares`) viven con el resto del equipo
- * en `seatReconciliation.service.ts` y se exportan también desde aquí.
+ * «Quién se queda» (`ajustarEquipoEn`, `errorDeSeleccion`) vive con el resto del equipo en `seatReconciliation.service.ts` y se
+ * exporta también desde aquí. Nadie vuelve solo cuando el tope sube (rumbo B de hz:4f44541a:D13, 13-dic): la dueña los regresa.
  */
 import type { ContratoLocal, Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
@@ -13,13 +13,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
 import { GRACIA_DIAS, planQueManda } from './planQueManda'
 
-export {
-  ajustarEquipoEn,
-  errorDeSeleccion,
-  REINTENTOS_DE_RESTAURAR,
-  restaurarLugares,
-  restaurarLugaresSinTumbar,
-} from '@/services/dashboard/seatReconciliation.service'
+export { ajustarEquipoEn, errorDeSeleccion } from '@/services/dashboard/seatReconciliation.service'
 
 export type TipoDeContratoLocal = 'PRUEBA' | 'PREPAGO' | 'CORTESIA' | 'PRORROGA'
 

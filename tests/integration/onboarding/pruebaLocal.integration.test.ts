@@ -288,14 +288,14 @@ describe('E1 · el alta con la prueba local', () => {
     expect(await pruebas(a.venueId)).toHaveLength(0)
   })
 
-  it('🔴 ola 3: con «Reactivar mi Pro» en curso → 409 COBRO_EN_CURSO y el alta sigue abierta, sin PRUEBA; soltado, se cierra', async () => {
+  // D8 (Codex b1b r4 #2): la prueba ya no intenta el candado de «Reactivar mi Pro»; ese cruce lo corrige el vigilante.
+  it('🔴 con «Reactivar mi Pro» en curso, la prueba se escribe igual y el alta se cierra (ni espera ni 409)', async () => {
     const a = await sembrar()
     await conCandadoDeCancelarRetenido(a.venueId, async () => {
-      await expect(empezar(a)).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+      await expect(empezar(a)).resolves.toMatchObject({ yaExistia: false })
     })
-    expect(await estadoDelAlta(a)).toEqual(altaAbierta)
-    expect(await pruebas(a.venueId)).toHaveLength(0)
-    await expect(empezar(a)).resolves.toMatchObject({ yaExistia: false })
+    expect(await pruebas(a.venueId)).toHaveLength(1)
+    expect((await estadoDelAlta(a)).venue).toBe('ACTIVE')
   })
 
   it('interruptor apagado → 409 PLANES_LIBRES_APAGADO y nada cambia', async () => {
@@ -461,7 +461,7 @@ describe('E1 · carreras reales (dos conexiones)', () => {
     )
     await tomados.abierta
     const prueba = empezar(a)
-    // El cierre confirma con el tope retenido por otro (sólo `restaurarLugares`, DESPUÉS del commit, espera ese candado).
+    // El cierre confirma con el tope retenido por otro (no toma ese candado).
     let confirmada = false
     for (let i = 0; i < 40 && !confirmada; i++) {
       await espera(100)
@@ -517,21 +517,15 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(await pruebas(a.venueId)).toHaveLength(0)
   })
 
-  // Ola 3 (Codex b1b r3 #1): la prueba es cobertura local nueva; con «Reactivar mi Pro» en curso (su candado retenido en otra
-  // conexión) se intenta sin esperar → 409 y la transacción entera se deshace. Soltado, la misma conversión pasa.
-  it('🔴 con «Reactivar mi Pro» en curso: 409 COBRO_EN_CURSO, la demo sigue en prueba, sin contrato ni auditoría; soltado, pasa', async () => {
+  // D8 (Codex b1b r4 #2, regresión de la ola 3): con el intento del candado, la demo ya limpiada contestaba 409 y quedaba en
+  // prueba sin sus datos. Sin él, la conversión pasa aunque «Reactivar mi Pro» retenga su candado; el cruce lo corrige el vigilante.
+  it('🔴 con «Reactivar mi Pro» en curso, la conversión pasa entera (nunca la demo limpiada con un 409)', async () => {
     const a = await sembrar('TRIAL')
+    const hecha: { r?: Awaited<ReturnType<typeof convertir>> } = {}
     await conCandadoDeCancelarRetenido(a.venueId, async () => {
-      const r = await convertir(a, { planId: 'BASICO_2' })
-      expect(r.status).toBe(409)
-      expect(r.body).toMatchObject({ code: 'COBRO_EN_CURSO' })
+      hecha.r = await convertir(a, { planId: 'BASICO_2' })
     })
-    expect(await estado(a.venueId)).toBe('TRIAL')
-    expect(await pruebas(a.venueId)).toHaveLength(0)
-    expect(await auditoriasDeLaPrueba(a.venueId)).toBe(0)
-    expect(await prisma.capabilityGrant.count({ where: { venueId: a.venueId } })).toBe(0)
-
-    const r = await convertir(a, { planId: 'BASICO_2' })
+    const r = hecha.r!
     expect(r.status).toBe(200)
     expect(r.body.data).toMatchObject({ status: 'PENDING_ACTIVATION', pruebaLocal: { planId: 'BASICO_2', yaExistia: false } })
     expect(await pruebas(a.venueId)).toHaveLength(1)

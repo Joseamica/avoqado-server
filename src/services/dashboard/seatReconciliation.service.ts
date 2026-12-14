@@ -41,7 +41,6 @@ import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/gran
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { logAction } from './activity-log.service'
-import { getContext, runOutsideContext, runWithContext, type ExecutionContext } from '@/observability/executionContext'
 import { retrievePlanSubscription } from '../stripe.service'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
 
@@ -282,7 +281,7 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
     // Then the seat-cap lock, and only then the cap (planes libres B3, r5 #4): a plan change that commits while this waits
     // (an unlimited courtesy, say) is read here, never a cap read before it.
     await lockSeatCap(tx, [venueId])
-    // C12 (Codex b1b r1 #12): the clock is read AFTER the locks (like restaurarLugares): a courtesy saved while this waited
+    // C12 (Codex b1b r1 #12): the clock is read AFTER the locks: a courtesy saved while this waited
     // starts after a clock read before the wait and would be left out by `startsAt <= now`.
     const now = new Date()
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
@@ -358,7 +357,7 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
     const result = await tx.staffVenue.updateMany({
       where: { venueId, active: true, id: { in: toDeactivate }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
       // Mark these rows as "the seat cap turned this off" so a later RE-UPGRADE to Pro/Premium
-      // can auto-reactivate EXACTLY them (restaurarLugares) — never people who were
+      // can auto-reactivate EXACTLY them (reactivateSeatCapDeactivated) — never people who were
       // fired/quit (those rows keep deactivatedBySeatCap=false).
       // DELIBERATE: pin is KEPT here (every baja path clears it instead) — these people
       // didn't leave; on re-upgrade they come back and must keep their TPV PIN. If the
@@ -404,162 +403,102 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
 }
 
 /**
- * Planes libres B3 (r4 #4, r5 #4): THE restorer. Unlimited read without locks → develop's single statement (ola 3). A number → in
- * its own transaction: pending invitations FOR UPDATE → `lockSeatCap` →
- * re-reads the cap with `topeDeUsuarios` (never receives it: the one its caller saved may be stale if another plan change
- * landed in between). Unlimited → everyone the cap turned off comes back; a number → up to it, counting active seats plus
- * outstanding invitations. Without new contracts it answers as before (paid Pro → all; old Básico → up to
- * its cap). Audited after the commit, best-effort (`SEAT_CAP_RESTORED`, with `reason` when the caller gives one).
+ * RE-UPGRADE auto-reactivation (Pro/Premium): reactivate every StaffVenue this venue's Free-tier
+ * seat cap previously deactivated (deactivatedBySeatCap = true). Paid tiers are unlimited, so ALL
+ * cap-deactivated seats come back: set active=true, endDate=null, and clear the flag.
+ *
+ * Only touches rows the CAP turned off — people who were fired/quit (deactivatedBySeatCap=false)
+ * are never reactivated. Idempotent: no matching rows → returns 0, no-op. Safe to re-run (the
+ * flag is cleared on success, so a second call matches nothing). Called when a base-plan
+ * subscription becomes active again (Stripe webhook).
  *
  * @returns the number of seats reactivated.
  */
-export async function restaurarLugares(
-  venueId: string,
-  o: { motivo?: 'BASIC_PLAN'; paciente?: boolean; enLinea?: boolean } = {},
-): Promise<number> {
-  // Ola 3 (Codex b1b r3 #2): primero el tope SIN candados. Ilimitado (Pro pagado, exento, cortesía sin tope) → lo de develop: UNA
-  // sentencia, sin transacción, sin `lock_timeout` ni candados, así una aceptación de invitación en curso no retiene ni tumba al
-  // webhook de Stripe. Con tope (Básico, contrato nuevo), el camino con candados de abajo, que lo vuelve a leer bajo ellos.
-  // ponytail: un cambio contrario guardado en ese mismo instante (bajar a un tope) puede quedar con gente de más, igual que en
-  // develop, hasta el siguiente recorte; releer también bajo candados aquí si alguna vez pasa.
-  if ((await topeDeUsuarios(venueId, new Date())) === null)
-    return terminarRestaurar(venueId, await reactivarEn(prisma, venueId, null), null, o.motivo)
-  const restaurar = async (tx: Prisma.TransactionClient) => {
-    // R2: un reintento en segundo plano espera los candados hasta 20 s. Ola 2b: el primer intento EN LÍNEA (el que corre dentro
-    // del webhook de Stripe o de quien cambió el plan) se rinde a los ~4 s por candado: no retiene a quien llama detrás de una
-    // aceptación de invitación; lo sigue el reintento suelto.
-    if (o.paciente) await tx.$executeRaw`SET LOCAL lock_timeout = '20s'`
-    else if (o.enLinea) await tx.$executeRaw`SET LOCAL lock_timeout = '4s'`
+export async function reactivateSeatCapDeactivated(venueId: string, audit?: { reason: 'BASIC_PLAN' }): Promise<number> {
+  const where = { venueId, deactivatedBySeatCap: true }
+  const data = { active: true, endDate: null, deactivatedBySeatCap: false }
+  // With `audit` (the Plan Básico path), who came back is read in the same statement and audited.
+  let count: number
+  if (audit) {
+    const rows = await prisma.staffVenue.updateManyAndReturn({ where, data, select: { id: true } })
+    count = rows.length
+    await auditSeatsRestored(
+      venueId,
+      rows.map(row => row.id),
+      null,
+      audit.reason,
+    )
+  } else {
+    count = (await prisma.staffVenue.updateMany({ where, data })).count
+  }
+
+  if (count > 0) {
+    logger.info('🪑 Seat-cap-deactivated seats reactivated on re-upgrade to paid plan', {
+      venueId,
+      reactivated: count,
+    })
+  }
+
+  return count
+}
+
+/**
+ * Finite-cap counterpart of {@link reactivateSeatCapDeactivated} (a Plan Básico with its own `seatCap` covering again):
+ * brings back ONLY people the seat cap turned off (deactivatedBySeatCap = true), most recently deactivated first, until
+ * active non-SUPERADMIN seats PLUS outstanding invitations reach `cap` (the count every seat gate uses). Never touches
+ * people who were fired/quit. Idempotent: at or over the cap, or nobody left to bring back → 0. Locks the venue's pending
+ * invitations like executeSeatReconciliation, plus a venue key so two concurrent restores cannot overshoot the cap.
+ *
+ * @returns the number of seats reactivated.
+ */
+export async function reactivateSeatCapDeactivatedUpTo(venueId: string, cap: number): Promise<number> {
+  const reactivated = await prisma.$transaction(async tx => {
+    // Same lock as executeSeatReconciliation: a concurrent accept either committed before this point (its seat is counted
+    // below) or waits and finds its invitation counted as pending. Then the venue's seat-cap lock, shared with creating
+    // and accepting invitations (final review #8): two restores, or a restore and a new invitation, never both take the
+    // last seat.
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     await lockSeatCap(tx, [venueId])
-    const cap = await topeDeUsuarios(venueId, new Date(), tx)
-    return { cap, restored: await reactivarEn(tx, venueId, cap) }
-  }
-  const { cap, restored } = o.paciente
-    ? await prisma.$transaction(restaurar, { timeout: 30_000, maxWait: 10_000 })
-    : await prisma.$transaction(restaurar)
-  return terminarRestaurar(venueId, restored, cap, o.motivo)
-}
-
-async function terminarRestaurar(venueId: string, restored: string[], cap: number | null, motivo?: 'BASIC_PLAN'): Promise<number> {
-  await auditSeatsRestored(venueId, restored, cap, motivo)
-  if (restored.length > 0) logger.info('🪑 Seat-cap-deactivated seats restored', { venueId, cap, reactivated: restored.length })
-  return restored.length
-}
-
-/**
- * C13 (Codex b1b r1 #13): how the callers that bring people back after a payment retry {@link restaurarLugares} (with `retry` of
- * `@/utils/retry`). It now waits for the invitations and the seat-cap lock (before planes libres it updated the rows directly), so
- * one busy wait could time out and leave people suspended after paying. Three attempts, ~200 ms then ~400 ms apart; after the third
- * the error propagates and the CALLER decides (the webhook logs it and keeps its SUCCESS, the hybrid delivery lets its sweep retry).
- */
-export const REINTENTOS_DE_RESTAURAR = { retries: 2, initialDelay: 200, context: 'restaurarLugares' } as const
-
-/** R2: las esperas de los reintentos en segundo plano de {@link restaurarLugaresSinTumbar} (4 más tras el primer intento). */
-const ESPERAS_DE_RESTAURAR_MS = [5_000, 10_000, 20_000, 30_000]
-
-/**
- * R2 (Codex b1b r2 #2): restaurar los lugares DESPUÉS de un cambio de plan ya guardado (webhook de Stripe, prueba, conversión,
- * cortesía) sin tumbar ni demorar a quien llama. El primer intento corre aquí, una vez, con los plazos de Prisma por defecto y
- * `lock_timeout` de ~4 s por candado (ola 2b; con tope finito: ilimitado es la sentencia de develop, sin candados, ola 3); si falla se devuelve `null` y siguen hasta 4 intentos SUELTOS, pacientes, a los 5, 10, 20 y 30 s, con una
- * copia del contexto de esta operación (regla 8 de `contexto-de-ejecucion.md`). Al rendirse: 🚨 y una fila `SEAT_CAP_RESTORE_FAILED`.
- * Nunca lanza.
- * ponytail: los reintentos viven en memoria; un reinicio del proceso los pierde (queda la persona apagada hasta el siguiente
- * cambio de plan o de equipo). Una fila «por restaurar» con barrido si alguna vez pasa.
- */
-export async function restaurarLugaresSinTumbar(venueId: string): Promise<number | null> {
-  try {
-    return await restaurarLugares(venueId, { enLinea: true })
-  } catch (error) {
-    logger.warn('🪑 No se pudieron restaurar los lugares; se reintenta en segundo plano', { venueId, error: mensajeDe(error) })
-    const ctx = getContext()
-    let copia: ExecutionContext | undefined
-    if (ctx) {
-      // Sin la cancelación ni la marca de lote de la petición: el trabajo suelto no debe heredarlas para siempre.
-      const { cancellation: _c, prismaBatch: _b, ...resto } = ctx
-      copia = resto
-    }
-    reintentarRestaurar(venueId, copia, 0)
-    return null
-  }
-}
-
-const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
-function reintentarRestaurar(venueId: string, contexto: ExecutionContext | undefined, i: number): void {
-  const vuelta = () =>
-    restaurarLugares(venueId, { paciente: true }).then(
-      () => undefined,
-      async (error: unknown) => {
-        if (i + 1 < ESPERAS_DE_RESTAURAR_MS.length) return reintentarRestaurar(venueId, contexto, i + 1)
-        const intentos = ESPERAS_DE_RESTAURAR_MS.length + 1
-        logger.error(
-          '🚨 🪑 Los lugares NO se restauraron tras todos los intentos (el plan sí quedó); se reponen a mano o con el siguiente cambio',
-          {
-            venueId,
-            intentos,
-            error: mensajeDe(error),
-          },
-        )
-        await logAction({
-          venueId,
-          action: 'SEAT_CAP_RESTORE_FAILED',
-          entity: 'Venue',
-          entityId: venueId,
-          data: { intentos, error: mensajeDe(error) },
-        })
-      },
-    )
-  const t = setTimeout(
-    () => void (contexto ? runWithContext({ ...contexto }, vuelta) : runOutsideContext(vuelta)),
-    ESPERAS_DE_RESTAURAR_MS[i],
-  )
-  t.unref()
-}
-
-/**
- * Inside a transaction that already holds the invitations and `lockSeatCap`: brings back ONLY people the seat cap turned
- * off, most recently deactivated first, until active non-SUPERADMIN seats PLUS outstanding invitations reach `cap` (the count
- * every seat gate uses: bringing someone back must never strand an invite the owner already sent). `cap` null = all of them.
- */
-async function reactivarEn(tx: Prisma.TransactionClient, venueId: string, cap: number | null): Promise<string[]> {
-  const data = { active: true, endDate: null, deactivatedBySeatCap: false }
-  if (cap === null)
-    return (await tx.staffVenue.updateManyAndReturn({ where: { venueId, deactivatedBySeatCap: true }, data, select: { id: true } })).map(
-      r => r.id,
-    )
-  const [active, pending] = await Promise.all([
-    tx.staffVenue.count({ where: { venueId, active: true, role: { not: StaffRole.SUPERADMIN } } }),
-    tx.invitation.count({
-      where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() }, role: { not: StaffRole.SUPERADMIN } },
-    }),
-  ])
-  const room = cap - active - pending
-  if (room <= 0) return []
-  const back = await tx.staffVenue.findMany({
-    where: { venueId, deactivatedBySeatCap: true },
-    orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
-    take: room,
-    select: { id: true },
+    // Seats = active + outstanding invitations, the same count canAddSeat enforces (getPendingInvitationCount's predicate):
+    // bringing someone back must never strand an invite the owner already sent.
+    const [active, pending] = await Promise.all([
+      tx.staffVenue.count({ where: { venueId, active: true, role: { not: StaffRole.SUPERADMIN } } }),
+      tx.invitation.count({
+        where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() }, role: { not: StaffRole.SUPERADMIN } },
+      }),
+    ])
+    const room = cap - active - pending
+    if (room <= 0) return []
+    const back = await tx.staffVenue.findMany({
+      where: { venueId, deactivatedBySeatCap: true },
+      orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
+      take: room,
+      select: { id: true },
+    })
+    if (back.length === 0) return []
+    const restored = await tx.staffVenue.updateManyAndReturn({
+      where: { venueId, deactivatedBySeatCap: true, id: { in: back.map(r => r.id) } },
+      data: { active: true, endDate: null, deactivatedBySeatCap: false },
+      select: { id: true },
+    })
+    return restored.map(row => row.id)
   })
-  if (back.length === 0) return []
-  const restored = await tx.staffVenue.updateManyAndReturn({
-    where: { venueId, deactivatedBySeatCap: true, id: { in: back.map(r => r.id) } },
-    data,
-    select: { id: true },
-  })
-  return restored.map(row => row.id)
+
+  // Only the Plan Básico restores up to a finite cap: audited after the commit, never failing the delivery.
+  await auditSeatsRestored(venueId, reactivated, cap, 'BASIC_PLAN')
+  if (reactivated.length > 0)
+    logger.info('🪑 Seat-cap-deactivated seats reactivated up to the plan cap', { venueId, cap, reactivated: reactivated.length })
+  return reactivated.length
 }
 
 /**
  * Final review #9: bringing people back changes who can enter the venue, so it leaves its ActivityLog. Outside the
  * transaction and best-effort (`logAction` never throws): a failed audit never undoes nor fails the restore.
  */
-async function auditSeatsRestored(venueId: string, restored: string[], cap: number | null, reason?: 'BASIC_PLAN') {
+async function auditSeatsRestored(venueId: string, restored: string[], cap: number | null, reason: 'BASIC_PLAN') {
   if (restored.length === 0) return
   try {
-    const data = reason ? { restored, cap, reason } : { restored, cap }
-    await logAction({ venueId, action: 'SEAT_CAP_RESTORED', entity: 'Venue', entityId: venueId, data })
+    await logAction({ venueId, action: 'SEAT_CAP_RESTORED', entity: 'Venue', entityId: venueId, data: { restored, cap, reason } })
   } catch (error) {
     logger.warn('🪑 SEAT_CAP_RESTORED audit failed; the restore stands', { venueId, error })
   }
@@ -623,7 +562,8 @@ export default {
   getDowngradePreview,
   scheduleDowngradeToFree,
   executeSeatReconciliation,
-  restaurarLugares,
+  reactivateSeatCapDeactivated,
+  reactivateSeatCapDeactivatedUpTo,
   ajustarEquipoEn,
   clearPendingReconciliation,
   getVenueSeatStatus,

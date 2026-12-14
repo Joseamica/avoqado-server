@@ -5,7 +5,7 @@ import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
-import { executeSeatReconciliation, restaurarLugaresSinTumbar } from '@/services/dashboard/seatReconciliation.service'
+import { executeSeatReconciliation, reactivateSeatCapDeactivated } from '@/services/dashboard/seatReconciliation.service'
 import { acceptInvitation } from '@/services/invitation.service'
 import { tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import {
@@ -243,7 +243,7 @@ describe('carreras reales (dos conexiones)', () => {
     expect(await activos(venueId)).toBe(4)
   }, 30_000)
 
-  // Ola 3 (Codex b1b r3 #2, regresión): con un plan ilimitado, restaurar vuelve a ser la sentencia de develop, sin candados.
+  // Ola 3 (Codex b1b r3 #2) y D8: pagar Pro es la sentencia de develop, sin candados (el webhook la llama tal cual).
   it('🔴 pagar Pro (ilimitado) regresa al instante a quien el tope apagó aunque una aceptación retenga su invitación y el tope', async () => {
     const { venueId, orgId } = await negocio()
     const [duena] = await equipo(venueId, [StaffRole.OWNER])
@@ -257,7 +257,7 @@ describe('carreras reales (dos conexiones)', () => {
     const soltar = await retenerComoAceptacion(venueId, (await invitacion(venueId, orgId, duena.staffId)).id)
     try {
       const t0 = Date.now()
-      expect(await restaurarLugaresSinTumbar(venueId)).toBe(1)
+      expect(await reactivateSeatCapDeactivated(venueId)).toBe(1)
       expect(Date.now() - t0).toBeLessThan(2_000) // sin esperar candados (con ellos: ~4 s y null)
       expect(await prisma.staffVenue.findUnique({ where: { id: apagada.id } })).toMatchObject({ active: true, deactivatedBySeatCap: false })
     } finally {

@@ -86,7 +86,6 @@ import {
   mandaUnPlanPagado,
   MENSAJE_PLAN_YA_ACTIVO,
   puedeEmpezarPruebaLocal,
-  restaurarLugaresSinTumbar,
 } from '../planesLibres/pruebaLocal.service'
 import { cobroEnCursoSiVencio, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
@@ -1562,7 +1561,7 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
  * Planes libres B5 (E3): la conversión con la prueba local sin tarjeta. En UNA transacción: el candado de obligaciones del negocio
  * (esperando, el mismo orden que el alta y la aceptación híbrida), el CAS `TRIAL` → `PENDING_ACTIVATION` (otra pestaña ganó → 409
  * VENUE_ALREADY_CONVERTED) y la PRUEBA (`escribirPruebaLocal` vuelve a leer la vigente: si cambió, 409 y la demo sigue igual). Nada más
- * se toma adentro: el tope de usuarios lo restaura `restaurarLugaresSinTumbar` después del commit (de mejor esfuerzo). La auditoría la escribe `crearContratoLocal`.
+ * se toma adentro. Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13). La auditoría la escribe `crearContratoLocal`.
  */
 async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInput>(
   venueId: string,
@@ -1591,11 +1590,9 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
     { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
   )
   // R5b (Codex b1b r2 #5): la transacción se agotó esperando (P2028) o venció un candado → 409 COBRO_EN_CURSO, nunca 500.
-  const resultado = await transaccion.catch(e => {
+  return transaccion.catch(e => {
     throw cobroEnCursoSiVencio(e)
   })
-  if (resultado && !resultado.prueba.yaExistia) await restaurarLugaresSinTumbar(venueId)
-  return resultado
 }
 
 /**
