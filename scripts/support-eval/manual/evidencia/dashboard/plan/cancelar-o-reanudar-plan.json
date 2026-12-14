@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "35cad45152eb5e658cf300243b5cd378b77f23f6",
+  "sourceRef": "601cba0da6c712efddc5741787d3ca5a1c0f809b",
   "version": "main",
   "pasos": [
     {
@@ -419,12 +419,12 @@
     {
       "ruta": "Problema: volver a activarlas en Equipo (botón)",
       "archivo": "src/locales/es/team.json",
-      "linea": 152
+      "linea": 155
     },
     {
       "ruta": "Problema: plan lleno → Mejora tu plan",
       "archivo": "src/locales/es/team.json",
-      "linea": 154
+      "linea": 157
     },
     {
       "ruta": "Problema: el aviso en Equipo",
@@ -440,8 +440,8 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3000 (develop)",
-    "fecha": "2026-11-12",
+    "servidor": "http://localhost:3000 (develop, 12-nov) · http://localhost:3037 (SERVIDOR fix/d13-removido-de-organizacion, base desechable, 13-dic)",
+    "fecha": "2026-12-13",
     "fotos": [
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/1.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/2.png",
@@ -450,15 +450,26 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/5.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/6.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/7.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/8.png"
+      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/8.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-pago-duena-1-aviso.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-pago-gerente-1-aviso.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-pago-gerente-clic-lenta-3-despues.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-gratis-lleno-owner-1-aviso.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-gratis-lleno-owner-mejorar-2-tras-mejorar.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-gratis-uno-owner-1-aviso.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-gratis-uno-cancelar-invitacion-3-aviso-tras-cancelar.png",
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots/d13-gratis-uno-doble-2-3-despues.png"
     ],
     "filasCreadas": [
       "ActivityLog cmwegxuog01exwald9t33mkx4 — PLAN_CANCEL_SCHEDULED (Cafetería Prueba QA)",
       "ActivityLog cmwegxzyr01ezwaldjf9m0fx4 — PLAN_REACTIVATED (Cafetería Prueba QA)",
       "Venue cmvbcs5ut0009wazgtvjw0xnu (Cafetería Prueba QA) — pendingSeatReconciliation se llenó al cancelar y volvió a null al reanudar",
-      "Stripe en modo de prueba: la suscripción del plan de Cafetería Prueba QA pasó a cancelar al final del periodo y volvió a renovarse"
+      "Stripe en modo de prueba: la suscripción del plan de Cafetería Prueba QA pasó a cancelar al final del periodo y volvió a renovarse",
+      "ActivityLog cmxmukz420011gtriiya5x0hj — SEAT_CAP_RESTORED por el gerente: 3 meseras (Avoqado Full, base desechable)",
+      "ActivityLog cmxmulxvf0019gtri6p9tjhx3 — SEAT_CAP_RESTORED por la dueña: 4 (doble clic, una sola fila)",
+      "ActivityLog cmxmurr27002vgtri4l3cs77l — SEAT_CAP_RESTORED por la dueña: 1 (plan Gratis con un lugar)"
     ],
-    "nota": "Avoqado Full (OWNER): plan de cortesía sin *Cancelar plan* (foto 1). Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico, Stripe EN MODO DE PRUEBA): pasos 1 y 2 hasta «Antes de irte, ¿por qué cancelas?» (fotos 2-6); *Sí, cancelar mi plan* (POST /plan/downgrade 200) dejó junto al plan «Tu plan Pro sigue activo hasta el 16 nov 2026; después pasas a Gratis.» con *Reanudar* (foto 7); *Reanudar* (POST /plan/reactivate 200) lo regresó a «Se renueva el 16 nov 2026» con *Cancelar plan* (foto 8). El paso 3 es condicional y no salió: el negocio tiene 1 usuario y Gratis admite 2, así que *Elige quién se queda* no aparece (el diálogo sí avisa «En Gratis caben 2 usuarios… Puedes elegir quién se queda.»). Su texto viene del código (DowngradeReconcileDialog), no del navegador. Con «Es muy caro» y «Cierre o pausa temporal» no salió oferta: ese plan no es elegible."
+    "nota": "Avoqado Full (OWNER): plan de cortesía sin *Cancelar plan* (foto 1). Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico, Stripe EN MODO DE PRUEBA): pasos 1 y 2 hasta «Antes de irte, ¿por qué cancelas?» (fotos 2-6); *Sí, cancelar mi plan* (POST /plan/downgrade 200) dejó junto al plan «Tu plan Pro sigue activo hasta el 16 nov 2026; después pasas a Gratis.» con *Reanudar* (foto 7); *Reanudar* (POST /plan/reactivate 200) lo regresó a «Se renueva el 16 nov 2026» con *Cancelar plan* (foto 8). El paso 3 es condicional y no salió: el negocio tiene 1 usuario y Gratis admite 2, así que *Elige quién se queda* no aparece (el diálogo sí avisa «En Gratis caben 2 usuarios… Puedes elegir quién se queda.»). Su texto viene del código (DowngradeReconcileDialog), no del navegador. Con «Es muy caro» y «Cierre o pausa temporal» no salió oferta: ese plan no es elegible. 13-dic (D13, «Volver a activarlas»): Avoqado Full con 4 personas apagadas por el tope. Plan de pago: la dueña ve «Volverán: Admin Venue 1, María González, Ana Martínez, Carlos Rodríguez.» y *Volver a activarlas* (foto 9); el gerente ve sólo a las 3 meseras, «1 más se queda apagada: tiene un puesto mayor al tuyo.» y *Volver a activar a 3* (foto 10), lo toca con la red lenta y sale «Volvieron 3 personas» (foto 11). Gratis lleno: «Tu plan ya está lleno. Para volver a activarlas, mejora tu plan.» con *Mejora tu plan* (foto 12), que abre Plan y Facturación (foto 13); el gerente ve «pídele a quien administra el plan que lo mejore» sin botón. Gratis con un lugar: «Volverán: Admin Venue 1. … 3 más se quedan apagadas: ya no caben en tu plan.» con *Volver a activar a 1* (foto 14); con una invitación pendiente sale «plan lleno» y al cancelarla vuelve el botón sin recargar (foto 15); tras volver a activar, el aviso queda en «plan lleno» con 3 apagadas (foto 16)."
   },
   "codex": {
     "lote": 3,
