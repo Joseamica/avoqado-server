@@ -269,8 +269,11 @@ export async function executeSeatReconciliation(
   venueId: string,
   options: {
     keepStaffVenueIds?: string[]
-    /** D8: el vigilante de planes libres pregunta, ya con los candados y el reloj de después, si todavía no toca recortar. */
-    noTodavia?: (tx: Prisma.TransactionClient, ahora: Date) => Promise<boolean>
+    /**
+     * D8: el vigilante de planes libres pregunta, ya con los candados, el reloj de después y la MISMA selección pendiente que se va a
+     * aplicar (Codex b1b r10 #5), si todavía no toca recortar.
+     */
+    noTodavia?: (tx: Prisma.TransactionClient, ahora: Date, pendiente: PendingSeatReconciliation | null) => Promise<boolean>
   } = {},
 ): Promise<number> {
   // Ola 3 (Codex b1b r3 #3): like develop, the cap is read first WITHOUT locks. Unlimited (exempt, another paid plan) → nothing to
@@ -291,7 +294,6 @@ export async function executeSeatReconciliation(
     // C12 (Codex b1b r1 #12): the clock is read AFTER the locks: a courtesy saved while this waited
     // starts after a clock read before the wait and would be left out by `startsAt <= now`.
     const now = new Date()
-    if (options.noTodavia && (await options.noTodavia(tx, now))) return null
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
     const cap = await topeDeUsuarios(venueId, now, tx)
@@ -299,6 +301,7 @@ export async function executeSeatReconciliation(
 
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
+    if (options.noTodavia && (await options.noTodavia(tx, now, pending ?? null))) return null
     // The pending choice belongs to the Pro→Free downgrade: with a paid Plan Básico (final review #4) or a new contract
     // governing, a late Pro→Free webhook trims to THAT cap and the owner's selection (fewer people) no longer applies. It
     // is still cleared below. Read in the same transaction, after the cap: an unlimited venue never gets here.

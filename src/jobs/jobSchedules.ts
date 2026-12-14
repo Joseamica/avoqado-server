@@ -44,6 +44,9 @@ export const DATABASE_JOB_SCHEDULES = {
   // D8 (planes libres): el vigilante que recorta al equipo y detiene una renovación clásica encima de un plan local. Cada 5 min en
   // los minutos 4, 9, 14… y el segundo :39, libre en esos minutos (sólo lo usa el job de */15, que cae en 0, 15, 30 y 45).
   planesLibresVigilante: '39 4-59/5 * * * *',
+  // D8: la conciliación diaria de cobros con tarjeta encima de un plan local (pide a Stripe las facturas pagadas). 04:52:39 (CDMX),
+  // hueco libre lejos de los diarios de 03:37, 04:17, 04:27 y 05:41.
+  planesLibresCobros: '39 52 4 * * *',
   // Fase 3 de la unificación de caja: repone ventas en efectivo sin evento en el cajón.
   // Segundo :02, cada 5 min — hueco libre antes del watchdog de pagos (:08).
   cashDrawerReconciler: '2 */5 * * * *',

@@ -81,7 +81,7 @@ describe('vigilarNegocio', () => {
     prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null } as never)
     // El recorte de siempre: le pregunta al vigilante bajo los candados (con la tx y el reloj de después) y, si sí toca, apaga a 2.
     ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v: string, o: any) =>
-      (await o.noTodavia(prismaMock, new Date())) ? 0 : 2,
+      (await o.noTodavia(prismaMock, new Date(), null)) ? 0 : 2,
     )
   })
 

@@ -95,16 +95,12 @@ type Db = Prisma.TransactionClient | typeof prisma
  * ~1 h después de acabar: la misma espera que su barrido, D13). Se pregunta antes de los candados y otra vez bajo ellos (r6 #5).
  */
 /**
- * La selección de «Quién se queda» que la dueña guardó para el fin de su plan clásico: `'esperando'` mientras ese fin no llega (lo
- * recorta el fin del plan, con ella), `'vencida'` si su fecha ya pasó y nadie la aplicó (r8 #4: p. ej. el Pro terminó con una cortesía
- * sin límite vigente; la aplica el vigilante), o `null`.
+ * ¿La selección de «Quién se queda» espera todavía el fin de su plan clásico? Mientras su fecha no llega la aplica ese fin, no el
+ * vigilante; una vencida (r8 #4: p. ej. el Pro terminó con una cortesía sin límite vigente) la aplica el recorte de siempre.
  */
-async function seleccionPendiente(db: Db, venueId: string, ahora: Date): Promise<'esperando' | 'vencida' | null> {
-  const p = (await db.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } }))
-    ?.pendingSeatReconciliation as { scheduledFor?: string } | null | undefined
-  if (!p) return null
-  const fecha = Date.parse(p.scheduledFor ?? '')
-  return Number.isFinite(fecha) && fecha > ahora.getTime() ? 'esperando' : 'vencida'
+const esperaSuFecha = (p: { scheduledFor?: string } | null | undefined, ahora: Date) => {
+  const fecha = Date.parse(p?.scheduledFor ?? '')
+  return !!p && Number.isFinite(fecha) && fecha > ahora.getTime()
 }
 
 async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: Date): Promise<boolean> {
@@ -124,18 +120,21 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
 
 /** El recorte de UN negocio: `true` si apagó a alguien. Idempotente. */
 export async function vigilarNegocio(venueId: string, ahora: Date = new Date()): Promise<boolean> {
-  const noTodavia = async (db: Db, cuando: Date) =>
-    (await perdioCoberturaHaceMenosDeUnDia(db, venueId, cuando)) || (await seleccionPendiente(db, venueId, cuando)) === 'esperando'
   // Sin candados primero (como develop): con una cobertura recién perdida, con «Quién se queda» esperando, sin tope o con el equipo
   // dentro, no se abre la transacción.
-  if (await noTodavia(prisma, ahora)) return false
+  const pendiente = (await prisma.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } }))
+    ?.pendingSeatReconciliation as { scheduledFor?: string } | null | undefined
+  if ((await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) || esperaSuFecha(pendiente, ahora)) return false
   const cap = await topeDeUsuarios(venueId, ahora)
   if (cap === null) return false
   const [activos, pendientes] = await Promise.all([getActiveSeatCount(venueId), getPendingInvitationCount(venueId)])
   if (activos + pendientes <= cap) return false
   // El recorte de siempre (invitaciones FOR UPDATE → tope, relee el tope; aplica y borra una selección vencida salvo que mande otro
   // plan), con la misma pregunta otra vez bajo los candados y con el reloj de después (r6 #5, r9 #4). Nunca prende a nadie.
-  const apagados = await executeSeatReconciliation(venueId, { noTodavia })
+  const apagados = await executeSeatReconciliation(venueId, {
+    noTodavia: async (tx, despues, laQueSeAplicaria) =>
+      (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues)) || esperaSuFecha(laQueSeAplicaria, despues),
+  })
   if (apagados > 0)
     logger.warn('🪑 Vigilante de planes libres: el equipo no cabía en su tope y se recortó', {
       venueId,

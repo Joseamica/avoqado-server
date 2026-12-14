@@ -413,13 +413,14 @@ describe('seatReconciliation.service', () => {
     })
 
     // D8: the planes-libres watcher asks, under the locks and with the clock taken after them, whether it is still too early.
-    it('🔴 `noTodavia` true under the locks → touches nobody, keeps the selection; it receives the tx and the post-lock clock', async () => {
+    it('🔴 `noTodavia` true under the locks → touches nobody, keeps the selection; it receives the tx, the post-lock clock and the selection', async () => {
       capMock.mockResolvedValue(2)
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o']))
       const noTodavia = jest.fn().mockResolvedValue(true)
 
       expect(await executeSeatReconciliation('venue_1', { noTodavia })).toBe(0)
-      expect(noTodavia).toHaveBeenCalledWith(expect.anything(), expect.any(Date))
+      // …with the same pending selection it would apply (Codex b1b r10 #5).
+      expect(noTodavia).toHaveBeenCalledWith(expect.anything(), expect.any(Date), expect.objectContaining({ keepStaffVenueIds: ['o'] }))
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
       expect(prismaMock.venue.update).not.toHaveBeenCalled()
     })

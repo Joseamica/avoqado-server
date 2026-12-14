@@ -40,7 +40,6 @@ import { tokenBudgetService } from './dashboard/token-budget.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { fulfillPurchase as fulfillCreditPackPurchase } from './dashboard/creditPack.public.service'
 import { executeSeatReconciliation, reactivateSeatCapDeactivated } from './dashboard/seatReconciliation.service'
-import { casoSiSeCobraEncimaDeUnPlanLocal } from './planesLibres/cobroEncimaDeUnPlanLocal'
 
 // A purchase in one of these will never deliver (nor settle the team). REQUIRES_REVIEW is not one: the sweep keeps retrying
 // it, so it can still deliver and settle with the checkout choice.
@@ -675,10 +674,6 @@ export async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice, fec
 
     logger.info('✅ Webhook: VenueFeature found on retry', { subscriptionId: subscriptionIdStr, venueId: venueFeature.venueId })
   }
-
-  // Planes libres D8: un plan con tarjeta que se cobra encima de un plan local abre su caso de dinero (de mejor esfuerzo, no cambia nada
-  // de este aviso; sin planes locales, una lectura).
-  if (esFilaDePlan(venueFeature)) await casoSiSeCobraEncimaDeUnPlanLocal(venueFeature.venueId, subscriptionIdStr, invoice)
 
   // Security Enhancement: Skip activation for non-operational venues
   if (!OPERATIONAL_VENUE_STATUSES.includes(venueFeature.venue.status)) {
