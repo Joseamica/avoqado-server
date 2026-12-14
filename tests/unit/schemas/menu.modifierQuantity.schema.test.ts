@@ -57,6 +57,12 @@ describe('cantidad de inventario de un extra (Decimal 12,3)', () => {
       expect(mensaje(parse(0))).toBe('La cantidad debe ser mayor a cero')
       expect(mensaje(parse(-1))).toBe('La cantidad debe ser mayor a cero')
     })
+
+    // Full-testing del 14-dic: con 0 o −1 salían DOS avisos juntos («mayor a cero, La cantidad se guarda con 3 decimales…»).
+    it('cero o negativo dice UN solo aviso: el de mayor a cero', () => {
+      expect(parse(0).error?.issues).toHaveLength(1)
+      expect(parse(-1).error?.issues).toHaveLength(1)
+    })
   })
 
   it('crear y editar siguen aceptando un extra sin cantidad (null u omitido)', () => {

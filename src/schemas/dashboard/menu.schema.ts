@@ -10,14 +10,14 @@ import { Decimal } from '@prisma/client/runtime/library'
  * `.positive()` y Postgres lo guarda como 0.000. La receta se vuelve ineditable (4-sep-2026) y el extra deja de descontar del
  * almacén sin que nadie lo note (hz:7dc9092c:D6). Se rechaza al guardar con el MISMO redondeo de la base.
  */
-export const seGuardaConTresDecimalesMayorACero = (value: number) => new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).gt(0)
+export const noSeGuardaComoCero = (value: number) => value <= 0 || new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).gt(0) // cero o negativo: lo dice `.positive()`, un solo aviso
 
 /** Cuánto descuenta del almacén cada vez que se elige el extra: `Modifier.quantityPerUnit` es Decimal(12,3). */
 const cantidadDelExtra = () =>
   z
     .number({ invalid_type_error: 'La cantidad debe ser un número' })
     .positive('La cantidad debe ser mayor a cero')
-    .refine(seGuardaConTresDecimalesMayorACero, {
+    .refine(noSeGuardaComoCero, {
       message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del extra, por ejemplo de kg a g)',
     })
 
