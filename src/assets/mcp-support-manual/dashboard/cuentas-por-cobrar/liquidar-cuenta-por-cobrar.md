@@ -1,6 +1,6 @@
 ---
 title: Liquidar o cancelar una cuenta por cobrar en el panel
-description: Marca como pagada, o cancela, una cuenta que quedó por cobrar desde Reportes › Cuentas por Cobrar en el panel.
+description: Marca como pagada, o cancela, una cuenta que quedó por cobrar desde Reportes › Cuentas por cobrar en el panel.
 product: dashboard
 category: cuentas-por-cobrar
 task: liquidar-cuenta-por-cobrar
@@ -9,7 +9,7 @@ requiredPermissions:
   - orders:update
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 browserTested: 2026-11-12
 keywords:
   - cuentas por cobrar
@@ -26,7 +26,7 @@ keywords:
 
 ## Pasos
 
-1. En *Reportes* › *Cuentas por Cobrar*, busca la cuenta y toca el botón ⋯ de su renglón.
+1. En *Reportes* › *Cuentas por cobrar*, busca la cuenta y toca el botón ⋯ de su renglón.
 2. Toca *Liquidar Orden*, revisa el *Saldo pendiente* y, si quieres, escribe en *Notas (opcional)* cómo te pagaron.
 3. Toca *Liquidar Orden*. Si sale «Orden Liquidada», ya quedó pagada.
 4. Para una cuenta que nunca se va a cobrar, toca *Cancelar orden* en ese mismo menú, escribe el *Motivo* y toca *Cancelar orden*.

@@ -15,6 +15,7 @@ import { organizationDashboardService } from '../../services/organization-dashbo
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole } from '@prisma/client'
 import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
@@ -737,23 +738,57 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
       return res.status(400).json({ success: false, error: 'validation', message: 'El campo active debe ser booleano' })
     }
 
-    // Get all org venue IDs
-    const orgVenues = await prisma.venue.findMany({
-      where: { organizationId: orgId },
-      select: { id: true },
-    })
-    const orgVenueIds = orgVenues.map(v => v.id)
-
-    // Update active status on ALL StaffVenue records. Fuera del SUPERADMIN, nunca una ficha SUPERADMIN: si soporte la asciende
-    // justo mientras se guarda, la revisión de rango ya pasó y esto es lo que la deja prendida (hz:4f44541a:D1, Codex r4).
-    const result = await prisma.staffVenue.updateMany({
-      where: {
-        staffId,
-        venueId: { in: orgVenueIds },
-        ...((await esSuperadminDeLaSesion(authContext)) ? {} : { role: { not: StaffRole.SUPERADMIN } }),
+    // Update active status on ALL StaffVenue records of the org, con candado (hz:4f44541a:D9). La puerta (`personaDeEstaOrg`) leyó
+    // membresía y rango ANTES; si SOPORTE asciende una ficha a SUPERADMIN o saca a la persona de la organización entre la puerta y
+    // aquí, la escritura dejaba una baja a medias o prendía a quien ya no es de la organización. Ahora se toman la membresía (FOR
+    // SHARE) y las fichas de la org (FOR UPDATE), en el mismo orden que «Removido de organización» de SOPORTE, se vuelve a mirar con
+    // ELLAS y se escriben exactamente ésas. Así soporte espera, o la dueña recibe el 404 o el 403: siempre uno de los dos órdenes.
+    //
+    // Las fichas se vuelven a leer hasta que no aparezca otra (Codex r2 de D9): si se esperó a otra operación sobre una de ellas
+    // (aceptar una invitación «a todas las sucursales»), su lectura no veía la ficha nueva que ésa creó en otra sucursal; una lectura
+    // nueva ya ve todo lo que guardó. Por eso se buscan por la organización de su sucursal, no por una lista de tiendas leída antes
+    // (una tienda recién duplicada cuenta). Y si Postgres la elige como víctima de un bloqueo mutuo con «Eliminar mi cuenta» o la
+    // baja del equipo del CRM (que toman la ficha antes que la membresía), se repite entera.
+    const esSuper = await esSuperadminDeLaSesion(authContext)
+    const result = await withDeadlockRetry(
+      async tx => {
+        const [miembro] = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+          SELECT "isActive" FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
+          FOR SHARE`
+        if (!miembro?.isActive) return 'YA_NO_ES_MIEMBRO' as const
+        const tomarFichas = () => tx.$queryRaw<Array<{ id: string; role: StaffRole }>>`
+          SELECT sv.id, sv.role FROM "StaffVenue" sv
+          JOIN "Venue" v ON v.id = sv."venueId"
+          WHERE sv."staffId" = ${staffId} AND v."organizationId" = ${orgId}
+          ORDER BY sv.id
+          FOR UPDATE OF sv`
+        let fichas = await tomarFichas()
+        // ponytail: a la 5.ª vuelta sigue con lo último leído (cinco operaciones creándole fichas a la vez); si pasa, candado por persona.
+        for (let vuelta = 0; vuelta < 5; vuelta += 1) {
+          const otraVez = await tomarFichas()
+          const mismas = otraVez.length === fichas.length && otraVez.every((f, i) => f.id === fichas[i].id)
+          fichas = otraVez
+          if (mismas) break
+        }
+        // Fuera del SUPERADMIN, nunca una ficha SUPERADMIN, prendida o apagada (D4 y D1, Codex r4).
+        if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
+        // Prender o apagar a mano quita la marca de «suspendida por cupo» (como «Equipo» de la sucursal): si no, al volver a un plan
+        // de pago esa sucursal le devolvía el acceso a quien la dueña dio de baja (Codex r5 de D9).
+        const { count } = await tx.staffVenue.updateMany({
+          where: { id: { in: fichas.map(f => f.id) } },
+          data: { active, deactivatedBySeatCap: false },
+        })
+        // Dentro de la transacción (Codex r3 de D9, #2): si esta lectura falla, no queda guardado nada y la dueña no ve «error»
+        // sobre algo que sí se guardó.
+        const cuenta = active ? await tx.staff.findUnique({ where: { id: staffId }, select: { active: true } }) : null
+        return { count, accountActive: active ? (cuenta?.active ?? null) : null }
       },
-      data: { active },
-    })
+      { etiqueta: 'org-team-status' },
+    )
+    if (result === 'YA_NO_ES_MIEMBRO') {
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
+    }
+    if (result === 'RANGO_MAYOR') return res.status(403).json(RANGO_MAYOR)
 
     // 🔴 Este botón gobierna las MEMBRESÍAS de esta organización, nunca `Staff.active`.
     // Y no es un olvido: la misma persona puede trabajar en otras organizaciones, así que
@@ -762,17 +797,12 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
     // cuando la cuenta está desactivada a nivel plataforma: mientras callaba, un operador
     // apretó este botón creyendo que resolvía un «Pin Incorrecto» que sólo soporte podía
     // resolver (Asana 1218125347443126).
-    let accountActive: boolean | null = null
-    let warning: string | null = null
-    if (active) {
-      const cuenta = await prisma.staff.findUnique({ where: { id: staffId }, select: { active: true } })
-      accountActive = cuenta?.active ?? null
-      if (accountActive === false) {
-        warning =
-          'Las sucursales quedaron activas, pero la cuenta de este usuario está desactivada a nivel plataforma y no podrá iniciar sesión ' +
+    const { accountActive } = result
+    const warning =
+      accountActive === false
+        ? 'Las sucursales quedaron activas, pero la cuenta de este usuario está desactivada a nivel plataforma y no podrá iniciar sesión ' +
           '(la terminal dirá «Pin Incorrecto» aunque el PIN sea correcto). Reactivar la cuenta lo hace soporte de Avoqado.'
-      }
-    }
+        : null
 
     logAction({
       staffId: authContext?.userId || null,

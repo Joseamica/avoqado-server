@@ -12,7 +12,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 browserTested: 2026-11-12
 keywords:
   - facturar
@@ -37,7 +37,7 @@ Necesitas permiso para facturar y para ver pedidos, y que tu plan incluya factur
 ## Problemas frecuentes
 
 - Una venta que dice *Ya facturada* no se puede elegir.
-- *Nueva factura* sólo lista ventas cerradas: una venta pagada que sigue abierta se factura desde *Pedidos*.
+- *Nueva factura* sólo lista ventas cerradas: una venta pagada que sigue abierta se factura desde *Historial de ventas*.
 - Si sale «No se pudo facturar:» con una lista, corrige lo que dice y vuelve a tocar *Emitir factura*.
 - Si sale «Esta venta todavía no se puede facturar», lee la razón debajo; con permiso sale *Ir a Configuración* para arreglarla.
 - «Factura emitida correctamente.» no confirma que el correo haya llegado. Si no le llega, no la vuelvas a emitir: reenvíala o descárgala con el botón ⋯ de la factura en *Facturas*.

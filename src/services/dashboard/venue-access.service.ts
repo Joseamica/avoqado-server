@@ -2,8 +2,9 @@ import prisma from '@/utils/prismaClient'
 import { StaffRole } from '@prisma/client'
 import { upsertVenueAssignment } from '@/services/superadmin/staff.superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { isDeadlockError } from '@/utils/serializableRetry'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
-import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 
 export interface VenueAccessGrant {
   staffId: string
@@ -48,13 +49,36 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
   // historically, their PIN — the DB unique (venueId, pin) counts them). Track who got
   // freed so the audit trail says it explicitly.
   const freedPinByStaffId = new Map<string, string>()
-  await prisma.$transaction(async tx => {
-    for (const g of grants) {
-      const result = await upsertVenueAssignment(tx, g.staffId, venueId, g.role, g.pin)
-      if (result?.freedPin) {
-        freedPinByStaffId.set(g.staffId, result.freedPin.staffId)
+  const otorgar = () =>
+    prisma.$transaction(async tx => {
+      freedPinByStaffId.clear()
+      for (const g of grants) {
+        const result = await upsertVenueAssignment(tx, g.staffId, venueId, g.role, g.pin)
+        if (result?.freedPin) {
+          freedPinByStaffId.set(g.staffId, result.freedPin.staffId)
+        }
       }
-    }
+    })
+  // Doble clic (dos POST a la vez): los dos leen «no existe» y el segundo choca con una llave única de la ficha al crearla (P2002,
+  // antes un 500). Visto en la base: la del PIN en la sucursal (venueId, pin), que el upsert no cubre; puede ser también la de
+  // persona + sucursal. Se repite UNA vez la transacción entera: ya encuentra la ficha y la actualiza, igual que un segundo clic
+  // después del primero; si el PIN lo tomó otra persona, la revisión de arriba da su 409. Si vuelve a chocar, 409 con un motivo
+  // que el panel pinta tal cual (hz:4f44541a:D8). Igual con un bloqueo mutuo (40P01: dos lotes con las mismas personas en orden
+  // distinto, Codex r1 #1). El plazo vencido (P2028: un lote esperó al otro, o no hubo conexión a tiempo) NO se repite: pudo
+  // vencer con el COMMIT ya hecho y repetir agrega carga cuando ya falta (Codex r3 #3 y #4); se dice tal cual, sin 500.
+  const codigo = (e: unknown) => (e as { code?: unknown } | null)?.code
+  const esChoque = (e: unknown) => codigo(e) === 'P2002' || isDeadlockError(e)
+  const sinPlazo = (e: unknown) =>
+    codigo(e) === 'P2028'
+      ? new ServiceUnavailableError('No se pudo guardar a tiempo. Revisa la lista antes de volver a intentar: puede que sí haya quedado.')
+      : e
+  await otorgar().catch(async error => {
+    if (!esChoque(error)) throw sinPlazo(error)
+    await otorgar().catch(otraVez => {
+      throw esChoque(otraVez)
+        ? new ConflictError('Alguien más cambió este acceso al mismo tiempo. Revisa la lista y vuelve a intentarlo.')
+        : sinPlazo(otraVez)
+    })
   })
 
   for (const g of grants) {

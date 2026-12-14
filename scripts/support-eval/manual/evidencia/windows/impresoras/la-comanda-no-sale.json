@@ -1,19 +1,19 @@
 {
   "pagina": "windows/impresoras/la-comanda-no-sale",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "ca8442465bc0187fcfcda897c76dcdd5021a46af",
+  "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337",
   "version": "2.25.68-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2556,
+      "linea": 2894,
       "cita": "raw == null -> \"Revisa que la impresora esté encendida y en la misma red.\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2569,
+      "linea": 2907,
       "cita": "raw.contains(\"papel\", ignoreCase = true) || raw.contains(\"paper\", ignoreCase = true) ->"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
-      "linea": 348,
+      "linea": 351,
       "cita": "\"NETWORK\" -> {"
     },
     {
@@ -37,25 +37,25 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1231,
-      "cita": "message = \"No salió la comanda de: ${aviso.estaciones.joinToString(\", \")} · pedido ${aviso.orderNumber}\","
+      "linea": 1265,
+      "cita": "message = \"No salió la comanda de: ${aviso.estaciones.joinToString(\", \")} · folio ${aviso.orderNumber}\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1236,
+      "linea": 1270,
       "cita": "primaryLabel = \"Volver a imprimir\".takeIf { aviso.trabajo != null },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2081,
+      "linea": 2154,
       "cita": "primaryLabel = \"Volver a imprimir\".takeIf { aviso.trabajo != null },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8772,
+      "linea": 9401,
       "cita": "replayDeComandas.intentarAhora()"
     },
     {
@@ -73,19 +73,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1241,
+      "linea": 1275,
       "cita": "secondaryLabel = \"Ya la canté\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2084,
+      "linea": 2157,
       "cita": "secondaryLabel = \"Ya la canté\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2053,
+      "linea": 2377,
       "cita": "comandasPendientesStore.yaLaCante(deLaLibreta)"
     },
     {
@@ -103,13 +103,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 624,
-      "cita": "label = \"Pedidos\","
+      "linea": 631,
+      "cita": "label = \"Cuentas\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 628,
+      "linea": 635,
       "cita": "showOrders = true"
     },
     {
@@ -139,25 +139,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2488,
+      "linea": 2490,
       "cita": "CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\"), CLIENTE(\"Cliente\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2772,
-      "cita": "label = if (isReprinting) \"Reimprimiendo…\" else \"Volver a imprimir pedido\","
+      "linea": 2774,
+      "cita": "label = if (isReprinting) \"Reimprimiendo…\" else \"Volver a imprimir comanda\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2775,
-      "cita": "else \"Aún no se ha enviado ningún pedido a cocina.\","
+      "linea": 2777,
+      "cita": "else \"Aún no se ha enviado ninguna comanda a cocina.\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2783,
+      "linea": 3121,
       "cita": "showMessage(if (impresas == 1) \"Comanda reimpresa\" else \"$impresas comandas reimpresas\")"
     }
   ],
@@ -167,7 +167,7 @@
     {
       "afirmacion": "Ronda: si la pantalla de cocina ya la recibió (estación «sólo pantalla»), no se avisa «No salió la comanda» (D6)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1778
+      "linea": 1973
     },
     {
       "afirmacion": "Liberar: con el servidor al día y sólo estaciones de pantalla, sin papel ni aviso; sin el «sí» de la pantalla ni del servidor, al vencer el tope sí avisa (D16)",
@@ -187,24 +187,24 @@
       "linea": 20
     },
     {
-      "ruta": "Si aparece: el despachador usa el tope por omisión (con estaciones, mesa, Pedidos)",
+      "ruta": "Si aparece: el despachador usa el tope por omisión (con estaciones, mesa, Cuentas)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt",
       "linea": 326
     },
     {
       "ruta": "Si aparece: mientras insiste, en el cobro sale «Reintentando la comanda»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1223
+      "linea": 1257
     },
     {
       "ruta": "Antes: el aviso de comanda no toca la venta (el cobro ya quedó registrado)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1213
+      "linea": 1247
     },
     {
       "ruta": "Antes: en la mesa la ronda sigue y el aviso dice que se reintenta sola",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 795
+      "linea": 832
     },
     {
       "ruta": "Paso 4: sin estaciones, la venta de mostrador va al ticket legado: sin trabajo ni botón",
@@ -214,12 +214,12 @@
     {
       "ruta": "Paso 4: un NoSalio sin trabajo se ve pero no se guarda",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8834
+      "linea": 9463
     },
     {
       "ruta": "Antes: en la mesa el aviso final dice «No salió la comanda de: …»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 793
+      "linea": 830
     },
     {
       "ruta": "Si aparece: estación sin impresora → esa causa y sin botón",
@@ -234,12 +234,12 @@
     {
       "ruta": "Problema: tocar fuera sólo oculta",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1245
+      "linea": 1279
     },
     {
       "ruta": "Problema: tocar fuera sólo oculta (Cobrar)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2088
+      "linea": 2161
     },
     {
       "ruta": "Si aparece: (con Volver a imprimir) el reloj la reintenta sola con la app abierta (60 s tras cada intento)",
@@ -249,7 +249,7 @@
     {
       "ruta": "Problema: el reloj arranca al abrir sesión",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 205
+      "linea": 211
     },
     {
       "ruta": "Problema: cada comanda se suelta sólo cuando ya salió (o ya no lleva comanda); las demás siguen",
@@ -264,30 +264,30 @@
     {
       "ruta": "Problema: la mesa guarda su comanda en el mismo almacén",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1783
+      "linea": 1978
     },
     {
       "ruta": "Problema: el cobro guarda su comanda en el mismo almacén",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 8830
+      "linea": 9459
     },
     {
       "ruta": "Paso 5: la mesa reimprime marcado «· REIMPRESIÓN»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2719
+      "linea": 3057
     },
     {
-      "ruta": "Quién: «Pedidos» sin candado de rol, salvo «Personalizar menú»",
+      "ruta": "Quién: «Cuentas» sin candado de rol, salvo «Personalizar menú»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 621
+      "linea": 628
     },
     {
-      "ruta": "Problema: Pedidos pide orders:read (lista)",
+      "ruta": "Problema: Cuentas pide orders:read (lista)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 760
     },
     {
-      "ruta": "Problema: Pedidos pide orders:read (detalle)",
+      "ruta": "Problema: Cuentas pide orders:read (detalle)",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 788
     },
