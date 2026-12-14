@@ -952,12 +952,9 @@ async function attemptPaymentMatch(
      * Operation-number check for every tier but OP_NUMBER (hz:485ef8e6:D1). A recycled auth code or a reference can select ANOTHER
      * sale of the same merchant; a Payment that stored a DIFFERENT Blumon operation number is provably another transaction.
      * Measured in prod (14-dic): of 2,516 linked webhooks, 2 carried a different number and both were wrong links.
-     *  - exactly one candidate with the SAME number ⇒ that one (the others are not this transaction);
-     *  - every candidate with a DIFFERENT number ⇒ stop here, no weaker tier: the real Payment has not arrived yet, so the event
-     *    stays PENDING (30 s retry for 24 h, then ORPHANED ⇒ money case). Falling through let a partial reference end it as
-     *    WEAK_MATCH_ONLY (Codex r1 #2);
-     *  - otherwise the tier behaves as before (two candidates are still AMBIGUOUS even if one is contradicted: the survivor
-     *    without a number proves nothing, Codex r1 #1). A webhook without a number changes nothing.
+     * The rule is ONE sentence, on purpose: a contradicted Payment is not a candidate — every tier behaves exactly as it would if
+     * that Payment did not exist (Codex r1/r2: extra rules on top, «stop» or «stay ambiguous», each opened a new case). Plus the
+     * positive side: exactly one candidate with the SAME number is the transaction. Without a number on either side, nothing changes.
      */
     const payloadOperation = payload.operationNumber != null ? String(payload.operationNumber) : null
     const storedOperation = (p: { processorData?: unknown }): string | null => {
@@ -993,11 +990,9 @@ async function attemptPaymentMatch(
         const byAmount = tier.requireAmount ? found.filter(amountMatches) : found
         const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
         let viable = byBrand
-        if (tier.name !== 'OP_NUMBER' && payloadOperation != null && byBrand.length > 0) {
+        if (tier.name !== 'OP_NUMBER' && payloadOperation != null) {
           const same = byBrand.filter(p => storedOperation(p) === payloadOperation)
-          const contradicted = byBrand.filter(p => storedOperation(p) != null && storedOperation(p) !== payloadOperation)
-          if (same.length === 1) viable = same
-          else if (contradicted.length === byBrand.length) return { kind: 'none' }
+          viable = same.length === 1 ? same : byBrand.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation)
         }
         if (viable.length === 0) continue
         if (viable.length >= 2) return { kind: 'ambiguous', tier: tier.name, ids: viable.map(v => v.id) }
