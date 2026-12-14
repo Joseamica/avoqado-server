@@ -621,6 +621,33 @@ describe('seatReconciliation.service', () => {
       expect(alAlcance[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance de quien tocó
     })
 
+    it('🔴 si la elegida deja de estar apagada entre leer y escribir, una segunda vuelta llena su lugar (Codex c6 #2)', async () => {
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([{ id: 'a', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Ana', lastName: 'Ruiz' } }])
+        .mockResolvedValueOnce([{ id: 'b', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Beto', lastName: 'Paz' } }])
+        .mockResolvedValueOnce([]) // de las que faltan (a), ya no sigue apagada
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'b' }])
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+
+      const r = await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['a', 'b'] })
+
+      expect(r.restored).toEqual(['b'])
+      expect(r.notRestored).toEqual([{ id: 'a', reason: 'NOT_SUSPENDED' }])
+      expect(prismaMock.staffVenue.findMany.mock.calls[1][0].where.AND.at(-1)).toEqual({ id: { in: ['b'] } })
+    })
+
+    it('🔴 la razón del puesto se lee sin exigir que siga apagada, y las dos lecturas llevan tope (Codex c6 #2 y #5)', async () => {
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
+        .mockResolvedValueOnce([{ id: 'a' }])
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.MANAGER, staffVenueIds: ['a', 'b'] })
+      const [, apagadas, alcance] = prismaMock.staffVenue.findMany.mock.calls.map(c => c[0])
+      expect(apagadas.take).toBe(2)
+      expect(alcance.take).toBe(2)
+      expect(alcance.where.AND[0]).toEqual({ venueId: 'venue_1' }) // sin APAGADOS_POR_EL_TOPE: una baja entre lecturas no se lee como «puesto mayor»
+    })
+
     it('con lugar de sobra, prende a toda la lista que vio (25), no una tanda de 20', async () => {
       const lista = Array.from({ length: 25 }, (_, i) => `sv${i}`)
       await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: lista })

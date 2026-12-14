@@ -491,15 +491,22 @@ export async function reactivateSeatCapSuspended(
     await lockSeatCap(tx, [venueId])
     // El tope se lee ya con el candado: si el plan bajó a Gratis justo antes, este clic respeta el tope nuevo.
     const { cap, ids } = await quienesVolverian(tx, venueId, opts)
-    let restored: string[] = []
-    if (ids.length > 0) {
-      const rows = await tx.staffVenue.updateManyAndReturn({
-        // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3): si soporte la ascendió entre leer y escribir, no se prende.
-        where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: ids } }] },
-        data: { active: true, endDate: null, deactivatedBySeatCap: false },
-        select: { id: true },
-      })
-      restored = rows.map(row => row.id)
+    const prender = async (lista: string[]) =>
+      (
+        await tx.staffVenue.updateManyAndReturn({
+          // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3): si soporte la ascendió entre leer y escribir, no se prende.
+          where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: lista } }] },
+          data: { active: true, endDate: null, deactivatedBySeatCap: false },
+          select: { id: true },
+        })
+      ).map(row => row.id)
+    const restored: string[] = ids.length > 0 ? await prender(ids) : []
+    if (restored.length < ids.length) {
+      // Una elegida dejó de estar apagada entre leer y escribir (soporte la dio de baja): su lugar quedó libre y otra de la lista
+      // lo toma, para que nunca se diga «no cupo» con un lugar libre (Codex c6 #2).
+      const resto = opts.staffVenueIds.filter(id => !ids.includes(id))
+      const otra = resto.length > 0 ? await quienesVolverian(tx, venueId, { ...opts, staffVenueIds: resto }) : { ids: [] }
+      if (otra.ids.length > 0) restored.push(...(await prender(otra.ids)))
     }
     if (restored.length > 0) {
       // Bitácora clasificada (Codex c3 #7): con la organización y `actorStaffId`, quién lo hizo no se pierde si después se
@@ -528,13 +535,17 @@ export async function reactivateSeatCapSuspended(
       const apagadas = await tx.staffVenue.findMany({
         where: { AND: [APAGADOS_POR_EL_TOPE(venueId), { id: { in: faltan } }] },
         select: { id: true },
+        take: faltan.length,
       })
       const siguenApagadas = new Set(apagadas.map(row => row.id))
       const aSuAlcance = new Set<string>()
       if (siguenApagadas.size > 0) {
+        // Sólo el puesto, sin volver a exigir que siga apagada: si soporte la dio de baja entre las dos lecturas, eso no se
+        // confunde con «puesto mayor» (Codex c6 #2).
         const rows = await tx.staffVenue.findMany({
-          where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: [...siguenApagadas] } }] },
+          where: { AND: [{ venueId }, alAlcanceDe(venueId, opts.callerRole), { id: { in: [...siguenApagadas] } }] },
           select: { id: true },
+          take: siguenApagadas.size,
         })
         rows.forEach(row => aSuAlcance.add(row.id))
       }
