@@ -197,7 +197,11 @@ const gemeloVisibleSoloBajoElCandado = (llave: string, original: any, gemelo: un
   ;(prismaMock as any).$queryRaw = jest.fn().mockResolvedValue([{ ...original, processorData: { refundedAmount: 100 } }])
 }
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  // hz:8c55a053:D1: el rechazo por saldo de una tarjeta que la terminal ya devolvió abre su caso de dinero antes del 400.
+  ;(prismaMock as any).moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+})
 
 describe('el reembolso del TPV honra la llave de idempotencia', () => {
   it('🔴 persiste la llave en la fila creada — sin esto el @@unique no protege nada', async () => {
