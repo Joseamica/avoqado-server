@@ -473,6 +473,38 @@ describe('writeRefundInTx con aSaldoAFavor', () => {
     expect(prismaMock.shift.updateMany).not.toHaveBeenCalled()
   })
 
+  // hz:fa9494ad:D14 · pieza 4: «Deshacer llegada» anula el anticipo aplicado con ESTE escritor. No mueve dinero: sin turno, sin
+  // obligación de costo y sin reabrir saldo; el anticipo sigue en la reserva.
+  it('🔴 «viaReserva» deja anular el anticipo pagado en línea sin turno ni dinero', async () => {
+    const enLinea = bloqueado({
+      method: 'OTHER',
+      source: 'OTHER',
+      fundsFlow: 'EXTERNAL_RECORDED',
+      tenderSystemKind: 'RESERVATION_PREPAYMENT',
+      shiftId: null,
+    })
+    const r = await writeRefundInTx(
+      tx as unknown as TxConReintento,
+      entrada(
+        {
+          aSaldoAFavor: undefined,
+          reason: 'CANCELLED_ORDER',
+          shift: 'INHERIT_ORIGINAL',
+          reabreSaldo: false,
+          skipNegativeCostObligation: true,
+          viaReserva: true,
+        },
+        enLinea,
+      ),
+    )
+    expect(r).toMatchObject({ refundPaymentId: REFUND, replay: false })
+    expect(filaCreada()).toMatchObject({ type: 'REFUND', method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED' })
+    expect(filaCreada().shiftId).toBeUndefined()
+    expect(prismaMock.shift.findFirst).not.toHaveBeenCalled()
+    expect(prismaMock.shift.updateMany).not.toHaveBeenCalled()
+    expect(asegurarObligacionDeCostoNegativo).not.toHaveBeenCalled()
+  })
+
   it('lo pagado con saldo de regalo sólo regresa a su saldo', async () => {
     const conSaldo = bloqueado({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', tenderSystemKind: 'GIFT_CARD' })
     await expect(writeRefundInTx(tx as unknown as TxConReintento, entrada({}, conSaldo))).rejects.toMatchObject({

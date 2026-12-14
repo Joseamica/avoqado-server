@@ -735,6 +735,11 @@ interface WriteRefundBase {
    */
   /** `bloquearFicha` (D661, ronda 2 de codex-r3): la devolución de «Nadie», que exige el mismo teléfono, toma la ficha antes del sobre. */
   aSaldoAFavor?: { tender: RefundMoneySemantics; customerId: string; abonar: AbonarSaldoAFavor; bloquearFicha?: true }
+  /**
+   * @internal hz:fa9494ad:D14: sólo «Deshacer llegada» (`checkIn.service.ts`). Anula el anticipo «Pagado en línea» aplicado a la cuenta de
+   * la llegada, que ninguna otra entrada devuelve: el dinero no sale, se queda en la reserva (su cancelación lo devuelve como hoy).
+   */
+  viaReserva?: boolean
 }
 
 /**
@@ -857,7 +862,7 @@ export async function writeRefundInTx(
     medio: input.aSaldoAFavor ? 'STORE_CREDIT' : input.devolverCon,
     esCreditoDeCambio: isExchangeCreditTenderKind(original.tenderSystemKind),
     // hz:fa9494ad:D14: el anticipo pagado en línea no lo devuelve la caja por ningún medio, tampoco «por el mismo medio».
-    esPagadoEnLinea: isReservationPrepaymentTenderKind(original.tenderSystemKind),
+    esPagadoEnLinea: isReservationPrepaymentTenderKind(original.tenderSystemKind) && !input.viaReserva,
   })
   if (!destino.admitido) throw errorDeNoAdmitido(destino)
   if (devolverCon && !sePuedeEscogerComoDevolver(original)) {
