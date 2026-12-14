@@ -225,8 +225,9 @@ const LECTORES: Record<string, Decision> = {
   'services/mobile/cash-drawer.mobile.service.ts':
     'IGUAL: desglose por método del corte del POS: venta por método, como saldo de regalo y crédito de Cambio',
   'services/mobile/end-of-day.mobile.service.ts': 'IGUAL: cierre del día del POS: ventas por método; la venta cuenta el día de la llegada',
-  'services/mobile/order.mobile.service.ts':
-    'APARTE: el saldo de UNA cuenta lo cuenta igual; en el detalle del POS viaja en `pagadoEnLineaCents`, fuera de `payments` (la caja instalada no cobra una cuenta con un COMPLETED ahí)',
+  // El saldo de UNA cuenta lo cuenta igual; en el detalle del POS viaja en `pagadoEnLineaCents`, fuera de `payments` (la caja instalada
+  // no cobra una cuenta con un COMPLETED ahí).
+  'services/mobile/order.mobile.service.ts': APARTE,
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
   'services/online-ordering/transitions.service.ts': 'IGUAL: neto de la cuenta de un pedido en línea para decidir si vence',
   'services/organization-dashboard/organizationDashboard.service.ts':

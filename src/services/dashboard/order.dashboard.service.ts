@@ -196,7 +196,7 @@ export async function getOrders(
     // Los pagos y las facturas se quitan a propósito — se leyeron para calcular el resumen, no
     // para engordar la lista con un array que esta pantalla no usa.
     data: orders.map(({ payments, cfdis, ...rest }: any) => {
-      const refunds = summarizeRefunds(sinReversoDelAnticipo(payments ?? []))
+      const refunds = summarizeRefunds(sinReversoDelAnticipo<any>(payments ?? []))
       return {
         ...rest,
         refundState: refunds.refundState,
@@ -528,7 +528,7 @@ export async function getOrderById(venueId: string, orderId: string) {
   // 🔴 Sólo los COMPLETED: aquí llegan pagos de todos los estados, y un
   // reembolso PENDING/FAILED todavía no sacó dinero de la caja.
   // hz:fa9494ad:D14 (c3 #5): el reverso de «Deshacer llegada» no es «Reembolsado» (sigue en `payments`, el historial).
-  const refunds = summarizeRefunds(sinReversoDelAnticipo((flattened.payments ?? []).filter((p: any) => p.status === 'COMPLETED')))
+  const refunds = summarizeRefunds(sinReversoDelAnticipo<any>((flattened.payments ?? []).filter((p: any) => p.status === 'COMPLETED')))
   return {
     ...flattened,
     exchange: (await loadExchangeLinksForOrders(prisma, venueId, [orderId])).get(orderId),

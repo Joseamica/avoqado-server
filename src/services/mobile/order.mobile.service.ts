@@ -946,7 +946,7 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
     // Mismo resumen que usan los cuatro canales de cobro: una sola definición de
     // "cuánto se devolvió" para que la lista no pueda contradecir al detalle.
     // hz:fa9494ad:D14 (c3 #5): el reverso de «Deshacer llegada» no es una devolución (el saldo de abajo sí cuenta todas las filas).
-    const refunds = summarizeRefunds(sinReversoDelAnticipo(order.payments ?? []))
+    const refunds = summarizeRefunds(sinReversoDelAnticipo<any>(order.payments ?? []))
     return {
       id: order.id,
       orderNumber: order.orderNumber,
