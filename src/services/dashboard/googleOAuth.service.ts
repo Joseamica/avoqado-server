@@ -181,6 +181,15 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
     take: 2,
   })
   if (vivas.length === 0) {
+    // Con su código, sólo vale que otro clic haya aceptado ESA misma invitación; aceptar otra no cuenta como «entró a la
+    // que abrió» (hz:77148fd2:D2, Codex r2 #3).
+    if (invitationToken) {
+      const yaAceptada = await prisma.invitation.findFirst({
+        where: { token: invitationToken, email: email.toLowerCase(), status: InvitationStatus.ACCEPTED, acceptedById: staffId },
+        select: { id: true },
+      })
+      if (!yaAceptada) throw invitacionElegidaYaNoValida()
+    }
     // Sin invitación viva: o nunca la hubo, o otro clic simultáneo ya la aceptó (Codex r2). Se relee.
     const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
     if (releida?.active) return releida
@@ -387,10 +396,18 @@ export async function loginWithGoogle(
         // very invite is still PENDING, so exclude it for its own venue (off-by-one). Counted under the venue's
         // seat-cap lock shared with restoring seats and creating invitations (final review #8), taken after this
         // invitation's row — the same order as invitation.service and the restore, so they never deadlock.
+        // Este camino no pasa por acceptInvitation: la misma revisión de la invitación SUPERADMIN vieja (hz:4f44541a:D1).
+        if (canAutoAccept) await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
+        // Se leyó viva antes de la transacción: bajo su candado tiene que SEGUIR viva y vigente, también con PIN (que crea
+        // la cuenta y su membresía sin aceptarla). Si la cancelaron o venció en medio, no se entra (hz:77148fd2:D2, Codex r2 #4).
+        const sigueViva = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "Invitation"
+          WHERE "id" = ${invitation.id} AND "status" = 'PENDING' AND "expiresAt" > NOW()
+          FOR UPDATE`
+        if (!sigueViva?.length) {
+          throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
+        }
         if (canAutoAccept) {
-          // Este camino no pasa por acceptInvitation: la misma revisión de la invitación SUPERADMIN vieja (hz:4f44541a:D1).
-          await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
-          await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${invitation.id} AND "status" = 'PENDING' FOR UPDATE`
           await lockSeatCap(tx, venueIdsToAssign)
           await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id })
         }

@@ -260,11 +260,27 @@ describe('loginWithGoogle — la invitación que la persona abrió (hz:77148fd2:
   it('si otro clic ya aceptó la misma invitación, entra con lo que dejó', async () => {
     staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
     invitationFindMany.mockResolvedValueOnce([])
+    invitationFindFirst.mockResolvedValueOnce({ id: 'inv-a' }) // A quedó ACCEPTED por esta misma cuenta
 
     const result = await loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')
 
     expect(acceptInvitation).not.toHaveBeenCalled()
     expect(result.accessToken).toBe('access-token')
+  })
+
+  it('🔴 si la cuenta se activó aceptando OTRA invitación (B), la vuelta de A no entra como si fuera A (Codex r2 #3)', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([])
+    invitationFindFirst.mockResolvedValueOnce(null) // A no está aceptada por ella
+
+    await expect(loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')).rejects.toMatchObject({
+      code: 'INVITACION_NO_VALIDA',
+    })
+    expect(invitationFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ token: 'tok-a', status: InvitationStatus.ACCEPTED, acceptedById: 'staff-rafa' }),
+      }),
+    )
   })
 
   it('🔴 sin cuenta todavía: con el código busca sólo esa invitación y, si ya no está, no crea nada', async () => {
