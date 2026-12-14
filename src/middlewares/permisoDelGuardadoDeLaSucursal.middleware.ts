@@ -17,7 +17,8 @@ import { sinCamposReservados } from '@/services/access/camposReservados'
  *   También el CORREO de la sucursal (Codex r1 #1): es el primer destinatario de los avisos del plan, que traen la liga al portal de
  *   Stripe y el importe del cobro fallido; cambiarlo es decidir quién recibe la facturación.
  *
- * Lo que llega IGUAL a lo guardado se QUITA del cuerpo antes de decidir: no pide nada y no se escribe. Así una pantalla que manda
+ * Lo que llega IGUAL a lo guardado se QUITA del cuerpo antes de decidir (sólo en lo que quien guarda ya puede leer, Codex r5 #2):
+ * no pide nada y no se escribe. Así una pantalla que manda
  * todo su formulario (TpvConfiguration manda la zona horaria siempre) no exige un permiso por un campo que no tocó, ni regresa el
  * valor que otra persona cambió un instante antes. Sin cambios, pide el permiso de lo que mandó (un cuerpo vacío, el de datos).
  *
@@ -67,11 +68,20 @@ export function igualALoGuardado(enviado: unknown, guardada: Record<string, unkn
   return false // objetos y listas: cuentan como cambio (sólo los manda quien administra)
 }
 
+/**
+ * `legibles`: los campos que quien guarda ya puede leer. Sólo en ésos «igual a lo guardado» se quita (Codex r5 #2): en uno que no
+ * puede leer, la respuesta (200 si adivinó su valor, 403 si no) se lo enseñaría. Sin `legibles`, todos (quien administra lee todo).
+ */
 export function queNecesitaElGuardado(
   body: Record<string, unknown>,
   guardada: Record<string, unknown> | null,
+  legibles?: ReadonlySet<string>,
 ): { cuerpo: Record<string, unknown>; permisos: string[] } {
-  const cuerpo = Object.fromEntries(Object.entries(body).filter(([campo, valor]) => !guardada || !igualALoGuardado(valor, guardada, campo)))
+  const cuerpo = Object.fromEntries(
+    Object.entries(body).filter(
+      ([campo, valor]) => !guardada || (legibles && !legibles.has(campo)) || !igualALoGuardado(valor, guardada, campo),
+    ),
+  )
   const pide = (campos: string[]) => {
     const datos = campos.length === 0 || campos.some(c => DATOS_DE_LA_SUCURSAL.has(c))
     const otros = campos.some(c => !DATOS_DE_LA_SUCURSAL.has(c))
@@ -98,9 +108,13 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
   try {
     const venueId = req.params.venueId
     const guardada = venueId ? await prisma.venue.findUnique({ where: { id: venueId } }) : null
-    const { cuerpo, permisos } = queNecesitaElGuardado(req.body ?? {}, guardada as Record<string, unknown> | null)
     // Los dos de UNA lectura del puesto (Codex r2 #1).
     const tiene = venueId ? await permisosEnElVenue(req, venueId, [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL]) : {}
+    const { cuerpo, permisos } = queNecesitaElGuardado(
+      req.body ?? {},
+      guardada as Record<string, unknown> | null,
+      tiene[PERMISO_ADMINISTRAR_SUCURSAL] ? undefined : VISTA_DE_DATOS,
+    )
     const faltan = permisos.filter(p => !tiene[p])
     if (faltan.length > 0) {
       const ninguno = !tiene[PERMISO_DATOS_DE_LA_SUCURSAL] && !tiene[PERMISO_ADMINISTRAR_SUCURSAL]
@@ -189,7 +203,26 @@ const VISTA_DE_DATOS: ReadonlySet<string> = new Set([
   'storeCreditOnly',
   'storeCreditAvailable',
 ])
-export const vistaDeDatosDeLaSucursal = <T extends Record<string, unknown>>(venue: T): Partial<T> =>
-  Object.fromEntries(Object.entries(venue).filter(([campo]) => VISTA_DE_DATOS.has(campo))) as Partial<T>
+/** De los ajustes, sólo los que «Información básica» pinta apagados (turnos y asistencia) (Codex r5 #1). */
+const AJUSTES_DE_LA_VISTA: readonly string[] = [
+  'enableShifts',
+  'requireClockInPhoto',
+  'enforceTableOwnership',
+  'autoClockOutEnabled',
+  'autoClockOutTime',
+  'maxShiftDurationEnabled',
+  'maxShiftDurationHours',
+  'attendanceEnabled',
+  'attendanceGraceMinutes',
+  'attendanceLateAlertEnabled',
+  'rotatingShiftsEnabled',
+]
+export const vistaDeDatosDeLaSucursal = <T extends Record<string, unknown>>(venue: T): Partial<T> => {
+  const vista: Record<string, unknown> = Object.fromEntries(Object.entries(venue).filter(([campo]) => VISTA_DE_DATOS.has(campo)))
+  const ajustes = vista.settings as Record<string, unknown> | null | undefined
+  if (ajustes && typeof ajustes === 'object')
+    vista.settings = Object.fromEntries(Object.entries(ajustes).filter(([clave]) => AJUSTES_DE_LA_VISTA.includes(clave)))
+  return vista as Partial<T>
+}
 ;(verLaSucursal as any).requiredPermission = 'venues:read'
 ;(verLaSucursal as any).alsoAccepts = [PERMISO_DATOS_DE_LA_SUCURSAL]

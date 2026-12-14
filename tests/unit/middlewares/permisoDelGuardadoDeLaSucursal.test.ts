@@ -45,6 +45,7 @@ const GUARDADA = {
   timezone: 'America/Mexico_City',
   type: 'RESTAURANT',
   salesEnabled: true,
+  stripeCustomerId: 'cus_secreto',
 }
 
 describe('queNecesitaElGuardado (qué cambia y qué permiso pide)', () => {
@@ -232,6 +233,22 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     expect(conAdministrar.req.soloDatosDeLaSucursal).toBeUndefined()
   })
 
+  // Codex r5 #2: sin venues:manage, «igual a lo guardado» sólo cuenta en lo que el puesto ya puede leer. Si no, mandar un dato privado
+  // junto con un cambio permitido contestaba 200 o 403 según si adivinaba su valor.
+  it('🔴 sin venues:manage, un dato que no puede leer pide venues:manage aunque llegue IGUAL a lo guardado', async () => {
+    const adivina = await correr({ name: 'N', stripeCustomerId: 'cus_secreto' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
+    const falla = await correr({ name: 'N', stripeCustomerId: 'cus_otro' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
+    expect(adivina.error?.statusCode).toBe(403)
+    expect(falla.error?.statusCode).toBe(403)
+    expect(adivina.error.message).toBe(falla.error.message)
+    // Lo que sí lee (la zona horaria, en la vista de datos) sigue sin pedir nada si llega igual.
+    expect((await correr({ name: 'N', timezone: 'America/Mexico_City' }, [PERMISO_DATOS_DE_LA_SUCURSAL])).error).toBeUndefined()
+    // Con venues:manage, lo igual se quita como siempre.
+    const admin = await correr({ name: 'N', stripeCustomerId: 'cus_secreto' }, [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL])
+    expect(admin.error).toBeUndefined()
+    expect(admin.req.body).toEqual({ name: 'N' })
+  })
+
   it('si la base falla, error (nunca «tiene permiso»)', async () => {
     mockVenue.findUnique.mockRejectedValue(new Error('db caída'))
     const { error } = await correr({ name: 'N' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
@@ -268,7 +285,7 @@ describe('verLaSucursal (GET /venues/:venueId, Codex r3 #1)', () => {
       phone: '55',
       email: 'a@b.mx',
       timezone: 'America/Mexico_City',
-      settings: { enableShifts: true },
+      settings: { enableShifts: true, attendanceGraceMinutes: 10, trackPromoterLocationOverride: true, hiddenSidebarItems: ['menu'] },
       kycStatus: 'REJECTED',
       kycRejectionReason: 'Falta INE',
       stripeCustomerId: 'cus_1',
@@ -279,6 +296,8 @@ describe('verLaSucursal (GET /venues/:venueId, Codex r3 #1)', () => {
       features: [],
     })
     expect(Object.keys(vista).sort()).toEqual(['email', 'id', 'name', 'phone', 'settings', 'timezone'])
+    // Codex r5 #1: de los ajustes, sólo los que «Información básica» pinta (turnos y asistencia), no el rastreo ni el menú oculto.
+    expect(vista.settings).toEqual({ enableShifts: true, attendanceGraceMinutes: 10 })
   })
   it('sin la casilla decide el checkPermission(venues:read) de siempre (mismo 403 para las apps)', async () => {
     await pedir([])
