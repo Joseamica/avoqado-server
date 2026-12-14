@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "87f1204933250cc2ba48d9e42ad5568a5748448c",
+  "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd",
   "version": "develop (rama feat/sellos-al-llegar, sin publicar; hz:ca384958:D4)",
   "pasos": [
     {

@@ -1,43 +1,43 @@
 {
   "pagina": "dashboard/reservaciones/crear-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1254,
+      "linea": 1215,
       "cita": "title: t('sidebar:routes.reservations'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 176,
+      "linea": 179,
       "cita": "\"reservations\": \"Reservaciones\","
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 608,
+      "linea": 624,
       "cita": "{ title: t('sidebar:reservationsMenu.overview'), url: 'reservations', permission: 'reservations:read' },"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 246,
+      "linea": 249,
       "cita": "\"overview\": \"Resumen\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/Reservations.tsx",
-      "linea": 279,
+      "linea": 273,
       "cita": "{t('actions.create', { defaultValue: 'Crear' })}"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Reservations/Reservations.tsx",
-      "linea": 285,
+      "linea": 279,
       "cita": "{t('actions.newAppointment', { defaultValue: 'Cita' })}"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 913,
+      "linea": 915,
       "cita": "queryClient.invalidateQueries({ queryKey: ['customers-search', venueId] })"
     },
     {
@@ -79,26 +79,26 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 862,
+      "linea": 864,
       "cita": "<Label className=\"text-xs text-muted-foreground\">{t('form.fields.guestName', { defaultValue: 'Nombre' })}</Label>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 94,
+      "linea": 98,
       "cita": "\"guestName\": \"Nombre del invitado\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
       "linea": 544,
-      "cita": "<h3 className=\"text-base font-semibold\">{t('form.sections.service', { defaultValue: 'Servicios y artículos' })}</h3>"
+      "cita": "<h3 className=\"text-base font-semibold\">{t('form.sections.service', { defaultValue: 'Servicios y productos' })}</h3>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 127,
-      "cita": "\"service\": \"Servicios y artículos\","
+      "linea": 131,
+      "cita": "\"service\": \"Servicios y productos\","
     },
     {
       "paso": 3,
@@ -109,7 +109,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 90,
+      "linea": 94,
       "cita": "\"duration\": \"Duración\","
     },
     {
@@ -121,43 +121,43 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 128,
+      "linea": 132,
       "cita": "\"dateTime\": \"Fecha y hora\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 707,
+      "linea": 709,
       "cita": "{t('form.availableSlots', { defaultValue: 'Horarios disponibles' })}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 724,
+      "linea": 726,
       "cita": "onClick={() => handleSlotSelect(slot)}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 719,
+      "linea": 721,
       "cita": "const isFull = slot.available === false && slot.reason === 'FULL'"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 147,
+      "linea": 151,
       "cita": "\"slotFull\": \"Lleno\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/Reservations.tsx",
-      "linea": 434,
+      "linea": 428,
       "cita": "actions={<Button onClick={() => createFormSubmitRef.current?.()}>{t('actions.save')}</Button>}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 78,
+      "linea": 82,
       "cita": "\"save\": \"Guardar\","
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 745,
+      "linea": 830,
       "cita": "\"createSuccess\": \"Reservación creada exitosamente\","
     }
   ],

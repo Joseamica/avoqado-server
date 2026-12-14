@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07",
+  "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd",
   "version": "main",
   "pasos": [
     {
@@ -86,7 +86,7 @@
       "paso": 3,
       "archivo": "src/locales/es/purchaseOrders.json",
       "linea": 117,
-      "cita": "\"addItems\": \"Artículos de la Orden\","
+      "cita": "\"addItems\": \"Productos de la orden\","
     },
     {
       "paso": 3,
@@ -98,7 +98,7 @@
       "paso": 3,
       "archivo": "src/locales/es/purchaseOrders.json",
       "linea": 118,
-      "cita": "\"addItem\": \"Agregar Artículo\","
+      "cita": "\"addItem\": \"Agregar producto\","
     },
     {
       "paso": 3,

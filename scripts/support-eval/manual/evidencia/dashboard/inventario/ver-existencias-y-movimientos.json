@@ -1,25 +1,25 @@
 {
   "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1213,
+      "linea": 1190,
       "cita": "title: t('sidebar:routes.inventory'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 155,
+      "linea": 157,
       "cita": "\"inventory\": \"Inventario\","
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 390,
+      "linea": 394,
       "cita": "title: 'Resumen de existencias',"
     },
     {
@@ -32,7 +32,7 @@
       "paso": 1,
       "archivo": "src/pages/Inventory/InventorySummary.tsx",
       "linea": 754,
-      "cita": "Artículos e Ingredientes"
+      "cita": "Productos e insumos"
     },
     {
       "paso": 1,
@@ -43,67 +43,67 @@
     {
       "paso": 2,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 395,
+      "linea": 399,
       "cita": "{ title: 'Historial', url: 'inventory/history', permission: 'inventory:read', keywords: ['movimientos', 'registro'] },"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 420,
+      "linea": 425,
       "cita": "header: t('history.date', { defaultValue: 'Fecha' }),"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 426,
+      "linea": 431,
       "cita": "header: t('history.name', { defaultValue: 'Nombre' }),"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 500,
+      "linea": 505,
       "cita": "header: t('history.adjustment', { defaultValue: 'Ajuste' }),"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 648,
+      "linea": 741,
       "cita": "onClick={() => setIsSearchOpen(true)}"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 175,
+      "linea": 180,
       "cita": "search: debouncedSearch || undefined,"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 759,
+      "linea": 863,
       "cita": "onRowClick={(movement) => {"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/InventoryHistory.tsx",
-      "linea": 760,
+      "linea": 864,
       "cita": "setSelectedMovement(movement)"
     },
     {
       "paso": 4,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 397,
+      "linea": 401,
       "cita": "title: t('inventory:wasteReports.navTitle', { defaultValue: 'Mermas' }),"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1594,
+      "linea": 1753,
       "cita": "\"navTitle\": \"Mermas\","
     },
     {
       "paso": 4,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 440,
+      "linea": 444,
       "cita": "title: 'Conteos de inventario',"
     }
   ],

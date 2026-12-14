@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-producto",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "0f6afd6350fe6763292ede8b459429a2cc430126",
+  "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd",
   "version": "main",
   "pasos": [
     {
@@ -50,13 +50,13 @@
       "paso": 2,
       "archivo": "src/pages/Inventory/components/ProductTypeSelectorModal.tsx",
       "linea": 94,
-      "cita": "<DialogTitle>{t('productTypes.title', { defaultValue: '¿Qué tipo de artículo quieres crear?' })}</DialogTitle>"
+      "cita": "<DialogTitle>{t('productTypes.title', { defaultValue: '¿Qué tipo de producto quieres crear?' })}</DialogTitle>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
       "linea": 5,
-      "cita": "\"title\": \"¿Qué tipo de artículo quieres crear?\","
+      "cita": "\"title\": \"¿Qué tipo de producto quieres crear?\","
     },
     {
       "paso": 2,
@@ -67,55 +67,55 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/common.json",
-      "linea": 38,
+      "linea": 71,
       "cita": "\"next\": \"Siguiente\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1846,
+      "linea": 1862,
       "cita": "<FieldLabel htmlFor=\"name\" label={t('wizard.step1.name')} required />"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 595,
+      "linea": 669,
       "cita": "\"name\": \"Nombre del Producto\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1863,
+      "linea": 1879,
       "cita": "<FieldLabel htmlFor=\"price\" label={t('wizard.step1.price')} required />"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 600,
+      "linea": 674,
       "cita": "\"price\": \"Precio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1905,
+      "linea": 1921,
       "cita": "{!NO_CATEGORY_TYPES.includes(effectiveProductType as ProductType) && ("
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 602,
+      "linea": 676,
       "cita": "\"category\": \"Categoría\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2992,
+      "linea": 3008,
       "cita": "<MarcaDelProductoField"
     },
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Products/components/MarcaDelProductoField.tsx",
-      "linea": 72,
+      "linea": 73,
       "cita": "{t('products.brand.label')}"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Products/components/MarcaDelProductoField.tsx",
-      "linea": 137,
+      "linea": 139,
       "cita": "{t('products.brand.newBrand', { name: nueva })}"
     },
     {
@@ -139,85 +139,85 @@
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1815,
+      "linea": 1831,
       "cita": "<ProductOptionalSection id={isOpen ? id : opener} title={t(`wizard.optional.${copyId}.title`)} description={t(`wizard.optional.${copyId}.description`)}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 767,
+      "linea": 841,
       "cita": "\"title\": \"Inventario\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 3009,
+      "linea": 3028,
       "cita": "<h2 className=\"text-sm font-medium text-muted-foreground\">{t('wizard.optional.more')}</h2>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 755,
+      "linea": 829,
       "cita": "\"more\": \"Más opciones\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1709,
+      "linea": 1725,
       "cita": "step2Form.setValue('inventoryMethod', method)"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2240,
+      "linea": 2256,
       "cita": "<p className=\"text-sm font-medium\">{t('wizard.step2.quantityTracking')}</p>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 680,
+      "linea": 754,
       "cita": "\"quantityTracking\": \"Seguimiento de Cantidad\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2285,
+      "linea": 2301,
       "cita": "<Label htmlFor=\"initialStock\">{t('wizard.step3.initialStock')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 697,
+      "linea": 771,
       "cita": "\"initialStock\": \"Stock Inicial\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 2310,
+      "linea": 2326,
       "cita": "<Label htmlFor=\"costPerUnit\">{t(step1Form.watch('soldByWeight') ? 'wizard.step3.costPerKg' : 'wizard.step3.costPerUnit')} *</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 706,
+      "linea": 780,
       "cita": "\"costPerKg\": \"Costo por kilo\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 702,
+      "linea": 776,
       "cita": "\"costPerUnit\": \"Costo por Unidad\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
-      "linea": 1667,
+      "linea": 1683,
       "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 585,
+      "linea": 659,
       "cita": "\"finish\": \"Finalizar\","
     }
   ],

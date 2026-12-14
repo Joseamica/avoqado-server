@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: 9e05b1e6528a9f034a35c18cb3d211b66bc1debd
 keywords:
   - agendar cita
   - nueva reservación
@@ -26,7 +26,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Necesitas p
 
 1. En *Reservaciones* › *Resumen*, toca *Crear* y elige *Cita*.
 2. En *Cliente*, busca al cliente y elígelo. Si no existe, elige *+ Crear cliente* y, al terminar, búscalo y elígelo. Si no lo vas a registrar, escribe su *Nombre del invitado*.
-3. En *Servicios y artículos*, busca el servicio y elígelo. Si el servicio tiene duración, la *Duración* se llena sola.
+3. En *Servicios y productos*, busca el servicio y elígelo. Si el servicio tiene duración, la *Duración* se llena sola.
 4. En *Fecha y hora*, elige el día y la hora. Si salen *Horarios disponibles*, puedes tocar uno; los que dicen «Lleno» ya no tienen lugar.
 5. Toca *Guardar*: sale «Reservación creada exitosamente».
 

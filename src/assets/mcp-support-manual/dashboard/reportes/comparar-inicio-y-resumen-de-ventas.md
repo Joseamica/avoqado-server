@@ -9,7 +9,7 @@ requiredPermissions:
   - analytics:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
+sourceRef: 9e05b1e6528a9f034a35c18cb3d211b66bc1debd
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
@@ -44,8 +44,8 @@ Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Repo
 
 ## Pasos
 
-1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Artículos de cortesía y descuentos* y menos *Reembolsos*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
-2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (artículos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Reembolsos*.
+1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Productos de cortesía y descuentos* y menos *Reembolsos*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
+2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (productos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Reembolsos*.
 3. Las cuentas abiertas o pagadas a medias no son venta: salen en *Sin cobrar* (en *Resumen*, abajo, en *Aparte*), con cuántas son y lo que deben sin propina. Si no sale, toca *Métricas*, marca *Sin cobrar* y *Aplicar*.
 4. El número grande, *Neto cobrado*, es *Ventas netas* más propinas, menos *Comisiones de plataforma* y *Comisiones de terceros* (Rappi, Uber Eats, DiDi o una forma de pago con comisión).
 
