@@ -9596,6 +9596,12 @@ export async function cancelOrderInTransaction(
   await opcionesDeGuardia?.comprobarBajoElCandado?.(tx)
   // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
   if (opcionesDeGuardia?.esperado) await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
+  // hz:95925cb6:D1: la misma anulación otra vez (respuesta perdida; la app, la TPV o la cola la repiten). Corre todo lo que REPARA y es
+  // idempotente (comandas que volvieron a cocina, la mesa que aún la señala, vales, canjes, sobres, Rappi y el cobro vivo siguen con
+  // su guarda), pero no reescribe la cuenta (ni pisa su motivo) y `publishCancelledOrder` no repite su bitácora, sus referidos ni su
+  // ORDER_UPDATED. Quien quiere el 409 lo pide con `rechazarYaCancelada` (el panel, la limpieza).
+  const anterior = scope.orders.find(o => o.id === orderId)
+  const yaEstabaCancelada = anterior?.status === 'CANCELLED' || anterior?.status === 'DELETED'
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
@@ -9604,14 +9610,19 @@ export async function cancelOrderInTransaction(
   // 🔴 LEALTAD (hz:a8104ac8:D1): el premio de sellos y los puntos canjeados vuelven al cliente, como al quitar el descuento.
   // S9: en una cuenta de folio, sus beneficios regresan y su fila queda como cortesía (`publishCancelledOrder` despierta el pase).
   const canjes = await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId, orderId, staffId: performedBy, camino: 'cancelOrder' })
-  const removed = await tx.order.update({
-    where: { id: orderId },
-    // hz:e82938e1:D38: la anulación ya retiró las comandas (arriba); la marca de «por mandar a cocina» se va con ella. Si se quedaba y el
-    // dinero ya capturado reabría la cuenta antes del barrido (cada minuto), el barrido armaba la comanda de una cancelada reabierta, y
-    // la regla S1 dice que no vuelve a la cocina. Un folio de la tienda que revive la vuelve a poner él (`revivirFolioSaldadoEnTx`).
-    data: { status: 'CANCELLED', kitchenPendingAt: null, ...(reason ? { specialRequests: `Cancelada: ${reason}` } : {}) },
-    select: { tableId: true },
-  })
+  // La marca de «por mandar a cocina» sí se limpia si quedó puesta (p. ej. una cuenta unida a otra con su ronda pendiente, D38).
+  if (yaEstabaCancelada)
+    await tx.order.updateMany({ where: { id: orderId, venueId, kitchenPendingAt: { not: null } }, data: { kitchenPendingAt: null } })
+  const removed = yaEstabaCancelada
+    ? { tableId: anterior?.tableId ?? null }
+    : await tx.order.update({
+        where: { id: orderId },
+        // hz:e82938e1:D38: la anulación ya retiró las comandas (arriba); la marca de «por mandar a cocina» se va con ella. Si se quedaba y el
+        // dinero ya capturado reabría la cuenta antes del barrido (cada minuto), el barrido armaba la comanda de una cancelada reabierta, y
+        // la regla S1 dice que no vuelve a la cocina. Un folio de la tienda que revive la vuelve a poner él (`revivirFolioSaldadoEnTx`).
+        data: { status: 'CANCELLED', kitchenPendingAt: null, ...(reason ? { specialRequests: `Cancelada: ${reason}` } : {}) },
+        select: { tableId: true },
+      })
   // Spec § 5.1.8: una cuenta de tarjetas cancelada ANTES de cobrarse deja sus sobres DEACTIVATED sin activarse.
   // Para cualquier otra cuenta es una consulta que no encuentra sobres.
   await desactivarSobresPendientesDeCuentaEnTx(tx, { venueId, orderId, staffId: performedBy ?? null })
@@ -9639,6 +9650,7 @@ export async function cancelOrderInTransaction(
     affectedRefs,
     valesSoltados,
     clientasConPremio: canjes?.clientasConPremio,
+    yaEstabaCancelada,
   }
 }
 
@@ -9646,9 +9658,11 @@ export async function publishCancelledOrder(
   venueId: string,
   // `valesSoltados` es opcional: «Regresar saldo y cancelar» publica una cuenta de tarjetas, que nunca trae vales (Codex r4 #1).
   // `clientasConPremio` (S9) también: quien no anula un folio no lo trae.
-  result: Omit<Awaited<ReturnType<typeof cancelOrderInTransaction>>, 'valesSoltados' | 'clientasConPremio'> & {
+  result: Omit<Awaited<ReturnType<typeof cancelOrderInTransaction>>, 'valesSoltados' | 'clientasConPremio' | 'yaEstabaCancelada'> & {
     valesSoltados?: ValesSoltados | null
     clientasConPremio?: string[]
+    /** hz:95925cb6:D1: opcional, como los dos de arriba («Regresar saldo y cancelar» publica su propia anulación). */
+    yaEstabaCancelada?: boolean
   },
   staffId?: string,
   reason?: string,
@@ -9669,19 +9683,8 @@ export async function publishCancelledOrder(
   } = {},
 ): Promise<void> {
   const { orderId, table } = result
-  logger.info(`✅ [ORDER.MOBILE] Order ${orderId} cancelled`)
-  if (!opciones.sinReferidos) {
-    const { onOrderCancelled } = await import('@/services/referrals/referralRefund.service')
-    await onOrderCancelled({ orderId, venueId })
-  }
   const broadcastingService = socketManager.getBroadcastingService()
-  if (result.hadBoundTable && table) {
-    logger.info(
-      table.currentOrderId
-        ? `✅ [ORDER.MOBILE] Table ${table.number} repointed to sibling check after cancellation`
-        : `✅ [ORDER.MOBILE] Table ${table.number} released after order cancellation`,
-    )
-  } else {
+  const avisarMesasReconciliadas = () => {
     for (const row of result.tables) {
       logger.info(`✅ [TABLE SERVICE] Table ${row.number} reconciled after order removal`)
       if (broadcastingService)
@@ -9695,6 +9698,30 @@ export async function publishCancelledOrder(
           waiter: null,
         })
     }
+  }
+  // hz:95925cb6:D1: ya estaba anulada; su bitácora, sus referidos y su ORDER_UPDATED salieron con la primera anulación. Sólo se avisa
+  // el estado de la mesa que la transacción acaba de reconciliar (la que todavía la señalaba, p. ej. tras «Cancelada» en el panel).
+  // Lo que la repetición sí hizo de nuevo (vales que seguían retenidos, premios que regresaron) deja su constancia, como la primera.
+  if (result.yaEstabaCancelada) {
+    avisarMesasReconciliadas()
+    const { auditarValesSoltados } = await import('./areaTicketV7.mobile.service')
+    auditarValesSoltados({ venueId, orderId, staffId, soltados: result.valesSoltados })
+    despertarPasesTrasCommit(venueId, result.clientasConPremio)
+    return
+  }
+  logger.info(`✅ [ORDER.MOBILE] Order ${orderId} cancelled`)
+  if (!opciones.sinReferidos) {
+    const { onOrderCancelled } = await import('@/services/referrals/referralRefund.service')
+    await onOrderCancelled({ orderId, venueId })
+  }
+  if (result.hadBoundTable && table) {
+    logger.info(
+      table.currentOrderId
+        ? `✅ [ORDER.MOBILE] Table ${table.number} repointed to sibling check after cancellation`
+        : `✅ [ORDER.MOBILE] Table ${table.number} released after order cancellation`,
+    )
+  } else {
+    avisarMesasReconciliadas()
   }
   if (!opciones.bitacoraEnLaTx) {
     const { logAction } = await import('../dashboard/activity-log.service')
