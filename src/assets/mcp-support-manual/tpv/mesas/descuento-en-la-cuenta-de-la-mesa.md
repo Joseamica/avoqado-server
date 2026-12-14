@@ -51,7 +51,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen d
 1. En la cuenta de la mesa, toca *Pagar*.
 2. Toca *+ Agregar descuento*.
 3. En *Descuentos disponibles*, toca el descuento: se aplica y baja lo que queda por cobrar. Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla); pídela a tu gerente.
-4. Para quitar un descuento o un cargo por servicio que se puso a mano, toca *Quitar* junto a él, si sale. Pregunta «¿Quitar el descuento?» (o «¿Quitar el cargo?») con su nombre e importe: toca *Quitar* para quitarlo o *Cancelar* para dejarlo.
+4. Para quitar un descuento o un cargo puesto a mano, toca *Quitar* junto a él. Sale «¿Quitar el descuento?» (o «¿Quitar el cargo?») con su nombre e importe: toca *Quitar*, o *Cancelar* para dejarlo.
 5. Cobra como siempre.
 
 ## Problemas frecuentes
