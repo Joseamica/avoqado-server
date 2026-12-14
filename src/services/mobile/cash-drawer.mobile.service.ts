@@ -43,7 +43,7 @@ import {
 import { getContext } from '@/observability/executionContext'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, PaymentMethod, Prisma } from '@prisma/client'
-import { desgloseDeLaFoto, guardarFotoDelDesglose, leerFotoConPorOrigen } from '../shared/desgloseAlFirmar'
+import { MAX_GRUPOS_DEL_CORTE, desgloseDeLaFoto, guardarFotoDelDesglose, leerFotoConPorOrigen } from '../shared/desgloseAlFirmar'
 import { porOrigenDe, type FilaConDinero } from '../shared/seccionDelCobro'
 
 /**
@@ -1369,9 +1369,24 @@ const pesosDe = (v: number) => Number(v.toFixed(2))
  * distintas). Se agrupa en la base por las columnas que clasifican; las devoluciones se leen una a una (con tope) para tomar de su
  * cobro la evidencia en línea, si era de prueba y su nombre, como el Resumen de ventas. Mover una devolución de su grupo a su propia
  * fila no cambia la suma de su método.
+ *
+ * 🔴 Todo se lee en UNA foto de la base (REPEATABLE READ, Codex r7 #1 y #2): una devolución confirmada a media lectura no se mueve de
+ * un grupo que no la contiene, y una caja que se firma a media lectura sale de su foto. Devuelve `null` (el corte sale como hoy) si la
+ * caja ya se firmó en esa foto o si hay demasiados grupos.
  */
-async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereInput) {
-  const grupos = await prisma.payment.groupBy({
+async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
+  return prisma.$transaction(tx => desgloseEnUnaFoto(tx, venueId, where, sesionId), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    maxWait: 5_000,
+    timeout: 10_000,
+  })
+}
+
+async function desgloseEnUnaFoto(tx: Prisma.TransactionClient, venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
+  if (sesionId && (await tx.cashDrawerSession.findFirst({ where: { id: sesionId, venueId, status: 'CLOSED' }, select: { id: true } }))) {
+    return null
+  }
+  const grupos = await tx.payment.groupBy({
     by: [
       'method',
       'type',
@@ -1385,7 +1400,10 @@ async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereI
     ],
     where,
     _sum: { amount: true, tipAmount: true },
+    orderBy: [{ method: 'asc' }, { tenderTypeId: 'asc' }],
+    take: MAX_GRUPOS_DEL_CORTE + 1,
   })
+  if (grupos.length > MAX_GRUPOS_DEL_CORTE) return null
   const porMetodo = new Map<string, RenglonDelDesglose>()
   for (const g of grupos) {
     const method = g.method || 'OTHER'
@@ -1401,7 +1419,7 @@ async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereI
 
   const tipoIds = [...new Set(grupos.map(g => g.tenderTypeId).filter((id): id is string => !!id))]
   const tipos = tipoIds.length
-    ? await prisma.venueTenderType.findMany({
+    ? await tx.venueTenderType.findMany({
         where: { venueId, id: { in: tipoIds } },
         select: { id: true, name: true },
         take: tipoIds.length,
@@ -1427,7 +1445,7 @@ async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereI
   // Las devoluciones (no las de efectivo: siempre caen en «Efectivo») toman de su cobro lo que sus columnas no dicen.
   const devolucionesAgrupadas = filas.filter(f => f.type === 'REFUND' && f.method !== 'CASH')
   if (!devolucionesAgrupadas.length) return conPorOrigen(filas)
-  const devoluciones = await prisma.payment.findMany({
+  const devoluciones = await tx.payment.findMany({
     where: { AND: [where, { type: 'REFUND', method: { in: [...new Set(devolucionesAgrupadas.map(f => f.method as PaymentMethod))] } }] },
     select: {
       method: true,
@@ -1451,7 +1469,7 @@ async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereI
   }
   const ids = [...new Set(devoluciones.map(originalId).filter((id): id is string => !!id))]
   const originales = ids.length
-    ? await prisma.payment.findMany({
+    ? await tx.payment.findMany({
         where: { venueId, id: { in: ids } },
         select: {
           id: true,
@@ -1563,9 +1581,23 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
   // hz:80ad6cb1:D1: sólo un corte VIVO lleva `porOrigen`, y sólo con el switch prendido AHORA. Uno firmado sin foto (cierre automático,
   // relevo, barrido) sale como hoy: no se reconstruye en tres partes lo que no se firmó así (Codex r4 #1).
   if (paraElPos && !firmada && (await corteQueCuadraPrendido(venueId))) {
-    const { tenderBreakdown, porOrigen } = await desgloseConPorOrigen(venueId, alcance.where)
-    const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
-    return { tenderBreakdown, totalTips, ...ventana, porOrigen }
+    const conPorOrigen = await desgloseConPorOrigen(venueId, alcance.where, sesionId).catch(error => {
+      logger.warn('[corte que cuadra] no se pudo leer el desglose en tres partes; el corte sale como hoy', { venueId, error })
+      return null
+    })
+    // Se firmó a media lectura: una vuelta más la encuentra firmada y sale de su foto (o como hoy, si no tiene).
+    if (
+      conPorOrigen === null &&
+      sesionId &&
+      (await prisma.cashDrawerSession.count({ where: { id: sesionId, venueId, status: 'CLOSED' } }))
+    ) {
+      return getTenderBreakdown(venueId, from, to, sesionId)
+    }
+    if (conPorOrigen) {
+      const { tenderBreakdown, porOrigen } = conPorOrigen
+      const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
+      return { tenderBreakdown, totalTips, ...ventana, porOrigen }
+    }
   }
 
   // 🔴 Se agrega en SQL, no en memoria: antes era un `findMany` sin `take` que traía cada cobro

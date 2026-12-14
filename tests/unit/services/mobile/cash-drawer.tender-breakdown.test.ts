@@ -283,7 +283,9 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     grupos([], [fino({ ecommerceMerchantId: 'e1' }, 100, 0), fino({ type: 'REFUND' }, -40, 0)])
     ;(prismaMock as any).payment.findMany
       .mockResolvedValueOnce([devolucion({}, -40, 'p1')])
-      .mockResolvedValueOnce([{ id: 'p1', method: 'CREDIT_CARD', type: 'REGULAR', fundsFlow: null, ecommerceMerchantId: 'e1', tenderType: null }])
+      .mockResolvedValueOnce([
+        { id: 'p1', method: 'CREDIT_CARD', type: 'REGULAR', fundsFlow: null, ecommerceMerchantId: 'e1', tenderType: null },
+      ])
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
     expect(r.porOrigen).toEqual([{ seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 60, tips: 0 }])
     expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 60, tips: 0 }])
@@ -294,9 +296,65 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     grupos([], [fino({ type: 'TEST' }, 100, 0), fino({ type: 'REFUND' }, -100, 0)])
     ;(prismaMock as any).payment.findMany
       .mockResolvedValueOnce([devolucion({}, -100, 'p1')])
-      .mockResolvedValueOnce([{ id: 'p1', method: 'CREDIT_CARD', type: 'TEST', fundsFlow: null, ecommerceMerchantId: null, tenderType: null }])
+      .mockResolvedValueOnce([
+        { id: 'p1', method: 'CREDIT_CARD', type: 'TEST', fundsFlow: null, ecommerceMerchantId: null, tenderType: null },
+      ])
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
     expect(r.porOrigen).toEqual([{ seccion: 'OTRAS', etiqueta: 'Pago de prueba', method: 'CREDIT_CARD', total: 0, tips: 0 }])
+  })
+
+  it('P1 r7 #2: las tres partes se leen en UNA foto de la base (una devolución a media lectura no inventa una entrada)', async () => {
+    prender(true)
+    grupos([], [fino({}, 100, 0)])
+    await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect((prismaMock as any).$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ isolationLevel: 'RepeatableRead' }),
+    )
+  })
+
+  it('P1 r7 #1: si la caja se firmó a media lectura, sale de su foto (firmada apagada: sin porOrigen)', async () => {
+    prender(true)
+    const metodos = [{ method: 'CREDIT_CARD', destino: 'OTRO', total: 10, tips: 0 }]
+    ;(prismaMock as any).cashDrawerSession.findFirst
+      .mockResolvedValueOnce(null) // todavía abierta al empezar
+      .mockResolvedValueOnce({ id: 's1', cashRegisterId: null, openedAt: DESDE, closedAt: HASTA }) // la ventana ya la ve cerrada
+      .mockResolvedValueOnce({ id: 's1' }) // en la foto de la base ya está firmada
+      .mockResolvedValueOnce({
+        desgloseAlFirmar: { version: 1, firmadoEn: '2026-12-08T22:00:00.000Z', metodos },
+        openedAt: DESDE,
+        closedAt: HASTA,
+      })
+    ;(prismaMock as any).cashDrawerSession.count.mockResolvedValue(1)
+    ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
+    grupos([grupo('CREDIT_CARD', 999, 0)], [fino({}, 999, 0)])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect(r).not.toHaveProperty('porOrigen')
+    expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 10, tips: 0 }])
+    expect((prismaMock as any).payment.groupBy).not.toHaveBeenCalled()
+  })
+
+  it('P1 r7 #7: con más de 200 grupos (un proveedor distinto por cobro) sale como hoy, sin traerlos todos', async () => {
+    prender(true)
+    grupos(
+      [grupo('OTHER', 201, 0)],
+      Array.from({ length: 201 }, (_, i) =>
+        fino({ method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', externalSource: `Proveedor ${i}` }, 1, 0),
+      ),
+    )
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect((prismaMock as any).payment.groupBy.mock.calls[0][0].take).toBe(201)
+    expect(r).not.toHaveProperty('porOrigen')
+    expect(r.tenderBreakdown).toEqual([{ method: 'OTHER', total: 201, tips: 0 }])
+  })
+
+  it('P1 si la lectura en tres partes falla, el corte sale como hoy (no truena)', async () => {
+    prender(true)
+    ;(prismaMock as any).$transaction.mockRejectedValueOnce(new Error('sin conexiones libres'))
+    grupos([grupo('CREDIT_CARD', 100, 0)], [])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
+    expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 100, tips: 0 }])
+    expect(r).not.toHaveProperty('porOrigen')
   })
 
   it('🔴 r6 #5: si no se puede leer el ajuste, el corte sale como hoy (no truena)', async () => {

@@ -90,6 +90,9 @@ const aFila = (f: Fila): FilaConDinero => ({
 
 const pesos = (v: Prisma.Decimal | number | null) => Number(Number(v ?? 0).toFixed(2))
 
+/** ponytail: con más grupos (p. ej. un nombre de proveedor distinto por cobro registrado a mano) el corte sale como hoy (Codex r7 #7). */
+export const MAX_GRUPOS_DEL_CORTE = 200
+
 /** Calcula la foto de la sesión (ya cerrada o a punto de cerrarse en `cerradaEn`). */
 export async function calcularFotoDelDesglose(
   db: Db,
@@ -113,7 +116,8 @@ export async function calcularFotoDelDesglose(
   const detalle = conPorOrigen ?? s.venue?.settings?.corteQueCuadraEnabled === true
   const COLUMNAS_ = detalle ? COLUMNAS : COLUMNAS_DE_SIEMPRE
   const UNIONES_ = detalle ? UNIONES : Prisma.empty
-  const AGRUPAR_ = detalle ? AGRUPAR : AGRUPAR_DE_SIEMPRE
+  // Con el detalle, cada consulta trae a lo más el tope y uno más: si alguna lo pasa, la foto sale como hoy.
+  const AGRUPAR_ = detalle ? Prisma.sql`${AGRUPAR} LIMIT ${MAX_GRUPOS_DEL_CORTE + 1}` : AGRUPAR_DE_SIEMPRE
   const gaveta = db.$queryRaw<Fila[]>`
     SELECT ${COLUMNAS_}
     -- ve-posteriores: foto al firmar: sólo los movimientos del corte (posteriorAlCierre = false)
@@ -155,6 +159,7 @@ export async function calcularFotoDelDesglose(
       xs.map(f => ({ method: f.method || 'OTHER', destino, total: pesos(Number(f.monto ?? 0) + Number(f.tips ?? 0)), tips: pesos(f.tips) }))
     return { version: 1, firmadoEn: cerradaEn.toISOString(), metodos: [...filas(g, 'GAVETA'), ...filas(m, 'MAQUINA'), ...filas(o, 'OTRO')] }
   }
+  if ([g, m, o].some(xs => xs.length > MAX_GRUPOS_DEL_CORTE)) return calcularFotoDelDesglose(db, venueId, sesionId, cerradaEn, false)
   const conDinero = [g, m, o].map(xs => xs.map(aFila))
   // Un renglón por método y destino, como antes: las filas más finas del mismo método se suman.
   const filas = (xs: FilaConDinero[], destino: DestinoDelDesglose) => {

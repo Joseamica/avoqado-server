@@ -111,7 +111,9 @@ describe('desgloseAlFirmar', () => {
       const guardada = JSON.parse(update.values.find((v: unknown) => typeof v === 'string' && v.startsWith('{')) as string)
       expect(guardada.porOrigen).toBeUndefined()
       expect(x.cashDrawerSession.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ select: expect.objectContaining({ venue: { select: { settings: { select: { corteQueCuadraEnabled: true } } } } }) }),
+        expect.objectContaining({
+          select: expect.objectContaining({ venue: { select: { settings: { select: { corteQueCuadraEnabled: true } } } } }),
+        }),
       )
       // 🔴 r6 #5: apagado, la consulta es la de antes de D1 tal cual: por método, sin uniones ni columnas de más.
       for (const call of x.$queryRaw.mock.calls) {
@@ -164,7 +166,15 @@ describe('desgloseAlFirmar', () => {
         if (sql.includes('FROM "CashDrawerEvent" e') || sql.includes('"cashMachineRef" IS NOT NULL')) return []
         return [
           { method: 'CREDIT_CARD', type: 'REGULAR', ecommerceMerchantId: 'e1', monto: d('100'), tips: d('0') },
-          { method: 'CREDIT_CARD', type: 'REFUND', oMethod: 'CREDIT_CARD', oType: 'REGULAR', oEcommerceMerchantId: 'e1', monto: d('-40'), tips: d('0') },
+          {
+            method: 'CREDIT_CARD',
+            type: 'REFUND',
+            oMethod: 'CREDIT_CARD',
+            oType: 'REGULAR',
+            oEcommerceMerchantId: 'e1',
+            monto: d('-40'),
+            tips: d('0'),
+          },
           { method: 'CREDIT_CARD', type: 'TEST', monto: d('50'), tips: d('0') },
           { method: 'CREDIT_CARD', type: 'REFUND', oMethod: 'CREDIT_CARD', oType: 'TEST', monto: d('-50'), tips: d('0') },
         ]
@@ -177,6 +187,28 @@ describe('desgloseAlFirmar', () => {
       const sql = comoSql(x.$queryRaw.mock.calls[2]).sql
       expect(sql).toContain('o.type::text AS "oType"')
       expect(sql).toContain('o."ecommerceMerchantId" AS "oEcommerceMerchantId"')
+    })
+
+    it('P1 r7 #7: con más de 200 grupos, la foto sale como hoy (por método, sin porOrigen) y cada consulta trae a lo más 201', async () => {
+      const x = db(SESION, true)
+      x.$queryRaw.mockImplementation(async (...call: any[]) => {
+        const sql = comoSql(call).sql
+        if (sql.includes('FROM "CashDrawerEvent" e') || sql.includes('"cashMachineRef" IS NOT NULL')) return []
+        if (sql.includes('GROUP BY p.method')) return [{ method: 'OTHER', monto: d('201'), tips: d('0') }]
+        return Array.from({ length: 201 }, (_, i) => ({
+          method: 'OTHER',
+          fundsFlow: 'EXTERNAL_RECORDED',
+          externalSource: `P${i}`,
+          monto: d('1'),
+          tips: d('0'),
+        }))
+      })
+      const foto = await calcularFotoDelDesglose(x, 'v1', 's1', CIERRE)
+      expect(foto?.porOrigen).toBeUndefined()
+      expect(foto?.metodos).toEqual([{ method: 'OTHER', destino: 'OTRO', total: 201, tips: 0 }])
+      const detalle = comoSql(x.$queryRaw.mock.calls[0])
+      expect(detalle.sql).toContain('LIMIT')
+      expect(detalle.values).toContain(201)
     })
 
     it('el panel y el MCP leen la foto SIN porOrigen; el POS la lee con él', () => {
