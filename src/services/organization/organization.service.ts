@@ -112,6 +112,10 @@ export interface OrganizationTeamMember {
     venueName: string
     venueSlug: string
     role: string
+    // La asignación (StaffVenue.id) y si está activa en esa sucursal: con ellos la ficha de «Equipo» de la organización
+    // cambia el puesto y desactiva/activa sin depender del reporte de white-label (hz:279511ec:D1).
+    staffVenueId: string
+    active: boolean
   }>
   createdAt: Date
 }
@@ -1122,8 +1126,10 @@ export async function getOrganizationTeam(orgId: string): Promise<OrganizationTe
         // dónde ni con qué puesto (Codex r1, hz:34572469:D1).
         where: { venue: { organizationId: orgId } },
         select: {
+          id: true,
           venueId: true,
           role: true,
+          active: true,
           venue: {
             select: {
               name: true,
@@ -1149,6 +1155,8 @@ export async function getOrganizationTeam(orgId: string): Promise<OrganizationTe
       venueName: v.venue.name,
       venueSlug: v.venue.slug,
       role: v.role,
+      staffVenueId: v.id,
+      active: v.active,
     })),
   }))
 }
