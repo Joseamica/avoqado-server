@@ -1632,12 +1632,16 @@ export async function cancelInvitation(venueId: string, invitationId: string): P
     throw new NotFoundError('La invitación no existe o ya se procesó')
   }
 
-  await prisma.invitation.update({
-    where: { id: invitationId },
-    data: {
-      status: InvitationStatus.REVOKED,
-    },
+  // 🔴 Sólo cancela si SIGUE pendiente al guardar: si la persona aceptó entre la lectura y aquí, el panel decía
+  // «Invitación cancelada» y ella conservaba el acceso (hz:77148fd2:D1, Codex r3 #3). La aceptación toma la fila con
+  // FOR UPDATE: esta escritura la espera y, ya aceptada, no toca nada.
+  const { count } = await prisma.invitation.updateMany({
+    where: { id: invitationId, venueId, status: InvitationStatus.PENDING },
+    data: { status: InvitationStatus.REVOKED },
   })
+  if (count === 0) {
+    throw new ConflictError('La invitación ya se aceptó o se procesó: revisa la lista del equipo antes de quitar el acceso')
+  }
 
   logger.info('Invitation cancelled', {
     invitationId,

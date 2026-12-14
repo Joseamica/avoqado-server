@@ -1,0 +1,71 @@
+{
+  "pagina": "windows/ayuda/actualizar-la-app",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d",
+  "version": "2.25.80",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 834,
+      "cita": "label = \"Ajustes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 320,
+      "cita": "titulo = \"Actualizar la app\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 41,
+      "cita": "const val VERSION_INSTALADA = \"Versión instalada:\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 43,
+      "cita": "const val BUSCAR_EN_STORE = \"Buscar actualización en Microsoft Store\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 59,
+      "cita": "if (esEscritorio) listOf(\"https://apps.microsoft.com/detail/9PCZG05M3PVC\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 44,
+      "cita": "const val SI_NO_SE_ABRE = \"Si no se abre, entra a apps.microsoft.com y busca Avoqado.\""
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Escritorio de Windows del Alien",
+    "version": "2.25.79-escritorio, compilado en el Alien desde 55278caea (rama feat/ajustes-rapidos-aparato); abrió apps.microsoft.com/detail/9pczg05m3pvc en el navegador",
+    "apkSha256": "7c88215a965e34ab40b8747b9ca7b34b50bc8210fbab2152b617ba2a21beb2c6",
+    "fecha": "2026-12-14",
+    "fotos": [
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/71-windows-a-actualizar-la-app.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/72-windows-a-microsoft-store.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

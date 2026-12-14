@@ -1,13 +1,21 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T18:54:00.673Z",
-  "approvedHash": "6715b84a9f8c43bc00107c3e2f1fdbf0a635b64c49e1c4426179ea414672b3d4",
+  "approvedAt": "2026-12-14T18:55:06.260Z",
+  "approvedHash": "ea241d58e9c00287760c1ef56c6253cea267cb61eb31e6b4dec0f47d6ee8eb96",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
   },
   "guides": {
+    "android/ayuda/actualizar-la-app": {
+      "sha256": "387f3d085c171671aefec9f58f5b3d941c8ddf139d922a3552f52cd9ec569c13",
+      "requiredPermissions": []
+    },
+    "android/ayuda/ajustes-de-este-aparato": {
+      "sha256": "d982057b6d02e5b4f674da94459b18f755378838fa9671d57849ee1e20f10f24",
+      "requiredPermissions": []
+    },
     "android/ayuda/ver-version-de-la-app": {
       "sha256": "f434941305f824772e4a91f2e37b91f73321b9e27dadf2fd1ba01c559cd1ad2e",
       "requiredPermissions": []
@@ -1531,7 +1539,7 @@
       "requiredPermissions": []
     },
     "tpv/reembolsos/reembolsar-cobro-nexgo": {
-      "sha256": "fe5c6f63158994973cb0c86bcd0b2688239cd5e3c11d6006436a22a82ba7f9dd",
+      "sha256": "c9459d646d435ff5b00663e3b069e8d863854bedfdb79ce44a70aed932011e72",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1561,6 +1569,14 @@
       "requiredPermissions": [
         "payments:create"
       ]
+    },
+    "windows/ayuda/actualizar-la-app": {
+      "sha256": "4f30fde639f33d72f27c9cfa990518a288ba95341c78dc32b78e28dc99301d47",
+      "requiredPermissions": []
+    },
+    "windows/ayuda/ajustes-de-este-aparato": {
+      "sha256": "07d8fb72cb2fefe86cefe8adc0681df314d4ffd4cfec5562b0fd76b34a417d11",
+      "requiredPermissions": []
     },
     "windows/ayuda/pantalla-lenta-o-trabada": {
       "sha256": "97ea64803668818798d31dee274d1cb203c7c564d9e567a6379655fca68b4dca",
@@ -1909,7 +1925,7 @@
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
-      "sha256": "a3a5bf335ddff02e78a8be70889a119760b2ec86a34b4033abc97a53588376f2",
+      "sha256": "424e458bec036cde982c5643efeb4c94926e55730c2c4ef92a5e2605a88e70f4",
       "requiredPermissions": [
         "teams:update"
       ]
