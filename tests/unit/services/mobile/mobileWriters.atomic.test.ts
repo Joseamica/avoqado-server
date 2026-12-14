@@ -898,6 +898,7 @@ describe('writer-specific fresh decisions', () => {
         taxAmount: true,
         productId: true,
         product: { select: { categoryId: true } },
+        creditPackId: true,
         unitPrice: true,
         quantity: true,
         weightQuantity: true,

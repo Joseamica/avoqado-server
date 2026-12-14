@@ -12,6 +12,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { repartirProporcional } from '../fiscal/ivaMath'
+import { esRenglonDePaquete } from './baseSinPaquete'
 
 export const REPARTO_VERSION = 1 as const
 export type AlcanceDeDescuento = 'CUENTA' | 'DIRIGIDO'
@@ -82,6 +83,8 @@ export type RenglonParaReparto = {
   product?: { categoryId: string | null } | null
   /** D16 (B2b): el impuesto registrado del renglón; sin él la reducción de impuesto da 0 en silencio. */
   taxAmount?: unknown
+  /** hz:433063d4:D18: el renglón vende un paquete; ningún descuento le toca (`baseSinPaquete.ts`). */
+  creditPackId?: string | null
 }
 export type FilaParaReparto = {
   id: string
@@ -537,7 +540,9 @@ export function importesDeLasFilas(
   // anteriores, por fecha (10 % y 20 % de $150 ⇒ $15 y $27, cobra $108 en cualquier orden; 90 % + 50 % nunca pasa del 100 %). El fijo de
   // cuenta no baja la base de un %. Una fila de antes (sin la marca) conserva su base (los renglones sin promoción, sin lo regalado, R8),
   // pero lo que guarda sí cuenta para los % nuevos que vienen después.
-  const sinPromocion = renglones.filter(x => !x.orderPromotionId)
+  // hz:433063d4:D18: el % de cuenta va sobre lo que no es paquete (el paquete ya no tiene lugar en `calcular`, y aquí tampoco entra a
+  // la base de una fila de antes). Sin paquete, lo de siempre.
+  const sinPromocion = renglones.filter(x => !x.orderPromotionId && !esRenglonDePaquete(x))
   const baseRebajada = sinPromocion.reduce((s, x) => s + (capacidad.get(x.id) ?? 0), 0)
   const baseDeAntes = sinPromocion.reduce((s, x) => s + aCentavos(x.total) - (fuera.get(x.id) ?? 0), 0)
   const marcadas = new Set<string>()
@@ -565,7 +570,14 @@ export function importesDeLasFilas(
   // siguiente pasada se lo regresaba. Una sola pasada (Codex r2 #2: repetirla hasta un punto fijo podía dar decenas de miles de
   // vueltas). Lo que esto no cierra (un centavo que se mueve entre un % topado y un fijo en una cuenta llena) es el límite aceptado de
   // D1 (founder, 9-dic); el cálculo único para todos es hz:2a215c44:D5.
-  const fijos = filas.filter(f => !montosRederivados.has(f.id) && leerReparto(f.reparto)?.guardaLoQueCabe === true)
+  // hz:433063d4:D18: con un paquete en la cuenta, un fijo de CUENTA también guarda sólo lo que reparte: lo que no cabe en lo que no es
+  // paquete no baja la cabecera (el paquete se cobra a su precio). Sin paquete, un fijo de cuenta conserva su importe como siempre.
+  const conPaquete = renglones.some(esRenglonDePaquete)
+  const fijos = filas.filter(f => {
+    if (montosRederivados.has(f.id)) return false
+    const r = leerReparto(f.reparto)
+    return r?.guardaLoQueCabe === true || (conPaquete && r?.alcance === 'CUENTA')
+  })
   if (fijos.length > 0) {
     const { finales } = calcular(
       renglones,
@@ -579,9 +591,7 @@ export function importesDeLasFilas(
   }
   const bajados = new Set(fijos.filter(f => montosRederivados.has(f.id)).map(f => f.id))
   let descuento = filas.reduce((s, f) => s + Number(montosRederivados.get(f.id) ?? f.amount), 0)
-  let exceso =
-    filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) -
-    renglones.reduce((s, x) => s + aCentavos(x.total), 0)
+  let exceso = filas.reduce((s, f) => s + aCentavos(montosRederivados.get(f.id) ?? f.amount), 0) - techoDeLaCuentaCents(renglones)
   // El exceso sale sólo de lo que se re-deriva, nunca de un fijo (aunque D6 lo haya bajado).
   for (const fila of filas.filter(f => montosRederivados.has(f.id) && !bajados.has(f.id)).sort((a, b) => cronologico(b, a))) {
     if (exceso <= 0) break
@@ -622,7 +632,8 @@ function calcular(
   filas: FilaParaReparto[],
   o: { rederivadas?: ReadonlySet<string> },
 ): { finales: Map<string, RepartoDescuento>; capacidad: Map<string, number> } {
-  const capacidad = new Map(renglones.map(x => [x.id, aportacionCents(x)] as const))
+  // hz:433063d4:D18: el renglón del paquete no tiene lugar: ninguna fila, de cuenta ni dirigida, le da parte.
+  const capacidad = new Map(renglones.map(x => [x.id, esRenglonDePaquete(x) ? 0 : aportacionCents(x)] as const))
   const promo = new Set(renglones.filter(x => x.orderPromotionId).map(x => x.id))
   const ordenados = [...renglones.map(x => x.id)].sort(porId)
   const finales = new Map<string, RepartoDescuento>()
@@ -638,6 +649,9 @@ function calcular(
       } else if (previo?.alcance === 'DIRIGIDO') {
         // D6: el fijo que `importesDeLasFilas` bajó a lo que reparte sigue DIRIGIDO a sus mismos renglones (sin ámbito no se re-deriva).
         dirigidas.push([fila, previo])
+      } else if (previo?.alcance === 'CUENTA' && !seRecalculaComoPorcentajeDeCuenta(fila)) {
+        // hz:433063d4:D18: el fijo de cuenta que bajó a lo que reparte (cuenta con paquete) conserva sus destinos (su base, sus combos).
+        deCuenta.push([fila, previo])
       } else {
         // La regla del recálculo (fuera la promoción, dentro el «Otro importe»: D5, founder 8-dic «A»), conservando lo que el
         // escritor declaró: su tope (R6), su marca de D16 (B2b) y la de hz:feb65e93:D1. Sus destinos son los mismos renglones sobre los
@@ -796,9 +810,16 @@ export type Recorte =
  * renglón (la cortesía de la terminal con su total bruto, que su espejo cubre; la del móvil ya en $0). El servicio y la propina no
  * entran: no son mercancía. Se mide ANTES del recorte y de cambiar los renglones.
  */
-export function cuentaLlena(renglones: Array<{ total: unknown }>, filas: Array<{ amount: unknown }>): boolean {
-  return filas.reduce((s, f) => s + aCentavos(f.amount), 0) >= renglones.reduce((s, x) => s + aCentavos(x.total), 0)
+export function cuentaLlena(
+  renglones: Array<{ total: unknown; creditPackId?: string | null }>,
+  filas: Array<{ amount: unknown }>,
+): boolean {
+  return filas.reduce((s, f) => s + aCentavos(f.amount), 0) >= techoDeLaCuentaCents(renglones)
 }
+
+/** El techo de Σ filas: Σ `total` de los renglones que no son paquete (hz:433063d4:D18; sin paquete, todos, como siempre). */
+const techoDeLaCuentaCents = (renglones: Array<{ total: unknown; creditPackId?: string | null }>) =>
+  renglones.reduce((s, x) => (esRenglonDePaquete(x) ? s : s + aCentavos(x.total)), 0)
 
 /**
  * B2c (P4, P5; founder 1-oct): qué le pasa a una fila cuando ciertos renglones salen de la cuenta o dejan de costar. `contexto` (W7

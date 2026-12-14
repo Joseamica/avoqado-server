@@ -35,6 +35,8 @@ export const RENGLON_PARA_REPARTO_SELECT = {
   taxAmount: true,
   productId: true,
   product: { select: { categoryId: true } },
+  // hz:433063d4:D18: el renglón del paquete no recibe descuento de cuenta (`baseSinPaquete.ts`).
+  creditPackId: true,
 } as const satisfies Prisma.OrderItemSelect
 
 /**
