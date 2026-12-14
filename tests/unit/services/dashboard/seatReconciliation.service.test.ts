@@ -36,6 +36,7 @@ import {
   scheduleDowngradeToFree,
   executeSeatReconciliation,
   reactivateSeatCapSuspended,
+  previewSeatCapReactivation,
   clearPendingReconciliation,
   getVenueSeatStatus,
   assertKeepSelection,
@@ -621,19 +622,21 @@ describe('seatReconciliation.service', () => {
       expect(alAlcance[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance de quien tocó
     })
 
-    it('🔴 si la elegida deja de estar apagada entre leer y escribir, una segunda vuelta llena su lugar (Codex c6 #2)', async () => {
-      prismaMock.staffVenue.findMany
-        .mockResolvedValueOnce([{ id: 'a', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Ana', lastName: 'Ruiz' } }])
-        .mockResolvedValueOnce([{ id: 'b', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Beto', lastName: 'Paz' } }])
-        .mockResolvedValueOnce([]) // de las que faltan (a), ya no sigue apagada
-      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'b' }])
-      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+    it('🔴 toma las fichas de la lista antes de leerlas: nadie las cambia entre elegir, prender y explicar (Codex c7 #4)', async () => {
+      prismaMock.$queryRaw.mockResolvedValue([])
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['b', 'a', 'b'] })
+      const tomas = prismaMock.$queryRaw.mock.calls.map(c => ({ sql: (c[0] as string[]).join('?'), valores: c.slice(1) }))
+      const fichas = tomas.findIndex(t => t.sql.includes('"StaffVenue"') && t.sql.includes('FOR UPDATE'))
+      expect(fichas).toBeGreaterThan(-1)
+      expect(JSON.stringify(tomas[fichas].valores)).toContain('"a"')
+      expect(prismaMock.$queryRaw.mock.invocationCallOrder[fichas]).toBeLessThan(prismaMock.staffVenue.findMany.mock.invocationCallOrder[0])
+    })
 
-      const r = await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['a', 'b'] })
-
-      expect(r.restored).toEqual(['b'])
-      expect(r.notRestored).toEqual([{ id: 'a', reason: 'NOT_SUSPENDED' }])
-      expect(prismaMock.staffVenue.findMany.mock.calls[1][0].where.AND.at(-1)).toEqual({ id: { in: ['b'] } })
+    it('🔴 la vista previa con lista dice por qué no volvería cada una de las que nombró (Codex c7 #5)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]) // nadie volvería; «a» ya no está apagada
+      const r = await previewSeatCapReactivation('venue_1', { callerRole: StaffRole.MANAGER, staffVenueIds: ['a'] })
+      expect(r.wouldRestore).toEqual([])
+      expect(r.wouldNotRestore).toEqual([{ id: 'a', reason: 'NOT_SUSPENDED' }])
     })
 
     it('🔴 la razón del puesto se lee sin exigir que siga apagada, y las dos lecturas llevan tope (Codex c6 #2 y #5)', async () => {

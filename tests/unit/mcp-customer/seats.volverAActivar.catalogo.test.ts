@@ -49,6 +49,7 @@ beforeEach(async () => {
     room: 1,
     wouldRestore: [ana],
     people: [{ id: ana, firstName: 'Ana', lastName: 'Ruiz', role: 'WAITER', since: null }],
+    wouldNotRestore: [],
   })
   mockReactivate.mockResolvedValue({ restored: [ana], notRestored: [], cap: 2, remaining: 1 })
   server = new McpServer({ name: 'equipo', version: '1' })
@@ -87,7 +88,7 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
   })
 
   it('🔴 una vista previa VACÍA no deja confirmar: si después se libera lugar, Ana no vuelve sin haberse nombrado (Codex c4 #1)', async () => {
-    mockPreview.mockResolvedValue({ cap: 2, room: 0, wouldRestore: [], people: [] })
+    mockPreview.mockResolvedValue({ cap: 2, room: 0, wouldRestore: [], people: [], wouldNotRestore: [] })
     const preview = await call({ venueId, staffVenueIds: [ana] })
     expect(preview.requiresConfirmation).not.toBe(true)
     expect(preview.confirmationToken).toBeUndefined()
@@ -99,6 +100,7 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
       room: 1,
       wouldRestore: [ana],
       people: [{ id: ana, firstName: 'Ana', lastName: 'Ruiz', role: 'WAITER', since: null }],
+      wouldNotRestore: [],
     })
     const out = await call({ venueId, staffVenueIds: [ana], confirm: true, confirmationToken: preview.confirmationToken })
 
@@ -107,7 +109,7 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
   })
 
   it('🔴 nadie vuelve por el PUESTO (plan sin tope): no le pide mejorar el plan, le dice a quién pedirlo (Codex c5 #6)', async () => {
-    mockPreview.mockResolvedValue({ cap: null, room: null, wouldRestore: [], people: [] })
+    mockPreview.mockResolvedValue({ cap: null, room: null, wouldRestore: [], people: [], wouldNotRestore: [] })
     const preview = await call({ venueId })
     expect(preview.message).toMatch(/puesto mayor/)
     expect(preview.message).not.toMatch(/mejora el plan/)
@@ -123,8 +125,22 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
     expect(out.notRestored).toEqual([{ staffVenueId: ana, reason: 'NO_ROOM', why: expect.stringMatching(/ya no cabe/) }])
   })
 
+  it('🔴 con lista, nadie volvería porque ya la activaron: no culpa al puesto (Codex c7 #5)', async () => {
+    mockPreview.mockResolvedValue({
+      cap: 2,
+      room: 1,
+      wouldRestore: [],
+      people: [],
+      wouldNotRestore: [{ id: ana, reason: 'NOT_SUSPENDED' }],
+    })
+    const preview = await call({ venueId, staffVenueIds: [ana] })
+    expect(preview.requiresConfirmation).toBe(false)
+    expect(preview.message).toMatch(/ya no estaba apagada/)
+    expect(preview.message).not.toMatch(/puesto mayor|mejora el plan/)
+  })
+
   it('nadie vuelve porque el plan está lleno: ahí sí dice que mejore el plan', async () => {
-    mockPreview.mockResolvedValue({ cap: 2, room: 0, wouldRestore: [], people: [] })
+    mockPreview.mockResolvedValue({ cap: 2, room: 0, wouldRestore: [], people: [], wouldNotRestore: [] })
     const preview = await call({ venueId })
     expect(preview.message).toMatch(/mejora el plan/)
     expect(preview.message).not.toMatch(/puesto mayor/)

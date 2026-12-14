@@ -24,7 +24,7 @@
  * planState.reactivatePlan.
  */
 
-import { InvitationStatus, OrgRole, StaffRole, type Prisma } from '@prisma/client'
+import { InvitationStatus, OrgRole, Prisma, StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError } from '../../errors/AppError'
@@ -458,17 +458,60 @@ async function quienesVolverian(
   return { cap, room, ids: people.map(p => p.id), people }
 }
 
-/** Vista previa de «Volver a activarlas» (el MCP la enseña antes de confirmar): quiénes volverían, sin escribir nada. */
+/** Por qué alguien de la lista no volvió (hz:4f44541a:D13, parada 2: el aviso ya no adivina; lo dice el SERVIDOR al tocar). */
+export type SeatCapNotRestoredReason = 'NO_ROOM' | 'OUT_OF_REACH' | 'NOT_SUSPENDED'
+
+/**
+ * Por qué no vuelve cada una de `ids`: sigue apagada y a su alcance = no cupo; apagada fuera de su alcance = puesto mayor; ya
+ * no apagada por el tope = alguien la prendió o la dio de baja mientras tanto. La acción la llama con las fichas tomadas.
+ */
+async function porQueNoVuelven(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  ids: string[],
+  callerRole: StaffRole,
+): Promise<{ id: string; reason: SeatCapNotRestoredReason }[]> {
+  if (ids.length === 0) return []
+  const apagadas = await db.staffVenue.findMany({
+    where: { AND: [APAGADOS_POR_EL_TOPE(venueId), { id: { in: ids } }] },
+    select: { id: true },
+    take: ids.length,
+  })
+  const siguenApagadas = new Set(apagadas.map(row => row.id))
+  const aSuAlcance = new Set<string>()
+  if (siguenApagadas.size > 0) {
+    // Sólo el puesto, sin volver a exigir que siga apagada (Codex c6 #2).
+    const rows = await db.staffVenue.findMany({
+      where: { AND: [{ venueId }, alAlcanceDe(venueId, callerRole), { id: { in: [...siguenApagadas] } }] },
+      select: { id: true },
+      take: siguenApagadas.size,
+    })
+    rows.forEach(row => aSuAlcance.add(row.id))
+  }
+  return ids.map(id => ({
+    id,
+    reason: !siguenApagadas.has(id) ? 'NOT_SUSPENDED' : aSuAlcance.has(id) ? 'NO_ROOM' : 'OUT_OF_REACH',
+  }))
+}
+
+/**
+ * Vista previa de «Volver a activarlas» (el MCP la enseña antes de confirmar): quiénes volverían, sin escribir nada. Con
+ * lista, también por qué no volvería cada una de las demás (Codex c7 #5): una selección vacía no se explica con la sucursal.
+ */
 export async function previewSeatCapReactivation(
   venueId: string,
   opts: { callerRole: StaffRole; staffVenueIds?: string[] },
-): Promise<{ cap: number | null; room: number | null; wouldRestore: string[]; people: SeatCapSuspendedPerson[] }> {
+): Promise<{
+  cap: number | null
+  room: number | null
+  wouldRestore: string[]
+  people: SeatCapSuspendedPerson[]
+  wouldNotRestore: { id: string; reason: SeatCapNotRestoredReason }[]
+}> {
   const { cap, room, ids, people } = await quienesVolverian(prisma, venueId, opts)
-  return { cap, room, wouldRestore: ids, people }
+  const faltan = [...new Set(opts.staffVenueIds ?? [])].filter(id => !ids.includes(id))
+  return { cap, room, wouldRestore: ids, people, wouldNotRestore: await porQueNoVuelven(prisma, venueId, faltan, opts.callerRole) }
 }
-
-/** Por qué alguien de la lista no volvió (hz:4f44541a:D13, parada 2: el aviso ya no adivina; lo dice el SERVIDOR al tocar). */
-export type SeatCapNotRestoredReason = 'NO_ROOM' | 'OUT_OF_REACH' | 'NOT_SUSPENDED'
 
 /**
  * «Volver a activarlas» (hz:4f44541a:D13, rumbo B del founder, 13-dic): volver a un plan de pago ya no prende a nadie solo,
@@ -489,25 +532,24 @@ export async function reactivateSeatCapSuspended(
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     await lockSeatCap(tx, [venueId])
+    // Las fichas de la lista quedan tomadas hasta el final (Codex c7 #4): nadie (soporte, otra pestaña) las cambia entre elegir,
+    // prender y explicar por qué no volvieron. Después del candado del tope, el mismo orden que prender a alguien desde Equipo.
+    const lista = [...new Set(opts.staffVenueIds)].sort()
+    if (lista.length > 0)
+      await tx.$queryRaw`SELECT "id" FROM "StaffVenue" WHERE "venueId" = ${venueId} AND "id" IN (${Prisma.join(lista)}) ORDER BY "id" FOR UPDATE`
     // El tope se lee ya con el candado: si el plan bajó a Gratis justo antes, este clic respeta el tope nuevo.
     const { cap, ids } = await quienesVolverian(tx, venueId, opts)
-    const prender = async (lista: string[]) =>
-      (
-        await tx.staffVenue.updateManyAndReturn({
-          // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3): si soporte la ascendió entre leer y escribir, no se prende.
-          where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: lista } }] },
-          data: { active: true, endDate: null, deactivatedBySeatCap: false },
-          select: { id: true },
-        })
-      ).map(row => row.id)
-    const restored: string[] = ids.length > 0 ? await prender(ids) : []
-    if (restored.length < ids.length) {
-      // Una elegida dejó de estar apagada entre leer y escribir (soporte la dio de baja): su lugar quedó libre y otra de la lista
-      // lo toma, para que nunca se diga «no cupo» con un lugar libre (Codex c6 #2).
-      const resto = opts.staffVenueIds.filter(id => !ids.includes(id))
-      const otra = resto.length > 0 ? await quienesVolverian(tx, venueId, { ...opts, staffVenueIds: resto }) : { ids: [] }
-      if (otra.ids.length > 0) restored.push(...(await prender(otra.ids)))
-    }
+    const restored: string[] =
+      ids.length > 0
+        ? (
+            await tx.staffVenue.updateManyAndReturn({
+              // El alcance se vuelve a exigir AL ESCRIBIR (Codex c3 #3), con las mismas condiciones de la lectura.
+              where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: ids } }] },
+              data: { active: true, endDate: null, deactivatedBySeatCap: false },
+              select: { id: true },
+            })
+          ).map(row => row.id)
+        : []
     if (restored.length > 0) {
       // Bitácora clasificada (Codex c3 #7): con la organización y `actorStaffId`, quién lo hizo no se pierde si después se
       // borra su cuenta (la baja definitiva respeta esa referencia), como el check-in de una reserva.
@@ -527,33 +569,13 @@ export async function reactivateSeatCapSuspended(
       })
     }
     // Por qué no volvió cada una de las que faltan, leído bajo los mismos candados (parada 2, founder «b» del 14-dic): el
-    // aviso de Equipo ya no adivina antes del toque. Sigue apagada y a su alcance = no cupo; apagada fuera de su alcance =
-    // puesto mayor; ya no apagada por el tope = alguien la prendió o la dio de baja mientras tanto.
-    const faltan = [...new Set(opts.staffVenueIds)].filter(id => !restored.includes(id))
-    let notRestored: { id: string; reason: SeatCapNotRestoredReason }[] = []
-    if (faltan.length > 0) {
-      const apagadas = await tx.staffVenue.findMany({
-        where: { AND: [APAGADOS_POR_EL_TOPE(venueId), { id: { in: faltan } }] },
-        select: { id: true },
-        take: faltan.length,
-      })
-      const siguenApagadas = new Set(apagadas.map(row => row.id))
-      const aSuAlcance = new Set<string>()
-      if (siguenApagadas.size > 0) {
-        // Sólo el puesto, sin volver a exigir que siga apagada: si soporte la dio de baja entre las dos lecturas, eso no se
-        // confunde con «puesto mayor» (Codex c6 #2).
-        const rows = await tx.staffVenue.findMany({
-          where: { AND: [{ venueId }, alAlcanceDe(venueId, opts.callerRole), { id: { in: [...siguenApagadas] } }] },
-          select: { id: true },
-          take: siguenApagadas.size,
-        })
-        rows.forEach(row => aSuAlcance.add(row.id))
-      }
-      notRestored = faltan.map(id => ({
-        id,
-        reason: !siguenApagadas.has(id) ? 'NOT_SUSPENDED' : aSuAlcance.has(id) ? 'NO_ROOM' : 'OUT_OF_REACH',
-      }))
-    }
+    // aviso de Equipo ya no adivina antes del toque.
+    const notRestored = await porQueNoVuelven(
+      tx,
+      venueId,
+      lista.filter(id => !restored.includes(id)),
+      opts.callerRole,
+    )
     const remaining = await tx.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) })
     return { restored, notRestored, cap, remaining }
   })

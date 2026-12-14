@@ -125,6 +125,11 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('teams:update', venueId)
       // Sin puesto conocido no prende a nadie (VIEWER no tiene a quién).
       const callerRole = scope.perVenueAccess.get(venueId)?.role ?? StaffRole.VIEWER
+      const porQue = {
+        NO_ROOM: 'ya no cabe en el plan',
+        OUT_OF_REACH: 'tiene un puesto mayor al tuyo; pídeselo a quien administra el negocio',
+        NOT_SUSPENDED: 'ya no estaba apagada por el tope (alguien la activó o la dio de baja)',
+      } as const
       if (!confirm || !staffVenueIds?.length) {
         const [status, preview] = await Promise.all([
           getVenueSeatStatus(venueId),
@@ -144,12 +149,18 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           message:
             status.suspendedByCap.total === 0
               ? 'No hay nadie apagado por el tope de usuarios en esta sucursal.'
-              : preview.wouldRestore.length === 0
-                ? // La razón que de verdad la frena (Codex c5 #6): mejorar el plan no ayuda si el plan tiene lugar.
-                  preview.room === 0
-                  ? `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero el plan ya está lleno. Para volver a activarlas, mejora el plan.`
-                  : `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero ninguna está a tu alcance: tienen un puesto mayor al tuyo. Pídele a quien administra el negocio que las vuelva a activar.`
-                : `Esto volverá a activar a ${preview.wouldRestore.length} de las ${status.suspendedByCap.total} persona(s) apagada(s) por el tope (wouldRestore). Confirma con el operador y vuelve a llamar con confirm:true y esos mismos staffVenueIds.`,
+              : preview.wouldRestore.length === 0 && preview.wouldNotRestore.length > 0
+                ? // Con lista, la razón de cada una (Codex c7 #5), no la de la sucursal.
+                  `Nadie de la lista volvería: ${preview.wouldNotRestore
+                    .map(n => porQue[n.reason])
+                    .filter((v, i, a) => a.indexOf(v) === i)
+                    .join('; ')}.`
+                : preview.wouldRestore.length === 0
+                  ? // La razón que de verdad la frena (Codex c5 #6): mejorar el plan no ayuda si el plan tiene lugar.
+                    preview.room === 0
+                    ? `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero el plan ya está lleno. Para volver a activarlas, mejora el plan.`
+                    : `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero ninguna está a tu alcance: tienen un puesto mayor al tuyo. Pídele a quien administra el negocio que las vuelva a activar.`
+                  : `Esto volverá a activar a ${preview.wouldRestore.length} de las ${status.suspendedByCap.total} persona(s) apagada(s) por el tope (wouldRestore). Confirma con el operador y vuelve a llamar con confirm:true y esos mismos staffVenueIds.`,
         })
       }
       const result = await reactivateSeatCapSuspended(venueId, {
@@ -160,11 +171,6 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         auditData: await mcpProvenance(scope),
       })
       // Lo que vio el SERVIDOR al escribir, no la vista previa (parada 2 de D13): quién no volvió y por qué.
-      const porQue = {
-        NO_ROOM: 'ya no cabe en el plan',
-        OUT_OF_REACH: 'tiene un puesto mayor al tuyo; pídeselo a quien administra el negocio',
-        NOT_SUSPENDED: 'ya no estaba apagada por el tope (alguien la activó o la dio de baja)',
-      } as const
       return text({
         ok: true,
         restored: result.restored.length,
