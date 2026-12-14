@@ -537,6 +537,11 @@ export interface CreateOrderInput {
    * `leerVentaDeMostrador`); el premio no se aplica y la venta sigue. Sin el campo, el combo completo.
    */
   stampRewardSkipParts?: ParteSinUsar[] | 'INVALIDA'
+  /**
+   * Codex rumbo A código r1 #2: el dinero ya entró POR FUERA de la caja («Ya pagó de otra forma», tipo de pago sin cajón). Sólo el alta de
+   * mostrador lo lee (`leerVentaDeMostrador`, sólo el `true`); en el canje sin el total de D7 apaga S4 (`sinRevisarFaltantes`).
+   */
+  stampRewardPaidOutside?: boolean
   /** Cola sin red / reserva del efectivo: «la venta ya ocurrió». Nunca recibe el 409 de precio cambiado. */
   isOfflineReplay?: boolean
   /**
@@ -3523,6 +3528,7 @@ function ventaDelSimulacro(input: CreateOrderInput): CreateOrderInput {
     metodoDePago: null,
     stampRewardCash: undefined,
     stampRewardSkipParts: undefined,
+    stampRewardPaidOutside: undefined,
     isOfflineReplay: false,
     ventaDeTerminal: undefined,
     cuponSinIdentificar: undefined,
@@ -9101,6 +9107,8 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
       origen,
       ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
       ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
+      // Codex rumbo A código r1 #2: cobrado por fuera, la clienta ya pagó lo que vio: «Usar sin …» se respeta aunque la parte esté.
+      ...(combo && !origen.replica && input.stampRewardPaidOutside === true ? { sinRevisarFaltantes: true } : {}),
     })
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error

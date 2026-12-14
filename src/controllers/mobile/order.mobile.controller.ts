@@ -241,6 +241,7 @@ export function leerVentaDeMostrador(
     stampRewardVersion,
     stampRewardCash,
     stampRewardSkipParts,
+    stampRewardPaidOutside,
     stampRewardExpectedDiscount,
     stampRewardExpectedTotal,
     isOfflineReplay,
@@ -463,6 +464,8 @@ export function leerVentaDeMostrador(
       ...(efectivoDelCombo.valor ? { stampRewardCash: efectivoDelCombo.valor } : {}),
       // S5: la elección «Usar sin …», sólo cuando viene (la huella de un cuerpo viejo no cambia).
       ...(partesSinUsar !== undefined ? { stampRewardSkipParts: partesSinUsar } : {}),
+      // Codex rumbo A código r1 #2: el dinero entró por fuera de la caja. Sólo el `true` literal; si no, ausente (huella de siempre).
+      ...(stampRewardPaidOutside === true ? { stampRewardPaidOutside: true } : {}),
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
       // cambiado. Sólo el `true` literal cuenta. La hora de captura la interpreta el servicio; los campos de línea, también.
       isOfflineReplay: isOfflineReplay === true,

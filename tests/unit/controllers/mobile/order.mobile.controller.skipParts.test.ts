@@ -60,3 +60,15 @@ describe('Codex r1 #2 · stampRewardExpectedDiscount en el cuerpo', () => {
       expect((leer({ stampRewardExpectedDiscount: bueno }) as any).input.stampRewardExpectedDiscount).toBe(bueno)
   })
 })
+
+describe('Codex rumbo A código r1 #2 · stampRewardPaidOutside en el cuerpo', () => {
+  it('sólo el `true` literal cuenta', () => {
+    expect((leer({ stampRewardPaidOutside: true }) as any).input.stampRewardPaidOutside).toBe(true)
+  })
+
+  it('cualquier otra cosa llega ausente (la huella de un cuerpo viejo no cambia)', () => {
+    for (const otro of [undefined, null, false, 'true', 1, {}, [true]]) {
+      expect((leer({ stampRewardPaidOutside: otro }) as any).input).not.toHaveProperty('stampRewardPaidOutside')
+    }
+  })
+})
