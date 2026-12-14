@@ -18,6 +18,14 @@ import { NotFoundError } from '../../errors/AppError'
 import { CAMPOS_EDITABLES_DE_ORGANIZACION } from '../../schemas/organization.schema'
 import { Prisma, VenueStatus, TransactionStatus, VenueOperationalRole, OrderStatus, PaymentType, StaffRole } from '@prisma/client'
 import { SIN_ALMACENES } from '../venueSalesGuard'
+import {
+  accionesSobreMiembro,
+  PUESTOS_DE_ADMINISTRADOR,
+  esDuenoProtegido,
+  rolesParaCambiarAlEquipo,
+  type AccionesSobreMiembro,
+} from '../access/accionesSobreMiembro'
+import { FILA_DE_SUPERADMIN, rangoParaMostrar, rangoSegunSusCargos } from '../access/rangoEnLaSucursal'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { formatInTimeZone } from 'date-fns-tz'
 import { zonaValida } from '../../utils/datetime'
@@ -114,12 +122,18 @@ export interface OrganizationTeamMember {
   // Free-text identifier the org sets per staff (used by white-label orgs like
   // PlayTelecom that assign internal employee numbers). Null when unset.
   employeeCode: string | null
-  venues: Array<{
-    venueId: string
-    venueName: string
-    venueSlug: string
-    role: string
-  }>
+  venues: Array<
+    {
+      venueId: string
+      venueName: string
+      venueSlug: string
+      role: string
+      // La asignación (StaffVenue.id) y si está activa en esa sucursal: con ellos la ficha de «Equipo» de la organización
+      // cambia el puesto y desactiva/activa sin depender del reporte de white-label (hz:279511ec:D1).
+      staffVenueId: string
+      active: boolean
+    } & Partial<AccionesSobreMiembro>
+  >
   createdAt: Date
 }
 
@@ -1126,7 +1140,11 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
 /**
  * Get all team members across all venues in the organization
  */
-export async function getOrganizationTeam(orgId: string): Promise<OrganizationTeamMember[]> {
+export async function getOrganizationTeam(
+  orgId: string,
+  /** Quien mira (authContext): con él, cada sucursal dice qué botones le acepta el guardado (hz:720bed89:D4). */
+  quienMira?: { userId: string; isImpersonating?: boolean },
+): Promise<OrganizationTeamMember[]> {
   const staff = await prisma.staff.findMany({
     // Only CURRENT members: a user removed from the org (StaffOrganization.isActive
     // = false via removeFromOrganization) must disappear from the team list. A
@@ -1142,13 +1160,19 @@ export async function getOrganizationTeam(orgId: string): Promise<OrganizationTe
       phone: true,
       employeeCode: true,
       createdAt: true,
+      // Su rango con sus cargos (dueña de la org, superadmin), como `rolEfectivo`: sólo para decidir los botones, no se devuelve.
+      active: true,
+      organizations: { where: { organizationId: orgId }, select: { role: true, isActive: true } },
+      _count: { select: { venues: { where: FILA_DE_SUPERADMIN } } },
       venues: {
         // Sólo las sucursales de ESTA organización: alguien que además trabaja en otra organización no le enseña al dueño
         // dónde ni con qué puesto (Codex r1, hz:34572469:D1).
         where: { venue: { organizationId: orgId } },
         select: {
+          id: true,
           venueId: true,
           role: true,
+          active: true,
           venue: {
             select: {
               name: true,
@@ -1161,21 +1185,61 @@ export async function getOrganizationTeam(orgId: string): Promise<OrganizationTe
     orderBy: { createdAt: 'desc' },
   })
 
-  return staff.map(member => ({
-    id: member.id,
-    firstName: member.firstName,
-    lastName: member.lastName,
-    email: member.email,
-    phone: member.phone,
-    employeeCode: member.employeeCode,
-    createdAt: member.createdAt,
-    venues: member.venues.map(v => ({
-      venueId: v.venueId,
-      venueName: v.venue.name,
-      venueSlug: v.venue.slug,
-      role: v.role,
-    })),
-  }))
+  // Lo de quien mira se resuelve UNA vez por sucursal, nunca por persona: consultas fijas (ver `rolesParaCambiarAlEquipo`).
+  const venueIds = [...new Set(staff.flatMap(m => m.venues.map(v => v.venueId)))]
+  const [rolesDeQuienMira, administradores] = quienMira
+    ? await Promise.all([
+        rolesParaCambiarAlEquipo(quienMira, orgId, venueIds),
+        prisma.staffVenue.groupBy({
+          by: ['venueId'],
+          where: { venueId: { in: venueIds }, role: { in: PUESTOS_DE_ADMINISTRADOR }, active: true },
+          _count: true,
+        }),
+      ])
+    : [null, []]
+  const administradoresPorSucursal = new Map(administradores.map(a => [a.venueId, a._count as number]))
+
+  // Quien mira es superadmin si alguna sucursal lo resolvió así (`esSuperadminReal`): sólo a él se le revela el cargo de plataforma.
+  const quienMiraEsSuperadmin = !!rolesDeQuienMira && [...rolesDeQuienMira.values()].includes(StaffRole.SUPERADMIN)
+
+  return staff.map(member => {
+    const duenoDeLaOrg = esDuenoProtegido(member.organizations?.[0])
+    // Cualquier ficha SUPERADMIN activa, aunque la cuenta esté dada de baja: es lo que revisa la escritura final del PATCH
+    // (`venues: { none: FILA_DE_SUPERADMIN }`), que si no contestaba 409 a un «Desactivar» que el GET anunciaba (Codex d4-r1 #1).
+    const esSuperadmin = (member._count?.venues ?? 0) > 0
+    return {
+      id: member.id,
+      firstName: member.firstName,
+      lastName: member.lastName,
+      email: member.email,
+      phone: member.phone,
+      employeeCode: member.employeeCode,
+      createdAt: member.createdAt,
+      venues: member.venues.map(v => ({
+        venueId: v.venueId,
+        venueName: v.venue.name,
+        venueSlug: v.venue.slug,
+        role: v.role,
+        staffVenueId: v.id,
+        active: v.active,
+        ...(rolesDeQuienMira &&
+          accionesSobreMiembro({
+            quienPide: rolesDeQuienMira.get(v.venueId) ?? null,
+            // A quien no es superadmin el cargo de plataforma se le enseña como DUEÑO, igual que el rango del panel (Codex d4-r1 #4),
+            // salvo que la ficha misma diga SUPERADMIN: ahí ya se ve y esconderlo sólo enseñaría un selector que el guardado rechaza.
+            rolDelMiembro: rangoParaMostrar(
+              rangoSegunSusCargos(v.role, { esDuenaDeLaOrganizacion: duenoDeLaOrg, esSuperadmin }),
+              quienMiraEsSuperadmin || v.role === StaffRole.SUPERADMIN,
+            ),
+            rolLocal: v.role,
+            activo: v.active,
+            duenoDeLaOrg,
+            otrosAdministradoresActivos:
+              (administradoresPorSucursal.get(v.venueId) ?? 0) - (v.active && PUESTOS_DE_ADMINISTRADOR.includes(v.role) ? 1 : 0),
+          })),
+      })),
+    }
+  })
 }
 
 /**

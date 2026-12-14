@@ -121,7 +121,6 @@ const LECTORES: Record<string, Decision> = {
   'services/liveDemo.service.ts': 'NO-SUMA: tope de cobros simulados de la demo',
   'services/mobile/avisoDeVentaSinRed.ts': 'NO-SUMA: datos del POS de un cobro por id',
   'services/mobile/cortesia-pendiente.mobile.service.ts': 'NO-SUMA: ¿la cuenta ya tiene pagos?',
-  'services/mobile/creditPack.mobile.service.ts': 'NO-SUMA: un cobro por id para acreditar un paquete (sin ruta que lo llame hoy)',
   'services/mobile/stockCountBase.ts': 'NO-SUMA: hora del primer cobro de la venta para fechar el kardex',
   'services/mobile/sync-recovery.mobile.service.ts': 'NO-SUMA: ¿la cuenta tiene pagos?',
   'services/mobile/sync.mobile.service.ts': 'NO-SUMA: ¿el intento ya cobró esta cuenta? (idempotencia por llave)',
