@@ -24,7 +24,11 @@ import { decidirDestinoDelReembolso, medioQueLlegaAlEscritor, origenDelDinero } 
 import { isGiftCardTenderKind } from '@/services/giftCards/giftCardTender'
 import { decidesMoney } from '@/services/payments/cardInternationality.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
-import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
+import {
+  sqlPaymentIsNotReservationPrepayment,
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+} from '@/services/reservation/reservationPrepaymentMarks'
+import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
 import { chainRefundSemanticsInTx } from '@/services/exchanges/exchangeTx'
 import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
@@ -405,13 +409,16 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         ...statusWhere(status),
         ...(method ? { method: METHOD_MAP[method] } : {}),
       }
+      // hz:fa9494ad:D14: «Pagado en línea» (el anticipo de una reserva aplicado a su cuenta) y su reverso no movieron dinero ese día:
+      // fuera del resumen, dentro de la lista (marcados). En `AND`: `statusWhere` ya puede traer un `OR`.
+      const whereDinero = { ...where, AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT] }
 
       const [groups, payments, costPendingCount, cargasDeTarjetas] = await Promise.all([
         prisma.payment.groupBy({
           // WHY by status AND type: refunds are type=REFUND under status=COMPLETED — grouping by
           // status alone folded them into `completed` invisibly. `type` lets us split them out.
           by: ['status', 'type'],
-          where,
+          where: whereDinero,
           _count: { _all: true },
           _sum: { amount: true, tipAmount: true, cashRoundingAmount: true, feeAmount: true, netAmount: true },
         }),
@@ -440,6 +447,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
             processedBy: { select: { firstName: true, lastName: true } },
             terminal: { select: { name: true } },
             order: { select: { orderNumber: true } },
+            tenderType: { select: { systemKind: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: limit ?? 25,
@@ -453,7 +461,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // MISMO filtro del listado (AND, no un spread: con `status=failed` el resumen no trae cobros completados y ésta tampoco).
         prisma.payment.aggregate({
           where: {
-            AND: [where, { status: TransactionStatus.COMPLETED, type: { not: PaymentType.REFUND }, order: WHERE_ORDEN_DE_TARJETAS }],
+            AND: [whereDinero, { status: TransactionStatus.COMPLETED, type: { not: PaymentType.REFUND }, order: WHERE_ORDEN_DE_TARJETAS }],
           },
           _sum: { amount: true },
           _count: { _all: true },
@@ -464,13 +472,23 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         venueId,
         window: { start: start.toISOString(), end: end.toISOString() },
         timezone: tz,
-        summary: conCargasDeTarjetas(conCostoPendiente(buildPaymentsSummary(groups as PaymentStatusGroup[]), costPendingCount), {
-          count: cargasDeTarjetas._count._all,
-          amount: num(cargasDeTarjetas._sum.amount),
-        }),
+        summary: {
+          ...conCargasDeTarjetas(conCostoPendiente(buildPaymentsSummary(groups as PaymentStatusGroup[]), costPendingCount), {
+            count: cargasDeTarjetas._count._all,
+            amount: num(cargasDeTarjetas._sum.amount),
+          }),
+          // La descripción certificada no lo dice: la nota explica la marca de los renglones que el resumen no suma.
+          ...(payments.some(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
+            ? {
+                prepaidOnlineNote:
+                  'Los renglones con prepaidOnline son «Pagado en línea»: el anticipo de una reserva aplicado a su cuenta al llegar, o su reverso al deshacer la llegada. El cliente lo pagó en línea al reservar; no entró ni salió dinero aquí y no está en los totales de summary.',
+              }
+            : {}),
+        },
         count: payments.length,
         payments: payments.map(p => ({
           id: p.id,
+          ...(isReservationPrepaymentTenderKind(p.tenderType?.systemKind) ? { prepaidOnline: true } : {}),
           status: p.status, // COMPLETED | REFUNDED | FAILED | PENDING | PROCESSING
           type: p.type, // REGULAR | FAST | REFUND | ... (modern refunds are COMPLETED+REFUND)
           method: p.method,
@@ -602,6 +620,9 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         type: PaymentType.REFUND,
         status: { not: TransactionStatus.PENDING },
         createdAt: { gte: start, lte: end },
+        // hz:fa9494ad:D14: como el reporte «Reembolsos», sin el reverso del anticipo «Pagado en línea» («Deshacer llegada»): no le
+        // devolvió nada al cliente (el dinero sigue en la reserva).
+        AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       }
 
       const rows = await prisma.payment.findMany({

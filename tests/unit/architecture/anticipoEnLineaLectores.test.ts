@@ -24,6 +24,8 @@ type Decision = typeof APARTE | `IGUAL: ${string}`
 const LECTORES: Record<string, Decision> = {
   // «¿Entró dinero nuevo?» ⇒ el anticipo no cuenta.
   'mcp/tools/payments.ts': APARTE,
+  // «Bancos y cajas»: fuera del dinero que llega ese día; el estado de resultados lo sigue contando como ingreso por ventas.
+  'services/dashboard/accounting.dashboard.service.ts': APARTE,
   'services/dashboard/generalStats.dashboard.service.ts': APARTE,
   'services/dashboard/sales-summary.dashboard.service.ts': APARTE,
   'services/fiscal/autoPosting.service.ts': APARTE,
@@ -40,8 +42,6 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/refund.tpv.service.ts': APARTE,
   // «¿Qué se vendió?» y lo que no lo alcanza ⇒ igual que cualquier cobro.
   'jobs/exchange-card-settlement.job.ts': 'IGUAL: la cuenta nueva de un Cambio nunca es la de una llegada',
-  'services/dashboard/accounting.dashboard.service.ts':
-    'IGUAL: el depósito no llega a ningún libro; el anticipo aplicado es el ingreso del servicio (como el canje de saldo de regalo)',
   'services/dashboard/commission/commission-calculation.service.ts': 'IGUAL: es venta; comisiona, y su reverso la revierte',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
   'services/fiscal/globalPorTratamiento.ts': 'IGUAL: el veto vive en el armado del ticket de la factura global',
@@ -54,6 +54,16 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/paymentEffects.service.ts': 'IGUAL: comisiona y premia; su reverso lo revierte',
   'services/tpv/registroRepetido.ts': 'IGUAL: sólo ve devoluciones con tarjeta; el reverso del anticipo es OTHER',
 }
+
+/**
+ * Lectores de «¿entró o salió dinero?» que el grep del Cambio NO ve (no tratan aparte a su crédito) y que sí apartan al anticipo.
+ * Lista cerrada a mano (Codex c1): si uno empieza a tratar aparte al Cambio, pasa a `LECTORES`.
+ */
+const LECTORES_QUE_EL_GREP_NO_VE = [
+  'services/dashboard/bankReconciliation.service.ts', // depósitos esperados en el banco
+  'services/dashboard/paymentSummary.dashboard.service.ts', // tarjetas de «Pagos» (las pestañas sí cuentan el renglón)
+  'services/dashboard/salesSummaryCanales.ts', // dinero por canal del Resumen de ventas
+]
 
 function archivosTs(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
@@ -79,5 +89,10 @@ describe('hz:fa9494ad:D14 — todo lector que trata aparte al crédito del Cambi
 
   it.each(Object.entries(LECTORES).filter(([, d]) => d === APARTE))('%s nombra al anticipo', rel => {
     expect(fs.readFileSync(path.join(SRC, rel), 'utf8')).toMatch(NOMBRA_AL_ANTICIPO)
+  })
+
+  it.each(LECTORES_QUE_EL_GREP_NO_VE)('%s (fuera del grep del Cambio) aparta al anticipo en su código, no sólo en un import', rel => {
+    expect(encontrados.map(a => a.rel)).not.toContain(rel)
+    expect(sinImports(fs.readFileSync(path.join(SRC, rel), 'utf8'))).toMatch(NOMBRA_AL_ANTICIPO)
   })
 })
