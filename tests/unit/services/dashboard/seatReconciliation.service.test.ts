@@ -617,15 +617,15 @@ describe('seatReconciliation.service', () => {
         { id: 'c', reason: 'OUT_OF_REACH' },
         { id: 'd', reason: 'NOT_SUSPENDED' },
       ])
-      const [apagadas, alAlcance] = prismaMock.staffVenue.findMany.mock.calls.slice(1).map(c => c[0].where.AND)
+      const [apagadas, alAlcance] = prismaMock.staffVenue.findMany.mock.calls.slice(1).map((c: any) => c[0].where.AND)
       expect(apagadas.at(-1)).toEqual({ id: { in: ['b', 'c', 'd'] } })
       expect(alAlcance[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance de quien tocó
     })
 
     it('🔴 no toma las fichas de la lista: se cruzaba con la reasignación del PIN de soporte (Codex c8 #3)', async () => {
       await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['b', 'a'] })
-      const sqls = prismaMock.$queryRaw.mock.calls.map(c => (c[0] as string[]).join('?'))
-      expect(sqls.some(sql => sql.includes('"StaffVenue"'))).toBe(false)
+      const sqls = prismaMock.$queryRaw.mock.calls.map((c: any) => (c[0] as string[]).join('?'))
+      expect(sqls.some((sql: string) => sql.includes('"StaffVenue"'))).toBe(false)
     })
 
     it('🔴 si una elegida ya no puede volver al escribir, otra vuelta llena su lugar, hasta agotar la lista (Codex c6 #2, c7 #4 y c8 #4)', async () => {
@@ -670,7 +670,7 @@ describe('seatReconciliation.service', () => {
         .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
         .mockResolvedValueOnce([{ id: 'a' }])
       await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.MANAGER, staffVenueIds: ['a', 'b'] })
-      const [, apagadas, alcance] = prismaMock.staffVenue.findMany.mock.calls.map(c => c[0])
+      const [, apagadas, alcance] = prismaMock.staffVenue.findMany.mock.calls.map((c: any) => c[0])
       expect(apagadas.take).toBe(2)
       expect(alcance.take).toBe(2)
       expect(alcance.where.AND[0]).toEqual({ venueId: 'venue_1' }) // sin APAGADOS_POR_EL_TOPE: una baja entre lecturas no se lee como «puesto mayor»
