@@ -28,7 +28,8 @@ import { Prisma, StaffRole, TerminalStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { createTokenCipher } from '@/lib/token-encryption'
-import { NotFoundError, ServiceUnavailableError, ValidationError } from '@/errors/AppError'
+import { ForbiddenError, NotFoundError, ServiceUnavailableError, ValidationError } from '@/errors/AppError'
+import { canAssignRole } from '@/lib/permissions'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { tomarCandadoDelAparato } from '@/services/auth/session.service'
 import { staffHasPermissionInVenue } from '@/middlewares/checkPermission.middleware'
@@ -59,6 +60,7 @@ export const TEXTOS_DE_HUELLA = {
   HUELLA_AUTORIZO: 'Quien autorizó ya no puede registrar huellas. Pide otra autorización.',
   HUELLA_PIN_VIEJO: 'No pude usar tu huella: escribe tu PIN',
   HUELLA_PERMISO_CAMBIO: 'El aviso cambió. Léelo otra vez.',
+  HUELLA_RANGO: 'No puedes quitar la huella de alguien con un rol mayor al tuyo.',
 } as const
 export type CodigoDeHuella = keyof typeof TEXTOS_DE_HUELLA
 
@@ -681,7 +683,22 @@ export async function quitarPlantillaDactilar(p: {
   rolDeQuienQuita?: StaffRole | null
   por: 'pos' | 'dashboard' | 'mcp'
 }): Promise<{ quitada: true } | { quitada: false; motivo: 'ya-no-estaba' | 'cambio' }> {
-  await exigirRangoSobreMiembro(p.venueId, p.staffVenueId, p.rolDeQuienQuita, p.actorStaffId)
+  try {
+    await exigirRangoSobreMiembro(p.venueId, p.staffVenueId, p.rolDeQuienQuita, p.actorStaffId)
+  } catch (e) {
+    // Desde la caja, 422 con su texto (hz:abdd85a0:D5): la WINDOWS ya instalada pinta un 403 propio como «La autorización venció…»
+    // y el gerente pedía otra autorización que también se negaba. El PERMISSION_DENIED ya quedó (lo escribe antes de lanzar). Sólo
+    // si el rol que la caja ENSEÑA de esa persona ya lo explica: si lo explica un cargo que la caja no enseña (dueña de la
+    // organización, superadmin en otra sucursal), sigue el 403 de antes para no delatarlo (Codex d5 r1 y r2).
+    if (p.por === 'pos' && p.rolDeQuienQuita && e instanceof ForbiddenError) {
+      // Si esta lectura falla, el 403 de antes (nunca un 500 que la caja pinta como «Sin conexión»; Codex d5 r3 #3).
+      const ficha = await prisma.staffVenue
+        .findFirst({ where: { id: p.staffVenueId, venueId: p.venueId }, select: { role: true } })
+        .catch(() => null)
+      if (ficha && !canAssignRole(p.rolDeQuienQuita, ficha.role)) throw errorDeHuella('HUELLA_RANGO')
+    }
+    throw e
+  }
   // Antes de la transacción, para no abrirla a quien ni es una caja activada; el candado de verdad va dentro.
   const caja = p.caja ? await leerCaja(p.venueId, p.caja.sesionId, p.caja.secreto, true) : null
   const quien = p.quitadaPorStaffVenueId
