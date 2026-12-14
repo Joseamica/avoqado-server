@@ -1542,8 +1542,8 @@
       "tipo": "accion",
       "nombre": "Modo",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:523",
-      "quienLaVe": "todos los que entran a Más (enabled = true, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); hoja «Modo de punto de venta» (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67).",
-      "paginas": []
+      "quienLaVe": "todos los que entran a Más (enabled = true, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); hoja «Modo de punto de venta» (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67). Cambiarlo pide tpv-terminal:settings y, sin él, el código de un encargado si el PIN de gerente está prendido (app/src/main/java/com/avoqado/pos/settings/domain/CambioDeModo.kt:13).",
+      "paginas": ["android/ayuda/cambiar-modo-del-aparato"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/cambiar-papel-del-aparato-en-vales",
