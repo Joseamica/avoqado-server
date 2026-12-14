@@ -105,4 +105,18 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
     expect(out.ok).toBe(false)
     expect(mockReactivate).not.toHaveBeenCalled()
   })
+
+  it('🔴 nadie vuelve por el PUESTO (plan sin tope): no le pide mejorar el plan, le dice a quién pedirlo (Codex c5 #6)', async () => {
+    mockPreview.mockResolvedValue({ cap: null, room: null, wouldRestore: [], people: [] })
+    const preview = await call({ venueId })
+    expect(preview.message).toMatch(/puesto mayor/)
+    expect(preview.message).not.toMatch(/mejora el plan/)
+  })
+
+  it('nadie vuelve porque el plan está lleno: ahí sí dice que mejore el plan', async () => {
+    mockPreview.mockResolvedValue({ cap: 2, room: 0, wouldRestore: [], people: [] })
+    const preview = await call({ venueId })
+    expect(preview.message).toMatch(/mejora el plan/)
+    expect(preview.message).not.toMatch(/puesto mayor/)
+  })
 })

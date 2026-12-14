@@ -145,7 +145,10 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
             status.suspendedByCap.total === 0
               ? 'No hay nadie apagado por el tope de usuarios en esta sucursal.'
               : preview.wouldRestore.length === 0
-                ? `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero ninguna puede volver ahora: el plan ya está lleno o no están a tu alcance. Para volver a activarlas, mejora el plan.`
+                ? // La razón que de verdad la frena (Codex c5 #6): mejorar el plan no ayuda si el plan tiene lugar.
+                  preview.room === 0
+                  ? `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero el plan ya está lleno. Para volver a activarlas, mejora el plan.`
+                  : `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero ninguna está a tu alcance: tienen un puesto mayor al tuyo. Pídele a quien administra el negocio que las vuelva a activar.`
                 : `Esto volverá a activar a ${preview.wouldRestore.length} de las ${status.suspendedByCap.total} persona(s) apagada(s) por el tope (wouldRestore). Confirma con el operador y vuelve a llamar con confirm:true y esos mismos staffVenueIds.`,
         })
       }
