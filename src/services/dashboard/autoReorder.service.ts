@@ -11,6 +11,7 @@ import { calcularTotalesPorRenglon, importeDelRenglon, type IvaCompra } from '..
 import { venueStartOfDay } from '../../utils/datetime'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { utcTs } from '../../utils/sqlDates'
+import { salidaCancelada } from '../inventory/costoDelRegreso'
 import { ConcurrencyLimiter } from '../../utils/concurrencyLimiter'
 import { retry } from '../../utils/retry'
 import { isModelLockTimeoutError, isRetryableDbError, isSerializationFailure } from '../../utils/serializableRetry'
@@ -477,12 +478,14 @@ export async function getReorderSuggestions(
   const days30 = Math.max(1, daysFrom(start30))
   const usage = materialIds.length
     ? await db.$queryRaw<{ rawMaterialId: string; used90: Decimal; used30: Decimal | null }[]>`
-        SELECT "rawMaterialId", SUM(ABS(quantity)) AS "used90",
-          SUM(ABS(quantity)) FILTER (WHERE "createdAt" >= ${utcTs(start30)}) AS "used30"
-        FROM "RawMaterialMovement"
-        WHERE "venueId" = ${venueId} AND type = 'USAGE' AND "rawMaterialId" = ANY(${materialIds}::text[])
-          AND "createdAt" BETWEEN ${utcTs(start90)} AND ${utcTs(asOf)}
-        GROUP BY "rawMaterialId"
+        SELECT rmm."rawMaterialId", SUM(ABS(rmm.quantity)) AS "used90",
+          SUM(ABS(rmm.quantity)) FILTER (WHERE rmm."createdAt" >= ${utcTs(start30)}) AS "used30"
+        FROM "RawMaterialMovement" rmm
+        WHERE rmm."venueId" = ${venueId} AND rmm.type = 'USAGE' AND rmm."rawMaterialId" = ANY(${materialIds}::text[])
+          AND rmm."createdAt" BETWEEN ${utcTs(start90)} AND ${utcTs(asOf)}
+          -- Una venta cancelada (su insumo ya regresó) no es demanda: no infla lo que se sugiere pedir (hz:7dc9092c:D6).
+          AND NOT ${salidaCancelada('rmm')}
+        GROUP BY rmm."rawMaterialId"
       `
     : []
   const usageByMaterial = new Map(usage.map(row => [row.rawMaterialId, row]))
