@@ -43,7 +43,7 @@ import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesL
 import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { ajustarEquipoEn } from '@/services/planesLibres/contratoLocal.service'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
-import { ConflictError } from '@/errors/AppError'
+import AppError, { ConflictError } from '@/errors/AppError'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { convertDemoVenueSchema } from '@/schemas/dashboard/venue.schema'
@@ -71,10 +71,7 @@ function transaccion(cas = 1) {
       findUniqueOrThrow: jest.fn().mockResolvedValue(convertido),
     },
   }
-  // D8 (parada 3): primero la revisión de antes de limpiar (su transacción corre con la conexión de siempre), luego la conversión.
-  prismaMock.$transaction
-    .mockImplementationOnce((async (cb: (t: unknown) => unknown) => cb(prismaMock)) as never)
-    .mockImplementationOnce((async (cb: (t: unknown) => unknown) => cb(tx)) as never)
+  prismaMock.$transaction.mockImplementationOnce((async (cb: (t: unknown) => unknown) => cb(tx)) as never)
   return tx
 }
 
@@ -90,7 +87,14 @@ beforeEach(() => {
   } as never)
   prismaMock.venue.update.mockResolvedValue(convertido as never)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
-  mockCleanDemoData.mockReset().mockImplementation(async () => (orden.push('limpieza'), { canalesEnLineaSinTarifa: [] }))
+  // D8 (Codex b1b r13 #5): la revisión de la prueba corre DENTRO de la limpieza, como su primera sentencia.
+  mockCleanDemoData
+    .mockReset()
+    .mockImplementation(async (_v: unknown, _s: unknown, o?: { antesDeLimpiar?: (tx: unknown) => Promise<void> }) => {
+      await o?.antesDeLimpiar?.(prismaMock)
+      orden.push('limpieza')
+      return { canalesEnLineaSinTarifa: [] }
+    })
   ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: 7, versionId: 'cv7', respaldo: false, definition: { schemaVersion: 2 } })
   ;(puedeEmpezarPruebaLocal as jest.Mock).mockReturnValue({ ok: true, plan: { id: 'BASICO_2' } })
   ;(tomarCandadosDelPlan as jest.Mock).mockImplementation(async () => (orden.push('candados'), true))
@@ -110,9 +114,9 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['stripe', 'limpieza', 'stripe', 'candados', 'cas', 'prueba'])
-    expect(exigirQueStripeNoCobreUnPlan).toHaveBeenNthCalledWith(1, prismaMock, VENUE_ID)
-    expect(exigirQueStripeNoCobreUnPlan).toHaveBeenNthCalledWith(2, tx, VENUE_ID)
+    expect(orden).toEqual(['stripe', 'limpieza', 'candados', 'cas', 'prueba'])
+    expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
+    expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
     expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE_ID, { esperar: true })
     expect(tx.venue.updateMany).toHaveBeenCalledWith({
       where: { id: VENUE_ID, status: VenueStatus.TRIAL },
@@ -148,7 +152,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     await convertir({ planId: 'BASICO_2' })
     expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), tx)
     expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE_ID, { cap: 3 })
-    expect(orden).toEqual(['stripe', 'limpieza', 'stripe', 'candados', 'cas', 'prueba', 'recorta'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'candados', 'cas', 'prueba', 'recorta'])
   })
 
   it('C2: el plan de la prueba es sin límite → no recorta', async () => {
@@ -164,8 +168,8 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       ;(planQueManda as jest.Mock).mockResolvedValue({ fuente, planId: 'PRO' })
       prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'clvf' } as never)
       await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_YA_ACTIVO' })
-      expect(mockCleanDemoData).not.toHaveBeenCalled()
-      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1) // sólo la de la revisión
+      expect(orden).toEqual([]) // la revisión va dentro de la limpieza y la deshace: nada se borró
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
       expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
     },
   )
@@ -174,18 +178,30 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   it('🔴 Stripe puede cobrarle un plan → 409 ANTES de limpiar: la demo queda como estaba', async () => {
     ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockRejectedValueOnce(new ConflictError('con tarjeta', 'PLAN_CLASICO_CON_TARJETA'))
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_CLASICO_CON_TARJETA' })
-    expect(mockCleanDemoData).not.toHaveBeenCalled()
+    expect(orden).toEqual([]) // la limpieza se deshizo antes de borrar
     expect(escribirPruebaLocal).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
-  it('🔴 una compra de plan que se pagó entre la revisión y la conversión → 409 y no escribe la prueba (la demo ya quedó limpia)', async () => {
-    transaccion()
-    ;(exigirQueStripeNoCobreUnPlan as jest.Mock)
-      .mockImplementationOnce(async () => void orden.push('stripe'))
-      .mockRejectedValueOnce(new ConflictError('ya se pagó', 'PURCHASE_ALREADY_COMPLETED'))
-    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ALREADY_COMPLETED' })
-    expect(orden).toEqual(['stripe', 'limpieza'])
-    expect(escribirPruebaLocal).not.toHaveBeenCalled()
+  // Codex b1b r13 #5: un «no pude ver» de Stripe deja la demo intacta (antes la dejaba limpia y sin convertir).
+  it('🔴 Stripe no contesta → 503 y la demo queda como estaba (nada se limpió ni se convirtió)', async () => {
+    ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockRejectedValueOnce(
+      new AppError(
+        'No pudimos revisar los cobros de este negocio a tiempo. Inténtalo en unos minutos.',
+        503,
+        true,
+        'OBLIGATIONS_UNVERIFIED',
+      ),
+    )
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 503, code: 'OBLIGATIONS_UNVERIFIED' })
+    expect(orden).toEqual([])
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: sin planId, la limpieza no revisa nada (la conversión de siempre)', async () => {
+    await convertir().catch(() => undefined)
+    expect(mockCleanDemoData.mock.calls[0]).toHaveLength(2)
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
   })
 
   // R3 (Codex b1b r2 #3): un Pro de prueba o regalado por el SUPERADMIN, sin Stripe, no bloquea la conversión con prueba local.
@@ -193,7 +209,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     transaccion()
     ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
     const r = await convertir({ planId: 'BASICO_2' })
-    expect(orden).toEqual(['stripe', 'limpieza', 'stripe', 'candados', 'cas', 'prueba'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'candados', 'cas', 'prueba'])
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
@@ -261,7 +277,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   it('la limpieza ve que ya no es demo → 409 sin abrir la transacción de la conversión', async () => {
     mockCleanDemoData.mockResolvedValue({ skippedReason: 'NOT_DEMO', canalesEnLineaSinTarifa: [] })
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ code: 'VENUE_ALREADY_CONVERTED' })
-    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1) // sólo la de la revisión de antes de limpiar
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
   // R5 (Codex b1b r2 #5): el CAS ya no hereda el tope de 15 s; si la transacción se agota esperando (P2028), 409, nunca 500.

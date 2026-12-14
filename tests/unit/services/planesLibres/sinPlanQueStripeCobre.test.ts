@@ -8,9 +8,11 @@ import { prismaMock } from '@tests/__helpers__/setup'
 const mockList = jest.fn()
 const mockExpire = jest.fn()
 const mockRetrieve = jest.fn()
+const mockFacturas = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   ...jest.requireActual('@/services/stripe.service'),
   stripe: {
+    invoices: { list: (...a: unknown[]) => mockFacturas(...a) },
     checkout: {
       sessions: {
         list: (...a: unknown[]) => mockList(...a),
@@ -39,6 +41,7 @@ beforeEach(() => {
   mockList.mockResolvedValue({ data: [], has_more: false })
   mockExpire.mockResolvedValue({ status: 'expired' })
   mockInventario.mockResolvedValue(sinNada)
+  mockFacturas.mockResolvedValue({ data: [], has_more: false })
 })
 
 const rechaza = (code: string, statusCode = 409) => expect(exigirQueStripeNoCobreUnPlan(tx, V)).rejects.toMatchObject({ statusCode, code })
@@ -77,13 +80,29 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
     await rechaza('PURCHASE_ALREADY_COMPLETED')
   })
 
-  // Codex b1b r12 #7: un rechazo nunca le cierra a la dueña una liga de pago válida: las compras abiertas se expiran AL FINAL.
-  it('🔴 con un plan vivo se rechaza SIN expirar la liga de pago abierta de la dueña', async () => {
+  // Codex b1b r13 #1: las ligas abiertas se cierran ANTES del inventario (completar y expirar se excluyen): una que se paga en ese
+  // instante ya aparece en el inventario, o su cierre dice que ya se pagó.
+  it('🔴 cierra las ligas de plan abiertas ANTES de leer el inventario', async () => {
     mockList.mockResolvedValue({ data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false })
-    mockInventario.mockResolvedValue({ ...sinNada, vivas: [{ subscriptionId: 'sub_pro', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }] })
-    await rechaza('PLAN_CLASICO_CON_TARJETA')
-    expect(mockList).not.toHaveBeenCalled()
-    expect(mockExpire).not.toHaveBeenCalled()
+    await exigirQueStripeNoCobreUnPlan(tx, V)
+    expect(mockExpire.mock.invocationCallOrder[0]).toBeLessThan(mockInventario.mock.invocationCallOrder[0])
+  })
+
+  // Codex b1b r13 #2: una factura de una suscripción sin pagar (también la de un Pro ya cancelado, que la dueña puede pagar desde la
+  // liga de Stripe) es algo que Stripe todavía puede cobrar.
+  it.each(['open', 'uncollectible', 'draft'])('🔴 una factura de suscripción %s → 409 FACTURA_SIN_PAGAR', async status => {
+    mockFacturas.mockImplementation(async (q: { status: string }) => ({
+      data: q.status === status ? [{ id: 'in_1', parent: { subscription_details: { subscription: 'sub_cancelado' } } }] : [],
+      has_more: false,
+    }))
+    await rechaza('FACTURA_SIN_PAGAR')
+  })
+
+  it('una factura sin suscripción (un cobro suelto) no lo impide; demasiadas para revisar → 503', async () => {
+    mockFacturas.mockResolvedValue({ data: [{ id: 'in_suelta', parent: null }], has_more: false })
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V)).resolves.toBeUndefined()
+    mockFacturas.mockResolvedValue({ data: [], has_more: true })
+    await rechaza('OBLIGATIONS_UNVERIFIED', 503)
   })
 
   // Codex b1b r12 #1: el Básico se cobra como un paquete de la campaña híbrida; es plan si su contrato vivo es del Básico.

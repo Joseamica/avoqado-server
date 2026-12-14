@@ -3,10 +3,13 @@
  * prueba) no nace mientras Stripe todavía pueda cobrarle un PLAN a ese negocio. Es la regla común de compra
  * (`autorizarObligacionNueva`), con lo que le toca a quien da cobertura local en vez de vender:
  *   - lo que puede estar cobrando sin verse aún en Stripe (una compra híbrida pendiente, el alta cobrando) → 409;
+ *   - las compras de PLAN abiertas del negocio se expiran (una ya pagada → 409; las de una función suelta se dejan). Va ANTES del
+ *     inventario (Codex b1b r13 #1): completar y expirar se excluyen, así que lo que se pague después ya aparece en el inventario. Quien
+ *     llama revisa antes lo suyo que puede fallar, para que un rechazo suyo no le cierre a la dueña su liga (r12 #7);
  *   - lo vivo en Stripe (también un plan suspendido por un cobro fallido, que vuelve si la dueña paga, el Pro de una campaña
  *     híbrida y el plan Básico): con un plan → 409 `PLAN_CLASICO_CON_TARJETA`; con algo que no se reconoce o un cambio programado → 409;
- *   - y AL FINAL, si nada lo impidió, las compras de PLAN abiertas del negocio se expiran (una ya pagada → 409); las de una función
- *     suelta se dejan. Al final (Codex b1b r12 #7): un rechazo nunca le cierra a la dueña una liga de pago válida;
+ *   - una factura de una suscripción que sigue sin pagar (abierta, incobrable o en borrador; también la de un plan ya cancelado, que la
+ *     dueña puede pagar desde la liga de Stripe, r13 #2) → 409 `FACTURA_SIN_PAGAR`;
  *   - no poder ver (Stripe caído, lento o una lectura incompleta) → 503: «no pude ver» nunca es «no hay nada».
  * Así no queda nada que conciliar después: la conciliación diaria contra las facturas se borró (Codex b1b r11, Astra).
  *
@@ -23,6 +26,7 @@ import {
   PRESUPUESTO_LECTURAS_MS,
 } from '@/services/access/autorizarObligacionNueva'
 import { inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
+import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import { MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } from './planQueManda'
 
@@ -32,6 +36,14 @@ export const TIMEOUT_CON_STRIPE_MS = TIMEOUT_CON_ESPERA_DEL_CANDADO_MS + PRESUPU
 export const COBRO_EN_STRIPE_SIN_REVISAR = 'COBRO_EN_STRIPE_SIN_REVISAR'
 export const MENSAJE_COBRO_EN_STRIPE_SIN_REVISAR =
   'Este negocio tiene un cobro en Stripe que hay que revisar antes de darle un plan sin tarjeta. Escríbele a soporte.'
+
+export const FACTURA_SIN_PAGAR = 'FACTURA_SIN_PAGAR'
+export const MENSAJE_FACTURA_SIN_PAGAR =
+  'Este negocio tiene una factura de su plan sin pagar en Stripe. Resuélvela (cóbrala o anúlala) antes de darle un plan sin tarjeta.'
+
+/** La suscripción de una factura, en la forma que la traiga la versión de la API (`subscription` o `parent.subscription_details`). */
+const subscriptionDe = (f: { subscription?: unknown; parent?: { subscription_details?: { subscription?: unknown } | null } | null }) =>
+  f.subscription ?? f.parent?.subscription_details?.subscription ?? null
 
 const sinVerificar = () =>
   new AppError('No pudimos revisar los cobros de este negocio a tiempo. Inténtalo en unos minutos.', 503, true, 'OBLIGATIONS_UNVERIFIED')
@@ -44,6 +56,11 @@ export async function exigirQueStripeNoCobreUnPlan(tx: Prisma.TransactionClient,
   try {
     const enCurso = await barreraDeCobrosEnCurso(tx, venueId, false)
     if (enCurso) throw enCurso
+    const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
+    if (venue?.stripeCustomerId) {
+      const yaPagada = await expirarConfirmacionesAbiertas(venue.stripeCustomerId, aTiempo, esDePlan)
+      if (yaPagada) throw yaPagada
+    }
     const { vivas, conCambiosProgramados } = await inventarioDeObligaciones(venueId, { limite })
     const conTarjeta = () => new ConflictError(MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA)
     if (vivas.some(v => v.proyecciones.some(p => p.tipo === 'PLAN'))) throw conTarjeta()
@@ -65,11 +82,13 @@ export async function exigirQueStripeNoCobreUnPlan(tx: Prisma.TransactionClient,
       }))
     )
       throw conTarjeta()
-    const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
-    if (venue?.stripeCustomerId) {
-      const yaPagada = await expirarConfirmacionesAbiertas(venue.stripeCustomerId, aTiempo, esDePlan)
-      if (yaPagada) throw yaPagada
-    }
+    if (venue?.stripeCustomerId)
+      for (const status of ['open', 'uncollectible', 'draft'] as const) {
+        aTiempo()
+        const facturas = await stripe.invoices.list({ customer: venue.stripeCustomerId, status, limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)
+        if (facturas.has_more) throw sinVerificar()
+        if (facturas.data.some(f => subscriptionDe(f))) throw new ConflictError(MENSAJE_FACTURA_SIN_PAGAR, FACTURA_SIN_PAGAR)
+      }
   } catch (e) {
     if (e instanceof AppError) throw e
     // Astra: un error de Stripe sin traducir (p. ej. al listar las compras abiertas) es «no pude ver», nunca un 500.

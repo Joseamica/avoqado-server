@@ -19,6 +19,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import prisma from '@/utils/prismaClient'
+import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from './contratoLocal.service'
 import {
   COBRO_EN_CURSO,
@@ -97,8 +98,12 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
     const plan = planDe(aV2(vigente.definition), i.planId)
     if (!plan) throw new NotFoundError('Ese plan no está en la oferta vigente. Elige otro.', 'PLAN_NO_ENCONTRADO')
     if (plan.id === 'FREE') throw new BadRequestError('La cortesía es de un plan de pago. Elige otro plan.', 'PLAN_GRATIS')
-    if (!(await tx.venue.findUnique({ where: { id: venueId }, select: { id: true } })))
-      throw new NotFoundError('No encontramos ese negocio.', 'VENUE_NOT_FOUND')
+    const negocio = await tx.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+    if (!negocio) throw new NotFoundError('No encontramos ese negocio.', 'VENUE_NOT_FOUND')
+    // Un demo no tiene planes (ya tiene todo); la prueba local tampoco nace en un demo (`empezarPruebaLocal`). Así un demo en vivo
+    // nunca guarda contratos locales que frenarían su limpieza.
+    if (DEMO_VENUE_STATUSES.includes(negocio.status))
+      throw new ConflictError('Este negocio está en modo demo. Conviértelo antes de darle una cortesía.', 'NEGOCIO_EN_DEMO')
     const viva = await tx.contratoLocal.findFirst({
       where: { venueId, tipo: 'CORTESIA', planId: plan.id, endedAt: null, endsAt: { gt: new Date() } },
       select: { id: true },
@@ -184,6 +189,8 @@ export async function corregirFin(
       throw new BadRequestError('Sólo se corrige el fin de una prueba, un prepago o una cortesía.', 'CONTRATO_NO_CORREGIBLE')
     // Codex b1b r12 #7: una pantalla vieja (otra revisión) se rechaza antes de hablar con Stripe; el CAS de abajo lo vuelve a exigir.
     if (antes.revision !== i.revision) throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
+    // Codex b1b r13 #7: un contrato ya terminado no se corrige; se dice antes de Stripe, como el escritor.
+    if (antes.endedAt) throw new ConflictError('Este plan ya terminó.', 'CONTRATO_TERMINADO')
     // Alargarlo da más cobertura local (revisión de Stripe); acortarlo (la «cortesía negativa») siempre se puede.
     return { daCobertura: i.hasta > antes.endsAt, antes }
   }

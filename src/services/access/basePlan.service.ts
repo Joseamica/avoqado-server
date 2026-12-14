@@ -374,7 +374,7 @@ export async function getVenueGrantedFeatureCodes(venueId: string): Promise<stri
 }
 
 /**
- * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 7 ramas terminan antes de propagar un
+ * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 6 ramas (y la de contratos nuevos) terminan antes de propagar un
  * error, para que el lugar del poll no se suelte con consultas vivas (F0-B, Codex r2 #2). Sin la opción —el `/settings` del POS,
  * la TPV, el dashboard y el MCP—, el `Promise.all` de siempre: misma latencia y el mismo primer rechazo (Codex r3 N2).
  */
@@ -384,10 +384,16 @@ const exentoDelPlan = (venue: (GrandfatherSource & { status: unknown }) | null) 
 
 export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRamas?: boolean } = {}): Promise<VenuePlanInfo> {
   const accessObservedAt = new Date().toISOString()
-  const venueLeido = prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } })
+  // Planes libres (B4): la lectura de contratos nuevos arranca JUNTO con las demás (Astra #2 y Codex b1b r13 #4: ni en serie ni
+  // detrás de la del negocio) y sólo la espera quien no está exento (r12 #3: una demo o un exento no depende de ella, como hoy). Nunca
+  // rechaza: su error se guarda y sólo lo lanza quien la necesita.
+  const contratosLeidos = contratosNuevosQueMandan([venueId], new Date()).then(
+    mapa => ({ mapa }),
+    (error: unknown) => ({ error }),
+  )
   const ramas = [
     getContractBaseTier(venueId),
-    venueLeido,
+    prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } }),
     getVenueGrantedFeatureCodes(venueId),
     planDelNegocio(venueId),
     prisma.hybridContract.findFirst({
@@ -403,15 +409,19 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     }),
     // Una sola lectura de la oferta para los nombres y la v2 (Codex r4 #1): con la v1, las mismas lecturas que antes.
     nombresYVigenteV2(),
-    // Planes libres (B4): en paralelo con las demás (Astra #2: en serie alargaba la respuesta) y sólo para quien no está exento
-    // (Codex b1b r12 #3: una demo o un negocio exento no espera ni depende de esa lectura, como hoy).
-    venueLeido.then(v => (exentoDelPlan(v) ? new Map<string, PlanQueManda>() : contratosNuevosQueMandan([venueId], new Date()))),
   ] as const
-  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }, contratosNuevos] =
-    await (o.esperarTodasLasRamas ? esperarTodas(ramas) : Promise.all(ramas))
+  // F0-B: con `esperarTodasLasRamas`, el lugar del poll no se suelta con una consulta viva (tampoco la de contratos).
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }] =
+    await (o.esperarTodasLasRamas ? esperarTodas(ramas).finally(() => contratosLeidos) : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
   const exempt = exentoDelPlan(venue)
+  let contratosNuevos = new Map<string, PlanQueManda>()
+  if (!exempt) {
+    const r = await contratosLeidos
+    if ('error' in r) throw r.error
+    contratosNuevos = r.mapa
+  }
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,

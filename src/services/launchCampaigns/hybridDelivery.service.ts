@@ -296,7 +296,7 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     })
     const restored =
       // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura: «válido» y «restaurado» van juntos. Sólo con planes
-      // libres prendidos (Codex b1b r12 #4): apagado, como develop (anotado en docs/audit/deuda-encontrada.md del workspace).
+      // libres prendidos (Codex b1b r12 #4): apagado, como develop (anotado en docs/audit/2026-12-04-planes-libres/direccion-d8.md del workspace).
       before && (before.disputed || before.fundedAmount.lt(expected) || (PLANES_LIBRES_LISTOS && before.revertidoAt))
         ? await tx.capabilityGrant.updateMany({
             where: {

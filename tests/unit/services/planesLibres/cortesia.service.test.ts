@@ -242,6 +242,13 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['TRIAL', 'LIVE_DEMO'])('a un negocio en demo (%s) no se le da → 409 NEGOCIO_EN_DEMO, sin hablar con Stripe', async status => {
+    prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE, status } as never)
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })).rejects.toMatchObject({ code: 'NEGOCIO_EN_DEMO' })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+  })
+
   it('un plan que la vigente no trae → 404 PLAN_NO_ENCONTRADO; Gratis → 400', async () => {
     await expect(darCortesia(VENUE, STAFF, { planId: 'NO_EXISTE', hasta: hasta() })).rejects.toMatchObject({
       statusCode: 404,

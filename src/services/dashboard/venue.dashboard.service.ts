@@ -1241,22 +1241,8 @@ export async function convertDemoVenue(
     const ofertaDeLaPrueba = await ofertaVigente()
     const r = puedeEmpezarPruebaLocal(ofertaDeLaPrueba, pruebaPedida.planId, pruebaPedida.ligaToken)
     if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
-    // C1 + R3 + D8: un plan pagado que manda, o uno que Stripe todavía puede cobrar (también suspendido), se rechaza ANTES de limpiar,
-    // bajo el candado de obligaciones (las compras de plan abiertas se expiran aquí). La oferta y el plan se deciden aquí UNA vez y la
-    // transacción ya no los vuelve a decidir (Codex b1b r9 #3, como la conversión clásica); lo de Stripe sí se vuelve a revisar
-    // adentro (una compra abierta en medio).
-    await prisma
-      .$transaction(
-        async tx => {
-          await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
-          await exigirSinPlanPagado(tx, venueId, new Date())
-          await exigirQueStripeNoCobreUnPlan(tx, venueId)
-        },
-        { timeout: TIMEOUT_CON_STRIPE_MS },
-      )
-      .catch(e => {
-        throw cobroEnCursoSiVencio(e)
-      })
+    // La oferta y el plan se deciden aquí UNA vez y la transacción ya no los vuelve a decidir (Codex b1b r9 #3, como la conversión
+    // clásica). El plan pagado y lo que Stripe todavía puede cobrar se revisan DENTRO de la limpieza (abajo).
     pruebaDecidida = { vigente: ofertaDeLaPrueba, plan: r.plan }
   }
   const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
@@ -1271,8 +1257,28 @@ export async function convertDemoVenue(
   let canalesEnLineaSinTarifa: CanalSinTarifaEnLaRespuesta[] = []
   // B2 Task 8 (b2-r1 #10): la limpieza vio, dentro de su candado, que el negocio ya no es demo (otra pestaña lo convirtió).
   let yaNoEraDemo = false
+  // C1 + R3 + D8 (Codex b1b r13 #5): con la prueba, la PRIMERA sentencia de la limpieza toma el candado de obligaciones y revisa el plan
+  // pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de plan abiertas se expiran). Un rechazo o
+  // un «no pude ver» deshace la limpieza entera: la demo queda como estaba. Mientras limpia, nadie abre otra compra (el candado).
+  let rechazoDeLaRevision: unknown
+  const revisarAntesDeLimpiar = {
+    antesDeLimpiar: async (tx: Prisma.TransactionClient) => {
+      try {
+        await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+        await exigirSinPlanPagado(tx, venueId, new Date())
+        await exigirQueStripeNoCobreUnPlan(tx, venueId)
+      } catch (e) {
+        rechazoDeLaRevision = e
+        throw e
+      }
+    },
+    timeoutExtraMs: TIMEOUT_CON_STRIPE_MS,
+  }
   try {
-    const cleanupResult = await cleanDemoData(venueId, staffId)
+    // Sin la prueba, la limpieza de siempre (ni candado ni Stripe).
+    const cleanupResult = pruebaPedida
+      ? await cleanDemoData(venueId, staffId, revisarAntesDeLimpiar)
+      : await cleanDemoData(venueId, staffId)
     yaNoEraDemo = cleanupResult.skippedReason === 'NOT_DEMO'
     // Con NOT_DEMO no se limpió nada (la limpieza ya avisó).
     if (!yaNoEraDemo) logger.info(`🧹 Demo data cleaned for venue ${venueId}:`, cleanupResult)
@@ -1283,6 +1289,8 @@ export async function convertDemoVenue(
     // hz:5fad4f26:D10: un 400 es la limpieza NEGÁNDOSE (dejaría un grupo de extras sin vender) y ya deshizo todo: el dueño recibe el
     // motivo y no se convierte. Tragarlo convertía el negocio con todo lo demo adentro.
     if (cleanupError instanceof BadRequestError) throw cleanupError
+    // La revisión de la prueba se negó o no pudo ver: no se limpió nada y no se convierte.
+    if (rechazoDeLaRevision) throw cobroEnCursoSiVencio(rechazoDeLaRevision)
     logger.error(`⚠️ Demo cleanup failed for venue ${venueId}:`, cleanupError)
     // Don't block conversion if cleanup fails - venue can still operate
     // The demo data will just remain but venue will be marked as real
@@ -1585,10 +1593,6 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
 ) {
   const transaccion = prisma.$transaction(
     async tx => {
-      // D8 (parada 3): con el candado de obligaciones y antes de cualquier fila, lo que Stripe todavía puede cobrar (una compra de plan
-      // abierta entre la revisión de afuera y aquí se expira; una ya pagada da 409 y el negocio queda en demo, ya limpio).
-      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
-      await exigirQueStripeNoCobreUnPlan(tx, venueId)
       // C2 (Codex b1b r1 #2): como `cambiarElPlan`, los candados del plan (obligaciones → invitaciones FOR UPDATE → tope) ANTES del CAS.
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
@@ -1605,7 +1609,7 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
         prueba: { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia },
       }
     },
-    { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS + TIMEOUT_CON_STRIPE_MS },
+    { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS + TIMEOUT_CON_STRIPE_MS }, // la limpieza de otra pestaña revisa Stripe
   )
   // R5b (Codex b1b r2 #5): la transacción se agotó esperando (P2028) o venció un candado → 409 COBRO_EN_CURSO, nunca 500.
   return transaccion.catch(e => {

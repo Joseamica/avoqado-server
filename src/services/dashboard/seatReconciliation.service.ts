@@ -385,17 +385,19 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
   // the seat-cap lock this one has) is skipped instead of waited for, so no cycle forms: its accept re-checks the cap under that
   // lock once this commits. The rows this transaction already locked are never skipped.
   const seatsLeft = room - Math.min(room, ranked.length)
+  // Codex b1b r13 #6: UNA hora para la lectura y el conteo (una invitación que vence entre los dos no compensa a la que se saltó).
+  const vigentesDesde = new Date()
   const pendientes = (
     await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "Invitation"
-      WHERE "venueId" = ${venueId} AND "status" = 'PENDING' AND "expiresAt" > ${utcTs(new Date())} AND "role" <> 'SUPERADMIN'
+      WHERE "venueId" = ${venueId} AND "status" = 'PENDING' AND "expiresAt" > ${utcTs(vigentesDesde)} AND "role" <> 'SUPERADMIN'
       ORDER BY "createdAt" ASC, "id" ASC
       FOR UPDATE SKIP LOCKED`
   ).map(r => r.id)
   // Codex b1b r12 #6: si se saltó alguna que ya no cabría, no se deja «Pendiente» con el tope lleno: la transacción entera se repite
   // después (el aviso de Stripe vuelve a correr, el vigilante en su siguiente pasada, el SUPERADMIN vuelve a intentar).
   const todas = await tx.invitation.count({
-    where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() }, role: { not: StaffRole.SUPERADMIN } },
+    where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: vigentesDesde }, role: { not: StaffRole.SUPERADMIN } },
   })
   if (todas > pendientes.length && todas > Math.max(0, seatsLeft))
     throw new AppError(
