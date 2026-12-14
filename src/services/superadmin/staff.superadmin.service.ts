@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 
 import logger from '../../config/logger'
 import prisma from '@/utils/prismaClient'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { deleteOrRetainStaffWithH1Provenance } from './staffDeletion.service'
@@ -433,7 +434,7 @@ export async function removeFromOrganization(staffId: string, organizationId: st
         const candidatas = await tx.invitation.findMany({
           where: {
             status: InvitationStatus.PENDING,
-            email: { equals: persona.email, mode: 'insensitive' },
+            email: mismoCorreo(persona.email),
             OR: [{ organizationId }, { venue: { organizationId } }],
           },
           select: { id: true, email: true, organizationId: true, permissions: true },
