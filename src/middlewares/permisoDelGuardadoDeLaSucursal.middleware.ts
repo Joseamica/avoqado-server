@@ -20,7 +20,7 @@ import { sinCamposReservados } from '@/services/access/camposReservados'
  * Lo que llega IGUAL a lo guardado se QUITA del cuerpo antes de decidir (sólo en lo que quien guarda ya puede leer, Codex r5 #2):
  * no pide nada y no se escribe. Así una pantalla que manda
  * todo su formulario (TpvConfiguration manda la zona horaria siempre) no exige un permiso por un campo que no tocó, ni regresa el
- * valor que otra persona cambió un instante antes. Sin cambios, pide el permiso de lo que mandó (un cuerpo vacío, el de datos).
+ * valor que otra persona cambió un instante antes. Sin cambios no se escribe nada y basta cualquiera de los dos (Codex r6 #4).
  *
  * Decide con `tienePermisoEnVenue` (la misma evaluación de `checkPermission`; falla cerrado). El 403 dice en español qué casilla
  * falta; quien no tiene ninguna de las dos recibe uno genérico, que no revela qué campos se compararon.
@@ -87,11 +87,9 @@ export function queNecesitaElGuardado(
     const otros = campos.some(c => !DATOS_DE_LA_SUCURSAL.has(c))
     return [...(datos ? [PERMISO_DATOS_DE_LA_SUCURSAL] : []), ...(otros ? [PERMISO_ADMINISTRAR_SUCURSAL] : [])]
   }
+  // Sin cambios no se escribe nada: basta cualquiera de los dos, y el middleware niega a quien no tiene ninguno (Codex r6 #4).
   const cambiados = Object.keys(cuerpo)
-  const enviados = Object.keys(body)
-  // Sin cambios: el de lo que mandó, sin pedir los dos (un formulario completo sin tocar no exige venues:manage por la zona).
-  const permisos = cambiados.length > 0 ? pide(cambiados) : enviados.some(c => DATOS_DE_LA_SUCURSAL.has(c)) ? pide([]) : pide(enviados)
-  return { cuerpo, permisos }
+  return { cuerpo, permisos: cambiados.length > 0 ? pide(cambiados) : [] }
 }
 
 export const MENSAJE_SIN_PERMISO_DEL_PORTAL =
@@ -115,9 +113,9 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
       guardada as Record<string, unknown> | null,
       tiene[PERMISO_ADMINISTRAR_SUCURSAL] ? undefined : VISTA_DE_DATOS,
     )
-    const faltan = permisos.filter(p => !tiene[p])
+    const ninguno = !tiene[PERMISO_DATOS_DE_LA_SUCURSAL] && !tiene[PERMISO_ADMINISTRAR_SUCURSAL]
+    const faltan = ninguno ? [PERMISO_DATOS_DE_LA_SUCURSAL] : permisos.filter(p => !tiene[p])
     if (faltan.length > 0) {
-      const ninguno = !tiene[PERMISO_DATOS_DE_LA_SUCURSAL] && !tiene[PERMISO_ADMINISTRAR_SUCURSAL]
       rechazo = new ForbiddenError(
         ninguno ? SIN_NINGUNO : faltan.map(p => (p === PERMISO_DATOS_DE_LA_SUCURSAL ? SIN_DATOS : SIN_ADMINISTRAR)).join(' '),
         'PERMISSION_DENIED',
@@ -186,7 +184,8 @@ export const verLaSucursal = async (req: Request, res: Response, next: NextFunct
 
 /**
  * Lo que «Este local» lee y guarda (Codex r4 #1): los datos, lo que la pantalla enseña apagado (giro, papel, ventas, zona horaria,
- * moneda, correo) y los ajustes que pinta. Para quien entra sólo con «Editar datos de la sucursal»: no lleva KYC, Stripe ni aparatos.
+ * moneda, correo). Para quien entra sólo con «Editar datos de la sucursal»: no lleva KYC, Stripe, aparatos ni ajustes (Codex r6 #2:
+ * quien no lee la configuración no ve el bloque de ajustes de «Información básica»).
  */
 const VISTA_DE_DATOS: ReadonlySet<string> = new Set([
   'id',
@@ -198,31 +197,8 @@ const VISTA_DE_DATOS: ReadonlySet<string> = new Set([
   'salesEnabled',
   'timezone',
   'currency',
-  'settings',
-  'exchangesEnabledEffective',
-  'storeCreditOnly',
-  'storeCreditAvailable',
 ])
-/** De los ajustes, sólo los que «Información básica» pinta apagados (turnos y asistencia) (Codex r5 #1). */
-const AJUSTES_DE_LA_VISTA: readonly string[] = [
-  'enableShifts',
-  'requireClockInPhoto',
-  'enforceTableOwnership',
-  'autoClockOutEnabled',
-  'autoClockOutTime',
-  'maxShiftDurationEnabled',
-  'maxShiftDurationHours',
-  'attendanceEnabled',
-  'attendanceGraceMinutes',
-  'attendanceLateAlertEnabled',
-  'rotatingShiftsEnabled',
-]
-export const vistaDeDatosDeLaSucursal = <T extends Record<string, unknown>>(venue: T): Partial<T> => {
-  const vista: Record<string, unknown> = Object.fromEntries(Object.entries(venue).filter(([campo]) => VISTA_DE_DATOS.has(campo)))
-  const ajustes = vista.settings as Record<string, unknown> | null | undefined
-  if (ajustes && typeof ajustes === 'object')
-    vista.settings = Object.fromEntries(Object.entries(ajustes).filter(([clave]) => AJUSTES_DE_LA_VISTA.includes(clave)))
-  return vista as Partial<T>
-}
+export const vistaDeDatosDeLaSucursal = <T extends Record<string, unknown>>(venue: T): Partial<T> =>
+  Object.fromEntries(Object.entries(venue).filter(([campo]) => VISTA_DE_DATOS.has(campo))) as Partial<T>
 ;(verLaSucursal as any).requiredPermission = 'venues:read'
 ;(verLaSucursal as any).alsoAccepts = [PERMISO_DATOS_DE_LA_SUCURSAL]

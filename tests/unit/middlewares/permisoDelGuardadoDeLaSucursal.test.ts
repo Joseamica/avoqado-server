@@ -98,10 +98,12 @@ describe('queNecesitaElGuardado (qué cambia y qué permiso pide)', () => {
     ])
   })
 
-  it('sin cambios: pide el permiso de lo que mandó (vacío o datos → datos; sólo ajustes → venues:manage)', () => {
-    expect(queNecesitaElGuardado({}, GUARDADA).permisos).toEqual([PERMISO_DATOS_DE_LA_SUCURSAL])
-    expect(queNecesitaElGuardado({ name: 'Sucursal Centro' }, GUARDADA).permisos).toEqual([PERMISO_DATOS_DE_LA_SUCURSAL])
-    expect(queNecesitaElGuardado({ timezone: 'America/Mexico_City' }, GUARDADA).permisos).toEqual([PERMISO_ADMINISTRAR_SUCURSAL])
+  // Codex r6 #4: un guardado que no cambia nada no escribe nada: basta cualquiera de los dos (el middleware sigue negando a quien no
+  // tiene ninguno). Antes pedía el de lo que mandó, y un ADMIN sin la casilla que regresaba la zona a la de antes recibía 403.
+  it('sin cambios no pide un permiso en particular (vacío, datos iguales o ajustes iguales)', () => {
+    expect(queNecesitaElGuardado({}, GUARDADA).permisos).toEqual([])
+    expect(queNecesitaElGuardado({ name: 'Sucursal Centro' }, GUARDADA).permisos).toEqual([])
+    expect(queNecesitaElGuardado({ timezone: 'America/Mexico_City' }, GUARDADA).permisos).toEqual([])
   })
 
   it('sin sucursal guardada (no existe): todo cuenta como cambio y el servicio contesta 404', () => {
@@ -176,6 +178,15 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     expect(error?.message).toBe('No tienes permiso para editar esta sucursal. Pídeselo al dueño o a un administrador.')
     const otro = await correr({ name: 'Otra', timezone: 'America/Mexico_City' }, [])
     expect(otro.error?.message).toBe(error?.message)
+  })
+
+  it('🔴 un guardado sin cambios pasa con cualquiera de los dos y nunca sin ninguno (Codex r6 #4)', async () => {
+    expect((await correr({}, [PERMISO_ADMINISTRAR_SUCURSAL])).error).toBeUndefined()
+    expect((await correr({}, [PERMISO_DATOS_DE_LA_SUCURSAL])).error).toBeUndefined()
+    expect((await correr({ timezone: 'America/Mexico_City' }, [PERMISO_DATOS_DE_LA_SUCURSAL])).error).toBeUndefined()
+    const sinNinguno = await correr({}, [])
+    expect(sinNinguno.error?.statusCode).toBe(403)
+    expect(sinNinguno.error?.message).toBe('No tienes permiso para editar esta sucursal. Pídeselo al dueño o a un administrador.')
   })
 
   it('el rechazo deja su renglón PERMISSION_DENIED en la bitácora, como checkPermission', async () => {
@@ -286,6 +297,8 @@ describe('verLaSucursal (GET /venues/:venueId, Codex r3 #1)', () => {
       email: 'a@b.mx',
       timezone: 'America/Mexico_City',
       settings: { enableShifts: true, attendanceGraceMinutes: 10, trackPromoterLocationOverride: true, hiddenSidebarItems: ['menu'] },
+      exchangesEnabledEffective: true,
+      storeCreditOnly: false,
       kycStatus: 'REJECTED',
       kycRejectionReason: 'Falta INE',
       stripeCustomerId: 'cus_1',
@@ -295,9 +308,9 @@ describe('verLaSucursal (GET /venues/:venueId, Codex r3 #1)', () => {
       wifiPassword: 'w',
       features: [],
     })
-    expect(Object.keys(vista).sort()).toEqual(['email', 'id', 'name', 'phone', 'settings', 'timezone'])
-    // Codex r5 #1: de los ajustes, sólo los que «Información básica» pinta (turnos y asistencia), no el rastreo ni el menú oculto.
-    expect(vista.settings).toEqual({ enableShifts: true, attendanceGraceMinutes: 10 })
+    // Codex r5 #1 y r6 #2: sin ajustes. Quien no lee la configuración no ve el bloque de ajustes de «Información básica» (el panel
+    // ya no lo pinta con valores por defecto), así que la ficha no los trae.
+    expect(Object.keys(vista).sort()).toEqual(['email', 'id', 'name', 'phone', 'timezone'])
   })
   it('sin la casilla decide el checkPermission(venues:read) de siempre (mismo 403 para las apps)', async () => {
     await pedir([])
