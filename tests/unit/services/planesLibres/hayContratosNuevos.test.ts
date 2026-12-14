@@ -8,9 +8,9 @@ import { cargarSiHayContratosNuevos, marcarQueHayContratosNuevos, quizasHayContr
 
 const V = 'cvenue000000000000000000a'
 const seleccionDelNegocio = () =>
-  (prismaMock.venue.findUnique.mock.calls.map(c => c[0]) as Array<{ where: { id: string }; select: Record<string, unknown> }>).find(
-    a => a.where?.id === V && 'status' in (a.select ?? {}),
-  )!.select
+  (
+    prismaMock.venue.findUnique.mock.calls.map((c: unknown[]) => c[0]) as Array<{ where: { id: string }; select: Record<string, unknown> }>
+  ).find(a => a.where?.id === V && 'status' in (a.select ?? {}))!.select
 
 beforeEach(() => {
   prismaMock.venue.findUnique
