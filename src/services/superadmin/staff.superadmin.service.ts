@@ -4,10 +4,11 @@ import bcrypt from 'bcryptjs'
 
 import logger from '../../config/logger'
 import prisma from '@/utils/prismaClient'
-import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { deleteOrRetainStaffWithH1Provenance } from './staffDeletion.service'
 import { cerrarSesionesNuevasPorCambioDeContrasena } from '@/utils/passwordChangeGuard'
+import { upsertAssignmentsAtomically } from '../dashboard/venue-access.service'
 
 // ===========================================
 // TYPES
@@ -556,10 +557,29 @@ export async function upsertVenueAssignment(
 }
 
 export async function assignToVenue(staffId: string, venueId: string, role: StaffRole, pin?: string, performedBy?: string) {
-  // Delegates the validation + upsert to the tx-aware helper (passing the global
-  // prisma client; PrismaClient is assignable to Prisma.TransactionClient), then
-  // returns the hydrated staff for the existing superadmin assign route.
-  const { freedPin } = await upsertVenueAssignment(prisma, staffId, venueId, role, pin)
+  // hz:4f44541a:D11: liberar el PIN de una ficha inactiva y asignar van en UNA transacción, con la misma red que «Dar acceso»
+  // (un reintento ante choque o bloqueo mutuo, 409 si vuelve a chocar, 503 si vence el plazo). Antes iba con el cliente global:
+  // si el upsert chocaba, el PIN ya liberado se quedaba liberado y el soporte veía un 500.
+  let freedPinByStaffId: Map<string, string>
+  try {
+    freedPinByStaffId = await upsertAssignmentsAtomically(venueId, [{ staffId, role, pin }])
+  } catch (error) {
+    // Plazo vencido (503): pudo vencer con el COMMIT ya hecho. Sin guardar quién lo intentó, una asignación que sí quedó no
+    // tendría rastro en la bitácora (Codex r1 #3): se anota con su PROPIA acción, para que nadie lea «Rol asignado» de algo que quizá no se
+    // guardó (Codex r2).
+    if (error instanceof ServiceUnavailableError) {
+      void logAction({
+        staffId: performedBy ?? null,
+        venueId,
+        action: 'STAFF_ROLE_ASSIGN_UNCONFIRMED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { venueId, role },
+      })
+    }
+    throw error
+  }
+  const freedPin = freedPinByStaffId.has(staffId) ? { staffId: freedPinByStaffId.get(staffId) } : null
 
   logger.info(`[STAFF-SUPERADMIN] Assigned staff to venue`, { staffId, venueId, role })
 

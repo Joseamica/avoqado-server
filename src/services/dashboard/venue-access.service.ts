@@ -19,35 +19,10 @@ export interface GrantResult {
 }
 
 /**
- * Grant venue access to a batch of staff ATOMICALLY.
- *
- * Pre-validates the batch (no duplicate staff, no duplicate PINs), then upserts
- * all assignments in ONE transaction — all succeed or none do, so a destination
- * venue never ends up half-provisioned. Audit logs are written only AFTER the
- * transaction commits (best-effort, never throws).
- *
- * This is the primitive behind both the migration wizard's carry-over step and
- * the standalone "Dar acceso a una persona" action. Each upsert independently
- * re-checks staff ∈ org + PIN uniqueness (see upsertVenueAssignment).
+ * Una transacción con todas las asignaciones, con la red de «Dar acceso» (D8) y de «Asignar a sucursal» del SUPERADMIN (D11).
+ * Devuelve quién soltó el PIN de cada persona (bajas conservan su ficha y, antes, su PIN; la llave única (venueId, pin) las cuenta).
  */
-export async function grantVenueAccessBatch(venueId: string, grants: VenueAccessGrant[], actor: TerminalActor): Promise<GrantResult[]> {
-  if (grants.length === 0) {
-    throw new BadRequestError('Selecciona al menos una persona')
-  }
-
-  const ids = grants.map(g => g.staffId)
-  if (new Set(ids).size !== ids.length) {
-    throw new BadRequestError('Una persona aparece dos veces en la lista.')
-  }
-
-  const pins = grants.map(g => g.pin).filter((p): p is string => !!p)
-  if (new Set(pins).size !== pins.length) {
-    throw new BadRequestError('Dos personas tienen el mismo PIN. Cada PIN debe ser distinto.')
-  }
-
-  // A grant may free a PIN still held by a DEACTIVATED row (bajas keep their row and,
-  // historically, their PIN — the DB unique (venueId, pin) counts them). Track who got
-  // freed so the audit trail says it explicitly.
+export async function upsertAssignmentsAtomically(venueId: string, grants: VenueAccessGrant[]): Promise<Map<string, string>> {
   const freedPinByStaffId = new Map<string, string>()
   const otorgar = () =>
     prisma.$transaction(async tx => {
@@ -80,6 +55,37 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
         : sinPlazo(otraVez)
     })
   })
+  return freedPinByStaffId
+}
+
+/**
+ * Grant venue access to a batch of staff ATOMICALLY.
+ *
+ * Pre-validates the batch (no duplicate staff, no duplicate PINs), then upserts
+ * all assignments in ONE transaction — all succeed or none do, so a destination
+ * venue never ends up half-provisioned. Audit logs are written only AFTER the
+ * transaction commits (best-effort, never throws).
+ *
+ * This is the primitive behind both the migration wizard's carry-over step and
+ * the standalone "Dar acceso a una persona" action. Each upsert independently
+ * re-checks staff ∈ org + PIN uniqueness (see upsertVenueAssignment).
+ */
+export async function grantVenueAccessBatch(venueId: string, grants: VenueAccessGrant[], actor: TerminalActor): Promise<GrantResult[]> {
+  if (grants.length === 0) {
+    throw new BadRequestError('Selecciona al menos una persona')
+  }
+
+  const ids = grants.map(g => g.staffId)
+  if (new Set(ids).size !== ids.length) {
+    throw new BadRequestError('Una persona aparece dos veces en la lista.')
+  }
+
+  const pins = grants.map(g => g.pin).filter((p): p is string => !!p)
+  if (new Set(pins).size !== pins.length) {
+    throw new BadRequestError('Dos personas tienen el mismo PIN. Cada PIN debe ser distinto.')
+  }
+
+  const freedPinByStaffId = await upsertAssignmentsAtomically(venueId, grants)
 
   for (const g of grants) {
     const freedPinFromStaffId = freedPinByStaffId.get(g.staffId)
