@@ -86,7 +86,7 @@ describe('reconcileBlumonEvent — tip is part of the charged amount', () => {
     // R12-10: parche atómico con las llaves de Blumon, idempotente por `blumonWebhookReceived` en la MISMA sentencia.
     expect(mockedPaymentUpdate).not.toHaveBeenCalled()
     const [parche] = sqlDelLigado()
-    expect(parche.sql).toMatch(/FOR UPDATE[\s\S]*UPDATE "Payment"[\s\S]*\|\| \?::jsonb[\s\S]*pd \? 'blumonWebhookReceived'/)
+    expect(parche.sql).toMatch(/FOR NO KEY UPDATE[\s\S]*UPDATE "Payment"[\s\S]*\|\| \?::jsonb[\s\S]*pd \? 'blumonWebhookReceived'/)
     expect(parche.values).toEqual(expect.arrayContaining(['pay_tip', '20294305']))
     expect(JSON.parse(parche.values.find(v => typeof v === 'string' && v.startsWith('{')) as string)).toMatchObject({
       blumonOperationNumber: 20294305,

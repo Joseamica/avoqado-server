@@ -1126,11 +1126,12 @@ async function attemptPaymentMatch(
           blumonMembership: payload.membership,
         })
         // ONE statement (Codex r5 #2: a separate re-read was a second step that could fail on its own): lock the row, read its
-        // CURRENT number (FOR UPDATE sees a concurrent TPV write), patch only if it is empty or the same, and report both.
+        // CURRENT number (the row lock sees a concurrent TPV write), patch only if it is empty or the same, and report both.
+        // FOR NO KEY UPDATE = the same lock the UPDATE takes anyway; it runs outside any transaction and holds this one row.
         const [link] = await prisma.$queryRaw<{ written: number; op: string | null }[]>`
           WITH cur AS (
             SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" END AS pd
-            FROM "Payment" WHERE "id" = ${payment.id} FOR UPDATE
+            FROM "Payment" WHERE "id" = ${payment.id} FOR NO KEY UPDATE
           ), upd AS (
             UPDATE "Payment"
             SET "processorData" = COALESCE((SELECT pd FROM cur), '{}'::jsonb) || ${patch}::jsonb

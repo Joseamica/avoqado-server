@@ -250,7 +250,7 @@ describe('Task 2 — deterministic tiered matching', () => {
 
     describe('al ligar: UNA sola sentencia, y sólo si el número guardado está vacío o es el mismo (Codex r3 #2, r4, r5)', () => {
       const queryRaw = () => (prisma as any).$queryRaw as jest.Mock
-      const sentenciaDelLigado = () => queryRaw().mock.calls.filter(([sql]: any) => sql.join('').includes('FOR UPDATE'))
+      const sentenciaDelLigado = () => queryRaw().mock.calls.filter(([sql]: any) => sql.join('').includes('FOR NO KEY UPDATE'))
       beforeEach(() =>
         queryRaw()
           .mockReset()
