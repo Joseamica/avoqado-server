@@ -767,7 +767,11 @@ export async function getVenueSeatStatus(req: Request<{ venueId: string }>, res:
     const { venueId } = req.params
     // Con el puesto de quien pide (lo pone checkPermission('teams:read')): el aviso de Equipo nombra a quiénes volverían con SU
     // alcance, y el botón «Volver a activarlas» manda exactamente esos (hz:4f44541a:D13, Codex c3 #1 y #8).
-    const status = await seatReconciliationService.getVenueSeatStatus(venueId, { callerRole: (req as any).resolvedRole })
+    // En «Ver como» por puesto, el puesto que se está viendo: checkPermission resuelve la ficha real de soporte (Codex c4 #4).
+    const auth = (req as any).authContext
+    const callerRole =
+      auth?.isImpersonating && auth.impersonation?.mode === 'role' ? auth.impersonation.impersonatedRole : (req as any).resolvedRole
+    const status = await seatReconciliationService.getVenueSeatStatus(venueId, { callerRole })
     res.status(200).json({ success: true, data: status })
   } catch (error) {
     logger.error('Error getting venue seat status', {

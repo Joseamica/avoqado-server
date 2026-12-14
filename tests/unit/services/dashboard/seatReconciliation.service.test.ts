@@ -675,6 +675,25 @@ describe('seatReconciliation.service', () => {
       expect((await getVenueSeatStatus('venue_1')).suspendedByCap.wouldRestore).toBeUndefined()
     })
 
+    it('dice cuántas apagadas están al alcance de quien mira, para que el aviso no confunda la tanda de 20 con un puesto mayor (Codex c4 #2)', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: true }) // sin tope: lugar ilimitado
+      activeCountMock.mockResolvedValue(1)
+      prismaMock.invitation.count.mockResolvedValue(0)
+      // 21 apagadas en total; las 21 al alcance de la dueña.
+      prismaMock.staffVenue.count.mockResolvedValueOnce(21).mockResolvedValueOnce(21)
+      prismaMock.staffVenue.findMany.mockResolvedValue([])
+
+      const status = await getVenueSeatStatus('venue_1', { callerRole: StaffRole.OWNER })
+
+      expect(status.suspendedByCap.total).toBe(21)
+      expect(status.suspendedByCap.withinReach).toBe(21)
+      const cuenta = prismaMock.staffVenue.count.mock.calls.at(-1)![0].where.AND
+      expect(cuenta[1].role.in).toContain(StaffRole.ADMIN) // con el alcance de la dueña
+      // Sin puesto, no se cuenta (el MCP de estado no lo necesita).
+      prismaMock.staffVenue.count.mockResolvedValue(21)
+      expect((await getVenueSeatStatus('venue_1')).suspendedByCap.withinReach).toBeUndefined()
+    })
+
     it('pending invitation count filters PENDING, not-yet-expired, non-SUPERADMIN', async () => {
       prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: false })
       activeCountMock.mockResolvedValue(0)

@@ -85,4 +85,24 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
     expect(out.needsInput).toBe(true)
     expect(mockReactivate).not.toHaveBeenCalled()
   })
+
+  it('🔴 una vista previa VACÍA no deja confirmar: si después se libera lugar, Ana no vuelve sin haberse nombrado (Codex c4 #1)', async () => {
+    mockPreview.mockResolvedValue({ cap: 2, room: 0, wouldRestore: [], people: [] })
+    const preview = await call({ venueId, staffVenueIds: [ana] })
+    expect(preview.requiresConfirmation).not.toBe(true)
+    expect(preview.confirmationToken).toBeUndefined()
+    expect(preview.wouldRestore).toEqual([])
+
+    // Otra persona cancela una invitación: ahora sí cabe Ana. Confirmar sin una vista previa que la nombre no escribe.
+    mockPreview.mockResolvedValue({
+      cap: 2,
+      room: 1,
+      wouldRestore: [ana],
+      people: [{ id: ana, firstName: 'Ana', lastName: 'Ruiz', role: 'WAITER', since: null }],
+    })
+    const out = await call({ venueId, staffVenueIds: [ana], confirm: true, confirmationToken: preview.confirmationToken })
+
+    expect(out.ok).toBe(false)
+    expect(mockReactivate).not.toHaveBeenCalled()
+  })
 })

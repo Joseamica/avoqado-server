@@ -557,6 +557,11 @@ export interface SeatCapSuspended {
    * #1 and #8). The notice names them all and the button sends these ids. Only when the caller's role is known.
    */
   wouldRestore?: SeatCapSuspendedPerson[]
+  /**
+   * Cuántas de las `total` están al alcance de quien mira (su puesto puede asignar el de ellas), con o sin lugar. Así el aviso
+   * distingue «tienen un puesto mayor al tuyo» de «vuelven en la siguiente tanda» (Codex c4 #2). Sólo con el puesto conocido.
+   */
+  withinReach?: number
 }
 
 export async function getVenueSeatStatus(
@@ -592,7 +597,13 @@ export async function getVenueSeatStatus(
   const allowed = cap === null ? true : current < cap
   const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
   if (opts.callerRole && suspendedTotal > 0) {
-    suspendedByCap.wouldRestore = (await quienesVolverian(prisma, venueId, { callerRole: opts.callerRole })).people
+    const callerRole = opts.callerRole
+    const [volverian, withinReach] = await Promise.all([
+      quienesVolverian(prisma, venueId, { callerRole }),
+      prisma.staffVenue.count({ where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, callerRole)] } }),
+    ])
+    suspendedByCap.wouldRestore = volverian.people
+    suspendedByCap.withinReach = withinReach
   }
   return { cap, active, pending, current, allowed, exempt, suspendedByCap }
 }

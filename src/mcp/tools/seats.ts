@@ -132,7 +132,9 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         ])
         return text({
           ok: false,
-          requiresConfirmation: true,
+          // Sin nadie que vuelva no hay nada que confirmar (Codex c4 #1): sin vista previa con nombres, el catálogo no da token,
+          // y una confirmación posterior no puede prender a alguien que nunca se nombró aunque después se libere lugar.
+          requiresConfirmation: preview.wouldRestore.length > 0,
           waiting: status.suspendedByCap.total,
           room: preview.room, // null = unlimited
           wouldRestore: preview.people.map(p => ({ staffVenueId: p.id, name: `${p.firstName} ${p.lastName}`.trim() })),
