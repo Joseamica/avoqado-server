@@ -99,11 +99,16 @@ export async function googleOAuthCallback(req: Request, res: Response, next: Nex
     const sobre = signupIntentSchema.safeParse(req.body?.signup)
     const signup = sobre.success && sobre.data ? { ...sobre.data, ipAddress: ipDelCliente(req) ?? null } : undefined
 
+    const purpose = req.body?.purpose === 'support-whatsapp' ? ('support-whatsapp' as const) : undefined
+    // La invitación que la persona abrió (/invite/:token): si esta entrada acepta una, sólo ESA (hz:77148fd2:D2).
+    const pedida = req.body?.invitationToken
+    const invitationToken = typeof pedida === 'string' && pedida.length > 0 && pedida.length <= 200 ? pedida : undefined
+
     const result = await googleOAuthService.loginWithGoogle(
       code || token,
       !!code, // isCode = true if code is provided
       signup,
-      ...(req.body?.purpose === 'support-whatsapp' ? (['support-whatsapp'] as const) : ([] as const)),
+      ...(invitationToken ? ([purpose, invitationToken] as const) : purpose ? ([purpose] as const) : ([] as const)),
     )
 
     // Cookie maxAge must match JWT expiration (24h default for OAuth login)

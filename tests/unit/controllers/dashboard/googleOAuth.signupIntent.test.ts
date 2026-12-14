@@ -85,3 +85,14 @@ it('las invitaciones pendientes llegan a la pantalla (antes el controlador las t
   const { res } = await llamar({ code: 'c-1' })
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ pendingInvitations: pendientes }))
 })
+
+// hz:77148fd2:D2: la invitación que la persona abrió viaja al servicio, para que acepte ESA y no otra.
+it('🔴 el código de la invitación abierta viaja al servicio', async () => {
+  await llamar({ code: 'c-1', invitationToken: 'tok-a' })
+  expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, 'tok-a')
+})
+
+it('un código de invitación que no es texto se ignora (login normal)', async () => {
+  await llamar({ code: 'c-1', invitationToken: { $ne: '' } })
+  expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+})
