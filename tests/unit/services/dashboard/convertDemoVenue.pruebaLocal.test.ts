@@ -1,7 +1,7 @@
 /**
  * Planes libres, B5 (E3): convertir una demo con la prueba local sin tarjeta. Con `planId`, la regla de la prueba (la misma del alta)
- * se revisa ANTES de limpiar (un 409 deja la demo como estaba) y, en UNA transacción: candado de obligaciones → CAS de la demo →
- * PRUEBA; el tope de usuarios se restaura después. Sin `planId`, la conversión de siempre. Contra Postgres:
+ * se revisa ANTES de limpiar (un 409 deja la demo como estaba) y, en la transacción de la limpieza: candado de obligaciones → Stripe →
+ * invitaciones y tope → limpia → PRUEBA → CAS de la demo → ajuste del equipo (D8 parada 6). Sin `planId`, la conversión de siempre. Contra Postgres:
  * `tests/integration/onboarding/pruebaLocal.integration.test.ts`. El esquema de la ruta ya no quita `planId` ni `ligaToken`.
  */
 const mockCleanDemoData = jest.fn()
@@ -64,12 +64,6 @@ const convertir = (extra: Record<string, unknown> = {}) =>
   convertDemoVenue(ORG_ID, VENUE_ID, STAFF_ID, { ...documentos, ...extra } as Parameters<typeof convertDemoVenue>[3])
 
 let orden: string[]
-/** La transacción del ajuste del equipo (después de la limpieza, que ya convirtió el negocio con su prueba: Codex b1b r17). */
-function transaccion() {
-  const tx = { venue: { findUniqueOrThrow: jest.fn().mockResolvedValue(convertido) } }
-  prismaMock.$transaction.mockImplementationOnce((async (cb: (t: unknown) => unknown) => cb(tx)) as never)
-  return tx
-}
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -116,16 +110,17 @@ beforeEach(() => {
 })
 
 describe('convertDemoVenue con planId (prueba local)', () => {
-  // C2 (Codex b1b r1 #2): los candados del plan (obligaciones → invitaciones → tope), como cambiarElPlan, ANTES del CAS.
-  it('en la limpieza: Stripe → limpia → PRUEBA; luego la conversión sin Stripe: candados → CAS; nadie vuelve solo', async () => {
-    const tx = transaccion()
+  // C2 + D8 parada 6 «A»: los candados del plan (obligaciones → invitaciones → tope), como cambiarElPlan: después de Stripe y ANTES de
+  // la fila del negocio (la limpieza la toma después); todo en UNA transacción, sin otra después.
+  it('todo en la limpieza: Stripe → candados → limpia → PRUEBA → CAS; sin transacción aparte; nadie vuelve solo', async () => {
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'candados'])
+    expect(orden).toEqual(['stripe', 'candados', 'limpieza', 'prueba', 'cas'])
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
-    expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE_ID, { esperar: true })
+    expect(tomarCandadosDelPlan).toHaveBeenCalledWith(prismaMock, VENUE_ID, { esperar: true })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
       where: { id: VENUE_ID, status: VenueStatus.TRIAL },
       data: expect.objectContaining({ status: VenueStatus.PENDING_ACTIVATION, kycStatus: 'PENDING_REVIEW' }),
@@ -153,18 +148,25 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
   })
 
-  it('C2: el plan de la prueba trae tope (la demo era sin límite) → recorta DENTRO de la transacción con el tope nuevo, leído con tx', async () => {
-    const tx = transaccion()
+  it('C2: el plan de la prueba trae tope (la demo era sin límite) → recorta DENTRO de la limpieza con el tope nuevo, leído con tx', async () => {
     ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
     ;(ajustarEquipoEn as jest.Mock).mockImplementation(async () => (orden.push('recorta'), 0))
     await convertir({ planId: 'BASICO_2' })
-    expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), tx)
-    expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE_ID, { cap: 3 })
-    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'candados', 'recorta'])
+    expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), prismaMock)
+    expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, VENUE_ID, { cap: 3 })
+    expect(orden).toEqual(['stripe', 'candados', 'limpieza', 'prueba', 'cas', 'recorta'])
+  })
+
+  // D8 parada 6: el ajuste es de la misma transacción; si falla, la limpieza se deshace entera y no se avisa de documentos.
+  it('🔴 el ajuste del equipo falla → el error sube, no se convierte ni se avisa de documentos', async () => {
+    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
+    ;(ajustarEquipoEn as jest.Mock).mockRejectedValueOnce(new Error('se cayó la base'))
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toThrow('se cayó la base')
+    const { notifySuperadminsNewKycSubmission } = jest.requireMock('@/services/superadmin/kycReview.service')
+    expect(notifySuperadminsNewKycSubmission).not.toHaveBeenCalled()
   })
 
   it('C2: el plan de la prueba es sin límite → no recorta', async () => {
-    transaccion()
     await convertir({ planId: 'BASICO_2' })
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
   })
@@ -231,7 +233,6 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     prismaMock.contratoLocal.findFirst.mockResolvedValue({ ...contrato, tipo: 'PRUEBA', venueId: VENUE_ID } as never)
     ;(puedeEmpezarPruebaLocal as jest.Mock).mockReturnValue({ ok: false, codigo: 'PLAN_FUERA_DE_VENTA', mensaje: 'retirado' })
     ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: true }))
-    transaccion()
     const r = await convertir({ planId: 'BASICO_2' })
     expect(puedeEmpezarPruebaLocal).not.toHaveBeenCalled()
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
@@ -245,10 +246,9 @@ describe('convertDemoVenue con planId (prueba local)', () => {
 
   // R3 (Codex b1b r2 #3): un Pro de prueba o regalado por el SUPERADMIN, sin Stripe, no bloquea la conversión con prueba local.
   it('R3: manda un CLASICO sin Stripe (prueba o regalo del SUPERADMIN) → limpia y convierte con la prueba', async () => {
-    transaccion()
     ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
     const r = await convertir({ planId: 'BASICO_2' })
-    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'candados'])
+    expect(orden).toEqual(['stripe', 'candados', 'limpieza', 'prueba', 'cas'])
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
@@ -259,7 +259,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       prismaMock.venue.findUniqueOrThrow.mockResolvedValue(convertido as never)
     })
 
-    it('ya no es demo y TIENE su PRUEBA → éxito con yaExistia, sin limpiar; y si el equipo cabe no toma candados (r19 #4)', async () => {
+    it('ya no es demo y TIENE su PRUEBA → éxito con yaExistia, sin limpiar ni candados', async () => {
       prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
       prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
       const r = await convertir({ planId: 'BASICO_2' })
@@ -269,21 +269,20 @@ describe('convertDemoVenue con planId (prueba local)', () => {
         pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: true },
       })
       expect(mockCleanDemoData).not.toHaveBeenCalled()
-      expect(tomarCandadosDelPlan).not.toHaveBeenCalled() // sin tope (o cabe): ni candados
+      expect(tomarCandadosDelPlan).not.toHaveBeenCalled()
       expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE_ID, tipo: 'PRUEBA' } })
     })
 
-    // Codex b1b r18 #3 / r19 #5: si el primer intento no alcanzó a ajustar el equipo, el reintento lo hace (también en la gracia).
-    it('🔴 ya convertida con PRUEBA vigente y el equipo NO cabe → el reintento ajusta el equipo antes de contestar', async () => {
+    // D8 parada 6: la conversión, la prueba y el ajuste confirmaron juntos; el reintento no tiene nada que terminar.
+    it('ya convertida con PRUEBA y el equipo NO cabe → el reintento sólo contesta (el ajuste quedó con la conversión)', async () => {
       prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
-      prismaMock.contratoLocal.findFirst.mockResolvedValue({ ...prueba, endsAt: new Date(Date.now() - 86_400_000) } as never) // en su gracia
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
       ;(topeDeUsuarios as jest.Mock).mockResolvedValue(1)
       prismaMock.staffVenue.count.mockResolvedValue(2 as never)
-      prismaMock.invitation.count.mockResolvedValue(0 as never)
-      transaccion()
       const r = await convertir({ planId: 'BASICO_2' })
       expect(r).toMatchObject({ pruebaLocal: { yaExistia: true } })
-      expect(ajustarEquipoEn).toHaveBeenCalledWith(expect.anything(), VENUE_ID, { cap: 1 })
+      expect(ajustarEquipoEn).not.toHaveBeenCalled()
+      expect(prismaMock.$transaction).not.toHaveBeenCalled()
     })
 
     it('ya no es demo y SIN PRUEBA → el 400 de hoy', async () => {
@@ -307,7 +306,6 @@ describe('convertDemoVenue con planId (prueba local)', () => {
 
   // C5 (Codex b1b r1 #5): pedir la prueba nunca corre el paso de Stripe.
   it('C5: con planId, el servicio no toca Stripe aunque llegue paymentMethodId (el esquema ya lo rechaza)', async () => {
-    transaccion()
     await convertir({ planId: 'BASICO_2', paymentMethodId: 'pm_test_1' })
     expect(prismaMock.organization.findUnique).not.toHaveBeenCalled()
   })
@@ -331,14 +329,15 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
-  // R5 (Codex b1b r2 #5): el CAS ya no hereda el tope de 15 s; si la transacción se agota esperando (P2028), 409, nunca 500.
-  // Codex b1b r18 #2/#3: la conversión ya quedó en la limpieza; el aviso de documentos sale antes del ajuste del equipo, y si el ajuste
-  // falla sale el 409 y el reintento lo vuelve a hacer.
-  it('🔴 el ajuste del equipo se agota esperando (P2028) → 409 COBRO_EN_CURSO, con el aviso de documentos ya mandado', async () => {
-    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
+  // R5 (Codex b1b r2 #5): una espera vencida es 409, nunca 500. D8 parada 6: los candados del equipo se esperan DENTRO de la limpieza,
+  // así que se deshace entera: ni prueba, ni conversión, ni aviso de documentos.
+  it('🔴 los candados del equipo se agotan esperando (P2028) → 409 COBRO_EN_CURSO y la demo queda como estaba', async () => {
+    ;(tomarCandadosDelPlan as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    expect(orden).toEqual(['stripe'])
+    expect(escribirPruebaLocal).not.toHaveBeenCalled()
     const { notifySuperadminsNewKycSubmission } = jest.requireMock('@/services/superadmin/kycReview.service')
-    expect(notifySuperadminsNewKycSubmission).toHaveBeenCalledWith(VENUE_ID, convertido.name)
+    expect(notifySuperadminsNewKycSubmission).not.toHaveBeenCalled()
   })
 
   it('si la prueba truena dentro de la limpieza, el error sube y no se convierte', async () => {

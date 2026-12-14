@@ -572,4 +572,45 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(await estado(a.venueId)).toBe('PENDING_ACTIVATION')
     expect(await pruebas(a.venueId)).toHaveLength(0)
   })
+
+  // D8 parada 6 «A»: el ajuste del equipo es de la MISMA transacción que la conversión y la prueba.
+  it('🔴 con más equipo que el tope de la prueba: quien no cabe se apaga junto con la conversión; la dueña se queda', async () => {
+    const a = await sembrar('TRIAL')
+    for (let i = 0; i < 3; i++) {
+      const s = await prisma.staff.create({ data: { email: `${unico('mesero')}@example.test`, firstName: 'Mesero', lastName: `${i}` } })
+      ids.staff.push(s.id)
+      await prisma.staffVenue.create({ data: { staffId: s.id, venueId: a.venueId, role: StaffRole.WAITER, active: true } })
+    }
+    const r = await convertir(a, { planId: 'BASICO_2' })
+    expect(r.status).toBe(200)
+    expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } })).toBe(3)
+    expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: false, deactivatedBySeatCap: true } })).toBe(1)
+    expect(await prisma.staffVenue.findFirst({ where: { venueId: a.venueId, staffId: a.staffId } })).toMatchObject({ active: true })
+  })
+
+  it('aceptar una invitación mientras la conversión retiene sus candados: las dos terminan, sin deadlock', async () => {
+    const a = await sembrar('TRIAL')
+    const inv = await prisma.invitation.create({
+      data: {
+        email: `${unico('acepta')}@example.test`,
+        role: StaffRole.WAITER,
+        organizationId: a.orgId,
+        venueId: a.venueId,
+        invitedById: a.staffId,
+        expiresAt: new Date(Date.now() + DIA),
+      },
+    })
+    const alto = detenerLaPrueba()
+    const conversion = convertir(a, { planId: 'BASICO_2' }).then(r => r)
+    await alto.llego
+    const aceptar = acceptInvitation(inv.token, { firstName: 'Acepta', lastName: 'X', password: 'Prueba12345' })
+    await espera(500)
+    alto.soltar()
+
+    const [c, r] = await Promise.allSettled([conversion, aceptar])
+    expect(c.status === 'fulfilled' && c.value.status).toBe(200)
+    if (r.status === 'rejected') expect(String((r.reason as Error).message)).not.toMatch(/deadlock/i)
+    expect(r.status).toBe('fulfilled')
+    expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } })).toBe(2)
+  })
 })

@@ -82,10 +82,10 @@ import {
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
-import { cobroEnCursoSiVencio, finDeGraciaDe, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
-import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '../access/seatCap.service'
+import { topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1291,11 +1291,12 @@ export async function convertDemoVenue(
     stripeCustomerId,
     stripePaymentMethodId,
   })
-  // C1 + R3 + D8 (parada 5 «A» del founder): con la prueba, TODO en la transacción de la limpieza. Su PRIMERA sentencia toma el candado de
-  // obligaciones y revisa el plan pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de plan
-  // abiertas se expiran); la ÚLTIMA escribe la PRUEBA. En cuanto confirma, el negocio ya tiene su prueba y ninguna compra de plan puede
-  // abrirse encima (B4), y el negocio ya no es demo; después sólo se ajusta el equipo, sin Stripe. Si algo falla, nada se limpió ni se
-  // escribió, y no se convierte: la dueña reintenta.
+  // C1 + R3 + D8 (paradas 5 y 6 «A» del founder): con la prueba, TODO en la transacción de la limpieza. Su PRIMERA sentencia toma el
+  // candado de obligaciones y revisa el plan pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de
+  // plan abiertas se expiran); después, ya sin Stripe, las invitaciones y el tope (el orden de aceptar una invitación, antes de la fila
+  // del negocio). Lo ÚLTIMO escribe la PRUEBA, convierte el negocio y ajusta el equipo a su tope. En cuanto confirma, ninguna compra de
+  // plan puede abrirse encima (B4); después sólo queda el aviso de documentos, como en la conversión de hoy. Si algo falla, nada se
+  // limpió ni se escribió, y no se convierte: la dueña reintenta.
   let pruebaDeLaLimpieza: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
   let venueConvertido: Prisma.VenueGetPayload<{ include: { features: true } }> | undefined
   const conLaPruebaEnLaLimpieza = {
@@ -1306,6 +1307,7 @@ export async function convertDemoVenue(
       if (ahora?.status !== VenueStatus.TRIAL) return
       await exigirSinPlanPagado(tx, venueId, new Date())
       await exigirQueStripeNoCobreUnPlan(tx, venueId)
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true }) // D8 parada 6: ya sin Stripe, antes de la fila del negocio
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)
@@ -1313,6 +1315,10 @@ export async function convertDemoVenue(
       // nunca queda una demo con su prueba a medias. Una conversión clásica en otra pestaña espera la fila y ve que ya no es demo.
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datosDeLaConversion() })
       if (cas.count !== 1) throw negocioYaConvertido()
+      // D8 parada 6 «A»: el equipo al tope de la prueba, aquí mismo (C2: la demo era sin límite; el dueño se queda y quien no cabe se
+      // apaga con `deactivatedBySeatCap`). Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13).
+      const tope = await topeDeUsuarios(venueId, new Date(), tx)
+      if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope })
       // Codex b1b r18 #2: la respuesta también se lee aquí (después de confirmar no queda otra lectura que pueda fallar).
       venueConvertido = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
       pruebaDeLaLimpieza = { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia }
@@ -1431,14 +1437,6 @@ export async function convertDemoVenue(
           aceptacion: null,
         }
 
-  // D8 (Codex b1b r19 #3): con la prueba, el equipo se ajusta ANTES del aviso de documentos (un correo lento no lo retrasa); si falla,
-  // el aviso sale igual y el error después.
-  let errorDelAjuste: unknown
-  if (pruebaPedida)
-    await ajustarElEquipoALaPrueba(venueId).catch(e => {
-      errorDelAjuste = e
-    })
-
   logger.info('Demo venue successfully converted to real with KYC documents', {
     venueId: updatedVenue.id,
     venueName: updatedVenue.name,
@@ -1455,10 +1453,6 @@ export async function convertDemoVenue(
     // Don't fail the conversion if notification fails - log and continue
     logger.error('Failed to notify superadmins about new KYC submission', { error: notifyError, venueId })
   }
-
-  // D8 (Codex b1b r18 #2/#3, r19 #3): con la prueba, el error del ajuste del equipo (que ya corrió, antes del aviso) sale DESPUÉS del
-  // aviso de documentos: la conversión ya quedó en la limpieza y el reintento de la dueña vuelve a ajustar.
-  if (errorDelAjuste) throw errorDelAjuste
 
   // 🎯 STRIPE INTEGRATION: Create trial subscriptions for selected features
   // 🔴 Venta suelta CERRADA (founder, 21-sep): el asistente ya no manda sueltas, pero la API las aceptaba.
@@ -1601,45 +1595,13 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
 }
 
 /**
- * Planes libres B5 (E3) + D8 (parada 5 «A», Codex b1b r17): la limpieza ya revisó Stripe, escribió la PRUEBA y convirtió el negocio en su
- * transacción. Aquí sólo se ajusta el equipo al tope de la prueba (C2: la demo era sin límite; el dueño se queda y quien no cabe se apaga
- * con `deactivatedBySeatCap`), con los candados del plan. Si esto falla, la conversión ya quedó: sale el error y el reintento de la dueña
- * lo vuelve a hacer (`conversionYaHechaConLaPrueba`); el vigilante, además, en su pasada. Idempotente. Nadie vuelve solo por la prueba
- * (rumbo B de hz:4f44541a:D13).
- */
-async function ajustarElEquipoALaPrueba(venueId: string): Promise<void> {
-  // R5b: una espera vencida (P2028 o el candado) es 409 COBRO_EN_CURSO, nunca 500; la dueña reintenta.
-  await prisma
-    .$transaction(
-      async tx => {
-        await tomarCandadosDelPlan(tx, venueId, { esperar: true })
-        const tope = await topeDeUsuarios(venueId, new Date(), tx)
-        if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope })
-      },
-      { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
-    )
-    .catch(e => {
-      throw cobroEnCursoSiVencio(e)
-    })
-}
-
-/**
  * C4 (Codex b1b r1 #4): la conversión con la prueba ya se hizo (respuesta perdida, otra pestaña). Si el negocio tiene su PRUEBA, la
  * respuesta es la de la primera vez con `yaExistia: true`; sin ella, `null` y quien llama sigue con su error de hoy.
  */
 async function conversionYaHechaConLaPrueba(venueId: string) {
   const prueba = await prisma.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
   if (!prueba) return null
-  // Codex b1b r18 #3, r19 #4/#5: si la primera vez falló el ajuste del equipo, el reintento lo vuelve a hacer, sólo si de verdad no cabe
-  // (sin candados si ya cabe) y mientras la prueba siga dando su tope (también en su gracia).
-  const ahora = new Date()
-  if (!prueba.endedAt && finDeGraciaDe(prueba.tipo, prueba.endsAt) > ahora) {
-    const tope = await topeDeUsuarios(venueId, ahora)
-    if (tope !== null) {
-      const [activos, pendientes] = await Promise.all([getActiveSeatCount(venueId), getPendingInvitationCount(venueId)])
-      if (activos + pendientes > tope) await ajustarElEquipoALaPrueba(venueId)
-    }
-  }
+  // D8 parada 6: la conversión, la prueba y el ajuste del equipo confirmaron juntos; no queda nada por terminar.
   const venue = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
   return {
     ...venue,
