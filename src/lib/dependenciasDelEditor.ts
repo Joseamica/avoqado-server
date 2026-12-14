@@ -126,6 +126,8 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
 
   // El negocio, su plan y sus reportes
   'venues:update': ['venues:read'],
+  // «Editar datos de la sucursal»: «Este local» lee la sucursal con GET /venues/:venueId, que pide venues:read (D31).
+  'venues:edit-info': ['venues:read'],
   'venues:manage': ['venues:read'],
   'settings:manage': ['settings:read'],
   'billing:subscriptions:read': ['billing:read'],

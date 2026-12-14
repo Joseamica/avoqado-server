@@ -14,6 +14,7 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { permisoDelGuardadoDeLaSucursal } from '../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { venueIdDesdeElSlug } from '../middlewares/resolveVenueBySlug.middleware'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
@@ -2019,7 +2020,9 @@ router.get('/venues/:venueId', authenticateTokenMiddleware, checkPermission('ven
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.put('/venues/:venueId', authenticateTokenMiddleware, checkPermission('venues:manage'), venueController.updateVenue)
+// hz:a3cf9914:D31 (hz:b82ca1b7:D3): pide el permiso de lo que CAMBIA: los datos de la sucursal, «Editar datos de la sucursal»
+// (`venues:edit-info`); lo demás, `venues:manage`. Lo que llega igual a lo guardado no cuenta ni se escribe.
+router.put('/venues/:venueId', authenticateTokenMiddleware, permisoDelGuardadoDeLaSucursal, venueController.updateVenue)
 
 /**
  * @openapi
@@ -2302,7 +2305,9 @@ router.put(
 router.post(
   '/venues/:venueId/billing-portal',
   authenticateTokenMiddleware,
+  // hz:a3cf9914:D31 (hz:abdd85a0:D1): el portal pone la tarjeta con que se cobra el plan (y el completo deja cancelarlo): pide los dos.
   checkPermission('billing:subscriptions:manage'),
+  checkPermission('billing:payment-methods:manage'),
   validateRequest(createBillingPortalSessionSchema) as RequestHandler,
   venueController.createBillingPortalSession,
 )
