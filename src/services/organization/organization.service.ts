@@ -25,7 +25,7 @@ import {
   rolesParaCambiarAlEquipo,
   type AccionesSobreMiembro,
 } from '../access/accionesSobreMiembro'
-import { FILA_DE_SUPERADMIN, rangoSegunSusCargos } from '../access/rangoEnLaSucursal'
+import { FILA_DE_SUPERADMIN, rangoParaMostrar, rangoSegunSusCargos } from '../access/rangoEnLaSucursal'
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { formatInTimeZone } from 'date-fns-tz'
 import { zonaValida } from '../../utils/datetime'
@@ -1174,9 +1174,14 @@ export async function getOrganizationTeam(
     : [null, []]
   const administradoresPorSucursal = new Map(administradores.map(a => [a.venueId, a._count as number]))
 
+  // Quien mira es superadmin si alguna sucursal lo resolvió así (`esSuperadminReal`): sólo a él se le revela el cargo de plataforma.
+  const quienMiraEsSuperadmin = !!rolesDeQuienMira && [...rolesDeQuienMira.values()].includes(StaffRole.SUPERADMIN)
+
   return staff.map(member => {
     const duenoDeLaOrg = esDuenoProtegido(member.organizations?.[0])
-    const esSuperadmin = !!member.active && (member._count?.venues ?? 0) > 0
+    // Cualquier ficha SUPERADMIN activa, aunque la cuenta esté dada de baja: es lo que revisa la escritura final del PATCH
+    // (`venues: { none: FILA_DE_SUPERADMIN }`), que si no contestaba 409 a un «Desactivar» que el GET anunciaba (Codex d4-r1 #1).
+    const esSuperadmin = (member._count?.venues ?? 0) > 0
     return {
       id: member.id,
       firstName: member.firstName,
@@ -1195,7 +1200,12 @@ export async function getOrganizationTeam(
         ...(rolesDeQuienMira &&
           accionesSobreMiembro({
             quienPide: rolesDeQuienMira.get(v.venueId) ?? null,
-            rolDelMiembro: rangoSegunSusCargos(v.role, { esDuenaDeLaOrganizacion: duenoDeLaOrg, esSuperadmin }),
+            // A quien no es superadmin el cargo de plataforma se le enseña como DUEÑO, igual que el rango del panel (Codex d4-r1 #4),
+            // salvo que la ficha misma diga SUPERADMIN: ahí ya se ve y esconderlo sólo enseñaría un selector que el guardado rechaza.
+            rolDelMiembro: rangoParaMostrar(
+              rangoSegunSusCargos(v.role, { esDuenaDeLaOrganizacion: duenoDeLaOrg, esSuperadmin }),
+              quienMiraEsSuperadmin || v.role === StaffRole.SUPERADMIN,
+            ),
             rolLocal: v.role,
             activo: v.active,
             duenoDeLaOrg,

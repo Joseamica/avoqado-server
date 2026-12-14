@@ -146,7 +146,40 @@ describe('getOrganizationTeam · qué puede hacer quien mira', () => {
     ] as any)
 
     const r = await getOrganizationTeam(ORG, { userId: YO })
-    expect(acciones(r, 'soporte', A).puedeCambiarPuesto).toBe(false)
+    // El cargo de plataforma no se le revela al dueño: lo ve como DUEÑO, igual que el rango del panel (Codex d4-r1 #4). El guardado
+    // lo rechaza por el rango completo; esa excepción es a propósito.
+    expect(acciones(r, 'soporte', A)).toMatchObject({ puedeCambiarPuesto: true, puedeDesactivar: true })
+  })
+
+  it('un GERENTE no ve botones sobre quien tiene ficha SUPERADMIN, aunque su cuenta esté dada de baja (Codex d4-r1 #1)', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValue([filaDeYo(A, StaffRole.MANAGER)] as any)
+    prismaMock.staff.findMany.mockResolvedValue([
+      { ...persona('soporte', [{ venueId: A, role: StaffRole.WAITER }]), active: false, _count: { venues: 1 } },
+    ] as any)
+
+    const r = await getOrganizationTeam(ORG, { userId: YO })
+    expect(acciones(r, 'soporte', A)).toMatchObject({ puedeCambiarPuesto: false, puedeDesactivar: false })
+  })
+
+  it('sobre una ficha que ya dice SUPERADMIN, el dueño no ve botones (el guardado los rechazaría)', async () => {
+    prismaMock.staffOrganization.findUnique.mockResolvedValue({ role: OrgRole.OWNER, isActive: true } as any)
+    prismaMock.staffVenue.findMany.mockResolvedValue([filaDeYo(A, StaffRole.OWNER)] as any)
+    prismaMock.staff.findMany.mockResolvedValue([
+      { ...persona('soporte', [{ venueId: A, role: StaffRole.SUPERADMIN }], OrgRole.OWNER), _count: { venues: 1 } },
+    ] as any)
+
+    const r = await getOrganizationTeam(ORG, { userId: YO })
+    expect(acciones(r, 'soporte', A)).toMatchObject({ puedeCambiarPuesto: false, puedeDesactivar: false, puestosAsignables: [] })
+  })
+
+  it('un superadmin sí ve los botones sobre otro superadmin', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-super' } as any) // esSuperadminReal
+    prismaMock.staff.findMany.mockResolvedValue([
+      { ...persona('soporte', [{ venueId: A, role: StaffRole.VIEWER }]), _count: { venues: 1 } },
+    ] as any)
+
+    const r = await getOrganizationTeam(ORG, { userId: YO })
+    expect(acciones(r, 'soporte', A)).toMatchObject({ puedeCambiarPuesto: true, puedeDesactivar: true })
   })
 
   it('no se ofrece desactivar al último administrador de la sucursal', async () => {
