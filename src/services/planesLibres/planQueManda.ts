@@ -443,6 +443,12 @@ export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prism
   return fin !== null && ahora < masGracia(fin)
 }
 
+/** El filtro de «este negocio tiene un contrato nuevo que podría mandar», en UN lugar (lo usan este lote y `getVenuePlanInfo`). */
+export const dondeHayContratosNuevos = (ahora: Date) => ({
+  contratosLocales: { endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_MS) } },
+  hybridContracts: { endedAt: null, planId: { not: null } },
+})
+
 /**
  * Por lote (r4 #3, I-2): lo que leen los topes de usuarios. Sólo aparecen los negocios donde manda un contrato local o híbrido v2.
  * Con ninguno, UNA consulta y el mapa vacío (el lector de hoy decide igual que antes). Con alguno, un número fijo de consultas sin
@@ -452,15 +458,9 @@ export async function contratosNuevosQueMandan(venueIds: string[], ahora: Date, 
   const mapa = new Map<string, PlanQueManda>()
   const ids = [...new Set(venueIds)]
   if (!ids.length) return mapa
-  const desde = new Date(ahora.getTime() - GRACIA_MS)
+  const w = dondeHayContratosNuevos(ahora)
   const conContratos = await db.venue.findMany({
-    where: {
-      id: { in: ids },
-      OR: [
-        { contratosLocales: { some: { endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: desde } } } },
-        { hybridContracts: { some: { endedAt: null, planId: { not: null } } } },
-      ],
-    },
+    where: { id: { in: ids }, OR: [{ contratosLocales: { some: w.contratosLocales } }, { hybridContracts: { some: w.hybridContracts } }] },
     select: { id: true },
     orderBy: { id: 'asc' },
     take: ids.length,

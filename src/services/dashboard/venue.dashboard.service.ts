@@ -83,7 +83,7 @@ import {
 import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
 import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
-import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
+import { cerrarLigasDePlanAbiertas, exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
 import {
@@ -1261,12 +1261,15 @@ export async function convertDemoVenue(
   // pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de plan abiertas se expiran). Un rechazo o
   // un «no pude ver» deshace la limpieza entera: la demo queda como estaba. Mientras limpia, nadie abre otra compra (el candado).
   let rechazoDeLaRevision: unknown
+  let revisada = false
   const revisarAntesDeLimpiar = {
     antesDeLimpiar: async (tx: Prisma.TransactionClient) => {
+      revisada = false // cada intento de la limpieza (un reintento por 40P01) revisa de nuevo
       try {
         await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
         await exigirSinPlanPagado(tx, venueId, new Date())
         await exigirQueStripeNoCobreUnPlan(tx, venueId)
+        revisada = true
       } catch (e) {
         rechazoDeLaRevision = e
         throw e
@@ -1289,8 +1292,9 @@ export async function convertDemoVenue(
     // hz:5fad4f26:D10: un 400 es la limpieza NEGÁNDOSE (dejaría un grupo de extras sin vender) y ya deshizo todo: el dueño recibe el
     // motivo y no se convierte. Tragarlo convertía el negocio con todo lo demo adentro.
     if (cleanupError instanceof BadRequestError) throw cleanupError
-    // La revisión de la prueba se negó o no pudo ver: no se limpió nada y no se convierte.
-    if (rechazoDeLaRevision) throw cobroEnCursoSiVencio(rechazoDeLaRevision)
+    // La revisión de la prueba se negó, no pudo ver, o ni siquiera corrió (la limpieza no arrancó: Codex b1b r14 #2): no se limpió
+    // nada y no se convierte.
+    if (pruebaPedida && !revisada) throw cobroEnCursoSiVencio(rechazoDeLaRevision ?? cleanupError)
     logger.error(`⚠️ Demo cleanup failed for venue ${venueId}:`, cleanupError)
     // Don't block conversion if cleanup fails - venue can still operate
     // The demo data will just remain but venue will be marked as real
@@ -1593,6 +1597,10 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
 ) {
   const transaccion = prisma.$transaction(
     async tx => {
+      // D8 (Codex b1b r14 #1): con el candado de obligaciones y antes de las filas, las ligas de plan que otra pestaña abrió entre la
+      // limpieza y aquí se cierran (una ya pagada → 409).
+      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      await cerrarLigasDePlanAbiertas(tx, venueId)
       // C2 (Codex b1b r1 #2): como `cambiarElPlan`, los candados del plan (obligaciones → invitaciones FOR UPDATE → tope) ANTES del CAS.
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })

@@ -9,7 +9,7 @@ import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDe
 import { repartosPublicados } from './repartosDeLaOferta'
 import { nombresYVigenteV2 } from '@/services/billing/nombresDeLosPlanes'
 import { tierParaAppsViejas, vistaDelPlanV2 } from '@/services/billing/planOfferV2'
-import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
+import { contratosNuevosQueMandan, dondeHayContratosNuevos, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import {
   PAID_PLAN_TIER_CODES,
   FREE_TIER_CODES,
@@ -374,7 +374,7 @@ export async function getVenueGrantedFeatureCodes(venueId: string): Promise<stri
 }
 
 /**
- * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 6 ramas (y la de contratos nuevos) terminan antes de propagar un
+ * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 6 ramas terminan antes de propagar un
  * error, para que el lugar del poll no se suelte con consultas vivas (F0-B, Codex r2 #2). Sin la opción —el `/settings` del POS,
  * la TPV, el dashboard y el MCP—, el `Promise.all` de siempre: misma latencia y el mismo primer rechazo (Codex r3 N2).
  */
@@ -384,16 +384,21 @@ const exentoDelPlan = (venue: (GrandfatherSource & { status: unknown }) | null) 
 
 export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRamas?: boolean } = {}): Promise<VenuePlanInfo> {
   const accessObservedAt = new Date().toISOString()
-  // Planes libres (B4): la lectura de contratos nuevos arranca JUNTO con las demás (Astra #2 y Codex b1b r13 #4: ni en serie ni
-  // detrás de la del negocio) y sólo la espera quien no está exento (r12 #3: una demo o un exento no depende de ella, como hoy). Nunca
-  // rechaza: su error se guarda y sólo lo lanza quien la necesita.
-  const contratosLeidos = contratosNuevosQueMandan([venueId], new Date()).then(
-    mapa => ({ mapa }),
-    (error: unknown) => ({ error }),
-  )
+  // Planes libres (B4, Codex b1b r14 #3): la MISMA lectura del negocio dice si está exento y si tiene un contrato nuevo que podría
+  // mandar. Sin contratos nuevos (con el interruptor apagado no hay ninguno) no hay otra consulta; un exento nunca la espera.
+  const ahora = new Date()
+  const dondeHay = dondeHayContratosNuevos(ahora)
   const ramas = [
     getContractBaseTier(venueId),
-    prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } }),
+    prisma.venue.findUnique({
+      where: { id: venueId },
+      select: {
+        ...GRANDFATHER_SELECT,
+        status: true,
+        contratosLocales: { where: dondeHay.contratosLocales, select: { id: true }, take: 1 },
+        hybridContracts: { where: dondeHay.hybridContracts, select: { id: true }, take: 1 },
+      },
+    }),
     getVenueGrantedFeatureCodes(venueId),
     planDelNegocio(venueId),
     prisma.hybridContract.findFirst({
@@ -410,18 +415,13 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     // Una sola lectura de la oferta para los nombres y la v2 (Codex r4 #1): con la v1, las mismas lecturas que antes.
     nombresYVigenteV2(),
   ] as const
-  // F0-B: con `esperarTodasLasRamas`, el lugar del poll no se suelta con una consulta viva (tampoco la de contratos).
   const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }] =
-    await (o.esperarTodasLasRamas ? esperarTodas(ramas).finally(() => contratosLeidos) : Promise.all(ramas))
+    await (o.esperarTodasLasRamas ? esperarTodas(ramas) : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
   const exempt = exentoDelPlan(venue)
-  let contratosNuevos = new Map<string, PlanQueManda>()
-  if (!exempt) {
-    const r = await contratosLeidos
-    if ('error' in r) throw r.error
-    contratosNuevos = r.mapa
-  }
+  const conContratosNuevos = !exempt && Boolean(venue?.contratosLocales?.length || venue?.hybridContracts?.length)
+  const contratosNuevos = conContratosNuevos ? await contratosNuevosQueMandan([venueId], ahora) : new Map<string, PlanQueManda>()
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,

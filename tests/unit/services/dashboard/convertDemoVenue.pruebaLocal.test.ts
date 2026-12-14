@@ -25,6 +25,7 @@ jest.mock('@/services/planesLibres/planQueManda', () => ({
 }))
 jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
   exigirQueStripeNoCobreUnPlan: jest.fn(),
+  cerrarLigasDePlanAbiertas: jest.fn(),
   TIMEOUT_CON_STRIPE_MS: 90_000,
 }))
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
@@ -42,7 +43,7 @@ import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import { ajustarEquipoEn } from '@/services/planesLibres/contratoLocal.service'
-import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { cerrarLigasDePlanAbiertas, exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
 import AppError, { ConflictError } from '@/errors/AppError'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
@@ -105,6 +106,7 @@ beforeEach(() => {
   prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
   ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: false }))
   ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockImplementation(async () => void orden.push('stripe'))
+  ;(cerrarLigasDePlanAbiertas as jest.Mock).mockImplementation(async () => void orden.push('ligas'))
 })
 
 describe('convertDemoVenue con planId (prueba local)', () => {
@@ -114,7 +116,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['stripe', 'limpieza', 'candados', 'cas', 'prueba'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'ligas', 'candados', 'cas', 'prueba'])
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
     expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE_ID, { esperar: true })
@@ -152,7 +154,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     await convertir({ planId: 'BASICO_2' })
     expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), tx)
     expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE_ID, { cap: 3 })
-    expect(orden).toEqual(['stripe', 'limpieza', 'candados', 'cas', 'prueba', 'recorta'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'ligas', 'candados', 'cas', 'prueba', 'recorta'])
   })
 
   it('C2: el plan de la prueba es sin límite → no recorta', async () => {
@@ -198,6 +200,23 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
+  // Codex b1b r14 #2: si la limpieza ni siquiera arranca, la revisión no corrió: no se convierte (antes se tragaba el error y seguía).
+  it('🔴 la limpieza no arranca (sin conexión) → no se convierte ni se escribe la prueba', async () => {
+    mockCleanDemoData.mockRejectedValueOnce(new Error('Timed out fetching a new connection from the connection pool'))
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toThrow('Timed out fetching a new connection')
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+    expect(escribirPruebaLocal).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r14 #1: una liga de plan que otra pestaña pagó entre la limpieza y la conversión → 409 y no se escribe la prueba.
+  it('🔴 una liga de plan ya pagada al convertir → 409 y no escribe la prueba', async () => {
+    transaccion()
+    ;(cerrarLigasDePlanAbiertas as jest.Mock).mockRejectedValueOnce(new ConflictError('ya se pagó', 'PURCHASE_ALREADY_COMPLETED'))
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'PURCHASE_ALREADY_COMPLETED' })
+    expect(escribirPruebaLocal).not.toHaveBeenCalled()
+  })
+
   it('REGRESIÓN: sin planId, la limpieza no revisa nada (la conversión de siempre)', async () => {
     await convertir().catch(() => undefined)
     expect(mockCleanDemoData.mock.calls[0]).toHaveLength(2)
@@ -209,7 +228,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     transaccion()
     ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
     const r = await convertir({ planId: 'BASICO_2' })
-    expect(orden).toEqual(['stripe', 'limpieza', 'candados', 'cas', 'prueba'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'ligas', 'candados', 'cas', 'prueba'])
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 

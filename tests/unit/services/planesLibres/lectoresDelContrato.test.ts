@@ -45,15 +45,16 @@ const ganador = (o: Partial<PlanQueManda> = {}): PlanQueManda =>
     finDeGracia: ENE_3,
     ...o,
   }) as PlanQueManda
-const conGanador = (p: PlanQueManda | null) =>
-  mockNuevos.mockImplementation(async (ids: string[]) => new Map(p ? ids.filter(id => id === V).map(id => [id, p]) : []))
-
 const noExento = { id: V, seatCapExempt: false, organization: { seatCapExempt: false }, status: 'ACTIVE' }
+// Codex b1b r14 #3: getVenuePlanInfo sólo pide el ganador si la lectura del negocio trae un contrato nuevo.
+const conGanador = (p: PlanQueManda | null) => {
+  mockNuevos.mockImplementation(async (ids: string[]) => new Map(p ? ids.filter(id => id === V).map(id => [id, p]) : []))
+  prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, contratosLocales: p ? [{ id: 'cc' }] : [], hybridContracts: [] } as never)
+}
 
 beforeEach(() => {
   mockNuevos.mockReset()
   conGanador(null)
-  prismaMock.venue.findUnique.mockResolvedValue(noExento as never)
   prismaMock.venue.findMany.mockResolvedValue([noExento] as never)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
   prismaMock.hybridContract.findMany.mockResolvedValue([])
@@ -141,6 +142,11 @@ describe('tope de usuarios', () => {
 })
 
 describe('/plan-tier (getVenuePlanInfo): el tier de las apps viejas sale del contrato que manda', () => {
+  it('REGRESIÓN: sin contratos nuevos en el negocio (hoy) no se pide el ganador: ni una consulta más', async () => {
+    await getVenuePlanInfo(V)
+    expect(mockNuevos).not.toHaveBeenCalled()
+  })
+
   it('PRUEBA del Básico (funciones de Gratis) → FREE, con su plan', async () => {
     conGanador(ganador())
     const info = await getVenuePlanInfo(V)

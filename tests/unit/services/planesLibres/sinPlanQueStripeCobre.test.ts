@@ -27,7 +27,7 @@ const mockInventario = jest.fn()
 jest.mock('@/services/access/inventarioDeObligaciones', () => ({ inventarioDeObligaciones: (...a: unknown[]) => mockInventario(...a) }))
 
 import AppError from '@/errors/AppError'
-import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { cerrarLigasDePlanAbiertas, exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
 
 const V = 'cvenue000000000000000000a'
 const tx = prismaMock as never
@@ -96,6 +96,14 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
       has_more: false,
     }))
     await rechaza('FACTURA_SIN_PAGAR')
+  })
+
+  // Codex b1b r14 #4: las facturas son una lectura y van ANTES de cerrar ligas: un rechazo no le cierra a la dueña la suya.
+  it('🔴 una factura sin pagar se rechaza SIN cerrar la liga de plan abierta de la dueña', async () => {
+    mockList.mockResolvedValue({ data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false })
+    mockFacturas.mockResolvedValueOnce({ data: [{ id: 'in_1', subscription: 'sub_suelta' }], has_more: false })
+    await rechaza('FACTURA_SIN_PAGAR')
+    expect(mockExpire).not.toHaveBeenCalled()
   })
 
   it('una factura sin suscripción (un cobro suelto) no lo impide; demasiadas para revisar → 503', async () => {
@@ -168,5 +176,30 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
   it('un «no pude ver» del inventario (503) pasa tal cual', async () => {
     mockInventario.mockRejectedValue(new AppError('No pudimos revisar', 503, true, 'OBLIGATIONS_UNVERIFIED'))
     await rechaza('OBLIGATIONS_UNVERIFIED', 503)
+  })
+})
+
+// Codex b1b r14 #1: en la conversión de demo, entre la limpieza y el CAS se cierran las ligas de plan que otra pestaña abrió.
+describe('cerrarLigasDePlanAbiertas', () => {
+  it('cierra las de plan; sin cliente de Stripe no hace nada', async () => {
+    mockList.mockResolvedValue({ data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false })
+    await cerrarLigasDePlanAbiertas(tx, V)
+    expect(mockExpire).toHaveBeenCalledWith('cs_plan', {}, expect.anything())
+    mockList.mockClear()
+    prismaMock.venue.findUnique.mockResolvedValue({ stripeCustomerId: null } as never)
+    await cerrarLigasDePlanAbiertas(tx, V)
+    expect(mockList).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una ya pagada → 409 PURCHASE_ALREADY_COMPLETED', async () => {
+    mockList.mockResolvedValue({ data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false })
+    mockExpire.mockRejectedValue(new Error('ya no está abierta'))
+    mockRetrieve.mockResolvedValue({ status: 'complete' })
+    await expect(cerrarLigasDePlanAbiertas(tx, V)).rejects.toMatchObject({ code: 'PURCHASE_ALREADY_COMPLETED' })
+  })
+
+  it('si Stripe no contesta en ese instante se sigue (la revisión completa acaba de pasar dentro de la limpieza)', async () => {
+    mockList.mockRejectedValue(new Error('ECONNRESET'))
+    await expect(cerrarLigasDePlanAbiertas(tx, V)).resolves.toBeUndefined()
   })
 })

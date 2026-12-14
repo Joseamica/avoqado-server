@@ -372,7 +372,7 @@ describe('seatReconciliation.service', () => {
       const { where, data } = prismaMock.invitation.updateMany.mock.calls[0][0]
       expect(where).toEqual({ id: { in: ['inv_2', 'inv_3'] }, status: InvitationStatus.PENDING })
       expect(data).toEqual({ status: InvitationStatus.REVOKED })
-      const lectura = prismaMock.$queryRaw.mock.calls.map(c => sqlDe(c[0])).find(q => q.includes('SKIP LOCKED'))!
+      const lectura = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0])).find((q: string) => q.includes('SKIP LOCKED'))!
       expect(lectura).toContain('ORDER BY "createdAt" ASC, "id" ASC')
       expect(lectura).toContain(`"role" <> 'SUPERADMIN'`)
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
@@ -420,7 +420,7 @@ describe('seatReconciliation.service', () => {
 
       await executeSeatReconciliation('venue_1')
 
-      expect(prismaMock.$queryRaw.mock.calls.some(c => sqlDe(c[0]).includes('FOR UPDATE SKIP LOCKED'))).toBe(true)
+      expect(prismaMock.$queryRaw.mock.calls.some((c: unknown[]) => sqlDe(c[0]).includes('FOR UPDATE SKIP LOCKED'))).toBe(true)
       expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
     })
 
