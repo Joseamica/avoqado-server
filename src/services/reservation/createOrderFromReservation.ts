@@ -78,7 +78,7 @@ export async function abrirCuentaDeLaLlegadaEnTx(
 export async function createOrderFromReservation(
   tx: Prisma.TransactionClient,
   input: CreateOrderFromReservationInput,
-  conReintento: TxConReintento | null = null,
+  conReintento?: TxConReintento,
 ): Promise<CreateOrderResult | null> {
   const { reservationId, venueId } = input
 
