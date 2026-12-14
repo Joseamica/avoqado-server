@@ -591,9 +591,40 @@ describe('seatReconciliation.service', () => {
 
     it('sin nadie que prender no escribe nada', async () => {
       const r = await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['a'] })
-      expect(r).toEqual({ restored: [], cap: null, remaining: 0 })
+      expect(r).toEqual({ restored: [], cap: null, remaining: 0, notRestored: [{ id: 'a', reason: 'NOT_SUSPENDED' }] })
       expect(prismaMock.staffVenue.updateManyAndReturn).not.toHaveBeenCalled()
       expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 rumbo B: DESPUÉS del toque dice por qué no volvió cada una (no cabe, puesto mayor, ya no estaba apagada)', async () => {
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([{ id: 'a', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Ana', lastName: 'Ruiz' } }])
+        .mockResolvedValueOnce([{ id: 'b' }, { id: 'c' }]) // de las que faltan, siguen apagadas por el tope
+        .mockResolvedValueOnce([{ id: 'b' }]) // y de ésas, al alcance de quien tocó
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+
+      const r = await reactivateSeatCapSuspended('venue_1', {
+        actorStaffId: 'st',
+        callerRole: StaffRole.MANAGER,
+        staffVenueIds: ['a', 'b', 'c', 'd', 'b'],
+      })
+
+      expect(r.restored).toEqual(['a'])
+      expect(r.notRestored).toEqual([
+        { id: 'b', reason: 'NO_ROOM' },
+        { id: 'c', reason: 'OUT_OF_REACH' },
+        { id: 'd', reason: 'NOT_SUSPENDED' },
+      ])
+      const [apagadas, alAlcance] = prismaMock.staffVenue.findMany.mock.calls.slice(1).map(c => c[0].where.AND)
+      expect(apagadas.at(-1)).toEqual({ id: { in: ['b', 'c', 'd'] } })
+      expect(alAlcance[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance de quien tocó
+    })
+
+    it('con lugar de sobra, prende a toda la lista que vio (25), no una tanda de 20', async () => {
+      const lista = Array.from({ length: 25 }, (_, i) => `sv${i}`)
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: lista })
+      expect(prismaMock.staffVenue.findMany.mock.calls[0][0].take).toBe(25)
     })
   })
 
@@ -656,42 +687,20 @@ describe('seatReconciliation.service', () => {
       expect(status).toEqual({ cap: null, active: 5, pending: 4, current: 9, allowed: true, exempt: true, ...nadieEspera })
     })
 
-    it('con el puesto de quien pide, dice EXACTAMENTE a quiénes prendería el botón (Codex c3 #1 y #8)', async () => {
+    it('rumbo B: el estado del cupo ya no adivina por puesto: sólo cuántas y los nombres', async () => {
       prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: true })
       activeCountMock.mockResolvedValue(1)
       prismaMock.invitation.count.mockResolvedValue(0)
-      prismaMock.staffVenue.count.mockResolvedValue(2)
-      const fila = { id: 'b', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Beto', lastName: 'Paz' } }
+      prismaMock.staffVenue.count.mockResolvedValue(1)
+      const fila = { id: 'b', role: StaffRole.ADMIN, endDate: null, staff: { firstName: 'Beto', lastName: 'Paz' } }
       prismaMock.staffVenue.findMany.mockResolvedValue([fila])
 
-      const status = await getVenueSeatStatus('venue_1', { callerRole: StaffRole.MANAGER })
+      const status = await getVenueSeatStatus('venue_1')
 
-      expect(status.suspendedByCap.wouldRestore).toEqual([
-        { id: 'b', firstName: 'Beto', lastName: 'Paz', role: StaffRole.WAITER, since: null },
-      ])
-      const lectura = prismaMock.staffVenue.findMany.mock.calls.at(-1)![0].where.AND
-      expect(lectura[1].role.in).not.toContain(StaffRole.ADMIN) // con el alcance del gerente
-      // Sin puesto (el MCP de estado), igual que antes: no calcula a quiénes.
-      expect((await getVenueSeatStatus('venue_1')).suspendedByCap.wouldRestore).toBeUndefined()
-    })
-
-    it('dice cuántas apagadas están al alcance de quien mira, para que el aviso no confunda la tanda de 20 con un puesto mayor (Codex c4 #2)', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: true }) // sin tope: lugar ilimitado
-      activeCountMock.mockResolvedValue(1)
-      prismaMock.invitation.count.mockResolvedValue(0)
-      // 21 apagadas en total; las 21 al alcance de la dueña.
-      prismaMock.staffVenue.count.mockResolvedValueOnce(21).mockResolvedValueOnce(21)
-      prismaMock.staffVenue.findMany.mockResolvedValue([])
-
-      const status = await getVenueSeatStatus('venue_1', { callerRole: StaffRole.OWNER })
-
-      expect(status.suspendedByCap.total).toBe(21)
-      expect(status.suspendedByCap.withinReach).toBe(21)
-      const cuenta = prismaMock.staffVenue.count.mock.calls.at(-1)![0].where.AND
-      expect(cuenta[1].role.in).toContain(StaffRole.ADMIN) // con el alcance de la dueña
-      // Sin puesto, no se cuenta (el MCP de estado no lo necesita).
-      prismaMock.staffVenue.count.mockResolvedValue(21)
-      expect((await getVenueSeatStatus('venue_1')).suspendedByCap.withinReach).toBeUndefined()
+      expect(status.suspendedByCap).toEqual({
+        total: 1,
+        people: [{ id: 'b', firstName: 'Beto', lastName: 'Paz', role: StaffRole.ADMIN, since: null }],
+      })
     })
 
     it('pending invitation count filters PENDING, not-yet-expired, non-SUPERADMIN', async () => {

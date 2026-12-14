@@ -387,8 +387,25 @@ describe('volver a cubrir: nadie vuelve solo, la dueña los regresa (hz:4f44541a
     seats[2].role = StaffRole.ADMIN
     const r = await reactivateSeatCapSuspended(VENUE, { actorStaffId: 'st_1', callerRole: StaffRole.MANAGER, staffVenueIds: lasDelAviso() })
     expect(r.restored).toEqual(['sv_03'])
+    expect(r.notRestored).toEqual([{ id: 'sv_02', reason: 'OUT_OF_REACH' }]) // lo dice DESPUÉS del toque (parada 2)
     expect(r.remaining).toBe(1)
     expect(seats[2].active).toBe(false)
+  })
+
+  it('rumbo B: de las que la dueña mandó, dice cuál no cupo y cuál ya no estaba apagada', async () => {
+    team(2, 3)
+    grants = [covering(3)] // cabe una: la más reciente (sv_04)
+    seats[2].deactivatedBySeatCap = false // alguien activó o dio de baja a sv_02 mientras tanto
+    const r = await reactivateSeatCapSuspended(VENUE, {
+      actorStaffId: 'st_0',
+      callerRole: StaffRole.OWNER,
+      staffVenueIds: ['sv_02', 'sv_03', 'sv_04'],
+    })
+    expect(r.restored).toEqual(['sv_04'])
+    expect(r.notRestored).toEqual([
+      { id: 'sv_02', reason: 'NOT_SUSPENDED' },
+      { id: 'sv_03', reason: 'NO_ROOM' },
+    ])
   })
 
   describe('🔴 la selección vieja de una baja de Pro no apaga a los del Básico pagado (revisión final #4)', () => {

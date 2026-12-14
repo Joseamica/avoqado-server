@@ -159,7 +159,19 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         // Una sola entrada de bitácora, con la procedencia del MCP (Codex p2 #8).
         auditData: await mcpProvenance(scope),
       })
-      return text({ ok: true, restored: result.restored.length, restoredIds: result.restored, remaining: result.remaining })
+      // Lo que vio el SERVIDOR al escribir, no la vista previa (parada 2 de D13): quién no volvió y por qué.
+      const porQue = {
+        NO_ROOM: 'ya no cabe en el plan',
+        OUT_OF_REACH: 'tiene un puesto mayor al tuyo; pídeselo a quien administra el negocio',
+        NOT_SUSPENDED: 'ya no estaba apagada por el tope (alguien la activó o la dio de baja)',
+      } as const
+      return text({
+        ok: true,
+        restored: result.restored.length,
+        restoredIds: result.restored,
+        notRestored: result.notRestored.map(n => ({ staffVenueId: n.id, reason: n.reason, why: porQue[n.reason] })),
+        remaining: result.remaining,
+      })
     },
   )
 }

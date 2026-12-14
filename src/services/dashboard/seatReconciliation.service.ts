@@ -451,7 +451,7 @@ async function quienesVolverian(
       ],
     },
     orderBy: [{ endDate: 'desc' }, { id: 'asc' }],
-    take: Math.min(room ?? NOMBRES_EN_EL_AVISO, opts.staffVenueIds?.length ?? NOMBRES_EN_EL_AVISO),
+    take: Math.min(room ?? Infinity, opts.staffVenueIds?.length ?? NOMBRES_EN_EL_AVISO),
     select: PERSONA_DEL_AVISO,
   })
   const people = rows.map(personaDelAviso)
@@ -467,6 +467,9 @@ export async function previewSeatCapReactivation(
   return { cap, room, wouldRestore: ids, people }
 }
 
+/** Por qué alguien de la lista no volvió (hz:4f44541a:D13, parada 2: el aviso ya no adivina; lo dice el SERVIDOR al tocar). */
+export type SeatCapNotRestoredReason = 'NO_ROOM' | 'OUT_OF_REACH' | 'NOT_SUSPENDED'
+
 /**
  * «Volver a activarlas» (hz:4f44541a:D13, rumbo B del founder, 13-dic): volver a un plan de pago ya no prende a nadie solo,
  * como Shopify, Atlassian y Slack. Quien edita el equipo prende a las personas que VIO en el aviso (la lista es obligatoria:
@@ -477,7 +480,12 @@ export async function previewSeatCapReactivation(
 export async function reactivateSeatCapSuspended(
   venueId: string,
   opts: { actorStaffId: string; callerRole: StaffRole; staffVenueIds: string[]; auditData?: Record<string, unknown> },
-): Promise<{ restored: string[]; cap: number | null; remaining: number }> {
+): Promise<{
+  restored: string[]
+  notRestored: { id: string; reason: SeatCapNotRestoredReason }[]
+  cap: number | null
+  remaining: number
+}> {
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
     await lockSeatCap(tx, [venueId])
@@ -511,8 +519,32 @@ export async function reactivateSeatCapSuspended(
         },
       })
     }
+    // Por qué no volvió cada una de las que faltan, leído bajo los mismos candados (parada 2, founder «b» del 14-dic): el
+    // aviso de Equipo ya no adivina antes del toque. Sigue apagada y a su alcance = no cupo; apagada fuera de su alcance =
+    // puesto mayor; ya no apagada por el tope = alguien la prendió o la dio de baja mientras tanto.
+    const faltan = [...new Set(opts.staffVenueIds)].filter(id => !restored.includes(id))
+    let notRestored: { id: string; reason: SeatCapNotRestoredReason }[] = []
+    if (faltan.length > 0) {
+      const apagadas = await tx.staffVenue.findMany({
+        where: { AND: [APAGADOS_POR_EL_TOPE(venueId), { id: { in: faltan } }] },
+        select: { id: true },
+      })
+      const siguenApagadas = new Set(apagadas.map(row => row.id))
+      const aSuAlcance = new Set<string>()
+      if (siguenApagadas.size > 0) {
+        const rows = await tx.staffVenue.findMany({
+          where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, opts.callerRole), { id: { in: [...siguenApagadas] } }] },
+          select: { id: true },
+        })
+        rows.forEach(row => aSuAlcance.add(row.id))
+      }
+      notRestored = faltan.map(id => ({
+        id,
+        reason: !siguenApagadas.has(id) ? 'NOT_SUSPENDED' : aSuAlcance.has(id) ? 'NO_ROOM' : 'OUT_OF_REACH',
+      }))
+    }
     const remaining = await tx.staffVenue.count({ where: APAGADOS_POR_EL_TOPE(venueId) })
-    return { restored, cap, remaining }
+    return { restored, notRestored, cap, remaining }
   })
 }
 
@@ -547,27 +579,17 @@ export async function clearPendingReconciliation(venueId: string): Promise<boole
  * are unchanged in meaning except that `current` now includes pending invites; `active` / `pending`
  * are additive so existing callers keep working.
  */
-/** Who the seat cap turned off, as the Equipo notice shows them (hz:4f44541a:D13). */
+/**
+ * Who the seat cap turned off, as the Equipo notice shows them (hz:4f44541a:D13). Who would come back is no longer guessed
+ * here: «Volver a activarlas» answers it after the click, with the reason for each one left out (parada 2, 14-dic).
+ */
 export interface SeatCapSuspended {
   total: number
   /** The most recently turned off first, at most {@link NOMBRES_EN_EL_AVISO}; `total` always counts them all. */
   people: SeatCapSuspendedPerson[]
-  /**
-   * Exactly who «Volver a activarlas» would bring back NOW for the person asking: room in the plan and their reach (Codex c3
-   * #1 and #8). The notice names them all and the button sends these ids. Only when the caller's role is known.
-   */
-  wouldRestore?: SeatCapSuspendedPerson[]
-  /**
-   * Cuántas de las `total` están al alcance de quien mira (su puesto puede asignar el de ellas), con o sin lugar. Así el aviso
-   * distingue «tienen un puesto mayor al tuyo» de «vuelven en la siguiente tanda» (Codex c4 #2). Sólo con el puesto conocido.
-   */
-  withinReach?: number
 }
 
-export async function getVenueSeatStatus(
-  venueId: string,
-  opts: { callerRole?: StaffRole } = {},
-): Promise<{
+export async function getVenueSeatStatus(venueId: string): Promise<{
   cap: number | null
   active: number
   pending: number
@@ -596,15 +618,6 @@ export async function getVenueSeatStatus(
   // Unlimited (cap null) is always allowed; otherwise allowed only while current < cap.
   const allowed = cap === null ? true : current < cap
   const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
-  if (opts.callerRole && suspendedTotal > 0) {
-    const callerRole = opts.callerRole
-    const [volverian, withinReach] = await Promise.all([
-      quienesVolverian(prisma, venueId, { callerRole }),
-      prisma.staffVenue.count({ where: { AND: [APAGADOS_POR_EL_TOPE(venueId), alAlcanceDe(venueId, callerRole)] } }),
-    ])
-    suspendedByCap.wouldRestore = volverian.people
-    suspendedByCap.withinReach = withinReach
-  }
   return { cap, active, pending, current, allowed, exempt, suspendedByCap }
 }
 

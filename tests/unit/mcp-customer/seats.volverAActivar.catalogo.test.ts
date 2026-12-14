@@ -50,7 +50,7 @@ beforeEach(async () => {
     wouldRestore: [ana],
     people: [{ id: ana, firstName: 'Ana', lastName: 'Ruiz', role: 'WAITER', since: null }],
   })
-  mockReactivate.mockResolvedValue({ restored: [ana], cap: 2, remaining: 1 })
+  mockReactivate.mockResolvedValue({ restored: [ana], notRestored: [], cap: 2, remaining: 1 })
   server = new McpServer({ name: 'equipo', version: '1' })
   configureToolCatalog(server, scope)
   registerSeatTools(server, scope)
@@ -111,6 +111,16 @@ describe('reactivate_seat_cap_suspended_users con el catálogo real', () => {
     const preview = await call({ venueId })
     expect(preview.message).toMatch(/puesto mayor/)
     expect(preview.message).not.toMatch(/mejora el plan/)
+  })
+
+  it('rumbo B: al confirmar dice quién no volvió y por qué, con lo que vio el SERVIDOR al escribir', async () => {
+    mockReactivate.mockResolvedValue({ restored: [], notRestored: [{ id: ana, reason: 'NO_ROOM' }], cap: 2, remaining: 1 })
+    const preview = await call({ venueId, staffVenueIds: [ana] })
+
+    const out = await call({ ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
+
+    expect(out.restored).toBe(0)
+    expect(out.notRestored).toEqual([{ staffVenueId: ana, reason: 'NO_ROOM', why: expect.stringMatching(/ya no cabe/) }])
   })
 
   it('nadie vuelve porque el plan está lleno: ahí sí dice que mejore el plan', async () => {
