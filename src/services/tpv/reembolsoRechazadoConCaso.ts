@@ -37,6 +37,15 @@ export function llaveDelEnvio(body: unknown, cabecera: unknown): string | undefi
 
 const texto = (v: unknown, tope = 64) => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, tope) : null)
 
+/**
+ * Codex r2 #1: tal cual llegó, como lo guarda el caso del saldo (`refundData.authorizationNumber ?? null`), para que los dos caminos den
+ * la MISMA llave aunque el valor traiga espacios.
+ */
+const talCual = (v: unknown): string | null => (v == null ? null : typeof v === 'string' ? v : String(v))
+
+/** Lo que pone la Nexgo en la autorización: no es un dato del banco con el que se pueda buscar la operación (Codex r2 #3). */
+const esMarcaDeLaNexgo = (v: unknown) => typeof v === 'string' && v.trim().toUpperCase() === 'ANGELPAY_SDK'
+
 export interface EnvioRechazado {
   /** La sucursal de la URL: la que autorizó el permiso y la que usa el servicio (Codex r1 #1), nunca la del token. */
   venueId: string
@@ -55,15 +64,34 @@ export async function abrirCasoSiLaTerminalYaDevolvio(e: EnvioRechazado): Promis
   const b = (e.body && typeof e.body === 'object' ? e.body : {}) as Record<string, unknown>
   if (!traeEvidenciaDelBanco(b.authorizationNumber, b.referenceNumber)) return false
 
-  const originalPaymentId = texto(b.originalPaymentId)
+  // El id como lo busca el servicio (sin recortar espacios): el del caso del saldo es el `id` del cobro encontrado (Codex r2 #1).
+  const originalPaymentId = typeof b.originalPaymentId === 'string' && b.originalPaymentId !== '' ? b.originalPaymentId.slice(0, 64) : null
   const cobro = originalPaymentId
     ? await prisma.payment.findFirst({
         where: { id: originalPaymentId, venueId: e.venueId },
-        select: { ...TENDER_SEMANTICS_SELECT, id: true, status: true, type: true, orderId: true, order: { select: { orderNumber: true } } },
+        select: {
+          ...TENDER_SEMANTICS_SELECT,
+          id: true,
+          status: true,
+          type: true,
+          orderId: true,
+          merchantAccountId: true,
+          order: { select: { orderNumber: true } },
+        },
       })
     : null
-  // Sin cobro no se sabe con qué se pagó: basta lo que trae del banco (el caso dice que es la terminal la que lo afirma).
-  if (cobro && !laTerminalYaDevolvio(cobro)) return false
+  if (cobro) {
+    if (!laTerminalYaDevolvio(cobro)) return false
+    // Codex r2 #2: una tarjeta histórica sin `fundsFlow` cuenta como de Avoqado para los reportes aunque se haya anotado a mano; si
+    // tampoco tiene comerciante, no pasó por una terminal.
+    if (cobro.fundsFlow == null && cobro.merchantAccountId == null) return false
+  } else {
+    // Sin cobro no se sabe con qué se pagó: hace falta algo con qué buscarla en el procesador (Codex r2 #3). La marca de la Nexgo sola
+    // no alcanza; con su referencia, sí.
+    const conQueBuscar =
+      texto(b.referenceNumber) != null || (texto(b.authorizationNumber) != null && !esMarcaDeLaNexgo(b.authorizationNumber))
+    if (!conQueBuscar) return false
+  }
 
   const cents = esCantidadPositivaEnCentavos(b.amount) ? (b.amount as number) : null
   const caso = casoDeReembolsoRechazado({
@@ -80,8 +108,8 @@ export async function abrirCasoSiLaTerminalYaDevolvio(e: EnvioRechazado): Promis
     },
     rechazo: { ...e.rechazo, message: e.rechazo.message.slice(0, 300) },
     llaveDelCliente: llaveParaLaHuella(e.llave),
-    authorizationNumber: texto(b.authorizationNumber),
-    referenceNumber: texto(b.referenceNumber),
+    authorizationNumber: talCual(b.authorizationNumber),
+    referenceNumber: talCual(b.referenceNumber),
     processor: texto(b.processor, 40),
     serial: texto(b.blumonSerialNumber, 40),
     staffId: e.staffId,

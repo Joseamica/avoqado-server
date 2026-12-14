@@ -155,3 +155,27 @@ describe('conAvisoDelCaso', () => {
     expect(conAvisoDelCaso(una)).toBe(una)
   })
 })
+
+describe('Codex r2 #4: un fallo REAL al guardar el caso llega como 500', () => {
+  it('abrirCasos falla dentro de la función de verdad → la capa contesta 500', async () => {
+    const real = jest.requireActual('@/services/tpv/reembolsoRechazadoConCaso')
+    const prisma = jest.requireMock('@/utils/prismaClient').default
+    prisma.payment = { ...(prisma.payment ?? {}), findFirst: jest.fn().mockResolvedValue(null) }
+    prisma.moneyAnomaly = { ...(prisma.moneyAnomaly ?? {}), createMany: jest.fn().mockRejectedValue(new Error('la base no contestó')) }
+    abrir.mockImplementation(real.abrirCasoSiLaTerminalYaDevolvio)
+    const next = jest.fn()
+    const peticion = req()
+    peticion.body = { ...peticion.body, referenceNumber: 'REF-1' }
+
+    await casoSiLaTerminalYaDevolvio(
+      new NotFoundError('No se encontró el cobro de este reembolso en esta sucursal.'),
+      peticion,
+      res(),
+      next,
+    )
+
+    expect(prisma.moneyAnomaly.createMany).toHaveBeenCalledTimes(1)
+    expect(next.mock.calls[0][0]).toBeInstanceOf(InternalServerError)
+    expect(next.mock.calls[0][0].statusCode).toBe(500)
+  })
+})

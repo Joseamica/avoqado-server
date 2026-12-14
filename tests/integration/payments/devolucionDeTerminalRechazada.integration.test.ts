@@ -50,7 +50,12 @@ function app(s: Seed) {
   )
   a.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const e = err as AppError
-    res.status(e.statusCode ?? 500).json({ message: e.message, ...(e.code && { code: e.code }) })
+    // La forma del manejador global (`app.ts`) para un AppError: message, code y details (Codex r2 #4).
+    res.status(e.statusCode ?? 500).json({
+      message: e.message,
+      ...(e.code && { code: e.code }),
+      ...(e.details !== undefined && { details: e.details }),
+    })
   })
   return a
 }
@@ -141,7 +146,9 @@ describe('hz:ac5a6c53:D1 · el rechazo definitivo de la terminal que ya devolvi�
     expect(caso.observedState).toMatchObject({ originalPaymentId: fantasma, cobroEncontrado: false, rechazo: { status: 404 } })
   })
 
-  it('reembolsar un reembolso de la propia terminal: 400 + el aviso, con su caso', async () => {
+  it('reembolsar un reembolso: lo frena antes la regla del saldo (le quedan $0.00) y conserva su criterio de #1097', async () => {
+    // «No se puede reembolsar un reembolso» (bajo el candado) queda detrás de la regla del saldo: a un reembolso no le queda nada por
+    // devolver. Esa regla decide su caso y aquí no lo abre (más que el cobro entero); la capa nueva no la toca.
     const s = await seed()
     const primera = await terminal(s, envio(s))
     expect(primera.status).toBe(201)
@@ -149,9 +156,9 @@ describe('hz:ac5a6c53:D1 · el rechazo definitivo de la terminal que ya devolvi�
     const r = await terminal(s, envio(s, { originalPaymentId: primera.body.data.id }))
 
     expect(r.status).toBe(400)
-    expect(r.body.message).toMatch(AVISO)
-    const [caso] = await casos(s)
-    expect(caso.observedState).toMatchObject({ originalPaymentId: primera.body.data.id, tipoDelCobro: 'REFUND' })
+    expect(r.body.message).toMatch(/sólo quedan \$0\.00 por devolver/)
+    expect(r.body.message).not.toMatch(/abrió un caso/)
+    expect(await casos(s)).toHaveLength(0)
   })
 
   it('un monto que no es un entero de centavos: el 400 de siempre ({ success: false }) + el aviso, caso sin monto', async () => {
@@ -221,6 +228,67 @@ describe('hz:ac5a6c53:D1 · el rechazo definitivo de la terminal que ya devolvi�
     const abiertos = await casos(s)
     expect(abiertos).toHaveLength(1)
     expect(abiertos[0].expectedState).toMatchObject({ quedaban: '400.00' })
+  })
+
+  it('🔴 Codex r2 #1: el MISMO envío que primero rechazó el saldo y luego otra cosa (autorización con espacios): un solo caso', async () => {
+    const s = await seed()
+    await issueRefund({
+      venueId: s.venueId,
+      paymentId: s.payments[0].id,
+      amount: 10000,
+      reason: 'OTHER',
+      staffId: s.staffId,
+      idempotencyKey: `panel-${randomUUID().slice(0, 12)}`,
+    })
+    const body = envio(s, { amount: 50000, isPartialRefund: false, authorizationNumber: '  ANGELPAY_SDK ' })
+
+    const porSaldo = await terminal(s, body)
+    expect(porSaldo.status).toBe(400)
+    expect(await casos(s)).toHaveLength(1)
+
+    // Entre el envío y su reintento el cobro deja de estar completado: el motivo cambia, el caso no se repite.
+    await prisma.payment.update({ where: { id: s.payments[0].id }, data: { status: 'FAILED' } })
+    const otra = await terminal(s, body)
+    expect(otra.status).toBe(400)
+    expect(otra.body.message).toMatch(/no quedó completado.*Avoqado ya abrió un caso/)
+    expect(await casos(s)).toHaveLength(1)
+  })
+
+  it('Codex r2 #2: una tarjeta anotada a mano antes de `fundsFlow` (sin comerciante): sin caso', async () => {
+    const s = await seed()
+    await prisma.payment.update({ where: { id: s.payments[0].id }, data: { fundsFlow: null, merchantAccountId: null } })
+
+    const r = await terminal(s, envio(s, { amount: 100.5 }))
+
+    expect(r.status).toBe(400)
+    expect(r.body).toEqual({ success: false, message: 'amount debe ser un entero seguro positivo expresado en centavos' })
+    expect(await casos(s)).toHaveLength(0)
+  })
+
+  it('Codex r2 #3: cobro no encontrado con sólo la marca de la Nexgo (sin referencia): sin caso; con su referencia, sí', async () => {
+    const s = await seed()
+    const fantasma = () => 'c' + randomUUID().replace(/-/g, '').slice(0, 24)
+
+    const sinReferencia = await terminal(s, envio(s, { originalPaymentId: fantasma(), referenceNumber: '' }))
+    expect(sinReferencia.status).toBe(404)
+    expect(sinReferencia.body.message).not.toMatch(/abrió un caso/)
+    expect(await casos(s)).toHaveLength(0)
+
+    const conReferencia = await terminal(s, envio(s, { originalPaymentId: fantasma() }))
+    expect(conReferencia.status).toBe(404)
+    expect(conReferencia.body.message).toMatch(AVISO)
+    expect(await casos(s)).toHaveLength(1)
+  })
+
+  it('con el cobro de tarjeta de Avoqado, la marca de la Nexgo sola basta (como en el saldo): el cobro trae con qué buscarla', async () => {
+    const s = await seed()
+    await prisma.payment.update({ where: { id: s.payments[0].id }, data: { status: 'FAILED' } })
+
+    const r = await terminal(s, envio(s, { referenceNumber: '' }))
+
+    expect(r.status).toBe(400)
+    expect(r.body.message).toMatch(AVISO)
+    expect(await casos(s)).toHaveLength(1)
   })
 
   it('lo que sí se anota no abre caso', async () => {
