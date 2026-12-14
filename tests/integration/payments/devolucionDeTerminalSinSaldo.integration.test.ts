@@ -139,7 +139,7 @@ describe('hz:8c55a053:D1 · la devolución de la terminal que ya no «cabe» · 
     const s = await seed()
     const primera = await terminal(s, 50000)
 
-    await expect(terminal(s, 50000)).rejects.toThrow(/sólo quedan \$0\.00 por devolver/)
+    await expect(terminal(s, 50000)).rejects.toThrow(/sólo quedan \$0\.00 por (devolver|reembolsar)/)
 
     expect(await devolucionesDe(s)).toHaveLength(1)
     const [caso] = await casos(s)

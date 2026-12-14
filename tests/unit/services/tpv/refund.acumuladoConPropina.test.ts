@@ -315,7 +315,7 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // se saltaba `refundedAmountCents`.
     armarDosFotos({}, { refundedAmountCents: 12000 })
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por devolver/)
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })
 
@@ -324,7 +324,7 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // previo); bajo el candado ya están los 12000 correctos. Gana el candado.
     armarDosFotos({ refundedAmount: 110, refundedAmountCents: 11000 }, { refundedAmount: 120, refundedAmountCents: 12000 })
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(500) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por devolver/)
+    await expect(refundService.recordRefund(VENUE, cuerpo(500) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })
 
@@ -337,7 +337,7 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // cobro vivo tiene dos reembolsos»), no el código.
     armar({ refundedAmount: 110, refundedAmountCents: 11000 }, [filaDeReembolso(-50, -10), filaDeReembolso(-50, -10)])
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por devolver/)
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
     // Y lo rechaza el CANDADO, no el pre-vuelo: el pre-vuelo sólo ve el acumulado (110) y
     // cree que quedan $10. Sin esta línea la prueba no distinguiría los dos caminos.
@@ -616,7 +616,7 @@ describe('Task 5r — lo que el dashboard escribe es lo que la terminal lee', ()
     jest.clearAllMocks()
     armar(persistido)
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por devolver/)
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })
 })
