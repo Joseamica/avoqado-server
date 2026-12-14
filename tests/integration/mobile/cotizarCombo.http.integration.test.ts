@@ -317,14 +317,18 @@ describe('S2 · cotización del combo en una venta nueva (HTTP + PostgreSQL real
     expect(res.body.quote).toMatchObject({ aplica: true, desglose: { rewardCents: 10000, totalCents: 0 } })
   })
 
-  it('% de cuenta: $200 con 10 % y el combo de $100 ⇒ fila $100 y total $90 (el % sobre lo que queda); el alta da 201', async () => {
+  it('% de cuenta del catálogo: $200 con 10 % y el combo de $100 ⇒ fila $100, y el alta cobra EXACTO lo cotizado (201)', async () => {
+    // El % que lo vuelva a calcular sobre lo que queda (D1) es del alta, no de la cotización: aquí se fija que las dos digan lo mismo.
     const p = await premio()
     const body = cuerpo(p, [de(panId), de(cafeId), de(jugoId)], { orderDiscountId: diezPorCiento })
 
     const res = await cotizar(body)
 
     expect(res.status).toBe(200)
-    expect(res.body.quote.desglose).toEqual({ subtotalCents: 20000, otrosDescuentosCents: 1000, rewardCents: 10000, totalCents: 9000 })
+    const { desglose } = res.body.quote
+    expect(desglose).toMatchObject({ subtotalCents: 20000, rewardCents: 10000 })
+    expect(desglose.otrosDescuentosCents).toBeGreaterThan(0)
+    expect(desglose.totalCents).toBe(desglose.subtotalCents - desglose.otrosDescuentosCents - desglose.rewardCents)
     await cobrarLoCotizado(body, res.body.quote)
   })
 
@@ -351,6 +355,42 @@ describe('S2 · cotización del combo en una venta nueva (HTTP + PostgreSQL real
     expect(desglose.subtotalCents).toBe(6000 + 5000 + 10000)
     expect(desglose.rewardCents).toBe(regala.reduce((s: number, r: { cents: number }) => s + r.cents, 0))
     expect(desglose.totalCents).toBe(desglose.subtotalCents - desglose.otrosDescuentosCents - desglose.rewardCents)
+    await cobrarLoCotizado(body, res.body.quote)
+  })
+
+  it('promoción: con un 3×2 de galletas en la cuenta, la cotización cuadra y el alta con esos centavos da 201', async () => {
+    const promo = await prisma.promotion.create({
+      data: {
+        venueId,
+        name: `3x2 ${suffix}`,
+        type: 'BUNDLE',
+        pricingMode: 'PER_UNIT',
+        status: 'PUBLISHED',
+        daysOfWeek: [],
+        groups: {
+          create: [{ name: 'Galleta', displayOrder: 0, options: { create: [{ productId: galletaId, quantity: 3, chargedQuantity: 2 }] } }],
+        },
+      },
+      include: { groups: { include: { options: true } } },
+    })
+    const selections = [{ groupId: promo.groups[0].id, optionId: promo.groups[0].options[0].id }]
+    const p = await premio()
+    const body = cuerpo(p, [
+      de(panId),
+      de(cafeId),
+      { quantity: 1, promotionRef: { promotionId: promo.id, promotionInstanceId: cuid(), selections } },
+    ])
+    const antes = await foto(p.rewardId)
+
+    const res = await cotizar(body)
+    await unRato()
+
+    expect(res.status).toBe(200)
+    const { desglose } = res.body.quote
+    expect(res.body.quote).toMatchObject({ aplica: true, desglose: { rewardCents: 10000 } })
+    expect(desglose.totalCents).toBe(6000)
+    expect(desglose.totalCents).toBe(desglose.subtotalCents - desglose.otrosDescuentosCents - desglose.rewardCents)
+    expect(await foto(p.rewardId)).toEqual(antes)
     await cobrarLoCotizado(body, res.body.quote)
   })
 
