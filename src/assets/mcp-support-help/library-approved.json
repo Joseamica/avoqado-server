@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T19:07:07.300Z",
-  "approvedHash": "ee441d2ee27d0b9483991513bd8e0674f06aa6f88cc8813ef3f23898bd6f2705",
+  "approvedAt": "2026-12-14T19:16:08.066Z",
+  "approvedHash": "e9bc0c1fa6b6e8a3e569b920e8e536777212f6bd9bae25465cf43255e801c3c1",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1037,7 +1037,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "e650f7a69afc588e203609662e5a3915da6b81e22dfd400158bdfdc0ffad3a9c",
+      "sha256": "be949903224210a213f647b2aee2c3084bd683af55c97bd2f12b007f8caaad14",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
