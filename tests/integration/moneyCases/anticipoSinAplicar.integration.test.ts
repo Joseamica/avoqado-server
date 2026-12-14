@@ -154,6 +154,16 @@ describe('D14 · anticipo pagado en línea que la cuenta viva no trae', () => {
     for (const o of [conAnticipo, cancelada, devuelto, devolviendose]) expect(await casosDe(o.id)).toHaveLength(0)
   })
 
+  it('🔴 (a) con holgura: el pago quedó sellado unos minutos ANTES de la cuenta que no lo vio ⇒ abre el caso', async () => {
+    const o = await cuenta((await reserva(new Date(Date.now() - HORA - 2 * 60_000))).id, new Date(Date.now() - HORA))
+
+    await abrirCasosDeAnticiposSinAplicar()
+
+    const [caso] = await casosDe(o.id)
+    expect(caso).toBeDefined()
+    expect((caso.observedState as { causa: string }).causa).toContain('después de abrir la cuenta')
+  })
+
   it('no abre la cuenta histórica: el anticipo se pagó antes de nacer la cuenta y nunca se deshizo', async () => {
     const o = await cuenta((await reserva(new Date(Date.now() - 2 * DIA))).id, new Date(Date.now() - DIA))
 

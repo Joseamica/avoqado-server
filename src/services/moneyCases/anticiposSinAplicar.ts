@@ -12,7 +12,9 @@ import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '
  *
  * Abre UN caso por cuenta cuando la reserva (de la misma sucursal) trae el anticipo por aplicar —la misma regla que la llegada,
  * `reservaTraeAnticipoPorAplicar`—, la cuenta no tiene «Pagado en línea» neto (la misma suma que el Resumen de ventas) y además:
- *  (a) el anticipo se pagó DESPUÉS de nacer la cuenta (el POS la ligó antes del pago, o el aviso del pago llegó tras la llegada); o
+ *  (a) el anticipo se pagó DESPUÉS de nacer la cuenta (el POS la ligó antes del pago, o el aviso del pago llegó tras la llegada),
+ *      con una holgura: la fecha del pago se sella antes de que su escritura espere a la cuenta (o es la del procesador), así que
+ *      puede quedar unos instantes ANTES de la cuenta que no lo vio; o
  *  (b) la cuenta ya trae el reverso de «Deshacer llegada» y está viva otra vez (un cobro tardío la reabrió).
  * Esas dos dejan fuera las cuentas de antes de D14, que nunca traían el anticipo. Una cuenta de $0 no abre (la llegada tampoco le aplica
  * nada). Lee un dato ya guardado: una caída nunca pierde el caso, y su llave nunca se repite ni se reabre.
@@ -22,6 +24,12 @@ export const llaveDeAnticipoSinAplicar = (orderId: string) => `anticipo-sin-apli
 
 /** Cuántos días atrás mira, por la fecha en que nació la cuenta. Cubre un vigilante caído casi un mes. */
 export const DIAS_DE_ANTICIPOS_SIN_APLICAR = 30
+
+/**
+ * Holgura de (a). El POS ya no liga una cuenta a una reserva con el anticipo pagado y la llegada lo aplica, así que una cuenta viva
+ * sin anticipo cuyo pago tiene fecha de minutos antes sólo puede ser la que no lo alcanzó a ver.
+ */
+export const HOLGURA_DEL_PAGO_MIN = 15
 
 /** Tope por corrida: lo que no cabe entra en la siguiente (cada 6 h). */
 export const ANTICIPOS_POR_CORRIDA = 500
@@ -87,7 +95,7 @@ export async function abrirCasosDeAnticiposSinAplicarEn(db: Pick<Prisma.Transact
        AND res."venueId" = "Order"."venueId"
        AND res."depositStatus" = 'PAID' AND res."refundStatus" IS NULL AND res."depositAmount" > 0
        AND COALESCE(anticipo.aplicado, 0) = 0
-       AND (res."depositPaidAt" > "Order"."createdAt" OR ${DESHECHA})
+       AND (res."depositPaidAt" > "Order"."createdAt" - make_interval(mins => ${HOLGURA_DEL_PAGO_MIN}) OR ${DESHECHA})
        AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || "Order".id AND m.category = $4)
      ORDER BY "Order"."createdAt", "Order".id
      LIMIT ${ANTICIPOS_POR_CORRIDA}`,
@@ -99,7 +107,9 @@ export async function abrirCasosDeAnticiposSinAplicarEn(db: Pick<Prisma.Transact
   return abrirCasos(
     db,
     filas.map((r): CasoNuevo => {
-      const pagadoDespues = r.deposito_pagado !== null && new Date(r.deposito_pagado) > new Date(r.cuenta_abierta)
+      const pagadoDespues =
+        r.deposito_pagado !== null &&
+        new Date(r.deposito_pagado).getTime() > new Date(r.cuenta_abierta).getTime() - HOLGURA_DEL_PAGO_MIN * 60_000
       const causa = [r.deshecha ? CAUSA_DESHECHA : null, pagadoDespues ? CAUSA_PAGADO_DESPUES : null].filter(Boolean).join(' · ')
       return {
         category: CATEGORIA_ANTICIPO_SIN_APLICAR,
