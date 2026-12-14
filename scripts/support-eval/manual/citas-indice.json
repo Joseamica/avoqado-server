@@ -93,6 +93,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt": [
       {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
         "pagina": "android/cobro/sucursal-que-no-vende",
         "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b"
       },
@@ -107,6 +111,10 @@
       {
         "pagina": "android/reportes/dia-de-negocio",
         "sourceRef": "19f8accb6d6c00a89ef833c85fd6f364cc8df725"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -709,6 +717,16 @@
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
         "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/PermissionOverrideRepository.kt": [
+      {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt": [
@@ -1382,6 +1400,14 @@
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt": [
+      {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
         "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
@@ -2583,6 +2609,10 @@
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
       {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
         "pagina": "android/ayuda/ver-version-de-la-app",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -2705,6 +2735,10 @@
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       },
       {
         "pagina": "windows/ayuda/pantalla-lenta-o-trabada",
@@ -2863,6 +2897,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt": [
       {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
         "pagina": "android/ayuda/ver-version-de-la-app",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -2897,6 +2935,10 @@
       {
         "pagina": "android/reservas/crear-cita",
         "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       },
       {
         "pagina": "windows/ayuda/ver-version-de-la-app",
@@ -5247,6 +5289,10 @@
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
       {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
         "pagina": "android/ayuda/ver-version-de-la-app",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -5365,6 +5411,10 @@
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       },
       {
         "pagina": "windows/ayuda/pantalla-lenta-o-trabada",
@@ -5633,6 +5683,16 @@
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/CambioDeModo.kt": [
+      {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/EnElPanelWeb.kt": [
       {
         "pagina": "android/clientes/pantalla-del-cliente",
@@ -5657,6 +5717,10 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt": [
       {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
         "pagina": "android/lealtad/canjear-puntos",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
@@ -5667,6 +5731,10 @@
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -5682,6 +5750,14 @@
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PosModeManager.kt": [
+      {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
@@ -5717,6 +5793,16 @@
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
         "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt": [
+      {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt": [
@@ -6555,12 +6641,20 @@
     ],
     "avoqado-android:avoqado-server/src/lib/permissions.ts": [
       {
+        "pagina": "android/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
+      },
+      {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "893df2a8d057c942071e6d66c12cc135cf0e807c"
+      },
+      {
+        "pagina": "windows/ayuda/cambiar-modo-del-aparato",
+        "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",

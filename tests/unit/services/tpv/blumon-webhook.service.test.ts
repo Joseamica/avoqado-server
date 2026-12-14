@@ -5,6 +5,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
     payment: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -19,8 +20,12 @@ jest.mock('@/utils/prismaClient', () => ({
 // Codex R12-10: los escritores de Blumon parchan `processorData` con un `||` ATÓMICO en Postgres, nunca con un `update` desde
 // una copia leída antes. Lo que se afirma es el SQL del parche (llaves propias) y que `payment.update` no se toca.
 const mockedExecuteRaw = prisma.$executeRaw as unknown as jest.Mock
+const mockedQueryRaw = (prisma as any).$queryRaw as jest.Mock
 const sqlDelParche = () =>
   mockedExecuteRaw.mock.calls.map(([strings, ...values]: [TemplateStringsArray, ...unknown[]]) => ({ sql: strings.join('?'), values }))
+/** hz:485ef8e6:D1: el ligado es UNA sentencia (bloquea la fila, lee su número y parcha sólo si está vacío o es el mismo). */
+const sqlDelLigado = () =>
+  mockedQueryRaw.mock.calls.map(([strings, ...values]: [TemplateStringsArray, ...unknown[]]) => ({ sql: strings.join('?'), values }))
 const mockedPaymentFindFirst = prisma.payment.findFirst as jest.Mock
 // Matching resolves candidates per tier via findMany (deterministic tiered
 // matching, 2026-07-18) — the payload below is identified by operationNumber,
@@ -39,12 +44,18 @@ const mockedProviderEventLogUpdate = prisma.providerEventLog.update as jest.Mock
  */
 describe('reconcileBlumonEvent — tip is part of the charged amount', () => {
   beforeEach(() => {
-    ;[mockedPaymentFindFirst, mockedPaymentFindMany, mockedPaymentUpdate, mockedProviderEventLogUpdate, mockedExecuteRaw].forEach(m =>
-      m.mockReset(),
-    )
+    ;[
+      mockedPaymentFindFirst,
+      mockedPaymentFindMany,
+      mockedPaymentUpdate,
+      mockedProviderEventLogUpdate,
+      mockedExecuteRaw,
+      mockedQueryRaw,
+    ].forEach(m => m.mockReset())
     mockedPaymentUpdate.mockResolvedValue({})
     mockedProviderEventLogUpdate.mockResolvedValue({})
     mockedExecuteRaw.mockResolvedValue(1)
+    mockedQueryRaw.mockResolvedValue([{ written: 1, op: null }])
   })
 
   const tippedPayload = {
@@ -74,10 +85,10 @@ describe('reconcileBlumonEvent — tip is part of the charged amount', () => {
     expect(result.paymentId).toBe('pay_tip')
     // R12-10: parche atómico con las llaves de Blumon, idempotente por `blumonWebhookReceived` en la MISMA sentencia.
     expect(mockedPaymentUpdate).not.toHaveBeenCalled()
-    const [parche] = sqlDelParche()
-    expect(parche.sql).toMatch(/UPDATE "Payment"[\s\S]*END \|\| \?::jsonb[\s\S]*"processorData" \? \?/)
-    expect(parche.values).toEqual(expect.arrayContaining(['pay_tip', 'blumonWebhookReceived']))
-    expect(JSON.parse(parche.values[0] as string)).toMatchObject({
+    const [parche] = sqlDelLigado()
+    expect(parche.sql).toMatch(/FOR NO KEY UPDATE[\s\S]*UPDATE "Payment"[\s\S]*\|\| \?::jsonb[\s\S]*pd \? 'blumonWebhookReceived'/)
+    expect(parche.values).toEqual(expect.arrayContaining(['pay_tip', '20294305']))
+    expect(JSON.parse(parche.values.find(v => typeof v === 'string' && v.startsWith('{')) as string)).toMatchObject({
       blumonOperationNumber: 20294305,
       blumonAuthCode: 'AUTH123',
       blumonMembership: 'MEMB1',
