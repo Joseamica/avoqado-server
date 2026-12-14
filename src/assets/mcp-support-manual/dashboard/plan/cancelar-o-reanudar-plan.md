@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 06999fd57049d852b49dcf2335565dfa69f4f707
+sourceRef: 4d6d7b066c71723f1bb736527fdae8b8bf0cc850
 browserTested: 2026-12-14
 keywords:
   - cancelar plan
