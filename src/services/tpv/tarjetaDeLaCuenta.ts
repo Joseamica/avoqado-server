@@ -38,8 +38,12 @@ export interface TarjetaDeLaCuenta {
   pagado: number
   enCurso: number
   restante: number
-  /** hz:80ad6cb1:D2 (Codex c-plan-b #1): las cuentas de las que nació ésta por rondas tardías (la lectura de la TPV lo agrega). */
-  origenes?: string[]
+  /** hz:80ad6cb1:D2 (Codex c-plan-b #1): las cuentas de las que nació ésta por rondas tardías (la lectura de la TPV lo agrega); `null` = no se pudieron leer. */
+  origenes?: string[] | null
+  /** El aparato que abrió esta cuenta aparte con su ronda tardía: la TPV sólo usa [origenes] si es ella. `null` si no nació así. */
+  aparatoDeOrigen?: string | null
+  /** true = no se pudieron leer [origenes] (la cuenta se lee igual): la TPV no cobra esta cuenta con tarjeta. */
+  origenesIncompletos?: boolean
 }
 
 type DecimalLike = Prisma.Decimal | number | string | null | undefined

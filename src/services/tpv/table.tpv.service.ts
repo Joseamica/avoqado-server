@@ -603,27 +603,31 @@ export async function cadenaDeRondaTardia(
 }
 
 /**
- * hz:80ad6cb1:D2 (Codex c-plan-b #1): las cuentas de las que nació `cuenta` por rondas tardías (de cualquier aparato), de la más
- * cercana a la más lejana. El cobro sin red de una de ellas cae en la última cuenta aparte de su cadena (`cuentaAparteDelCobroTardio`):
- * la TPV no cobra con tarjeta la cuenta aparte mientras tenga efectivo propio de alguna sin subir. Una lectura por eslabón y sólo si la
- * cuenta nació así (casi siempre ninguna); mismo tope que la cadena.
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r4 #5): las cuentas de las que nació `cuenta` por rondas tardías del aparato que la abrió
+ * (`aparato`), de la más cercana a la más lejana. El cobro sin red de ESE aparato a una de ellas cae en la última cuenta aparte de su
+ * cadena (`cuentaAparteDelCobroTardio`, que sigue sólo los eslabones de ese aparato): la TPV no cobra con tarjeta la cuenta aparte
+ * mientras tenga efectivo propio de alguna sin subir. El recorrido para en el primer eslabón que abrió otro aparato (el efectivo de ése
+ * no llega aquí) o en una cuenta que no es de la sucursal. Una lectura por eslabón y sólo si la cuenta nació así; mismo tope que la
+ * cadena.
  */
 export async function origenesDeRondaTardia(
   db: Prisma.TransactionClient,
   venueId: string,
-  padre: string | null | undefined,
-): Promise<string[]> {
+  cuenta: { rondaTardiaDeId?: string | null; rondaTardiaAparato?: string | null },
+): Promise<{ origenes: string[]; aparato: string | null }> {
+  const aparato = cuenta.rondaTardiaAparato ?? null
   const origenes: string[] = []
-  let actual = padre ?? null
+  let actual = aparato ? (cuenta.rondaTardiaDeId ?? null) : null
   while (actual && origenes.length < ESLABONES_MAX && !origenes.includes(actual)) {
-    origenes.push(actual)
-    const fila: { rondaTardiaDeId: string | null } | null = await db.order.findFirst({
+    const fila: { rondaTardiaDeId: string | null; rondaTardiaAparato: string | null } | null = await db.order.findFirst({
       where: { id: actual, venueId },
-      select: { rondaTardiaDeId: true },
+      select: { rondaTardiaDeId: true, rondaTardiaAparato: true },
     })
-    actual = fila?.rondaTardiaDeId ?? null
+    if (!fila) break
+    origenes.push(actual)
+    actual = fila.rondaTardiaAparato === aparato ? fila.rondaTardiaDeId : null
   }
-  return origenes
+  return { origenes, aparato }
 }
 
 /** La cuenta todavía debe: viva (no cerrada ni anulada) y sin pagar. */

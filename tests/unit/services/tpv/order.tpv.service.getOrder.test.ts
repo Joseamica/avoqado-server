@@ -226,6 +226,7 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       enCurso: 0,
       restante: 103,
       origenes: [],
+      aparatoDeOrigen: null,
     })
     expect(result.amount_left).toBe(103)
     // Una cuenta que no nació de una ronda tardía no cuesta ninguna lectura de más.
@@ -235,23 +236,73 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
   it('hz:80ad6cb1:D2 (Codex c-plan-b #1): la cuenta aparte dice de qué cuentas nació, de la más cercana a la más lejana', async () => {
     const findFirst = (prisma as any).order.findFirst as jest.Mock
     findFirst.mockReset()
-    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A' }))
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
     findFirst.mockImplementation(async ({ where }: any) =>
-      where.id === 'cuenta-A' ? { rondaTardiaDeId: 'cuenta-A0' } : where.id === 'cuenta-A0' ? { rondaTardiaDeId: null } : null,
+      where.id === 'cuenta-A'
+        ? { rondaTardiaDeId: 'cuenta-A0', rondaTardiaAparato: 'TPV-1' }
+        : where.id === 'cuenta-A0'
+          ? { rondaTardiaDeId: null, rondaTardiaAparato: null }
+          : null,
     )
 
     const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
 
     expect(result.tarjeta.origenes).toEqual(['cuenta-A', 'cuenta-A0'])
+    expect(result.tarjeta.aparatoDeOrigen).toBe('TPV-1')
     // Por sucursal (tenant) en cada eslabón.
     for (const [arg] of findFirst.mock.calls) expect(arg.where.venueId).toBe(VENUE_ID)
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-r4 #5): la lista para en el eslabón que abrió OTRO aparato (su efectivo no cae aquí)', async () => {
+    const findFirst = (prisma as any).order.findFirst as jest.Mock
+    findFirst.mockReset()
+    // C nació de B (por TPV-1); B nació de A, pero esa ronda la mandó TPV-2.
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-B', rondaTardiaAparato: 'TPV-1' }))
+    findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'cuenta-B'
+        ? { rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-2' }
+        : { rondaTardiaDeId: null, rondaTardiaAparato: null },
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toEqual(['cuenta-B'])
+    expect(result.tarjeta.aparatoDeOrigen).toBe('TPV-1')
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-r4 #5): un origen que no es de la sucursal no entra a la lista', async () => {
+    const findFirst = (prisma as any).order.findFirst as jest.Mock
+    findFirst.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-ajena', rondaTardiaAparato: 'TPV-1' }))
+    findFirst.mockResolvedValue(null)
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toEqual([])
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-r4 #6): si buscar los orígenes falla, la cuenta se lee igual y la tarjeta va sin ellos (null)', async () => {
+    const findFirst = (prisma as any).order.findFirst as jest.Mock
+    findFirst.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
+    findFirst.mockRejectedValue(new Error('se cayó la base'))
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toBeNull()
+    expect(result.tarjeta.aparatoDeOrigen).toBeNull()
+    expect(result.tarjeta.origenesIncompletos).toBe(true)
+    expect(result.tarjeta.restante).toBeDefined()
   })
 
   it('hz:80ad6cb1:D2: una cadena que se muerde la cola termina (cada cuenta una vez)', async () => {
     const findFirst = (prisma as any).order.findFirst as jest.Mock
     findFirst.mockReset()
-    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A' }))
-    findFirst.mockImplementation(async ({ where }: any) => ({ rondaTardiaDeId: where.id === 'cuenta-A' ? 'cuenta-B' : 'cuenta-A' }))
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
+    findFirst.mockImplementation(async ({ where }: any) => ({
+      rondaTardiaDeId: where.id === 'cuenta-A' ? 'cuenta-B' : 'cuenta-A',
+      rondaTardiaAparato: 'TPV-1',
+    }))
 
     const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
 

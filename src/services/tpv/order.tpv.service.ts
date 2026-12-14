@@ -449,21 +449,29 @@ export async function getOrder(
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
-    tarjeta: await conOrigenes(tarjetaParaLaTerminal(order), venueId, order.rondaTardiaDeId),
+    tarjeta: await conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
   }
 }
 
 /**
- * hz:80ad6cb1:D2 (Codex c-plan-b #1): la tarjeta dice de qué cuentas nació esta cuenta aparte, aunque a la TPV todavía no le llegue el
- * acuse de la ronda que la abrió. Sin tarjeta (no se pudo armar), nada.
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r4 #5 y #6): la tarjeta dice de qué cuentas nació esta cuenta aparte y qué aparato la abrió,
+ * aunque a la TPV todavía no le llegue el acuse de la ronda. Si buscarlas falla, la cuenta se lee igual (las apps que no usan el campo
+ * no se enteran) con `origenesIncompletos: true`: la TPV no cobra con tarjeta lo que no pudo confirmar (un campo aparte, para que
+ * una TPV nueva contra un SERVIDOR viejo, que no manda ninguno de los dos, siga cobrando). Sin tarjeta (no se pudo armar), nada.
  */
 async function conOrigenes(
   tarjeta: TarjetaDeLaCuenta | null,
   venueId: string,
-  rondaTardiaDeId: string | null | undefined,
+  cuenta: { id: string; rondaTardiaDeId?: string | null; rondaTardiaAparato?: string | null },
 ): Promise<TarjetaDeLaCuenta | null> {
   if (!tarjeta) return null
-  return { ...tarjeta, origenes: await origenesDeRondaTardia(prisma, venueId, rondaTardiaDeId) }
+  try {
+    const { origenes, aparato } = await origenesDeRondaTardia(prisma, venueId, cuenta)
+    return { ...tarjeta, origenes, aparatoDeOrigen: aparato }
+  } catch (error) {
+    logger.warn(`⚠️ [GET ORDER] No se pudieron leer las cuentas de origen de ${cuenta.id}; la tarjeta va sin ellas`, { error })
+    return { ...tarjeta, origenes: null, aparatoDeOrigen: null, origenesIncompletos: true }
+  }
 }
 
 /**
