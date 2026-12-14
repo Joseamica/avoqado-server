@@ -65,6 +65,7 @@ import {
 } from '../shared/repartoDescuento'
 import { conMarcaDeVales } from '../shared/cuentaConVales'
 import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
+import { origenesDeRondaTardia } from './table.tpv.service'
 import {
   conservarDescuentoHistorico,
   filasDeLaOrden,
@@ -448,8 +449,21 @@ export async function getOrder(
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
-    tarjeta: tarjetaParaLaTerminal(order),
+    tarjeta: await conOrigenes(tarjetaParaLaTerminal(order), venueId, order.rondaTardiaDeId),
   }
+}
+
+/**
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1): la tarjeta dice de qué cuentas nació esta cuenta aparte, aunque a la TPV todavía no le llegue el
+ * acuse de la ronda que la abrió. Sin tarjeta (no se pudo armar), nada.
+ */
+async function conOrigenes(
+  tarjeta: TarjetaDeLaCuenta | null,
+  venueId: string,
+  rondaTardiaDeId: string | null | undefined,
+): Promise<TarjetaDeLaCuenta | null> {
+  if (!tarjeta) return null
+  return { ...tarjeta, origenes: await origenesDeRondaTardia(prisma, venueId, rondaTardiaDeId) }
 }
 
 /**

@@ -25,6 +25,7 @@ jest.mock('@/utils/prismaClient', () => ({
   default: {
     order: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
     },
     // Pedidos en línea fase 2: la lectura de la TPV pregunta si la cuenta es un pedido con tarjeta; aquí no lo es.
     onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -224,8 +225,37 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       pagado: 0,
       enCurso: 0,
       restante: 103,
+      origenes: [],
     })
     expect(result.amount_left).toBe(103)
+    // Una cuenta que no nació de una ronda tardía no cuesta ninguna lectura de más.
+    expect((prisma as any).order.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-plan-b #1): la cuenta aparte dice de qué cuentas nació, de la más cercana a la más lejana', async () => {
+    const findFirst = (prisma as any).order.findFirst as jest.Mock
+    findFirst.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A' }))
+    findFirst.mockImplementation(async ({ where }: any) =>
+      where.id === 'cuenta-A' ? { rondaTardiaDeId: 'cuenta-A0' } : where.id === 'cuenta-A0' ? { rondaTardiaDeId: null } : null,
+    )
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toEqual(['cuenta-A', 'cuenta-A0'])
+    // Por sucursal (tenant) en cada eslabón.
+    for (const [arg] of findFirst.mock.calls) expect(arg.where.venueId).toBe(VENUE_ID)
+  })
+
+  it('hz:80ad6cb1:D2: una cadena que se muerde la cola termina (cada cuenta una vez)', async () => {
+    const findFirst = (prisma as any).order.findFirst as jest.Mock
+    findFirst.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A' }))
+    findFirst.mockImplementation(async ({ where }: any) => ({ rondaTardiaDeId: where.id === 'cuenta-A' ? 'cuenta-B' : 'cuenta-A' }))
+
+    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+
+    expect(result.tarjeta.origenes).toEqual(['cuenta-A', 'cuenta-B'])
   })
 
   it('hz:80ad6cb1:D2: si la tarjeta no se puede armar, sale null y la lectura con la que se cobra sigue igual', async () => {

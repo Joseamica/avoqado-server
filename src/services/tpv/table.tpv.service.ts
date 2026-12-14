@@ -602,6 +602,30 @@ export async function cadenaDeRondaTardia(
   return cadena
 }
 
+/**
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1): las cuentas de las que nació `cuenta` por rondas tardías (de cualquier aparato), de la más
+ * cercana a la más lejana. El cobro sin red de una de ellas cae en la última cuenta aparte de su cadena (`cuentaAparteDelCobroTardio`):
+ * la TPV no cobra con tarjeta la cuenta aparte mientras tenga efectivo propio de alguna sin subir. Una lectura por eslabón y sólo si la
+ * cuenta nació así (casi siempre ninguna); mismo tope que la cadena.
+ */
+export async function origenesDeRondaTardia(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  padre: string | null | undefined,
+): Promise<string[]> {
+  const origenes: string[] = []
+  let actual = padre ?? null
+  while (actual && origenes.length < ESLABONES_MAX && !origenes.includes(actual)) {
+    origenes.push(actual)
+    const fila: { rondaTardiaDeId: string | null } | null = await db.order.findFirst({
+      where: { id: actual, venueId },
+      select: { rondaTardiaDeId: true },
+    })
+    actual = fila?.rondaTardiaDeId ?? null
+  }
+  return origenes
+}
+
 /** La cuenta todavía debe: viva (no cerrada ni anulada) y sin pagar. */
 export function cuentaQueDebe(c: { status: string; paymentStatus: string }): boolean {
   return !(ESTADOS_FUERA_DE_LA_MESA as readonly string[]).includes(c.status) && c.paymentStatus !== 'PAID'

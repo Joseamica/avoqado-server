@@ -38,6 +38,8 @@ export interface TarjetaDeLaCuenta {
   pagado: number
   enCurso: number
   restante: number
+  /** hz:80ad6cb1:D2 (Codex c-plan-b #1): las cuentas de las que nació ésta por rondas tardías (la lectura de la TPV lo agrega). */
+  origenes?: string[]
 }
 
 type DecimalLike = Prisma.Decimal | number | string | null | undefined
