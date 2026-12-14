@@ -288,12 +288,39 @@ export interface DevolucionSinRegistrar {
 /** El detalle es para leerse, no para recalcular: con más de 20 devoluciones previas se guardan las primeras y el total. */
 const DEVOLUCIONES_EN_EL_CASO = 20
 
-export function casoDeDevolucionSinRegistrar(d: DevolucionSinRegistrar): CasoNuevo {
+/**
+ * ¿La terminal trae algo del banco? Basta UNA de las dos (la PAX puede mandar la autorización vacía, Codex r3 #1 de #1097); sin
+ * ninguna no hay nada que diga que el banco devolvió (r4 #1), y la marca «OFFLINE» del chip en cualquiera es sin banco (r2 #3: la PAX
+ * 1.2.0 la pone en las dos). La comparten el rechazo por saldo y los demás rechazos (hz:ac5a6c53:D1).
+ */
+export function traeEvidenciaDelBanco(aut: unknown, ref: unknown): boolean {
+  const sinBanco = (v: unknown) => typeof v === 'string' && /^offline/i.test(v.trim())
+  const delBanco = (v: unknown) => typeof v === 'string' && v.trim() !== '' && !sinBanco(v)
+  return !sinBanco(aut) && !sinBanco(ref) && (delBanco(aut) || delBanco(ref))
+}
+
+/** hz:ac5a6c53:D1 (Codex r1 #5): la llave del cliente, preparada igual para todo caso de la terminal (saldo y demás rechazos). */
+export function llaveParaLaHuella(v: unknown): string | null {
+  return typeof v === 'string' ? v.trim().slice(0, 64) || null : null
+}
+
+/**
+ * La llave del caso: huella del envío (negocio, cobro, monto, autorización, referencia y la llave del cliente). La comparten el rechazo
+ * por saldo y los demás rechazos (hz:ac5a6c53:D1): el mismo envío nunca abre dos casos, venga por donde venga.
+ */
+export function llaveDeDevolucionSinRegistrar(d: {
+  venueId: string
+  originalPaymentId: string | null
+  terminalRefundCents: number | string
+  authorizationNumber: string | null
+  referenceNumber: string | null
+  llaveDelCliente: string | null
+}): string {
   const huella = createHash('sha256')
     .update(
       [
         d.venueId,
-        d.originalPaymentId,
+        d.originalPaymentId ?? '',
         d.terminalRefundCents,
         d.authorizationNumber ?? '',
         d.referenceNumber ?? '',
@@ -302,6 +329,10 @@ export function casoDeDevolucionSinRegistrar(d: DevolucionSinRegistrar): CasoNue
     )
     .digest('hex')
     .slice(0, 40)
+  return `tpv-devolucion-sin-registrar:${huella}`
+}
+
+export function casoDeDevolucionSinRegistrar(d: DevolucionSinRegistrar): CasoNuevo {
   const pesos = (cents: number) => (Math.max(0, cents) / 100).toFixed(2)
   // Codex r3 #2 y r4 #2: primero las que comparten autorización Y referencia con este envío, luego las que comparten una, así el
   // tope de DEVOLUCIONES_EN_EL_CASO nunca deja fuera a la que lo explicaría.
@@ -311,7 +342,7 @@ export function casoDeDevolucionSinRegistrar(d: DevolucionSinRegistrar): CasoNue
   const completadas = d.filas.filter(f => f.status === 'COMPLETED').sort((a, b) => coincide(b) - coincide(a))
   return {
     category: CATEGORIA_DEVOLUCION_SIN_REGISTRAR,
-    key: `tpv-devolucion-sin-registrar:${huella}`,
+    key: llaveDeDevolucionSinRegistrar(d),
     venueId: d.venueId,
     amount: pesos(d.terminalRefundCents),
     expectedState: {
@@ -339,6 +370,64 @@ export function casoDeDevolucionSinRegistrar(d: DevolucionSinRegistrar): CasoNue
         referenceNumber: f.referenceNumber ?? null,
       })),
       devolucionesAntesTotal: completadas.length,
+      llaveDeLaTerminal: d.llaveDelCliente,
+      authorizationNumber: d.authorizationNumber,
+      referenceNumber: d.referenceNumber,
+      processor: d.processor,
+      serial: d.serial,
+      staffId: d.staffId,
+    },
+  }
+}
+
+/**
+ * hz:ac5a6c53:D1 · Lo demás que Avoqado le rechaza para siempre (400/404/422) a la terminal que dice que ya devolvió: cobro no
+ * encontrado, no completado, «reembolsar un reembolso», un monto que no se puede leer. Ahí no se anota nada, pero el dinero pudo haber
+ * salido: queda un caso. Es la terminal la que lo afirma (Codex r1 #2: la Nexgo manda `ANGELPAY_SDK` y la referencia de la VENTA), así
+ * que el caso pide confirmarlo en el portal del procesador. Misma categoría y misma llave que el del saldo: un envío, un caso.
+ */
+export interface ReembolsoRechazado {
+  venueId: string
+  /** Lo que mandó la terminal (sin cobro, tal cual llegó, recortado). */
+  originalPaymentId: string | null
+  /** Null cuando la terminal mandó un monto que no es un entero de centavos. */
+  terminalRefundCents: number | null
+  montoTalCualLlego: unknown
+  cobro: { encontrado: boolean; status: string | null; type: string | null; orderId: string | null; orderNumber: string | null }
+  rechazo: { status: number; message: string; code: string | null }
+  llaveDelCliente: string | null
+  authorizationNumber: string | null
+  referenceNumber: string | null
+  processor: string | null
+  serial: string | null
+  staffId: string | null
+}
+
+export function casoDeReembolsoRechazado(d: ReembolsoRechazado): CasoNuevo {
+  const monto = d.terminalRefundCents == null ? null : (d.terminalRefundCents / 100).toFixed(2)
+  return {
+    category: CATEGORIA_DEVOLUCION_SIN_REGISTRAR,
+    key: llaveDeDevolucionSinRegistrar({ ...d, terminalRefundCents: d.terminalRefundCents ?? String(d.montoTalCualLlego) }),
+    venueId: d.venueId,
+    amount: monto,
+    expectedState: {
+      orderId: d.cobro.orderId,
+      orderNumber: d.cobro.orderNumber,
+      monto,
+      evidencia: 'LA_TERMINAL_LO_AFIRMA',
+      motivo:
+        `La terminal informa que ya devolvió este dinero a la tarjeta, pero Avoqado rechazó su registro: «${d.rechazo.message}». ` +
+        'No se anotó. Confirmar la devolución en el portal del procesador (autorización y referencia de abajo) y, si salió, ' +
+        'registrarla en el panel o explicarla con el negocio.',
+    },
+    observedState: {
+      originalPaymentId: d.originalPaymentId,
+      cobroEncontrado: d.cobro.encontrado,
+      estadoDelCobro: d.cobro.status,
+      tipoDelCobro: d.cobro.type,
+      terminalRefundCents: d.terminalRefundCents,
+      montoTalCualLlego: d.terminalRefundCents == null ? String(d.montoTalCualLlego).slice(0, 40) : undefined,
+      rechazo: { status: d.rechazo.status, code: d.rechazo.code },
       llaveDeLaTerminal: d.llaveDelCliente,
       authorizationNumber: d.authorizationNumber,
       referenceNumber: d.referenceNumber,
