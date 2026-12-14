@@ -565,15 +565,16 @@ export async function assignToVenue(staffId: string, venueId: string, role: Staf
     freedPinByStaffId = await upsertAssignmentsAtomically(venueId, [{ staffId, role, pin }])
   } catch (error) {
     // Plazo vencido (503): pudo vencer con el COMMIT ya hecho. Sin guardar quién lo intentó, una asignación que sí quedó no
-    // tendría rastro en la bitácora (Codex r1 #3): se anota como «sin confirmar», no como hecha.
+    // tendría rastro en la bitácora (Codex r1 #3): se anota con su PROPIA acción, para que nadie lea «Rol asignado» de algo que quizá no se
+    // guardó (Codex r2).
     if (error instanceof ServiceUnavailableError) {
       void logAction({
         staffId: performedBy ?? null,
         venueId,
-        action: 'STAFF_ROLE_ASSIGNED',
+        action: 'STAFF_ROLE_ASSIGN_UNCONFIRMED',
         entity: 'Staff',
         entityId: staffId,
-        data: { venueId, role, unconfirmed: true },
+        data: { venueId, role },
       })
     }
     throw error

@@ -80,9 +80,9 @@ describe('assignToVenue (SUPERADMIN) — D11', () => {
     expect(err.statusCode).toBe(503)
     expect(m.$transaction).toHaveBeenCalledTimes(1)
     // pudo vencer con el COMMIT hecho: queda rastro «sin confirmar» (Codex r1 #3)
-    expect(logAction).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'STAFF_ROLE_ASSIGNED', data: expect.objectContaining({ unconfirmed: true }) }),
-    )
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_ROLE_ASSIGN_UNCONFIRMED' }))
+    // y nunca con la acción de «asignado»: el panel la lee como hecha (Codex r2)
+    expect(logAction).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'STAFF_ROLE_ASSIGNED' }))
   })
 
   it('si la ficha del PIN fue reactivada en medio (D12), 409 y no se libera ni se asigna', async () => {
@@ -93,10 +93,10 @@ describe('assignToVenue (SUPERADMIN) — D11', () => {
     expect(tx.staffVenue.upsert).not.toHaveBeenCalled()
   })
 
-  it('una asignación normal guarda su registro de bitácora sin la marca «sin confirmar»', async () => {
+  it('una asignación normal guarda su registro de bitácora y sin la acción «sin confirmar»', async () => {
     await assignToVenue('s1', 'v1', 'WAITER' as any, '1234', 'admin-1')
     const llamada = (logAction as jest.Mock).mock.calls[0][0]
-    expect(llamada.data.unconfirmed).toBeUndefined()
+    expect(llamada.action).toBe('STAFF_ROLE_ASSIGNED')
     expect(llamada.data.freedPinFromStaffId).toBe('otra')
   })
 
