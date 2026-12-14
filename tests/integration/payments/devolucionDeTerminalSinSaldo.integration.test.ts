@@ -87,7 +87,7 @@ const acumulado = async (s: Seed) => {
   return (cobro.processorData as { refundedAmountCents?: number; isFullyRefunded?: boolean }) ?? {}
 }
 const NO_CABE =
-  /No se pudo anotar la devolución de \$500\.00: de este cobro sólo quedan \$400\.00 por devolver, porque otra devolución se registró antes\. Avoqado ya abrió un caso/
+  /No se pudo anotar el reembolso de \$500\.00: de este cobro sólo quedan \$400\.00 por reembolsar, porque otro reembolso se registró antes\. Avoqado ya abrió un caso/
 
 afterAll(async () => {
   for (const s of fixtures) {

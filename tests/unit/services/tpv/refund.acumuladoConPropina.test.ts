@@ -254,7 +254,7 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // D1: el cajero lee en español cuánto pidió, cuánto queda y qué pasó. hz:8c55a053:D1: la terminal YA devolvió a la tarjeta,
     // así que además abre su caso de dinero.
     await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(
-      'No se pudo anotar la devolución de $10.00: de este cobro sólo quedan $0.00 por devolver, porque otra devolución se registró antes. Avoqado ya abrió un caso para revisarla con tu gerente',
+      'No se pudo anotar el reembolso de $10.00: de este cobro sólo quedan $0.00 por reembolsar, porque otro reembolso se registró antes. Avoqado ya abrió un caso para revisarlo con tu gerente',
     )
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
     expect((prismaMock as any).moneyAnomaly.createMany).toHaveBeenCalledTimes(1)
@@ -702,7 +702,7 @@ describe('hz:8c55a053:D1 · la devolución de la terminal que no se pudo anotar 
 
     await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toMatchObject({
       statusCode: 500,
-      message: expect.stringMatching(/La terminal lo volverá a intentar sola: NO la repitas/),
+      message: expect.stringMatching(/La terminal lo volverá a intentar sola: NO lo repitas/),
     })
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })

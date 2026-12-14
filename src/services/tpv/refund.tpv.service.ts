@@ -281,7 +281,7 @@ async function rechazoSinSaldo(r: RechazoSinSaldo): Promise<Error> {
       terminalRefundCents: datos.terminalRefundCents,
       error: error instanceof Error ? error.message : String(error),
     })
-    return new InternalServerError('No se pudo registrar esta devolución todavía. La terminal lo volverá a intentar sola: NO la repitas.')
+    return new InternalServerError('No se pudo registrar este reembolso todavía. La terminal lo volverá a intentar sola: NO lo repitas.')
   }
   // Better Stack vigila «🚨 [Devolución sin registrar]».
   logger.error('🚨 [Devolución sin registrar] La terminal ya devolvió a la tarjeta y el cobro no tenía saldo: caso abierto', {
@@ -290,8 +290,9 @@ async function rechazoSinSaldo(r: RechazoSinSaldo): Promise<Error> {
     terminalRefundCents: datos.terminalRefundCents,
     quedabanCents: r.quedabanCents,
   })
+  // La TPV reconoce «abrió un caso» para no pedirle al gerente que lo concilie a mano (hz:876d904b:D1): no lo cambies sin ella.
   return new BadRequestError(
-    `No se pudo anotar la devolución de $${pedidoPesos.toFixed(2)}: de este cobro sólo quedan $${(Math.max(0, r.quedabanCents) / 100).toFixed(2)} por devolver, porque otra devolución se registró antes. Avoqado ya abrió un caso para revisarla con tu gerente`,
+    `No se pudo anotar el reembolso de $${pedidoPesos.toFixed(2)}: de este cobro sólo quedan $${(Math.max(0, r.quedabanCents) / 100).toFixed(2)} por reembolsar, porque otro reembolso se registró antes. Avoqado ya abrió un caso para revisarlo con tu gerente`,
   )
 }
 
@@ -499,7 +500,7 @@ export async function recordRefund(
       originalPaymentId: refundData.originalPaymentId,
       status: originalPayment.status,
     })
-    throw new BadRequestError(`Cannot refund payment with status: ${originalPayment.status}`)
+    throw new BadRequestError(`No se puede reembolsar este cobro: no quedó completado (estado ${originalPayment.status}).`)
   }
 
   // Tarjetas de regalo (spec §5.5, Review Focus 2): la terminal nunca devuelve lo pagado con saldo —ningún SDK movió ese dinero— y una
@@ -802,10 +803,10 @@ export async function recordRefund(
           throw authorityUnavailable()
         }
         if (locked.status !== TransactionStatus.COMPLETED) {
-          throw new BadRequestError(`Cannot refund payment with status: ${locked.status}`)
+          throw new BadRequestError(`No se puede reembolsar este cobro: no quedó completado (estado ${locked.status}).`)
         }
         if (locked.type === PaymentType.REFUND) {
-          throw new BadRequestError('Cannot refund a refund')
+          throw new BadRequestError('No se puede reembolsar un reembolso.')
         }
         // D1: el paso 1.5 buscó la llave ANTES del candado. Si el gemelo de este reembolso (misma llave) confirmó mientras
         // esperábamos el `FOR UPDATE`, su fila ya se ve aquí y el saldo de abajo ya la descuenta: sin esta búsqueda, el guardia
