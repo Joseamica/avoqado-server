@@ -14,8 +14,10 @@
  * bloquean los sobres que recibieron ese saldo. No se recupera nada solo: las ventas quedan con la doble resta hasta que el contador
  * lo corrija.
  */
+import { createHash } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import type { CasoNuevo } from '@/services/moneyCases/abrirCasos'
 import { aCentavos } from '@/services/shared/repartoDescuento'
 import { paymentIsAvoqadoSettled, type TenderSemanticsPayment } from '@/services/shared/tenderSemantics'
 import { lockGiftCardsForUpdate, operarSobreDeGerenteEnTx, type LockedGiftCard } from '@/services/giftCards/giftCardLedger'
@@ -31,6 +33,12 @@ interface FilaDeReembolso {
   status: string
   processorData?: unknown
   tenderType?: { systemKind: string | null } | null
+  /** Sólo para el caso de dinero (hz:8c55a053:D1): de qué devolución se trata y cuándo entró. */
+  id?: string
+  createdAt?: Date
+  /** La autorización del procesador: sólo la escribe la terminal (`recordRefund`); el panel y el POS la dejan vacía. */
+  authorizationNumber?: string | null
+  referenceNumber?: string | null
 }
 
 /** CREDIT y DIFFERENCE no pasaron por el banco. CHAIN no aplica: la terminal no devuelve cobros con crédito. */
@@ -237,4 +245,106 @@ export async function mandarCambiosARevisarEnTx(
     exchangeIds: ids,
   })
   return ids
+}
+
+/**
+ * hz:8c55a053:D1 · La devolución de la terminal que NO se pudo anotar por saldo: otra devolución del mismo cobro (panel, POS, un
+ * cambio, otra de la terminal) entró antes. El banco ya la devolvió, pero anotarla encima la contaría dos veces (Codex r1: vuelve a
+ * cobrar un abono válido, regresa mercancía y revierte comisión y costo de más). Se sigue rechazando, ya no en silencio: abre UN
+ * caso en la bandeja de casos de dinero con lo que devolvió la terminal y lo que ya estaba registrado. La llave es la huella del
+ * envío (negocio, cobro, monto, autorización, referencia y la llave del cliente): el reintento de la cola no abre otro.
+ * Promesa: docs/audit/2026-12-13-devolucion-terminal-sin-saldo/promesa.md (workspace).
+ */
+export const CATEGORIA_DEVOLUCION_SIN_REGISTRAR = 'TPV_REFUND_NOT_RECORDED'
+
+/** De dónde vino cada devolución previa del cobro, para quien revisa el caso. */
+export function origenDeLaDevolucion(fila: FilaDeReembolso): 'CAMBIO' | 'SALDO_A_FAVOR' | 'TERMINAL' | 'PANEL_O_POS' | 'OTRO' {
+  if (marcaDeCambio(fila)) return 'CAMBIO'
+  if (fila.tenderType?.systemKind === 'STORE_CREDIT') return 'SALDO_A_FAVOR'
+  if (fila.authorizationNumber != null) return 'TERMINAL'
+  const provenance = (fila.processorData as { provenance?: unknown } | null)?.provenance
+  return provenance === 'MANUAL' ? 'PANEL_O_POS' : 'OTRO'
+}
+
+export interface DevolucionSinRegistrar {
+  venueId: string
+  originalPaymentId: string
+  orderId: string | null
+  orderNumber: string | null
+  terminalRefundCents: number
+  /** Lo que quedaba por devolver al llegar la terminal (puede ser negativo en una historia rara: se enseña en 0). */
+  quedabanCents: number
+  totalDelCobroCents: number
+  devueltoAntesCents: number
+  filas: readonly FilaDeReembolso[]
+  llaveDelCliente: string | null
+  authorizationNumber: string | null
+  referenceNumber: string | null
+  processor: string | null
+  serial: string | null
+  staffId: string | null
+}
+
+/** El detalle es para leerse, no para recalcular: con más de 20 devoluciones previas se guardan las primeras y el total. */
+const DEVOLUCIONES_EN_EL_CASO = 20
+
+export function casoDeDevolucionSinRegistrar(d: DevolucionSinRegistrar): CasoNuevo {
+  const huella = createHash('sha256')
+    .update(
+      [
+        d.venueId,
+        d.originalPaymentId,
+        d.terminalRefundCents,
+        d.authorizationNumber ?? '',
+        d.referenceNumber ?? '',
+        d.llaveDelCliente ?? '',
+      ].join('\u0000'),
+    )
+    .digest('hex')
+    .slice(0, 40)
+  const pesos = (cents: number) => (Math.max(0, cents) / 100).toFixed(2)
+  // Codex r3 #2 y r4 #2: primero las que comparten autorización Y referencia con este envío, luego las que comparten una, así el
+  // tope de DEVOLUCIONES_EN_EL_CASO nunca deja fuera a la que lo explicaría.
+  const coincide = (f: FilaDeReembolso) =>
+    Number(!!d.authorizationNumber && f.authorizationNumber === d.authorizationNumber) +
+    Number(!!d.referenceNumber && f.referenceNumber === d.referenceNumber)
+  const completadas = d.filas.filter(f => f.status === 'COMPLETED').sort((a, b) => coincide(b) - coincide(a))
+  return {
+    category: CATEGORIA_DEVOLUCION_SIN_REGISTRAR,
+    key: `tpv-devolucion-sin-registrar:${huella}`,
+    venueId: d.venueId,
+    amount: pesos(d.terminalRefundCents),
+    expectedState: {
+      orderId: d.orderId,
+      orderNumber: d.orderNumber,
+      monto: pesos(d.terminalRefundCents),
+      quedaban: pesos(d.quedabanCents),
+      motivo:
+        'La terminal ya devolvió este dinero a la tarjeta, pero el cobro ya tenía otra devolución registrada y no cabía: no se anotó. ' +
+        'Revisar con el negocio si la otra devolución era la misma (corregirla en el panel) o un dinero aparte (se devolvió de más).',
+    },
+    observedState: {
+      originalPaymentId: d.originalPaymentId,
+      terminalRefundCents: d.terminalRefundCents,
+      quedabanCents: d.quedabanCents,
+      totalDelCobroCents: d.totalDelCobroCents,
+      devueltoAntesCents: d.devueltoAntesCents,
+      devolucionesAntes: completadas.slice(0, DEVOLUCIONES_EN_EL_CASO).map(f => ({
+        refundPaymentId: f.id ?? null,
+        montoCents: Math.abs(aCentavos(f.amount)) + Math.abs(aCentavos(f.tipAmount)),
+        origen: origenDeLaDevolucion(f),
+        at: f.createdAt?.toISOString() ?? null,
+        // Codex r2 #4: un reenvío sin llave de una devolución ya anotada se reconoce por su autorización y su referencia.
+        authorizationNumber: f.authorizationNumber ?? null,
+        referenceNumber: f.referenceNumber ?? null,
+      })),
+      devolucionesAntesTotal: completadas.length,
+      llaveDeLaTerminal: d.llaveDelCliente,
+      authorizationNumber: d.authorizationNumber,
+      referenceNumber: d.referenceNumber,
+      processor: d.processor,
+      serial: d.serial,
+      staffId: d.staffId,
+    },
+  }
 }
