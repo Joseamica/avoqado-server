@@ -17,11 +17,7 @@ const mockLog = jest.fn()
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => mockLog(...a) }))
 const mockPideLectura = jest.fn((_req: unknown, _res: unknown, next: () => void) => next())
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
-  checkPermission: jest.fn(
-    () =>
-      (...a: any[]) =>
-        mockPideLectura(...a),
-  ),
+  checkPermission: jest.fn(() => (req: unknown, res: unknown, next: () => void) => mockPideLectura(req, res, next)),
 }))
 
 import {
@@ -228,6 +224,9 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     }
     const { error } = await correr({ latitude: '19.5' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
     expect(error).toBeUndefined()
+    // Codex r8 #4: la ficha devuelve los decimales chicos como «1e-8»; regresarlos tal cual no tumba el guardado.
+    expect((await correr({ name: 'N', latitude: '1e-8' }, [PERMISO_DATOS_DE_LA_SUCURSAL])).error).toBeUndefined()
+    expect((await correr({ latitude: 'Infinity' }, [PERMISO_DATOS_DE_LA_SUCURSAL])).error?.statusCode).toBe(400)
   })
 
   it('un dato que no es texto es un 400 (no un 500 de la base) (Codex r4 #4)', async () => {

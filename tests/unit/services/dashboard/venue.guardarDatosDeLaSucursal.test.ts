@@ -1,4 +1,4 @@
-import { updateVenue } from '../../../../src/services/dashboard/venue.dashboard.service'
+import { getDatosDeLaSucursal, updateVenue } from '../../../../src/services/dashboard/venue.dashboard.service'
 
 // Mock Stripe service to prevent initialization errors
 jest.mock('../../../../src/services/stripe.service', () => ({
@@ -145,5 +145,50 @@ describe('updateVenue · datos de la sucursal (D31)', () => {
     expect(update).not.toHaveBeenCalled()
     expect(logAction).not.toHaveBeenCalled()
     expect(venue).toEqual(expect.objectContaining({ id: venueId }))
+  })
+})
+
+// Codex r8 #5: la ficha corta (quien entra sólo con «Editar datos de la sucursal») pide a la base sólo sus campos; no carga menús,
+// mesas, personal, terminales ni ajustes para luego recortarlos.
+describe('getDatosDeLaSucursal · la ficha corta (D31)', () => {
+  it('🔴 pide sólo los campos de la ficha corta, de su organización', async () => {
+    const findFirst = prisma.venue.findFirst as jest.Mock
+    findFirst.mockReset().mockResolvedValue({ id: 'v1', name: 'Centro' })
+    await getDatosDeLaSucursal('org-1', 'v1')
+    const consulta = findFirst.mock.calls[0][0]
+    expect(consulta.where).toEqual({ id: 'v1', organizationId: 'org-1' })
+    expect(consulta.include).toBeUndefined()
+    expect(Object.keys(consulta.select).sort()).toEqual(
+      [
+        'address',
+        'city',
+        'country',
+        'currency',
+        'email',
+        'heroImageUrl',
+        'id',
+        'latitude',
+        'logo',
+        'logoFull',
+        'longitude',
+        'name',
+        'operationalRole',
+        'phone',
+        'primaryColor',
+        'salesEnabled',
+        'secondaryColor',
+        'slug',
+        'state',
+        'timezone',
+        'type',
+        'website',
+        'zipCode',
+      ].sort(),
+    )
+  })
+
+  it('sin sucursal en su organización: 404, como la ficha completa', async () => {
+    ;(prisma.venue.findFirst as jest.Mock).mockReset().mockResolvedValue(null)
+    await expect(getDatosDeLaSucursal('org-1', 'otra')).rejects.toMatchObject({ statusCode: 404 })
   })
 })

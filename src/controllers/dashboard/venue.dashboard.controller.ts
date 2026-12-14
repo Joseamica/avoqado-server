@@ -126,13 +126,17 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
 
     // 4. Llamada al servicio con datos limpios (Controller delega)
     const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
+    // hz:a3cf9914:D31 (Codex r4 #1 y r8 #5): quien entra sólo con «Editar datos de la sucursal» recibe sólo los datos que «Este local»
+    // usa, y se leen solos: sin cargar antes la ficha completa.
+    if ((req as any).soloDatosDeLaSucursal) {
+      res.status(200).json(await venueDashboardService.getDatosDeLaSucursal(orgId, venueId, { skipOrgCheck }))
+      return
+    }
     // Las ligas del KYC (INE, carátula bancaria…) sólo para el dueño, un administrador o el superadmin (hz:9ec1f8a5:D2)
     const conDocumentosKyc = await puedeVerDocumentosKyc(venueId, req.authContext)
     const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck, conDocumentosKyc })
 
-    const payload = toLegacyVenuePayload(venue)
-    // hz:a3cf9914:D31 (Codex r4 #1): quien entra sólo con «Editar datos de la sucursal» recibe sólo los datos que «Este local» usa.
-    res.status(200).json((req as any).soloDatosDeLaSucursal ? vistaDeDatosDeLaSucursal(payload as Record<string, unknown>) : payload) // 5. Enviar respuesta HTTP (Controller)
+    res.status(200).json(toLegacyVenuePayload(venue)) // 5. Enviar respuesta HTTP (Controller)
   } catch (error) {
     next(error) // 6. Manejo de error HTTP (Controller)
   }

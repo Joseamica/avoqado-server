@@ -146,7 +146,9 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
         const valor = cuerpo[campo]
         if (valor === undefined || valor === null) continue
         const esNumero =
-          typeof valor === 'number' ? Number.isFinite(valor) : typeof valor === 'string' && /^-?\d+(\.\d+)?$/.test(valor.trim())
+          typeof valor === 'number'
+            ? Number.isFinite(valor)
+            : typeof valor === 'string' && /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(valor.trim()) // «1e-8»: así sale de la ficha (Codex r8 #4)
         const nombre = campo === 'latitude' ? 'Latitud' : 'Longitud'
         if (!esNumero) throw new BadRequestError(`«${nombre}» debe ser un número.`)
         if (Math.abs(Number(valor)) > RANGO[campo])
@@ -192,7 +194,7 @@ export const verLaSucursal = async (req: Request, res: Response, next: NextFunct
  * moneda, correo). Para quien entra sólo con «Editar datos de la sucursal»: no lleva KYC, Stripe, aparatos ni ajustes (Codex r6 #2:
  * quien no lee la configuración no ve el bloque de ajustes de «Información básica»).
  */
-const VISTA_DE_DATOS: ReadonlySet<string> = new Set([
+export const CAMPOS_DE_LA_VISTA_DE_DATOS: readonly string[] = [
   'id',
   'slug',
   ...DATOS_DE_LA_SUCURSAL,
@@ -202,7 +204,8 @@ const VISTA_DE_DATOS: ReadonlySet<string> = new Set([
   'salesEnabled',
   'timezone',
   'currency',
-])
+]
+const VISTA_DE_DATOS: ReadonlySet<string> = new Set(CAMPOS_DE_LA_VISTA_DE_DATOS)
 export const vistaDeDatosDeLaSucursal = <T extends Record<string, unknown>>(venue: T): Partial<T> =>
   Object.fromEntries(Object.entries(venue).filter(([campo]) => VISTA_DE_DATOS.has(campo))) as Partial<T>
 ;(verLaSucursal as any).requiredPermission = 'venues:read'

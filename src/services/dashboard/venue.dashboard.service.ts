@@ -51,7 +51,7 @@ import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferi
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import logger from '../../config/logger'
 import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio, extractFilePathFromUrl } from '../storage.service'
-import { igualALoGuardado } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
+import { CAMPOS_DE_LA_VISTA_DE_DATOS, igualALoGuardado } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { historiaDeSede, sedeConPagoAlPersonalError } from './staffPay/participacion'
 import { PresupuestoDeEspera, tomarCandado } from '../../utils/esperaDeCandados'
 import {
@@ -161,6 +161,19 @@ export async function listVenuesForOrganization(orgId: string, _queryOptions: an
     // skip: (queryOptions.page - 1) * queryOptions.limit,
     // take: queryOptions.limit,
   })
+}
+
+/**
+ * La ficha corta de «Este local» (hz:a3cf9914:D31, Codex r8 #5): para quien entra sólo con «Editar datos de la sucursal». Pide a la
+ * base sólo sus campos; no carga menús, mesas, personal, terminales ni ajustes para luego recortarlos.
+ */
+export async function getDatosDeLaSucursal(orgId: string, venueId: string, options?: { skipOrgCheck?: boolean }) {
+  const venue = await prisma.venue.findFirst({
+    where: options?.skipOrgCheck ? { id: venueId } : { id: venueId, organizationId: orgId },
+    select: Object.fromEntries(CAMPOS_DE_LA_VISTA_DE_DATOS.map(campo => [campo, true])) as Prisma.VenueSelect,
+  })
+  if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found in organization`)
+  return venue
 }
 
 export async function getVenueById(
