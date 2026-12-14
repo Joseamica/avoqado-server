@@ -4,6 +4,7 @@ import prisma from '@/utils/prismaClient'
 import { BadRequestError, ForbiddenError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { permisosEnElVenue } from '@/middlewares/permissionFlag.middleware'
+import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { sinCamposReservados } from '@/services/access/camposReservados'
 
 /**
@@ -46,8 +47,10 @@ export const DATOS_DE_LA_SUCURSAL: ReadonlySet<string> = new Set([
 
 /** Escala de las columnas decimales (`@db.Decimal(10, 8)` y `(11, 8)`): Postgres redondea a ella al guardar (Codex r1 #6). */
 const ESCALA_DECIMAL: Readonly<Record<string, number>> = { latitude: 8, longitude: 8 }
+/** Lo que cabe en la columna y en el mundo (Codex r3 #9): fuera de esto, 400 y no un 500 de la base. */
+const RANGO: Readonly<Record<string, number>> = { latitude: 90, longitude: 180 }
 
-function igualALoGuardado(enviado: unknown, guardada: Record<string, unknown>, campo: string): boolean {
+export function igualALoGuardado(enviado: unknown, guardada: Record<string, unknown>, campo: string): boolean {
   if (!(campo in guardada)) return false // no es columna: nunca «igual»
   const guardado = guardada[campo]
   if (Prisma.Decimal.isDecimal(guardado)) {
@@ -122,7 +125,10 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
         if (valor === undefined || valor === null) continue
         const esNumero =
           typeof valor === 'number' ? Number.isFinite(valor) : typeof valor === 'string' && /^-?\d+(\.\d+)?$/.test(valor.trim())
-        if (!esNumero) throw new BadRequestError(`«${campo === 'latitude' ? 'Latitud' : 'Longitud'}» debe ser un número.`)
+        const nombre = campo === 'latitude' ? 'Latitud' : 'Longitud'
+        if (!esNumero) throw new BadRequestError(`«${nombre}» debe ser un número.`)
+        if (Math.abs(Number(valor)) > RANGO[campo])
+          throw new BadRequestError(`«${nombre}» debe estar entre -${RANGO[campo]} y ${RANGO[campo]}.`)
       }
       req.body = cuerpo
     }
@@ -131,3 +137,23 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
   }
   return rechazo ? next(rechazo) : next()
 }
+
+const pideVerLaSucursal = checkPermission('venues:read')
+
+/**
+ * `GET /venues/:venueId` (hz:a3cf9914:D31, Codex r3 #1): «Este local» lee la sucursal para editarla. Quien tiene «Editar datos de la
+ * sucursal» la lee sin necesitar `venues:read`, que además abre `GET /venues` (todas las sucursales de la organización): darle esa
+ * casilla a un GERENTE de una sola sucursal no debe enseñarle las demás. Los demás pasan por el `checkPermission('venues:read')` de
+ * siempre (mismo 403, mismo PIN, misma bitácora): las apps que leen esta ruta no notan nada.
+ */
+export const verLaSucursal = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const venueId = req.params.venueId
+    if (venueId && (await permisosEnElVenue(req, venueId, [PERMISO_DATOS_DE_LA_SUCURSAL]))[PERMISO_DATOS_DE_LA_SUCURSAL]) return next()
+  } catch (error) {
+    return next(error)
+  }
+  return pideVerLaSucursal(req, res, next)
+}
+;(verLaSucursal as any).requiredPermission = 'venues:read'
+;(verLaSucursal as any).alsoAccepts = [PERMISO_DATOS_DE_LA_SUCURSAL]

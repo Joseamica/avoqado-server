@@ -50,7 +50,8 @@ import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import logger from '../../config/logger'
-import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
+import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio, extractFilePathFromUrl } from '../storage.service'
+import { igualALoGuardado } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { historiaDeSede, sedeConPagoAlPersonalError } from './staffPay/participacion'
 import { PresupuestoDeEspera, tomarCandado } from '../../utils/esperaDeCandados'
 import {
@@ -412,9 +413,18 @@ export async function updateVenue(
   let antesDelGuardado: Record<string, unknown> = existingVenue
   const escribir = async (client: Prisma.TransactionClient) => {
     antesDelGuardado = (await client.venue.findUnique({ where: { id: venueId } })) ?? existingVenue
+    // hz:a3cf9914:D31 (Codex r3 #5): con la fila tomada, lo que ya quedó igual (otro guardado idéntico llegó antes) no se escribe; si
+    // no queda nada, no hay UPDATE ni se mueve `updatedAt`.
+    const porEscribir = Object.fromEntries(
+      Object.entries(venueUpdateData).filter(([campo, valor]) => !igualALoGuardado(valor, antesDelGuardado, campo)),
+    )
+    if (Object.keys(porEscribir).length === 0) {
+      const sinCambios = await client.venue.findUnique({ where: { id: venueId }, include: { features: true } })
+      if (sinCambios) return sinCambios
+    }
     return client.venue.update({
       where: { id: venueId },
-      data: venueUpdateData,
+      data: porEscribir,
       include: {
         features: true,
       },
@@ -442,7 +452,10 @@ export async function updateVenue(
 
   // hz:a3cf9914:D31 (Codex r2 #8): un archivo que la sucursal todavía usa en otra imagen (la misma liga pegada como logo y portada) no
   // se borra.
-  const sigueEnUso = (url: string) => [updatedVenue.logo, updatedVenue.logoFull, updatedVenue.heroImageUrl].some(enUso => enUso === url)
+  // Por el archivo, no por la liga: dos ligas con distinto `token` apuntan al mismo archivo (Codex r3 #6).
+  const archivo = (url: string | null | undefined) => (url ? (extractFilePathFromUrl(url) ?? url) : null)
+  const sigueEnUso = (url: string) =>
+    [updatedVenue.logo, updatedVenue.logoFull, updatedVenue.heroImageUrl].some(enUso => !!enUso && archivo(enUso) === archivo(url))
 
   // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed

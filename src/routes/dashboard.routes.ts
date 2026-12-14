@@ -14,7 +14,11 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
-import { MENSAJE_SIN_PERMISO_DEL_PORTAL, permisoDelGuardadoDeLaSucursal } from '../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
+import {
+  MENSAJE_SIN_PERMISO_DEL_PORTAL,
+  permisoDelGuardadoDeLaSucursal,
+  verLaSucursal,
+} from '../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { checkTodosLosPermisos } from '../middlewares/permissionFlag.middleware'
 import { venueIdDesdeElSlug } from '../middlewares/resolveVenueBySlug.middleware'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
@@ -1993,7 +1997,9 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.get('/venues/:venueId', authenticateTokenMiddleware, checkPermission('venues:read'), venueController.getVenueById)
+// hz:a3cf9914:D31 (Codex r3 #1): quien tiene «Editar datos de la sucursal» lee ESTA sucursal sin recibir `venues:read`, que además abre
+// la lista de todas las sucursales de la organización (GET /venues). Los demás, `venues:read` como siempre.
+router.get('/venues/:venueId', authenticateTokenMiddleware, verLaSucursal, venueController.getVenueById)
 
 /**
  * @openapi

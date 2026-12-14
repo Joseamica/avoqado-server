@@ -403,7 +403,8 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   // ===========================
   'venues:read': ['venues:read'],
   'venues:update': ['venues:read', 'venues:update'],
-  'venues:edit-info': ['venues:read', 'venues:edit-info'],
+  // Sin `venues:read` (Codex r3 #1): lee SU sucursal por `verLaSucursal`; `venues:read` además abre la lista de toda la organización.
+  'venues:edit-info': ['venues:edit-info'],
 
   // ===========================
   // FEATURES - Venue Features

@@ -37,17 +37,6 @@ describe('migración «Editar datos de la sucursal»: a quién se lo da', () => 
     expect([...disparos[i as number]].sort()).toEqual(esperado)
   })
 
-  it('🔴 una lista exacta lo recibe sólo si ya lee la sucursal (Codex r2 #3): el disparo de lectura es lo que concede venues:read', () => {
-    const lectura = [...SQL.matchAll(/AND \("exactPermissions" && ARRAY\[([^\]]+)\]::TEXT\[\]\)/g)].map(m =>
-      m[1].split(',').map(x => x.trim().replace(/'/g, '')),
-    )
-    expect(lectura).toHaveLength(1)
-    const concedenLectura = candidatos
-      .filter(p => filaConcede(StaffRole.MANAGER, exacta([p]) as any, 'venues:read') && !['venues:*', '*:*'].includes(p))
-      .sort()
-    expect([...lectura[0]].sort()).toEqual(concedenLectura)
-  })
-
   it('lo que ya cubre el permiso nuevo de verdad lo cubre', () => {
     for (const p of ['venues:edit-info', 'venues:*', '*:*']) {
       expect(filaConcede(StaffRole.MANAGER, exacta([p]) as any, 'venues:edit-info')).toBe(true)
@@ -55,7 +44,8 @@ describe('migración «Editar datos de la sucursal»: a quién se lo da', () => 
     }
   })
 
-  it('🔴 un conjunto con «Editar datos de la sucursal» también lee la sucursal (la pantalla no da 403) (Codex r1 #8)', () => {
-    expect(evaluatePermissionList(['venues:edit-info'], 'venues:read')).toBe(true)
+  it('🔴 la casilla no trae venues:read (Codex r3 #1): esa lectura abre la lista de toda la organización; SU sucursal la lee por verLaSucursal', () => {
+    expect(evaluatePermissionList(['venues:edit-info'], 'venues:read')).toBe(false)
+    expect(filaConcede(StaffRole.MANAGER, exacta(['venues:edit-info']) as any, 'venues:read')).toBe(false)
   })
 })

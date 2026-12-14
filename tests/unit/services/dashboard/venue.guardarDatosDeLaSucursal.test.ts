@@ -122,6 +122,22 @@ describe('updateVenue · datos de la sucursal (D31)', () => {
     expect(logAction).not.toHaveBeenCalled()
   })
 
+  it('🔴 el mismo archivo con otra liga (otro token) también cuenta como «en uso» (Codex r3 #6)', async () => {
+    const mismaConOtroToken = `${enMarca('logos/compartida.png')}&token=otro`
+    findFirst.mockResolvedValue({ ...base, logo: enMarca('logos/compartida.png'), heroImageUrl: mismaConOtroToken })
+    update.mockResolvedValue({ ...base, logo: enMarca('logos/nuevo.png'), heroImageUrl: mismaConOtroToken })
+    await updateVenue(orgId, venueId, { logo: enMarca('logos/nuevo.png') })
+    expect(deleteFileFromStorage).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si con la fila tomada ya no queda nada que cambiar (otro guardado igual llegó antes), no hay UPDATE (Codex r3 #5)', async () => {
+    findFirst.mockResolvedValue({ ...base, name: 'Viejo' })
+    findUnique.mockResolvedValue({ ...base, name: 'Nuevo', features: [] })
+    await updateVenue(orgId, venueId, { name: 'Nuevo' })
+    expect(update).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
   it('🔴 sin nada que cambiar no se escribe ni se anota VENUE_UPDATED (Codex r1 #6)', async () => {
     findFirst.mockResolvedValue({ ...base })
     findUnique.mockResolvedValue({ ...base, features: [] })

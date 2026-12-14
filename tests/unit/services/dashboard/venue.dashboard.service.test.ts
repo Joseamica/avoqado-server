@@ -72,7 +72,8 @@ describe('Venue Dashboard Service', () => {
     }
 
     it('hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal sí se guardan al editar', async () => {
-      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'STORE' })
+      // hz:a3cf9914:D31 (Codex r3 #5): lo que llega igual a la fila tomada ya no se escribe; aquí el papel sí cambia (HYBRID → STORE).
+      mockPrismaVenueFindFirst.mockResolvedValue({ ...mockExistingVenue, operationalRole: 'HYBRID' })
       mockPrismaVenueUpdate.mockResolvedValue({ ...mockExistingVenue, salesEnabled: false })
 
       await updateVenue(orgId, venueId, { salesEnabled: false, operationalRole: 'STORE' })

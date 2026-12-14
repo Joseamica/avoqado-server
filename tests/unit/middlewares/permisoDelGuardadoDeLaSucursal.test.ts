@@ -15,6 +15,14 @@ const mockTiene = jest.fn()
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({ permisosEnElVenue: (...a: unknown[]) => mockTiene(...a) }))
 const mockLog = jest.fn()
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => mockLog(...a) }))
+const mockPideLectura = jest.fn((_req: unknown, _res: unknown, next: () => void) => next())
+jest.mock('@/middlewares/checkPermission.middleware', () => ({
+  checkPermission: jest.fn(
+    () =>
+      (...a: any[]) =>
+        mockPideLectura(...a),
+  ),
+}))
 
 import {
   DATOS_DE_LA_SUCURSAL,
@@ -22,6 +30,7 @@ import {
   PERMISO_DATOS_DE_LA_SUCURSAL,
   permisoDelGuardadoDeLaSucursal,
   queNecesitaElGuardado,
+  verLaSucursal,
 } from '@/middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 
 const GUARDADA = {
@@ -199,7 +208,8 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
   })
 
   it('una latitud que no es número es un 400 (no un 500 de la base) (Codex r2 #10)', async () => {
-    for (const latitude of ['abc', '', '19,43', { x: 1 }]) {
+    // Fuera de rango tampoco cabe en la columna `Decimal(10,8)` (Codex r3 #9).
+    for (const latitude of ['abc', '', '19,43', { x: 1 }, 100, '-90.5']) {
       const { error } = await correr({ latitude }, [PERMISO_DATOS_DE_LA_SUCURSAL])
       expect(error?.statusCode).toBe(400)
     }
@@ -212,5 +222,24 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     const { error } = await correr({ name: 'N' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
     expect(error).toBeInstanceOf(Error)
     expect(error?.statusCode).toBeUndefined()
+  })
+})
+
+describe('verLaSucursal (GET /venues/:venueId, Codex r3 #1)', () => {
+  beforeEach(() => jest.clearAllMocks())
+  const pedir = async (tiene: string[]) => {
+    mockTiene.mockImplementation(async (_r: unknown, _v: string, ps: string[]) => Object.fromEntries(ps.map(p => [p, tiene.includes(p)])))
+    const next = jest.fn()
+    await verLaSucursal({ params: { venueId: 'venue1' }, authContext: { userId: 's' } } as any, {} as any, next)
+    return next
+  }
+  it('🔴 con «Editar datos de la sucursal» lee SU sucursal sin pasar por venues:read', async () => {
+    const next = await pedir([PERMISO_DATOS_DE_LA_SUCURSAL])
+    expect(next).toHaveBeenCalledWith()
+    expect(mockPideLectura).not.toHaveBeenCalled()
+  })
+  it('sin la casilla decide el checkPermission(venues:read) de siempre (mismo 403 para las apps)', async () => {
+    await pedir([])
+    expect(mockPideLectura).toHaveBeenCalledTimes(1)
   })
 })

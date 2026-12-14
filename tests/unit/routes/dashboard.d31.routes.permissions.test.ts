@@ -11,7 +11,7 @@
 import { StaffRole } from '@prisma/client'
 import dashboardRouter from '@/routes/dashboard.routes'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
-import { permisoDelGuardadoDeLaSucursal } from '@/middlewares/permisoDelGuardadoDeLaSucursal.middleware'
+import { permisoDelGuardadoDeLaSucursal, verLaSucursal } from '@/middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { hasPermission, INDIVIDUAL_PERMISSIONS_BY_RESOURCE } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 import { filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
@@ -78,9 +78,15 @@ describe('Guardar la sucursal (hz:b82ca1b7:D3)', () => {
     expect(permisosDe(capasDeLaRuta(method, ruta)!)).toEqual(['venues:manage'])
   })
 
-  it('«Editar datos de la sucursal» tiene casilla y su editor la prende con «Ver la sucursal»', () => {
+  it('«Editar datos de la sucursal» tiene casilla y NO arrastra «Ver configuración del venue» (Codex r3 #1)', () => {
     expect(INDIVIDUAL_PERMISSIONS_BY_RESOURCE.venues).toContain('venues:edit-info')
-    expect(DEPENDENCIAS_DEL_EDITOR['venues:edit-info']).toEqual(['venues:read'])
+    // venues:read también abre GET /venues (todas las sucursales de la organización): la casilla no la prende.
+    expect(DEPENDENCIAS_DEL_EDITOR['venues:edit-info']).toBeUndefined()
+  })
+
+  it('🔴 GET /venues/:venueId acepta la casilla (para abrir «Este local») sin dar venues:read; GET /venues sigue con venues:read', () => {
+    expect(capasDeLaRuta('get', '/venues/:venueId')!.some(c => c.handle === verLaSucursal)).toBe(true)
+    expect(permisosDe(capasDeLaRuta('get', '/venues')!)).toEqual(['venues:read'])
   })
 
   it('de fábrica: la traen DUEÑO y ADMIN (por venues:*); GERENTE y los demás, no (hoy tampoco guardan la sucursal)', () => {
