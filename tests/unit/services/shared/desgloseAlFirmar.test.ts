@@ -126,18 +126,29 @@ describe('desgloseAlFirmar', () => {
 
     it('prendido al firmar: la foto guarda porOrigen de las MISMAS filas que metodos', async () => {
       const x = db(SESION, true)
-      x.$queryRaw.mockImplementation(async (...call: any[]) => {
-        const sql = comoSql(call).sql
-        if (sql.includes('FROM "CashDrawerEvent" e'))
-          return [{ method: 'CASH', type: 'REGULAR', fundsFlow: 'CASH_DRAWER', monto: d('300'), tips: d('20') }]
-        if (sql.includes('"cashMachineRef" IS NOT NULL'))
-          return [{ method: 'CASH', fundsFlow: 'EXTERNAL_RECORDED', monto: d('150'), tips: d('0') }]
-        return [
-          { method: 'CREDIT_CARD', type: 'FAST', fundsFlow: null, merchantAccountId: 'm1', monto: d('457'), tips: d('45.70') },
-          { method: 'CREDIT_CARD', type: 'REGULAR', fundsFlow: 'EXTERNAL_RECORDED', monto: d('457'), tips: d('0') },
-          { method: 'OTHER', type: 'REGULAR', fundsFlow: 'EXTERNAL_RECORDED', tenderTypeName: 'Uber Eats', monto: d('253'), tips: d('0') },
-        ]
-      })
+      x.$queryRaw.mockImplementation(async () => [
+        { destino: 'GAVETA', method: 'CASH', type: 'REGULAR', fundsFlow: 'CASH_DRAWER', monto: d('300'), tips: d('20') },
+        { destino: 'MAQUINA', method: 'CASH', fundsFlow: 'EXTERNAL_RECORDED', monto: d('150'), tips: d('0') },
+        {
+          destino: 'OTRO',
+          method: 'CREDIT_CARD',
+          type: 'FAST',
+          fundsFlow: null,
+          merchantAccountId: 'm1',
+          monto: d('457'),
+          tips: d('45.70'),
+        },
+        { destino: 'OTRO', method: 'CREDIT_CARD', type: 'REGULAR', fundsFlow: 'EXTERNAL_RECORDED', monto: d('457'), tips: d('0') },
+        {
+          destino: 'OTRO',
+          method: 'OTHER',
+          type: 'REGULAR',
+          fundsFlow: 'EXTERNAL_RECORDED',
+          tenderTypeName: 'Uber Eats',
+          monto: d('253'),
+          tips: d('0'),
+        },
+      ])
       await guardarFotoDelDesglose(x, 'v1', 's1', CIERRE)
       const update = comoSql(x.$executeRaw.mock.calls[0])
       const guardada = JSON.parse(update.values.find((v: unknown) => typeof v === 'string' && v.startsWith('{')) as string)
@@ -153,18 +164,20 @@ describe('desgloseAlFirmar', () => {
         { seccion: 'OTRAS', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 457, tips: 0 },
         { seccion: 'OTRAS', etiqueta: 'Uber Eats', method: 'OTHER', total: 253, tips: 0 },
       ])
+      // 🔴 r8 #4: las tres partes en UNA sentencia (una sola foto: un tipo renombrado al firmar sale con un solo nombre).
+      expect(x.$queryRaw).toHaveBeenCalledTimes(1)
+      const sql = comoSql(x.$queryRaw.mock.calls[0]).sql
+      expect(sql).toContain('UNION ALL')
+      expect(sql.match(/'(GAVETA|MAQUINA|OTRO)'::text AS destino/g)).toHaveLength(3)
       // Las uniones (tipo de pago y cobro original de la devolución) son por llave y con la misma sucursal.
-      const sql = comoSql(x.$queryRaw.mock.calls[2]).sql
       expect(sql).toContain(`o.id = p."processorData" ->> 'originalPaymentId' AND o."venueId" = p."venueId"`)
       expect(sql).toContain(`tt.id = p."tenderTypeId" AND tt."venueId" = p."venueId"`)
     })
 
     it('🔴 r6 #2 y #8: la devolución toma del original la evidencia en línea y si era de prueba', async () => {
       const x = db(SESION, true)
-      x.$queryRaw.mockImplementation(async (...call: any[]) => {
-        const sql = comoSql(call).sql
-        if (sql.includes('FROM "CashDrawerEvent" e') || sql.includes('"cashMachineRef" IS NOT NULL')) return []
-        return [
+      x.$queryRaw.mockImplementation(async () =>
+        [
           { method: 'CREDIT_CARD', type: 'REGULAR', ecommerceMerchantId: 'e1', monto: d('100'), tips: d('0') },
           {
             method: 'CREDIT_CARD',
@@ -177,37 +190,46 @@ describe('desgloseAlFirmar', () => {
           },
           { method: 'CREDIT_CARD', type: 'TEST', monto: d('50'), tips: d('0') },
           { method: 'CREDIT_CARD', type: 'REFUND', oMethod: 'CREDIT_CARD', oType: 'TEST', monto: d('-50'), tips: d('0') },
-        ]
-      })
+        ].map(f => ({ ...f, destino: 'OTRO' })),
+      )
       const foto = await calcularFotoDelDesglose(x, 'v1', 's1', CIERRE)
       expect(foto?.porOrigen).toEqual([
         { seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 60, tips: 0 },
         { seccion: 'OTRAS', etiqueta: 'Pago de prueba', method: 'CREDIT_CARD', total: 0, tips: 0 },
       ])
-      const sql = comoSql(x.$queryRaw.mock.calls[2]).sql
+      const sql = comoSql(x.$queryRaw.mock.calls[0]).sql
       expect(sql).toContain('o.type::text AS "oType"')
       expect(sql).toContain('o."ecommerceMerchantId" AS "oEcommerceMerchantId"')
     })
 
-    it('P1 r7 #7: con más de 200 grupos, la foto sale como hoy (por método, sin porOrigen) y cada consulta trae a lo más 201', async () => {
+    it('P1 r7 #7 y r8 #1: el tope es de las TRES partes juntas, como en vivo: 1 de efectivo + 200 de otras = la foto sale como hoy', async () => {
       const x = db(SESION, true)
       x.$queryRaw.mockImplementation(async (...call: any[]) => {
         const sql = comoSql(call).sql
-        if (sql.includes('FROM "CashDrawerEvent" e') || sql.includes('"cashMachineRef" IS NOT NULL')) return []
-        if (sql.includes('GROUP BY p.method')) return [{ method: 'OTHER', monto: d('201'), tips: d('0') }]
-        return Array.from({ length: 201 }, (_, i) => ({
-          method: 'OTHER',
-          fundsFlow: 'EXTERNAL_RECORDED',
-          externalSource: `P${i}`,
-          monto: d('1'),
-          tips: d('0'),
-        }))
+        if (sql.includes('UNION ALL'))
+          return [
+            { destino: 'GAVETA', method: 'CASH', monto: d('100'), tips: d('10') },
+            ...Array.from({ length: 200 }, (_, i) => ({
+              destino: 'OTRO',
+              method: 'OTHER',
+              fundsFlow: 'EXTERNAL_RECORDED',
+              externalSource: `P${i}`,
+              monto: d('1'),
+              tips: d('0'),
+            })),
+          ]
+        if (sql.includes('FROM "CashDrawerEvent" e')) return [{ method: 'CASH', monto: d('100'), tips: d('10') }]
+        if (sql.includes('"cashMachineRef" IS NOT NULL')) return []
+        return [{ method: 'OTHER', monto: d('200'), tips: d('0') }]
       })
       const foto = await calcularFotoDelDesglose(x, 'v1', 's1', CIERRE)
       expect(foto?.porOrigen).toBeUndefined()
-      expect(foto?.metodos).toEqual([{ method: 'OTHER', destino: 'OTRO', total: 201, tips: 0 }])
+      expect(foto?.metodos).toEqual([
+        { method: 'CASH', destino: 'GAVETA', total: 110, tips: 10 },
+        { method: 'OTHER', destino: 'OTRO', total: 200, tips: 0 },
+      ])
       const detalle = comoSql(x.$queryRaw.mock.calls[0])
-      expect(detalle.sql).toContain('LIMIT')
+      expect(detalle.sql).toMatch(/\) partes LIMIT \?\s*$/)
       expect(detalle.values).toContain(201)
     })
 

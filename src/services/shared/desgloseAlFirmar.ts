@@ -116,10 +116,11 @@ export async function calcularFotoDelDesglose(
   const detalle = conPorOrigen ?? s.venue?.settings?.corteQueCuadraEnabled === true
   const COLUMNAS_ = detalle ? COLUMNAS : COLUMNAS_DE_SIEMPRE
   const UNIONES_ = detalle ? UNIONES : Prisma.empty
-  // Con el detalle, cada consulta trae a lo más el tope y uno más: si alguna lo pasa, la foto sale como hoy.
-  const AGRUPAR_ = detalle ? Prisma.sql`${AGRUPAR} LIMIT ${MAX_GRUPOS_DEL_CORTE + 1}` : AGRUPAR_DE_SIEMPRE
-  const gaveta = db.$queryRaw<Fila[]>`
-    SELECT ${COLUMNAS_}
+  const AGRUPAR_ = detalle ? AGRUPAR : AGRUPAR_DE_SIEMPRE
+  // Con el detalle, cada fila dice de qué parte viene (las tres van en UNA sentencia, abajo).
+  const destino = (d: DestinoDelDesglose) => (detalle ? Prisma.raw(`, '${d}'::text AS destino`) : Prisma.empty)
+  const gaveta = Prisma.sql`
+    SELECT ${COLUMNAS_}${destino('GAVETA')}
     -- ve-posteriores: foto al firmar: sólo los movimientos del corte (posteriorAlCierre = false)
     FROM "CashDrawerEvent" e
     JOIN "Payment" p ON p.id = split_part(e."localId", ':', 2) AND p."venueId" = e."venueId"
@@ -134,15 +135,15 @@ export async function calcularFotoDelDesglose(
   const deLaMaquina = s.shiftId
     ? Prisma.sql`p."shiftId" = ${s.shiftId}`
     : Prisma.sql`${caja} AND p."createdAt" >= ${utcTs(s.openedAt)} AND p."createdAt" <= ${utcTs(cerradaEn)}`
-  const maquina = db.$queryRaw<Fila[]>`
-    SELECT ${COLUMNAS_}
+  const maquina = Prisma.sql`
+    SELECT ${COLUMNAS_}${destino('MAQUINA')}
     FROM "Payment" p
     ${UNIONES_}
     WHERE p."venueId" = ${venueId} AND ${deLaMaquina} AND p.status = 'COMPLETED' AND p."cashMachineRef" IS NOT NULL
     ${AGRUPAR_}
   `
-  const otros = db.$queryRaw<Fila[]>`
-    SELECT ${COLUMNAS_}
+  const otros = Prisma.sql`
+    SELECT ${COLUMNAS_}${destino('OTRO')}
     FROM "Payment" p
     ${UNIONES_}
     WHERE p."venueId" = ${venueId} AND p.status = 'COMPLETED' AND ${caja} AND p."sinCaja" = false
@@ -153,14 +154,19 @@ export async function calcularFotoDelDesglose(
       AND (${SQL_ES_EFECTIVO('p')}) IS NOT TRUE
     ${AGRUPAR_}
   `
-  const [g, m, o] = await Promise.all([gaveta, maquina, otros])
   if (!detalle) {
+    const [g, m, o] = await Promise.all([db.$queryRaw<Fila[]>`${gaveta}`, db.$queryRaw<Fila[]>`${maquina}`, db.$queryRaw<Fila[]>`${otros}`])
     const filas = (xs: Fila[], destino: DestinoDelDesglose) =>
       xs.map(f => ({ method: f.method || 'OTHER', destino, total: pesos(Number(f.monto ?? 0) + Number(f.tips ?? 0)), tips: pesos(f.tips) }))
     return { version: 1, firmadoEn: cerradaEn.toISOString(), metodos: [...filas(g, 'GAVETA'), ...filas(m, 'MAQUINA'), ...filas(o, 'OTRO')] }
   }
-  if ([g, m, o].some(xs => xs.length > MAX_GRUPOS_DEL_CORTE)) return calcularFotoDelDesglose(db, venueId, sesionId, cerradaEn, false)
-  const conDinero = [g, m, o].map(xs => xs.map(aFila))
+  // 🔴 Las tres partes en UNA sentencia (Codex r8 #4): una sola foto de la base, así un tipo de pago renombrado mientras se firma sale
+  // con UN nombre. El tope es de las tres juntas, como el del corte vivo (r8 #1): con más grupos, la foto sale como hoy.
+  const todas = await db.$queryRaw<Array<Fila & { destino: DestinoDelDesglose }>>`
+    SELECT * FROM ((${gaveta}) UNION ALL (${maquina}) UNION ALL (${otros})) partes LIMIT ${MAX_GRUPOS_DEL_CORTE + 1}
+  `
+  if (todas.length > MAX_GRUPOS_DEL_CORTE) return calcularFotoDelDesglose(db, venueId, sesionId, cerradaEn, false)
+  const conDinero = (['GAVETA', 'MAQUINA', 'OTRO'] as const).map(d => todas.filter(f => f.destino === d).map(aFila))
   // Un renglón por método y destino, como antes: las filas más finas del mismo método se suman.
   const filas = (xs: FilaConDinero[], destino: DestinoDelDesglose) => {
     const porMetodo = new Map<string, { method: string; destino: DestinoDelDesglose; total: number; tips: number }>()

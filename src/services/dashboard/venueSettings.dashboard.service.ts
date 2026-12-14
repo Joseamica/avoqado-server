@@ -259,8 +259,9 @@ export async function updateVenueSettings(
     // «Corte que cuadra» (hz:80ad6cb1:D1, Codex r7 #4): mismo caso que el redondeo; sin esto un PUT que lo trae junto se guardaba sin bitácora.
     const tocaCorteJunto = Object.prototype.hasOwnProperty.call(updates, 'corteQueCuadraEnabled')
     return withSerializableRetry(async tx => {
-      // En fila con el guardado normal del modo (Codex código r3 #3), que toma el mismo candado.
-      if (tocaRedondeo) await candadoDelRedondeo(tx, venueId)
+      // En fila con el guardado normal del modo (Codex código r3 #3) y del corte (Codex r8 #5: si no, dos guardados del corte leían el
+      // mismo «antes» y la bitácora decía un cambio que no pasó), que toman el mismo candado.
+      if (tocaRedondeo || tocaCorteJunto) await candadoDelRedondeo(tx, venueId)
       const previousSettings = await tx.venueSettings.findUnique({
         where: { venueId },
         select: {

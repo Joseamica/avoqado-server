@@ -44,6 +44,7 @@ import { getContext } from '@/observability/executionContext'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, PaymentMethod, Prisma } from '@prisma/client'
 import { MAX_GRUPOS_DEL_CORTE, desgloseDeLaFoto, guardarFotoDelDesglose, leerFotoConPorOrigen } from '../shared/desgloseAlFirmar'
+import { enUnaFoto } from '../dashboard/staffPay/foto'
 import { porOrigenDe, type FilaConDinero } from '../shared/seccionDelCobro'
 
 /**
@@ -1373,16 +1374,16 @@ const pesosDe = (v: number) => Number(v.toFixed(2))
  * 🔴 Todo se lee en UNA foto de la base (REPEATABLE READ, Codex r7 #1 y #2): una devolución confirmada a media lectura no se mueve de
  * un grupo que no la contiene, y una caja que se firma a media lectura sale de su foto. Devuelve `null` (el corte sale como hoy) si la
  * caja ya se firmó en esa foto o si hay demasiados grupos.
+ * Con tope de tiempo también en la base (Codex r8 #2): 2 s para conseguir conexión y 4 s de lectura; si se pasa, el corte sale como
+ * hoy y la app (que corta a los 15 s) alcanza a recibirlo.
  */
 async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
-  return prisma.$transaction(tx => desgloseEnUnaFoto(tx, venueId, where, sesionId), {
-    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-    maxWait: 5_000,
-    timeout: 10_000,
-  })
+  return enUnaFoto(tx => desgloseEnUnaFoto(tx, venueId, where, sesionId), { timeoutMs: 4_000, maxWaitMs: 2_000 })
 }
 
-async function desgloseEnUnaFoto(tx: Prisma.TransactionClient, venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
+type LectorDelDesglose = Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'payment' | 'venueTenderType'>
+
+async function desgloseEnUnaFoto(tx: LectorDelDesglose, venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
   if (sesionId && (await tx.cashDrawerSession.findFirst({ where: { id: sesionId, venueId, status: 'CLOSED' }, select: { id: true } }))) {
     return null
   }
@@ -1578,21 +1579,26 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
   const alcance = await alcanceDelDesglose(venueId, from, to, sesionId)
   const ventana = { from: alcance.from.toISOString(), to: alcance.to.toISOString() }
 
+  // hz:80ad6cb1:D1 (Codex r8 #3): la caja se firmó mientras se leía, con el switch como haya estado: manda su foto (una vuelta más la
+  // encuentra firmada). Sólo en el POS y sólo una vez: la vuelta ya trae `firmada`.
+  const seFirmoAlLeer = async () =>
+    paraElPos &&
+    !!sesionId &&
+    !firmada &&
+    (await prisma.cashDrawerSession.count({ where: { id: sesionId, venueId, status: 'CLOSED' } })) > 0
+
   // hz:80ad6cb1:D1: sólo un corte VIVO lleva `porOrigen`, y sólo con el switch prendido AHORA. Uno firmado sin foto (cierre automático,
   // relevo, barrido) sale como hoy: no se reconstruye en tres partes lo que no se firmó así (Codex r4 #1).
+  // Prendido y sin las tres partes (la base tardó o hay más de 200 grupos), el corte sale como hoy, pero la caja tiene que saber que
+  // está prendido para no enseñar en el conteo ciego lo que esconden las tres partes (Codex r8 #1). Campo nuevo y opcional.
+  let prendidoSinPartes = false
   if (paraElPos && !firmada && (await corteQueCuadraPrendido(venueId))) {
+    prendidoSinPartes = true
     const conPorOrigen = await desgloseConPorOrigen(venueId, alcance.where, sesionId).catch(error => {
       logger.warn('[corte que cuadra] no se pudo leer el desglose en tres partes; el corte sale como hoy', { venueId, error })
       return null
     })
-    // Se firmó a media lectura: una vuelta más la encuentra firmada y sale de su foto (o como hoy, si no tiene).
-    if (
-      conPorOrigen === null &&
-      sesionId &&
-      (await prisma.cashDrawerSession.count({ where: { id: sesionId, venueId, status: 'CLOSED' } }))
-    ) {
-      return getTenderBreakdown(venueId, from, to, sesionId)
-    }
+    if (await seFirmoAlLeer()) return getTenderBreakdown(venueId, from, to, sesionId)
     if (conPorOrigen) {
       const { tenderBreakdown, porOrigen } = conPorOrigen
       const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
@@ -1633,7 +1639,8 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
 
   const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
 
-  return { tenderBreakdown, totalTips, ...ventana }
+  if (await seFirmoAlLeer()) return getTenderBreakdown(venueId, from, to, sesionId)
+  return { tenderBreakdown, totalTips, ...ventana, ...(prendidoSinPartes && { corteQueCuadra: true }) }
 }
 
 // ============================================================================

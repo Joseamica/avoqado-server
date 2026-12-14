@@ -180,6 +180,7 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     grupos([grupo('CREDIT_CARD', 914, 45.7)], [])
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
     expect(r).not.toHaveProperty('porOrigen')
+    expect(r).not.toHaveProperty('corteQueCuadra')
     expect((prismaMock as any).payment.groupBy).toHaveBeenCalledTimes(1)
   })
 
@@ -238,6 +239,7 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
       getTenderBreakdown(VENUE, DESDE, HASTA),
     )
     expect(r).not.toHaveProperty('porOrigen')
+    expect(r).not.toHaveProperty('corteQueCuadra')
   })
 
   it('🔴 la firma manda: firmado prendido y hoy apagado, sale con su porOrigen de la foto (y la foto sin él)', async () => {
@@ -309,8 +311,30 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     await getTenderBreakdown(VENUE, DESDE, HASTA)
     expect((prismaMock as any).$transaction).toHaveBeenCalledWith(
       expect.any(Function),
-      expect.objectContaining({ isolationLevel: 'RepeatableRead' }),
+      // r8 #2: 2 s para conseguir conexión y 4 s de lectura, también cortados en la base: la app (15 s) recibe el corte de hoy a tiempo.
+      expect.objectContaining({ isolationLevel: 'RepeatableRead', maxWait: 2_000, timeout: 4_000 }),
     )
+    expect((prismaMock as any).$executeRawUnsafe).toHaveBeenCalledWith('SET LOCAL statement_timeout = 4000')
+  })
+
+  it('P1 r8 #3: apagado AHORA pero la caja se firmó prendida mientras se leía: sale de su foto, en tres partes', async () => {
+    prender(false)
+    const metodos = [{ method: 'CREDIT_CARD', destino: 'OTRO', total: 60, tips: 0 }]
+    const porOrigen = [{ seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 60, tips: 0 }]
+    ;(prismaMock as any).cashDrawerSession.findFirst
+      .mockResolvedValueOnce(null) // todavía abierta al empezar
+      .mockResolvedValueOnce({ id: 's1', cashRegisterId: null, openedAt: DESDE, closedAt: null }) // la ventana
+      .mockResolvedValueOnce({
+        desgloseAlFirmar: { version: 1, firmadoEn: '2026-12-08T22:00:00.000Z', metodos, porOrigen },
+        openedAt: DESDE,
+        closedAt: HASTA,
+      })
+    ;(prismaMock as any).cashDrawerSession.count.mockResolvedValue(1)
+    ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
+    grupos([grupo('CREDIT_CARD', 60, 0)], [])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect(r.porOrigen).toEqual(porOrigen)
+    expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 60, tips: 0 }])
   })
 
   it('P1 r7 #1: si la caja se firmó a media lectura, sale de su foto (firmada apagada: sin porOrigen)', async () => {
@@ -346,6 +370,8 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     expect((prismaMock as any).payment.groupBy.mock.calls[0][0].take).toBe(201)
     expect(r).not.toHaveProperty('porOrigen')
     expect(r.tenderBreakdown).toEqual([{ method: 'OTHER', total: 201, tips: 0 }])
+    // r8 #1: sale como hoy, pero la caja sabe que está prendido y sigue ocultando en el conteo ciego.
+    expect(r.corteQueCuadra).toBe(true)
   })
 
   it('P1 si la lectura en tres partes falla, el corte sale como hoy (no truena)', async () => {
@@ -355,6 +381,7 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
     expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 100, tips: 0 }])
     expect(r).not.toHaveProperty('porOrigen')
+    expect(r.corteQueCuadra).toBe(true)
   })
 
   it('🔴 r6 #5: si no se puede leer el ajuste, el corte sale como hoy (no truena)', async () => {
@@ -363,5 +390,6 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA)
     expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 100, tips: 0 }])
     expect(r).not.toHaveProperty('porOrigen')
+    expect(r).not.toHaveProperty('corteQueCuadra')
   })
 })

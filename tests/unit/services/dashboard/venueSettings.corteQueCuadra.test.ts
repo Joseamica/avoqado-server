@@ -21,6 +21,7 @@ jest.mock('@/utils/prismaClient', () => ({
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn().mockResolvedValue(true) }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboard.service'
@@ -72,6 +73,11 @@ describe('updateVenueSettings · corteQueCuadraEnabled', () => {
       where: { venueId: 'venue-1' },
       select: { id: true, cashReconciliationEnabled: true, corteQueCuadraEnabled: true },
     })
+    // r8 #5: toma el MISMO candado que el guardado solo, así los dos leen su «antes» en fila y la bitácora no dice un cambio falso.
+    const candados = tx.$queryRaw.mock.calls.map((c: any[]) => Prisma.sql(c[0], ...c.slice(1)))
+    expect(candados.some((q: any) => q.sql.includes('pg_advisory_xact_lock') && q.values.includes('redondeo-de-efectivo:venue-1'))).toBe(
+      true,
+    )
     expect(tx.activityLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'SETTINGS_UPDATED',
