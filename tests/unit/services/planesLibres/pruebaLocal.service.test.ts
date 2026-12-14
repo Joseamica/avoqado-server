@@ -24,6 +24,7 @@ jest.mock('@/services/planesLibres/planQueManda', () => {
   return {
     tomarCandadoDeObligaciones: jest.fn().mockResolvedValue(true),
     planQueManda: jest.fn(),
+    tienePlanClasicoConTarjeta: real.tienePlanClasicoConTarjeta,
     cobroEnCursoSiVencio: real.cobroEnCursoSiVencio,
     COBRO_EN_CURSO: real.COBRO_EN_CURSO,
     MENSAJE_COBRO_EN_CURSO: real.MENSAJE_COBRO_EN_CURSO,
@@ -151,6 +152,18 @@ describe('escribirPruebaLocal — dentro de la transacción de quien llama', () 
     ;(crearContratoLocal as jest.Mock).mockImplementation(async (_tx, c) => ({ id: 'cnuevo', ...c }))
     expect((await escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).yaExistia).toBe(false)
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+  })
+
+  // D8 (rumbo B, 14-dic): tampoco encima de un plan clásico con tarjeta que ya no manda (suspendido por un cobro fallido).
+  it('🔴 con un plan clásico con tarjeta vivo (aunque no mande) → 409 PLAN_YA_ACTIVO y no escribe', async () => {
+    ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+    prismaMock.venueFeature.findFirst.mockResolvedValueOnce({ id: 'cvf' } as never)
+    await expect(escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_YA_ACTIVO',
+    })
+    expect(crearContratoLocal).not.toHaveBeenCalled()
   })
 
   // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda.

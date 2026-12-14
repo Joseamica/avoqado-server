@@ -1091,7 +1091,6 @@ describe('Stripe Service - Comprehensive Tests', () => {
           status: 'active',
           cancelAtPeriodEnd: true,
           currentPeriodEnd: new Date(periodEndSec * 1000),
-          currentPeriodStart: null, // D8: sin current_period_start en la respuesta
           createdAt: new Date(createdSec * 1000),
           hasActiveDiscount: true,
           interval: 'month',
@@ -1286,7 +1285,6 @@ describe('Stripe Service - Comprehensive Tests', () => {
           status: 'incomplete',
           cancelAtPeriodEnd: false,
           currentPeriodEnd: null,
-          currentPeriodStart: null,
           createdAt: null,
           hasActiveDiscount: false,
           interval: null, // 'week' is neither month nor year

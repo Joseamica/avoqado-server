@@ -502,6 +502,25 @@ export async function exigirSinObligacionLocal(tx: Prisma.TransactionClient, ven
   if (await hayObligacionLocal(venueId, ahora, tx)) throw new AppError(MENSAJE_PLAN_LOCAL_EN_EL_SUPERADMIN, 409, true, PLAN_LOCAL_VIGENTE)
 }
 
+/**
+ * D8 (rumbo B del founder, 14-dic): un solo plan cobrando a la vez. Un plan local (cortesía, extender o alargar uno, empezar una prueba)
+ * nunca se da encima de un plan clásico pagado con tarjeta de Stripe que siga vivo, aunque esté programado para terminar o suspendido
+ * por un cobro fallido: así «Reactivar mi Pro» nunca puede volver a cobrarlo encima. Lo clásico sin Stripe (prueba o regalo del
+ * SUPERADMIN) no cuenta. El regalo a quien paga con tarjeta es un descuento a su plan (como Shopify y Stripe). Se lee con `tx`, bajo el
+ * candado de obligaciones que ya tomó quien llama (el mismo de un Checkout clásico).
+ */
+export async function tienePlanClasicoConTarjeta(tx: Prisma.TransactionClient, venueId: string): Promise<boolean> {
+  const fila = await tx.venueFeature.findFirst({
+    where: { venueId, active: true, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+    select: { id: true },
+  })
+  return !!fila
+}
+
+export const PLAN_CLASICO_CON_TARJETA = 'PLAN_CLASICO_CON_TARJETA'
+export const MENSAJE_PLAN_CLASICO_CON_TARJETA =
+  'Este negocio paga su plan con tarjeta. Para regalarle meses, ponle un descuento a su plan o espera a que termine.'
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Candados
 // ---------------------------------------------------------------------------------------------------------------------
@@ -553,12 +572,6 @@ export async function tomarCandadoDeObligaciones(tx: Prisma.TransactionClient, v
   const [candado] = await tx.$queryRaw<{ tomado: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${llave})) AS tomado`
   return !!candado?.tomado
 }
-
-/**
- * D8: la marca que deja «Reactivar mi Pro» (`setCancelIntent`) cuando su transacción no terminó después de pasar la revisión: su
- * escritura en Stripe pudo quedar en vuelo. La lee el vigilante de planes libres (`vigilante.service.ts`).
- */
-export const REACTIVACION_SIN_CONFIRMAR = 'PLAN_REACTIVATION_UNCONFIRMED'
 
 /** R1: la llave del candado de «Terminar/Reactivar mi Pro» (`setCancelIntent`), escrita en UN solo lugar. */
 export const llaveDeCancelarElPlan = (venueId: string) => `plan-cancel-intent:${venueId}`

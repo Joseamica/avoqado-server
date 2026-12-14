@@ -24,7 +24,10 @@ import {
   cobroEnCursoSiVencio,
   intentarCandadoDeCancelarElPlan,
   MENSAJE_COBRO_EN_CURSO,
+  MENSAJE_PLAN_CLASICO_CON_TARJETA,
+  PLAN_CLASICO_CON_TARJETA,
   planQueManda,
+  tienePlanClasicoConTarjeta,
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
 } from './planQueManda'
@@ -73,6 +76,11 @@ async function cambiarElPlan(
   })
 }
 
+/** D8 (rumbo B): no se da ni se alarga un plan local encima de un plan clásico pagado con tarjeta (`tienePlanClasicoConTarjeta`). */
+async function exigirSinTarjeta(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
+  if (await tienePlanClasicoConTarjeta(tx, venueId)) throw new ConflictError(MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA)
+}
+
 /** Una CORTESIA de `planId` (de la vigente, en cualquier estado: también un plan oculto) desde ahora hasta `hasta`. */
 export async function darCortesia(venueId: string, staffId: string, i: { planId: string; hasta: Date }): Promise<ContratoLocal> {
   if (!(i.hasta.getTime() > Date.now()))
@@ -94,6 +102,7 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
       select: { id: true },
     })
     if (viva) throw new ConflictError('Este negocio ya tiene una cortesía de ese plan. Corrige su fecha de fin.', 'CORTESIA_VIGENTE')
+    await exigirSinTarjeta(tx, venueId)
 
     const ganador = await planQueManda(venueId, ahora, tx)
     const contrato = await crearContratoLocal(tx, {
@@ -131,6 +140,7 @@ export async function extenderPrueba(venueId: string, staffId: string, i: { dias
     const prueba = await tx.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
     if (!prueba) throw new NotFoundError('Este negocio no tiene una prueba que extender.', 'SIN_PRUEBA')
     if (prueba.endedAt) throw new ConflictError('Esta prueba ya terminó. No se puede extender.', 'CONTRATO_TERMINADO')
+    await exigirSinTarjeta(tx, venueId)
     const hasta = new Date(prueba.endsAt.getTime() + i.dias * DIA_MS)
     const contrato = await moverFinDelContratoLocal(tx, prueba.id, hasta, prueba.revision, staffId)
     const auditar = async (topeDespues: Tope) =>
@@ -167,6 +177,8 @@ export async function corregirFin(
     if (!antes) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
     if (!CORREGIBLES.includes(antes.tipo))
       throw new BadRequestError('Sólo se corrige el fin de una prueba, un prepago o una cortesía.', 'CONTRATO_NO_CORREGIBLE')
+    // Alargarlo da más cobertura local; acortarlo (la «cortesía negativa») siempre se puede.
+    if (i.hasta > antes.endsAt) await exigirSinTarjeta(tx, antes.venueId)
     const contrato = await moverFinDelContratoLocal(tx, contratoId, i.hasta, i.revision, staffId)
     const auditar = async (topeDespues: Tope) =>
       writeLegacyActivityAuditTx(tx, {

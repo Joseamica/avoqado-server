@@ -63,6 +63,8 @@ afterAll(async () => {
   await prisma.staffVenue.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.capabilityGrant.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.contratoLocal.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.venueFeature.deleteMany({ where: { venueId: { in: ids.venues } } })
+  if (featuresCreadas.length) await prisma.feature.deleteMany({ where: { id: { in: featuresCreadas } } })
   await prisma.venue.deleteMany({ where: { id: { in: ids.venues } } })
   await prisma.organization.deleteMany({ where: { id: { in: ids.orgs } } })
   await prisma.staff.deleteMany({ where: { id: { in: ids.staff } } })
@@ -128,8 +130,48 @@ async function conCandadoDeCancelarRetenido(venueId: string, fn: () => Promise<v
   }
 }
 
+const featuresCreadas: string[] = []
+/** Un Pro clásico en el negocio: con `stripeSubscriptionId` (pagado con tarjeta) o sin él (prueba o regalo del SUPERADMIN). */
+async function conProClasico(venueId: string, o: { conTarjeta: boolean }) {
+  let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
+  if (!pro) {
+    pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 1 } })
+    featuresCreadas.push(pro.id)
+  }
+  await prisma.venueFeature.create({
+    data: {
+      venueId,
+      featureId: pro.id,
+      active: true,
+      monthlyPrice: 0,
+      startDate: new Date(Date.now() - DIA),
+      ...(o.conTarjeta ? { stripeSubscriptionId: unico('sub_test') } : {}),
+    },
+  })
+}
+
+// D8 (rumbo B del founder, 14-dic): un solo plan cobrando a la vez.
+describe('un solo plan cobrando a la vez', () => {
+  it('🔴 con un Pro pagado con tarjeta de Stripe, la cortesía se niega (409) y no deja contrato; sin tarjeta (regalo clásico), sí se da', async () => {
+    const conTarjeta = await negocio()
+    await conProClasico(conTarjeta, { conTarjeta: true })
+    await expect(darCortesia(conTarjeta, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PLAN_CLASICO_CON_TARJETA',
+    })
+    expect(await prisma.contratoLocal.count({ where: { venueId: conTarjeta } })).toBe(0)
+
+    const regalo = await negocio()
+    await conProClasico(regalo, { conTarjeta: false })
+    await expect(darCortesia(regalo, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).resolves.toMatchObject({
+      tipo: 'CORTESIA',
+    })
+  })
+})
+
 describe('darCortesia', () => {
-  it('una cortesía PRO de 30 días manda sobre una PRUEBA BASICO_2, sube el tope a sin límite y regresa a quien el tope apagó', async () => {
+  // D8: nadie vuelve solo (rumbo B de hz:4f44541a:D13): la dueña la regresa con «Volver a activarlas»; la marca se queda.
+  it('una cortesía PRO de 30 días manda sobre una PRUEBA BASICO_2 y sube el tope a sin límite; quien el tope apagó sigue apagada', async () => {
     const venueId = await negocio()
     await crear(contrato(venueId))
     await persona(venueId, StaffRole.OWNER)
@@ -141,7 +183,7 @@ describe('darCortesia', () => {
     const manda = await planQueManda(venueId, new Date())
     expect(manda).toMatchObject({ fuente: 'LOCAL', tipo: 'CORTESIA', planId: 'PRO', contratoId: c.id })
     expect(await topeDeUsuarios(venueId, new Date())).toBeNull()
-    expect((await prisma.staffVenue.findUnique({ where: { id: apagada.id } }))!.active).toBe(true)
+    expect(await prisma.staffVenue.findUnique({ where: { id: apagada.id } })).toMatchObject({ active: false, deactivatedBySeatCap: true })
     const [a] = await logs(venueId, 'PLAN_LOCAL_CORTESIA')
     expect(a).toMatchObject({ staffId: ids.duena, entityId: c.id })
     expect(a.data).toMatchObject({ antes: { planId: 'BASICO_2', tope: 3 }, despues: { planId: 'PRO', tope: null } })
@@ -276,6 +318,8 @@ describe('autorreorden con una cortesía que trae AUTO_REORDER (sin cambiar auto
 
   it('un negocio GRATIS con la cortesía pasa los dos candados (llega a buscar sugerencias); uno sólo exento sigue en not_premium', async () => {
     const conCortesia = await negocio()
+    // Desde develop (hz:78a44aa6:D3), la corrida vuelve a leer el ajuste guardado del negocio dentro de su transacción.
+    await prisma.venue.update({ where: { id: conCortesia }, data: { autoReorderConfig: config } })
     expect(await runAutoReorderForVenue(conCortesia, config, sinSugerencias)).toMatchObject({ ran: false })
     await darCortesia(conCortesia, ids.duena, { planId: 'REGALO_B6', hasta: new Date(Date.now() + 30 * DIA) })
     expect(await runAutoReorderForVenue(conCortesia, config, sinSugerencias)).toMatchObject({ ran: true, reason: 'nothing_low' })

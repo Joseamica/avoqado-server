@@ -104,6 +104,8 @@ beforeEach(() => {
   prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE } as never)
   prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
   prismaMock.contratoLocal.findUnique.mockResolvedValue(contratoLocal() as never)
+  // D8: sin plan clásico pagado con tarjeta, salvo donde la prueba lo pone.
+  prismaMock.venueFeature.findFirst.mockResolvedValue(null)
 })
 
 const auditoria = (action: string) =>
@@ -320,6 +322,50 @@ describe('«Terminar/Reactivar mi Pro» en curso (candado ocupado): extender y c
     await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
     expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+  })
+})
+
+// D8 (rumbo B del founder, 14-dic): un solo plan cobrando a la vez. Con un Pro o Premium clásico pagado con tarjeta de Stripe vivo,
+// no se da ni se alarga un plan local (así «Reactivar mi Pro» nunca vuelve a cobrar encima); acortarlo sí.
+describe('un solo plan cobrando a la vez: con un plan clásico pagado con tarjeta', () => {
+  const conTarjeta = () => prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'cvf' } as never)
+  const rechazo = {
+    statusCode: 409,
+    code: 'PLAN_CLASICO_CON_TARJETA',
+    message: 'Este negocio paga su plan con tarjeta. Para regalarle meses, ponle un descuento a su plan o espera a que termine.',
+  }
+
+  it('🔴 darCortesia → 409 PLAN_CLASICO_CON_TARJETA y no escribe ni audita; lo pregunta con la tx (fila activa, con Stripe, de plan)', async () => {
+    conTarjeta()
+    await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).rejects.toMatchObject(rechazo)
+    expect(crearContratoLocal).not.toHaveBeenCalled()
+    expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
+    expect(prismaMock.venueFeature.findFirst).toHaveBeenCalledWith({
+      where: {
+        venueId: VENUE,
+        active: true,
+        stripeSubscriptionId: { not: null },
+        feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
+      },
+      select: { id: true },
+    })
+  })
+
+  it('🔴 extenderPrueba → 409 y no mueve su fin', async () => {
+    conTarjeta()
+    prismaMock.contratoLocal.findFirst.mockResolvedValue(contratoLocal() as never)
+    await expect(extenderPrueba(VENUE, STAFF, { dias: 10 })).rejects.toMatchObject(rechazo)
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+  })
+
+  it('🔴 corregirFin hacia adelante → 409; hacia atrás (cortesía negativa) sí se puede', async () => {
+    conTarjeta()
+    const despues = new Date(Date.now() + 40 * DIA)
+    await expect(corregirFin(CONTRATO, STAFF, { hasta: despues, revision: 4, motivo: 'x' })).rejects.toMatchObject(rechazo)
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+    const antes = new Date(Date.now() + 3 * DIA)
+    await corregirFin(CONTRATO, STAFF, { hasta: antes, revision: 4, motivo: 'se acortó' })
+    expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, antes, 4, STAFF)
   })
 })
 

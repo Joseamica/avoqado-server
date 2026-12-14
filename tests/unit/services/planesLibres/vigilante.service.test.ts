@@ -9,7 +9,6 @@ jest.mock('@/services/access/seatCap.service', () => ({
   lockSeatCap: jest.fn(),
 }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ ajustarEquipoEn: jest.fn().mockResolvedValue(2) }))
-jest.mock('@/services/stripe.service', () => ({ retrievePlanSubscription: jest.fn(), setSubscriptionCancelAtPeriodEnd: jest.fn() }))
 
 import { getActiveSeatCount, getPendingInvitationCount, lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { ajustarEquipoEn } from '@/services/dashboard/seatReconciliation.service'
@@ -31,7 +30,7 @@ beforeEach(() => {
 describe('pasadaDelVigilante', () => {
   it('sin contratos locales (el interruptor apagado): una lectura, no toca nada', async () => {
     prismaMock.contratoLocal.groupBy.mockResolvedValue([] as never)
-    expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, renovacionesDetenidas: 0, fallidos: 0 })
+    expect(await pasadaDelVigilante()).toEqual({ revisados: 0, recortados: 0, fallidos: 0 })
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
   })
@@ -82,34 +81,23 @@ describe('vigilarNegocio', () => {
   })
 
   it('no cabe y nada se perdió en las últimas 24 h → recorta bajo los candados (invitaciones → tope) con el tope releído', async () => {
-    expect((await vigilarNegocio(V)).recortado).toBe(true)
+    expect(await vigilarNegocio(V)).toBe(true)
     expect(lockSeatCap).toHaveBeenCalledWith(prismaMock, [V])
     expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, V, { cap: 2 })
   })
 
   it('🔴 r6 #5: el Básico vence mientras espera los candados → bajo ellos ve la espera de 24 h y no recorta', async () => {
     prismaMock.capabilityGrant.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'cgrant' } as never)
-    expect((await vigilarNegocio(V)).recortado).toBe(false)
+    expect(await vigilarNegocio(V)).toBe(false)
     expect(lockSeatCap).toHaveBeenCalled()
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
   })
 
   it('🔴 r5 #6: un Básico acabó hace menos de un día (su renovación aún no llega) → no recorta en esta vuelta', async () => {
     prismaMock.capabilityGrant.findFirst.mockResolvedValue({ id: 'cgrant' } as never)
-    expect((await vigilarNegocio(V)).recortado).toBe(false)
+    expect(await vigilarNegocio(V)).toBe(false)
     expect(ajustarEquipoEn).not.toHaveBeenCalled()
     const where = (prismaMock.capabilityGrant.findFirst.mock.calls[0][0] as any).where
     expect(where.contract).toEqual({ publication: { definition: { path: ['basicPlan'], equals: true } } })
-  })
-
-  it('🔴 r5 #5: si el recorte falla, la renovación se revisa igual en esa vuelta y el error se propaga después', async () => {
-    ;(ajustarEquipoEn as jest.Mock).mockRejectedValueOnce(new Error('candado'))
-    // Una obligación local vigente: la revisión de la renovación lee las filas clásicas.
-    prismaMock.contratoLocal.findMany.mockResolvedValue([{ ...vencida(), endsAt: new Date(Date.now() + 20 * DIA) }] as never)
-    ;(getActiveSeatCount as jest.Mock).mockResolvedValue(9)
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
-    prismaMock.venueFeature.findMany.mockResolvedValue([] as never)
-    await expect(vigilarNegocio(V)).rejects.toThrow('candado')
-    expect(prismaMock.venueFeature.findMany).toHaveBeenCalled()
   })
 })

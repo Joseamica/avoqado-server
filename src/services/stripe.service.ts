@@ -2021,8 +2021,6 @@ export async function retrievePlanSubscription(
   status: string
   cancelAtPeriodEnd: boolean
   currentPeriodEnd: Date | null
-  /** D8: el inicio del periodo vigente (el vigilante de planes libres sabe si Stripe ya cobró una renovación). */
-  currentPeriodStart?: Date | null
   /** Subscription creation timestamp (Stripe `created`, unix seconds → Date) — used for tenure/anti-abuse checks. */
   createdAt: Date | null
   /** Whether the subscription currently carries an active discount (single `discount` or `discounts[]`). */
@@ -2082,7 +2080,6 @@ export async function retrievePlanSubscription(
     status: sub.status,
     cancelAtPeriodEnd: Boolean((sub as any).cancel_at_period_end),
     currentPeriodEnd: subscriptionPeriod(sub).end,
-    currentPeriodStart: subscriptionPeriod(sub).start,
     createdAt: createdRaw ? new Date(createdRaw * 1000) : null,
     hasActiveDiscount: Boolean(singleDiscount) || (Array.isArray(discountList) && discountList.length > 0),
     pausedUntil: pausaDe(sub),

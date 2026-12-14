@@ -20,7 +20,13 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
 import { crearContratoLocal } from './contratoLocal.service'
-import { cobroEnCursoSiVencio, planQueManda, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadoDeObligaciones } from './planQueManda'
+import {
+  cobroEnCursoSiVencio,
+  planQueManda,
+  tienePlanClasicoConTarjeta,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadoDeObligaciones,
+} from './planQueManda'
 
 export const MENSAJE_PLANES_LIBRES_APAGADO = 'Esta forma de empezar todavía no está disponible.'
 export const MENSAJE_PLAN_SIN_PRUEBA_LOCAL = 'Este plan no tiene prueba gratis sin tarjeta. Elige otro plan o agrega tu tarjeta.'
@@ -116,8 +122,10 @@ export async function escribirPruebaLocal(
   // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda. Se lee con `tx`, bajo el candado de
   // obligaciones que ya tomó quien llama.
   if (await mandaUnPlanPagado(venueId, startsAt, tx)) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
-  // D8 (rumbo A, 14-dic): sin el intento del candado de «Reactivar» (r4 #2: tras limpiar la demo daba 409). Un «Reactivar» que se
-  // cruza con esta prueba lo corrige el vigilante (`vigilanteDePlanesLibres.service.ts`).
+  // D8 (rumbo B): tampoco encima de un plan clásico con tarjeta que ya no manda (suspendido por un cobro fallido), que podría volver.
+  if (await tienePlanClasicoConTarjeta(tx, venueId)) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+  // D8: sin el intento del candado de «Reactivar» (Codex b1b r4 #2: tras limpiar la demo daba 409). No hace falta: con un plan clásico
+  // con tarjeta vivo no hay prueba (arriba), así que «Reactivar» no tiene nada que volver a cobrar encima.
   const contrato = await crearContratoLocal(tx, {
     venueId,
     tipo: 'PRUEBA',
