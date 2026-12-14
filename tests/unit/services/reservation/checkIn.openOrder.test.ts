@@ -43,7 +43,7 @@ const cmd = {
   now: NOW,
 }
 
-function armReservation(status = 'CONFIRMED') {
+function armReservation(status = 'CONFIRMED', extra: Record<string, unknown> = {}) {
   const row = {
     id: 'res-1',
     venueId: 'v1',
@@ -53,6 +53,7 @@ function armReservation(status = 'CONFIRMED') {
     statusLog: [],
     productId: 'svc-1',
     productIds: [],
+    ...extra,
   }
   prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org-del-venue' } as any)
   prismaMock.product.findMany.mockResolvedValue([{ id: 'svc-1', name: 'Yoga', price: null, duration: 60 }] as any)
@@ -238,16 +239,39 @@ describe('checkInReservationAndOpenOrder', () => {
 
   // Codex c1 #5 (hz:fa9494ad:D14): la llegada quedó guardada pero su cuenta nunca nació (p. ej. no se pudo asegurar el medio del
   // anticipo); el reintento del kiosco contestaba «ya llegaste» sin cuenta para siempre. Igual que recepción: la intenta otra vez.
-  it('🔴 KIOSK ya registrada que nunca tuvo cuenta (su primer intento falló) ⇒ sí intenta abrirla, sin reabrir una anulada', async () => {
-    armReservation('CHECKED_IN')
+  // Codex c2 #2: sólo la llegada que el kiosco registró con su lista o su código intentó abrir cuenta.
+  it.each(['KIOSK_LIST', 'KIOSK_CODE'])(
+    '🔴 KIOSK ya registrada por %s que nunca tuvo cuenta (su primer intento falló) ⇒ sí intenta abrirla, sin reabrir una anulada',
+    async checkInMethod => {
+      armReservation('CHECKED_IN', { checkInMethod, noShowCorrection: null })
+      prismaMock.order.findFirst.mockResolvedValue(null)
+      ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-1', created: true })
+
+      const r = await checkInReservationAndOpenOrder({ ...cmd, actor: { type: 'SERVICE', servicePrincipalId: 'kiosk' }, source: 'KIOSK' })
+
+      expect(createOrderFromReservation).toHaveBeenCalledTimes(1)
+      expect(createOrderFromReservation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ noReabrirAnulada: true }))
+      expect(r).toMatchObject({ outcome: 'already', orderId: 'ord-1', orderCreated: true })
+    },
+  )
+
+  // Codex c2 #2 (regresión de c1 #5): la corrección de un «No asistió» (D4) y la llegada por QR o teléfono sólo registran asistencia:
+  // nunca intentaron abrir cuenta. El reenvío del kiosco no la abre (ni aplica el anticipo ni cierra una venta), como antes de c1 #5.
+  it.each([
+    ['la corrección de un «No asistió»', { checkInMethod: 'KIOSK_LIST', noShowCorrection: { id: 'corr-1' } }],
+    ['la llegada por QR', { checkInMethod: 'QR', noShowCorrection: null }],
+    ['la llegada por teléfono', { checkInMethod: 'PHONE', noShowCorrection: null }],
+    ['la llegada por QR verificada por el personal', { checkInMethod: 'STAFF', noShowCorrection: null }],
+  ])('🔴 KIOSK ya registrada por %s, sin cuenta ⇒ NO la abre y contesta sin error', async (_caso, llegada) => {
+    armReservation('CHECKED_IN', llegada)
     prismaMock.order.findFirst.mockResolvedValue(null)
     ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-1', created: true })
 
     const r = await checkInReservationAndOpenOrder({ ...cmd, actor: { type: 'SERVICE', servicePrincipalId: 'kiosk' }, source: 'KIOSK' })
 
-    expect(createOrderFromReservation).toHaveBeenCalledTimes(1)
-    expect(createOrderFromReservation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ noReabrirAnulada: true }))
-    expect(r).toMatchObject({ outcome: 'already', orderId: 'ord-1', orderCreated: true })
+    expect(createOrderFromReservation).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ outcome: 'already', orderId: null, orderCreated: false })
+    expect('orderError' in r).toBe(false)
   })
 
   it('KIOSK ya registrada con orden viva ⇒ devuelve ESA orden', async () => {

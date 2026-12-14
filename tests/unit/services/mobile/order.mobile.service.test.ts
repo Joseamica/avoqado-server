@@ -202,6 +202,38 @@ describe('order.mobile.service', () => {
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
+  // Codex c2 #1: el aviso del pago confirma el anticipo ENTRE la lectura de afuera (PENDIENTE) y la escritura. Dentro de la transacción,
+  // bajo el candado de la fila de la reserva (el de la llegada y el del pago del depósito), se vuelve a leer: la cuenta no nace.
+  it('🔴 un anticipo que se paga entre la lectura y la escritura se vuelve a leer bajo el candado de la reserva: no nace la cuenta', async () => {
+    mockBaseOrderCreate()
+    prismaMock.reservation.findFirst
+      .mockResolvedValueOnce({ id: 'res-1', depositStatus: 'PENDING', depositAmount: new Decimal(80), refundStatus: null })
+      .mockResolvedValueOnce({ id: 'res-1', depositStatus: 'PAID', depositAmount: new Decimal(80), refundStatus: null })
+    const original = prismaMock.$queryRaw.getMockImplementation()
+    const candados: string[] = []
+    prismaMock.$queryRaw.mockImplementation((sql: any, ...resto: any[]) => {
+      const texto = Array.isArray(sql) ? sql.join('?') : ''
+      if (!texto.includes('FROM "Reservation"')) return original?.(sql, ...resto)
+      candados.push(texto)
+      return Promise.resolve([{ id: 'res-1' }])
+    })
+    try {
+      await expect(
+        createOrderWithItems('venue-1', {
+          descuentoConPermisoPropio: true,
+          staffId: 'staff-1',
+          items: [{ productId: 'prod-class', quantity: 1 }],
+          source: 'AVOQADO_ANDROID',
+          reservationId: 'res-1',
+        }),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN' })
+    } finally {
+      prismaMock.$queryRaw.mockImplementation(original!)
+    }
+    expect(candados).toEqual([expect.stringMatching(/FOR UPDATE/)])
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['devuelto', { depositStatus: 'REFUNDED', depositAmount: new Decimal(80), refundStatus: 'SUCCEEDED' }],
     ['con la devolución pedida', { depositStatus: 'PAID', depositAmount: new Decimal(80), refundStatus: 'PENDING' }],

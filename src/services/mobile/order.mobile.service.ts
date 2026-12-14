@@ -2327,6 +2327,18 @@ export async function crearVentaDeMostradorEnTx(
     // D9: si el POS ya devolvió esta venta a «Carritos guardados» (cerró su llave), la cuenta no nace.
     await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
   }
+  // hz:fa9494ad:D14 (Codex c2 #1): el anticipo se vuelve a leer bajo el MISMO candado de la fila de la reserva que toman su pago
+  // (`registrarCobroDelDeposito`), la llegada y «Deshacer llegada», antes que la mesa (como la llegada). La lectura de afuera pudo
+  // verlo pendiente y pagarse después: aquí, o se ve pagado (409) o el pago espera a que esta cuenta exista.
+  if (linkedReservationId) {
+    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${linkedReservationId} AND "venueId" = ${venueId} FOR UPDATE`
+    const reserva = await tx.reservation.findFirst({
+      where: { id: linkedReservationId, venueId },
+      select: { depositStatus: true, depositAmount: true, refundStatus: true },
+    })
+    if (reserva && reservaTraeAnticipoPorAplicar(reserva))
+      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
+  }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
   const porPinDeD4 = input.aprobacionDelDescuento?.porPin

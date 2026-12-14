@@ -24,7 +24,9 @@ import { costoPromedioAlEntrar, crearLoteEnTx, pagarDeudaAlEntrar } from '@/serv
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { centavos, importeInicial, interruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
-import { faltaPorReponerEnTx, renglonesQueSeReponen } from '@/services/inventory/reponerLoQueFalta'
+import { NO_REPONER } from '@/services/inventory/inventoryPosting.service'
+import { renglonesQueSeReponen } from '@/services/inventory/reponerLoQueFalta'
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 
@@ -110,30 +112,67 @@ type PromedioDelInsumo = {
   entroConPrecio: boolean
 }
 
+const TOPE_DE_REGRESOS = 500
+
+/** Lo que las devoluciones ya resolvieron de la venta, por renglón: lo que de verdad repusieron y lo que decidieron no reponer. */
+type LoResuelto = {
+  /** Cantidad de cada renglón que la regla de las devoluciones repone (`renglonesQueSeReponen`); los demás regresan como siempre. */
+  de: Map<string, number>
+  /** Cantidad de cada renglón que una devolución decidió NO reponer (`NO_REPONER`): esa parte tampoco regresa al cancelar. */
+  noReponer: Map<string, number>
+  /** `renglón::producto` → piezas repuestas, o por reponer (la línea sigue PENDING o FAILED: el aplicador la repone después). */
+  piezas: Map<string, Prisma.Decimal>
+  /** `renglón::insumo` → lo que la devolución de verdad repuso de ese insumo (sus movimientos ligados a la línea del vale). */
+  insumos: Map<string, Prisma.Decimal>
+  /** Rebasó el tope: no se adivina y nada de esos renglones regresa (como `yaResuelto` de las devoluciones). */
+  sinRegreso: boolean
+}
+
+const sumar = (mapa: Map<string, Prisma.Decimal>, clave: string, v: Prisma.Decimal.Value) =>
+  mapa.set(clave, (mapa.get(clave) ?? new Prisma.Decimal(0)).add(v))
+
 /**
- * Codex c1 #3 (hz:fa9494ad:D14): por línea del vale SALE, cuánto de su renglón falta por regresar («lo que salió menos lo que ya
- * regresó», la regla de las devoluciones en `reponerLoQueFalta`). Sin devoluciones anotadas, `null`: todo regresa, como siempre. Una
- * línea cuyo renglón esa regla no repone no entra (regresa como siempre).
+ * Codex c1 #3 / c2 #3 (hz:fa9494ad:D14): lo que una devolución ya resolvió no regresa otra vez al cancelar. «Ya regresó» es lo que la
+ * devolución de verdad repuso de CADA insumo y de cada pieza, no la cantidad de producto: la reposición de una receta usa la receta
+ * de HOY (`restockItem`), y si cambió un ingrediente entre la venta y la devolución, el de la venta nunca regresó. Sin devoluciones
+ * anotadas, `null`: todo regresa, como siempre.
  */
-async function parteQueFalta(
-  tx: Prisma.TransactionClient,
-  venueId: string,
-  orderId: string,
-  lineas: Array<{ id: string; orderItemId: string | null }>,
-): Promise<Map<string, { faltan: number; de: number }> | null> {
-  const devuelta = await tx.inventoryPostingLine.findFirst({
-    where: { posting: { venueId, orderId, effectKind: 'CUSTOMER_RETURN' } },
-    select: { id: true },
+async function loYaResuelto(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<LoResuelto | null> {
+  const lineas = await tx.inventoryPostingLine.findMany({
+    where: { posting: { venueId, orderId, effectKind: 'CUSTOMER_RETURN' }, orderItemId: { not: null } },
+    select: { id: true, orderItemId: true, productId: true, effectKey: true, status: true, expectedQuantityBase: true },
+    take: TOPE_DE_REGRESOS + 1,
   })
-  if (!devuelta) return null
+  if (lineas.length === 0) return null
   const de = new Map((await renglonesQueSeReponen(tx, venueId, orderId)).map(r => [r.orderItemId, r.quantity]))
-  const falta = await faltaPorReponerEnTx(tx, venueId, orderId)
-  const parte = new Map<string, { faltan: number; de: number }>()
-  for (const l of lineas) {
-    const total = l.orderItemId ? de.get(l.orderItemId) : undefined
-    if (total) parte.set(l.id, { faltan: falta.get(l.orderItemId!)?.falta ?? 0, de: total })
+  const resuelto: LoResuelto = { de, noReponer: new Map(), piezas: new Map(), insumos: new Map(), sinRegreso: false }
+  if (lineas.length > TOPE_DE_REGRESOS) {
+    logger.error('Venta con demasiados regresos anotados: al cancelarla no regresa lo de sus renglones devueltos', { venueId, orderId })
+    return { ...resuelto, sinRegreso: true }
   }
-  return parte
+  const renglonDeLaLinea = new Map<string, string>()
+  for (const l of lineas) {
+    const renglon = l.orderItemId!
+    if (l.effectKey.endsWith(NO_REPONER)) {
+      resuelto.noReponer.set(renglon, (resuelto.noReponer.get(renglon) ?? 0) + Number(l.expectedQuantityBase))
+      continue
+    }
+    renglonDeLaLinea.set(l.id, renglon)
+    // SKIPPED: no se repuso como pieza (era receta: sus insumos regresan por `restockItem`, y se cuentan abajo).
+    if (l.status !== 'SKIPPED' && l.productId) sumar(resuelto.piezas, `${renglon}::${l.productId}`, l.expectedQuantityBase)
+  }
+  if (renglonDeLaLinea.size > 0) {
+    const repuestos = await tx.rawMaterialMovement.groupBy({
+      by: ['postingLineId', 'rawMaterialId'],
+      where: { venueId, postingLineId: { in: [...renglonDeLaLinea.keys()] }, quantity: { gt: 0 } },
+      _sum: { quantity: true },
+    })
+    for (const r of repuestos) {
+      const renglon = r.postingLineId ? renglonDeLaLinea.get(r.postingLineId) : undefined
+      if (renglon && r._sum.quantity) sumar(resuelto.insumos, `${renglon}::${r.rawMaterialId}`, r._sum.quantity)
+    }
+  }
+  return resuelto
 }
 
 export interface ReverseResult {
@@ -243,7 +282,7 @@ export async function reverseSalePostingEnTx(
 
   const lineIds = venta.lines.map(l => l.id)
   const [movProducto, movMateria] = await Promise.all([
-    tx.inventoryMovement.findMany({ where: { postingLineId: { in: lineIds } } }),
+    tx.inventoryMovement.findMany({ where: { postingLineId: { in: lineIds } }, include: { inventory: { select: { productId: true } } } }),
     tx.rawMaterialMovement.findMany({ where: { postingLineId: { in: lineIds } } }),
   ])
 
@@ -255,24 +294,52 @@ export async function reverseSalePostingEnTx(
     return { outcome: 'NOTHING_TO_REVERSE' as const, movements: 0 }
   }
 
-  // Codex c1 #3 (hz:fa9494ad:D14): lo que una devolución ya resolvió (repuso o dejó fuera) no regresa otra vez; la venta se cancela
-  // igual (su vale de abajo). Cada salida se toma en la parte de su renglón que falta, a la escala de sus columnas.
-  // ponytail: la parte proporcional se redondea a 3 decimales (costo a 4); una receta repartida en partes no divisibles puede dejar
-  // menos de una milésima en el kardex. Regresar por línea de la devolución si eso llega a importar.
-  const parte = await parteQueFalta(tx, venueId, orderId, venta.lines)
-  const enLoQueFalta = <M extends { postingLineId: string | null; quantity: Prisma.Decimal; costImpact?: Prisma.Decimal | null }>(
+  // Codex c1 #3 / c2 #3 (hz:fa9494ad:D14): lo que una devolución ya resolvió no regresa otra vez; la venta se cancela igual (su vale
+  // de abajo). Por renglón y por insumo (o pieza): regresa lo que salió, menos la parte que se decidió no reponer, menos lo que de
+  // verdad se repuso de ESE insumo. Cada salida del grupo se toma en esa proporción, a la escala de sus columnas.
+  // ponytail: la parte proporcional se redondea a 3 decimales (costo a 4); un grupo repartido en partes no divisibles puede dejar
+  // menos de una milésima en el kardex. Regresar por salida si eso llega a importar.
+  const resuelto = await loYaResuelto(tx, venueId, orderId)
+  const renglonDe = new Map(venta.lines.map(l => [l.id, l.orderItemId]))
+  type Salida = { postingLineId: string | null; quantity: Prisma.Decimal; costImpact?: Prisma.Decimal | null }
+  const grupoDe = (m: Salida, de: string | undefined) => {
+    const renglon = m.postingLineId ? renglonDe.get(m.postingLineId) : null
+    return renglon && resuelto?.de.has(renglon) ? { renglon, clave: `${renglon}::${de}` } : null
+  }
+  const salio = new Map<string, Prisma.Decimal>()
+  const deLaPieza = (m: (typeof deducciones.producto)[number]) => grupoDe(m, m.inventory?.productId)
+  const delInsumo = (m: (typeof deducciones.materia)[number]) => grupoDe(m, m.rawMaterialId)
+  for (const m of deducciones.producto) {
+    const g = deLaPieza(m)
+    if (g) sumar(salio, `pieza:${g.clave}`, m.quantity.abs())
+  }
+  for (const m of deducciones.materia) {
+    const g = delInsumo(m)
+    if (g) sumar(salio, `insumo:${g.clave}`, m.quantity.abs())
+  }
+  const enLoQueFalta = <M extends Salida>(
     m: M,
+    g: { renglon: string; clave: string } | null,
+    repuesto: Map<string, Prisma.Decimal>,
+    tipo: string,
   ): M | null => {
-    const p = m.postingLineId ? parte?.get(m.postingLineId) : undefined
-    if (!p || p.faltan >= p.de) return m
-    const escala = (v: Prisma.Decimal, decimales: number) => v.mul(p.faltan).div(p.de).toDecimalPlaces(decimales)
+    if (!g || !resuelto) return m
+    if (resuelto.sinRegreso) return null
+    const total = salio.get(`${tipo}:${g.clave}`)!
+    const fuera = total
+      .mul(resuelto.noReponer.get(g.renglon) ?? 0)
+      .div(resuelto.de.get(g.renglon)!)
+      .add(repuesto.get(g.clave) ?? 0)
+    const regresa = Prisma.Decimal.max(0, total.sub(fuera))
+    if (regresa.greaterThanOrEqualTo(total)) return m
+    const escala = (v: Prisma.Decimal, decimales: number) => v.mul(regresa).div(total).toDecimalPlaces(decimales)
     const quantity = escala(m.quantity, 3)
-    if (p.faltan <= 0 || quantity.isZero()) return null
+    if (regresa.lessThanOrEqualTo(0) || quantity.isZero()) return null
     return { ...m, quantity, ...(m.costImpact != null ? { costImpact: escala(m.costImpact, 4) } : {}) }
   }
   const devolver = {
-    producto: deducciones.producto.map(enLoQueFalta).filter(m => m != null),
-    materia: deducciones.materia.map(enLoQueFalta).filter(m => m != null),
+    producto: deducciones.producto.map(m => enLoQueFalta(m, deLaPieza(m), resuelto?.piezas ?? new Map(), 'pieza')).filter(m => m != null),
+    materia: deducciones.materia.map(m => enLoQueFalta(m, delInsumo(m), resuelto?.insumos ?? new Map(), 'insumo')).filter(m => m != null),
   }
 
   // 🔴 EL CANDADO DE IDEMPOTENCIA. Se crea ANTES de tocar una sola cantidad: el UNIQUE

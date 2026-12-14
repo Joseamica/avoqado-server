@@ -406,6 +406,16 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
   }
 }
 
+/** ¿La llegada guardada sólo registró asistencia? Sólo la lista y el código del kiosco abren cuenta (QR y teléfono no; la corrección
+ *  de un «No asistió» tampoco, aunque lleve el método de la lista). Sin reserva, también: el kiosco no abre nada. */
+async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string): Promise<boolean> {
+  const r = await prisma.reservation.findFirst({
+    where: { id: reservationId, venueId },
+    select: { checkInMethod: true, noShowCorrection: { select: { id: true } } },
+  })
+  return !r || r.noShowCorrection != null || (r.checkInMethod !== 'KIOSK_LIST' && r.checkInMethod !== 'KIOSK_CODE')
+}
+
 async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
   const outcome = result.outcome === 'CHECKED_IN' ? 'applied' : 'already'
   // Conector de pases: la visita la paga el agregador; abrir una orden al precio de lista le cobraría al socio algo
@@ -420,9 +430,12 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
   // hz:a3cf9914:D27: primero «¿ya hubo cuenta?» y DESPUÉS «¿cuál sigue viva?». Leídas al revés, la cuenta del ganador podía
   // guardarse entre las dos lecturas y el perdedor contestaba «ya hubo cuenta» con orderId null.
   // Codex c1 #5 (hz:fa9494ad:D14): el kiosco también reintenta la que nunca nació; antes contestaba «ya llegaste» sin cuenta para siempre.
+  // Codex c2 #2: pero sólo la de una llegada que SÍ intentó abrirla (su lista o su código). La que sólo registró asistencia (QR,
+  // teléfono, la corrección de un «No asistió») nunca abre cuenta desde el kiosco: se trata como «ya hubo cuenta», como antes de c1 #5.
   if (result.outcome === 'ALREADY_CHECKED_IN') {
     const yaHuboCuenta =
-      (await prisma.order.findFirst({ where: { reservationId: cmd.reservationId, venueId: cmd.venueId }, select: { id: true } })) != null
+      (await prisma.order.findFirst({ where: { reservationId: cmd.reservationId, venueId: cmd.venueId }, select: { id: true } })) != null ||
+      (cmd.source === 'KIOSK' && (await llegadaSinIntentoDeCuenta(cmd.reservationId, cmd.venueId)))
     if (yaHuboCuenta) {
       const alive = await prisma.order.findFirst({
         where: { reservationId: cmd.reservationId, venueId: cmd.venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
