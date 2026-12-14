@@ -10,6 +10,7 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     payment: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -235,18 +236,60 @@ describe('Task 2 — deterministic tiered matching', () => {
       expect(delEscalon?.[0].take).toBe(50)
     })
 
-    it('al ligar, el número de operación sólo se escribe si el pago no tiene número ni aviso (Codex r3 #2)', async () => {
-      ;(prisma.$executeRaw as jest.Mock).mockClear()
-      enElEscalon('authorizationNumber', [candidate('pay_sin_numero', 100)])
+    it('con el tope lleno y menos de 5 que sobreviven, no liga nada: queda ambiguo para una persona (Codex r4 #3)', async () => {
+      const contradichas = Array.from({ length: 49 }, (_, i) => conOperacion(`pay_otra_${i}`, 10000000 + i))
+      enElEscalon('authorizationNumber', [...contradichas, candidate('pay_sola', 100)])
 
-      await reconcileBlumonEvent('evt_op_esc', ventaPayload, { scopeVenueIds: ['venue_1'] })
+      const result = await reconcileBlumonEvent('evt_op_tope', ventaPayload, { scopeVenueIds: ['venue_1'] })
 
-      const valores = (prisma.$executeRaw as jest.Mock).mock.calls.map(([, ...v]: unknown[]) => v)
-      const delNumero = valores.find(v => v.includes(JSON.stringify({ blumonOperationNumber: 99000001 })))
-      expect(delNumero).toContainEqual(['blumonOperationNumber', 'blumonWebhookReceived'])
-      // El sello del aviso ya no lleva el número: no lo puede pisar.
-      const delSello = valores.find(v => v.some(x => typeof x === 'string' && x.includes('blumonWebhookReceived')))
-      expect(delSello?.find(x => typeof x === 'string' && x.startsWith('{'))).not.toContain('blumonOperationNumber')
+      expect(result.action).toBe('AMBIGUOUS')
+      expect(mockedPaymentUpdate).not.toHaveBeenCalled()
+    })
+
+    describe('al ligar: UN solo guardado, y sólo si el número guardado está vacío o es el mismo (Codex r3 #2, r4)', () => {
+      const executeRaw = () => prisma.$executeRaw as jest.Mock
+      const queryRaw = () => (prisma as any).$queryRaw as jest.Mock
+      beforeEach(() => {
+        executeRaw().mockReset().mockResolvedValue(1)
+        queryRaw().mockReset().mockResolvedValue([])
+      })
+      afterEach(() => {
+        executeRaw().mockResolvedValue(1)
+        queryRaw().mockResolvedValue([])
+      })
+
+      it('un solo UPDATE con número, sello y la condición del número (un null guardado cuenta como vacío)', async () => {
+        enElEscalon('authorizationNumber', [{ ...candidate('pay_null', 100), processorData: { blumonOperationNumber: null } }])
+
+        const result = await reconcileBlumonEvent('evt_op_un', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+        expect(result.paymentId).toBe('pay_null')
+        const delLigado = executeRaw().mock.calls.filter(([sql]: any) => sql.join('').includes('blumonWebhookReceived'))
+        expect(delLigado).toHaveLength(1)
+        const [sql, parche, , numero] = delLigado[0]
+        expect(sql.join('')).toContain(`->>'blumonOperationNumber' IS NULL`)
+        expect(JSON.parse(parche)).toMatchObject({ blumonOperationNumber: 99000001, blumonWebhookReceived: expect.any(String) })
+        expect(numero).toBe('99000001')
+      })
+
+      it('si en ese instante la venta ya guardó OTRO número, no se liga y el aviso sigue pendiente', async () => {
+        enElEscalon('authorizationNumber', [candidate('pay_carrera', 100)])
+        executeRaw().mockResolvedValue(0)
+        queryRaw().mockResolvedValue([{ op: '12345678' }])
+
+        const result = await reconcileBlumonEvent('evt_op_carrera', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+        expect(result.action).toBe('NOT_FOUND')
+        expect(result.paymentId).toBeUndefined()
+      })
+
+      it('si no escribió porque ya tenía su aviso (mismo número), sigue ligado como antes', async () => {
+        enElEscalon('authorizationNumber', [candidate('pay_ya', 100)])
+        executeRaw().mockResolvedValue(0)
+        queryRaw().mockResolvedValue([{ op: '99000001' }])
+
+        expect((await reconcileBlumonEvent('evt_op_ya', ventaPayload, { scopeVenueIds: ['venue_1'] })).paymentId).toBe('pay_ya')
+      })
     })
 
     it('dos con el mismo número siguen ambiguas (no se elige)', async () => {

@@ -983,7 +983,6 @@ async function attemptPaymentMatch(
       for (const tier of tiers) {
         // A contradicted Payment must not take one of the 5 slots (Codex r3 #1): the weak tiers read wider, drop the contradicted
         // ones, then keep the 5 newest — the same 5 the query would return if those Payments did not exist.
-        // ponytail: exact while a weak key has ≤ 45 contradicted rows inside its window; past that it degrades to today's cap.
         const checksOperation = tier.name !== 'OP_NUMBER' && payloadOperation != null
         const read = await prisma.payment.findMany({
           where: tier.where,
@@ -991,9 +990,13 @@ async function attemptPaymentMatch(
           orderBy: { createdAt: 'desc' },
           include: paymentInclude,
         })
-        const found = checksOperation
-          ? read.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation).slice(0, 5)
-          : read
+        const kept = checksOperation ? read.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation) : read
+        // The cap was hit and fewer than 5 survived: older rows we did not read could change the answer (Codex r4 #3). Never
+        // auto-link on a partial view — quarantine for a human, like any ambiguous tier.
+        if (checksOperation && read.length === 50 && kept.length < 5) {
+          return { kind: 'ambiguous', tier: tier.name, ids: kept.map(v => v.id) }
+        }
+        const found = kept.slice(0, 5)
         const byAmount = tier.requireAmount ? found.filter(amountMatches) : found
         const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
         let viable = byBrand
@@ -1112,24 +1115,40 @@ async function attemptPaymentMatch(
         // Codex R12-10: parche ATÓMICO sobre el JSON vigente, sólo con las llaves de este escritor, y el «si no lo tenía
         // ya» decidido en la misma sentencia — nunca un reemplazo desde la copia leída arriba (reponía un `costPending`
         // viejo sobre una obligación ya convergida y pisaba enriquecimientos concurrentes).
-        // The operation number goes first and only where the Payment has NEITHER a number nor a webhook: a TPV retry can store
-        // the sale's own number between the read above and here, and a webhook must never replace it (hz:485ef8e6:D1, Codex r3 #2).
-        await parcharProcessorData(
-          prisma,
-          payment.id,
-          { blumonOperationNumber: payload.operationNumber },
-          { soloSiFalta: ['blumonOperationNumber', 'blumonWebhookReceived'] },
-        )
-        await parcharProcessorData(
-          prisma,
-          payment.id,
-          {
-            blumonWebhookReceived: new Date().toISOString(),
-            blumonAuthCode: payload.authorizationCode,
-            blumonMembership: payload.membership,
-          },
-          { soloSiFalta: 'blumonWebhookReceived' },
-        )
+        // hz:485ef8e6:D1 (Codex r3 #2, r4): the same ONE atomic patch as before, plus «only if the stored number is empty or the
+        // same». A TPV retry can store its sale's own number between the read above and here: then this Payment is another
+        // transaction — nothing is written, and the event stays PENDING for the next pass (where the tier no longer sees it).
+        const patch = JSON.stringify({
+          blumonOperationNumber: payload.operationNumber,
+          blumonWebhookReceived: new Date().toISOString(),
+          blumonAuthCode: payload.authorizationCode,
+          blumonMembership: payload.membership,
+        })
+        const written = await prisma.$executeRaw`
+          UPDATE "Payment"
+          SET "processorData" = CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" ELSE '{}'::jsonb END || ${patch}::jsonb
+          WHERE "id" = ${payment.id}
+            AND NOT COALESCE(jsonb_typeof("processorData") = 'object' AND "processorData" ? 'blumonWebhookReceived', false)
+            AND (${payloadOperation}::text IS NULL OR jsonb_typeof("processorData") IS DISTINCT FROM 'object'
+                 OR "processorData"->>'blumonOperationNumber' IS NULL OR "processorData"->>'blumonOperationNumber' = ${payloadOperation}::text)`
+        if (written === 0 && payloadOperation != null) {
+          const [now] = await prisma.$queryRaw<{ op: string | null }[]>`
+            SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData"->>'blumonOperationNumber' END AS op
+            FROM "Payment" WHERE "id" = ${payment.id}`
+          if (now?.op != null && now.op !== payloadOperation) {
+            logger.warn('⚠️ Blumon webhook: candidate got another operation number before the link — not linking, will retry', {
+              correlationId,
+              paymentId: payment.id,
+              operationNumber: payload.operationNumber,
+            })
+            return {
+              success: true,
+              action: 'NOT_FOUND',
+              message: 'Candidate became another transaction (operation number) — cron will retry',
+              details: { blumonAmount },
+            }
+          }
+        }
 
         return {
           success: true,
