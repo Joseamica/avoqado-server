@@ -46,10 +46,10 @@ const ganador = (o: Partial<PlanQueManda> = {}): PlanQueManda =>
     ...o,
   }) as PlanQueManda
 const noExento = { id: V, seatCapExempt: false, organization: { seatCapExempt: false }, status: 'ACTIVE' }
-// Codex b1b r14 #3: getVenuePlanInfo sólo pide el ganador si la lectura del negocio trae un contrato nuevo.
+// D8 parada 6 «A»: getVenuePlanInfo sólo pide el ganador si el negocio dice `conContratosNuevos`.
 const conGanador = (p: PlanQueManda | null) => {
   mockNuevos.mockImplementation(async (ids: string[]) => new Map(p ? ids.filter(id => id === V).map(id => [id, p]) : []))
-  prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, contratosLocales: p ? [{ id: 'cc' }] : [], hybridContracts: [] } as never)
+  prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, conContratosNuevos: !!p } as never)
 }
 
 beforeEach(() => {
@@ -79,7 +79,7 @@ describe('tope de usuarios', () => {
 
   it('negocio exento con una prueba local: sigue sin límite y no pregunta por contratos nuevos', async () => {
     conGanador(ganador())
-    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true } as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true, conContratosNuevos: true } as never)
     expect(await getVenueSeatCap(V)).toBeNull()
     expect(mockNuevos).not.toHaveBeenCalled()
   })
@@ -161,7 +161,7 @@ describe('/plan-tier (getVenuePlanInfo): el tier de las apps viejas sale del con
 
   it('exento (demo) con una prueba local: el de hoy, sin leer contratos nuevos ni planId', async () => {
     conGanador(ganador())
-    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, status: 'LIVE_DEMO' } as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, status: 'LIVE_DEMO', conContratosNuevos: true } as never)
     const info = await getVenuePlanInfo(V)
     expect(mockNuevos).not.toHaveBeenCalled()
     expect(info.tier).toBe('FREE')
@@ -170,6 +170,22 @@ describe('/plan-tier (getVenuePlanInfo): el tier de las apps viejas sale del con
 
   it('igual que antes: sin contrato nuevo, FREE y sin planId (oferta v1)', async () => {
     const info = await getVenuePlanInfo(V)
+    expect(info.tier).toBe('FREE')
+    expect(info).not.toHaveProperty('planId')
+  })
+  it('sin la marca del negocio: la lectura de develop con una columna más, sin subconsultas ni el ganador (D8 parada 6)', async () => {
+    await getVenuePlanInfo(V)
+    const { select } = prismaMock.venue.findUnique.mock.calls[0][0] as { select: Record<string, unknown> }
+    expect(select.conContratosNuevos).toBe(true)
+    expect(select).not.toHaveProperty('contratosLocales')
+    expect(select).not.toHaveProperty('hybridContracts')
+    expect(mockNuevos).not.toHaveBeenCalled()
+  })
+
+  it('con la marca pero sin contrato vigente: pregunta y contesta lo de hoy', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, conContratosNuevos: true } as never)
+    const info = await getVenuePlanInfo(V)
+    expect(mockNuevos).toHaveBeenCalledWith([V], expect.any(Date))
     expect(info.tier).toBe('FREE')
     expect(info).not.toHaveProperty('planId')
   })
@@ -236,7 +252,7 @@ describe('«Tu plan» (getPlanState + conElPlanDeLaV2)', () => {
 
   it('grandfathered: el de hoy, sin leer contratos nuevos', async () => {
     conGanador(ganador())
-    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true } as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true, conContratosNuevos: true } as never)
     const estado = await getPlanState(V, { skipPauseOffer: true })
     expect(mockNuevos).not.toHaveBeenCalled()
     expect(estado).not.toHaveProperty('planId')

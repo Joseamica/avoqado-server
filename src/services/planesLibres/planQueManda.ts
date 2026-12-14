@@ -443,66 +443,8 @@ export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prism
   return fin !== null && ahora < masGracia(fin)
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// ¿Existe ALGÚN contrato nuevo en la base? (D8, Codex b1b r12–r15: el POS)
-// ---------------------------------------------------------------------------------------------------------------------
-// Memoria del proceso (una sola instancia): se carga UNA vez al arrancar (`cargarSiHayContratosNuevos`, server.ts) y se pone en «sí» al
-// crear uno (`crearContratoLocal`; E2, el escritor de los contratos híbridos v2, debe llamar `marcarQueHayContratosNuevos`). Con «no»
-// ya no se vuelve a consultar (Codex b1b r19 #1: ni una consulta de más mientras no exista ninguno). Si la carga del arranque falló, se
-// reintenta cada minuto hasta saberlo. Con el interruptor apagado no existe ninguno: el lector caliente del POS (`getVenuePlanInfo`) hace
-// las lecturas de develop.
-let hayContratosNuevos: boolean | null = null
-let revisadoEn = 0
-let cargaPedida = false
-let cargando: Promise<void> | null = null
-const REVISAR_CADA_MS = 60_000
-
-export function marcarQueHayContratosNuevos(): void {
-  hayContratosNuevos = true
-}
-
-/** Para las pruebas: la memoria como recién arrancado el proceso (como `reiniciarCursorDelVigilante`). */
-export function olvidarContratosNuevos(): void {
-  hayContratosNuevos = null
-  revisadoEn = 0
-  cargaPedida = false
-}
-
-export function cargarSiHayContratosNuevos(): Promise<void> {
-  cargaPedida = true
-  cargando ??= (async () => {
-    try {
-      const [local, hibrido] = await Promise.all([
-        prisma.contratoLocal.findFirst({ select: { id: true } }),
-        prisma.hybridContract.findFirst({ where: { planId: { not: null } }, select: { id: true } }),
-      ])
-      if (local || hibrido) hayContratosNuevos = true
-      else if (hayContratosNuevos !== true) hayContratosNuevos = false
-      revisadoEn = Date.now()
-    } catch (error) {
-      revisadoEn = Date.now() // se reintenta en un minuto (Codex b1b r16 #2), sin martillar la base
-      logger.warn('No se pudo saber si hay contratos nuevos; se leen como si los hubiera', { error })
-    } finally {
-      cargando = null
-    }
-  })()
-  return cargando
-}
-
-/**
- * Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. Si todavía no se sabe porque la carga del arranque falló,
- * contesta «no» por ahora y la vuelve a pedir cada minuto (Codex b1b r18 #1: el POS nunca espera esa
- * carga; con contratos y la base recién recuperada, una sola respuesta del plan sale como la de develop). Sin carga pedida (sin servidor,
- * en pruebas), «sí».
- */
-export function quizasHayContratosNuevos(): boolean {
-  if (hayContratosNuevos === null && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
-  if (hayContratosNuevos === null) return !cargaPedida
-  return hayContratosNuevos
-}
-
-/** El filtro de «este negocio tiene un contrato nuevo que podría mandar», en UN lugar (lo usan este lote y `getVenuePlanInfo`). */
-export const dondeHayContratosNuevos = (ahora: Date) => ({
+/** El filtro de «este negocio tiene un contrato nuevo que podría mandar». `getVenuePlanInfo` sólo llega aquí con `Venue.conContratosNuevos`. */
+const dondeHayContratosNuevos = (ahora: Date) => ({
   contratosLocales: { endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_MS) } },
   hybridContracts: { endedAt: null, planId: { not: null } },
 })

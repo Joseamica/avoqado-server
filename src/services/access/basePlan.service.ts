@@ -9,12 +9,7 @@ import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDe
 import { repartosPublicados } from './repartosDeLaOferta'
 import { nombresYVigenteV2 } from '@/services/billing/nombresDeLosPlanes'
 import { tierParaAppsViejas, vistaDelPlanV2 } from '@/services/billing/planOfferV2'
-import {
-  contratosNuevosQueMandan,
-  dondeHayContratosNuevos,
-  quizasHayContratosNuevos,
-  type PlanQueManda,
-} from '@/services/planesLibres/planQueManda'
+import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import {
   PAID_PLAN_TIER_CODES,
   FREE_TIER_CODES,
@@ -383,34 +378,21 @@ export async function getVenueGrantedFeatureCodes(venueId: string): Promise<stri
  * error, para que el lugar del poll no se suelte con consultas vivas (F0-B, Codex r2 #2). Sin la opción —el `/settings` del POS,
  * la TPV, el dashboard y el MCP—, el `Promise.all` de siempre: misma latencia y el mismo primer rechazo (Codex r3 N2).
  */
-type VenueConContratos = { contratosLocales?: unknown[]; hybridContracts?: unknown[] }
-
 /** Exento del plan: grandfathered (el negocio o su organización) o demo. */
 const exentoDelPlan = (venue: (GrandfatherSource & { status: unknown }) | null) =>
   resolveGrandfathered(venue) || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
 
 export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRamas?: boolean } = {}): Promise<VenuePlanInfo> {
   const accessObservedAt = new Date().toISOString()
-  // Planes libres (B4, Codex b1b r14 #3): la MISMA lectura del negocio dice si está exento y si tiene un contrato nuevo que podría
-  // mandar. Sin contratos nuevos (con el interruptor apagado no hay ninguno) no hay otra consulta; un exento nunca la espera.
+  // Planes libres (B4; D8 parada 6 «A»): la MISMA lectura del negocio dice si está exento y si alguna vez tuvo un contrato nuevo
+  // (`conContratosNuevos`, que escribe su escritor en su transacción). Con «no» (con el interruptor apagado, todos) no hay otra
+  // consulta; un exento nunca la espera.
   const ahora = new Date()
-  const dondeHay = dondeHayContratosNuevos(ahora)
-  // Con ningún contrato nuevo en toda la base (el interruptor apagado), ni los subselects: la lectura de develop.
-  const leerNuevos = quizasHayContratosNuevos()
   const ramas = [
     getContractBaseTier(venueId),
     prisma.venue.findUnique({
       where: { id: venueId },
-      select: {
-        ...GRANDFATHER_SELECT,
-        status: true,
-        ...(leerNuevos
-          ? {
-              contratosLocales: { where: dondeHay.contratosLocales, select: { id: true }, take: 1 },
-              hybridContracts: { where: dondeHay.hybridContracts, select: { id: true }, take: 1 },
-            }
-          : {}),
-      },
+      select: { ...GRANDFATHER_SELECT, status: true, conContratosNuevos: true },
     }),
     getVenueGrantedFeatureCodes(venueId),
     planDelNegocio(venueId),
@@ -433,10 +415,7 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
   const exempt = exentoDelPlan(venue)
-  const conContratosNuevos =
-    leerNuevos &&
-    !exempt &&
-    Boolean((venue as VenueConContratos | null)?.contratosLocales?.length || (venue as VenueConContratos | null)?.hybridContracts?.length)
+  const conContratosNuevos = !exempt && venue?.conContratosNuevos === true
   const contratosNuevos = conContratosNuevos ? await contratosNuevosQueMandan([venueId], ahora) : new Map<string, PlanQueManda>()
   const grantedFeatureCodes = [
     ...new Set([

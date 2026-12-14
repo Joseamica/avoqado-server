@@ -11,7 +11,7 @@ import type { ContratoLocal, Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
-import { GRACIA_DIAS, marcarQueHayContratosNuevos, planQueManda } from './planQueManda'
+import { GRACIA_DIAS, planQueManda } from './planQueManda'
 
 export { ajustarEquipoEn, errorDeSeleccion } from '@/services/dashboard/seatReconciliation.service'
 
@@ -45,7 +45,6 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
   if (c.seatCap !== null && !(Number.isInteger(c.seatCap) && c.seatCap >= 1))
     throw new BadRequestError('El tope de usuarios debe ser al menos 1.', 'CONTRATO_TOPE_INVALIDO')
 
-  marcarQueHayContratosNuevos() // antes de crearlo: un «sí» de más sólo hace leer
   const contrato = await tx.contratoLocal.create({
     data: {
       venueId: c.venueId,
@@ -90,7 +89,7 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
       ...(c.prorrogaDe ? { prorrogaDe: c.prorrogaDe } : {}),
     },
   })
-  await sincronizarTierDelNegocio(tx, c.venueId, new Date())
+  await sincronizarTierDelNegocio(tx, c.venueId, new Date(), { conContratoNuevo: true })
   return contrato
 }
 
@@ -181,10 +180,20 @@ export async function moverFinDelContratoLocal(
  * `Venue.planTier` (lo que leen las apps viejas): con un ganador LOCAL o HIBRIDO, `tierParaAppsViejas` de SUS funciones; con
  * CLASICO o NINGUNO, el tier clásico de hoy (el `baseTier` de B2). Nunca el máximo de los dos (r4 #1): con el reparto editado,
  * el tier de una fila clásica abriría en una app vieja una función que el contrato ganador no trae.
+ * `conContratoNuevo` (sólo al crear uno): pone `Venue.conContratosNuevos` en la MISMA escritura (D8, parada 6 «A»): desde ahí el plan
+ * del negocio lee sus contratos nuevos.
  */
-export async function sincronizarTierDelNegocio(tx: Prisma.TransactionClient, venueId: string, ahora: Date): Promise<void> {
+export async function sincronizarTierDelNegocio(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  ahora: Date,
+  o: { conContratoNuevo?: boolean } = {},
+): Promise<void> {
   const ganador = await planQueManda(venueId, ahora, tx)
   const nuevo = (ganador.fuente === 'LOCAL' || ganador.fuente === 'HIBRIDO') && ganador.featureCodes
   const tier = nuevo ? tierParaAppsViejas(ganador.featureCodes as string[]) : ganador.baseTier
-  await tx.venue.update({ where: { id: venueId }, data: { planTier: aPlanTierDeVenue(tier) } })
+  await tx.venue.update({
+    where: { id: venueId },
+    data: { planTier: aPlanTierDeVenue(tier), ...(o.conContratoNuevo ? { conContratosNuevos: true } : {}) },
+  })
 }

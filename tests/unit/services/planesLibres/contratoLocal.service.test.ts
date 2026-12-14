@@ -223,6 +223,15 @@ describe('crearContratoLocal', () => {
     })
   })
 
+  it('marca al negocio con conContratosNuevos en la MISMA escritura de su tier; terminarlo no la quita (D8 parada 6)', async () => {
+    const c = await crearContratoLocal(tx, nuevo())
+    expect(prismaMock.venue.update).toHaveBeenCalledTimes(1)
+    expect(prismaMock.venue.update.mock.calls[0][0]).toMatchObject({ where: { id: V }, data: { conContratosNuevos: true } })
+    prismaMock.venue.update.mockClear()
+    await terminarContratoLocal(tx, c.id, DIC_1)
+    for (const [a] of prismaMock.venue.update.mock.calls) expect(a.data).not.toHaveProperty('conContratosNuevos')
+  })
+
   it('una PRORROGA de 2 h: sus concesiones terminan a las 2 h exactas (sin gracia)', async () => {
     const fin = new Date(DIC_15.getTime() + 2 * HORA)
     const c = await crearContratoLocal(
