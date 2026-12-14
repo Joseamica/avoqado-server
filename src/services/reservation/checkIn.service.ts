@@ -29,7 +29,10 @@ import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { onVenueCheckIn } from '@/services/aggregators/core/visitHook'
 import { revertirSelloDeLlegadaEnTx } from '@/services/wallet/selloDeLlegada.service'
-import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
+import {
+  isReservationPrepaymentTenderKind,
+  PREFIJO_DEL_DESHACER_DEL_ANTICIPO,
+} from '@/services/reservation/reservationPrepaymentPredicates'
 import { centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
 import { aCentavos } from '@/services/shared/repartoDescuento'
 
@@ -738,7 +741,7 @@ async function anularAnticipoDeLaLlegadaEnTx(tx: TxConReintento, cmd: UndoCheckI
     reason: 'CANCELLED_ORDER',
     note: 'Anticipo pagado en línea anulado al deshacer la llegada',
     staffId,
-    idempotencyKey: `resdep-undo:${orderId}`,
+    idempotencyKey: `${PREFIJO_DEL_DESHACER_DEL_ANTICIPO}${orderId}`,
     tenderCommission: 'NONE',
     shift: 'INHERIT_ORIGINAL',
     provenance: 'MANUAL',

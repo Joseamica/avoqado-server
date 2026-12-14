@@ -25,6 +25,10 @@ export function reservaTraeAnticipoPorAplicar(reserva: {
   return reserva.depositStatus === 'PAID' && reserva.refundStatus === null && Number(reserva.depositAmount ?? 0) > 0
 }
 
+/** Prefijo de la llave del reverso que «Deshacer llegada» escribe sobre el anticipo de la cuenta (+ id de la cuenta). La lee el
+ *  detector de anticipos sin aplicar de la bandeja de casos: si cambia aquí, cambia en los dos. */
+export const PREFIJO_DEL_DESHACER_DEL_ANTICIPO = 'resdep-undo:'
+
 export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
   'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
 export const RESERVATION_PREPAYMENT_NEEDS_CHECK_IN = 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN'
