@@ -481,24 +481,16 @@ export function cargarSiHayContratosNuevos(): Promise<void> {
   return cargando
 }
 
-/** Sin esperar ni consultar: lo que se sabe (`null`: todavía no). Mientras no sea «sí», se vuelve a mirar cada minuto. */
-export function contratosNuevosSabido(): boolean | null {
-  if (hayContratosNuevos !== true && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
-  return hayContratosNuevos
-}
-
-/** Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. */
-export function quizasHayContratosNuevos(): boolean {
-  return contratosNuevosSabido() !== false
-}
-
 /**
- * Para el lector caliente cuando todavía no se sabe (Codex b1b r17 #2: la carga del arranque falló): la carga misma, para correrla JUNTO
- * con sus demás lecturas. Sin carga pedida (sin servidor, en pruebas), «sí». Nunca rechaza.
+ * Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. Mientras no sea «sí», se vuelve a mirar cada minuto. Si todavía no
+ * se sabe porque la carga del arranque falló, contesta «no» por ahora y la vuelve a pedir (Codex b1b r18 #1: el POS nunca espera esa
+ * carga; con contratos y la base recién recuperada, una sola respuesta del plan sale como la de develop). Sin carga pedida (sin servidor,
+ * en pruebas), «sí».
  */
-export async function hayContratosNuevosAlLeer(): Promise<boolean> {
-  if (hayContratosNuevos === null && cargaPedida) await cargarSiHayContratosNuevos()
-  return hayContratosNuevos !== false
+export function quizasHayContratosNuevos(): boolean {
+  if (hayContratosNuevos !== true && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
+  if (hayContratosNuevos === null) return !cargaPedida
+  return hayContratosNuevos
 }
 
 /** El filtro de «este negocio tiene un contrato nuevo que podría mandar», en UN lugar (lo usan este lote y `getVenuePlanInfo`). */

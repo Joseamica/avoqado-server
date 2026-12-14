@@ -1297,6 +1297,7 @@ export async function convertDemoVenue(
   // abrirse encima (B4), y el negocio ya no es demo; después sólo se ajusta el equipo, sin Stripe. Si algo falla, nada se limpió ni se
   // escribió, y no se convierte: la dueña reintenta.
   let pruebaDeLaLimpieza: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
+  let venueConvertido: Prisma.VenueGetPayload<{ include: { features: true } }> | undefined
   const conLaPruebaEnLaLimpieza = {
     antesDeLimpiar: async (tx: Prisma.TransactionClient) => {
       await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
@@ -1312,6 +1313,8 @@ export async function convertDemoVenue(
       // nunca queda una demo con su prueba a medias. Una conversión clásica en otra pestaña espera la fila y ve que ya no es demo.
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datosDeLaConversion() })
       if (cas.count !== 1) throw negocioYaConvertido()
+      // Codex b1b r18 #2: la respuesta también se lee aquí (después de confirmar no queda otra lectura que pueda fallar).
+      venueConvertido = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
       pruebaDeLaLimpieza = { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia }
     },
     timeoutExtraMs: TIMEOUT_CON_STRIPE_MS,
@@ -1406,11 +1409,11 @@ export async function convertDemoVenue(
 
   // Sin versión del editor, el `update` de hoy (sin CAS ni aceptación). Con ella, el CAS y la aceptación en una transacción.
   let pruebaLocal: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
-  let conLaPrueba: { updatedVenue: Awaited<ReturnType<typeof ajustarElEquipoALaPrueba>> } | null = null
+  let conLaPrueba: { updatedVenue: Prisma.VenueGetPayload<{ include: { features: true } }> } | null = null
   if (pruebaPedida) {
-    // La limpieza ya convirtió el negocio con su prueba; sin ella (no debería pasar), el 409 de siempre.
-    if (!pruebaDeLaLimpieza) throw negocioYaConvertido()
-    conLaPrueba = { updatedVenue: await ajustarElEquipoALaPrueba(venueId) }
+    // La limpieza ya convirtió el negocio con su prueba (y leyó la respuesta); sin ella (no debería pasar), el 409 de siempre.
+    if (!pruebaDeLaLimpieza || !venueConvertido) throw negocioYaConvertido()
+    conLaPrueba = { updatedVenue: venueConvertido }
     pruebaLocal = pruebaDeLaLimpieza
   }
   const { updatedVenue, aceptacion } = conLaPrueba
@@ -1444,6 +1447,10 @@ export async function convertDemoVenue(
     // Don't fail the conversion if notification fails - log and continue
     logger.error('Failed to notify superadmins about new KYC submission', { error: notifyError, venueId })
   }
+
+  // D8 (Codex b1b r18 #2 y #3): con la prueba, el ajuste del equipo DESPUÉS del aviso de documentos (la conversión ya quedó en la
+  // limpieza). Si falla, sale el error y el reintento de la dueña lo vuelve a hacer (la respuesta de C4 ajusta antes de contestar).
+  if (pruebaPedida) await ajustarElEquipoALaPrueba(venueId)
 
   // 🎯 STRIPE INTEGRATION: Create trial subscriptions for selected features
   // 🔴 Venta suelta CERRADA (founder, 21-sep): el asistente ya no manda sueltas, pero la API las aceptaba.
@@ -1588,12 +1595,14 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
 /**
  * Planes libres B5 (E3) + D8 (parada 5 «A», Codex b1b r17): la limpieza ya revisó Stripe, escribió la PRUEBA y convirtió el negocio en su
  * transacción. Aquí sólo se ajusta el equipo al tope de la prueba (C2: la demo era sin límite; el dueño se queda y quien no cabe se apaga
- * con `deactivatedBySeatCap`), con los candados del plan. Si esto falla, la conversión ya quedó: se avisa y el vigilante hace el mismo
- * recorte en su siguiente pasada. Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13).
+ * con `deactivatedBySeatCap`), con los candados del plan. Si esto falla, la conversión ya quedó: sale el error y el reintento de la dueña
+ * lo vuelve a hacer (`conversionYaHechaConLaPrueba`); el vigilante, además, en su pasada. Idempotente. Nadie vuelve solo por la prueba
+ * (rumbo B de hz:4f44541a:D13).
  */
-async function ajustarElEquipoALaPrueba(venueId: string) {
-  try {
-    await prisma.$transaction(
+async function ajustarElEquipoALaPrueba(venueId: string): Promise<void> {
+  // R5b: una espera vencida (P2028 o el candado) es 409 COBRO_EN_CURSO, nunca 500; la dueña reintenta.
+  await prisma
+    .$transaction(
       async tx => {
         await tomarCandadosDelPlan(tx, venueId, { esperar: true })
         const tope = await topeDeUsuarios(venueId, new Date(), tx)
@@ -1601,10 +1610,9 @@ async function ajustarElEquipoALaPrueba(venueId: string) {
       },
       { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
     )
-  } catch (error) {
-    logger.error('🚨 Conversión con prueba: no se pudo ajustar el equipo; lo hará el vigilante de planes libres', { venueId, error })
-  }
-  return prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
+    .catch(e => {
+      throw cobroEnCursoSiVencio(e)
+    })
 }
 
 /**
@@ -1614,6 +1622,9 @@ async function ajustarElEquipoALaPrueba(venueId: string) {
 async function conversionYaHechaConLaPrueba(venueId: string) {
   const prueba = await prisma.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
   if (!prueba) return null
+  // Codex b1b r18 #3: si la primera vez falló el ajuste del equipo, el reintento lo vuelve a hacer (si ya cabe, no cambia nada). Sólo con
+  // la prueba vigente: una vencida ya no da su tope.
+  if (!prueba.endedAt && prueba.endsAt > new Date()) await ajustarElEquipoALaPrueba(venueId)
   const venue = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
   return {
     ...venue,

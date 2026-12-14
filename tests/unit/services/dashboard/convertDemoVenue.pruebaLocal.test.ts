@@ -259,7 +259,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       prismaMock.venue.findUniqueOrThrow.mockResolvedValue(convertido as never)
     })
 
-    it('ya no es demo y TIENE su PRUEBA → éxito con yaExistia, sin limpiar ni transacción', async () => {
+    it('ya no es demo y TIENE su PRUEBA → éxito con yaExistia, sin limpiar; sólo vuelve a ajustar el equipo (r18 #3)', async () => {
       prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
       prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
       const r = await convertir({ planId: 'BASICO_2' })
@@ -269,7 +269,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
         pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: true },
       })
       expect(mockCleanDemoData).not.toHaveBeenCalled()
-      expect(prismaMock.$transaction).not.toHaveBeenCalled()
+      expect(tomarCandadosDelPlan).toHaveBeenCalledTimes(1) // el ajuste del equipo, idempotente
       expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE_ID, tipo: 'PRUEBA' } })
     })
 
@@ -319,11 +319,13 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   })
 
   // R5 (Codex b1b r2 #5): el CAS ya no hereda el tope de 15 s; si la transacción se agota esperando (P2028), 409, nunca 500.
-  // Codex b1b r17: la conversión ya quedó en la limpieza; si el ajuste del equipo falla, se avisa y lo hace el vigilante.
-  it('el ajuste del equipo se agota esperando (P2028) → la conversión ya quedó: éxito con su prueba', async () => {
+  // Codex b1b r18 #2/#3: la conversión ya quedó en la limpieza; el aviso de documentos sale antes del ajuste del equipo, y si el ajuste
+  // falla sale el 409 y el reintento lo vuelve a hacer.
+  it('🔴 el ajuste del equipo se agota esperando (P2028) → 409 COBRO_EN_CURSO, con el aviso de documentos ya mandado', async () => {
     prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
-    const r = await convertir({ planId: 'BASICO_2' })
-    expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, yaExistia: false } })
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    const { notifySuperadminsNewKycSubmission } = jest.requireMock('@/services/superadmin/kycReview.service')
+    expect(notifySuperadminsNewKycSubmission).toHaveBeenCalledWith(VENUE_ID, convertido.name)
   })
 
   it('si la prueba truena dentro de la limpieza, el error sube y no se convierte', async () => {

@@ -20,11 +20,10 @@ beforeEach(() => {
 })
 
 describe('¿hay contratos nuevos? (memoria del proceso)', () => {
-  it('sin cargar todavía → «sí» (el camino seguro): sin subselects, pide el ganador después (Codex b1b r17 #2)', async () => {
+  it('sin servidor (sin carga pedida, en pruebas) → «sí»: la lectura del negocio trae los subselects', async () => {
     expect(quizasHayContratosNuevos()).toBe(true)
     await getVenuePlanInfo(V)
-    expect(seleccionDelNegocio()).not.toHaveProperty('contratosLocales')
-    expect(prismaMock.venue.findMany).toHaveBeenCalled() // el ganador (contratosNuevosQueMandan)
+    expect(seleccionDelNegocio()).toHaveProperty('contratosLocales')
   })
 
   it('🔴 cargado sin ninguno (interruptor apagado) → «no»: la lectura del negocio es la de develop, ni subselects ni ganador', async () => {
@@ -47,7 +46,8 @@ describe('¿hay contratos nuevos? (memoria del proceso)', () => {
       prismaMock.contratoLocal.findFirst.mockClear()
       jest.setSystemTime(new Date('2026-12-14T12:01:01Z'))
       prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
-      quizasHayContratosNuevos()
+      // Codex b1b r18 #1: mientras no se sabe, el POS lee como develop (no espera la carga) y la carga se vuelve a pedir.
+      expect(quizasHayContratosNuevos()).toBe(false)
       await Promise.resolve()
       expect(prismaMock.contratoLocal.findFirst).toHaveBeenCalled()
     } finally {
