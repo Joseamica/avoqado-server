@@ -202,7 +202,7 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
     expect(Number(pagos[0].amount)).toBe(200)
     expect(falta).toBe(0)
     const log = await prisma.activityLog.findFirstOrThrow({ where: { venueId, entityId: order.id, action: 'RESERVATION_DEPOSIT_APPLIED' } })
-    expect(log.data).toMatchObject({ applied: 200, deposit: 300, notApplied: 100 })
+    expect(log.data).toMatchObject({ applied: '200.00', deposit: '300.00', notApplied: '100.00' })
   })
 
   it.each([
