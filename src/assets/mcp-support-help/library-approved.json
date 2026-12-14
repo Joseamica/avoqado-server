@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T05:20:40.582Z",
-  "approvedHash": "e4359a0508db6c11659f13133953604a32124a35a60e1843fc8402b301ceb999",
+  "approvedAt": "2026-12-14T17:50:49.424Z",
+  "approvedHash": "b28c620e41407289d82d580cb110bd045d564e11b367817b960b35ebc99abba8",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -672,7 +672,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/configuracion/asignar-permisos-roles": {
-      "sha256": "808a11984902bc72be09ab83f908929cdab496e07552ff2cb1b92fd4370823b7",
+      "sha256": "816f8145f1ccf853287613197dbdeb39d4425e9b7f6e6cebaf501df40be3010f",
       "requiredPermissions": [
         "settings:manage"
       ]
@@ -688,19 +688,19 @@
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
-      "sha256": "23d4b8e5b1d39b1688c317faf2c3242436ccb416a392c7dbf91888e72df9abb2",
+      "sha256": "6e085f203e6372797525ca3a32764a9c9c98405bbfa6ce75ce6a5aac3bcb3935",
       "requiredPermissions": [
         "venues:update"
       ]
     },
     "dashboard/configuracion/configurar-imagenes-contacto": {
-      "sha256": "cde63eb33fffdf3593b4253d8e582d000c9b9c9432c31cf288e7192a6ff974e7",
+      "sha256": "58ae4761a34322c62690b339f4e9ecc54f0d1a4dc18c9677f45c7fd621201834",
       "requiredPermissions": [
         "venues:update"
       ]
     },
     "dashboard/configuracion/editar-venue-local": {
-      "sha256": "f3bcdac0c0e0b22e4a802f09444eaf96c8e88b54f589106aad7e6f979a73b83e",
+      "sha256": "530c113711c18f55bcb7636456da1ab1716b0b673ba5f6832cd9ae9bc99f2b13",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -710,7 +710,7 @@
       "requiredPermissions": []
     },
     "dashboard/configuracion/revisar-billing-detallado": {
-      "sha256": "c71d3ceed5e8b012d5cde402a663fa626566a75bf1a18526eb69a58537c57d15",
+      "sha256": "9ed1fa7f7a2cdd317805ef2264d31eec000528e624253db70661539cfd4aa515",
       "requiredPermissions": [
         "billing:read"
       ]
@@ -1021,11 +1021,12 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "df61878d21967bd9391d3d520e96b930ee53cc79360eb363a5fbc45dd22be78a",
+      "sha256": "2f11f7698761fcd9bfea120a32785dc31a5cbc530fbbb900bc37cbf2a060c02d",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
-        "billing:subscriptions:manage"
+        "billing:subscriptions:manage",
+        "billing:payment-methods:manage"
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {

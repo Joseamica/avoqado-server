@@ -22,6 +22,8 @@ keywords:
   - la imagen no carga
   - sigo viendo los datos viejos
   - no puedo entrar a editar local
+  - el correo sale apagado
+  - gerente no puede cambiar el logo
 ---
 
 ## Antes de empezar
@@ -42,7 +44,7 @@ Usa imágenes limpias, con buena resolución y sin texto pequeño que se pierda 
 
 ## Problemas frecuentes
 
-Si no puedes entrar a **Información del local**, tu rol no tiene permiso administrativo sobre venues. Si una imagen no carga, revisa formato, peso y conexión antes de intentar de nuevo. Si guardaste pero sigues viendo datos viejos, recarga el Dashboard y revisa que estés en la misma sucursal. Si el cambio aparece en Dashboard pero no en un canal externo, puede existir caché o sincronización pendiente.
+Si no puedes entrar a **Información del local** o todo sale apagado, tu puesto no tiene el permiso **Editar datos de la sucursal**: el dueño o un administrador te lo da en **Configuración > Roles y permisos**. Con ese permiso cambias teléfono, sitio web, logo, portada y colores; el correo lo cambia sólo el dueño o un administrador (ahí llegan los avisos del plan): si sale apagado con «El correo lo cambia el dueño o un administrador: ahí llegan los avisos del plan.», pídeselo a ellos. Si una imagen no carga, revisa formato, peso y conexión antes de intentar de nuevo. Si guardaste pero sigues viendo datos viejos, recarga el Dashboard y revisa que estés en la misma sucursal. Si el cambio aparece en Dashboard pero no en un canal externo, puede existir caché o sincronización pendiente.
 
 ## Qué revisar antes de publicar
 
