@@ -992,10 +992,9 @@ async function attemptPaymentMatch(
         })
         const kept = checksOperation ? read.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation) : read
         // The cap was hit and fewer than 5 survived: older rows we did not read could change the answer (Codex r4 #3). Never
-        // auto-link on a partial view — quarantine for a human, like any ambiguous tier.
-        if (checksOperation && read.length === 50 && kept.length < 5) {
-          return { kind: 'ambiguous', tier: tier.name, ids: kept.map(v => v.id) }
-        }
+        // auto-link on a partial view; stay PENDING (retried for 24 h, then ORPHANED ⇒ money case), not AMBIGUOUS, which would
+        // leave both the retry and the case detector (Codex r5 #1).
+        if (checksOperation && read.length === 50 && kept.length < 5) return { kind: 'none' }
         const found = kept.slice(0, 5)
         const byAmount = tier.requireAmount ? found.filter(amountMatches) : found
         const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
@@ -1124,29 +1123,34 @@ async function attemptPaymentMatch(
           blumonAuthCode: payload.authorizationCode,
           blumonMembership: payload.membership,
         })
-        const written = await prisma.$executeRaw`
-          UPDATE "Payment"
-          SET "processorData" = CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" ELSE '{}'::jsonb END || ${patch}::jsonb
-          WHERE "id" = ${payment.id}
-            AND NOT COALESCE(jsonb_typeof("processorData") = 'object' AND "processorData" ? 'blumonWebhookReceived', false)
-            AND (${payloadOperation}::text IS NULL OR jsonb_typeof("processorData") IS DISTINCT FROM 'object'
-                 OR "processorData"->>'blumonOperationNumber' IS NULL OR "processorData"->>'blumonOperationNumber' = ${payloadOperation}::text)`
-        if (written === 0 && payloadOperation != null) {
-          const [now] = await prisma.$queryRaw<{ op: string | null }[]>`
-            SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData"->>'blumonOperationNumber' END AS op
-            FROM "Payment" WHERE "id" = ${payment.id}`
-          if (now?.op != null && now.op !== payloadOperation) {
-            logger.warn('⚠️ Blumon webhook: candidate got another operation number before the link — not linking, will retry', {
-              correlationId,
-              paymentId: payment.id,
-              operationNumber: payload.operationNumber,
-            })
-            return {
-              success: true,
-              action: 'NOT_FOUND',
-              message: 'Candidate became another transaction (operation number) — cron will retry',
-              details: { blumonAmount },
-            }
+        // ONE statement (Codex r5 #2: a separate re-read was a second step that could fail on its own): lock the row, read its
+        // CURRENT number (FOR UPDATE sees a concurrent TPV write), patch only if it is empty or the same, and report both.
+        const [link] = await prisma.$queryRaw<{ written: number; op: string | null }[]>`
+          WITH cur AS (
+            SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" END AS pd
+            FROM "Payment" WHERE "id" = ${payment.id} FOR UPDATE
+          ), upd AS (
+            UPDATE "Payment"
+            SET "processorData" = COALESCE((SELECT pd FROM cur), '{}'::jsonb) || ${patch}::jsonb
+            WHERE "id" = ${payment.id}
+              AND NOT COALESCE((SELECT pd ? 'blumonWebhookReceived' FROM cur), false)
+              AND (${payloadOperation}::text IS NULL
+                   OR (SELECT pd->>'blumonOperationNumber' FROM cur) IS NULL
+                   OR (SELECT pd->>'blumonOperationNumber' FROM cur) = ${payloadOperation}::text)
+            RETURNING 1
+          )
+          SELECT (SELECT count(*)::int FROM upd) AS written, (SELECT pd->>'blumonOperationNumber' FROM cur) AS op`
+        if (link && link.written === 0 && payloadOperation != null && link.op != null && link.op !== payloadOperation) {
+          logger.warn('⚠️ Blumon webhook: candidate got another operation number before the link — not linking, will retry', {
+            correlationId,
+            paymentId: payment.id,
+            operationNumber: payload.operationNumber,
+          })
+          return {
+            success: true,
+            action: 'NOT_FOUND',
+            message: 'Candidate became another transaction (operation number) — cron will retry',
+            details: { blumonAmount },
           }
         }
 
