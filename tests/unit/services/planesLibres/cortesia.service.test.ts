@@ -25,9 +25,14 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   tomarCandadosDelPlan: jest.fn().mockResolvedValue(true),
+  tomarCandadoDeObligaciones: jest.fn().mockResolvedValue(true),
   intentarCandadoDeCancelarElPlan: jest.fn().mockResolvedValue(true),
   planQueManda: jest.fn(),
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS: 30_000,
+}))
+jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
+  exigirQueStripeNoCobreUnPlan: jest.fn(),
+  TIMEOUT_CON_STRIPE_MS: 90_000,
 }))
 jest.mock('@/services/access/seatCap.service', () => ({ topeDeUsuarios: jest.fn() }))
 jest.mock('@/services/activityAudit.service', () => ({ writeLegacyActivityAuditTx: jest.fn().mockResolvedValue(undefined) }))
@@ -38,7 +43,14 @@ import { ofertaVigente, type OfertaVigente } from '@/services/billing/planOffer'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { ajustarEquipoEn, crearContratoLocal, moverFinDelContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { corregirFin, darCortesia, extenderPrueba } from '@/services/planesLibres/cortesia.service'
-import { intentarCandadoDeCancelarElPlan, planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import {
+  intentarCandadoDeCancelarElPlan,
+  planQueManda,
+  tomarCandadoDeObligaciones,
+  tomarCandadosDelPlan,
+} from '@/services/planesLibres/planQueManda'
+import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { ConflictError } from '@/errors/AppError'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
 const VENUE = 'cvenue000000000000000000a'
@@ -88,6 +100,13 @@ beforeEach(() => {
     orden.push('candado de cancelar el plan')
     return true
   })
+  ;(tomarCandadoDeObligaciones as jest.Mock).mockImplementation(async () => {
+    orden.push('obligaciones')
+    return true
+  })
+  ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockImplementation(async () => {
+    orden.push('stripe')
+  })
   ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'LOCAL', planId: 'BASICO_2', seatCap: 3 })
   ;(topeDeUsuarios as jest.Mock).mockResolvedValueOnce(3).mockResolvedValueOnce(3)
   ;(crearContratoLocal as jest.Mock).mockImplementation(async (_tx, c) => {
@@ -104,8 +123,6 @@ beforeEach(() => {
   prismaMock.venue.findUnique.mockResolvedValue({ id: VENUE } as never)
   prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
   prismaMock.contratoLocal.findUnique.mockResolvedValue(contratoLocal() as never)
-  // D8: sin plan clásico pagado con tarjeta, salvo donde la prueba lo pone.
-  prismaMock.venueFeature.findFirst.mockResolvedValue(null)
 })
 
 const auditoria = (action: string) =>
@@ -133,7 +150,7 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
       creadoPorId: STAFF,
     })
     expect(nuevo.startsAt.getTime()).toBeGreaterThanOrEqual(antes)
-    expect(orden).toEqual(['candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
+    expect(orden).toEqual(['obligaciones', 'stripe', 'candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
     expect(intentarCandadoDeCancelarElPlan).toHaveBeenCalledWith(tx, VENUE)
     const a = auditoria('PLAN_LOCAL_CORTESIA')!
     expect(a).toMatchObject({ staffId: STAFF, venueId: VENUE, entity: 'ContratoLocal', entityId: 'cnueva' })
@@ -217,9 +234,9 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
   })
 
   // F1: la transacción que espera los candados lleva su `timeout` propio (el lock_timeout de 15 s vence antes).
-  it('la transacción lleva su timeout propio', async () => {
+  it('la transacción lleva su timeout propio: el de los candados más las lecturas de Stripe', async () => {
     await darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })
-    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 30_000 })
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 90_000 })
   })
 
   it('un plan que la vigente no trae → 404 PLAN_NO_ENCONTRADO; Gratis → 400', async () => {
@@ -276,7 +293,7 @@ describe('extenderPrueba — opera lo que ya existe: corre con el interruptor co
 
     expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE, tipo: 'PRUEBA' } })
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, new Date(p.endsAt.getTime() + 10 * DIA), 4, STAFF)
-    expect(orden).toEqual(['candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
+    expect(orden).toEqual(['obligaciones', 'stripe', 'candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
     expect(auditoria('PLAN_LOCAL_PRUEBA_EXTENDIDA')).toMatchObject({
       staffId: STAFF,
       venueId: VENUE,
@@ -325,47 +342,49 @@ describe('«Terminar/Reactivar mi Pro» en curso (candado ocupado): extender y c
   })
 })
 
-// D8 (rumbo B del founder, 14-dic): un solo plan cobrando a la vez. Con un Pro o Premium clásico pagado con tarjeta de Stripe vivo,
-// no se da ni se alarga un plan local (así «Reactivar mi Pro» nunca vuelve a cobrar encima); acortarlo sí.
-describe('un solo plan cobrando a la vez: con un plan clásico pagado con tarjeta', () => {
-  const conTarjeta = () => prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'cvf' } as never)
-  const rechazo = {
-    statusCode: 409,
-    code: 'PLAN_CLASICO_CON_TARJETA',
-    message: 'Este negocio paga su plan con tarjeta. Para regalarle meses, ponle un descuento a su plan o espera a que termine.',
-  }
+// D8 (parada 3, «A» del founder, 14-dic): dar, extender o alargar un plan local pregunta primero a Stripe (con el candado de
+// obligaciones y antes de las filas); acortarlo no. Lo que la revisión hace contra Stripe está en sinPlanQueStripeCobre.test.ts.
+describe('un solo plan cobrando a la vez: la revisión de Stripe antes de dar cobertura', () => {
+  const rechazo = { statusCode: 409, code: 'PLAN_CLASICO_CON_TARJETA' }
+  const stripeDiceQueSi = () =>
+    (exigirQueStripeNoCobreUnPlan as jest.Mock).mockRejectedValueOnce(new ConflictError('con tarjeta', 'PLAN_CLASICO_CON_TARJETA'))
 
-  it('🔴 darCortesia → 409 PLAN_CLASICO_CON_TARJETA y no escribe ni audita; lo pregunta con la tx (fila activa, con Stripe, de plan)', async () => {
-    conTarjeta()
+  it('🔴 darCortesia: obligaciones → Stripe → las filas; si Stripe puede cobrar un plan → 409 y no escribe ni audita', async () => {
+    stripeDiceQueSi()
     await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).rejects.toMatchObject(rechazo)
+    expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledWith(tx, VENUE)
+    expect(orden).toEqual(['obligaciones']) // Stripe dijo que sí: ni una fila se tomó
     expect(crearContratoLocal).not.toHaveBeenCalled()
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
-    expect(prismaMock.venueFeature.findFirst).toHaveBeenCalledWith({
-      where: {
-        venueId: VENUE,
-        active: true,
-        stripeSubscriptionId: { not: null },
-        feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
-      },
-      select: { id: true },
-    })
   })
 
   it('🔴 extenderPrueba → 409 y no mueve su fin', async () => {
-    conTarjeta()
+    stripeDiceQueSi()
     prismaMock.contratoLocal.findFirst.mockResolvedValue(contratoLocal() as never)
     await expect(extenderPrueba(VENUE, STAFF, { dias: 10 })).rejects.toMatchObject(rechazo)
     expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
   })
 
-  it('🔴 corregirFin hacia adelante → 409; hacia atrás (cortesía negativa) sí se puede', async () => {
-    conTarjeta()
+  it('🔴 corregirFin hacia adelante pregunta a Stripe (409); hacia atrás (cortesía negativa) no le pregunta', async () => {
+    stripeDiceQueSi()
     const despues = new Date(Date.now() + 40 * DIA)
     await expect(corregirFin(CONTRATO, STAFF, { hasta: despues, revision: 4, motivo: 'x' })).rejects.toMatchObject(rechazo)
     expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
+    ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockClear()
     const antes = new Date(Date.now() + 3 * DIA)
     await corregirFin(CONTRATO, STAFF, { hasta: antes, revision: 4, motivo: 'se acortó' })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, antes, 4, STAFF)
+  })
+
+  it('corregirFin: el fin se acortó entre la lectura de afuera y la de adentro (ahora lo alargaría sin revisar) → 409 CONTRATO_CAMBIO', async () => {
+    const hasta = new Date(Date.now() + 10 * DIA)
+    prismaMock.contratoLocal.findUnique
+      .mockResolvedValueOnce(contratoLocal({ endsAt: new Date(Date.now() + 25 * DIA) }) as never) // afuera: lo acortaría
+      .mockResolvedValueOnce(contratoLocal({ endsAt: new Date(Date.now() + 5 * DIA) }) as never) // adentro: lo alargaría
+    await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'x' })).rejects.toMatchObject({ code: 'CONTRATO_CAMBIO' })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+    expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
   })
 })
 

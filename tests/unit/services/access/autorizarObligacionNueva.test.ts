@@ -478,10 +478,26 @@ describe('Planes libres B4 (E10): nada clásico se vende encima de una obligaci�
     expect(prismaMock.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ where: { venueId: 'cven1' } })
   })
 
-  it('una compra HÍBRIDA con una PRUEBA local sí pasa (decide el camino nuevo, no pregunta por contratos locales)', async () => {
+  it('una compra HÍBRIDA sin plan (sólo funciones) con una PRUEBA local sí pasa (no pregunta por contratos locales)', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
     await expect(correr({ tipo: 'HYBRID', proyecciones: [], reemplaza: [] })).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
     expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  // D8 (Astra #9, el sentido inverso): una línea de PLAN por tier (una campaña híbrida) no se vende encima de una obligación local.
+  it('🔴 una compra HÍBRIDA con una línea de PLAN y una PRUEBA local → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    await expect(
+      correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_LOCAL_VIGENTE' })
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(crear).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: la misma compra HÍBRIDA con plan, sin contratos locales (hoy), crea igual que antes', async () => {
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] })).resolves.toBe(
+      'https://checkout.stripe.com/c/pay/cs_nueva',
+    )
   })
 
   it('sin contratos locales, el Checkout clásico crea igual que antes', async () => {

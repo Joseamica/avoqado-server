@@ -502,22 +502,7 @@ export async function exigirSinObligacionLocal(tx: Prisma.TransactionClient, ven
   if (await hayObligacionLocal(venueId, ahora, tx)) throw new AppError(MENSAJE_PLAN_LOCAL_EN_EL_SUPERADMIN, 409, true, PLAN_LOCAL_VIGENTE)
 }
 
-/**
- * D8 (rumbo B del founder, 14-dic): un solo plan cobrando a la vez. Un plan local (cortesía, extender o alargar uno, empezar una prueba)
- * nunca se da encima de un plan clásico pagado con tarjeta de Stripe que siga vivo, aunque esté programado para terminar o suspendido
- * por un cobro fallido: así «Reactivar mi Pro» nunca puede volver a cobrarlo encima. Lo clásico sin Stripe (prueba o regalo del
- * SUPERADMIN) no cuenta. El regalo a quien paga con tarjeta es un descuento a su plan (como Shopify y Stripe). Quien escribe lo lee con
- * `tx`, bajo el candado de obligaciones (el mismo de un Checkout clásico). Lo que esta regla no alcanza (un Checkout abierto antes que se
- * paga después, un plan suspendido que vuelve al pagar) lo detecta el vigilante como caso de dinero (`vigilante.service.ts`).
- */
-export async function tienePlanClasicoConTarjeta(db: Db, venueId: string): Promise<boolean> {
-  const fila = await db.venueFeature.findFirst({
-    where: { venueId, active: true, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
-    select: { id: true },
-  })
-  return !!fila
-}
-
+/** D8 (rumbo B del founder, 14-dic): un solo plan cobrando a la vez. Lo decide `exigirQueStripeNoCobreUnPlan` (sinPlanQueStripeCobre.ts). */
 export const PLAN_CLASICO_CON_TARJETA = 'PLAN_CLASICO_CON_TARJETA'
 export const MENSAJE_PLAN_CLASICO_CON_TARJETA =
   'Este negocio paga su plan con tarjeta. Para regalarle meses, ponle un descuento a su plan o espera a que termine.'

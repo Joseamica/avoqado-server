@@ -12,8 +12,8 @@
  * el vigilante (r7 #5); si su fecha ya pasó sin aplicarse, el recorte de siempre la aplica y la borra (r8 #4).
  *
  * La otra mitad de A (una renovación clásica reactivada encima de un plan local) ya no existe: el founder eligió el 14-dic «un solo plan
- * cobrando a la vez» (`tienePlanClasicoConTarjeta`, docs/audit/2026-12-04-planes-libres/direccion-d8.md). Lo que esa regla no alcanza a
- * prevenir termina en una factura pagada y lo registra su aviso como caso de dinero (`cobroEncimaDeUnPlanLocal.ts`).
+ * cobrando a la vez» y, en la parada 3, prevenirlo en el origen (docs/audit/2026-12-04-planes-libres/direccion-d8.md): un plan local no
+ * nace mientras Stripe pueda cobrarle un plan a ese negocio (`exigirQueStripeNoCobreUnPlan`).
  *
  * Idempotente: una segunda pasada encuentra al equipo dentro del tope y no cambia nada.
  * ponytail: el cursor vive en memoria (un reinicio empieza desde el primer negocio), como `plan-access-reconciliation`.

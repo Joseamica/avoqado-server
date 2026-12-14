@@ -50,12 +50,15 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  * Returns null (fail-open) when the venue can't be found — enforcement should never
  * block on a missing/ambiguous venue; the upstream flow will surface its own not-found.
  */
-export async function getVenueSeatCap(venueId: string, db: Db = prisma, ahora: Date = new Date()): Promise<number | null> {
+export async function getVenueSeatCap(venueId: string, db: Db = prisma, ahora?: Date): Promise<number | null> {
   return (await leerTope(venueId, db, ahora)).cap
 }
 
-/** {@link getVenueSeatCap} y, si el tope sale de un contrato nuevo, el nombre de su plan (para el mensaje de «llegaste al límite»). */
-async function leerTope(venueId: string, db: Db, ahora: Date): Promise<{ cap: number | null; plan?: string }> {
+/**
+ * {@link getVenueSeatCap} y, si el tope sale de un contrato nuevo, el nombre de su plan (para el mensaje de «llegaste al límite»).
+ * Sin `ahora`, cada lectura toma la hora al hacerse, como hoy (Astra #1: un Básico que vence entre lecturas no cuenta).
+ */
+async function leerTope(venueId: string, db: Db, ahora?: Date): Promise<{ cap: number | null; plan?: string }> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { ...GRANDFATHER_SELECT },
@@ -69,14 +72,14 @@ async function leerTope(venueId: string, db: Db, ahora: Date): Promise<{ cap: nu
 
   // Planes libres (B4): si manda un contrato nuevo (local o híbrido v2), SU tope (null = sin límite) y lo clásico no se consulta.
   // Sin contratos nuevos, una consulta y la regla de hoy.
-  const nuevo = (await contratosNuevosQueMandan([venueId], ahora, db)).get(venueId)
+  const nuevo = (await contratosNuevosQueMandan([venueId], ahora ?? new Date(), db)).get(venueId)
   if (nuevo) return { cap: nuevo.seatCap, plan: nuevo.planName }
 
   // Otherwise the entitled base tier decides. A paid tier → unlimited; no paid tier → Free.
   // Every read goes through `db` (planes libres B3, I-2): inside a transaction, no second connection and no stale answer.
   const tier = await getVenueBaseTier(venueId, { db })
   if (tier === 'PRO' || tier === 'PREMIUM') return { cap: null }
-  const basic = (await activeBasicSeatCaps([venueId], ahora, db)).get(venueId)
+  const basic = (await activeBasicSeatCaps([venueId], ahora ?? new Date(), db)).get(venueId)
   return { cap: basic === undefined ? FREE_TIER_SEAT_CAP : basic }
 }
 
@@ -176,7 +179,7 @@ export async function canAddSeat(
   venueId: string,
   opts: SeatCheckOptions = {},
 ): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number; plan?: string }> {
-  const { cap, plan } = await leerTope(venueId, prisma, new Date())
+  const { cap, plan } = await leerTope(venueId, prisma)
   const [active, pending] = await Promise.all([
     getActiveSeatCount(venueId),
     getPendingInvitationCount(venueId, { excludeInvitationId: opts.excludeInvitationId }),

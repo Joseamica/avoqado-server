@@ -87,3 +87,23 @@ describe('topeDeUsuarios con una transacción', () => {
     expect(tx.venue.findMany).not.toHaveBeenCalled()
   })
 })
+
+// D8 (Astra #1): sin hora de quien llama, el Básico se lee con la hora de SU lectura (como develop), no con la del inicio: uno que
+// vence mientras se leen el plan clásico y los contratos nuevos ya no cuenta.
+describe('getVenueSeatCap sin hora: cada lectura toma la suya', () => {
+  afterEach(() => jest.useRealTimers())
+
+  it('🔴 el Básico se pregunta con la hora de después de las lecturas anteriores', async () => {
+    const inicio = new Date('2026-12-14T10:00:00.000Z')
+    const despues = new Date('2026-12-14T10:00:00.400Z')
+    jest.useFakeTimers({ now: inicio, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    const tx = txSimulada()
+    tx.capabilityGrant.findFirst.mockImplementation(async () => {
+      jest.setSystemTime(despues) // las lecturas del plan clásico tardan
+      return null
+    })
+    await getVenueSeatCap('v1', tx as never)
+    const basico = tx.hybridContract.findMany.mock.calls.at(-1)![0] as { where: { grants: { some: { startsAt: { lte: Date } } } } }
+    expect(basico.where.grants.some.startsAt.lte).toEqual(despues)
+  })
+})

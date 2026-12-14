@@ -24,6 +24,19 @@ jest.mock('@/services/billing/planOffer', () => ({
   ...jest.requireActual('@/services/billing/planOffer'),
   ofertaVigente: jest.fn(),
 }))
+// D8 (parada 3): lo que Stripe todavía puede cobrar se simula SÓLO donde la prueba lo pone; si no, el inventario de verdad (estos
+// negocios no tienen nada ligado a Stripe, así que no le habla).
+const mockInventario = jest.fn()
+jest.mock('@/services/access/inventarioDeObligaciones', () => {
+  const real = jest.requireActual('@/services/access/inventarioDeObligaciones')
+  return { ...real, inventarioDeObligaciones: (...a: unknown[]) => mockInventario(...a) }
+})
+const conUnPlanQueStripeCobra = () =>
+  mockInventario.mockResolvedValueOnce({
+    vivas: [{ subscriptionId: 'sub_suspendido', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }],
+    detalle: {},
+    conCambiosProgramados: [],
+  })
 
 const stamp = `${Date.now()}${process.pid}`
 const MIN = 60_000
@@ -52,6 +65,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   mockListos = true
+  mockInventario.mockReset().mockImplementation(jest.requireActual('@/services/access/inventarioDeObligaciones').inventarioDeObligaciones)
   ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: OFERTA, versionId: ids.oferta, definition: definicion(), respaldo: false })
 })
 
@@ -150,17 +164,29 @@ async function conProClasico(venueId: string, o: { conTarjeta: boolean }) {
   })
 }
 
-// D8 (rumbo B del founder, 14-dic): un solo plan cobrando a la vez.
+// D8 (rumbo B del founder, 14-dic, y su parada 3 «A»): un solo plan cobrando a la vez, decidido por lo que Stripe todavía puede cobrar.
 describe('un solo plan cobrando a la vez', () => {
-  it('🔴 con un Pro pagado con tarjeta de Stripe, la cortesía se niega (409) y no deja contrato; sin tarjeta (regalo clásico), sí se da', async () => {
-    const conTarjeta = await negocio()
-    await conProClasico(conTarjeta, { conTarjeta: true })
-    await expect(darCortesia(conTarjeta, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).rejects.toMatchObject({
+  it('🔴 Stripe todavía puede cobrarle un Pro (aunque esté suspendido): la cortesía se niega (409), sin contrato ni auditoría', async () => {
+    const venueId = await negocio()
+    conUnPlanQueStripeCobra()
+    await expect(darCortesia(venueId, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).rejects.toMatchObject({
       statusCode: 409,
       code: 'PLAN_CLASICO_CON_TARJETA',
     })
-    expect(await prisma.contratoLocal.count({ where: { venueId: conTarjeta } })).toBe(0)
+    expect(mockInventario).toHaveBeenCalledWith(venueId, { limite: expect.any(Number) })
+    expect(await prisma.contratoLocal.count({ where: { venueId } })).toBe(0)
+    expect(await logs(venueId, 'PLAN_LOCAL_CORTESIA')).toHaveLength(0)
+  })
 
+  it('🔴 extender la prueba también pregunta: con un plan que Stripe cobra no se mueve su fin', async () => {
+    const venueId = await negocio()
+    const prueba = await crear(contrato(venueId))
+    conUnPlanQueStripeCobra()
+    await expect(extenderPrueba(venueId, ids.duena, { dias: 10 })).rejects.toMatchObject({ code: 'PLAN_CLASICO_CON_TARJETA' })
+    expect((await prisma.contratoLocal.findUnique({ where: { id: prueba.id } }))!.endsAt).toEqual(prueba.endsAt)
+  })
+
+  it('un Pro clásico sin Stripe (prueba o regalo del SUPERADMIN) no lo impide: la cortesía se da', async () => {
     const regalo = await negocio()
     await conProClasico(regalo, { conTarjeta: false })
     await expect(darCortesia(regalo, ids.duena, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).resolves.toMatchObject({

@@ -43,6 +43,7 @@ import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { logAction } from './activity-log.service'
 import { retrievePlanSubscription } from '../stripe.service'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
+import { utcTs } from '@/utils/sqlDates'
 
 /** Persisted shape of Venue.pendingSeatReconciliation. */
 export interface PendingSeatReconciliation {
@@ -380,26 +381,25 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
   }
 
   // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
+  // D8 (Astra #10): only the ones this transaction can take. One another transaction holds (someone is accepting it, waiting for
+  // the seat-cap lock this one has) is skipped instead of waited for, so no cycle forms: its accept re-checks the cap under that
+  // lock once this commits. The rows this transaction already locked are never skipped.
   const seatsLeft = room - Math.min(room, ranked.length)
-  const pendingInvites = {
-    venueId,
-    status: InvitationStatus.PENDING,
-    expiresAt: { gt: new Date() },
-    role: { not: StaffRole.SUPERADMIN },
-  }
-  const stillFit =
-    seatsLeft > 0
-      ? await tx.invitation.findMany({
-          where: pendingInvites,
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          take: seatsLeft,
-          select: { id: true },
+  const pendientes = (
+    await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Invitation"
+      WHERE "venueId" = ${venueId} AND "status" = 'PENDING' AND "expiresAt" > ${utcTs(new Date())} AND "role" <> 'SUPERADMIN'
+      ORDER BY "createdAt" ASC, "id" ASC
+      FOR UPDATE SKIP LOCKED`
+  ).map(r => r.id)
+  const fuera = pendientes.slice(Math.max(0, seatsLeft))
+  const revoked =
+    fuera.length > 0
+      ? await tx.invitation.updateMany({
+          where: { id: { in: fuera }, status: InvitationStatus.PENDING },
+          data: { status: InvitationStatus.REVOKED },
         })
-      : []
-  const revoked = await tx.invitation.updateMany({
-    where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: stillFit.map(i => i.id) } } : pendingInvites,
-    data: { status: InvitationStatus.REVOKED },
-  })
+      : { count: 0 }
 
   if (deactivated > 0 || revoked.count > 0) {
     await writeLegacyActivityAuditTx(tx, {

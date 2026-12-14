@@ -19,12 +19,15 @@ jest.mock('@/services/onboarding/terminarAltaCobrada', () => ({ terminarAltaCobr
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   crearContratoLocal: jest.fn(),
 }))
+jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
+  exigirQueStripeNoCobreUnPlan: jest.fn(),
+  TIMEOUT_CON_STRIPE_MS: 90_000,
+}))
 jest.mock('@/services/planesLibres/planQueManda', () => {
   const real = jest.requireActual('@/services/planesLibres/planQueManda')
   return {
     tomarCandadoDeObligaciones: jest.fn().mockResolvedValue(true),
     planQueManda: jest.fn(),
-    tienePlanClasicoConTarjeta: real.tienePlanClasicoConTarjeta,
     cobroEnCursoSiVencio: real.cobroEnCursoSiVencio,
     COBRO_EN_CURSO: real.COBRO_EN_CURSO,
     MENSAJE_COBRO_EN_CURSO: real.MENSAJE_COBRO_EN_CURSO,
@@ -39,6 +42,8 @@ import { terminarAltaCobrada } from '@/services/onboarding/terminarAltaCobrada'
 import { crearContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { planQueManda, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
 import { empezarPruebaLocal, escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
+import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
+import { ConflictError } from '@/errors/AppError'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
 
 const ORG = 'corg0000000000000000000001'
@@ -170,18 +175,6 @@ describe('escribirPruebaLocal — dentro de la transacción de quien llama', () 
     prismaMock.venueFeature.findFirst.mockReset()
   })
 
-  // D8 (rumbo B, 14-dic): tampoco encima de un plan clásico con tarjeta que ya no manda (suspendido por un cobro fallido).
-  it('🔴 con un plan clásico con tarjeta vivo (aunque no mande) → 409 PLAN_YA_ACTIVO y no escribe', async () => {
-    ;(ofertaVigente as jest.Mock).mockResolvedValue(v2())
-    prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
-    prismaMock.venueFeature.findFirst.mockResolvedValueOnce({ id: 'cvf' } as never)
-    await expect(escribirPruebaLocal(tx, VENUE, { planId: 'BASICO_2', staffId: STAFF })).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'PLAN_YA_ACTIVO',
-    })
-    expect(crearContratoLocal).not.toHaveBeenCalled()
-  })
-
   // C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda.
   it.each(['CLASICO', 'HIBRIDO'])(
     'ya manda un plan %s pagado → 409 PLAN_YA_ACTIVO y no escribe (lo lee con la transacción)',
@@ -260,6 +253,7 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     })
     ;(tomarCandadoDeObligaciones as jest.Mock).mockImplementation(async () => (orden.push('obligaciones'), true))
     ;(crearContratoLocal as jest.Mock).mockImplementation(async () => (orden.push('contrato'), contrato))
+    ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockImplementation(async () => void orden.push('stripe'))
     return orden
   }
 
@@ -270,8 +264,17 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
     expect(r).toEqual({ contrato, yaExistia: false })
     expect(terminarAltaCobrada).toHaveBeenCalledWith(ORG, expect.objectContaining({ via: 'prueba-local', staffId: STAFF }))
     expect(tomarCandadoDeObligaciones).toHaveBeenCalledWith(prismaMock, VENUE, { esperar: true })
-    expect(orden).toEqual(['obligaciones', 'organizacion FOR UPDATE', 'contrato', 'completedAt'])
+    expect(orden).toEqual(['obligaciones', 'stripe', 'organizacion FOR UPDATE', 'contrato', 'completedAt'])
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+  })
+
+  // D8 (parada 3, «A»): con el candado de obligaciones y ANTES de la organización, lo que Stripe todavía puede cobrar.
+  it('🔴 Stripe todavía puede cobrarle un plan (suspendido, una compra abierta ya pagada) → 409 y no se escribe la prueba', async () => {
+    const orden = cierreQueCorre()
+    ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockRejectedValueOnce(new ConflictError('con tarjeta', 'PLAN_CLASICO_CON_TARJETA'))
+    await expect(empezarPruebaLocal(ORG, STAFF, entrada)).rejects.toMatchObject({ statusCode: 409, code: 'PLAN_CLASICO_CON_TARJETA' })
+    expect(orden).toEqual(['obligaciones'])
+    expect(crearContratoLocal).not.toHaveBeenCalled()
   })
 
   it('con el interruptor apagado → 409 PLANES_LIBRES_APAGADO sin abrir la transacción', async () => {
@@ -399,7 +402,7 @@ describe('empezarPruebaLocal — el alta con la prueba (E1)', () => {
   it('pasa el timeout propio al cierre', async () => {
     cierreQueCorre()
     await empezarPruebaLocal(ORG, STAFF, entrada)
-    expect(terminarAltaCobrada).toHaveBeenCalledWith(ORG, expect.objectContaining({ timeoutMs: 30_000 }))
+    expect(terminarAltaCobrada).toHaveBeenCalledWith(ORG, expect.objectContaining({ timeoutMs: 90_000 }))
   })
 
   it('la espera del candado vence dentro del cierre (55P03) → 409 COBRO_EN_CURSO', async () => {

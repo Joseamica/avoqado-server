@@ -20,13 +20,8 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
 import { crearContratoLocal } from './contratoLocal.service'
-import {
-  cobroEnCursoSiVencio,
-  planQueManda,
-  tienePlanClasicoConTarjeta,
-  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
-  tomarCandadoDeObligaciones,
-} from './planQueManda'
+import { cobroEnCursoSiVencio, planQueManda, tomarCandadoDeObligaciones } from './planQueManda'
+import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from './sinPlanQueStripeCobre'
 
 export const MENSAJE_PLANES_LIBRES_APAGADO = 'Esta forma de empezar todavía no está disponible.'
 export const MENSAJE_PLAN_SIN_PRUEBA_LOCAL = 'Este plan no tiene prueba gratis sin tarjeta. Elige otro plan o agrega tu tarjeta.'
@@ -115,8 +110,8 @@ export async function escribirPruebaLocal(
   i: EntradaDeLaPrueba,
   /**
    * D8 (Codex b1b r9 #3): la conversión de demo decide la oferta y el plan UNA vez, ANTES de limpiar la demo, y aquí no se vuelven a
-   * decidir (como la conversión clásica): un cambio en medio ya no da 409 con la demo borrada. Un plan con tarjeta que empezara a cobrar
-   * en ese instante lo registra su aviso de cobro como caso de dinero (`casoSiSeCobraEncimaDeUnPlanLocal`).
+   * decidir (como la conversión clásica): un cambio en medio ya no da 409 con la demo borrada. Lo de Stripe sí se revisa en su
+   * transacción (`exigirQueStripeNoCobreUnPlan`, D8 parada 3).
    */
   decidida?: { vigente: OfertaVigente; plan: PlanDeLaVersion & { trialDays: number } },
 ): Promise<{ contrato: ContratoLocal; yaExistia: boolean }> {
@@ -126,8 +121,9 @@ export async function escribirPruebaLocal(
   const vigente = decidida?.vigente ?? (await ofertaVigente(tx))
   const plan = decidida?.plan ?? exigir(puedeEmpezarPruebaLocal(vigente, i.planId, i.ligaToken))
   if (!decidida) await exigirSinPlanPagado(tx, venueId, startsAt)
-  // D8: sin el intento del candado de «Reactivar» (Codex b1b r4 #2: tras limpiar la demo daba 409). No hace falta: con un plan clásico
-  // con tarjeta vivo no hay prueba (arriba), así que «Reactivar» no tiene nada que volver a cobrar encima.
+  // D8: sin el intento del candado de «Reactivar» (Codex b1b r4 #2: tras limpiar la demo daba 409). No hace falta: con un plan de
+  // Stripe vivo no hay prueba (`exigirQueStripeNoCobreUnPlan`, que corre antes en la transacción de quien llama), así que
+  // «Reactivar» no tiene nada que volver a cobrar encima.
   const contrato = await crearContratoLocal(tx, {
     venueId,
     tipo: 'PRUEBA',
@@ -144,13 +140,11 @@ export async function escribirPruebaLocal(
 }
 
 /**
- * C1 (Codex b1b r1 #1) + D8 (rumbo B): una prueba local nunca nace encima de un plan pagado que ya manda, ni de un plan clásico con
- * tarjeta vivo que ya no manda (suspendido por un cobro fallido) y podría volver. Con `tx`, bajo el candado de obligaciones de quien
- * llama; la conversión de demo lo pregunta con la conexión de siempre ANTES de limpiar (y ya no después).
+ * C1 (Codex b1b r1 #1): una prueba local nunca nace encima de un plan pagado que ya manda. Con `tx`, bajo el candado de obligaciones
+ * de quien llama. Lo que Stripe todavía puede cobrar (también un plan suspendido) lo revisa `exigirQueStripeNoCobreUnPlan` (D8).
  */
 export async function exigirSinPlanPagado(db: Prisma.TransactionClient | typeof prisma, venueId: string, ahora: Date): Promise<void> {
-  if ((await mandaUnPlanPagado(venueId, ahora, db)) || (await tienePlanClasicoConTarjeta(db, venueId)))
-    throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
+  if (await mandaUnPlanPagado(venueId, ahora, db)) throw new ConflictError(MENSAJE_PLAN_YA_ACTIVO, 'PLAN_YA_ACTIVO')
 }
 
 export const MENSAJE_CLAVE_EN_USO = 'No pudimos empezar tu prueba. Intenta de nuevo.'
@@ -193,10 +187,12 @@ export async function empezarPruebaLocal(
     r = await terminarAltaCobrada(organizationId, {
       via: 'prueba-local',
       staffId,
-      // F1: el lock_timeout de 15 s vence antes que este timeout: la espera sale 409, nunca P2028.
-      timeoutMs: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+      // F1: el lock_timeout de 15 s vence antes que este timeout: la espera sale 409, nunca P2028. D8: más las lecturas de Stripe.
+      timeoutMs: TIMEOUT_CON_STRIPE_MS,
       antesDelCierre: async (tx, venueId) => {
         await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+        // D8 (parada 3): antes del FOR UPDATE de la organización, lo que Stripe todavía puede cobrar (una compra del alta abierta).
+        await exigirQueStripeNoCobreUnPlan(tx, venueId)
       },
       dentroDelCierre: async (tx, venueId) => {
         // R6: el SUPERADMIN pudo pasarlo a demo después de la lectura de afuera; dentro se vuelve a leer y no se escribe nada.

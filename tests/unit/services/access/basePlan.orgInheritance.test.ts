@@ -82,6 +82,7 @@ describe('Grandfathering inherited from the organization', () => {
 
   it('getVenuePlanInfo: reports grandfathered + exempt when only the ORGANIZATION is flagged', async () => {
     venueFindUnique.mockResolvedValue(venueRow({ own: false, org: true }))
+    venueFindMany.mockResolvedValue([]) // planes libres: ningún contrato nuevo (se lee en paralelo con lo demás)
     const info = await getVenuePlanInfo('v1')
     expect(info.grandfathered).toBe(true)
     expect(info.exempt).toBe(true)

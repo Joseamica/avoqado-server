@@ -160,6 +160,14 @@ beforeEach(() => {
     hit.forEach(i => Object.assign(i, a.data))
     return { count: hit.length }
   })
+  // D8 (Astra #10): el recorte toma las invitaciones que revoca con FOR UPDATE SKIP LOCKED (aquí ninguna está tomada por otro).
+  prismaMock.$queryRaw.mockImplementation((async (sql: any) =>
+    (Array.isArray(sql) ? sql.join('?') : String(sql)).includes('SKIP LOCKED')
+      ? sortBy(
+          invites.filter(i => i.status === 'PENDING' && i.role !== StaffRole.SUPERADMIN),
+          [{ createdAt: 'asc' }, { id: 'asc' }],
+        ).map(i => ({ id: i.id }))
+      : []) as never)
   prismaMock.activityLog.create.mockResolvedValue({})
   prismaMock.hybridContract.findMany.mockImplementation(async (a: any) => {
     const w = a.where.grants?.some

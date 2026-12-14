@@ -1,19 +1,12 @@
 // D8 (rumbo A, 14-dic): el vigilante de planes libres contra Postgres de verdad: una pasada deja al equipo dentro del tope (r4 #3/#4:
 // ya no hay regreso automático que pueda fallar o deshacer un recorte; rumbo B de hz:4f44541a:D13, sólo recorta, con la marca que la
-// dueña usa para regresarlos) y una segunda pasada no cambia nada. r4 #1/#2 los cierra «un solo plan cobrando a la vez» (cortesia y
-// pruebaLocal.integration).
+// dueña usa para regresarlos) y una segunda pasada no cambia nada. Los cobros con tarjeta encima de un plan local no llegan a existir:
+// los previene la revisión de Stripe al dar el plan (cortesia y pruebaLocal.integration).
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
-import { CATEGORIA_DOS_PLANES, conciliarNegocio } from '@/services/planesLibres/cobroEncimaDeUnPlanLocal'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
-
-const mockFacturas = jest.fn()
-jest.mock('@/services/stripe.service', () => {
-  const real = jest.requireActual('@/services/stripe.service')
-  return { ...real, stripe: { ...real.stripe, invoices: { list: (...a: unknown[]) => mockFacturas(...a) } } }
-})
 
 const stamp = `${Date.now()}${process.pid}`
 const MIN = 60_000
@@ -166,57 +159,5 @@ describe('«Quién se queda» pendiente y dos planes cobrando a la vez', () => {
     expect(await activos(v)).toBe(2)
     expect(await prisma.staffVenue.findUnique({ where: { id: cajera.id } })).toMatchObject({ active: true })
     expect((await prisma.venue.findUnique({ where: { id: v } }))!.pendingSeatReconciliation).toBeNull()
-  }, 30_000)
-
-  // D8 (Codex b1b r10): el cobro con tarjeta encima de un plan local se concilia contra las facturas pagadas de Stripe (simulado).
-  async function conProDeStripe(venueId: string) {
-    let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
-    if (!pro) {
-      pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 1 } })
-      ids.features.push(pro.id)
-    }
-    const subscriptionId = unico('sub_test')
-    await prisma.venueFeature.create({
-      data: {
-        venueId,
-        featureId: pro.id,
-        active: true,
-        monthlyPrice: 0,
-        startDate: new Date(Date.now() - DIA),
-        stripeSubscriptionId: subscriptionId,
-      },
-    })
-    return subscriptionId
-  }
-  const factura = (id: string, pagadaHace: number, centavos = 115_884) => ({
-    id,
-    amount_paid: centavos,
-    status_transitions: { paid_at: Math.floor((Date.now() - pagadaHace) / 1000) },
-  })
-
-  it('🔴 una factura pagada mientras había una cortesía → UN caso por factura (la pasada siguiente no lo repite)', async () => {
-    const v = await negocio()
-    const c = await crear(v, { startsAt: new Date(Date.now() - 2 * DIA) })
-    await prisma.contratoLocal.update({ where: { id: c.id }, data: { createdAt: new Date(Date.now() - 2 * DIA) } }) // se dio hace 2 días
-    const sub = await conProDeStripe(v)
-    const id = unico('in')
-    mockFacturas.mockResolvedValue({ data: [factura(id, HORA)] })
-    expect(await conciliarNegocio(v)).toBe(1)
-    expect(await conciliarNegocio(v)).toBe(0)
-    expect(mockFacturas).toHaveBeenCalledWith(expect.objectContaining({ subscription: sub, status: 'paid' }))
-    const caso = await prisma.moneyAnomaly.findFirst({ where: { venueId: v, stripeEventId: `factura:${id}` } })
-    expect(caso).toMatchObject({ category: CATEGORIA_DOS_PLANES, resolvedAt: null })
-    expect(caso!.amount!.toString()).toBe('1158.84')
-  }, 30_000)
-
-  it('🔴 la cortesía ya se terminó, pero cubría cuando se pagó → caso; una factura de antes de la cortesía, no', async () => {
-    const v = await negocio()
-    const c = await crear(v, { startsAt: new Date(Date.now() - 2 * DIA) })
-    await prisma.contratoLocal.update({ where: { id: c.id }, data: { endedAt: new Date(), createdAt: new Date(Date.now() - 2 * DIA) } })
-    await conProDeStripe(v)
-    const cubierta = unico('in')
-    mockFacturas.mockResolvedValue({ data: [factura(cubierta, HORA), factura(unico('in'), 5 * DIA)] })
-    expect(await conciliarNegocio(v)).toBe(1)
-    expect(await prisma.moneyAnomaly.count({ where: { venueId: v } })).toBe(1)
   }, 30_000)
 })

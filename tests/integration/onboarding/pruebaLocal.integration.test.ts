@@ -29,6 +29,19 @@ jest.mock('@/services/superadmin/kycReview.service', () => ({
   ...jest.requireActual('@/services/superadmin/kycReview.service'),
   notifySuperadminsNewKycSubmission: jest.fn().mockResolvedValue(undefined),
 }))
+// D8 (parada 3): lo que Stripe todavía puede cobrar se simula SÓLO donde la prueba lo pone; si no, el inventario de verdad (estos
+// negocios no tienen nada ligado a Stripe, así que no le habla).
+const mockInventario = jest.fn()
+jest.mock('@/services/access/inventarioDeObligaciones', () => {
+  const real = jest.requireActual('@/services/access/inventarioDeObligaciones')
+  return { ...real, inventarioDeObligaciones: (...a: unknown[]) => mockInventario(...a) }
+})
+const conUnPlanQueStripeCobra = () =>
+  mockInventario.mockResolvedValueOnce({
+    vivas: [{ subscriptionId: 'sub_suspendido', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }],
+    detalle: {},
+    conCambiosProgramados: [],
+  })
 
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
@@ -138,6 +151,7 @@ afterAll(async () => {
 beforeEach(() => {
   mockListos = true
   jest.restoreAllMocks()
+  mockInventario.mockReset().mockImplementation(jest.requireActual('@/services/access/inventarioDeObligaciones').inventarioDeObligaciones)
 })
 
 /** Una dueña con su organización, su negocio (ONBOARDING o TRIAL), su lugar de dueña y su alta con los términos aceptados. */
@@ -162,26 +176,6 @@ async function sembrar(status: 'ONBOARDING' | 'TRIAL' = 'ONBOARDING') {
 type Negocio = Awaited<ReturnType<typeof sembrar>>
 
 const featuresCreadas: string[] = []
-/** D8: un Pro clásico pagado con tarjeta de Stripe que YA no da acceso (su prueba se venció sin gracia) pero sigue vivo en la base. */
-async function conProConTarjetaSinAcceso(venueId: string) {
-  let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
-  if (!pro) {
-    pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 1 } })
-    featuresCreadas.push(pro.id)
-  }
-  await prisma.venueFeature.create({
-    data: {
-      venueId,
-      featureId: pro.id,
-      active: true,
-      monthlyPrice: 0,
-      startDate: new Date(Date.now() - 40 * 86_400_000),
-      endDate: new Date(Date.now() - 20 * 86_400_000),
-      stripeSubscriptionId: unico('sub_test'),
-    },
-  })
-}
-
 const empezar = (a: Negocio, planId = 'BASICO_2', extra: { clientKey?: string; ligaToken?: string } = {}) =>
   empezarPruebaLocal(a.orgId, a.staffId, { planId, clientKey: extra.clientKey ?? unico('llave'), ligaToken: extra.ligaToken })
 const pruebas = (venueId: string) => prisma.contratoLocal.findMany({ where: { venueId, tipo: 'PRUEBA' }, take: 5 })
@@ -312,7 +306,7 @@ describe('E1 · el alta con la prueba local', () => {
     expect(await pruebas(a.venueId)).toHaveLength(0)
   })
 
-  // D8 (Codex b1b r4 #2): la prueba ya no intenta el candado de «Reactivar mi Pro»; ese cruce lo corrige el vigilante.
+  // D8 (Codex b1b r4 #2): la prueba ya no intenta el candado de «Reactivar mi Pro»: con un plan que Stripe pueda cobrar no se da.
   it('🔴 con «Reactivar mi Pro» en curso, la prueba se escribe igual y el alta se cierra (ni espera ni 409)', async () => {
     const a = await sembrar()
     await conCandadoDeCancelarRetenido(a.venueId, async () => {
@@ -523,14 +517,15 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(c).toMatchObject({ planId: 'OCULTO_B5', ofertaNumero: OFERTA, creadoPorId: a.staffId })
   })
 
-  // D8 (Codex b1b r7 #3): «un solo plan cobrando a la vez» se revisa ANTES de limpiar la demo; si no, 409 con la demo ya borrada.
-  it('🔴 con un plan clásico con tarjeta vivo (aunque ya no dé acceso): 409 PLAN_YA_ACTIVO ANTES de limpiar; la demo sigue con sus datos', async () => {
+  // D8 (Codex b1b r7 #3 y parada 3): lo que Stripe todavía puede cobrar se revisa ANTES de limpiar la demo; si no, 409 con la demo ya
+  // borrada.
+  it('🔴 con un plan que Stripe todavía cobra (aunque esté suspendido): 409 ANTES de limpiar; la demo sigue con sus datos', async () => {
     const a = await sembrar('TRIAL')
-    await conProConTarjetaSinAcceso(a.venueId)
+    conUnPlanQueStripeCobra()
     const cliente = await prisma.customer.create({ data: { venueId: a.venueId, firstName: 'Demo', email: `${unico('c')}@demo.com` } })
     const r = await convertir(a, { planId: 'BASICO_2' })
     expect(r.status).toBe(409)
-    expect(r.body).toMatchObject({ code: 'PLAN_YA_ACTIVO' })
+    expect(r.body).toMatchObject({ code: 'PLAN_CLASICO_CON_TARJETA' })
     expect(await estado(a.venueId)).toBe('TRIAL')
     expect(await pruebas(a.venueId)).toHaveLength(0)
     expect(await prisma.customer.findUnique({ where: { id: cliente.id } })).not.toBeNull()
@@ -555,7 +550,7 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
   })
 
   // D8 (Codex b1b r4 #2, regresión de la ola 3): con el intento del candado, la demo ya limpiada contestaba 409 y quedaba en
-  // prueba sin sus datos. Sin él, la conversión pasa aunque «Reactivar mi Pro» retenga su candado; el cruce lo corrige el vigilante.
+  // prueba sin sus datos. Sin él, la conversión pasa aunque «Reactivar mi Pro» retenga su candado (el plan que reactiva lo ve Stripe).
   it('🔴 con «Reactivar mi Pro» en curso, la conversión pasa entera (nunca la demo limpiada con un 409)', async () => {
     const a = await sembrar('TRIAL')
     const hecha: { r?: Awaited<ReturnType<typeof convertir>> } = {}

@@ -241,11 +241,17 @@ describe('seatReconciliation.service', () => {
     })
     const deactivatedIds = () => prismaMock.staffVenue.updateMany.mock.calls[0]?.[0]?.where?.id?.in
 
+    /** The pending invitations the trim can take (`FOR UPDATE SKIP LOCKED`, oldest first); the other raw reads return nothing. */
+    let tomables: string[] = []
+    const sqlDe = (sql: unknown) => (Array.isArray(sql) ? sql.join('?') : String(sql))
     beforeEach(() => {
       capMock.mockResolvedValue(2) // dropped to Free
       prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 })
       prismaMock.invitation.findMany.mockResolvedValue([])
       prismaMock.invitation.updateMany.mockResolvedValue({ count: 0 })
+      tomables = []
+      prismaMock.$queryRaw.mockImplementation((async (sql: unknown) =>
+        sqlDe(sql).includes('SKIP LOCKED') ? tomables.map(id => ({ id })) : []) as never)
     })
     afterEach(() => capMock.mockImplementation(jest.requireActual('@/services/access/seatCap.service').getVenueSeatCap))
 
@@ -357,31 +363,44 @@ describe('seatReconciliation.service', () => {
     it('🔴 pending invitations lose their seat first, most recent first (the oldest keeps a free seat)', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
-      prismaMock.invitation.findMany.mockResolvedValue([{ id: 'inv_oldest' }])
+      tomables = ['inv_oldest', 'inv_2', 'inv_3']
       prismaMock.invitation.updateMany.mockResolvedValue({ count: 2 })
 
       await executeSeatReconciliation('venue_1')
 
-      const find = prismaMock.invitation.findMany.mock.calls[0][0]
-      expect(find.take).toBe(1) // one seat left after the owner
-      expect(find.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
+      // One seat left after the owner: the oldest keeps it, the rest are revoked.
       const { where, data } = prismaMock.invitation.updateMany.mock.calls[0][0]
-      expect(where).toMatchObject({ venueId: 'venue_1', status: InvitationStatus.PENDING, id: { notIn: ['inv_oldest'] } })
-      expect(where.role).toEqual({ not: StaffRole.SUPERADMIN })
+      expect(where).toEqual({ id: { in: ['inv_2', 'inv_3'] }, status: InvitationStatus.PENDING })
       expect(data).toEqual({ status: InvitationStatus.REVOKED })
+      const lectura = prismaMock.$queryRaw.mock.calls.map(c => sqlDe(c[0])).find(q => q.includes('SKIP LOCKED'))!
+      expect(lectura).toContain('ORDER BY "createdAt" ASC, "id" ASC')
+      expect(lectura).toContain(`"role" <> 'SUPERADMIN'`)
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     })
 
-    it('🔴 no seat left for invitations → every pending invitation is revoked', async () => {
+    it('🔴 no seat left for invitations → every pending invitation it can take is revoked', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
+      tomables = ['i1', 'i2']
+
+      await executeSeatReconciliation('venue_1')
+
+      expect(prismaMock.invitation.updateMany.mock.calls[0][0].where).toEqual({
+        id: { in: ['i1', 'i2'] },
+        status: InvitationStatus.PENDING,
+      })
+    })
+
+    // D8 (Astra #10): an invitation someone is accepting (its row locked, waiting for the seat-cap lock this trim holds) is
+    // skipped, never waited for: no lock cycle. Its accept re-checks the cap under that lock.
+    it('🔴 takes the invitations it revokes with FOR UPDATE SKIP LOCKED; none it can take → no revoke', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
 
       await executeSeatReconciliation('venue_1')
 
-      expect(prismaMock.invitation.findMany).not.toHaveBeenCalled()
-      const { where } = prismaMock.invitation.updateMany.mock.calls[0][0]
-      expect(where).toMatchObject({ venueId: 'venue_1', status: InvitationStatus.PENDING })
-      expect(where.id).toBeUndefined()
+      expect(prismaMock.$queryRaw.mock.calls.some(c => sqlDe(c[0]).includes('FOR UPDATE SKIP LOCKED'))).toBe(true)
+      expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
     })
 
     // 🔴 Codex (3rd audit): a late webhook of an OLD subscription must not wipe the selection of a LATER downgrade
@@ -528,6 +547,7 @@ describe('seatReconciliation.service', () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
       prismaMock.invitation.updateMany.mockRejectedValueOnce(new Error('db down'))
+      tomables = ['i1']
 
       await expect(executeSeatReconciliation('venue_1')).rejects.toThrow('db down')
     })

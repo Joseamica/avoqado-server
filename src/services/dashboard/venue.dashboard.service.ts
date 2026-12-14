@@ -82,7 +82,8 @@ import {
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
-import { cobroEnCursoSiVencio, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
 import {
@@ -1240,9 +1241,22 @@ export async function convertDemoVenue(
     const ofertaDeLaPrueba = await ofertaVigente()
     const r = puedeEmpezarPruebaLocal(ofertaDeLaPrueba, pruebaPedida.planId, pruebaPedida.ligaToken)
     if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
-    // C1 + R3 + D8: un plan pagado que manda, o uno clásico con tarjeta vivo, se rechaza ANTES de limpiar. La oferta, el plan y esta
-    // regla se deciden aquí UNA vez y la transacción ya no los vuelve a decidir (Codex b1b r9 #3, como la conversión clásica).
-    await exigirSinPlanPagado(prisma, venueId, new Date())
+    // C1 + R3 + D8: un plan pagado que manda, o uno que Stripe todavía puede cobrar (también suspendido), se rechaza ANTES de limpiar,
+    // bajo el candado de obligaciones (las compras de plan abiertas se expiran aquí). La oferta y el plan se deciden aquí UNA vez y la
+    // transacción ya no los vuelve a decidir (Codex b1b r9 #3, como la conversión clásica); lo de Stripe sí se vuelve a revisar
+    // adentro (una compra abierta en medio).
+    await prisma
+      .$transaction(
+        async tx => {
+          await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+          await exigirSinPlanPagado(tx, venueId, new Date())
+          await exigirQueStripeNoCobreUnPlan(tx, venueId)
+        },
+        { timeout: TIMEOUT_CON_STRIPE_MS },
+      )
+      .catch(e => {
+        throw cobroEnCursoSiVencio(e)
+      })
     pruebaDecidida = { vigente: ofertaDeLaPrueba, plan: r.plan }
   }
   const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
@@ -1571,6 +1585,10 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
 ) {
   const transaccion = prisma.$transaction(
     async tx => {
+      // D8 (parada 3): con el candado de obligaciones y antes de cualquier fila, lo que Stripe todavía puede cobrar (una compra de plan
+      // abierta entre la revisión de afuera y aquí se expira; una ya pagada da 409 y el negocio queda en demo, ya limpio).
+      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      await exigirQueStripeNoCobreUnPlan(tx, venueId)
       // C2 (Codex b1b r1 #2): como `cambiarElPlan`, los candados del plan (obligaciones → invitaciones FOR UPDATE → tope) ANTES del CAS.
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
@@ -1587,7 +1605,7 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
         prueba: { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia },
       }
     },
-    { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
+    { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS + TIMEOUT_CON_STRIPE_MS },
   )
   // R5b (Codex b1b r2 #5): la transacción se agotó esperando (P2028) o venció un candado → 409 COBRO_EN_CURSO, nunca 500.
   return transaccion.catch(e => {

@@ -374,7 +374,7 @@ export async function getVenueGrantedFeatureCodes(venueId: string): Promise<stri
 }
 
 /**
- * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 6 ramas terminan antes de propagar un
+ * `esperarTodasLasRamas` (sólo el snapshot del poll de la pantalla del cliente): las 7 ramas terminan antes de propagar un
  * error, para que el lugar del poll no se suelte con consultas vivas (F0-B, Codex r2 #2). Sin la opción —el `/settings` del POS,
  * la TPV, el dashboard y el MCP—, el `Promise.all` de siempre: misma latencia y el mismo primer rechazo (Codex r3 N2).
  */
@@ -398,8 +398,10 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     }),
     // Una sola lectura de la oferta para los nombres y la v2 (Codex r4 #1): con la v1, las mismas lecturas que antes.
     nombresYVigenteV2(),
+    // Planes libres (B4): en paralelo con las demás (Astra #2: en serie alargaba la respuesta aunque no hubiera contratos nuevos).
+    contratosNuevosQueMandan([venueId], new Date()),
   ] as const
-  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }] =
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }, contratosNuevos] =
     await (o.esperarTodasLasRamas ? esperarTodas(ramas) : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
@@ -412,7 +414,7 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   ].sort()
   // Planes libres (B4): fuera de las exenciones de hoy, si manda un contrato nuevo (local o híbrido v2), el `tier` de las apps viejas
   // sale de SUS funciones (r4 #1: nunca el máximo con el de hoy) y el plan es el suyo. Con lo clásico o nada, igual que hoy.
-  const nuevo = exempt ? undefined : (await contratosNuevosQueMandan([venueId], new Date())).get(venueId)
+  const nuevo = exempt ? undefined : contratosNuevos.get(venueId)
   const tierDeHoy = legacyTier === 'PREMIUM' || commercialTier === 'PREMIUM' ? 'PREMIUM' : (legacyTier ?? commercialTier ?? 'FREE')
   const tier = nuevo?.featureCodes ? tierParaAppsViejas(nuevo.featureCodes) : tierDeHoy
   const commercialPlanTier = billingPlan?.planTier === 'PRO' || billingPlan?.planTier === 'PREMIUM' ? billingPlan.planTier : null
