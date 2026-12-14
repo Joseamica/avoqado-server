@@ -9,7 +9,7 @@ requiredPermissions:
   - menu:create
   - inventory:update
 sourceRepo: avoqado-web-dashboard
-sourceRef: 9e05b1e6528a9f034a35c18cb3d211b66bc1debd
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 browserTested: 2026-11-24
 keywords:
   - dar de alta un producto

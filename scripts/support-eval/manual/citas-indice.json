@@ -9498,19 +9498,19 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/payment/domain/RedondeoDeEfectivo.kt": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
@@ -9550,7 +9550,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/inventory/productWizard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/payment.dashboard.controller.ts": [
@@ -9592,7 +9592,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/tpv/sync.tpv.controller.ts": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/cash-drawer-reconciler.job.ts": [
@@ -9604,19 +9604,19 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/jobSchedules.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/loyalty-reconciliation.job.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-checkout-sweep.job.ts": [
@@ -9642,13 +9642,13 @@
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/payments.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/mcp/tools/sales.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkFeatureAccess.middleware.ts": [
@@ -9660,11 +9660,11 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/checkPermission.middleware.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/middlewares/interVenueTransferCancelPermission.middleware.ts": [
@@ -9676,7 +9676,7 @@
     "avoqado-web-dashboard:avoqado-server/src/middlewares/validation.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard.routes.ts": [
@@ -9694,7 +9694,7 @@
       },
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
@@ -9706,7 +9706,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -9730,7 +9730,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -9754,7 +9754,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
@@ -9794,11 +9794,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -9822,7 +9822,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -9854,11 +9854,11 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -9874,7 +9874,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -9882,7 +9882,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -9890,7 +9890,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/manualPayment.routes.ts": [
@@ -9926,11 +9926,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -9956,7 +9956,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -9972,13 +9972,13 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/basePlan.service.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
@@ -10024,7 +10024,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
@@ -10058,7 +10058,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/manualPayment.service.ts": [
@@ -10106,7 +10106,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productWizard.service.ts": [
@@ -10118,7 +10118,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/reservation.dashboard.service.ts": [
@@ -10152,11 +10152,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryCanales.ts": [
@@ -10168,7 +10168,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/salesSummaryPoblacion.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
@@ -10186,7 +10186,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts": [
@@ -10198,7 +10198,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/email.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -10244,7 +10244,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/invitation.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/vencimientoDePuntos.ts": [
@@ -10274,7 +10274,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/purchase-order.mobile.service.ts": [
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
@@ -10296,7 +10296,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/merchant.ts": [
@@ -10390,7 +10390,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/shared/redondeoDeEfectivo.ts": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/usoDelDescuento.ts": [
@@ -10414,31 +10414,31 @@
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/selloDeLlegada.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/stampLedger.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocioSql.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/zodEnEspanol.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt": [
@@ -10468,7 +10468,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -10484,7 +10484,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -10500,7 +10500,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -10508,7 +10508,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -10530,7 +10530,7 @@
     "avoqado-web-dashboard:src/components/LeyendaDelCorte.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx": [
@@ -10572,7 +10572,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -10592,7 +10592,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -10608,11 +10608,11 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -10632,7 +10632,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
@@ -10644,7 +10644,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -10672,7 +10672,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -10696,11 +10696,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -10728,7 +10728,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -10788,13 +10788,13 @@
     "avoqado-web-dashboard:src/components/export-dialog.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/components/receipts/ModernReceiptDesign.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/components/settlement/SettlementWeekStrip.tsx": [
@@ -10826,19 +10826,19 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/dashboard-main.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/hooks/use-access.ts": [
@@ -10860,11 +10860,11 @@
     "avoqado-web-dashboard:src/hooks/useDashboardData.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10874,7 +10874,7 @@
     "avoqado-web-dashboard:src/lib/diasDeNegocio.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -10932,7 +10932,7 @@
     "avoqado-web-dashboard:src/locales/es/cashCloseout.json": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/cfdi.json": [
@@ -11000,7 +11000,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
@@ -11008,15 +11008,15 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -11054,7 +11054,7 @@
     "avoqado-web-dashboard:src/locales/es/delivery.json": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/financialConnections.json": [
@@ -11080,7 +11080,7 @@
     "avoqado-web-dashboard:src/locales/es/home.json": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -11090,7 +11090,7 @@
     "avoqado-web-dashboard:src/locales/es/inventory.json": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -11118,11 +11118,11 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/loyalty.json": [
@@ -11132,7 +11132,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/menu.json": [
@@ -11154,7 +11154,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/onlineOrdering.json": [
@@ -11170,13 +11170,13 @@
     "avoqado-web-dashboard:src/locales/es/orders.json": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/payment.json": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -11188,11 +11188,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -11222,17 +11222,17 @@
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/reports.json": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar",
@@ -11248,11 +11248,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -11282,7 +11282,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -11292,13 +11292,13 @@
     "avoqado-web-dashboard:src/locales/es/rh.json": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -11328,7 +11328,7 @@
       },
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -11366,7 +11366,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -11398,7 +11398,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -11414,7 +11414,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -11466,7 +11466,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -11474,11 +11474,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -11506,7 +11506,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -11540,7 +11540,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/tpv.json": [
@@ -11552,7 +11552,7 @@
     "avoqado-web-dashboard:src/locales/es/venue.json": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
@@ -11708,7 +11708,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/customerSchema.ts": [
@@ -11720,7 +11720,7 @@
     "avoqado-web-dashboard:src/pages/Delivery/components/DeliveryLivePanel.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/GiftCards/components/GiftCardDelivery.tsx": [
@@ -11748,7 +11748,7 @@
     "avoqado-web-dashboard:src/pages/GiftCards/giftCardText.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/ajustar-bloquear-o-reponer-tarjeta-de-regalo",
@@ -11758,11 +11758,11 @@
     "avoqado-web-dashboard:src/pages/Home.tsx": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -11808,89 +11808,89 @@
     "avoqado-web-dashboard:src/pages/Inventory/InventoryHistory.tsx": [
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/InventorySummary.tsx": [
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrdersPage.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/CampoNumero.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/EditPurchaseOrderFees.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/POActions.tsx": [
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderSave.tsx": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/duplicarOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/impuestoDeLaOrden.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/RawMaterials.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -11916,29 +11916,29 @@
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductOptionalSection.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductTypeSelectorModal.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductWizardDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/WasteLogDialog.tsx": [
@@ -11956,7 +11956,7 @@
     "avoqado-web-dashboard:src/pages/InviteAccept.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/LoyaltySettings.tsx": [
@@ -11968,19 +11968,19 @@
     "avoqado-web-dashboard:src/pages/Loyalty/WalletCardDesigner.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/ReglasDeSellos.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/useCatalogoDeSellos.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/Categories.tsx": [
@@ -12058,13 +12058,13 @@
     "avoqado-web-dashboard:src/pages/Menu/Products/Products.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
@@ -12136,7 +12136,7 @@
     "avoqado-web-dashboard:src/pages/Order/Orders.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
@@ -12148,7 +12148,7 @@
     "avoqado-web-dashboard:src/pages/Payment/IssueRefundSheet.tsx": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -12162,7 +12162,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -12180,11 +12180,11 @@
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/PaymentLinks/CreatePaymentLinkDialog.tsx": [
@@ -12246,13 +12246,13 @@
     "avoqado-web-dashboard:src/pages/Reports/PaymentMethods.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/Refunds.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -12268,7 +12268,7 @@
     "avoqado-web-dashboard:src/pages/Reports/SalesByItem.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/SalesSummary.tsx": [
@@ -12278,11 +12278,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-ventas-por-canal",
@@ -12316,7 +12316,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/CreateReservation.tsx": [
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
@@ -12356,7 +12356,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/Waitlist.tsx": [
@@ -12460,7 +12460,7 @@
     "avoqado-web-dashboard:src/pages/Settings/SettingsLayout.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -12558,7 +12558,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/EditTeamMemberForm.tsx": [
@@ -12570,13 +12570,13 @@
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberDialog.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberForm.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Tpv/TpvId.tsx": [
@@ -12600,13 +12600,13 @@
     "avoqado-web-dashboard:src/pages/Venue/Edit/BasicInfo.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/routes/KYCProtectedRoute.tsx": [
@@ -12644,7 +12644,7 @@
       },
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/clientes/agregar-o-editar-cliente",
@@ -12656,7 +12656,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -12680,7 +12680,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
@@ -12692,11 +12692,11 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -12716,7 +12716,7 @@
       },
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
@@ -12728,7 +12728,7 @@
       },
       {
         "pagina": "dashboard/inventario/ver-existencias-y-movimientos",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/ligas-de-pago/cambiar-monto-de-liga-de-pago",
@@ -12756,7 +12756,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -12776,11 +12776,11 @@
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ventas-por-hora-laboral",
@@ -12804,7 +12804,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -12846,7 +12846,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-producto",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/services/manualPayment.service.ts": [
@@ -12862,7 +12862,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/services/permissionSet.service.ts": [
@@ -12874,13 +12874,13 @@
     "avoqado-web-dashboard:src/services/purchaseOrder.service.ts": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/services/reports/salesSummary.service.ts": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/services/reservation.service.ts": [
@@ -12894,7 +12894,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/types/creditPack.ts": [
@@ -12906,17 +12906,17 @@
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
     "avoqado-web-dashboard:src/utils/datetime.ts": [
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
         "pagina": "dashboard/reportes/ver-reembolsos",
@@ -12932,7 +12932,7 @@
     "avoqado-web-dashboard:src/utils/pin.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "9e05b1e6528a9f034a35c18cb3d211b66bc1debd"
+        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ]
   }
