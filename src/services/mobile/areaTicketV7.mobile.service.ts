@@ -35,6 +35,7 @@ import {
   MovementType,
   PaymentMethod,
   Prisma,
+  InventoryMethod,
   RawMaterialMovementType,
   Unit,
 } from '@prisma/client'
@@ -768,7 +769,7 @@ function linkedProductTargets(
 ): Array<{ inventoryKind: AreaTicketInventoryTarget; inventoryId: string; quantityBaseUnits: Prisma.Decimal; label: string }> {
   if (!product || product.venueId !== venueId || !product.trackInventory || product.soldByWeight || portions.lessThanOrEqualTo(0)) return []
   // Receta vieja: `inventoryMethod` vacío con receta = por receta, igual que `getProductInventoryMethod` en el cobro normal (Codex r2 #2).
-  const method = product.inventoryMethod ?? (product.recipe ? 'RECIPE' : null)
+  const method = metodoDeInventario(product)
   if (method === 'QUANTITY') {
     if (!product.inventory) return []
     return [
@@ -793,6 +794,14 @@ function linkedProductTargets(
       }))
   }
   return []
+}
+
+/**
+ * Cómo descuenta un producto que rastrea inventario: el de su columna o, si está vacía y tiene receta, por receta. La misma regla que la
+ * venta normal (`getProductInventoryMethod`); apartar y cobrar un vale la usan las dos (Codex D1 r1 #3).
+ */
+function metodoDeInventario(product: { inventoryMethod: InventoryMethod | null; recipe: unknown }): InventoryMethod | null {
+  return product.inventoryMethod ?? (product.recipe ? InventoryMethod.RECIPE : null)
 }
 
 /** Lo que aparta un extra de insumo: su cantidad por vez, en la unidad del insumo, por la cantidad del renglón. */
@@ -896,7 +905,12 @@ export async function buildReservationSpecs(
     // Los extras se apartan aunque el platillo principal no lleve inventario, igual que en el cobro (Codex r2 #3, encargo 27771e): antes
     // un principal sin inventario saltaba también sus extras, y al cobrar se consumían sin haberse apartado. Además, así la reserva es
     // la foto EXACTA de lo que el extra descontaba al emitir (`esExtraApartable`, usado al consumir).
-    for (const modifier of extrasDeLaLinea(lineIndex)) {
+    const extras = extrasDeLaLinea(lineIndex)
+    // Un apartado de 0 (un extra viejo guardado en 0.000) no se crea: el cobro tampoco lo descuenta y trabaría el vale (Codex D1 r1 #2).
+    const apartar = (spec: ReservationSpec) => {
+      if (spec.quantityBaseUnits.gt(0)) specs.push(spec)
+    }
+    for (const modifier of extras) {
       // Extra ligado a un platillo: 1 porción por pieza del renglón (en una línea pesada la cantidad es 1: es por renglón).
       for (const target of linkedProductTargets(venueId, modifier.linkedProduct, new Prisma.Decimal(snapshot.quantity))) {
         specs.push({ lineIndex, ...target })
@@ -905,7 +919,7 @@ export async function buildReservationSpecs(
       // venta normal: sin receta que la use (producto por piezas, renglón opcional o grupo sin ligar) no baja nada (hz:090f52b0:D1).
       // Sin unidad, la del insumo, como la descuenta el cobro.
       if (modifier.inventoryMode !== 'ADDITION' || !modifier.rawMaterial || !modifier.quantityPerUnit) continue
-      specs.push(
+      apartar(
         apartadoDelExtra(
           lineIndex,
           modifier.rawMaterial,
@@ -917,8 +931,9 @@ export async function buildReservationSpecs(
     }
 
     if (!product.trackInventory) return
+    const metodo = metodoDeInventario(product)
 
-    if (product.inventoryMethod === 'QUANTITY') {
+    if (metodo === 'QUANTITY') {
       if (!product.inventory) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe inventario para "${product.name}".`)
       }
@@ -929,43 +944,48 @@ export async function buildReservationSpecs(
         quantityBaseUnits: effectiveQuantity,
         label: product.name,
       })
-    } else if (product.inventoryMethod === 'RECIPE') {
+    } else if (metodo === 'RECIPE') {
       if (!product.recipe) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe receta para "${product.name}".`)
       }
+      // Cada vez elegida de una sustitución del grupo ligado aparta lo suyo en vez de la base, UNA vez aunque reemplace dos renglones: el
+      // mismo filtro y la misma cuenta que `buildUnreservedAreaOrderInventoryDemands` (con insumo y cantidad; sin unidad, la del insumo).
+      // Sin ninguna, se aparta la base (hz:090f52b0:D1; Codex r1 #1).
+      const sustituidas = new Set<number>() // por posición: «2 de Cochinita» son dos veces del mismo extra
       for (const recipeLine of product.recipe.lines) {
         if (recipeLine.isOptional) continue
-        // Cada sustitución elegida del grupo ligado aparta lo suyo en vez de la base: el mismo filtro que `buildUnreservedAreaOrderInventoryDemands`
-        // y `deductStockForRecipe` (con insumo y cantidad; sin unidad, la del insumo). Sin ninguna, se aparta la base (hz:090f52b0:D1).
-        const sustituciones =
-          recipeLine.isVariable && recipeLine.linkedModifierGroupId
-            ? extrasDeLaLinea(lineIndex).filter(
-                modifier =>
-                  modifier.groupId === recipeLine.linkedModifierGroupId &&
-                  modifier.inventoryMode === 'SUBSTITUTION' &&
-                  modifier.rawMaterial &&
-                  modifier.quantityPerUnit,
-              )
-            : []
-        if (sustituciones.length > 0) {
-          for (const sust of sustituciones) {
-            specs.push(
-              apartadoDelExtra(lineIndex, sust.rawMaterial!, sust.quantityPerUnit!, sust.unit ?? sust.rawMaterial!.unit, effectiveQuantity),
-            )
+        let sustituida = false
+        extras.forEach((modifier, posicion) => {
+          if (
+            recipeLine.isVariable &&
+            recipeLine.linkedModifierGroupId &&
+            modifier.groupId === recipeLine.linkedModifierGroupId &&
+            modifier.inventoryMode === 'SUBSTITUTION' &&
+            modifier.rawMaterial &&
+            modifier.quantityPerUnit
+          ) {
+            sustituidas.add(posicion)
+            sustituida = true
           }
-          continue
-        }
+        })
+        if (sustituida) continue
         const perSale = porPorcion(
           convertUnit(recipeLine.quantity, recipeLine.unit, recipeLine.rawMaterial.unit),
           product.recipe.portionYield,
         ) // D13
-        specs.push({
+        apartar({
           lineIndex,
           inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
           inventoryId: recipeLine.rawMaterial.id,
           quantityBaseUnits: paraElAlmacen(perSale.mul(effectiveQuantity)),
           label: recipeLine.rawMaterial.name,
         })
+      }
+      for (const posicion of sustituidas) {
+        const sust = extras[posicion]
+        apartar(
+          apartadoDelExtra(lineIndex, sust.rawMaterial!, sust.quantityPerUnit!, sust.unit ?? sust.rawMaterial!.unit, effectiveQuantity),
+        )
       }
     }
   })
@@ -4136,7 +4156,8 @@ async function buildUnreservedAreaOrderInventoryDemands(
     if (effectiveQuantity.lessThanOrEqualTo(0)) continue
     const consumedSubstitutionModifierIds = new Set<string>()
 
-    if (item.product.trackInventory && item.product.inventoryMethod === 'QUANTITY') {
+    const metodo = item.product.trackInventory ? metodoDeInventario(item.product) : null
+    if (metodo === 'QUANTITY') {
       if (!item.product.inventory) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe inventario para "${item.product.name}".`)
       }
@@ -4148,7 +4169,7 @@ async function buildUnreservedAreaOrderInventoryDemands(
         quantityBaseUnits: effectiveQuantity,
         label: item.product.name,
       })
-    } else if (item.product.trackInventory && item.product.inventoryMethod === 'RECIPE') {
+    } else if (metodo === 'RECIPE') {
       if (!item.product.recipe) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe receta para "${item.product.name}".`)
       }

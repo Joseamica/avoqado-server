@@ -119,3 +119,49 @@ describe('Vale con un extra de sustitución: lo que se aparta (hz:090f52b0:D1)',
     expect(await apartado(porPiezas, sustitucion({ inventoryMode: 'ADDITION' }))).toEqual({ 'inv-1': '1', 'raw-sust': '40' })
   })
 })
+
+describe('Vale con un extra de sustitución: lo que encontró Codex r1 (hz:090f52b0:D1)', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  const dosRenglonesLigados = () => {
+    const producto = conReceta({ isVariable: true, linkedModifierGroupId: 'g-relleno' }) as any
+    producto.recipe.lines.push({ ...producto.recipe.lines[0], rawMaterial: { id: 'raw-base-2', name: 'Base 2', unit: 'GRAM' } })
+    return producto
+  }
+
+  it('#1: una sustitución que reemplaza dos renglones del mismo grupo se aparta UNA vez, como la descuenta el cobro', async () => {
+    expect(await apartado(dosRenglonesLigados(), sustitucion())).toEqual({ 'raw-sust': '40' })
+  })
+
+  it('#1: la misma sustitución elegida dos veces se aparta dos veces (una por vez)', async () => {
+    prismaMock.product.findMany.mockResolvedValue([dosRenglonesLigados()] as any)
+    prismaMock.modifier.findMany.mockResolvedValue([sustitucion()] as any)
+    const specs = await buildReservationSpecs(
+      venueId,
+      [{ clientLineId: 'l1', modifierIds: ['mod-sust', 'mod-sust'] }] as any,
+      [{ productId: 'p-1', quantity: '1', weightKg: null }] as any,
+    )
+    expect(Object.fromEntries(specs.map((s: any) => [s.inventoryId, s.quantityBaseUnits.toString()]))).toEqual({ 'raw-sust': '80' })
+  })
+
+  it('#2: un extra viejo guardado en 0 no crea un apartado de 0 (trabaría el vale), ni de adición ni de sustitución', async () => {
+    const enCero = { quantityPerUnit: new Prisma.Decimal('0'), unit: null }
+    expect(await apartado(conReceta({}), sustitucion({ inventoryMode: 'ADDITION', ...enCero }))).toEqual({ 'raw-base': '100' })
+    expect(await apartado(conReceta({ isVariable: true, linkedModifierGroupId: 'g-relleno' }), sustitucion(enCero))).toEqual({})
+  })
+
+  it('Codex r2 #3: un renglón de receta guardado en 0 no crea un apartado de 0 (con método o con el método vacío)', async () => {
+    const enCero = { quantity: new Prisma.Decimal('0') }
+    expect(await apartado(conReceta(enCero), sustitucion({ inventoryMode: 'ADDITION', quantityPerUnit: null }))).toEqual({})
+    expect(await apartado({ ...conReceta(enCero), inventoryMethod: null }, sustitucion({ quantityPerUnit: null }))).toEqual({})
+  })
+
+  it('#3: un producto que rastrea inventario con el método vacío y receta se aparta por receta, como la venta normal', async () => {
+    const legado = { ...conReceta({ isVariable: true, linkedModifierGroupId: 'g-relleno' }), inventoryMethod: null }
+    expect(await apartado(legado, sustitucion())).toEqual({ 'raw-sust': '40' })
+    expect(await apartado({ ...conReceta({}), inventoryMethod: null }, sustitucion({ inventoryMode: 'ADDITION' }))).toEqual({
+      'raw-base': '100',
+      'raw-sust': '40',
+    })
+  })
+})

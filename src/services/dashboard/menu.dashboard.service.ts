@@ -26,6 +26,7 @@ import {
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
 import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
+import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
@@ -1684,6 +1685,18 @@ function modifierCost(
   return rawMaterial && quantityPerUnit ? rawMaterial.avgCostPerUnit.mul(quantityPerUnit) : null
 }
 
+/**
+ * `Modifier.cost` es Decimal(10,4): una cantidad que sí cabe por un insumo caro (o un platillo ligado de $1,000,000) no cabía y la base
+ * contestaba un 500 (hz:090f52b0:D2). Se revisa lo que de verdad se va a GUARDAR, justo antes de escribir (Codex D2 r2 #4).
+ */
+function assertCostoDelExtraCabe(cost: Prisma.Decimal | number | null | undefined): void {
+  if (cost == null || fitsRecipeCostColumnV1(cost)) return
+  throw new BadRequestError(
+    'El costo del extra (cantidad × costo del insumo, o el del platillo ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
+    'MODIFIER_COST_TOO_LARGE',
+  )
+}
+
 export async function createModifier(venueId: string, modifierGroupId: string, data: CreateModifierDto): Promise<Modifier> {
   const group = await prisma.modifierGroup.findFirst({ where: { id: modifierGroupId, venueId, active: true } })
   if (!group) {
@@ -1693,6 +1706,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
   if (data.rawMaterialId && data.linkedProductId) throw linkAndRawMaterialError()
   const rawMaterial = data.rawMaterialId ? await findVenueRawMaterialForModifier(venueId, data.rawMaterialId) : null
   const linkedProduct = data.linkedProductId ? await findLinkableProductForModifier(venueId, data.linkedProductId) : null
+  assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit) : linkedProduct?.cost)
 
   const modifier = await prisma.modifier.create({
     data: {
@@ -1840,6 +1854,7 @@ export async function updateModifier(
     if (linkedProduct) updateData.cost = linkedProduct.cost
     else delete updateData.cost
   }
+  assertCostoDelExtraCabe(updateData.cost)
 
   // hz:5fad4f26:D8: apagar la opción o bajarle el tope de veces puede dejar el mínimo del grupo fuera del alcance de la caja.
   const tocaElMinimo = data.active !== undefined || data.maxQuantity !== undefined

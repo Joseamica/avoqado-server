@@ -110,7 +110,7 @@ describe('Vales V7 — una sustitución descuenta lo mismo en los dos modos (hz:
   })
 
   // ── Catálogo ──
-  async function producto(name: string, inventoryMethod: InventoryMethod, stock?: string): Promise<string> {
+  async function producto(name: string, inventoryMethod: InventoryMethod | null, stock?: string): Promise<string> {
     const id = (
       await prisma.product.create({
         data: {
@@ -231,6 +231,40 @@ describe('Vales V7 — una sustitución descuenta lo mismo en los dos modos (hz:
         const { grupoId, modifierId } = await sustitucion(tag, sustitutoId, '40')
         await receta(productId, baseId, grupoId)
         return { productId, modifierId, baseId, sustitutoId, esperado: { base: '1000', sustituto: '960' } }
+      },
+    },
+    {
+      nombre: 'Codex r1 #1: dos renglones ligados al mismo grupo: la sustitución baja UNA vez y ninguna base',
+      preparar: async tag => {
+        const productId = await producto(`Gringa ${tag}`, InventoryMethod.RECIPE)
+        const baseId = await insumo(`Tortilla ${tag}`)
+        const otraBaseId = await insumo(`Tortilla 2 ${tag}`)
+        const sustitutoId = await insumo(`Harina ${tag}`)
+        const { grupoId, modifierId } = await sustitucion(tag, sustitutoId, '40')
+        await receta(productId, baseId, grupoId)
+        const recipe = await prisma.recipe.findUniqueOrThrow({ where: { productId }, select: { id: true } })
+        await prisma.recipeLine.create({
+          data: {
+            recipeId: recipe.id,
+            rawMaterialId: otraBaseId,
+            quantity: new Prisma.Decimal('100'),
+            unit: Unit.GRAM,
+            isVariable: true,
+            linkedModifierGroupId: grupoId,
+          },
+        })
+        return { productId, modifierId, baseId, sustitutoId, esperado: { base: '1000', sustituto: '960' } }
+      },
+    },
+    {
+      nombre: 'Codex r1 #3: producto viejo con el método vacío y receta: baja su receta, como la venta normal',
+      preparar: async tag => {
+        const productId = await producto(`Sope ${tag}`, null)
+        const baseId = await insumo(`Masa ${tag}`)
+        const sustitutoId = await insumo(`Frijol ${tag}`)
+        const { modifierId } = await sustitucion(tag, sustitutoId, '40')
+        await receta(productId, baseId, null)
+        return { productId, modifierId, baseId, sustitutoId, esperado: { base: '900', sustituto: '1000' } }
       },
     },
   ]
