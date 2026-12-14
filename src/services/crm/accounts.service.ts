@@ -20,6 +20,7 @@ import { normalizeEmail } from '../marketing/emailSuppression.service'
 import { getCrmAccess, scopeWhere, type CrmAccess } from './access.service'
 import { escribirConsentimientoDelEquipoTx } from './consent.service'
 import { mismoTexto } from './loQueSeVio'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import { movePendingActivitiesTx, type OwnerChangeReason } from './ownership'
 import { addEvent } from './timeline.service'
 
@@ -425,7 +426,7 @@ export async function accountsWhere(access: CrmAccess, filters: AccountFilters, 
   if (filters.semaforo) and.push(LIVE, semaforoWhere(filters.semaforo, now))
   if (filters.estancados) and.push(LIVE, await staleWhere(now))
   if (filters.q) and.push(searchWhere(filters.q))
-  if (filters.email) and.push({ contacts: { some: { email: { equals: filters.email.trim().toLowerCase(), mode: 'insensitive' } } } })
+  if (filters.email) and.push({ contacts: { some: { email: mismoCorreo(filters.email.trim().toLowerCase()) } } })
   return { AND: and }
 }
 
@@ -763,7 +764,7 @@ export async function findDuplicates(
   const email = contact.email?.trim().toLowerCase() || null
   const by: Prisma.CrmContactWhereInput[] = []
   if (phoneE164) by.push({ phoneE164 })
-  if (email) by.push({ email: { equals: email, mode: 'insensitive' } })
+  if (email) by.push({ email: mismoCorreo(email) })
   if (!by.length) return []
 
   // Inside a transaction, ITS client (Codex código r1 #3): the global one needs a second connection of the pool.

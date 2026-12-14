@@ -18,6 +18,7 @@ import logger from '@/config/logger'
 import { phonesMatch, phoneLast10, normalizarTelefonoMx, formaLegadaDeTelefonoMx } from '@/utils/phone'
 import { ponerNombreSiFalta, splitName } from '@/services/customer/customerName'
 import { enmascararDestino } from '@/services/giftCards/giftCardEntrega'
+import { mismoCorreo } from '@/utils/mismoNombre'
 
 type Db = PrismaClient | Prisma.TransactionClient
 type Llave = { phone?: string; email?: string }
@@ -132,7 +133,7 @@ export async function fichaConContacto(
     return (
       (await db.customer.findFirst({ where: { venueId, ...otra, email: c.valor } })) ??
       db.customer.findFirst({
-        where: { venueId, ...otra, email: { equals: c.valor, mode: 'insensitive' } },
+        where: { venueId, ...otra, email: mismoCorreo(c.valor) },
         orderBy: { createdAt: 'asc' },
       })
     )
