@@ -5,8 +5,8 @@
  *
  * Sólo RECORTA, nunca prende a nadie (rumbo B de hz:4f44541a:D13, 13-dic: «nadie vuelve solo»; la dueña los regresa con «Volver a
  * activarlas»). Un negocio que perdió una cobertura hace menos de 24 h (un contrato local o un Básico) se deja para después, la misma
- * espera que el barrido del Básico de D13: una renovación tardía no apaga a quien sí pagó. Recorta bajo los candados de siempre
- * (invitaciones → tope) con `ajustarEquipoEn`, que marca `deactivatedBySeatCap`, y ahí vuelve a mirar la espera.
+ * espera que el barrido del Básico de D13: una renovación tardía no apaga a quien sí pagó. Recorta con `executeSeatReconciliation`, el de
+ * siempre (invitaciones → tope, marca `deactivatedBySeatCap`), que le vuelve a preguntar la espera bajo los candados.
  *
  * El negocio que tiene pendiente su «Quién se queda» (`pendingSeatReconciliation`) lo recorta el fin de su plan clásico con esa
  * selección, no el vigilante (Codex b1b r7 #5).
@@ -23,8 +23,8 @@
  */
 import logger from '@/config/logger'
 import type { Prisma } from '@prisma/client'
-import { getActiveSeatCount, getPendingInvitationCount, lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
-import { ajustarEquipoEn, executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
@@ -142,30 +142,18 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
 
 /** El recorte de UN negocio: `true` si apagó a alguien. Idempotente. */
 export async function vigilarNegocio(venueId: string, ahora: Date = new Date()): Promise<boolean> {
-  // Sin candados primero (como develop): con una cobertura recién perdida, sin tope o con el equipo dentro, no se abre la transacción.
-  if (await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) return false
-  const seleccion = await seleccionPendiente(prisma, venueId, ahora)
-  if (seleccion === 'esperando') return false
+  const noTodavia = async (db: Db, cuando: Date) =>
+    (await perdioCoberturaHaceMenosDeUnDia(db, venueId, cuando)) || (await seleccionPendiente(db, venueId, cuando)) === 'esperando'
+  // Sin candados primero (como develop): con una cobertura recién perdida, con «Quién se queda» esperando, sin tope o con el equipo
+  // dentro, no se abre la transacción.
+  if (await noTodavia(prisma, ahora)) return false
   const cap = await topeDeUsuarios(venueId, ahora)
   if (cap === null) return false
   const [activos, pendientes] = await Promise.all([getActiveSeatCount(venueId), getPendingInvitationCount(venueId)])
   if (activos + pendientes <= cap) return false
-  // Una selección que ya venció sin aplicarse: el recorte de siempre la aplica (salvo que mande otro plan) y la borra (r8 #4).
-  if (seleccion === 'vencida') {
-    const apagados = await executeSeatReconciliation(venueId)
-    if (apagados > 0)
-      logger.warn('🪑 Vigilante de planes libres: se aplicó la selección de «Quién se queda» que quedó sin aplicar', { venueId, apagados })
-    return apagados > 0
-  }
-  // Bajo los candados de siempre (invitaciones FOR UPDATE → tope), con el reloj de DESPUÉS de esperarlos: si mientras tanto venció una
-  // cobertura (r6 #5) o llegó otra, se ve aquí. Nunca prende a nadie; apaga con la marca de «Volver a activarlas».
-  const apagados = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
-    await lockSeatCap(tx, [venueId])
-    const despues = new Date()
-    if ((await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues)) || (await seleccionPendiente(tx, venueId, despues)) !== null) return 0
-    return ajustarEquipoEn(tx, venueId, { cap: await topeDeUsuarios(venueId, despues, tx) })
-  })
+  // El recorte de siempre (invitaciones FOR UPDATE → tope, relee el tope; aplica y borra una selección vencida salvo que mande otro
+  // plan), con la misma pregunta otra vez bajo los candados y con el reloj de después (r6 #5, r9 #4). Nunca prende a nadie.
+  const apagados = await executeSeatReconciliation(venueId, { noTodavia })
   if (apagados > 0)
     logger.warn('🪑 Vigilante de planes libres: el equipo no cabía en su tope y se recortó', {
       venueId,

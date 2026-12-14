@@ -265,7 +265,14 @@ export async function scheduleDowngradeToFree(
  *
  * @returns the number of seats deactivated.
  */
-export async function executeSeatReconciliation(venueId: string, options: { keepStaffVenueIds?: string[] } = {}): Promise<number> {
+export async function executeSeatReconciliation(
+  venueId: string,
+  options: {
+    keepStaffVenueIds?: string[]
+    /** D8: el vigilante de planes libres pregunta, ya con los candados y el reloj de después, si todavía no toca recortar. */
+    noTodavia?: (tx: Prisma.TransactionClient, ahora: Date) => Promise<boolean>
+  } = {},
+): Promise<number> {
   // Ola 3 (Codex b1b r3 #3): like develop, the cap is read first WITHOUT locks. Unlimited (exempt, another paid plan) → nothing to
   // trim and the pending selection stays, without opening the transaction: an accept holding its invitation can't make the end of a
   // plan wait or fail. A number goes in and is re-read under the locks below (still unlimited there → leaves, B3 / r5 #4).
@@ -284,6 +291,7 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
     // C12 (Codex b1b r1 #12): the clock is read AFTER the locks: a courtesy saved while this waited
     // starts after a clock read before the wait and would be left out by `startsAt <= now`.
     const now = new Date()
+    if (options.noTodavia && (await options.noTodavia(tx, now))) return null
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
     const cap = await topeDeUsuarios(venueId, now, tx)
