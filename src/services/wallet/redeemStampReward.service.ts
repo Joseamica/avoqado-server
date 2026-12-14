@@ -93,10 +93,10 @@ async function calcularDescuento(
   reward: PremioParaCalcular,
   calculo: CalculoDelPremio,
   restantes?: number[],
-): Promise<{ descuento: Descuento; base: number }> {
+): Promise<{ descuento: Descuento; base: number; cuenta: CuentaDelPremio | null }> {
   const cuenta = reward.rewardType === StampRewardType.FREE_PRODUCT ? await leerCuentaDelPremio(db, order.id) : null
   const base = baseDelCanje(order, reward, cuenta)
-  return { descuento: descuentoDelPremio(base, reward, calculo, cuenta, restantes), base }
+  return { descuento: descuentoDelPremio(base, reward, calculo, cuenta, restantes), base, cuenta }
 }
 
 type CuentaParaLaBase = { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null }
@@ -325,6 +325,25 @@ function partesQueQuedan(reward: Pick<StampReward, 'parts'>, combo: boolean, opc
   return quitadas.restantes
 }
 
+/**
+ * S4 del rumbo A (hz:ca384958:D3): «Usar sin …» sólo deja las partes que de verdad faltan. Se valora el combo COMPLETO sobre la cuenta de
+ * ahora; si faltan otras (o ninguna: ya cabe entero), la clienta perdería lo que sí trae. Rechaza antes de escribir con el código de
+ * siempre y el importe de hoy (el combo completo, o «Usar sin» con las que faltan): la caja relee y vuelve a pedir el cobro.
+ */
+function revisarQueFaltanEsas(base: number, reward: PremioParaCalcular, cuenta: CuentaDelPremio | null, sinPartes: ParteSinUsar[]): void {
+  const partes = leerPartes(reward.parts) ?? []
+  const v = valorarCombo(base, reward, cuenta, partes)
+  const deLaParte = (p: ParteDelPremio) => (p.tipo === 'PRODUCTO' ? `p:${p.productId}` : `c:${p.categoryId}`)
+  const deLaCaja = (s: ParteSinUsar) => ('productId' in s ? `p:${s.productId}` : `c:${s.categoryId}`)
+  const faltan = v.faltantes.map(i => deLaParte(partes[i])).sort()
+  const dejadas = sinPartes.map(deLaCaja).sort()
+  if (faltan.length === dejadas.length && faltan.every((k, i) => k === dejadas[i])) return
+  const ahora = v.completo?.monto ?? v.sinLasFaltantes?.monto ?? 0
+  throw new ConflictError(`El premio ahora descuenta $${ahora.toFixed(2)}: revisa el cobro`, 'STAMP_REWARD_AMOUNT_CHANGED', {
+    discount: ahora,
+  })
+}
+
 /** S5: las partes que la caja dejó, para la bitácora (sólo una lista válida). */
 export function partesSinUsarDe(origen: OrigenDelCanje): ParteSinUsar[] | undefined {
   return origen.tipo === 'CAJA' && Array.isArray(origen.sinPartes) && origen.sinPartes.length > 0 ? origen.sinPartes : undefined
@@ -425,9 +444,10 @@ async function calcularElCanjeEnTx(tx: TxConReintento, venueId: string, orderId:
 
   // COMO_HOY sólo para la caja que no declara partes, en un premio de una parte (un combo ya se rechazó arriba).
   const modo: CalculoDelPremio = opciones.origen.tipo === 'CAJA' && !opciones.origen.partesAware && !combo ? 'COMO_HOY' : 'PARTES'
-  const { descuento: calculo, base } = await calcularDescuento(tx, venueId, order, reward, modo, restantes)
+  const { descuento: calculo, base, cuenta } = await calcularDescuento(tx, venueId, order, reward, modo, restantes)
   if ('ilegible' in calculo) logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
   const { discountAmount, renglonPremiadoId, pesos } = montoDelCanje(calculo, base)
+  if (restantes) revisarQueFaltanEsas(base, reward, cuenta, partesSinUsarDe(opciones.origen) ?? [])
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
   // NO se quema por otro número: la caja confirmaría un saldo que ya no cuadra y la cuenta quedaría debiendo la diferencia. Va antes
   // de escribir nada; la caja relee `discount` y vuelve a pedir el cobro.

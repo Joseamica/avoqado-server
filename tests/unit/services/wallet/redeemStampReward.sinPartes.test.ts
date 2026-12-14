@@ -53,6 +53,8 @@ const renglon = (id: string, productId: string, precio: number) => ({
   taxAmount: 0,
 })
 const GEL_Y_LIMONADA = [renglon('oi-gel', 'p-gel', 120), renglon('oi-limonada', 'p-limonada', 40)]
+/** S4 del rumbo A: «sin Limonada» sólo vale si la Limonada de verdad falta. */
+const SOLO_GEL = [renglon('oi-gel', 'p-gel', 120)]
 
 const caja = (cambios: Partial<Extract<OrigenDelCanje, { tipo: 'CAJA' }>> = {}): OrigenDelCanje => ({
   tipo: 'CAJA',
@@ -81,7 +83,7 @@ beforeEach(() => {
   prismaMock.stampReward.updateMany.mockResolvedValue({ count: 1 } as any)
   prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od1' } as any)
   prismaMock.orderDiscount.findMany.mockResolvedValue([])
-  prismaMock.orderItem.findMany.mockResolvedValue(GEL_Y_LIMONADA as any)
+  prismaMock.orderItem.findMany.mockResolvedValue(SOLO_GEL as any)
 })
 
 describe('S5 · «Usar sin …» en el canje', () => {
@@ -101,10 +103,46 @@ describe('S5 · «Usar sin …» en el canje', () => {
     expect((prismaMock.orderDiscount.create.mock.calls[0][0] as any).data.name).toBe('Gel y limonada (sin Limonada)')
   })
 
-  it('sin la parte, con la Limonada en la cuenta, igual regala sólo el Gel', async () => {
-    // La Limonada está en la cuenta (GEL_Y_LIMONADA): el SERVIDOR no exige que falte, sólo regala menos.
-    const r = await sinLimonada()
-    expect(r.discountAmount).toBe(120)
+  it('🔴 S4: con la Limonada en la cuenta, «sin Limonada» se rechaza con el importe del combo completo y no se quema', async () => {
+    // Antes regalaba sólo el Gel aunque la Limonada estuviera: la clienta perdía la parte que sí traía.
+    prismaMock.orderItem.findMany.mockResolvedValue(GEL_Y_LIMONADA as any)
+    await expect(sinLimonada()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'STAMP_REWARD_AMOUNT_CHANGED',
+      message: 'El premio ahora descuenta $160.00: revisa el cobro',
+      details: { discount: 160 },
+    })
+    noQuemo()
+    expect(prismaMock.walletPassOutbox.create).not.toHaveBeenCalled()
+  })
+
+  it('S4: con la misma multiplicidad (falta UNA de dos Limonadas ⇒ sólo «sin 1 Limonada»)', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(premio([GEL, LIMONADA, LIMONADA]) as any)
+    prismaMock.orderItem.findMany.mockResolvedValue(GEL_Y_LIMONADA as any)
+    // Dejar las dos cuando sólo falta una: se rechaza (la que sí está se regalaría de menos).
+    await expect(
+      sinLimonada({ sinPartes: [{ productId: 'p-limonada' }, { productId: 'p-limonada' }] }, { descuentoEsperado: 120 }),
+    ).rejects.toMatchObject({ code: 'STAMP_REWARD_AMOUNT_CHANGED', details: { discount: 160 } })
+    noQuemo()
+    // Dejar exactamente la que falta: pasa como hoy.
+    const r = await sinLimonada({}, { descuentoEsperado: 160 })
+    expect(r.discountAmount).toBe(160)
+    expect(prismaMock.stampReward.updateMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('S4: falta el Pan; dejar de más (Pan y Limonada) se rechaza; dejar otra (Limonada) da el «Agrega Pan» de hoy', async () => {
+    prismaMock.stampReward.findFirst.mockResolvedValue(
+      premio([GEL, LIMONADA, { tipo: 'PRODUCTO', productId: 'p-pan', nombre: 'Pan' }]) as any,
+    )
+    prismaMock.orderItem.findMany.mockResolvedValue(GEL_Y_LIMONADA as any)
+    await expect(
+      sinLimonada({ sinPartes: [{ productId: 'p-pan' }, { productId: 'p-limonada' }] }, { descuentoEsperado: 120 }),
+    ).rejects.toMatchObject({ code: 'STAMP_REWARD_AMOUNT_CHANGED', details: { discount: 160 } })
+    await expect(sinLimonada({}, { descuentoEsperado: 120 })).rejects.toMatchObject({
+      code: 'STAMP_REWARD_MISSING_PARTS',
+      message: 'Agrega Pan para usar el premio',
+    })
+    noQuemo()
   })
 
   it('sinPartes sin importe confirmado (null) se rechaza sin quemar', async () => {
@@ -175,6 +213,7 @@ describe('S5 · «Usar sin …» en el canje', () => {
   })
 
   it('el combo completo (sin sinPartes) regala las dos partes como en S4', async () => {
+    prismaMock.orderItem.findMany.mockResolvedValue(GEL_Y_LIMONADA as any)
     const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', {
       origen: caja({ sinPartes: undefined }),
       generacionEsperada: GENERACION,
