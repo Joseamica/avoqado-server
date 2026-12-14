@@ -27,6 +27,8 @@ jest.mock('@/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       findFirst: jest.fn(),
     },
+    // hz:80ad6cb1:D2 (Codex c-r5 #7): los orígenes de una cuenta aparte salen de UNA consulta recursiva.
+    $queryRaw: jest.fn(),
     // Pedidos en línea fase 2: la lectura de la TPV pregunta si la cuenta es un pedido con tarjeta; aquí no lo es.
     onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
   },
@@ -233,59 +235,41 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
     expect((prisma as any).order.findFirst).not.toHaveBeenCalled()
   })
 
-  it('hz:80ad6cb1:D2 (Codex c-plan-b #1): la cuenta aparte dice de qué cuentas nació, de la más cercana a la más lejana', async () => {
-    const findFirst = (prisma as any).order.findFirst as jest.Mock
-    findFirst.mockReset()
+  it('hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r5 #7): la cuenta aparte dice de qué cuentas nació, en UNA consulta por sucursal y aparato', async () => {
+    const queryRaw = (prisma as any).$queryRaw as jest.Mock
+    queryRaw.mockReset()
     findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
-    findFirst.mockImplementation(async ({ where }: any) =>
-      where.id === 'cuenta-A'
-        ? { rondaTardiaDeId: 'cuenta-A0', rondaTardiaAparato: 'TPV-1' }
-        : where.id === 'cuenta-A0'
-          ? { rondaTardiaDeId: null, rondaTardiaAparato: null }
-          : null,
-    )
+    queryRaw.mockResolvedValue([{ id: 'cuenta-A' }, { id: 'cuenta-A0' }])
 
     const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
 
     expect(result.tarjeta.origenes).toEqual(['cuenta-A', 'cuenta-A0'])
     expect(result.tarjeta.aparatoDeOrigen).toBe('TPV-1')
-    // Por sucursal (tenant) en cada eslabón.
-    for (const [arg] of findFirst.mock.calls) expect(arg.where.venueId).toBe(VENUE_ID)
+    // Una sola consulta, sin importar el largo de la cadena; con la cuenta de inicio, la sucursal (tenant) y el aparato.
+    // Lo que hace el SQL (para en otro aparato, en otra sucursal y en un ciclo) se prueba contra Postgres en
+    // tests/integration/mesas/rondaTardiaCuentaAparte.integration.test.ts.
+    expect(queryRaw).toHaveBeenCalledTimes(1)
+    const [, ...valores] = queryRaw.mock.calls[0]
+    expect(valores).toEqual(expect.arrayContaining(['cuenta-A', VENUE_ID, 'TPV-1']))
   })
 
-  it('hz:80ad6cb1:D2 (Codex c-r4 #5): la lista para en el eslabón que abrió OTRO aparato (su efectivo no cae aquí)', async () => {
-    const findFirst = (prisma as any).order.findFirst as jest.Mock
-    findFirst.mockReset()
-    // C nació de B (por TPV-1); B nació de A, pero esa ronda la mandó TPV-2.
-    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-B', rondaTardiaAparato: 'TPV-1' }))
-    findFirst.mockImplementation(async ({ where }: any) =>
-      where.id === 'cuenta-B'
-        ? { rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-2' }
-        : { rondaTardiaDeId: null, rondaTardiaAparato: null },
-    )
-
-    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
-
-    expect(result.tarjeta.origenes).toEqual(['cuenta-B'])
-    expect(result.tarjeta.aparatoDeOrigen).toBe('TPV-1')
-  })
-
-  it('hz:80ad6cb1:D2 (Codex c-r4 #5): un origen que no es de la sucursal no entra a la lista', async () => {
-    const findFirst = (prisma as any).order.findFirst as jest.Mock
-    findFirst.mockReset()
-    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-ajena', rondaTardiaAparato: 'TPV-1' }))
-    findFirst.mockResolvedValue(null)
+  it('hz:80ad6cb1:D2 (Codex c-r5 #7): una cuenta que no nació de una ronda tardía no consulta nada', async () => {
+    const queryRaw = (prisma as any).$queryRaw as jest.Mock
+    queryRaw.mockReset()
+    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: null, rondaTardiaAparato: null }))
 
     const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
 
     expect(result.tarjeta.origenes).toEqual([])
+    expect(result.tarjeta.aparatoDeOrigen).toBeNull()
+    expect(queryRaw).not.toHaveBeenCalled()
   })
 
   it('hz:80ad6cb1:D2 (Codex c-r4 #6): si buscar los orígenes falla, la cuenta se lee igual y la tarjeta va sin ellos (null)', async () => {
-    const findFirst = (prisma as any).order.findFirst as jest.Mock
-    findFirst.mockReset()
+    const queryRaw = (prisma as any).$queryRaw as jest.Mock
+    queryRaw.mockReset()
     findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
-    findFirst.mockRejectedValue(new Error('se cayó la base'))
+    queryRaw.mockRejectedValue(new Error('se cayó la base'))
 
     const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
 
@@ -293,20 +277,6 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
     expect(result.tarjeta.aparatoDeOrigen).toBeNull()
     expect(result.tarjeta.origenesIncompletos).toBe(true)
     expect(result.tarjeta.restante).toBeDefined()
-  })
-
-  it('hz:80ad6cb1:D2: una cadena que se muerde la cola termina (cada cuenta una vez)', async () => {
-    const findFirst = (prisma as any).order.findFirst as jest.Mock
-    findFirst.mockReset()
-    findUniqueMock.mockResolvedValue(buildOrderFixture({ rondaTardiaDeId: 'cuenta-A', rondaTardiaAparato: 'TPV-1' }))
-    findFirst.mockImplementation(async ({ where }: any) => ({
-      rondaTardiaDeId: where.id === 'cuenta-A' ? 'cuenta-B' : 'cuenta-A',
-      rondaTardiaAparato: 'TPV-1',
-    }))
-
-    const result: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
-
-    expect(result.tarjeta.origenes).toEqual(['cuenta-A', 'cuenta-B'])
   })
 
   it('hz:80ad6cb1:D2: si la tarjeta no se puede armar, sale null y la lectura con la que se cobra sigue igual', async () => {
