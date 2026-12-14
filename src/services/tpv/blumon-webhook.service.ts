@@ -948,6 +948,20 @@ async function attemptPaymentMatch(
       return paymentBrand === payloadBrand
     }
 
+    /**
+     * Operation-number check for every tier but OP_NUMBER (hz:485ef8e6:D1). A recycled auth code or a reference can select ANOTHER
+     * sale of the same merchant; a Payment that stored a DIFFERENT Blumon operation number is provably another transaction.
+     * Measured in prod (14-dic): of 2,516 linked webhooks, 2 carried a different number and both were wrong links.
+     * The rule is ONE sentence, on purpose: a contradicted Payment is not a candidate — every tier behaves exactly as it would if
+     * that Payment did not exist (Codex r1/r2: extra rules on top, «stop» or «stay ambiguous», each opened a new case). Plus the
+     * positive side: exactly one candidate with the SAME number is the transaction. Without a number on either side, nothing changes.
+     */
+    const payloadOperation = payload.operationNumber != null ? String(payload.operationNumber) : null
+    const storedOperation = (p: { processorData?: unknown }): string | null => {
+      const stored = (p.processorData as { blumonOperationNumber?: unknown } | null)?.blumonOperationNumber
+      return stored == null ? null : String(stored)
+    }
+
     const paymentInclude = {
       order: {
         select: {
@@ -967,14 +981,30 @@ async function attemptPaymentMatch(
 
     const resolveTiers = async (): Promise<TierOutcome> => {
       for (const tier of tiers) {
-        const found = await prisma.payment.findMany({
+        // A contradicted Payment must not take one of the 5 slots (Codex r3 #1): the weak tiers read wider, drop the contradicted
+        // ones, then keep the 5 newest — the same 5 the query would return if those Payments did not exist.
+        const checksOperation = tier.name !== 'OP_NUMBER' && payloadOperation != null
+        const read = await prisma.payment.findMany({
           where: tier.where,
-          take: 5,
-          orderBy: { createdAt: 'desc' },
+          take: checksOperation ? 50 : 5,
+          // Unique tie-breaker: with createdAt alone two Payments of the same millisecond came back in any order, so reading 50
+          // instead of 5 could change which one was 5th (Codex r6). Now the first 5 of 50 are exactly the 5 a LIMIT 5 returns.
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: paymentInclude,
         })
+        const kept = checksOperation ? read.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation) : read
+        // The cap was hit and fewer than 5 survived: older rows we did not read could change the answer (Codex r4 #3). Never
+        // auto-link on a partial view; stay PENDING (retried for 24 h, then ORPHANED ⇒ money case), not AMBIGUOUS, which would
+        // leave both the retry and the case detector (Codex r5 #1).
+        if (checksOperation && read.length === 50 && kept.length < 5) return { kind: 'none' }
+        const found = kept.slice(0, 5)
         const byAmount = tier.requireAmount ? found.filter(amountMatches) : found
-        const viable = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
+        const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
+        let viable = byBrand
+        if (checksOperation) {
+          const same = byBrand.filter(p => storedOperation(p) === payloadOperation)
+          if (same.length === 1) viable = same
+        }
         if (viable.length === 0) continue
         if (viable.length >= 2) return { kind: 'ambiguous', tier: tier.name, ids: viable.map(v => v.id) }
         if (!tier.autoLink) return { kind: 'weak', tier: tier.name, ids: viable.map(v => v.id) }
@@ -1086,17 +1116,46 @@ async function attemptPaymentMatch(
         // Codex R12-10: parche ATÓMICO sobre el JSON vigente, sólo con las llaves de este escritor, y el «si no lo tenía
         // ya» decidido en la misma sentencia — nunca un reemplazo desde la copia leída arriba (reponía un `costPending`
         // viejo sobre una obligación ya convergida y pisaba enriquecimientos concurrentes).
-        await parcharProcessorData(
-          prisma,
-          payment.id,
-          {
-            blumonOperationNumber: payload.operationNumber,
-            blumonWebhookReceived: new Date().toISOString(),
-            blumonAuthCode: payload.authorizationCode,
-            blumonMembership: payload.membership,
-          },
-          { soloSiFalta: 'blumonWebhookReceived' },
-        )
+        // hz:485ef8e6:D1 (Codex r3 #2, r4): the same ONE atomic patch as before, plus «only if the stored number is empty or the
+        // same». A TPV retry can store its sale's own number between the read above and here: then this Payment is another
+        // transaction — nothing is written, and the event stays PENDING for the next pass (where the tier no longer sees it).
+        const patch = JSON.stringify({
+          blumonOperationNumber: payload.operationNumber,
+          blumonWebhookReceived: new Date().toISOString(),
+          blumonAuthCode: payload.authorizationCode,
+          blumonMembership: payload.membership,
+        })
+        // ONE statement (Codex r5 #2: a separate re-read was a second step that could fail on its own): lock the row, read its
+        // CURRENT number (the row lock sees a concurrent TPV write), patch only if it is empty or the same, and report both.
+        // FOR NO KEY UPDATE = the same lock the UPDATE takes anyway; it runs outside any transaction and holds this one row.
+        const [link] = await prisma.$queryRaw<{ written: number; op: string | null }[]>`
+          WITH cur AS (
+            SELECT CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" END AS pd
+            FROM "Payment" WHERE "id" = ${payment.id} FOR NO KEY UPDATE
+          ), upd AS (
+            UPDATE "Payment"
+            SET "processorData" = COALESCE((SELECT pd FROM cur), '{}'::jsonb) || ${patch}::jsonb
+            WHERE "id" = ${payment.id}
+              AND NOT COALESCE((SELECT pd ? 'blumonWebhookReceived' FROM cur), false)
+              AND (${payloadOperation}::text IS NULL
+                   OR (SELECT pd->>'blumonOperationNumber' FROM cur) IS NULL
+                   OR (SELECT pd->>'blumonOperationNumber' FROM cur) = ${payloadOperation}::text)
+            RETURNING 1
+          )
+          SELECT (SELECT count(*)::int FROM upd) AS written, (SELECT pd->>'blumonOperationNumber' FROM cur) AS op`
+        if (link && link.written === 0 && payloadOperation != null && link.op != null && link.op !== payloadOperation) {
+          logger.warn('⚠️ Blumon webhook: candidate got another operation number before the link — not linking, will retry', {
+            correlationId,
+            paymentId: payment.id,
+            operationNumber: payload.operationNumber,
+          })
+          return {
+            success: true,
+            action: 'NOT_FOUND',
+            message: 'Candidate became another transaction (operation number) — cron will retry',
+            details: { blumonAmount },
+          }
+        }
 
         return {
           success: true,
