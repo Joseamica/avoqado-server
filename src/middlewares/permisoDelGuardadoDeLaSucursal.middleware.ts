@@ -131,6 +131,11 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
       })
     } else {
       sinCamposReservados(req.body) // 400 de siempre aunque el campo reservado llegue igual a lo guardado
+      // Codex r7 #1: lo «igual» de arriba se midió sin la fila tomada; sólo decide el permiso. Los datos que este puesto puede escribir
+      // siguen al servicio aunque parezcan iguales: él compara con la fila tomada y no escribe lo que de verdad quedó igual. Así un
+      // «Quitar» el logo que llega mientras la subida todavía no se confirma no se pierde.
+      if (tiene[PERMISO_DATOS_DE_LA_SUCURSAL])
+        for (const [campo, valor] of Object.entries(req.body ?? {})) if (DATOS_DE_LA_SUCURSAL.has(campo)) cuerpo[campo] = valor
       // Codex r4 #4: los datos son texto (o null para quitarlo); otra cosa es un 400 aquí, no un 500 de la base.
       for (const [campo, valor] of Object.entries(cuerpo)) {
         if (!DATOS_DE_LA_SUCURSAL.has(campo) || campo in ESCALA_DECIMAL) continue

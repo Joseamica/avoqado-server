@@ -260,6 +260,19 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     expect(admin.req.body).toEqual({ name: 'N' })
   })
 
+  // Codex r7 #1: lo «igual» se mide aquí sin la fila tomada. Un «Quitar» el logo que llega mientras su subida todavía no se confirma
+  // se veía igual a lo guardado (vacío) y se perdía. Los datos que el puesto puede escribir siguen al servicio, que compara con la
+  // fila tomada y no escribe lo que de verdad quedó igual.
+  it('🔴 con la casilla, un dato igual a lo guardado sigue al servicio (que decide con la fila tomada)', async () => {
+    const { req, error } = await correr({ logo: 'https://x/logo.png', timezone: 'America/Mexico_City' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
+    expect(error).toBeUndefined()
+    expect(req.body).toEqual({ logo: 'https://x/logo.png' })
+    // Sin la casilla (sólo venues:manage) un dato igual no sigue: no lo puede escribir.
+    const admin = await correr({ name: 'Sucursal Centro', timezone: 'America/Cancun' }, [PERMISO_ADMINISTRAR_SUCURSAL])
+    expect(admin.error).toBeUndefined()
+    expect(admin.req.body).toEqual({ timezone: 'America/Cancun' })
+  })
+
   it('si la base falla, error (nunca «tiene permiso»)', async () => {
     mockVenue.findUnique.mockRejectedValue(new Error('db caída'))
     const { error } = await correr({ name: 'N' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
