@@ -987,7 +987,9 @@ async function attemptPaymentMatch(
         const read = await prisma.payment.findMany({
           where: tier.where,
           take: checksOperation ? 50 : 5,
-          orderBy: { createdAt: 'desc' },
+          // Unique tie-breaker: with createdAt alone two Payments of the same millisecond came back in any order, so reading 50
+          // instead of 5 could change which one was 5th (Codex r6). Now the first 5 of 50 are exactly the 5 a LIMIT 5 returns.
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: paymentInclude,
         })
         const kept = checksOperation ? read.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation) : read

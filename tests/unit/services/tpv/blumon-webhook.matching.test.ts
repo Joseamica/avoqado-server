@@ -234,6 +234,8 @@ describe('Task 2 — deterministic tiered matching', () => {
       expect(result.action).toBe('AMBIGUOUS')
       const delEscalon = mockedFindMany.mock.calls.find(([a]: any) => a.where.authorizationNumber)
       expect(delEscalon?.[0].take).toBe(50)
+      // Orden total (desempate por id): las 5 primeras de 50 son las mismas que daría un LIMIT 5 (Codex r6).
+      expect(delEscalon?.[0].orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }])
     })
 
     it('con el tope lleno y menos de 5 que sobreviven, no liga nada y sigue pendiente (Codex r4 #3, r5 #1)', async () => {
