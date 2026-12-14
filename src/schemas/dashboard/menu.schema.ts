@@ -3,6 +3,23 @@ import { existingId } from '../common/existingId.schema'
 import { MenuType, ProductType } from '@prisma/client'
 import { isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from '../../services/dashboard/quantityInventoryRow'
 import { MARCA_MAX } from '../../services/menus/marcaDelProducto'
+import { Decimal } from '@prisma/client/runtime/library'
+
+/**
+ * Cantidades de una columna `Decimal(12, 3)` (renglón de receta, extra con inventario): un valor menor a 0.0005 pasa
+ * `.positive()` y Postgres lo guarda como 0.000. La receta se vuelve ineditable (4-sep-2026) y el extra deja de descontar del
+ * almacén sin que nadie lo note (hz:7dc9092c:D6). Se rechaza al guardar con el MISMO redondeo de la base.
+ */
+export const seGuardaConTresDecimalesMayorACero = (value: number) => new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).gt(0)
+
+/** Cuánto descuenta del almacén cada vez que se elige el extra: `Modifier.quantityPerUnit` es Decimal(12,3). */
+const cantidadDelExtra = () =>
+  z
+    .number({ invalid_type_error: 'La cantidad debe ser un número' })
+    .positive('La cantidad debe ser mayor a cero')
+    .refine(seGuardaConTresDecimalesMayorACero, {
+      message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del extra, por ejemplo de kg a g)',
+    })
 
 // Common patterns and constants
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/ // HH:mm format
@@ -485,7 +502,7 @@ export const CreateModifierSchema = z.object({
       .nullable()
       .optional(),
     rawMaterialId: existingId('El ID de la materia prima no es válido').nullable().optional(),
-    quantityPerUnit: z.number().positive('La cantidad debe ser mayor a cero').nullable().optional(),
+    quantityPerUnit: cantidadDelExtra().nullable().optional(),
     unit: z
       .enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON'])
       .nullable()
@@ -522,7 +539,7 @@ export type UpdateModifierDto = z.infer<typeof UpdateModifierSchema>['body']
 export const ConfigureModifierInventorySchema = z.object({
   body: z.object({
     rawMaterialId: existingId('El ID de la materia prima no es válido').nullable(),
-    quantityPerUnit: z.number().positive('La cantidad debe ser mayor a cero'),
+    quantityPerUnit: cantidadDelExtra(),
     unit: z.enum(['UNIT', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'OUNCE', 'POUND', 'CUP', 'TABLESPOON', 'TEASPOON']),
     inventoryMode: z.enum(['ADDITION', 'SUBSTITUTION']),
   }),
