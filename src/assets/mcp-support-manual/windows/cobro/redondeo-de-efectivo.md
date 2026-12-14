@@ -35,7 +35,7 @@ Si el negocio prendió el redondeo de efectivo en el panel, el POS Windows cobra
 
 ## Problemas frecuentes
 
-- Para cambiar o apagar el redondeo, es en el panel: *Configuración* › *Información del local* › *Información Básica* › *Redondeo de efectivo*. En la caja no se cambia.
+- Para cambiar o apagar el redondeo, es en el panel: *Configuración* › *Información de la sucursal* › *Información Básica* › *Redondeo de efectivo*. En la caja no se cambia.
 - Un abono que no termina de pagar la cuenta se cobra exacto: sólo se redondea el pago en efectivo que la liquida.
 - Si redondear dejaría el cobro en $0, se cobra exacto. Un pedido de Rappi «por cobrar» en efectivo también se cobra exacto, y con la máquina de efectivo tampoco se redondea.
 - Si al cobrar el sistema corrige un precio y eso cambia el cambio, sale un aviso con el correcto: «Devuelve $X más de cambio.» o «El cambio correcto es $Y: diste $X de más.».
