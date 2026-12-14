@@ -19,7 +19,6 @@
  * pueda fallar (plan, fechas, revisión), por la misma razón. Esa transacción dura {@link TIMEOUT_CON_STRIPE_MS}.
  */
 import type { Prisma } from '@prisma/client'
-import logger from '@/config/logger'
 import AppError, { ConflictError } from '@/errors/AppError'
 import {
   barreraDeCobrosEnCurso,
@@ -105,30 +104,4 @@ export async function exigirQueStripeNoCobreUnPlan(
     // Astra: un error de Stripe sin traducir (p. ej. al listar las compras abiertas) es «no pude ver», nunca un 500.
     throw Object.assign(sinVerificar(), { cause: e })
   }
-}
-
-/**
- * D8 (Codex b1b r14 #1): la conversión de demo revisa Stripe DENTRO de su limpieza; entre que la limpieza confirma y la conversión toma
- * su candado, otra pestaña pudo ABRIR una compra de plan. Con el candado de obligaciones ya tomado y antes de las filas, se cierran las
- * ligas de plan abiertas: una ya pagada → 409 (no se escribe la prueba). Si Stripe no contesta en este instante, se sigue y se grita:
- * la revisión completa acaba de pasar (dentro de la limpieza) y tendrían que juntarse las dos cosas (extremadamente raro).
- */
-export async function cerrarLigasDePlanAbiertas(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
-  const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
-  if (!venue?.stripeCustomerId) return
-  const limite = Date.now() + PRESUPUESTO_LECTURAS_MS
-  let yaPagada: AppError | null
-  try {
-    yaPagada = await expirarConfirmacionesAbiertas(
-      venue.stripeCustomerId,
-      () => {
-        if (Date.now() > limite) throw sinVerificar()
-      },
-      esDePlan,
-    )
-  } catch (error) {
-    logger.error('🚨 Conversión con prueba: no se pudieron cerrar las ligas de plan abiertas; se convierte igual', { venueId, error })
-    return
-  }
-  if (yaPagada) throw yaPagada
 }

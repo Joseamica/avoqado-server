@@ -193,7 +193,12 @@ export async function cleanDemoData(
    * cualquier fila), que Stripe no pueda cobrarle un plan al negocio. Si lo impide o no se puede ver, la limpieza se deshace entera y
    * la demo queda como estaba. `timeoutExtraMs`: lo que esa revisión puede tardar.
    */
-  opciones: { antesDeLimpiar?: (tx: Prisma.TransactionClient) => Promise<void>; timeoutExtraMs?: number } = {},
+  opciones: {
+    antesDeLimpiar?: (tx: Prisma.TransactionClient) => Promise<void>
+    /** D8 (parada 5): lo último de la misma transacción, si el negocio seguía en demo (la conversión con prueba escribe aquí la prueba). */
+    alTerminar?: (tx: Prisma.TransactionClient) => Promise<void>
+    timeoutExtraMs?: number
+  } = {},
 ): Promise<CleanupResult> {
   logger.info(`🧹 Starting demo data cleanup for venue: ${venueId}`)
 
@@ -254,6 +259,7 @@ export async function cleanDemoData(
       }
       if (await tx.giftCard.findFirst({ where: { venueId }, select: { id: true } })) {
         result.skippedReason = 'GIFT_CARDS'
+        if (opciones.alTerminar) await opciones.alTerminar(tx) // la conversión sigue: con la prueba, se escribe aquí también
         return result
       }
 
@@ -684,6 +690,8 @@ export async function cleanDemoData(
       // NOTE: non-demo Inventory and RawMaterial stock is intentionally NOT
       // reset. The user captured that stock during the trial — it is real
       // data and must survive the conversion untouched.
+      // Planes libres (D8, parada 5 «A»): con la prueba, ésta se escribe al final de la MISMA transacción.
+      if (opciones.alTerminar) await opciones.alTerminar(tx)
       return result
     },
     {
