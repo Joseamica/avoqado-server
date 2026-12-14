@@ -82,10 +82,11 @@ import {
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
-import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
+import { tomarCandado as tomarCandadoDePosiciones } from '../shared/candadoDePosiciones'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
-import { topeDeUsuarios } from '../access/seatCap.service'
+import { lockSeatCap, topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1293,10 +1294,10 @@ export async function convertDemoVenue(
   })
   // C1 + R3 + D8 (paradas 5 y 6 «A» del founder): con la prueba, TODO en la transacción de la limpieza. Su PRIMERA sentencia toma el
   // candado de obligaciones y revisa el plan pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de
-  // plan abiertas se expiran); después, ya sin Stripe, las invitaciones y el tope (el orden de aceptar una invitación, antes de la fila
-  // del negocio). Lo ÚLTIMO escribe la PRUEBA, convierte el negocio y ajusta el equipo a su tope. En cuanto confirma, ninguna compra de
-  // plan puede abrirse encima (B4); después sólo queda el aviso de documentos, como en la conversión de hoy. Si algo falla, nada se
-  // limpió ni se escribió, y no se convierte: la dueña reintenta.
+  // plan abiertas se expiran); después, ya sin Stripe, posiciones y el tope, antes de la fila del negocio. Lo ÚLTIMO escribe la
+  // PRUEBA, convierte el negocio y ajusta el equipo a su tope. En cuanto confirma, ninguna compra de plan puede abrirse encima (B4);
+  // después sólo queda el aviso de documentos, como en la conversión de hoy. Si algo falla, nada se limpió ni se escribió, y no se
+  // convierte: la dueña reintenta.
   let pruebaDeLaLimpieza: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
   let venueConvertido: Prisma.VenueGetPayload<{ include: { features: true } }> | undefined
   const conLaPruebaEnLaLimpieza = {
@@ -1307,7 +1308,11 @@ export async function convertDemoVenue(
       if (ahora?.status !== VenueStatus.TRIAL) return
       await exigirSinPlanPagado(tx, venueId, new Date())
       await exigirQueStripeNoCobreUnPlan(tx, venueId)
-      await tomarCandadosDelPlan(tx, venueId, { esperar: true }) // D8 parada 6: ya sin Stripe, antes de la fila del negocio
+      // D8 parada 6 (Codex b1b r21): ya sin Stripe, posiciones (el de la limpieza, que abajo lo vuelve a tomar sin esperar) → tope → la
+      // fila del negocio. Sin las filas de las invitaciones: el borrado de la demo las toma DESPUÉS de la fila del negocio, y quien
+      // acepta una espera el tope; el ajuste salta la que se está aceptando (si ya no cabría, 409 INVITACION_EN_CURSO y nada cambia).
+      await tomarCandadoDePosiciones(tx, { venueId })
+      await lockSeatCap(tx, [venueId])
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)

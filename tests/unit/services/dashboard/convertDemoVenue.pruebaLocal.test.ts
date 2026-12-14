@@ -20,8 +20,11 @@ jest.mock('@/services/planesLibres/pruebaLocal.service', () => ({
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   tomarCandadoDeObligaciones: jest.fn(),
-  tomarCandadosDelPlan: jest.fn(),
   planQueManda: jest.fn(),
+}))
+jest.mock('@/services/shared/candadoDePosiciones', () => ({
+  ...jest.requireActual('@/services/shared/candadoDePosiciones'),
+  tomarCandado: jest.fn(),
 }))
 jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
   exigirQueStripeNoCobreUnPlan: jest.fn(),
@@ -34,17 +37,19 @@ jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
 jest.mock('@/services/access/seatCap.service', () => ({
   ...jest.requireActual('@/services/access/seatCap.service'),
   topeDeUsuarios: jest.fn(),
+  lockSeatCap: jest.fn(),
 }))
 
 import { VenueStatus } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
-import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
+import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { tomarCandado as tomarCandadoDePosiciones } from '@/services/shared/candadoDePosiciones'
 import { ajustarEquipoEn } from '@/services/planesLibres/contratoLocal.service'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
 import AppError, { ConflictError } from '@/errors/AppError'
-import { topeDeUsuarios } from '@/services/access/seatCap.service'
+import { lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { convertDemoVenueSchema } from '@/schemas/dashboard/venue.schema'
 
@@ -99,7 +104,8 @@ beforeEach(() => {
     )
   ;(ofertaVigente as jest.Mock).mockResolvedValue({ number: 7, versionId: 'cv7', respaldo: false, definition: { schemaVersion: 2 } })
   ;(puedeEmpezarPruebaLocal as jest.Mock).mockReturnValue({ ok: true, plan: { id: 'BASICO_2' } })
-  ;(tomarCandadosDelPlan as jest.Mock).mockImplementation(async () => (orden.push('candados'), true))
+  ;(tomarCandadoDePosiciones as jest.Mock).mockImplementation(async () => void orden.push('posiciones'))
+  ;(lockSeatCap as jest.Mock).mockImplementation(async () => void orden.push('tope'))
   ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'NINGUNO', planId: 'FREE' })
   prismaMock.venueFeature.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.hybridContract.findFirst.mockReset().mockResolvedValue(null)
@@ -110,16 +116,20 @@ beforeEach(() => {
 })
 
 describe('convertDemoVenue con planId (prueba local)', () => {
-  // C2 + D8 parada 6 «A»: los candados del plan (obligaciones → invitaciones → tope), como cambiarElPlan: después de Stripe y ANTES de
-  // la fila del negocio (la limpieza la toma después); todo en UNA transacción, sin otra después.
-  it('todo en la limpieza: Stripe → candados → limpia → PRUEBA → CAS; sin transacción aparte; nadie vuelve solo', async () => {
+  // C2 + D8 parada 6 «A» (Codex b1b r21): obligaciones → Stripe → posiciones → tope, y la limpieza toma después la fila del negocio;
+  // todo en UNA transacción, sin otra después.
+  it('todo en la limpieza: Stripe → posiciones → tope → limpia → PRUEBA → CAS; sin transacción aparte; nadie vuelve solo', async () => {
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['stripe', 'candados', 'limpieza', 'prueba', 'cas'])
+    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas'])
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
-    expect(tomarCandadosDelPlan).toHaveBeenCalledWith(prismaMock, VENUE_ID, { esperar: true })
+    expect(tomarCandadoDePosiciones).toHaveBeenCalledWith(prismaMock, { venueId: VENUE_ID })
+    expect(lockSeatCap).toHaveBeenCalledWith(prismaMock, [VENUE_ID])
+    // Codex b1b r21: ni una fila de las invitaciones (el borrado de la demo las toma después de la fila del negocio).
+    for (const [q] of prismaMock.$queryRaw.mock.calls)
+      expect(String((q as { strings?: string[] }).strings ?? q)).not.toMatch(/"Invitation"/)
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
     expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
       where: { id: VENUE_ID, status: VenueStatus.TRIAL },
@@ -154,7 +164,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     await convertir({ planId: 'BASICO_2' })
     expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), prismaMock)
     expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, VENUE_ID, { cap: 3 })
-    expect(orden).toEqual(['stripe', 'candados', 'limpieza', 'prueba', 'cas', 'recorta'])
+    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas', 'recorta'])
   })
 
   // D8 parada 6: el ajuste es de la misma transacción; si falla, la limpieza se deshace entera y no se avisa de documentos.
@@ -248,7 +258,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   it('R3: manda un CLASICO sin Stripe (prueba o regalo del SUPERADMIN) → limpia y convierte con la prueba', async () => {
     ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
     const r = await convertir({ planId: 'BASICO_2' })
-    expect(orden).toEqual(['stripe', 'candados', 'limpieza', 'prueba', 'cas'])
+    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas'])
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
@@ -269,7 +279,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
         pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: true },
       })
       expect(mockCleanDemoData).not.toHaveBeenCalled()
-      expect(tomarCandadosDelPlan).not.toHaveBeenCalled()
+      expect(lockSeatCap).not.toHaveBeenCalled()
       expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE_ID, tipo: 'PRUEBA' } })
     })
 
@@ -331,10 +341,10 @@ describe('convertDemoVenue con planId (prueba local)', () => {
 
   // R5 (Codex b1b r2 #5): una espera vencida es 409, nunca 500. D8 parada 6: los candados del equipo se esperan DENTRO de la limpieza,
   // así que se deshace entera: ni prueba, ni conversión, ni aviso de documentos.
-  it('🔴 los candados del equipo se agotan esperando (P2028) → 409 COBRO_EN_CURSO y la demo queda como estaba', async () => {
-    ;(tomarCandadosDelPlan as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
+  it('🔴 el tope del equipo se agota esperando (P2028) → 409 COBRO_EN_CURSO y la demo queda como estaba', async () => {
+    ;(lockSeatCap as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
-    expect(orden).toEqual(['stripe'])
+    expect(orden).toEqual(['stripe', 'posiciones'])
     expect(escribirPruebaLocal).not.toHaveBeenCalled()
     const { notifySuperadminsNewKycSubmission } = jest.requireMock('@/services/superadmin/kycReview.service')
     expect(notifySuperadminsNewKycSubmission).not.toHaveBeenCalled()
