@@ -200,6 +200,33 @@ describe('Task 2 — deterministic tiered matching', () => {
       expect(result.paymentId).toBe('pay_buena')
     })
 
+    it('la contradicha y una SIN número en el mismo escalón: sigue ambiguo, como antes (la sin número no prueba nada)', async () => {
+      enElEscalon('authorizationNumber', [conOperacion('pay_otra', 12345678), candidate('pay_sin_numero', 100)])
+
+      const result = await reconcileBlumonEvent('evt_op_amb', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      expect(result.action).toBe('AMBIGUOUS')
+      expect(mockedPaymentUpdate).not.toHaveBeenCalled()
+    })
+
+    it('todas las del escalón contradichas: se detiene ahí y no baja a la referencia parcial (sigue reintentando)', async () => {
+      mockedFindMany.mockImplementation(async ({ where }: any) =>
+        typeof where.referenceNumber === 'string'
+          ? [conOperacion('pay_otra', 12345678)]
+          : where.referenceNumber?.contains
+            ? [candidate('pay_parcial', 100)]
+            : [],
+      )
+
+      const result = await reconcileBlumonEvent('evt_op_stop', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      expect(result.action).toBe('NOT_FOUND')
+      expect(mockedEventLogUpdate).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ errorReason: 'WEAK_MATCH_ONLY' }) }),
+      )
+      expect(mockedFindMany.mock.calls.some(([a]: any) => a.where.referenceNumber?.contains)).toBe(false)
+    })
+
     it('el mismo número guardado como texto sí liga, y una venta sin número también (fail-open)', async () => {
       enElEscalon('authorizationNumber', [conOperacion('pay_texto', '99000001')])
       expect((await reconcileBlumonEvent('evt_op_t', ventaPayload, { scopeVenueIds: ['venue_1'] })).paymentId).toBe('pay_texto')
