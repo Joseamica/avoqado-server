@@ -25,6 +25,7 @@ const negocios = (n: number, desde = 0) =>
 beforeEach(() => {
   reiniciarCursorDelVigilante()
   prismaMock.contratoLocal.findMany.mockResolvedValue([])
+  prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', pendingSeatReconciliation: null } as never)
 })
 
 describe('pasadaDelVigilante', () => {
@@ -78,11 +79,18 @@ describe('vigilarNegocio', () => {
     ;(getActiveSeatCount as jest.Mock).mockResolvedValue(4)
     ;(getPendingInvitationCount as jest.Mock).mockResolvedValue(0)
     prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
-    prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null } as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ status: 'ACTIVE', pendingSeatReconciliation: null } as never)
     // El recorte de siempre: le pregunta al vigilante bajo los candados (con la tx y el reloj de después) y, si sí toca, apaga a 2.
     ;(executeSeatReconciliation as jest.Mock).mockImplementation(async (_v: string, o: any) =>
       (await o.noTodavia(prismaMock, new Date(), null)) ? 0 : 2,
     )
+  })
+
+  // Codex b1b r16 #3: una demo cuya conversión con prueba quedó a medias no se recorta (el reintento ajusta su equipo).
+  it.each(['TRIAL', 'LIVE_DEMO'])('🔴 un negocio en demo (%s) no se recorta', async status => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status, pendingSeatReconciliation: null } as never)
+    expect(await vigilarNegocio(V)).toBe(false)
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
   })
 
   it('no cabe y nada se perdió en las últimas 24 h → el recorte de siempre, con la pregunta para bajo los candados', async () => {
@@ -98,14 +106,20 @@ describe('vigilarNegocio', () => {
 
   it('🔴 r7 #5: con «Quién se queda» esperando el fin de su plan no recorta (lo hace ese fin, con la selección)', async () => {
     const scheduledFor = new Date(Date.now() + 3 * DIA).toISOString()
-    prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: { keepStaffVenueIds: ['a'], scheduledFor } } as never)
+    prismaMock.venue.findUnique.mockResolvedValue({
+      status: 'ACTIVE',
+      pendingSeatReconciliation: { keepStaffVenueIds: ['a'], scheduledFor },
+    } as never)
     expect(await vigilarNegocio(V)).toBe(false)
     expect(executeSeatReconciliation).not.toHaveBeenCalled()
   })
 
   it('🔴 r8 #4: una selección cuya fecha ya pasó sin aplicarse → el recorte de siempre (que la aplica y la borra)', async () => {
     const scheduledFor = new Date(Date.now() - 3 * DIA).toISOString()
-    prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: { keepStaffVenueIds: ['a'], scheduledFor } } as never)
+    prismaMock.venue.findUnique.mockResolvedValue({
+      status: 'ACTIVE',
+      pendingSeatReconciliation: { keepStaffVenueIds: ['a'], scheduledFor },
+    } as never)
     expect(await vigilarNegocio(V)).toBe(true)
     expect(executeSeatReconciliation).toHaveBeenCalledWith(V, { noTodavia: expect.any(Function) })
   })

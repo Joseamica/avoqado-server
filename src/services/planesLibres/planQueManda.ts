@@ -452,6 +452,7 @@ export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prism
 // Sin cargar (null: no arrancó el servidor o la carga falló) se contesta «sí», el camino seguro: leer.
 let hayContratosNuevos: boolean | null = null
 let revisadoEn = 0
+let cargaPedida = false
 let cargando: Promise<void> | null = null
 const REVISAR_CADA_MS = 60_000
 
@@ -460,6 +461,7 @@ export function marcarQueHayContratosNuevos(): void {
 }
 
 export function cargarSiHayContratosNuevos(): Promise<void> {
+  cargaPedida = true
   cargando ??= (async () => {
     try {
       const [local, hibrido] = await Promise.all([
@@ -470,6 +472,7 @@ export function cargarSiHayContratosNuevos(): Promise<void> {
       else if (hayContratosNuevos !== true) hayContratosNuevos = false
       revisadoEn = Date.now()
     } catch (error) {
+      revisadoEn = Date.now() // se reintenta en un minuto (Codex b1b r16 #2), sin martillar la base
       logger.warn('No se pudo saber si hay contratos nuevos; se leen como si los hubiera', { error })
     } finally {
       cargando = null
@@ -480,7 +483,8 @@ export function cargarSiHayContratosNuevos(): Promise<void> {
 
 /** Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. */
 export function quizasHayContratosNuevos(): boolean {
-  if (hayContratosNuevos === false && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
+  // Mientras no sea «sí» (también tras una carga fallida al arrancar), se vuelve a mirar cada minuto.
+  if (hayContratosNuevos !== true && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
   return hayContratosNuevos !== false
 }
 

@@ -88,7 +88,7 @@ export async function mandaUnPlanPagado(
   return !!(await db.hybridContract.findFirst({ where: { venueId, endedAt: null }, select: { id: true } }))
 }
 
-const pruebaDe = (db: Prisma.TransactionClient | typeof prisma, venueId: string) =>
+export const pruebaDe = (db: Prisma.TransactionClient | typeof prisma, venueId: string) =>
   db.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
 
 export interface EntradaDeLaPrueba {

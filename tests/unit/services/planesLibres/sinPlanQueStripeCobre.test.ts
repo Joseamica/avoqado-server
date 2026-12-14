@@ -140,10 +140,14 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
     expect(mockList).not.toHaveBeenCalled()
   })
 
-  it('desde el alta no se adelanta al cierre (él revisa la compra pendiente con su aviso de siempre)', async () => {
+  // Codex b1b r16 #1: desde el alta también frena antes de Stripe, con el aviso de siempre del alta.
+  it('🔴 desde el alta, una compra híbrida pendiente → 409 HYBRID_ACTIVATION_PENDING, sin hablar con Stripe', async () => {
     prismaMock.hybridPurchase.findFirst.mockResolvedValue({ id: 'chp' } as never)
-    await expect(exigirQueStripeNoCobreUnPlan(tx, V, { desdeElAlta: true })).resolves.toBeUndefined()
-    expect(prismaMock.hybridPurchase.findFirst).not.toHaveBeenCalled()
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V, { desdeElAlta: true })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'HYBRID_ACTIVATION_PENDING',
+    })
+    expect(mockList).not.toHaveBeenCalled()
   })
 
   it('🔴 un plan vivo en Stripe (también suspendido o de una campaña híbrida) → 409 PLAN_CLASICO_CON_TARJETA', async () => {

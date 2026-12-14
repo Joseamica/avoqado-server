@@ -30,6 +30,7 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
   ajustarEquipoEn: jest.fn().mockResolvedValue(0),
+  moverFinDelContratoLocal: jest.fn().mockResolvedValue({}),
 }))
 jest.mock('@/services/access/seatCap.service', () => ({
   ...jest.requireActual('@/services/access/seatCap.service'),
@@ -41,7 +42,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
-import { ajustarEquipoEn } from '@/services/planesLibres/contratoLocal.service'
+import { ajustarEquipoEn, moverFinDelContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
 import AppError, { ConflictError } from '@/errors/AppError'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
@@ -87,6 +88,8 @@ beforeEach(() => {
     status: VenueStatus.TRIAL,
   } as never)
   prismaMock.venue.update.mockResolvedValue(convertido as never)
+  // La revisión de la limpieza mira primero si el negocio sigue en demo (Codex b1b r16 #6).
+  prismaMock.venue.findUnique.mockResolvedValue({ status: VenueStatus.TRIAL } as never)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
   // D8 (Codex b1b r13 #5): la revisión de la prueba corre DENTRO de la limpieza, como su primera sentencia.
   mockCleanDemoData
@@ -215,6 +218,28 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(escribirPruebaLocal).not.toHaveBeenCalled()
   })
 
+  // Codex b1b r16 #6: otra pestaña ya lo convirtió: la revisión de la limpieza no habla con Stripe (no le cierra su liga).
+  it('la limpieza encuentra el negocio ya convertido → no revisa Stripe; 409', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ status: VenueStatus.PENDING_ACTIVATION } as never)
+    mockCleanDemoData.mockImplementationOnce(async (_v: unknown, _s: unknown, o?: { antesDeLimpiar?: (tx: unknown) => Promise<void> }) => {
+      await o?.antesDeLimpiar?.(prismaMock)
+      return { skippedReason: 'NOT_DEMO', canalesEnLineaSinTarifa: [] }
+    })
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ code: 'VENUE_ALREADY_CONVERTED' })
+    expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r16 #5: el reintento de una conversión a medias usa su PRUEBA, aunque la oferta haya cambiado.
+  it('🔴 reintento con la PRUEBA ya escrita → no vuelve a decidir la oferta', async () => {
+    prismaMock.contratoLocal.findFirst.mockResolvedValue({ ...contrato, tipo: 'PRUEBA', venueId: VENUE_ID } as never)
+    ;(puedeEmpezarPruebaLocal as jest.Mock).mockReturnValue({ ok: false, codigo: 'PLAN_FUERA_DE_VENTA', mensaje: 'retirado' })
+    ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: true }))
+    transaccion()
+    const r = await convertir({ planId: 'BASICO_2' })
+    expect(puedeEmpezarPruebaLocal).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
+  })
+
   it('REGRESIÓN: sin planId, la limpieza no revisa nada (la conversión de siempre)', async () => {
     await convertir().catch(() => undefined)
     expect(mockCleanDemoData.mock.calls[0]).toHaveLength(2)
@@ -269,12 +294,21 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
     })
 
-    it('el CAS pierde (otra pestaña la convirtió después de esta limpieza) → éxito con la PRUEBA y yaExistia', async () => {
+    // Codex b1b r16 #4: la prueba la escribió ESTA limpieza y otra pestaña convirtió el negocio después: se termina y 409.
+    it('🔴 el CAS pierde y la prueba es de ESTA limpieza → la termina y 409 VENUE_ALREADY_CONVERTED', async () => {
+      const tx = transaccion(0)
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
+      await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_ALREADY_CONVERTED' })
+      expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, contrato.id, contrato.startsAt, undefined, STAFF_ID)
+    })
+
+    it('el CAS pierde y la prueba ya existía (otra pestaña la escribió con su conversión) → éxito con yaExistia, sin terminarla', async () => {
       transaccion(0)
+      ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: true }))
       prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
       const r = await convertir({ planId: 'BASICO_2' })
       expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
-      expect(escribirPruebaLocal).toHaveBeenCalledTimes(1) // en la limpieza; la conversión no escribe
+      expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
     })
   })
 

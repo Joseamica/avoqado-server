@@ -24,6 +24,7 @@ import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import prisma from '@/utils/prismaClient'
+import { DEMO_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { finDeGraciaDe, GRACIA_DIAS } from './planQueManda'
 
@@ -122,8 +123,11 @@ async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: D
 export async function vigilarNegocio(venueId: string, ahora: Date = new Date()): Promise<boolean> {
   // Sin candados primero (como develop): con una cobertura recién perdida, con «Quién se queda» esperando, sin tope o con el equipo
   // dentro, no se abre la transacción.
-  const pendiente = (await prisma.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } }))
-    ?.pendingSeatReconciliation as { scheduledFor?: string } | null | undefined
+  const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, pendingSeatReconciliation: true } })
+  // Codex b1b r16 #3: una demo no se recorta (la conversión con prueba pudo quedar a medias: su prueba ya existe y el negocio sigue en
+  // demo; el reintento de la dueña termina la conversión y su ajuste del equipo).
+  if (!negocio || DEMO_VENUE_STATUSES.includes(negocio.status)) return false
+  const pendiente = negocio.pendingSeatReconciliation as { scheduledFor?: string } | null | undefined
   if ((await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) || esperaSuFecha(pendiente, ahora)) return false
   const cap = await topeDeUsuarios(venueId, ahora)
   if (cap === null) return false

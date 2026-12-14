@@ -37,6 +37,23 @@ describe('¿hay contratos nuevos? (memoria del proceso)', () => {
     expect(prismaMock.venue.findMany).not.toHaveBeenCalled()
   })
 
+  // Codex b1b r16 #2: una carga que falla no deja la memoria en «no se sabe» para siempre: se vuelve a mirar al minuto.
+  it('tras una carga fallida se reintenta al pasar un minuto', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-14T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    try {
+      prismaMock.contratoLocal.findFirst.mockRejectedValueOnce(new Error('la base no contesta'))
+      await cargarSiHayContratosNuevos()
+      prismaMock.contratoLocal.findFirst.mockClear()
+      jest.setSystemTime(new Date('2026-12-14T12:01:01Z'))
+      prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
+      quizasHayContratosNuevos()
+      await Promise.resolve()
+      expect(prismaMock.contratoLocal.findFirst).toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('al crear uno se marca «sí» y ya no vuelve a «no» aunque una carga no encuentre nada', async () => {
     marcarQueHayContratosNuevos()
     expect(quizasHayContratosNuevos()).toBe(true)

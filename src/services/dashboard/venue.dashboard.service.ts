@@ -81,10 +81,10 @@ import {
   type PlanPagado,
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
-import { escribirPruebaLocal, exigirSinPlanPagado, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
+import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
 import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
-import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
+import { ajustarEquipoEn, moverFinDelContratoLocal } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
@@ -1237,7 +1237,9 @@ export async function convertDemoVenue(
   // Planes libres B5 (E3): con `planId`, la prueba local se revisa también ANTES de limpiar (un 409 deja la demo como estaba) y
   // reemplaza al plan del editor; se vuelve a revisar dentro de la transacción de la conversión.
   let pruebaDecidida: Parameters<typeof escribirPruebaLocal>[3]
-  if (pruebaPedida) {
+  // Codex b1b r16 #5: el reintento de una conversión a medias ya tiene su PRUEBA (la escribió su limpieza): se termina con ésa, sin
+  // volver a decidir la oferta (pudo cambiar mientras tanto).
+  if (pruebaPedida && !(await pruebaDe(prisma, venueId))) {
     const ofertaDeLaPrueba = await ofertaVigente()
     const r = puedeEmpezarPruebaLocal(ofertaDeLaPrueba, pruebaPedida.planId, pruebaPedida.ligaToken)
     if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
@@ -1266,6 +1268,9 @@ export async function convertDemoVenue(
   const conLaPruebaEnLaLimpieza = {
     antesDeLimpiar: async (tx: Prisma.TransactionClient) => {
       await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      // Codex b1b r16 #6: si otra pestaña ya lo convirtió, no se le cierra su liga (la limpieza de abajo tampoco borra nada).
+      const ahora = await tx.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+      if (ahora?.status !== VenueStatus.TRIAL) return
       await exigirSinPlanPagado(tx, venueId, new Date())
       await exigirQueStripeNoCobreUnPlan(tx, venueId)
     },
@@ -1399,7 +1404,9 @@ export async function convertDemoVenue(
   let pruebaLocal: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
   let conLaPrueba: Awaited<ReturnType<typeof convertirConLaPrueba>> = null
   if (pruebaPedida) {
-    conLaPrueba = await convertirConLaPrueba(venueId, datosDeLaConversion, pruebaDeLaLimpieza)
+    conLaPrueba = await convertirConLaPrueba(venueId, staffId, datosDeLaConversion, pruebaDeLaLimpieza)
+    // Codex b1b r16 #4: otra pestaña la convirtió de otra forma después de esta limpieza: la prueba que escribió ESTA ya se terminó.
+    if (conLaPrueba === 'PERDIO') throw negocioYaConvertido()
     // C4: el CAS perdió (otra pestaña la convirtió): con su PRUEBA se contesta como la primera vez; sin ella, el 409 de siempre.
     if (!conLaPrueba) {
       const yaHecha = await conversionYaHechaConLaPrueba(venueId)
@@ -1588,6 +1595,7 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
  */
 async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInput>(
   venueId: string,
+  staffId: string,
   datos: D,
   /** La PRUEBA que la limpieza escribió en su transacción (D8, parada 5 «A»). */
   deLaLimpieza: { id: string; yaExistia: boolean } | undefined,
@@ -1597,8 +1605,17 @@ async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInpu
       // C2 (Codex b1b r1 #2): como `cambiarElPlan`, los candados del plan (obligaciones → invitaciones FOR UPDATE → tope) ANTES del CAS.
       await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
-      // C4: el CAS perdió; nada se escribió (sólo candados). Quien llama decide con la PRUEBA que haya dejado la otra pestaña.
-      if (cas.count !== 1) return null
+      if (cas.count !== 1) {
+        // Codex b1b r16 #4: la prueba la escribió ESTA limpieza y otra pestaña convirtió el negocio después (p. ej. con un Pro): se
+        // termina aquí (no le cierra a esa pestaña su compra con un plan local) y se contesta el 409 de siempre.
+        const mia = deLaLimpieza && !deLaLimpieza.yaExistia ? await tx.contratoLocal.findUnique({ where: { id: deLaLimpieza.id } }) : null
+        if (mia && !mia.endedAt) {
+          await moverFinDelContratoLocal(tx, mia.id, mia.startsAt, mia.revision, staffId)
+          return 'PERDIO' as const
+        }
+        // C4: nada se escribió (sólo candados). Quien llama decide con la PRUEBA que haya dejado la otra pestaña.
+        return null
+      }
       // La limpieza ya la escribió (y revisó Stripe antes); sin ella no se convierte (aquí no se habla con Stripe).
       const contrato = deLaLimpieza ? await tx.contratoLocal.findUnique({ where: { id: deLaLimpieza.id } }) : null
       if (!contrato) throw new ConflictError('La conversión cambió mientras tanto. Vuelve a intentarlo.', 'CONVERSION_INCOMPLETA')

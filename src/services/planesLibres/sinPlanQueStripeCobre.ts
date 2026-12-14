@@ -53,8 +53,9 @@ export async function exigirQueStripeNoCobreUnPlan(
   tx: Prisma.TransactionClient,
   venueId: string,
   /**
-   * `desdeElAlta`: el cierre del alta revisa él mismo la compra híbrida pendiente y el cobro del alta en curso, con sus avisos de siempre
-   * (`assertHybridOnboardingPurchase`, `terminarAltaCobrada`); aquí no se adelanta a ellos.
+   * `desdeElAlta`: la compra híbrida pendiente se dice con el aviso de siempre del alta (`HYBRID_ACTIVATION_PENDING`, el de
+   * `assertHybridOnboardingPurchase`); igual se revisa aquí, antes de Stripe (Codex b1b r16 #1: una compra que se entrega después de la
+   * lectura de Stripe ya no se colaría).
    */
   o: { desdeElAlta?: boolean } = {},
 ): Promise<void> {
@@ -63,8 +64,11 @@ export async function exigirQueStripeNoCobreUnPlan(
     if (Date.now() > limite) throw sinVerificar()
   }
   try {
-    const enCurso = o.desdeElAlta ? null : await barreraDeCobrosEnCurso(tx, venueId, false)
-    if (enCurso) throw enCurso
+    const enCurso = await barreraDeCobrosEnCurso(tx, venueId, false)
+    if (enCurso)
+      throw o.desdeElAlta && enCurso.code === 'HYBRID_PURCHASE_IN_PROGRESS'
+        ? new ConflictError('Tienes una compra sin confirmar. Retoma el mismo intento antes de terminar.', 'HYBRID_ACTIVATION_PENDING')
+        : enCurso
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
     // Las facturas sin pagar son una lectura: van ANTES de cerrar ligas (Codex b1b r14 #4: un rechazo no le cierra a la dueña la suya).
     if (venue?.stripeCustomerId)
