@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449",
-  "version": "2.24.1 + rama fix/d2-fase2-tpv (sin publicar)",
+  "sourceRef": "c293c69c9979a3965b2c62d650a8cd28e9ef8936",
+  "version": "2.24.1 en main c293c69c (sin publicar; trae hz:876d904b:D1, el motivo del rechazo)",
   "pasos": [
     {
       "paso": 1,
@@ -20,7 +20,7 @@
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/components/PaymentDetailBottomSheet.kt",
       "linea": 100,
-      "cita": "text = \"Detalle del Pago\""
+      "cita": "text = \"Detalle del pago\""
     },
     {
       "paso": 2,
@@ -108,7 +108,7 @@
       "linea": 31
     },
     {
-      "afirmacion": "Rechazo definitivo: «El servidor rechazó el registro… Avisa al supervisor…»",
+      "afirmacion": "Rechazo definitivo: «No se pudo registrar. Motivo: … Avisa al supervisor…»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
       "linea": 2760
     },
@@ -121,6 +121,11 @@
       "afirmacion": "Otro fallo: «Backend no registró el reembolso — contacta soporte.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
       "linea": 2770
+    },
+    {
+      "afirmacion": "Segundo reembolso del mismo pago con el primero rechazado: «Este pago ya tiene un reembolso de $… hecho en la terminal que no se pudo registrar. Motivo: …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/domain/usecase/RecordAngelPayRefundUseCase.kt",
+      "linea": 797
     }
   ],
   "rutas": [
