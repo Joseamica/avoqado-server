@@ -15,7 +15,10 @@ jest.mock('@/mcp/guard', () => ({
     },
   }),
 }))
-jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
+jest.mock('@/mcp/audit', () => ({
+  auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])),
+  mcpProvenance: async () => ({ source: 'customer-mcp' }),
+}))
 jest.mock('@/services/dashboard/customer.dashboard.service', () => ({ createCustomer: (...a: unknown[]) => mockCreate(...(a as [])) }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -49,13 +52,17 @@ describe('create_customer (write)', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
-  it('creates the customer, audits it, and returns the new record', async () => {
+  // hz:a3cf9914:D28: la bitácora del alta la escribe el servicio (ya con quién la hizo); el MCP le pasa su procedencia y NO
+  // deja un segundo renglón: al filtrar la bitácora por empleado saldrían dos altas por un solo cliente.
+  it('creates the customer, hands its MCP provenance to the service (one audit row), and returns the new record', async () => {
     mockCreate.mockResolvedValueOnce({ id: 'c-new', firstName: 'Ana', lastName: 'López', email: 'ana@x.com', phone: null })
     const out = parse(await call({ venueId: 'v1', firstName: 'Ana', lastName: 'López', email: 'ana@x.com', tags: ['VIP'] }))
 
-    expect(mockCreate).toHaveBeenCalledWith('v1', expect.objectContaining({ firstName: 'Ana', email: 'ana@x.com', tags: ['VIP'] }), 's1')
+    expect(mockCreate).toHaveBeenCalledWith('v1', expect.objectContaining({ firstName: 'Ana', email: 'ana@x.com', tags: ['VIP'] }), 's1', {
+      source: 'customer-mcp',
+    })
     expect(out).toMatchObject({ ok: true, customer: { id: 'c-new', name: 'Ana López', email: 'ana@x.com' } })
-    expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CUSTOMER_CREATED', entity: 'Customer', entityId: 'c-new', venueId: 'v1' })
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 
   // Task 8: `create_customer` ya NO escribe marketingConsent directo — le pasa el actor a
@@ -69,6 +76,7 @@ describe('create_customer (write)', () => {
       'v1',
       expect.objectContaining({ marketingConsent: true }),
       's1', // scope.staffId
+      expect.anything(), // la procedencia MCP
     )
   })
 

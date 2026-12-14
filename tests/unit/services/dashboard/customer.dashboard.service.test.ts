@@ -440,6 +440,31 @@ describe('Customer Dashboard Service', () => {
       expect(createCallData).not.toHaveProperty('marketingConsent')
     })
 
+    // hz:a3cf9914:D28 — con «PIN al tocar» el alta la hace una persona y la autoriza otra: la bitácora del PIN guarda a las dos,
+    // y la del alta tiene que decir quién la hizo (antes salía sin `staffId`).
+    it('la bitácora CUSTOMER_CREATED lleva a quien lo dio de alta (staffId)', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+      prismaMock.customer.create.mockResolvedValue({ ...createMockCustomer(), customerGroup: null } as any)
+      logActionMock.mockClear()
+
+      await createCustomer('venue-123', { phone: '+5215500000000', firstName: 'Ana' }, 'staff-1')
+
+      expect(logActionMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'CUSTOMER_CREATED', staffId: 'staff-1' }))
+    })
+
+    it('la bitácora CUSTOMER_CREATED guarda la procedencia que le pasan (el alta por MCP deja un solo renglón)', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+      prismaMock.customer.create.mockResolvedValue({ ...createMockCustomer(), customerGroup: null } as any)
+      logActionMock.mockClear()
+
+      await createCustomer('venue-123', { phone: '+5215500000000' }, 'staff-1', { source: 'customer-mcp' })
+
+      expect(logActionMock).toHaveBeenCalledTimes(1)
+      expect(logActionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'CUSTOMER_CREATED', data: expect.objectContaining({ source: 'customer-mcp' }) }),
+      )
+    })
+
     it('should create customer with phone only (no email)', async () => {
       prismaMock.customer.findFirst.mockResolvedValue(null)
       prismaMock.customer.create.mockResolvedValue(createMockCustomer({ email: null, phone: '+9876543210' }) as any)
