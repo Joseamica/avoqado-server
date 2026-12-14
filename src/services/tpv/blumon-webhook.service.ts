@@ -948,6 +948,18 @@ async function attemptPaymentMatch(
       return paymentBrand === payloadBrand
     }
 
+    /**
+     * Operation-number check for every tier but OP_NUMBER (hz:485ef8e6:D1). A recycled auth code or a reference can select ANOTHER
+     * sale of the same merchant; if that Payment stored a DIFFERENT Blumon operation number, it is provably another transaction.
+     * Measured in prod (14-dic): of 2,516 linked webhooks, 2 carried a different number and both were wrong links. FAIL-OPEN like
+     * the brand: a Payment without the number, or a webhook without one, proves nothing.
+     */
+    const payloadOperation = payload.operationNumber != null ? String(payload.operationNumber) : null
+    const operationAgrees = (p: { processorData?: unknown }): boolean => {
+      const stored = (p.processorData as { blumonOperationNumber?: unknown } | null)?.blumonOperationNumber
+      return payloadOperation == null || stored == null || String(stored) === payloadOperation
+    }
+
     const paymentInclude = {
       order: {
         select: {
@@ -974,7 +986,8 @@ async function attemptPaymentMatch(
           include: paymentInclude,
         })
         const byAmount = tier.requireAmount ? found.filter(amountMatches) : found
-        const viable = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
+        const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
+        const viable = tier.name === 'OP_NUMBER' ? byBrand : byBrand.filter(operationAgrees)
         if (viable.length === 0) continue
         if (viable.length >= 2) return { kind: 'ambiguous', tier: tier.name, ids: viable.map(v => v.id) }
         if (!tier.autoLink) return { kind: 'weak', tier: tier.name, ids: viable.map(v => v.id) }

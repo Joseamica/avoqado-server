@@ -146,6 +146,78 @@ describe('Task 2 — deterministic tiered matching', () => {
     expect(result.paymentId).toBe('pay_one')
   })
 
+  /**
+   * hz:485ef8e6:D1 (14-dic): un código de autorización (6 dígitos, se recicla) o una referencia ligaban el aviso a OTRA venta de la
+   * misma cuenta aunque esa venta guardara otro número de operación de Blumon. Medido en producción: de 2,516 avisos ligados, 2
+   * tenían un número distinto y los 2 estaban mal ligados (uno a un pago de 20 días antes cuyo pago verdadero sí existía).
+   * Fail-open como la marca: una venta sin número guardado no prueba nada.
+   */
+  describe('un escalón débil no liga una venta cuyo número de operación contradice el del aviso', () => {
+    const conOperacion = (id: string, op: unknown) => ({ ...candidate(id, 100), processorData: { blumonOperationNumber: op } })
+    const enElEscalon = (escalon: 'authorizationNumber' | 'referenceNumber', filas: unknown[]) =>
+      mockedFindMany.mockImplementation(async ({ where }: any) =>
+        escalon in where && (escalon !== 'referenceNumber' || typeof where.referenceNumber === 'string') ? filas : [],
+      )
+
+    it('AUTH_CODE: la venta con otro número no se liga y el aviso sigue reintentando', async () => {
+      enElEscalon('authorizationNumber', [conOperacion('pay_otra', 12345678)])
+
+      const result = await reconcileBlumonEvent('evt_op_a', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      expect(result.action).toBe('NOT_FOUND')
+      expect(result.paymentId).toBeUndefined()
+      expect(mockedPaymentUpdate).not.toHaveBeenCalled()
+    })
+
+    it('REFERENCE_EXACT: igual', async () => {
+      enElEscalon('referenceNumber', [conOperacion('pay_otra', 12345678)])
+
+      const result = await reconcileBlumonEvent('evt_op_r', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      expect(result.action).toBe('NOT_FOUND')
+      expect(mockedPaymentUpdate).not.toHaveBeenCalled()
+    })
+
+    it('REFERENCE_PARTIAL: la contradicha no cuenta como «sólo coincidencia débil» (no lo saca del reintento)', async () => {
+      mockedFindMany.mockImplementation(async ({ where }: any) =>
+        where.referenceNumber?.contains ? [conOperacion('pay_otra', 12345678)] : [],
+      )
+
+      const result = await reconcileBlumonEvent('evt_op_p', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      expect(result.action).toBe('NOT_FOUND')
+      expect(mockedEventLogUpdate).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ errorReason: 'WEAK_MATCH_ONLY' }) }),
+      )
+    })
+
+    it('con la contradicha y la verdadera en el mismo escalón, liga la verdadera (no queda ambiguo)', async () => {
+      enElEscalon('authorizationNumber', [conOperacion('pay_otra', 12345678), conOperacion('pay_buena', 99000001)])
+
+      const result = await reconcileBlumonEvent('evt_op_b', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      expect(['MATCHED', 'RECONCILED']).toContain(result.action)
+      expect(result.paymentId).toBe('pay_buena')
+    })
+
+    it('el mismo número guardado como texto sí liga, y una venta sin número también (fail-open)', async () => {
+      enElEscalon('authorizationNumber', [conOperacion('pay_texto', '99000001')])
+      expect((await reconcileBlumonEvent('evt_op_t', ventaPayload, { scopeVenueIds: ['venue_1'] })).paymentId).toBe('pay_texto')
+
+      enElEscalon('authorizationNumber', [candidate('pay_sin_numero', 100)])
+      expect((await reconcileBlumonEvent('evt_op_s', ventaPayload, { scopeVenueIds: ['venue_1'] })).paymentId).toBe('pay_sin_numero')
+    })
+
+    it('un aviso sin número de operación no descarta a nadie', async () => {
+      const sinNumero = { ...ventaPayload, operationNumber: undefined }
+      enElEscalon('authorizationNumber', [conOperacion('pay_con_numero', 12345678)])
+
+      const result = await reconcileBlumonEvent('evt_op_n', sinNumero, { scopeVenueIds: ['venue_1'] })
+
+      expect(result.paymentId).toBe('pay_con_numero')
+    })
+  })
+
   it('weak tier (partial reference) NEVER auto-links, even with a single candidate', async () => {
     const referenceOnly = { amount: '100.00', reference: '260718120000', operationType: 'VENTA', codeResponse: '00' } as any
     mockedFindMany
