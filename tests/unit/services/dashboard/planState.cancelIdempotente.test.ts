@@ -186,6 +186,51 @@ describe('«Terminar mi Pro» / «Cancelar plan» son idempotentes', () => {
     })
   })
 
+  // D8 (Codex b1b r4 #1, r5 #3–#4): una reactivación que no terminó pudo dejar su escritura de Stripe en vuelo; deja la marca que
+  // lee el vigilante de planes libres. De mejor esfuerzo: el error que ve la dueña es el mismo.
+  describe('D8: la marca de «Reactivar» sin confirmar', () => {
+    const marcas = () =>
+      (prismaMock.activityLog.create as jest.Mock).mock.calls.filter(([a]) => a.data.action === 'PLAN_REACTIVATION_UNCONFIRMED')
+    beforeEach(() => (prismaMock.activityLog.create as jest.Mock).mockReset().mockResolvedValue({} as never))
+
+    it('🔴 la transacción se agota (P2028) → la marca con su suscripción, y el mismo error para la dueña', async () => {
+      cancelando = true
+      const plazo = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+      mockStripe.setSubscriptionCancelAtPeriodEnd.mockRejectedValueOnce(plazo)
+      await expect(reactivatePlan('v1')).rejects.toBe(plazo)
+      expect(marcas()).toHaveLength(1)
+      expect(marcas()[0][0].data).toMatchObject({
+        venueId: 'v1',
+        entity: 'VenueFeature',
+        entityId: 'vf_1',
+        data: { subscriptionId: 'sub_123' },
+      })
+    })
+
+    it('si la marca no se puede escribir, el error de la dueña no cambia', async () => {
+      const plazo = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+      mockStripe.setSubscriptionCancelAtPeriodEnd.mockRejectedValueOnce(plazo)
+      ;(prismaMock.activityLog.create as jest.Mock).mockRejectedValueOnce(new Error('base caída'))
+      await expect(reactivatePlan('v1')).rejects.toBe(plazo)
+    })
+
+    it('el 409 PLAN_LOCAL_VIGENTE no llegó a Stripe: sin marca', async () => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue([
+        { tipo: 'PRUEBA', endsAt: new Date(Date.now() + 20 * DAY), endedAt: null },
+      ] as never)
+      await expect(reactivatePlan('v1')).rejects.toMatchObject({ code: 'PLAN_LOCAL_VIGENTE' })
+      expect(marcas()).toHaveLength(0)
+    })
+
+    it('una reactivación que sí terminó y una cancelación que falla no dejan marca', async () => {
+      cancelando = true
+      await reactivatePlan('v1')
+      mockStripe.setSubscriptionCancelAtPeriodEnd.mockRejectedValueOnce(new Error('stripe caído'))
+      await expect(cancelPlan('v1', {})).rejects.toThrow('stripe caído')
+      expect(marcas()).toHaveLength(0)
+    })
+  })
+
   it('regresión: si Stripe no contesta la lectura previa, la cancelación sigue (como antes)', async () => {
     mockStripe.retrievePlanSubscription.mockRejectedValueOnce(new Error('stripe caído'))
     await cancelPlan('v1', {})

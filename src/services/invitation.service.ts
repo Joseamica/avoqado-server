@@ -10,6 +10,7 @@ import { ROLE_HIERARCHY } from '../lib/permissions'
 import { createStaffOrganizationMembership, getPrimaryOrganizationId, getOrganizationIdFromVenue } from './staffOrganization.service'
 import { logAction } from './dashboard/activity-log.service'
 import { assertCanAddSeatsBulk, lockSeatCap } from './access/seatCap.service'
+import { contratosNuevosQueMandan } from './planesLibres/planQueManda'
 import { motivoContrasenaInvalida } from '../utils/contrasenaNueva'
 import { esCorreoDemo } from './demo/candadoDemo'
 import { esCuentaProvisional } from './cuentaProvisional'
@@ -473,8 +474,10 @@ export async function acceptInvitation(
           // own venue carries that pending row, so the exclusion applies there only.
           const newVenueIds = venueIds.filter(id => !existingByVenue.has(id))
           // Planes libres (B4, r5 #2): volver activa una asignación inactiva también ocupa un lugar donde el tope sale de un contrato
-          // nuevo (`assertCanAddSeatsBulk` sólo la cuenta ahí); en lo clásico sigue sin contarse, como hoy.
-          const reactivaciones = venueIds.filter(id => existingByVenue.get(id)?.active === false)
+          // nuevo; en lo clásico sigue sin contarse NI tomar el candado del tope, como hoy (D8, Codex b1b r5 #2). Un contrato que llega
+          // después de esta lectura puede dejar a una persona de más: la recorta el vigilante de planes libres.
+          const inactivas = venueIds.filter(id => existingByVenue.get(id)?.active === false)
+          const reactivaciones = inactivas.length > 0 ? [...(await contratosNuevosQueMandan(inactivas, new Date(), tx)).keys()] : []
           if (newVenueIds.length > 0 || reactivaciones.length > 0) {
             // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
             await lockSeatCap(tx, [...newVenueIds, ...reactivaciones])

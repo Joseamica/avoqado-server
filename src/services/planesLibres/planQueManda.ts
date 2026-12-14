@@ -554,6 +554,12 @@ export async function tomarCandadoDeObligaciones(tx: Prisma.TransactionClient, v
   return !!candado?.tomado
 }
 
+/**
+ * D8: la marca que deja «Reactivar mi Pro» (`setCancelIntent`) cuando su transacción no terminó después de pasar la revisión: su
+ * escritura en Stripe pudo quedar en vuelo. La lee el vigilante de planes libres (`vigilante.service.ts`).
+ */
+export const REACTIVACION_SIN_CONFIRMAR = 'PLAN_REACTIVATION_UNCONFIRMED'
+
 /** R1: la llave del candado de «Terminar/Reactivar mi Pro» (`setCancelIntent`), escrita en UN solo lugar. */
 export const llaveDeCancelarElPlan = (venueId: string) => `plan-cancel-intent:${venueId}`
 

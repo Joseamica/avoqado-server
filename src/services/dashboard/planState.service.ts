@@ -40,6 +40,7 @@ import { nombresDeLosPlanes, type NombresDeLosPlanes } from '../billing/nombresD
 import { exigirCompraNuevaPermitida } from '../billing/cotizacionDeLaOferta'
 import {
   contratosNuevosQueMandan,
+  REACTIVACION_SIN_CONFIRMAR,
   finDeGraciaDe,
   hayObligacionLocal,
   candadoDeCancelarElPlanSql,
@@ -735,7 +736,7 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
   // `/plan/downgrade` at once; both read "not canceling" before either flipped it, so there were 2 PLAN_CANCEL_SCHEDULED,
   // 2 emails and 2 promotion codes. The second request now waits and reads what the first one left.
   // Tolerant read: if Stripe is unreachable we proceed and treat it as "was not canceling" so the flow never blocks.
-  const step = await prisma.$transaction(
+  const transaccion = prisma.$transaction(
     async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(${candadoDeCancelarElPlanSql(venueId)})::text`
       // C14 (Codex b1b r1 #14): reactivar vuelve a renovar el plan clásico; encima de un plan local vigente (prueba, prepago o
@@ -766,6 +767,26 @@ async function setCancelIntent(venueId: string, cancel: boolean, input: CancelPl
     // Two Stripe calls run inside: Prisma's 5 s default is too tight. The waiter gives up after 15 s, never hangs.
     { maxWait: 15_000, timeout: 30_000 },
   )
+  const step = await transaccion.catch(async (error: unknown) => {
+    // D8 (Codex b1b r4 #1): una reactivación que no terminó (se agotó su plazo, se cayó la base) pudo haber mandado ya su escritura a
+    // Stripe, que puede caer DESPUÉS de soltar el candado, encima de un plan local que se guarde entretanto. Se deja la marca para el
+    // vigilante de planes libres; sin plan local no la usa nadie. De mejor esfuerzo: nunca cambia el error que ve la dueña. El 409
+    // PLAN_LOCAL_VIGENTE no llegó a Stripe: no marca.
+    if (!cancel && !(error instanceof AppError && error.code === PLAN_LOCAL_VIGENTE))
+      await prisma.activityLog
+        .create({
+          data: {
+            venueId,
+            staffId: input.staffId ?? null,
+            action: REACTIVACION_SIN_CONFIRMAR,
+            entity: 'VenueFeature',
+            entityId: vf.id,
+            data: { subscriptionId },
+          },
+        })
+        .catch(() => undefined)
+    throw error
+  })
   if (!step.changed) {
     logger.info('setCancelIntent: plan already ends at period end; returning current state', { venueId, purpose: input.purpose ?? null })
     return getPlanState(venueId)

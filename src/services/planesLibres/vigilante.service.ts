@@ -7,11 +7,13 @@
  *    la dueña los regresa con «Volver a activarlas»). Recorta con `executeSeatReconciliation`, que marca `deactivatedBySeatCap`
  *    (así salen en ese aviso) y toma los candados de siempre. Un negocio que perdió una cobertura local hace menos de 24 h se deja
  *    para después (la misma espera que el barrido del Básico de D13): una renovación tardía no apaga a quien sí pagó.
- * 2. **Ninguna renovación clásica reactivada a destiempo encima de un plan local** (Codex b1b r4 #1). «Reactivar» se niega con un
- *    plan local vigente, pero su llamada a Stripe puede caer después de soltar su candado. La señal es la bitácora: la dueña programó
- *    el fin (`PLAN_CANCEL_SCHEDULED`), no hay `PLAN_REACTIVATED` después, y Stripe dice que renueva. Entonces se vuelve a programar
- *    el fin, FUERA de todo candado, con 🚨 y `ActivityLog`. Una suscripción que ya renovaba antes del plan local (sin fin programado,
- *    o reactivada con su bitácora) no se toca: la cortesía encima de un Pro que se paga es legítima.
+ * 2. **Ninguna renovación clásica reactivada a destiempo encima de un plan local** (Codex b1b r4 #1, r5 #3–#5). «Reactivar» se niega
+ *    con un plan local vigente, pero su escritura en Stripe puede caer después de soltar su candado si su transacción no terminó. Esa
+ *    transacción deja entonces la marca `PLAN_REACTIVATION_UNCONFIRMED` (`setCancelIntent`). Si después de la marca no hay un
+ *    `PLAN_REACTIVATED`, un plan local se escribió entre 1 min antes y 30 min después de ella (lo que tarda la escritura de Stripe con
+ *    sus reintentos), y Stripe dice que renueva, se vuelve a programar el fin FUERA de todo candado, con 🚨 y `ActivityLog`; si Stripe
+ *    ya cobró un periodo nuevo, abre un caso de dinero. Una suscripción que renovaba antes (una reactivación que sí terminó, o un Pro
+ *    que nunca se programó para terminar) no se toca: la cortesía encima de un Pro que se paga es legítima.
  *
  * Idempotente: una segunda pasada encuentra al equipo dentro del tope y la suscripción programada, y no cambia nada.
  * ponytail: el cursor vive en memoria (un reinicio empieza desde el primer negocio), como `plan-access-reconciliation`.
@@ -21,10 +23,12 @@ import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { retrievePlanSubscription, setSubscriptionCancelAtPeriodEnd } from '@/services/stripe.service'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
-import { finDeGraciaDe, GRACIA_DIAS, hayObligacionLocal } from './planQueManda'
+import { finDeGraciaDe, GRACIA_DIAS, REACTIVACION_SIN_CONFIRMAR } from './planQueManda'
 
 const DIA_MS = 86_400_000
 /** Negocios por pasada: acota el trabajo y las llamadas a Stripe. */
@@ -36,6 +40,12 @@ const VENTANA_DIAS = 8
 /** Lo que se lee de la renovación clásica en Stripe. */
 const SIGUE_COBRANDO = ['active', 'trialing', 'past_due']
 export const ACCION_RENOVACION_DETENIDA = 'PLAN_RENEWAL_STOPPED_OVER_LOCAL_PLAN'
+/** Caso de dinero: Stripe cobró un periodo de la renovación clásica reactivada encima del plan local. */
+export const CATEGORIA_RENOVACION_ENCIMA = 'CLASSIC_RENEWAL_CHARGED_OVER_LOCAL_PLAN'
+/** Desde la marca de «Reactivar» sin confirmar: hasta cuándo un plan local escrito pudo cruzarse con su escritura en Stripe. */
+const CRUCE_ANTES_MS = 60_000
+const CRUCE_DESPUES_MS = 30 * 60_000
+const OBLIGACIONES = ['PRUEBA', 'PREPAGO', 'CORTESIA']
 
 export interface ResultadoDelVigilante {
   revisados: number
@@ -89,13 +99,23 @@ export async function vigilarNegocio(
 ): Promise<{ recortado: boolean; renovacionDetenida: boolean }> {
   const contratos = await prisma.contratoLocal.findMany({
     where: { venueId, ...relevantesDesde(ahora) },
-    select: { tipo: true, endsAt: true, endedAt: true },
+    select: { tipo: true, endsAt: true, endedAt: true, createdAt: true, updatedAt: true },
     take: 50,
   })
-  return {
-    recortado: await recortarSiNoCabe(venueId, contratos, ahora),
-    renovacionDetenida: await detenerRenovacionEncimaDeLoLocal(venueId, ahora),
+  // Cada paso por su lado (r5 #5): un error en el recorte no deja sin revisar la renovación en esa vuelta. El primero se propaga.
+  let error: unknown
+  const paso = async (fn: () => Promise<boolean>) => {
+    try {
+      return await fn()
+    } catch (e) {
+      error ??= e
+      return false
+    }
   }
+  const recortado = await paso(() => recortarSiNoCabe(venueId, contratos, ahora))
+  const renovacionDetenida = await paso(() => detenerRenovacionEncimaDeLoLocal(venueId, contratos, ahora))
+  if (error) throw error
+  return { recortado, renovacionDetenida }
 }
 
 /** Sólo para pruebas: la pasada vuelve a empezar desde el primer negocio. */
@@ -116,6 +136,16 @@ async function recortarSiNoCabe(
 ): Promise<boolean> {
   const hace24h = ahora.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS
   if (contratos.some(c => coberturaPerdidaEn(c).getTime() > hace24h && coberturaPerdidaEn(c) <= ahora)) return false
+  // r5 #6: tampoco si un Básico acabó hace menos de un día (su renovación se cobra ~1 h después): la misma espera que su barrido.
+  const basicoReciente = await prisma.capabilityGrant.findFirst({
+    where: {
+      venueId,
+      endsAt: { gt: new Date(hace24h), lte: ahora },
+      contract: { publication: { definition: BASIC_PLAN_DEFINITION_WHERE } },
+    },
+    select: { id: true },
+  })
+  if (basicoReciente) return false
   // Sin candados primero (como develop): sin tope, o con el equipo dentro, no se abre la transacción. Si no cabe,
   // `executeSeatReconciliation` vuelve a leer el tope y el equipo bajo los candados de invitaciones y del tope.
   const cap = await topeDeUsuarios(venueId, ahora)
@@ -127,8 +157,12 @@ async function recortarSiNoCabe(
   return true
 }
 
-async function detenerRenovacionEncimaDeLoLocal(venueId: string, ahora: Date): Promise<boolean> {
-  if (!(await hayObligacionLocal(venueId, ahora))) return false
+type Contrato = { tipo: string; endsAt: Date; endedAt: Date | null; createdAt: Date; updatedAt: Date }
+
+async function detenerRenovacionEncimaDeLoLocal(venueId: string, contratos: Contrato[], ahora: Date): Promise<boolean> {
+  // Las obligaciones locales vigentes (la misma regla que `hayObligacionLocal`) y cuándo se escribió cada una por última vez.
+  const vivas = contratos.filter(c => !c.endedAt && OBLIGACIONES.includes(c.tipo) && ahora < finDeGraciaDe(c.tipo, c.endsAt))
+  if (vivas.length === 0) return false
   const filas = await prisma.venueFeature.findMany({
     where: { venueId, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: { id: true, stripeSubscriptionId: true },
@@ -138,21 +172,25 @@ async function detenerRenovacionEncimaDeLoLocal(venueId: string, ahora: Date): P
   for (const fila of filas) {
     const subscriptionId = fila.stripeSubscriptionId as string
     const deEsta = { entity: 'VenueFeature', entityId: fila.id, data: { path: ['subscriptionId'], equals: subscriptionId } }
-    // La última vez que se programó el fin (la dueña, o este mismo vigilante).
-    const fin = await prisma.activityLog.findFirst({
-      where: { ...deEsta, action: { in: ['PLAN_CANCEL_SCHEDULED', ACCION_RENOVACION_DETENIDA] } },
+    const marca = await prisma.activityLog.findFirst({
+      where: { ...deEsta, action: REACTIVACION_SIN_CONFIRMAR },
       orderBy: { createdAt: 'desc' },
-      select: { createdAt: true },
+      select: { id: true, createdAt: true },
     })
-    if (!fin) continue
-    const reactivada = await prisma.activityLog.findFirst({
-      where: { ...deEsta, action: 'PLAN_REACTIVATED', createdAt: { gt: fin.createdAt } },
-      select: { id: true },
-    })
-    if (reactivada) continue
-    // Stripe, fuera de todo candado: el estado de cada pasada (la escritura tardía de «Reactivar» puede caer después de la primera).
+    if (!marca) continue
+    const confirmada = () =>
+      prisma.activityLog.findFirst({
+        where: { ...deEsta, action: 'PLAN_REACTIVATED', createdAt: { gt: marca.createdAt } },
+        select: { id: true },
+      })
+    if (await confirmada()) continue
+    const t = marca.createdAt.getTime()
+    const escritaEn = (c: Contrato) => Math.max(c.createdAt.getTime(), c.updatedAt.getTime())
+    if (!vivas.some(c => escritaEn(c) >= t - CRUCE_ANTES_MS && escritaEn(c) <= t + CRUCE_DESPUES_MS)) continue
+    // Stripe, fuera de todo candado y en cada pasada (la escritura tardía puede volver a caer después de la primera corrección).
     const sub = await retrievePlanSubscription(subscriptionId)
     if (sub.cancelAtPeriodEnd || !SIGUE_COBRANDO.includes(sub.status)) continue
+    if (await confirmada()) continue // la dueña reactivó bien mientras se leía Stripe
     await setSubscriptionCancelAtPeriodEnd(subscriptionId, true)
     logger.warn('🚨 Vigilante de planes libres: una renovación clásica se reactivó encima de un plan local; se volvió a programar su fin', {
       venueId,
@@ -163,8 +201,21 @@ async function detenerRenovacionEncimaDeLoLocal(venueId: string, ahora: Date): P
       action: ACCION_RENOVACION_DETENIDA,
       entity: 'VenueFeature',
       entityId: fila.id,
-      data: { subscriptionId, motivo: 'renovacion-reactivada-encima-de-un-plan-local' },
+      data: { subscriptionId, marca: marca.id, motivo: 'renovacion-reactivada-encima-de-un-plan-local' },
     })
+    // Regla de dinero: si Stripe ya empezó (y cobró) un periodo después de la marca, ese cobro queda como caso hasta devolverlo.
+    const inicio = sub.currentPeriodStart
+    if (inicio && inicio.getTime() > t)
+      await abrirCasos(prisma, [
+        {
+          category: CATEGORIA_RENOVACION_ENCIMA,
+          key: `${subscriptionId}:${inicio.toISOString()}`,
+          venueId,
+          amount: null,
+          expectedState: { subscriptionId, renovacion: 'programada para terminar (había un plan local vigente)' },
+          observedState: { subscriptionId, periodoCobradoDesde: inicio.toISOString(), precioDeListaCentavos: sub.grossAmountCents },
+        },
+      ])
     detenida = true
   }
   return detenida

@@ -1,16 +1,21 @@
 // D8 (rumbo A, 14-dic): el vigilante de planes libres contra Postgres de verdad. Una prueba por cada hallazgo de Codex b1b r4 que
 // el vigilante deja bien en una pasada, y que una segunda pasada no cambia nada. Stripe se simula (sólo lectura y la programación
 // del fin); el recorte, la bitácora y los contratos son reales.
-//   r4 #1 / #2 — «Reactivar» escribió tarde en Stripe encima de un plan local → se vuelve a programar el fin.
+//   r4 #1 / #2 — «Reactivar» escribió tarde en Stripe encima de un plan local → se vuelve a programar el fin (y caso de dinero
+//                si ya cobró un periodo, r5 #5); una reactivación que sí terminó no se toca (r5 #3/#4).
 //   r4 #3 / #4 — ya no hay regreso automático que pueda fallar o deshacer un recorte (rumbo B de hz:4f44541a:D13): el vigilante sólo
 //                recorta, con la marca que la dueña usa para regresarlos, y nunca prende a nadie.
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { crearContratoLocal, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
-import { ACCION_RENOVACION_DETENIDA, vigilarNegocio } from '@/services/planesLibres/vigilante.service'
+import { ACCION_RENOVACION_DETENIDA, CATEGORIA_RENOVACION_ENCIMA, vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
-const mockStripe = { cancelAtPeriodEnd: false, status: 'active' }
+const mockStripe: { cancelAtPeriodEnd: boolean; status: string; currentPeriodStart: Date | null } = {
+  cancelAtPeriodEnd: false,
+  status: 'active',
+  currentPeriodStart: null,
+}
 const mockProgramar = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   ...jest.requireActual('@/services/stripe.service'),
@@ -42,10 +47,12 @@ beforeEach(() => {
   mockProgramar.mockClear()
   mockStripe.cancelAtPeriodEnd = false
   mockStripe.status = 'active'
+  mockStripe.currentPeriodStart = new Date(Date.now() - 20 * DIA)
 })
 
 afterAll(async () => {
   await prisma.activityLog.deleteMany({ where: { venueId: { in: ids.venues } } })
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.invitation.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.staffVenue.deleteMany({ where: { venueId: { in: ids.venues } } })
   await prisma.capabilityGrant.deleteMany({ where: { venueId: { in: ids.venues } } })
@@ -170,47 +177,64 @@ describe('el equipo dentro del tope (sólo recorta; nunca prende a nadie)', () =
 })
 
 describe('ninguna renovación clásica reactivada a destiempo encima de un plan local', () => {
-  it('🔴 r4 #1/#2: la dueña programó el fin, «Reactivar» no dejó bitácora y Stripe renueva → se vuelve a programar el fin, una vez', async () => {
+  const MARCA = 'PLAN_REACTIVATION_UNCONFIRMED'
+
+  it('🔴 r4 #1/#2: «Reactivar» no terminó, el plan local se escribió justo después y Stripe renueva → se programa el fin, una vez', async () => {
     const v = await negocio()
     await equipo(v, [StaffRole.OWNER])
     const { vfId, subscriptionId } = await conProDeStripe(v)
-    await bitacora(v, vfId, 'PLAN_CANCEL_SCHEDULED', subscriptionId, new Date(Date.now() - DIA))
+    await bitacora(v, vfId, MARCA, subscriptionId, new Date(Date.now() - 2 * MIN))
     await crear(v)
     expect(await vigilarNegocio(v)).toEqual({ recortado: false, renovacionDetenida: true })
     expect(mockProgramar).toHaveBeenCalledWith(subscriptionId, true)
     expect(await prisma.activityLog.count({ where: { venueId: v, action: ACCION_RENOVACION_DETENIDA } })).toBe(1)
+    expect(await prisma.moneyAnomaly.count({ where: { venueId: v } })).toBe(0) // Stripe no ha cobrado un periodo nuevo
     // Segunda pasada: Stripe ya dice que termina.
     expect(await vigilarNegocio(v)).toEqual({ recortado: false, renovacionDetenida: false })
     expect(mockProgramar).toHaveBeenCalledTimes(1)
   }, 30_000)
 
-  it('🔴 la escritura tardía de «Reactivar» vuelve a caer después de la corrección → la siguiente pasada la corrige otra vez', async () => {
+  it('🔴 r5 #5: si Stripe ya cobró un periodo nuevo después de la marca, abre UN caso de dinero (dos pasadas, uno)', async () => {
     const v = await negocio()
     await equipo(v, [StaffRole.OWNER])
     const { vfId, subscriptionId } = await conProDeStripe(v)
-    await bitacora(v, vfId, 'PLAN_CANCEL_SCHEDULED', subscriptionId, new Date(Date.now() - DIA))
+    await bitacora(v, vfId, MARCA, subscriptionId, new Date(Date.now() - 5 * MIN))
     await crear(v)
+    mockStripe.currentPeriodStart = new Date(Date.now() - MIN)
     await vigilarNegocio(v)
-    mockStripe.cancelAtPeriodEnd = false // el reintento de Stripe de «Reactivar» llegó tarde otra vez
-    expect((await vigilarNegocio(v)).renovacionDetenida).toBe(true)
+    mockStripe.cancelAtPeriodEnd = false // la escritura tardía vuelve a caer
+    await vigilarNegocio(v)
     expect(mockProgramar).toHaveBeenCalledTimes(2)
+    const casos = await prisma.moneyAnomaly.findMany({ where: { venueId: v }, take: 5 })
+    expect(casos).toHaveLength(1)
+    expect(casos[0]).toMatchObject({ category: CATEGORIA_RENOVACION_ENCIMA, resolvedAt: null })
   }, 30_000)
 
-  it('una reactivación con su bitácora (antes de la cortesía) es legítima: no se toca', async () => {
+  it('🔴 r5 #3: una reactivación que SÍ terminó (aunque su bitácora falte) no deja marca: no se toca', async () => {
     const v = await negocio()
     await equipo(v, [StaffRole.OWNER])
-    const { vfId, subscriptionId } = await conProDeStripe(v)
-    await bitacora(v, vfId, 'PLAN_CANCEL_SCHEDULED', subscriptionId, new Date(Date.now() - 2 * DIA))
-    await bitacora(v, vfId, 'PLAN_REACTIVATED', subscriptionId, new Date(Date.now() - DIA))
+    await conProDeStripe(v)
     await crear(v)
     expect((await vigilarNegocio(v)).renovacionDetenida).toBe(false)
     expect(mockProgramar).not.toHaveBeenCalled()
   }, 30_000)
 
-  it('un Pro que siempre renovó (sin fin programado) con una cortesía encima no se toca', async () => {
+  it('una marca vieja seguida de una reactivación que sí terminó es legítima: no se toca', async () => {
     const v = await negocio()
     await equipo(v, [StaffRole.OWNER])
-    await conProDeStripe(v)
+    const { vfId, subscriptionId } = await conProDeStripe(v)
+    await bitacora(v, vfId, MARCA, subscriptionId, new Date(Date.now() - 3 * MIN))
+    await bitacora(v, vfId, 'PLAN_REACTIVATED', subscriptionId, new Date(Date.now() - 2 * MIN))
+    await crear(v)
+    expect((await vigilarNegocio(v)).renovacionDetenida).toBe(false)
+    expect(mockProgramar).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('el plan local llegó mucho después de la marca (Stripe ya renovaba antes): coexistencia legítima, no se toca', async () => {
+    const v = await negocio()
+    await equipo(v, [StaffRole.OWNER])
+    const { vfId, subscriptionId } = await conProDeStripe(v)
+    await bitacora(v, vfId, MARCA, subscriptionId, new Date(Date.now() - 2 * HORA))
     await crear(v)
     expect((await vigilarNegocio(v)).renovacionDetenida).toBe(false)
     expect(mockProgramar).not.toHaveBeenCalled()
@@ -220,7 +244,7 @@ describe('ninguna renovación clásica reactivada a destiempo encima de un plan 
     const v = await negocio()
     await equipo(v, [StaffRole.OWNER])
     const { vfId, subscriptionId } = await conProDeStripe(v)
-    await bitacora(v, vfId, 'PLAN_CANCEL_SCHEDULED', subscriptionId, new Date(Date.now() - DIA))
+    await bitacora(v, vfId, MARCA, subscriptionId, new Date(Date.now() - 2 * MIN))
     await crear(v, { startsAt: new Date(Date.now() - 40 * DIA), endsAt: new Date(Date.now() - 5 * DIA) })
     expect((await vigilarNegocio(v)).renovacionDetenida).toBe(false)
     expect(mockProgramar).not.toHaveBeenCalled()

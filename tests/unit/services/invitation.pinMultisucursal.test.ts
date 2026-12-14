@@ -86,6 +86,8 @@ jest.mock('../../../src/services/access/seatCap.service', () => ({
   assertCanAddSeatsBulk: jest.fn().mockResolvedValue(undefined),
   lockSeatCap: jest.fn().mockResolvedValue(undefined),
 }))
+// Planes libres (D8): reactivar una fila inactiva pregunta si ahí manda un contrato local; aquí no hay ninguno.
+jest.mock('../../../src/services/planesLibres/planQueManda', () => ({ contratosNuevosQueMandan: jest.fn().mockResolvedValue(new Map()) }))
 
 import { acceptInvitation } from '../../../src/services/invitation.service'
 
