@@ -351,6 +351,14 @@ describe('computeSalesByChannel', () => {
     expect(sqlDeCobros).toContain(`AND ${sqlPaymentIsNotReservationPrepayment('p').sql}`)
   })
 
+  it('🔴 c2 #5 · el reverso de «Deshacer llegada» no cuenta como devolución del canal (como la cabecera)', async () => {
+    const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]) }
+    await computeSalesByChannel('v', new Date(), new Date(), { db: db as never })
+    const [sqlDeCobros] = db.$queryRawUnsafe.mock.calls[1] as [string]
+    const lateral = sqlDeCobros.slice(sqlDeCobros.indexOf('CROSS JOIN LATERAL'), sqlDeCobros.indexOf(') devolucion'))
+    expect(lateral).toContain(sqlPaymentIsNotReservationPrepayment('p').sql)
+  })
+
   it('sin anticipo la columna llega NULL y nada cambia', async () => {
     const cuentas = [
       {

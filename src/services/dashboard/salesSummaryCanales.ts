@@ -393,7 +393,9 @@ export async function computeSalesByChannel(
       ${marcasDe('o')}
       LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
       CROSS JOIN LATERAL (
-        SELECT (p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}) AS cuenta
+        -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
+        SELECT (p.type = 'REFUND' AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${sqlOrdenSinTarjetasTexto('o.id')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p').sql}) AS cuenta
       ) devolucion
       WHERE p."venueId" = $1
         AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}

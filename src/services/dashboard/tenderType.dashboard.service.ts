@@ -37,6 +37,7 @@ import {
   RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
   isReservationPrepaymentTenderKind,
 } from '../reservation/reservationPrepaymentPredicates'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 
 /** SAT c_FormaPago codes accepted for a tender type. '99 Por definir' is excluded on purpose. */
 const VALID_SAT_FORMA_PAGO = new Set([
@@ -604,7 +605,8 @@ export async function getTenderCommissionsReport(
     tenderTypeId: { not: null },
     status: 'COMPLETED' as const,
     createdAt: { gte: from, lte: to },
-    AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+    // hz:fa9494ad:D14: «Pagado en línea» y su reverso tampoco son un tipo de pago del día: lo pagó la clienta al reservar.
+    AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
   }
   // 🔴 `{ not: 'REFUND' }`, NO `'REGULAR'`: la venta rápida del mostrador se guarda como
   // `FAST`, y es justo donde más se usan los tipos propios. Filtrar por REGULAR mostraba

@@ -86,6 +86,35 @@ describe('Resumen de ventas · «Pagado en línea» (hz:fa9494ad:D14)', () => {
     for (const sql of delEstado) expect(sql).toContain(sqlPaymentIsNotReservationPrepayment('p').sql)
   })
 
+  // Codex c2 #5: «Deshacer llegada» escribe un REFUND interno del anticipo (sin dinero que salga). Si un efectivo tardío reabre esa
+  // cuenta, la cuenta vuelve a estar viva y el reverso entraría a «Devoluciones». La base contesta como Postgres: sin la marca que lo
+  // excluye, el agregado de devoluciones lo trae.
+  const excluyeAlAnticipo = (where: unknown) => JSON.stringify(where).includes('{"not":"RESERVATION_PREPAYMENT"}')
+
+  it('🔴 c2 #5 · el reverso del anticipo no es una devolución: no baja «Ventas netas» ni «Total cobrado» (cabecera)', async () => {
+    ;(prismaMock.payment.aggregate as jest.Mock).mockImplementation(async ({ where }: { where: unknown }) =>
+      excluyeAlAnticipo(where)
+        ? { _sum: { amount: null, tipAmount: null, reopenedAmount: null, reopenedTipAmount: null }, _count: 0 }
+        : { _sum: { amount: -50, tipAmount: 0, reopenedAmount: 0, reopenedTipAmount: 0 }, _count: 1 },
+    )
+    const { summary } = await getSalesSummary('venue-1', { startDate: FROM, endDate: TO, timezone: TZ })
+    expect(summary.refunds).toBe(0)
+    expect(summary.refundCount).toBe(0)
+    expect(summary.netSales).toBe(116)
+    expect(summary.totalCollected).toBe(66)
+  })
+
+  it('🔴 c2 #5 · ni en las barras por periodo', async () => {
+    const delReverso = sqlPaymentIsNotReservationPrepayment('"Payment"').sql
+    const base = (prismaMock as any).$queryRawUnsafe.getMockImplementation()
+    ;(prismaMock as any).$queryRawUnsafe.mockImplementation(async (sql: string, ...args: unknown[]) =>
+      sql.includes('as refunds') ? (sql.includes(delReverso) ? [] : [{ period: DIA_12, refunds: 50 }]) : base(sql, ...args),
+    )
+    const r = await getSalesSummary('venue-1', { startDate: FROM, endDate: TO, timezone: TZ, reportType: 'days' })
+    expect(r.byPeriod![0].metrics.refunds).toBe(0)
+    expect(r.byPeriod![0].metrics.netSales).toBe(116)
+  })
+
   it('regresión: sin anticipo, «Total cobrado» sigue siendo las ventas netas', async () => {
     ;(prismaMock as any).$queryRawUnsafe.mockImplementation(async (sql: string) =>
       sql.includes('AS subtotal') ? [{ subtotal: 116 }] : sql.includes('AS tips') ? [{ tips: 0, cobros: 1 }] : [],

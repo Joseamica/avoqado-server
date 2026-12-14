@@ -1,5 +1,9 @@
 import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
-import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '../reservation/reservationPrepaymentMarks'
+import {
+  SQL_LATERAL_DEL_ANTICIPO,
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsNotReservationPrepayment,
+} from '../reservation/reservationPrepaymentMarks'
 /**
  * Sales Summary Dashboard Service
  *
@@ -1499,7 +1503,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     where: enElRango({
       venueId,
       type: 'REFUND' as const,
-      ...paymentLevelFilter,
+      // hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero; si la cuenta se reabre, no es devolución.
+      AND: [...filtrosDePago, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       // Tarjetas de regalo: la cancelación de una venta de tarjetas no es devolución de mercancía (resta de «tarjetas cargadas»).
       // El REFUND de un cobro con saldo SÍ se queda: devuelve mercancía.
       // Codex r3 #1 (pedidos en línea): la devolución de una cuenta que NO cuenta como venta (cancelada o borrada) tampoco se
@@ -3050,6 +3055,8 @@ async function calculateTimePeriodMetrics(
     WHERE "venueId" = $1
       AND ${rangoHoraReal}
       AND type = 'REFUND'
+      -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
+      AND ${sqlPaymentIsNotReservationPrepayment('"Payment"').sql}
       ${
         isFiltered
           ? // D16.2 (carril F, Codex r6): en la vista de movimientos sólo lo que de verdad salió, como la cabecera.

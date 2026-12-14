@@ -196,7 +196,8 @@ it('separa monedas en el resumen general sin inventar conversión ni sumar MXN c
       expect.objectContaining({ currency: 'USD', gross: 50 }),
     ]),
   )
-  // ventas, tarjetas cargadas y el dinero de tarjetas por comercio: tres consultas, nunca una por sucursal
-  expect(mockGroupBy).toHaveBeenCalledTimes(3)
+  // ventas, tarjetas cargadas, el dinero de tarjetas por comercio y lo pagado en línea (hz:fa9494ad:D14): cuatro consultas, nunca
+  // una por sucursal
+  expect(mockGroupBy).toHaveBeenCalledTimes(4)
   expect(out.completedCount).toBe(3)
 })

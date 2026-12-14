@@ -14,6 +14,7 @@ import { hasPermission } from '@/services/access/access.service'
 // El carril del reembolso: la MISMA definición que usan los cuatro canales de
 // cobro, para que el MCP no pueda contradecir al saldo persistido.
 import { summarizeRefunds } from '@/services/shared/orderBalance'
+import { isReservationPrepaymentTenderKind } from '@/services/reservation/reservationPrepaymentPredicates'
 import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
 import { FUERA_LA_CUENTA_UNIDA } from '@/services/shared/cuentaUnida'
 import AppError from '@/errors/AppError'
@@ -54,6 +55,10 @@ const ORDER_TYPE_MAP: Record<string, OrderType> = {
 //   - all venues     → restrict to the venues where the caller actually holds orders:read,
 //     so a low-role staffer can't reconstruct org-wide revenue via search_orders/list.
 // Exportado para que `voided_items` (voidedItems.ts) use EXACTAMENTE la misma regla de alcance.
+// hz:fa9494ad:D14: el reverso de «Deshacer llegada» no le regresó dinero a nadie (el anticipo vuelve a la reserva): no es devolución.
+const sinReversoDelAnticipo = <P extends { type: string | null; tenderType?: { systemKind: string | null } | null }>(pagos: readonly P[]) =>
+  pagos.filter(p => !(p.type === 'REFUND' && isReservationPrepaymentTenderKind(p.tenderType?.systemKind)))
+
 export const orderReadableVenuesFor =
   (guard: ReturnType<typeof createGuard>, scope: McpScope) =>
   (venueId?: string): string[] => {
@@ -188,7 +193,14 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
           // pagos COMPLETED, no el pago entero. El array no sale en la respuesta.
           payments: {
             where: { status: TransactionStatus.COMPLETED },
-            select: { amount: true, tipAmount: true, type: true, reopenedAmount: true, reopenedTipAmount: true },
+            select: {
+              amount: true,
+              tipAmount: true,
+              type: true,
+              reopenedAmount: true,
+              reopenedTipAmount: true,
+              tenderType: { select: { systemKind: true } },
+            },
           },
         },
         orderBy: { createdAt: 'desc' },
@@ -201,7 +213,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
       return text({
         count: orders.length,
         orders: orders.map(({ payments, ...rest }) => {
-          const refunds = summarizeRefunds(payments)
+          const refunds = summarizeRefunds(sinReversoDelAnticipo(payments))
           return { ...rest, refundState: refunds.refundState, refundedAmount: Number(refunds.refundedAmount) }
         }),
       })
@@ -326,6 +338,8 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
               reopenedTipAmount: true,
               // Redondeo de efectivo (pesos con signo): lo que entró al cajón de más o de menos; la venta (`amount`) sigue exacta.
               cashRoundingAmount: true,
+              // Sólo para el carril del reembolso (hz:fa9494ad:D14); no sale en la respuesta.
+              tenderType: { select: { systemKind: true } },
             },
           },
         },
@@ -354,7 +368,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
       // saldo no se reabre, así que `paymentStatus` sigue diciendo PAID y sin
       // esto el reembolso sería invisible salvo leyendo los pagos uno por uno.
       // Sólo los COMPLETED devuelven dinero. Pesos, como todo el MCP.
-      const refunds = summarizeRefunds((order.payments ?? []).filter(p => p.status === TransactionStatus.COMPLETED))
+      const refunds = summarizeRefunds(sinReversoDelAnticipo((order.payments ?? []).filter(p => p.status === TransactionStatus.COMPLETED)))
       // 🔴 Encargo 04edc5 (founder «C»): la cortesía de Mesas (renglón en $0) no está en el descuento guardado de la orden; la de
       // Mostrador sí. «Descuentos y cortesías», como los reportes (`salesGiveaways.ts`, Square): igual con las dos. Pesos.
       const cortesiasFueraDeLaCabecera = (order.items ?? []).reduce(
@@ -365,6 +379,7 @@ export function registerOrderTools(server: McpServer, scope: McpScope) {
         found: true,
         order: {
           ...order,
+          payments: (order.payments ?? []).map(({ tenderType: _soloParaElCarril, ...pago }) => pago),
           // Aditivo (pesos): lo descontado y lo regalado de la venta, con las dos formas de guardar la cortesía y el regalo de los
           // combos (que tampoco vive en la cabecera), como `foldGiveawaysIntoSummary` (Codex p2 #4).
           discountsAndComps: Number(

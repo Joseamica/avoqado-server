@@ -26,6 +26,7 @@ import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client
 import { lineModifiersSql, lineRevenueAsChargedSql } from '../services/dashboard/lineRevenue'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
+import { sqlPaymentIsNotReservationPrepayment } from '../services/reservation/reservationPrepaymentMarks'
 import { FRONTEND_URL } from '../config/env'
 import { zonaValida } from '../utils/datetime'
 import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../utils/diaDeNegocio'
@@ -748,6 +749,8 @@ export async function getOrderSourcesBreakdown(
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}
       AND p.type = 'REFUND'
+      -- hz:fa9494ad:D14 (Codex c2 #5): the reverse of «Deshacer llegada» returns no money, like the headline.
+      AND ${sqlPaymentIsNotReservationPrepayment('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
       AND o.status NOT IN ('CANCELLED', 'DELETED')
       AND ${sqlOrdenSinTarjetas('o.id')}
