@@ -259,7 +259,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       prismaMock.venue.findUniqueOrThrow.mockResolvedValue(convertido as never)
     })
 
-    it('ya no es demo y TIENE su PRUEBA → éxito con yaExistia, sin limpiar; sólo vuelve a ajustar el equipo (r18 #3)', async () => {
+    it('ya no es demo y TIENE su PRUEBA → éxito con yaExistia, sin limpiar; y si el equipo cabe no toma candados (r19 #4)', async () => {
       prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
       prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
       const r = await convertir({ planId: 'BASICO_2' })
@@ -269,8 +269,21 @@ describe('convertDemoVenue con planId (prueba local)', () => {
         pruebaLocal: { id: contrato.id, planId: 'BASICO_2', yaExistia: true },
       })
       expect(mockCleanDemoData).not.toHaveBeenCalled()
-      expect(tomarCandadosDelPlan).toHaveBeenCalledTimes(1) // el ajuste del equipo, idempotente
+      expect(tomarCandadosDelPlan).not.toHaveBeenCalled() // sin tope (o cabe): ni candados
       expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE_ID, tipo: 'PRUEBA' } })
+    })
+
+    // Codex b1b r18 #3 / r19 #5: si el primer intento no alcanzó a ajustar el equipo, el reintento lo hace (también en la gracia).
+    it('🔴 ya convertida con PRUEBA vigente y el equipo NO cabe → el reintento ajusta el equipo antes de contestar', async () => {
+      prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
+      prismaMock.contratoLocal.findFirst.mockResolvedValue({ ...prueba, endsAt: new Date(Date.now() - 86_400_000) } as never) // en su gracia
+      ;(topeDeUsuarios as jest.Mock).mockResolvedValue(1)
+      prismaMock.staffVenue.count.mockResolvedValue(2 as never)
+      prismaMock.invitation.count.mockResolvedValue(0 as never)
+      transaccion()
+      const r = await convertir({ planId: 'BASICO_2' })
+      expect(r).toMatchObject({ pruebaLocal: { yaExistia: true } })
+      expect(ajustarEquipoEn).toHaveBeenCalledWith(expect.anything(), VENUE_ID, { cap: 1 })
     })
 
     it('ya no es demo y SIN PRUEBA → el 400 de hoy', async () => {

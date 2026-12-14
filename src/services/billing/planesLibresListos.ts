@@ -19,6 +19,8 @@
  *  - B4 hace que el tope de Gratis (`getVenueSeatCap` y `assertCanAddSeatsBulk` en `seatCap.service.ts`) lea su plan, y sólo
  *    entonces se quita la regla de `problemasDeLaOfertaV2` que deja los usuarios de Gratis en `FREE_TIER_SEAT_CAP` (Codex código
  *    r3 #1: hoy B4 sólo cambia el tope de los contratos locales e híbridos);
+ *  - D8: el escritor de los contratos híbridos v2 (E2) llama `marcarQueHayContratosNuevos()` (planQueManda.ts): el POS no vuelve a
+ *    preguntar si hay contratos nuevos después del arranque;
  *  - D8: con planes libres nadie vuelve solo cuando el tope sube (una prueba, una cortesía o una conversión de demo; rumbo B de
  *    hz:4f44541a:D13). La dueña los regresa con «Volver a activarlas» de Equipo, que llega con D13: no se prende sin ella en develop.
  *

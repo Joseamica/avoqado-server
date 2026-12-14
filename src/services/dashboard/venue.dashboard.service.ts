@@ -82,10 +82,10 @@ import {
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
-import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
+import { cobroEnCursoSiVencio, finDeGraciaDe, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
-import { topeDeUsuarios } from '../access/seatCap.service'
+import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1431,6 +1431,14 @@ export async function convertDemoVenue(
           aceptacion: null,
         }
 
+  // D8 (Codex b1b r19 #3): con la prueba, el equipo se ajusta ANTES del aviso de documentos (un correo lento no lo retrasa); si falla,
+  // el aviso sale igual y el error después.
+  let errorDelAjuste: unknown
+  if (pruebaPedida)
+    await ajustarElEquipoALaPrueba(venueId).catch(e => {
+      errorDelAjuste = e
+    })
+
   logger.info('Demo venue successfully converted to real with KYC documents', {
     venueId: updatedVenue.id,
     venueName: updatedVenue.name,
@@ -1448,9 +1456,9 @@ export async function convertDemoVenue(
     logger.error('Failed to notify superadmins about new KYC submission', { error: notifyError, venueId })
   }
 
-  // D8 (Codex b1b r18 #2 y #3): con la prueba, el ajuste del equipo DESPUÉS del aviso de documentos (la conversión ya quedó en la
-  // limpieza). Si falla, sale el error y el reintento de la dueña lo vuelve a hacer (la respuesta de C4 ajusta antes de contestar).
-  if (pruebaPedida) await ajustarElEquipoALaPrueba(venueId)
+  // D8 (Codex b1b r18 #2/#3, r19 #3): con la prueba, el error del ajuste del equipo (que ya corrió, antes del aviso) sale DESPUÉS del
+  // aviso de documentos: la conversión ya quedó en la limpieza y el reintento de la dueña vuelve a ajustar.
+  if (errorDelAjuste) throw errorDelAjuste
 
   // 🎯 STRIPE INTEGRATION: Create trial subscriptions for selected features
   // 🔴 Venta suelta CERRADA (founder, 21-sep): el asistente ya no manda sueltas, pero la API las aceptaba.
@@ -1622,9 +1630,16 @@ async function ajustarElEquipoALaPrueba(venueId: string): Promise<void> {
 async function conversionYaHechaConLaPrueba(venueId: string) {
   const prueba = await prisma.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
   if (!prueba) return null
-  // Codex b1b r18 #3: si la primera vez falló el ajuste del equipo, el reintento lo vuelve a hacer (si ya cabe, no cambia nada). Sólo con
-  // la prueba vigente: una vencida ya no da su tope.
-  if (!prueba.endedAt && prueba.endsAt > new Date()) await ajustarElEquipoALaPrueba(venueId)
+  // Codex b1b r18 #3, r19 #4/#5: si la primera vez falló el ajuste del equipo, el reintento lo vuelve a hacer, sólo si de verdad no cabe
+  // (sin candados si ya cabe) y mientras la prueba siga dando su tope (también en su gracia).
+  const ahora = new Date()
+  if (!prueba.endedAt && finDeGraciaDe(prueba.tipo, prueba.endsAt) > ahora) {
+    const tope = await topeDeUsuarios(venueId, ahora)
+    if (tope !== null) {
+      const [activos, pendientes] = await Promise.all([getActiveSeatCount(venueId), getPendingInvitationCount(venueId)])
+      if (activos + pendientes > tope) await ajustarElEquipoALaPrueba(venueId)
+    }
+  }
   const venue = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
   return {
     ...venue,

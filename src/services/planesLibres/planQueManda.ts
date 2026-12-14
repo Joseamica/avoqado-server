@@ -446,10 +446,11 @@ export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prism
 // ---------------------------------------------------------------------------------------------------------------------
 // ¿Existe ALGÚN contrato nuevo en la base? (D8, Codex b1b r12–r15: el POS)
 // ---------------------------------------------------------------------------------------------------------------------
-// Memoria del proceso (una sola instancia): se carga al arrancar (`cargarSiHayContratosNuevos`, server.ts), se pone en «sí» al crear
-// uno (`crearContratoLocal`) y, mientras sea «no», se vuelve a mirar en segundo plano cada minuto (un contrato híbrido v2 lo crea otro
-// camino). Con el interruptor apagado no existe ninguno: el lector caliente del POS (`getVenuePlanInfo`) hace las lecturas de develop.
-// Sin cargar (null: no arrancó el servidor o la carga falló) se contesta «sí», el camino seguro: leer.
+// Memoria del proceso (una sola instancia): se carga UNA vez al arrancar (`cargarSiHayContratosNuevos`, server.ts) y se pone en «sí» al
+// crear uno (`crearContratoLocal`; E2, el escritor de los contratos híbridos v2, debe llamar `marcarQueHayContratosNuevos`). Con «no»
+// ya no se vuelve a consultar (Codex b1b r19 #1: ni una consulta de más mientras no exista ninguno). Si la carga del arranque falló, se
+// reintenta cada minuto hasta saberlo. Con el interruptor apagado no existe ninguno: el lector caliente del POS (`getVenuePlanInfo`) hace
+// las lecturas de develop.
 let hayContratosNuevos: boolean | null = null
 let revisadoEn = 0
 let cargaPedida = false
@@ -458,6 +459,13 @@ const REVISAR_CADA_MS = 60_000
 
 export function marcarQueHayContratosNuevos(): void {
   hayContratosNuevos = true
+}
+
+/** Para las pruebas: la memoria como recién arrancado el proceso (como `reiniciarCursorDelVigilante`). */
+export function olvidarContratosNuevos(): void {
+  hayContratosNuevos = null
+  revisadoEn = 0
+  cargaPedida = false
 }
 
 export function cargarSiHayContratosNuevos(): Promise<void> {
@@ -482,13 +490,13 @@ export function cargarSiHayContratosNuevos(): Promise<void> {
 }
 
 /**
- * Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. Mientras no sea «sí», se vuelve a mirar cada minuto. Si todavía no
- * se sabe porque la carga del arranque falló, contesta «no» por ahora y la vuelve a pedir (Codex b1b r18 #1: el POS nunca espera esa
+ * Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. Si todavía no se sabe porque la carga del arranque falló,
+ * contesta «no» por ahora y la vuelve a pedir cada minuto (Codex b1b r18 #1: el POS nunca espera esa
  * carga; con contratos y la base recién recuperada, una sola respuesta del plan sale como la de develop). Sin carga pedida (sin servidor,
  * en pruebas), «sí».
  */
 export function quizasHayContratosNuevos(): boolean {
-  if (hayContratosNuevos !== true && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
+  if (hayContratosNuevos === null && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
   if (hayContratosNuevos === null) return !cargaPedida
   return hayContratosNuevos
 }
