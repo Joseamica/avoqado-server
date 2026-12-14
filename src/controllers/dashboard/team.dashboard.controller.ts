@@ -125,6 +125,8 @@ export async function inviteTeamMember(req: Request, res: Response, next: NextFu
       // Caller's role resolved for THIS venue by checkPermission('teams:invite').
       // Used to block inviting someone at or above the inviter's level.
       callerRole: (req as any).resolvedRole,
+      // De dónde viene la sesión: Propietario o «todas», sólo desde la sesión de la persona (hz:f65dda20:D3).
+      sesion: req.authContext,
     })
 
     res.status(201).json({
@@ -180,7 +182,8 @@ export async function removeTeamMember(req: Request, res: Response, next: NextFu
     const venueId: string = req.params.venueId
     const teamMemberId: string = req.params.teamMemberId
 
-    await teamService.removeTeamMember(venueId, teamMemberId)
+    // resolvedRole = rol de quien pide en ESTA sede (lo pone checkPermission('teams:delete')).
+    await teamService.removeTeamMember(venueId, teamMemberId, (req as any).resolvedRole)
 
     res.status(200).json({
       message: 'Team member removed successfully',
@@ -214,6 +217,8 @@ export async function quitarDactilar(req: Request, res: Response, next: NextFunc
       quitadaPorStaffVenueId: await quienAutoriza({ venueId, staffId }),
       // …y la bitácora la nombra igual aunque no tenga ficha aquí (nunca `staffId: null` con el actor conocido).
       actorStaffId: staffId,
+      // Nadie le quita la huella a alguien de rango mayor (hz:4f44541a:D3); resolvedRole lo pone checkPermission('teams:update').
+      rolDeQuienQuita: (req as any).resolvedRole,
       por: 'dashboard',
     })
     res.status(200).json(r)
@@ -262,7 +267,13 @@ export async function resendInvitation(req: Request, res: Response, next: NextFu
       return
     }
 
-    await teamService.resendInvitation(venueId, invitationId, invitedById)
+    await teamService.resendInvitation(
+      venueId,
+      invitationId,
+      invitedById,
+      (req as any).resolvedRole ?? req.authContext?.role,
+      req.authContext,
+    )
 
     res.status(200).json({
       message: 'Invitation resent successfully',

@@ -17,7 +17,13 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
-jest.mock('@/services/dashboard/team.dashboard.service', () => ({ inviteTeamMember: (...a: unknown[]) => mockInvite(...(a as [])) }))
+const mockPuedeDarDueno = jest.fn()
+jest.mock('@/services/dashboard/team.dashboard.service', () => ({
+  inviteTeamMember: (...a: unknown[]) => mockInvite(...(a as [])),
+  puedeInvitarComoDuenaDeLaOrg: (...a: unknown[]) => mockPuedeDarDueno(...(a as [])),
+  SOLO_EL_DUENO_DE_LA_ORG:
+    'Sólo el dueño de la organización puede invitar a otro Propietario o dar acceso a todas las sucursales. Pídeselo al dueño.',
+}))
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { staffVenue: { findMany: jest.fn() } } }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
@@ -79,6 +85,32 @@ describe('invite_staff (critical write, confirm-gated)', () => {
   it('does not offer superadmin as a role option', () => {
     // the enum on the tool excludes superadmin — a sanity guard on the role map
     expect(['owner', 'admin', 'manager', 'cashier', 'waiter', 'kitchen', 'host', 'viewer']).not.toContain('superadmin')
+  })
+
+  it('hz:f65dda20:D3 · le pasa al servicio el rol de quien llama, para que revise rango y dueña de la organización', async () => {
+    scope.perVenueAccess.set('v1', { role: 'OWNER' } as never)
+    mockPuedeDarDueno.mockResolvedValueOnce(true)
+    mockInvite.mockResolvedValueOnce({ invitation: { id: 'inv-1' }, emailSent: true, isTPVOnly: false })
+    await call({ ...base, role: 'owner', confirm: true })
+    expect(mockPuedeDarDueno).toHaveBeenCalledWith('v1', 's1', 'OWNER')
+    expect(mockInvite).toHaveBeenCalledWith('v1', 's1', expect.objectContaining({ role: 'OWNER', callerRole: 'OWNER' }))
+  })
+
+  it('hz:f65dda20:D3 · la dueña de UNA sucursal ya en la vista previa sabe que no puede dar Propietario (Codex r1)', async () => {
+    scope.perVenueAccess.set('v1', { role: 'OWNER' } as never)
+    mockPuedeDarDueno.mockResolvedValue(false)
+    for (const confirm of [undefined, true]) {
+      const out = parse(await call({ ...base, role: 'owner', confirm }))
+      expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/Sólo el dueño de la organización/) })
+      expect(out.requiresConfirmation).toBeUndefined()
+    }
+    expect(mockInvite).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
+  })
+
+  it('hz:f65dda20:D3 · con otro rol no pregunta por la dueña de la organización', async () => {
+    await call(base)
+    expect(mockPuedeDarDueno).not.toHaveBeenCalled()
   })
 
   it('enforces the role ceiling — an ADMIN cannot grant OWNER (above their own role)', async () => {

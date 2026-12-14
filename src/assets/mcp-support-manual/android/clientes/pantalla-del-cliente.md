@@ -7,7 +7,7 @@ task: pantalla-del-cliente
 requiredPermissions: []
 versionMin: 2.18.4
 sourceRepo: avoqado-android
-sourceRef: 40748df76511783f354a8ec6aa34ef9ff7ea5627
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 keywords:
   - pantalla del cliente
   - segunda pantalla
@@ -47,4 +47,4 @@ Sirve en aparatos con segunda pantalla para el cliente. En reposo dice «Bienven
 - Desde la 2.25.65: la coach checa su propia entrada y salida en el kiosco: toca *Coach*, escribe su PIN y toca *Registrar* (guía «Checar entrada y salida de la coach en el kiosco de check-in»).
 - Desde la 2.25.65: *Comprar paquete* (al pie del kiosco) enseña los paquetes: la alumna elige uno, escribe su teléfono y paga escaneando el QR con su celular («Escanea para pagar»). Al terminar, su celular dice «Compra confirmada» con su folio. Además se le manda la confirmación por correo si dio su correo al pagar, y por WhatsApp si su teléfono ya estaba registrado en el negocio; si no le llegó, en el mostrador se ve si sus clases ya quedaron. Si sigue frente al kiosco, ahí ve «Compra confirmada» con el paquete, el folio, sus clases, la vigencia y el total; *Listo* regresa al inicio del kiosco y, si nadie lo toca, regresa solo a los 20 segundos.
 - Si el celular dice «Recibimos tu pago. Tus clases se están registrando», el pago sí entró: que espere un momento o toque *Volver a revisar*. «No pudimos confirmar todavía» no quiere decir que no se cobró: que toque *Volver a revisar* en un momento. Si sigue igual, que pregunte en el mostrador con el teléfono con que compró: ahí se ve si sus clases ya quedaron. La referencia sólo sale en «Recibimos tu pago … Referencia XXXX».
-- Desde la 2.25.65: en «Compra confirmada», *Imprimir recibo* sale sólo si el aparato tiene impresora integrada; al tocarlo dice «Se mandó a imprimir». Si falla: «No se pudo imprimir. Tu recibo está en tu celular».
+- Desde la 2.25.65: en «Compra confirmada», *Imprimir ticket* sale sólo si el aparato tiene impresora integrada; al tocarlo dice «Se mandó a imprimir». Si falla: «No se pudo imprimir. Tu recibo está en tu celular».

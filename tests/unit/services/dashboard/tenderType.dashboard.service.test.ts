@@ -358,7 +358,7 @@ describe('tenderType.dashboard.service', () => {
       } as any)
 
       await expect(resolveTenderForCharge(VENUE, 'tt-1', 2)).rejects.toThrow(
-        'El tipo de pago "Transferencia" ya no está disponible en el punto de venta. Refresca los tipos de pago y elige otro.',
+        'La forma de pago "Transferencia" ya no está disponible en el punto de venta. Refresca las formas de pago y elige otra.',
       )
       expect(prismaMock.venueTenderTypeRevision.findFirst).not.toHaveBeenCalled()
     })

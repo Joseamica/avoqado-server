@@ -18,7 +18,7 @@ export const VOID_ITEM_NOT_TABLE = 'ORDER_ITEM_VOID_NOT_TABLE'
 export const VOID_ITEM_PROMOTION = 'ORDER_ITEM_VOID_PROMOTION'
 /** El mismo texto que pone en gris el POS (`PROMOCION_SIN_ANULAR` de ANDROID). */
 export const PROMOCION_NO_SE_ANULA_SUELTA =
-  'Es parte de una promoción y no se anula suelto. Puedes darlo de cortesía o anular la cuenta completa.'
+  'Es parte de una promoción y no se cancela suelto. Puedes darlo de cortesía o cancelar la cuenta completa.'
 
 export async function voidOrderItem(params: {
   venueId: string
@@ -29,7 +29,7 @@ export async function voidOrderItem(params: {
   expectedVersion?: number
 }) {
   const reason = params.reason?.trim()
-  if (!reason) throw new BadRequestError('Elige el motivo para anular el producto')
+  if (!reason) throw new BadRequestError('Elige el motivo para cancelar el producto')
 
   // Lectura previa sólo para hablar en español (lo de `voidItems` sale en inglés para las TPV viejas). Lo que cuenta se vuelve a
   // revisar bajo el candado.
@@ -38,7 +38,7 @@ export async function voidOrderItem(params: {
     select: { version: true, tableId: true, items: { where: { id: params.itemId }, select: { id: true, orderPromotionId: true } } },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
-  if (!order.tableId) throw new BadRequestError('Así sólo se anulan productos de una cuenta de mesa.', VOID_ITEM_NOT_TABLE)
+  if (!order.tableId) throw new BadRequestError('Así sólo se cancelan productos de una cuenta de mesa.', VOID_ITEM_NOT_TABLE)
   const [item] = order.items
   if (!item) throw new NotFoundError('Ese producto ya no está en la cuenta. Vuelve a abrirla.')
   if (item.orderPromotionId) throw new BadRequestError(PROMOCION_NO_SE_ANULA_SUELTA, VOID_ITEM_PROMOTION)

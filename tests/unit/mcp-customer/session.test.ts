@@ -4,7 +4,9 @@ import { ACCESS_TOKEN_SECRET } from '@/config/env'
 let mockSesionViva = true
 jest.mock('@/middlewares/autenticacionOpcional.middleware', () => ({
   autenticacionOpcional: async (req: any, _res: unknown, next: () => void) => {
-    if (mockSesionViva) req.authContext = { userId: (require('jsonwebtoken').decode(req.cookies.accessToken) as any).sub }
+    // El contexto se arma como el middleware real (origen, terminal, sucursal), para que la prueba vea lo mismo que producción.
+    if (mockSesionViva)
+      req.authContext = require('@/security').buildAuthContextFromPayload(require('jsonwebtoken').decode(req.cookies.accessToken))
     next()
   },
 }))
@@ -68,5 +70,25 @@ describe('Codex ronda 9 — la sesión entrega la hora en que se emitió', () =>
     mockSesionViva = false
     const token = sign({ sub: 'staff-1', orgId: 'o1', venueId: 'v1', role: 'OWNER' })
     expect(await sesionDelDashboard({ cookies: { accessToken: token } })).toBeNull()
+  })
+})
+
+describe('hz:d37ead4e:D2 — sólo una sesión del PANEL conecta el asistente con un clic', () => {
+  const base = { sub: 'staff-1', orgId: 'o1', venueId: 'v1', role: 'OWNER' }
+
+  it.each([
+    ['abierta con PIN o correo en el POS (origen POS)', { ...base, origen: 'POS' }],
+    ['de la terminal (serial firmado)', { ...base, terminalSerialNumber: 'AVQD-0000000001' }],
+    ['de la ayuda por WhatsApp (support-personal)', { ...base, orgId: 'support-personal', venueId: 'support-personal', role: 'VIEWER' }],
+    ['«Ver como» (act)', { ...base, act: { sub: 'admin-1', role: 'SUPERADMIN' } }],
+  ])('🔴 una sesión %s no conecta: cae al inicio de sesión', async (_caso, payload) => {
+    const token = sign(payload)
+    expect(await sesionDelDashboard({ cookies: { accessToken: token } })).toBeNull()
+    expect(await staffIdFromDashboardSession({ cookies: { accessToken: token } })).toBeNull()
+  })
+
+  it('la sesión normal del panel sigue conectando', async () => {
+    const token = sign(base)
+    expect(await staffIdFromDashboardSession({ cookies: { accessToken: token } })).toBe('staff-1')
   })
 })

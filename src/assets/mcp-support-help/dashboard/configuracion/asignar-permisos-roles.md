@@ -73,7 +73,7 @@ De fábrica, todo el equipo ve en el POS y en la terminal el historial de ventas
 2. En **Órdenes**, apaga **Ver el historial de ventas de todo el equipo (POS y terminal)** y guarda.
 3. Pide a la persona cerrar sesión o cambiar de usuario para que tome el cambio.
 
-Con el permiso apagado, en **Más > Pedidos** del POS y en **Pagos** de la terminal la persona sigue viendo las cuentas pendientes de todos, para poder cobrarlas, pero de las ya pagadas sólo las que tiene a su nombre o las que ella cobró. Los reportes, la caja y el panel web tienen sus propios permisos.
+Con el permiso apagado, en **Más › Cuentas** del POS y en **Pagos** de la terminal la persona sigue viendo las cuentas pendientes de todos, para poder cobrarlas, pero de las ya pagadas sólo las que tiene a su nombre o las que ella cobró. Los reportes, la caja y el panel web tienen sus propios permisos.
 
 Quien hace reembolsos o reimprime tickets de cuentas de otros necesita conservar este permiso.
 

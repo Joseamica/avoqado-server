@@ -1684,7 +1684,7 @@ function moneyString(value: Decimal): string {
 }
 
 function shiftCloseInProgress(): ConflictError {
-  return new ConflictError('El cierre de turno ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
+  return new ConflictError('El cierre de caja ya está en proceso. Intenta de nuevo en unos momentos.', 'SHIFT_CLOSE_IN_PROGRESS')
 }
 
 async function findClosableShift(

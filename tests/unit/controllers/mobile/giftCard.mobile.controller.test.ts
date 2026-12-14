@@ -503,7 +503,7 @@ describe('cancelar la venta de una tarjeta (en tienda, el mismo día)', () => {
   ])('🔴 F6: liberar %s → 400 y la tarjeta sigue bloqueada (un timeout no prueba que el dinero no salió)', async (_caso, body) => {
     const r = await request(app).post(`${B}/gift-cards/orders/o1/release-cancel`).send(body)
     expect(r.status).toBe(400)
-    expect(r.body.message).toMatch(/comprobaste que la devolución NO se hizo/)
+    expect(r.body.message).toMatch(/comprobaste que el reembolso NO se hizo/)
     expect(liberarCancelacionDeVenta).not.toHaveBeenCalled()
   })
 })

@@ -1,8 +1,8 @@
 {
   "pagina": "android/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c7169469e9aac681501990daecf167c4e7578e2b",
-  "version": "2.25.69",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,55 +13,55 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 733,
+      "linea": 741,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 70,
-      "cita": "CURRENT(\"Turno en curso\"),"
+      "linea": 76,
+      "cita": "CURRENT(\"Caja actual\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 873,
-      "cita": "text = \"Abrir caja\","
+      "linea": 908,
+      "cita": "\"Abrir caja\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
-      "linea": 80,
-      "cita": "label = { Text(\"Monto inicial ($)\") },"
+      "linea": 40,
+      "cita": "etiquetaDelCampo: String = \"Monto inicial ($)\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt",
-      "linea": 106,
-      "cita": "text = \"Abrir caja\","
+      "linea": 132,
+      "cita": "\"Abrir caja\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1090,
+      "linea": 1126,
       "cita": "text = if (isPrintingCorte) \"Imprimiendo…\" else \"Corte parcial\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 823,
+      "linea": 852,
       "cita": "onPrintPartial = { showPartialReport = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1111,
+      "linea": 1147,
       "cita": "text = \"Cerrar caja\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 195,
+      "linea": 207,
       "cita": "label = { Text(\"Conteo real ($)\") },"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 117,
+      "linea": 122,
       "cita": "text = \"Cerrar caja\","
     },
     {
@@ -103,19 +103,19 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 163,
+      "linea": 189,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 507,
+      "linea": 551,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 271,
+      "linea": 276,
       "cita": "showDailyReport = true"
     }
   ],
@@ -136,22 +136,22 @@
     {
       "afirmacion": "La apertura se guarda en Room y en la cola del cajón ANTES de tocar la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2042
+      "linea": 2373
     },
     {
       "afirmacion": "Texto «Caja abierta sin conexión: se sincronizará al recuperar la red»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1640
+      "linea": 1676
     },
     {
       "afirmacion": "El cierre se guarda y se encola antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2648
+      "linea": 3060
     },
     {
       "afirmacion": "El corte de un cierre sin confirmar lo dice (sinConfirmar)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 319
+      "linea": 333
     },
     {
       "afirmacion": "Texto «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»",
@@ -161,24 +161,24 @@
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 471
+      "linea": 528
     },
     {
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 701
+      "linea": 836
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 729
+      "linea": 737
     },
     {
       "ruta": "Antes: canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 381
+      "linea": 402
     }
   ],
   "aparato": {

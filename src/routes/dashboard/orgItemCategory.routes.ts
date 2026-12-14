@@ -8,6 +8,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken.middleware'
 import { verifyAccess } from '../../middlewares/verifyAccess.middleware'
+import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import * as orgCategoryService from '../../services/dashboard/orgItemCategory.dashboard.service'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 import { StaffRole } from '@prisma/client'
@@ -27,7 +28,8 @@ function requireWhiteLabelManager(req: Request, res: Response, next: NextFunctio
   }
   next()
 }
-const whiteLabelWrite = [...whiteLabelAccess, requireWhiteLabelManager]
+// Y, como valen para TODAS las sucursales, sólo la dueña de la organización (hz:f65dda20:D1).
+const whiteLabelWrite = [...whiteLabelAccess, requireWhiteLabelManager, soloElDuenoDeLaOrgCambia('ORG_CATEGORIES')]
 
 /**
  * GET /org-item-categories

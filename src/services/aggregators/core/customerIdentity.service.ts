@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { findCustomerIdByPhone } from '@/services/public/customerPhoneLookup'
 import { normalizePhoneE164 } from '@/utils/phone'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import { PassUser, Provider } from './types'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -54,7 +55,7 @@ export async function resolvePassCustomer(
   }
   if (!customerId && email) {
     const byEmail = await tx.customer.findFirst({
-      where: { venueId: p.venueId, email: { equals: email, mode: 'insensitive' } },
+      where: { venueId: p.venueId, email: mismoCorreo(email) },
       orderBy: { createdAt: 'asc' },
       select: { id: true },
     })

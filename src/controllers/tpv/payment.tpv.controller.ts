@@ -88,7 +88,7 @@ export async function recordPayment(req: Request, res: Response, next: NextFunct
     // el POS (`/mobile/...`). El servicio de cobro es compartido, así que el candado va
     // en la frontera del namespace, que es donde se sabe quién está llamando.
     if (paymentData.tenderTypeId != null) {
-      throw new BadRequestError('La terminal no maneja tipos de pago personalizados. Registra este cobro desde el punto de venta.')
+      throw new BadRequestError('La terminal no maneja formas de pago personalizadas. Registra este cobro desde el punto de venta.')
     }
 
     // Auto-inject deviceSerialNumber from JWT if not provided by client
@@ -172,7 +172,7 @@ export async function recordFastPayment(req: Request, res: Response, next: NextF
     // el POS (`/mobile/...`). El servicio de cobro es compartido, así que el candado va
     // en la frontera del namespace, que es donde se sabe quién está llamando.
     if (paymentData.tenderTypeId != null) {
-      throw new BadRequestError('La terminal no maneja tipos de pago personalizados. Registra este cobro desde el punto de venta.')
+      throw new BadRequestError('La terminal no maneja formas de pago personalizadas. Registra este cobro desde el punto de venta.')
     }
 
     // Auto-inject deviceSerialNumber from JWT if not provided by client

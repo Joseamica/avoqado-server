@@ -38,7 +38,7 @@ describe('POST …/card-refund: lo último que vio el operador', () => {
     const { expectedLatestRefundId: _sinVista, ...sinVista } = body()
     const r = await request(app).post(URL_).set('Idempotency-Key', KEY).send(sinVista)
     expect(r.status).toBe(400)
-    expect(r.body.message).toContain('Falta la última devolución que viste')
+    expect(r.body.message).toContain('Falta el último reembolso que viste')
     expect(mockRefund).not.toHaveBeenCalled()
   })
 
@@ -48,7 +48,7 @@ describe('POST …/card-refund: lo último que vio el operador', () => {
       .set('Idempotency-Key', KEY)
       .send(body({ expectedLatestRefundId: vista }))
     expect(r.status).toBe(400)
-    expect(r.body.message).toContain('La última devolución que viste')
+    expect(r.body.message).toContain('El último reembolso que viste')
     expect(mockRefund).not.toHaveBeenCalled()
   })
 
@@ -130,7 +130,7 @@ describe('POST …/card-refund: el destino (D661, Task 5)', () => {
       .set('Idempotency-Key', KEY)
       .send(body({ destino: 'CASH' }))
     expect(r.status).toBe(400)
-    expect(r.body.message).toContain('El destino de la devolución')
+    expect(r.body.message).toContain('El destino del reembolso')
     expect(mockRefund).not.toHaveBeenCalled()
   })
 

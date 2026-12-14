@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/caja/efectivo-sin-corte",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "484706674fe67844194a6f42a376bc132050e557",
-  "version": "main",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 252,
+      "linea": 253,
       "cita": "\"title\": \"Efectivo sin corte\","
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 254,
+      "linea": 255,
       "cita": "\"day\": \"Día\","
     },
     {
@@ -31,19 +31,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 257,
+      "linea": 258,
       "cita": "\"total_other\": \"{{count}} movimientos · {{amount}}\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 260,
+      "linea": 261,
       "cita": "\"time\": \"Hora del cobro\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 258,
+      "linea": 259,
       "cita": "\"viewSale\": \"Ver venta\","
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 264,
+      "linea": 265,
       "cita": "\"by\": \"Cobró\""
     },
     {
@@ -121,12 +121,12 @@
     {
       "ruta": "Vacío",
       "archivo": "src/locales/es/shifts.json",
-      "linea": 255
+      "linea": 256
     },
     {
       "ruta": "Sin shifts:read la ruta dice «Acceso denegado»",
       "archivo": "src/locales/es/common.json",
-      "linea": 675
+      "linea": 708
     },
     {
       "ruta": "En la tablet: el Cierre del día trae el total de lo que no entró a ninguna caja (fila «Sin caja»)",

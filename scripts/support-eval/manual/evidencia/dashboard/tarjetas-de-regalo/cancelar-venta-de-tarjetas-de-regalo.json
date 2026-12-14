@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6",
-  "version": "main",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -56,7 +56,7 @@
       "paso": 2,
       "archivo": "src/locales/es/giftCards.json",
       "linea": 247,
-      "cita": "\"started\": \"Tarjetas bloqueadas. Ahora devuelve el dinero desde la venta.\","
+      "cita": "\"started\": \"Tarjetas bloqueadas. Ahora reembolsa desde la venta.\","
     },
     {
       "paso": 3,
@@ -74,7 +74,7 @@
       "paso": 3,
       "archivo": "src/locales/es/giftCards.json",
       "linea": 243,
-      "cita": "\"step2\": \"Devuelve el dinero por donde se pagó: en la terminal o desde la venta.\","
+      "cita": "\"step2\": \"Reembolsa por donde se pagó: en la terminal o desde la venta.\","
     },
     {
       "paso": 4,
@@ -85,7 +85,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 295,
+      "linea": 333,
       "cita": "{t('detail.actions.issueRefund', { defaultValue: 'Emitir reembolso' })}"
     },
     {
@@ -97,20 +97,20 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 810,
+      "linea": 820,
       "cita": "\"confirm\": \"Reembolsar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/giftCards.json",
       "linea": 244,
-      "cita": "\"step3\": \"Al registrar la devolución, las tarjetas se cancelan solas.\","
+      "cita": "\"step3\": \"Al registrar el reembolso, las tarjetas se cancelan solas.\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/giftCards.json",
       "linea": 248,
-      "cita": "\"inProgressAll\": \"Cancelación en curso: las tarjetas de la venta están bloqueadas. Devuelve el dinero desde la venta.\","
+      "cita": "\"inProgressAll\": \"Cancelación en curso: las tarjetas de la venta están bloqueadas. Reembolsa desde la venta.\","
     },
     {
       "paso": 6,
@@ -128,7 +128,7 @@
       "paso": 6,
       "archivo": "src/locales/es/giftCards.json",
       "linea": 253,
-      "cita": "\"releaseCheck\": \"Comprobé que la devolución NO se hizo (la terminal la rechazó o no se intentó). Si no lo sabes, deja la tarjeta bloqueada.\","
+      "cita": "\"releaseCheck\": \"Comprobé que el reembolso NO se hizo (la terminal lo rechazó o no se intentó). Si no lo sabes, deja la tarjeta bloqueada.\","
     },
     {
       "paso": 6,
@@ -141,7 +141,7 @@
     {
       "permiso": "giftCards:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 730
+      "linea": 731
     },
     {
       "permiso": "giftCards:manage",
@@ -155,7 +155,7 @@
     {
       "ruta": "Clientes › Tarjetas de regalo",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 729
+      "linea": 730
     },
     {
       "ruta": "Ir a la venta abre la venta en Ventas",

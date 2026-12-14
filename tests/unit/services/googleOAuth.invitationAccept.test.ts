@@ -56,6 +56,7 @@ const txStaffVenueCreateMany = jest.fn()
 const txInvitationUpdate = jest.fn()
 const transactionRuns = jest.fn()
 const txQueryRaw = jest.fn().mockResolvedValue([])
+const txStaffVenueFindFirst = jest.fn().mockResolvedValue(null)
 
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
@@ -78,7 +79,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       const tx = {
         staff: { create: txStaffCreate },
         staffOrganization: { create: txStaffOrganizationCreate },
-        staffVenue: { createMany: txStaffVenueCreateMany },
+        staffVenue: { createMany: txStaffVenueCreateMany, findFirst: txStaffVenueFindFirst },
         invitation: { updateMany: txInvitationUpdate },
         $queryRaw: txQueryRaw,
       }
@@ -194,6 +195,43 @@ beforeEach(() => {
 })
 
 describe('loginWithGoogle — invitation acceptance parity with the password path', () => {
+  // hz:4f44541a:D1 (y hz:d37ead4e:D1): una invitación SUPERADMIN vieja de quien ya no es superadmin no da acceso de plataforma,
+  // tampoco al entrar por primera vez con Google (este camino no pasa por acceptInvitation).
+  describe('invitación SUPERADMIN', () => {
+    it('no crea la cuenta si quien invitó ya no es superadmin de verdad', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.SUPERADMIN })
+      txStaffVenueFindFirst.mockResolvedValue(null)
+
+      await expect(loginWithGoogle('id-token', false)).rejects.toMatchObject({
+        statusCode: 403,
+        message: 'Esta invitación ya no es válida. Pide una nueva a quien te invitó.',
+      })
+      expect(txStaffVenueFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { staffId: 'inviter-1', role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
+        }),
+      )
+      expect(txStaffCreate).not.toHaveBeenCalled()
+      expect(txStaffVenueCreateMany).not.toHaveBeenCalled()
+    })
+
+    it('sí la crea si quien invitó sigue siendo superadmin', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.SUPERADMIN })
+      state.staffAfterCreate = buildStaffAfterCreate(['venue-1'], StaffRole.SUPERADMIN)
+      txStaffVenueFindFirst.mockResolvedValue({ id: 'sv-inviter' })
+
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffVenueCreateMany.mock.calls[0][0].data[0]).toEqual(expect.objectContaining({ role: StaffRole.SUPERADMIN }))
+    })
+
+    it('a una invitación normal no le busca a quien invitó', async () => {
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffVenueFindFirst).not.toHaveBeenCalled()
+    })
+  })
+
   describe('organization role', () => {
     it('makes an OWNER invitation an OWNER at the organization level', async () => {
       state.invitation = buildInvitation({ role: StaffRole.OWNER })

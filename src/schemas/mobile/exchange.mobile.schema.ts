@@ -80,7 +80,7 @@ export const createExchangeSchema = z.object({
               .max(128, 'El identificador de la terminal no puede exceder 128 caracteres.')
               .nullish(),
             tenderTypeId: id.nullish(),
-            tenderRevision: integerSchema.nonnegative('La versión del tipo de pago no puede ser negativa.').nullish(),
+            tenderRevision: integerSchema.nonnegative('La versión de la forma de pago no puede ser negativa.').nullish(),
             cashFromNonCash: booleanSchema.optional(),
             // Saldo a favor (spec 2026-10-30 §5.4): a quién se le abona. Si falta con STORE_CREDIT, el servicio responde
             // STORE_CREDIT_CUSTOMER_REQUIRED (las apps toman el prefijo como rechazo definitivo).
@@ -130,7 +130,7 @@ export const createExchangeSchema = z.object({
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['settlement'],
-          message: 'El tipo de pago personalizado requiere su identificador y versión, y sólo se usa con TENDER.',
+          message: 'La forma de pago personalizada requiere su identificador y versión, y sólo se usa con TENDER.',
         })
       }
       if (customerId != null && method !== 'STORE_CREDIT') {
@@ -144,7 +144,7 @@ export const createExchangeSchema = z.object({
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['settlement', 'cashFromNonCash'],
-          message: 'Devolver efectivo de otro medio sólo se permite en una devolución en efectivo.',
+          message: 'Devolver efectivo de otro medio sólo se permite en un reembolso en efectivo.',
         })
       }
     }),

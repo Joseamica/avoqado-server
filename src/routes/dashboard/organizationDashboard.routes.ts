@@ -4,6 +4,7 @@
  * for the PlayTelecom/White-Label dashboard.
  */
 import { Router, Request, Response, NextFunction } from 'express'
+import { StaffRole } from '@prisma/client'
 import { esSuperadminDeLaSesion, esSuperadminReal } from '@/services/access/rolVigente'
 import { esDuenoDeEstaOrganizacionOSuperadmin, esSesionDelPanel } from '@/services/access/duenoDeEstaOrganizacion'
 import { esDuenoDeLaOrganizacion } from '@/services/staffOrganization.service'
@@ -13,6 +14,7 @@ import { authenticateTokenMiddleware } from '../../middlewares/authenticateToken
 import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgEnComandosCriticos } from '../../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import {
   soloQuienPuedeAsignarComerciosAlCrear,
   soloQuienPuedeCambiarComerciosDeLaTerminal,
@@ -577,14 +579,15 @@ router.get(
  * Update or create goals for a specific period
  * Body: { period, periodDate, salesTarget, volumeTarget }
  *
- * 🔴 Supervisor o más (antes bastaba ser miembro de la org: un cajero fijaba las metas de toda la org).
+ * 🔴 Sólo el dueño de la organización (hz:f65dda20:D1, Codex r2 #1): son las metas de «Ingresos vs Meta» de TODA la org.
+ * Antes bastaba un supervisor de UNA sucursal (y antes de eso, cualquier miembro). Ningún cliente la llama hoy.
  * Fijado en tests/unit/routes/organizationDashboard.orgWrites.routes.test.ts.
  */
 router.put(
   '/:orgId/goals',
   authenticateTokenMiddleware,
   checkOrgAccess,
-  requireOrgManager,
+  soloElDuenoDeLaOrgCambia('ORG_GOALS'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
@@ -1534,7 +1537,10 @@ router.post(
         userAgent: req.get('user-agent') ?? undefined,
       }
 
-      const data = await orgVenueAccessService.grantVenueAccessForOrg(orgId, venueId, grants, actor)
+      // El rol de quien da el acceso sale de la BASE, como en el cambio de rol de la organización: nadie da un puesto mayor al
+      // suyo, nunca SUPERADMIN siendo dueño (hz:4f44541a:D1).
+      const callerRole = (await esSuperadminDeLaSesion(authContext)) ? StaffRole.SUPERADMIN : StaffRole.OWNER
+      const data = await orgVenueAccessService.grantVenueAccessForOrg(orgId, venueId, grants, actor, callerRole)
 
       res.json({ success: true, data, message: 'Acceso otorgado' })
     } catch (error) {

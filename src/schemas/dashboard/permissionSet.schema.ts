@@ -21,6 +21,9 @@ export const UpdatePermissionSetSchema = z.object({
     permissions: z.array(z.string().min(1)).min(1, 'Se requiere al menos un permiso').optional(),
     // «Ver el historial de ventas de todo el equipo» se quitó A PROPÓSITO (ver `conHistorialDelEquipo`). No se guarda.
     withoutTeamSalesHistory: z.boolean().optional(),
+    // La lista que el editor tenía al abrirse. Si `permissions` es la misma, quien guarda no la tocó: no se escribe (una pestaña
+    // vieja no revive un permiso que otro quitó; hz:4f44541a:D3, Codex r4 #1). No se guarda.
+    basePermissions: z.array(z.string().min(1)).optional(),
     color: z
       .string()
       .regex(/^#[0-9A-Fa-f]{6}$/, 'El color debe ser un código hexadecimal válido (ej: #7C3AED)')

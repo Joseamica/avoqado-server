@@ -98,7 +98,7 @@ export async function resolveStoreCreditTenderInTx(tx: Prisma.TransactionClient,
     : null
   if (!tender || !revision) {
     throw new AppError(
-      'El tipo de pago «Saldo a favor» no está listo en este negocio. Intenta de nuevo y, si sigue, avísale a soporte de Avoqado.',
+      'La forma de pago «Saldo a favor» no está lista en este negocio. Intenta de nuevo y, si sigue, avísale a soporte de Avoqado.',
       422,
       true,
       'STORE_CREDIT_TENDER_MISSING',

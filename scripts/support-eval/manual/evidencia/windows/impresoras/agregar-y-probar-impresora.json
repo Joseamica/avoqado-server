@@ -1,31 +1,31 @@
 {
   "pagina": "windows/impresoras/agregar-y-probar-impresora",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f0c4782deae2d2d6db3ee0bbcbb9f41d39294ce2",
-  "version": "rama feat/ajustes-en-dos-columnas en 40748df7 (árbol 2.25.65-escritorio, sin publicar; sale en 2.25.66 o después)",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 824,
+      "linea": 834,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 826,
+      "linea": 836,
       "cita": "onClick = { abrirAjustes(null) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 119,
+      "linea": 123,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 121,
+      "linea": 125,
       "cita": "titulo = \"Impresoras y cajón\","
     },
     {
@@ -49,25 +49,25 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 578,
+      "linea": 585,
       "cita": "title = SeccionDeAjustes.HARDWARE.titulo,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 583,
+      "linea": 590,
       "cita": "label = \"Impresoras y cajón\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 585,
+      "linea": 592,
       "cita": "onClick = { abrirAjustes(IdsDeAjustes.IMPRESORAS) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1187,
+      "linea": 1197,
       "cita": "PaginaDeImpresoras(c, viewModel.printerService, printConfig, nombreDelAparato, viewModel.ligaDeImpresorasDelPanel)"
     },
     {
@@ -134,7 +134,7 @@
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt",
       "linea": 40,
-      "cita": "RECEIPT -> \"Recibos\""
+      "cita": "RECEIPT -> \"Tickets\""
     },
     {
       "paso": 4,
@@ -190,7 +190,7 @@
     {
       "ruta": "Quién: «Impresoras y cajón» directo en Más (Hardware y aparatos), sin candado de rol",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 577
+      "linea": 584
     },
     {
       "ruta": "Antes WINDOWS: no hay Bluetooth propio en escritorio (sólo un COM emparejado)",
@@ -235,7 +235,7 @@
     {
       "ruta": "Quién: «Ajustes» e «Impresoras y cajón» sin candado de rol",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 821
+      "linea": 831
     },
     {
       "ruta": "Problema: estados Responde / No responde / Sin comprobar",
