@@ -229,6 +229,15 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     expect((await correr({ latitude: 'Infinity' }, [PERMISO_DATOS_DE_LA_SUCURSAL])).error?.statusCode).toBe(400)
   })
 
+  it('una coordenada vieja fuera de rango que nadie tocó no frena el guardado; cambiarla a fuera de rango sí (Codex r9 #3)', async () => {
+    // Decimal(11,8) admite 190: una ficha heredada puede traerla. Un panel viejo la reenvía igual al cambiar sólo el teléfono.
+    mockVenue.findUnique.mockResolvedValue({ ...GUARDADA, longitude: new Prisma.Decimal('190.00000000') })
+    for (const tiene of [[PERMISO_DATOS_DE_LA_SUCURSAL], [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL]]) {
+      expect((await correr({ phone: '5512345678', longitude: '190' }, tiene)).error).toBeUndefined()
+      expect((await correr({ phone: '5512345678', longitude: '191' }, tiene)).error?.statusCode).toBe(400)
+    }
+  })
+
   it('un dato que no es texto es un 400 (no un 500 de la base) (Codex r4 #4)', async () => {
     for (const cuerpo of [{ phone: 5512345678 }, { name: { set: 'X' } }, { logo: ['a'] }]) {
       const { error } = await correr(cuerpo, [PERMISO_DATOS_DE_LA_SUCURSAL])

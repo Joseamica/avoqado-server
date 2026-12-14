@@ -151,7 +151,9 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
             : typeof valor === 'string' && /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(valor.trim()) // «1e-8»: así sale de la ficha (Codex r8 #4)
         const nombre = campo === 'latitude' ? 'Latitud' : 'Longitud'
         if (!esNumero) throw new BadRequestError(`«${nombre}» debe ser un número.`)
-        if (Math.abs(Number(valor)) > RANGO[campo])
+        // Codex r9 #3: una coordenada vieja fuera de rango que llega igual a la guardada no frena el guardado de lo demás.
+        const igual = guardada !== null && igualALoGuardado(valor, guardada as Record<string, unknown>, campo)
+        if (!igual && Math.abs(Number(valor)) > RANGO[campo])
           throw new BadRequestError(`«${nombre}» debe estar entre -${RANGO[campo]} y ${RANGO[campo]}.`)
       }
       req.body = cuerpo
