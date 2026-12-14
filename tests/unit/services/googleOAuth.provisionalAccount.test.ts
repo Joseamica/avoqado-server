@@ -283,6 +283,27 @@ describe('loginWithGoogle — la invitación que la persona abrió (hz:77148fd2:
     )
   })
 
+  it('🔴 si aceptar A falla y la cuenta ya se activó por B, la vuelta de A no entra (Codex r3 #2)', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([{ token: 'tok-a', requirePin: false }])
+    acceptInvitation.mockRejectedValueOnce(new Error('La invitación ya no está disponible'))
+    invitationFindFirst.mockResolvedValueOnce(null) // A no quedó aceptada por ella
+
+    await expect(loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')).rejects.toMatchObject({
+      code: 'INVITACION_NO_VALIDA',
+    })
+  })
+
+  it('si aceptar A falla porque otro clic ya la aceptó, entra con lo que dejó', async () => {
+    staffFindUnique.mockResolvedValueOnce(provisional()).mockResolvedValueOnce(aceptada())
+    invitationFindMany.mockResolvedValueOnce([{ token: 'tok-a', requirePin: false }])
+    acceptInvitation.mockRejectedValueOnce(new Error('La invitación ya no está disponible'))
+    invitationFindFirst.mockResolvedValueOnce({ id: 'inv-a' })
+
+    const result = await loginWithGoogle('id-token', false, undefined, undefined, 'tok-a')
+    expect(result.accessToken).toBe('access-token')
+  })
+
   it('🔴 sin cuenta todavía: con el código busca sólo esa invitación y, si ya no está, no crea nada', async () => {
     staffFindUnique.mockResolvedValueOnce(null)
     invitationFindFirst.mockResolvedValueOnce(null)

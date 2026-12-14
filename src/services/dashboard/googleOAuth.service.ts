@@ -180,16 +180,18 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
     select: { token: true, requirePin: true },
     take: 2,
   })
+  // Con su código, «otro clic ya aceptó» sólo vale si aceptó ESA misma invitación; una cuenta activada por otra (B) no
+  // cuenta como «entró a la que abrió» (hz:77148fd2:D2, Codex r2 #3 y r3 #2).
+  const exigirQueAceptoLaQueAbrio = async () => {
+    if (!invitationToken) return
+    const yaAceptada = await prisma.invitation.findFirst({
+      where: { token: invitationToken, email: email.toLowerCase(), status: InvitationStatus.ACCEPTED, acceptedById: staffId },
+      select: { id: true },
+    })
+    if (!yaAceptada) throw invitacionElegidaYaNoValida()
+  }
   if (vivas.length === 0) {
-    // Con su código, sólo vale que otro clic haya aceptado ESA misma invitación; aceptar otra no cuenta como «entró a la
-    // que abrió» (hz:77148fd2:D2, Codex r2 #3).
-    if (invitationToken) {
-      const yaAceptada = await prisma.invitation.findFirst({
-        where: { token: invitationToken, email: email.toLowerCase(), status: InvitationStatus.ACCEPTED, acceptedById: staffId },
-        select: { id: true },
-      })
-      if (!yaAceptada) throw invitacionElegidaYaNoValida()
-    }
+    await exigirQueAceptoLaQueAbrio()
     // Sin invitación viva: o nunca la hubo, o otro clic simultáneo ya la aceptó (Codex r2). Se relee.
     const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
     if (releida?.active) return releida
@@ -213,7 +215,10 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
     await acceptInvitation(invitacion.token, {})
   } catch (error) {
     const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
-    if (releida?.active) return releida // otro clic la aceptó primero
+    if (releida?.active) {
+      await exigirQueAceptoLaQueAbrio()
+      return releida // otro clic la aceptó primero
+    }
     throw error
   }
   return prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
