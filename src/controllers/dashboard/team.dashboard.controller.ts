@@ -10,6 +10,7 @@ import { StaffRole } from '@prisma/client'
 import { getRealUserId } from '@/security'
 import { esSuperadminReal } from '@/services/access/rolVigente'
 import logger from '@/config/logger'
+import { conPlazo } from '@/utils/conPlazo'
 
 /**
  * ¿Quien pide recibe los PIN de «Equipo»? Sólo un SUPERADMIN de verdad (hz:54570a1c:D1). En su «Ver como» también: quien mira
@@ -185,8 +186,8 @@ export async function updateTeamMember(req: Request, res: Response, next: NextFu
 /**
  * «Volver a activarlas» (hz:4f44541a:D13): quien pide queda en la bitácora; en «Ver como», la persona real.
  * Contesta también cómo quedó el cupo (`seatStatus`, opcional), leído después de escribir: el panel pinta el aviso de Equipo con
- * esa misma respuesta (parada 4, founder «a»: una sola fuente). Si esa lectura falla, el resultado sale igual sin ella: las
- * personas ya se prendieron y un 500 haría creer que no.
+ * esa misma respuesta (parada 4, founder «a»: una sola fuente). Si esa lectura falla o tarda más de 2 s, el resultado sale igual
+ * sin ella (Codex c10 #2): las personas ya se prendieron, y un 500 o un panel que agota su plazo harían creer que no.
  */
 export async function reactivateSeatCapSuspended(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -197,7 +198,7 @@ export async function reactivateSeatCapSuspended(req: Request, res: Response, ne
       callerRole: (req as any).resolvedRole ?? StaffRole.VIEWER,
       staffVenueIds: req.body.staffVenueIds,
     })
-    const seatStatus = await getVenueSeatStatus(req.params.venueId).catch(error => {
+    const seatStatus = await conPlazo(getVenueSeatStatus(req.params.venueId), 2_000).catch(error => {
       logger.warn('[seat-cap] «Volver a activarlas» escribió pero no pudo leer el cupo para la respuesta', { error })
       return undefined
     })

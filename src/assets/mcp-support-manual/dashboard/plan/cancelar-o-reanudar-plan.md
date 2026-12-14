@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: d520a4618b6e5ef5287a81b6a4ca7a2396840a1b
+sourceRef: 14e9c0c0bb7fc6bb812fb04616f89fcb07bb4229
 browserTested: 2026-12-14
 keywords:
   - cancelar plan
@@ -36,6 +36,6 @@ keywords:
 
 - Con *Cancelar renovación* no sale *Reanudar* después.
 - Si eliges «Es muy caro» o «Cierre o pausa temporal», puede salir una oferta para quedarte, con *Aceptar y quedarme* o *Pausar mi plan 2 meses*. Tócala sólo si la quieres.
-- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *Equipo* sale «N personas están apagadas por el límite de tu plan». Si tu plan tiene lugar, toca *Volver a activarlas*: vuelven las que caben y, si alguna no vuelve, sale una ventana que dice quiénes volvieron y por qué las demás no (ya no caben, tienen un puesto mayor al tuyo o alguien más las cambió); toca *Entendido*. Si tu plan ya está lleno, en lugar de ese botón sale *Mejora tu plan*; si no ves ninguno de los dos, pídele a quien administra el plan que lo mejore. Si sale «No supimos si volvieron», revisa la lista en un momento: quienes volvieron ya no salen como apagadas.
+- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *Equipo* sale «N personas están apagadas por el límite de tu plan». Si tu plan tiene lugar, toca *Volver a activarlas*: vuelven las que caben y, si alguna no vuelve, sale una ventana que dice quiénes volvieron y por qué las demás no (ya no caben, tienen un puesto mayor al tuyo o alguien más las cambió); toca *Entendido*. Si tu plan ya está lleno, en lugar de ese botón sale *Mejora tu plan*. Si no ves el aviso, o ves que el plan está lleno pero no el botón *Mejora tu plan*, pídeselo a quien administra el negocio: el aviso sólo le sale a quien puede editar el equipo, y *Mejora tu plan* sólo a quien además maneja la facturación. Si sale «No supimos si volvieron», revisa la lista en un momento: quienes volvieron ya no salen como apagadas.
 - Si dice que tu plan es de cortesía o que tu negocio es fundador, no hay botón para cancelar.
 - Si sale un aviso en rojo al cancelar o al reanudar, no lo repitas: el cambio pudo haber quedado aunque *Plan* no lo muestre. Pide que lo revise una persona del equipo de Avoqado.

@@ -85,6 +85,21 @@ describe('«Volver a activarlas» contesta cómo quedó el cupo (parada 4, una s
     expect(body.data).toEqual(RESULTADO)
   })
 
+  it('🔴 si la lectura del cupo se atasca, la respuesta sale a los 2 s sin ella: un éxito guardado nunca se queda sin contestar (Codex c10 #2)', async () => {
+    jest.useFakeTimers()
+    try {
+      leerCupo.mockReturnValue(new Promise(() => {}))
+      const respuesta = pedir()
+      await jest.advanceTimersByTimeAsync(2_000)
+      const { status, body, next } = await respuesta
+      expect(next).not.toHaveBeenCalled()
+      expect(status).toBe(200)
+      expect(body.data).toEqual(RESULTADO)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('si la escritura falla, no lee el cupo y pasa el error como siempre', async () => {
     const error = new Error('sin permiso')
     reactivar.mockRejectedValue(error)
