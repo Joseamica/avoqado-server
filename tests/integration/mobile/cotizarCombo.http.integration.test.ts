@@ -426,6 +426,28 @@ describe('S2 · cotización del combo en una venta nueva (HTTP + PostgreSQL real
     expect(gastados).toBe(0)
   })
 
+  it('#3: cajera SIN permiso y SIN ningún token, ajuste de precio que SÍ baja ⇒ la cotización 200 con el ajuste; el alta real, 403 como hoy', async () => {
+    const p = await premio()
+    const catalogAt = new Date().toISOString()
+    const body = cuerpo(p, [de(panId), de(cafeId), de(galletaId, { displayedUnitPrice: 3000, catalogAt, adjustedUnitPrice: 2000 })], {
+      staffId: cajeraSinFirmaId,
+    })
+
+    const res = await cotizar(body, cajeraSinFirmaId)
+    expect(res.status).toBe(200)
+    // La Galleta de $30 a $20: $10 en «otros descuentos»; el combo regala Pan y Café.
+    expect(res.body.quote).toMatchObject({
+      aplica: true,
+      desglose: { subtotalCents: 13000, otrosDescuentosCents: 1000, rewardCents: 10000, totalCents: 2000 },
+    })
+
+    const llave = cuid()
+    const alta = await crear({ ...body, externalId: llave, paymentMethod: 'CARD' }, cajeraSinFirmaId)
+    expect(alta.status).toBe(403)
+    expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
+    expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: p.rewardId } })).status).toBe('PENDING')
+  })
+
   it('premio de una parte ⇒ 400 STAMP_REWARD_NOT_COMBO; sin premio ⇒ 400', async () => {
     const p = await premio([{ tipo: 'PRODUCTO', productId: panId, nombre: 'Pan' }])
     const uno = await cotizar(cuerpo(p, [de(panId)]))
@@ -487,6 +509,126 @@ describe('S2 · cotización del combo en una venta nueva (HTTP + PostgreSQL real
       await prisma.product.update({ where: { id: cafeId }, data: { price: D(40) } })
     }
   })
+})
+
+describe('Codex rumbo A código r1 · #7, #8 y #1 (HTTP + PostgreSQL real)', () => {
+  it('#7: un «no» del CANJE (premio ya canjeado) sale con `version: null`; un «faltan partes» conserva la versión', async () => {
+    const canjeado = await premio()
+    await prisma.stampReward.update({ where: { id: canjeado.rewardId }, data: { status: 'REDEEMED', redeemedAt: new Date() } })
+    const no = await cotizar(cuerpo(canjeado, [de(panId), de(cafeId)]))
+    expect(no.status).toBe(200)
+    expect(no.body.quote).toMatchObject({ aplica: false, version: null, faltantes: [], usarSin: null })
+    expect(typeof no.body.quote.motivo).toBe('string')
+
+    const p = await premio()
+    const falta = await cotizar(cuerpo(p, [de(panId), de(jugoId)]))
+    expect(falta.status).toBe(200)
+    expect(falta.body.quote).toMatchObject({ aplica: false, version: p.version, faltantes: [{ parte: 1, productId: cafeId }] })
+  })
+
+  it('#7: cupón + premio en la cotización ⇒ 400 (el lector los rechaza juntos) y nada escrito', async () => {
+    const p = await premio()
+    const codigo = (await prisma.couponCode.findUniqueOrThrow({ where: { id: cuponId } })).code
+    const antes = await foto(p.rewardId)
+    const res = await cotizar(cuerpo(p, [de(panId), de(cafeId)], { couponCode: codigo }))
+    await unRato()
+    expect(res.status).toBe(400)
+    expect(res.body.message).toBe('Un cupón y un premio de sellos no se combinan en la misma venta. Quita uno de los dos.')
+    expect(await foto(p.rewardId)).toEqual(antes)
+  })
+
+  it('#8: el dueño BAJA el Café entre el catálogo de la caja y la cotización ⇒ 200 con `priceChanges` y el precio nuevo', async () => {
+    const p = await premio()
+    const catalogAt = new Date().toISOString()
+    const cafe = de(cafeId, { displayedUnitPrice: 4000, catalogAt })
+    const body = cuerpo(p, [de(panId, { displayedUnitPrice: 6000, catalogAt }), cafe, de(jugoId, { displayedUnitPrice: 10000, catalogAt })])
+    await prisma.product.update({ where: { id: cafeId }, data: { price: D(30) } })
+    try {
+      const res = await cotizar(body)
+      expect(res.status).toBe(200)
+      expect(res.body.quote).toMatchObject({
+        aplica: true,
+        desglose: { subtotalCents: 19000, otrosDescuentosCents: 0, rewardCents: 9000, totalCents: 10000 },
+        regala: [
+          { parte: 0, producto: 'Pan', cents: 6000 },
+          { parte: 1, producto: 'Café', cents: 3000 },
+        ],
+      })
+      expect(res.body.quote.priceChanges).toEqual([
+        expect.objectContaining({ externalId: cafe.externalId, productId: cafeId, displayedUnitPriceCents: 4000, unitPriceCents: 3000 }),
+      ])
+    } finally {
+      await prisma.product.update({ where: { id: cafeId }, data: { price: D(40) } })
+    }
+
+    // Sin cambios (lo que vio la caja es lo vigente) ⇒ sin `priceChanges`.
+    const igual = await cotizar(body)
+    expect(igual.status).toBe(200)
+    expect(igual.body.quote).not.toHaveProperty('priceChanges')
+  })
+
+  it('#8: un precio que SUBIÓ y no se reconoce (catálogo de hace 4 días) ⇒ el 409 de siempre, ORDER_PRICE_CHANGED', async () => {
+    const p = await premio()
+    const catalogAt = new Date(Date.now() - 4 * 24 * 3_600_000).toISOString()
+    await prisma.product.update({ where: { id: cafeId }, data: { price: D(50) } })
+    try {
+      const res = await cotizar(cuerpo(p, [de(panId), de(cafeId, { displayedUnitPrice: 4000, catalogAt })]))
+      expect({ status: res.status, code: res.body.code }).toEqual({ status: 409, code: 'ORDER_PRICE_CHANGED' })
+      expect(res.body.details.priceChanges).toEqual([
+        expect.objectContaining({ productId: cafeId, displayedUnitPriceCents: 4000, unitPriceCents: 5000 }),
+      ])
+    } finally {
+      await prisma.product.update({ where: { id: cafeId }, data: { price: D(40) } })
+    }
+  })
+
+  it.each([
+    ['termina (su vigencia ya pasó)', { validUntil: new Date(Date.now() - 60_000) }],
+    ['se archiva', { status: 'ARCHIVED' as const }],
+  ])(
+    '#1: combo + 3×2 cotizado, la promoción %s ⇒ el alta con lo cotizado da 409 ORDER_TOTAL_CHANGED; no nace nada y el premio sigue',
+    async (_caso, cambio) => {
+      const promo = await prisma.promotion.create({
+        data: {
+          venueId,
+          name: `3x2 ${cuid()}`,
+          type: 'BUNDLE',
+          pricingMode: 'PER_UNIT',
+          status: 'PUBLISHED',
+          daysOfWeek: [],
+          groups: {
+            create: [
+              { name: 'Galleta', displayOrder: 0, options: { create: [{ productId: galletaId, quantity: 3, chargedQuantity: 2 }] } },
+            ],
+          },
+        },
+        include: { groups: { include: { options: true } } },
+      })
+      const selections = [{ groupId: promo.groups[0].id, optionId: promo.groups[0].options[0].id }]
+      const p = await premio()
+      const body = cuerpo(p, [
+        de(panId),
+        de(cafeId),
+        { quantity: 1, promotionRef: { promotionId: promo.id, promotionInstanceId: cuid(), selections } },
+      ])
+      const q = (await cotizar(body)).body.quote
+      expect(q).toMatchObject({ aplica: true, desglose: { rewardCents: 10000, totalCents: 6000 } })
+
+      await prisma.promotion.update({ where: { id: promo.id }, data: cambio })
+      const llave = cuid()
+      const res = await crear({
+        ...body,
+        externalId: llave,
+        paymentMethod: 'CARD',
+        stampRewardExpectedDiscount: q.desglose.rewardCents,
+        stampRewardExpectedTotal: q.desglose.totalCents,
+      })
+
+      expect({ status: res.status, code: res.body.code }).toEqual({ status: 409, code: 'ORDER_TOTAL_CHANGED' })
+      expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
+      expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: p.rewardId } })).status).toBe('PENDING')
+    },
+  )
 })
 
 describe('S2d · una cotización detenida a media transacción no frena a nadie (Postgres real)', () => {

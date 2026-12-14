@@ -57,26 +57,57 @@ describe('S2 · el simulacro siempre se deshace', () => {
 })
 
 describe('S1/S2 · admisión y entrada', () => {
-  it('🔴 cupo lleno (pool sin cupo) ⇒ 503 STAMP_QUOTE_BUSY, sin leer nada; nunca «no aplica»', async () => {
+  /** Lo que la preparación lee con estos mocks: la sucursal que vende y el combo. Sin vendedor (`staffId`), no lee al personal. */
+  const preparacionQuePasa = () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'Sucursal', salesEnabled: true } as never)
+    prismaMock.stampReward.findFirst.mockResolvedValue({ parts: COMBO, createdAt: new Date() } as never)
+  }
+  const sinVendedor = () => entrada({ staffId: undefined })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+
+  it('🔴 cupo lleno (pool sin cupo) ⇒ 503 STAMP_QUOTE_BUSY sin abrir la transacción; nunca «no aplica»', async () => {
+    preparacionQuePasa()
     SIMULACION.global = 0
-    await expect(cotizarComboEnVentaNueva('v1', entrada())).rejects.toMatchObject({ statusCode: 503, code: COTIZACION_OCUPADA })
-    expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
+    await expect(cotizarComboEnVentaNueva('v1', sinVendedor())).rejects.toMatchObject({ statusCode: 503, code: COTIZACION_OCUPADA })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
-  it('cupo del negocio ocupado ⇒ 503; al terminar cada cotización el lugar se suelta', async () => {
+  it('🔴 hallazgo 6: la preparación que truena NO aparta lugar (pool lleno ⇒ su 400, no 503)', async () => {
+    preparacionQuePasa()
+    SIMULACION.global = 0
+    await expect(cotizarComboEnVentaNueva('v1', entrada({ staffId: undefined, items: [] }))).rejects.toMatchObject({ statusCode: 400 })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('🔴 hallazgo 6: las lecturas de antes no apartan el lugar; sólo la transacción, y se suelta siempre', async () => {
+    preparacionQuePasa()
     SIMULACION.porNegocio = 1
-    let soltarLaPrimera!: () => void
+    // 1) Una cotización detenida en su lectura del premio no le quita el lugar a otra: la otra llega a su transacción.
+    let soltarLaLectura!: () => void
     prismaMock.stampReward.findFirst.mockImplementationOnce(
-      () => new Promise(resolve => (soltarLaPrimera = () => resolve({ parts: [COMBO[0]], createdAt: new Date() } as never))) as never,
+      () => new Promise(resolve => (soltarLaLectura = () => resolve({ parts: COMBO, createdAt: new Date() } as never))) as never,
     )
-    const primera = cotizarComboEnVentaNueva('v1', entrada())
-    await new Promise(resolve => setImmediate(resolve))
-    await expect(cotizarComboEnVentaNueva('v1', entrada())).rejects.toMatchObject({ statusCode: 503, code: COTIZACION_OCUPADA })
-    soltarLaPrimera()
-    await expect(primera).rejects.toMatchObject({ statusCode: 400 })
-    // El lugar volvió: la siguiente llega a leer el premio (y sale con su 400 de una parte, no con 503).
-    prismaMock.stampReward.findFirst.mockResolvedValue({ parts: [COMBO[0]], createdAt: new Date() } as never)
-    await expect(cotizarComboEnVentaNueva('v1', entrada())).rejects.toMatchObject({ statusCode: 400 })
+    const leyendo = cotizarComboEnVentaNueva('v1', sinVendedor())
+    await tick()
+    const llego = new Error('llegó a la transacción')
+    prismaMock.$transaction.mockRejectedValueOnce(llego)
+    await expect(cotizarComboEnVentaNueva('v1', sinVendedor())).rejects.toBe(llego)
+
+    // 2) La transacción sí aparta el lugar: mientras corre, otra del negocio ⇒ 503.
+    let terminarLaTransaccion!: (e: Error) => void
+    prismaMock.$transaction.mockImplementationOnce(() => new Promise((_, no) => (terminarLaTransaccion = no)) as never)
+    soltarLaLectura()
+    for (let i = 0; i < 50 && prismaMock.$transaction.mock.calls.length < 2; i++) await tick()
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    await expect(cotizarComboEnVentaNueva('v1', sinVendedor())).rejects.toMatchObject({ statusCode: 503, code: COTIZACION_OCUPADA })
+
+    // 3) Al terminar (aunque truene) el lugar vuelve: la siguiente llega a su transacción.
+    const fallo = new Error('se cayó a media transacción')
+    terminarLaTransaccion(fallo)
+    await expect(leyendo).rejects.toBe(fallo)
+    const otraVez = new Error('llegó otra vez')
+    prismaMock.$transaction.mockRejectedValueOnce(otraVez)
+    await expect(cotizarComboEnVentaNueva('v1', sinVendedor())).rejects.toBe(otraVez)
   })
 
   it('premio de una sola parte ⇒ 400 STAMP_REWARD_NOT_COMBO', async () => {

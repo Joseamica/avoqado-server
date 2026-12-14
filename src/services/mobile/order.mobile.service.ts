@@ -3474,6 +3474,8 @@ export interface CotizacionDelCombo {
   regala: RegaloDelCombo[]
   faltantes: FaltanteDelCombo[]
   usarSin: { partes: ParteSinUsar[]; desglose: DesgloseDelCombo; regala: RegaloDelCombo[] } | null
+  /** Codex código r1 #8: los precios que BAJARON desde el catálogo de la caja, como el `priceChanges` del 201 del alta. Sin cambios, no viene. */
+  priceChanges?: CambioDePrecio[]
 }
 
 /** El resultado viaja como error para que la transacción se deshaga (como `Simulada` de la tienda): sale al primer intento. */
@@ -3622,6 +3624,8 @@ async function cotizarEnTx(
     ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
   }
   const sinPremio = await desgloseEnTx(tx, venueId, orderId, 0)
+  const { cambiosDePrecio } = creada.venta
+  const precios = cambiosDePrecio.length ? { priceChanges: cambiosDePrecio } : {}
   const noAplica = (motivo: string, faltantes: FaltanteDelCombo[] = []): CotizacionDelCombo => ({
     rewardId,
     version,
@@ -3631,20 +3635,23 @@ async function cotizarEnTx(
     regala: [],
     faltantes,
     usarSin: null,
+    ...precios,
   })
+  // Codex código r1 #7: un «no» del canje (ya canjeado, vencido, de otra clienta…) no da una versión con la que la caja pueda canjear.
+  const noDelCanje = (motivo: string): CotizacionDelCombo => ({ ...noAplica(motivo), version: null })
 
   let valor: Awaited<ReturnType<typeof valorarComboEnTx>>
   try {
     valor = await valorarComboEnTx(tx, venueId, orderId, rewardId, opciones)
   } catch (error) {
-    if (esNoDelCanje(error)) return noAplica(error.message)
+    if (esNoDelCanje(error)) return noDelCanje(error.message)
     throw error
   }
   const { partes } = valor
   if (valor.faltantes.length === 0) {
     const completo = await canjeDeLaCotizacionEnTx(tx, venueId, orderId, rewardId, opciones, partes)
-    if ('no' in completo) return noAplica(completo.no)
-    return { rewardId, version, aplica: true, ...completo, faltantes: [], usarSin: null }
+    if ('no' in completo) return noDelCanje(completo.no)
+    return { rewardId, version, aplica: true, ...completo, faltantes: [], usarSin: null, ...precios }
   }
 
   const faltantes: FaltanteDelCombo[] = valor.faltantes.map(i => {
@@ -3679,8 +3686,6 @@ export async function cotizarComboEnVentaNueva(venueId: string, input: CreateOrd
   validarOrigenYTipoDeVenta(input)
   const venta = ventaDelSimulacro(input)
   const { tomarLugar, cedeLaSimulacion, SIMULACION } = await import('../online-ordering/beneficios.service')
-  const soltar = await tomarLugar(venueId)
-  if (!soltar) throw cotizacionOcupada()
   try {
     const premio = await prisma.stampReward.findFirst({
       where: { id: input.stampRewardId, venueId },
@@ -3691,12 +3696,17 @@ export async function cotizarComboEnVentaNueva(venueId: string, input: CreateOrd
     }
     const prep = await prepararVentaDeMostrador(venueId, venta, undefined, false, { sinFirma: true })
     const version = premio ? premio.createdAt.toISOString() : null
-    return await deshacerSiempre(tx => cotizarEnTx(tx, venueId, venta, prep, version), SIMULACION.transaccion)
+    // Codex código r1 #6: el lugar sólo mientras corre la transacción que se deshace; las lecturas de arriba no lo apartan.
+    const soltar = await tomarLugar(venueId)
+    if (!soltar) throw cotizacionOcupada()
+    try {
+      return await deshacerSiempre(tx => cotizarEnTx(tx, venueId, venta, prep, version), SIMULACION.transaccion)
+    } finally {
+      soltar()
+    }
   } catch (error) {
     if (cedeLaSimulacion(error)) throw cotizacionOcupada()
     throw error
-  } finally {
-    soltar()
   }
 }
 
