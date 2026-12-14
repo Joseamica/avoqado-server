@@ -104,12 +104,14 @@ export async function googleOAuthCallback(req: Request, res: Response, next: Nex
     const pedida = req.body?.invitationToken
     const invitationToken = typeof pedida === 'string' && pedida.length > 0 && pedida.length <= 200 ? pedida : undefined
 
-    const result = await googleOAuthService.loginWithGoogle(
-      code || token,
-      !!code, // isCode = true if code is provided
-      signup,
-      ...(invitationToken ? ([purpose, invitationToken] as const) : purpose ? ([purpose] as const) : ([] as const)),
-    )
+    const result = invitationToken
+      ? await googleOAuthService.loginWithGoogle(code || token, !!code, signup, purpose, invitationToken)
+      : await googleOAuthService.loginWithGoogle(
+          code || token,
+          !!code, // isCode = true if code is provided
+          signup,
+          ...(purpose ? ([purpose] as const) : ([] as const)),
+        )
 
     // Cookie maxAge must match JWT expiration (24h default for OAuth login)
     const accessTokenMaxAge = 24 * 60 * 60 * 1000 // 24 hours
