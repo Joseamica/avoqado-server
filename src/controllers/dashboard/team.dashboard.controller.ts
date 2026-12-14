@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express'
 import { enlaceParaQuienInvita } from '@/services/dashboard/enlaceDeInvitacion'
 import * as teamService from '../../services/dashboard/team.dashboard.service'
+import { reactivateSeatCapSuspended as reactivarApagadosPorElTope } from '../../services/dashboard/seatReconciliation.service'
 import { quienAutoriza, quitarPlantillaDactilar } from '../../services/mobile/dactilar/plantillaDactilar.service'
 import { StaffRole } from '@prisma/client'
 import { getRealUserId } from '@/security'
@@ -172,6 +173,22 @@ export async function updateTeamMember(req: Request, res: Response, next: NextFu
       message: 'Team member updated successfully',
       data: updatedTeamMember,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Volver a activarlas» (hz:4f44541a:D13): quien pide queda en la bitácora; en «Ver como», la persona real. */
+export async function reactivateSeatCapSuspended(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const authContext = (req as any).authContext
+    const result = await reactivarApagadosPorElTope(req.params.venueId, {
+      actorStaffId: getRealUserId(authContext),
+      // Sin puesto resuelto no prende a nadie (VIEWER no tiene a quién).
+      callerRole: (req as any).resolvedRole ?? StaffRole.VIEWER,
+      staffVenueIds: req.body.staffVenueIds,
+    })
+    res.status(200).json({ data: result })
   } catch (error) {
     next(error)
   }

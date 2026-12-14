@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-13T18:11:20.741Z",
-  "approvedHash": "1cde6fe86eec6e2768a7b68e087fed7aa887bf66e919def5cb3c39b773224f32",
+  "approvedAt": "2026-12-14T05:09:04.818Z",
+  "approvedHash": "003b81304b04b385345d55edb1282f103cd09c09bacb1d1f1cba15bdde08660c",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -678,7 +678,7 @@
       ]
     },
     "dashboard/configuracion/comprar-addons-suscripciones": {
-      "sha256": "32dacaa42d990070f97109275f0c9bea8072ae5dae898ce3027c4bbed20b24c6",
+      "sha256": "df376aedd371add09c1079a52c05778784c6ddad6ca89b13031d5dd67d0ac749",
       "requiredPermissions": [
         "billing:read"
       ]
@@ -1029,7 +1029,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "73edddcc8439c1f8edd015671b7d37c8c79e8e35b220fbc66b64fd918abfb24f",
+      "sha256": "419030c4775592c478f078c832612eddbf7e4b2e2589f733f02fdb108edaf5a9",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",

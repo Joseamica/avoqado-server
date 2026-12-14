@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: e3b3b0d580de9a867612a321445dd28a481e1a17
 browserTested: 2026-11-12
 keywords:
   - cancelar plan
@@ -36,6 +36,6 @@ keywords:
 
 - Con *Cancelar renovación* no sale *Reanudar* después.
 - Si eliges «Es muy caro» o «Cierre o pausa temporal», puede salir una oferta para quedarte, con *Aceptar y quedarme* o *Pausar mi plan 2 meses*. Tócala sólo si la quieres.
-- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago y alguno sigue sin poder entrar, pide que lo revise una persona del equipo de Avoqado.
+- Los usuarios que no conservas no se borran: se desactivan. Si vuelves a un plan de pago no regresan solos: en *Equipo* sale «N personas están apagadas por el límite de tu plan»; toca *Volver a activarlas*. Si tu plan sigue lleno, sale *Mejora tu plan*.
 - Si dice que tu plan es de cortesía o que tu negocio es fundador, no hay botón para cancelar.
 - Si sale un aviso en rojo al cancelar o al reanudar, no lo repitas: el cambio pudo haber quedado aunque *Plan* no lo muestre. Pide que lo revise una persona del equipo de Avoqado.

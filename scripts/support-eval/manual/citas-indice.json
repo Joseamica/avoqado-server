@@ -9782,7 +9782,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -10096,7 +10096,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/planState.service.ts": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
@@ -10174,7 +10174,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/seatReconciliation.service.ts": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/shift.dashboard.service.ts": [
@@ -10408,7 +10408,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/stripe.webhook.service.ts": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/selloDeLlegada.service.ts": [
@@ -10680,7 +10680,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -10760,13 +10760,13 @@
     "avoqado-web-dashboard:src/components/billing/CancelPlanDialog.tsx": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/DowngradeReconcileDialog.tsx": [
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       }
     ],
     "avoqado-web-dashboard:src/components/billing/FeatureGate.tsx": [
@@ -10918,7 +10918,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -11306,7 +11306,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -11454,7 +11454,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -11541,6 +11541,10 @@
       {
         "pagina": "dashboard/equipo/invitar-persona",
         "sourceRef": "8dcd0511379bd05c347c539a9fe284de57ac590e"
+      },
+      {
+        "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/tpv.json": [
@@ -12396,7 +12400,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -12410,7 +12414,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -12424,7 +12428,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -12450,7 +12454,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -12468,7 +12472,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -12559,6 +12563,10 @@
       {
         "pagina": "dashboard/equipo/invitar-persona",
         "sourceRef": "8dcd0511379bd05c347c539a9fe284de57ac590e"
+      },
+      {
+        "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/EditTeamMemberForm.tsx": [
@@ -12764,7 +12772,7 @@
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",

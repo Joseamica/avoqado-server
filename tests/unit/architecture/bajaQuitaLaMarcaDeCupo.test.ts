@@ -1,7 +1,7 @@
 /**
- * hz:4f44541a:D13: volver a un plan de pago (`reactivateSeatCapDeactivated` / `…UpTo`) prende TODA ficha con la marca
+ * hz:4f44541a:D13: «Volver a activarlas» (`reactivateSeatCapSuspended`) ofrece a la dueña toda ficha con la marca
  * `deactivatedBySeatCap`. Si una baja a mano (quitar una tienda, sacar de la organización, borrar la cuenta) apaga la ficha y
- * deja la marca, el plan de pago le devuelve el acceso a quien se dio de baja. Por eso toda escritura de `StaffVenue` que pone
+ * deja la marca, la persona que se dio de baja sale en ese aviso y un toque le devuelve el acceso. Por eso toda escritura de `StaffVenue` que pone
  * `active: false` escribe también `deactivatedBySeatCap: false`. Sólo el tope del plan (`seatReconciliation.service.ts`, su
  * dueño) la pone en `true`.
  *
@@ -25,7 +25,7 @@ function archivos(dir: string): string[] {
   })
 }
 
-const LLAMADA = /staffVenue\.(?:update|updateMany|updateManyAndReturn|upsert)\s*\(/g
+const LLAMADA = /staffVenue\s*\.\s*(?:update|updateMany|updateManyAndReturn|upsert)\s*\(/g
 const ABRE = '({['
 const CIERRA = ')}]'
 
@@ -115,6 +115,11 @@ describe('autoprueba del detector', () => {
   it('marca una baja sin la marca, también en varias líneas', () => {
     expect(bajasSinMarca('await tx.staffVenue.updateMany({\n  where: { staffId },\n  data: { active: false, pin: null },\n})')).toEqual([1])
     expect(bajasSinMarca('x\nawait prisma.staffVenue.update({ where: { id: f(a) }, data: {\n active: false } })')).toEqual([2])
+  })
+  it('marca la llamada partida en dos líneas (`prisma.staffVenue\n  .update(`, Codex c2 #6 y p2 #1)', () => {
+    expect(
+      bajasSinMarca('await prisma.staffVenue\n    .update({\n      where,\n      data: { active: false, pin: null },\n    })'),
+    ).toEqual([1])
   })
   it('marca un estado que llega de fuera (`active: data.active` o `{ active }`)', () => {
     expect(bajasSinMarca('prisma.staffVenue.update({ where, data: { ...(x && { active: data.active }) } })')).toEqual([1])

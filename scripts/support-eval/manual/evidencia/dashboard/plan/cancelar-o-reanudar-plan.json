@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "e3b3b0d580de9a867612a321445dd28a481e1a17",
   "version": "main",
   "pasos": [
     {
@@ -140,7 +140,7 @@
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
       "linea": 54,
-      "cita": "\"explainBody\": \"El plan Gratis permite {{cap}} usuarios y tienes {{currentActive}} activos. Elige quién se queda; los demás se desactivarán cuando termine tu periodo pagado (no se borran — se reactivan si vuelves a Pro).\","
+      "cita": "\"explainBody\": \"El plan Gratis permite {{cap}} usuarios y tienes {{currentActive}} activos. Elige quién se queda; los demás se desactivarán cuando termine tu periodo pagado (no se borran: si vuelves a un plan de pago, las activas de nuevo en Equipo con un toque).\","
     },
     {
       "paso": 3,
@@ -410,6 +410,26 @@
       "ruta": "Problema: reanudar también avisa con el texto del servidor",
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
       "linea": 106
+    },
+    {
+      "ruta": "Problema: volver a activarlas en Equipo (aviso)",
+      "archivo": "src/locales/es/team.json",
+      "linea": 140
+    },
+    {
+      "ruta": "Problema: volver a activarlas en Equipo (botón)",
+      "archivo": "src/locales/es/team.json",
+      "linea": 147
+    },
+    {
+      "ruta": "Problema: plan lleno → Mejora tu plan",
+      "archivo": "src/locales/es/team.json",
+      "linea": 149
+    },
+    {
+      "ruta": "Problema: el aviso en Equipo",
+      "archivo": "src/pages/Team/Teams.tsx",
+      "linea": 991
     }
   ],
   "aparato": {

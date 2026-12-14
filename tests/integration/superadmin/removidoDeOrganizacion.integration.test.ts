@@ -9,7 +9,8 @@ import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { removeFromOrganization, removeFromVenue, updateVenueAssignment } from '@/services/superadmin/staff.superadmin.service'
 import { deleteOrRetainStaffWithH1Provenance } from '@/services/superadmin/staffDeletion.service'
-import { reactivateSeatCapDeactivated, reactivateSeatCapDeactivatedUpTo } from '@/services/dashboard/seatReconciliation.service'
+import { getVenueSeatStatus, reactivateSeatCapSuspended } from '@/services/dashboard/seatReconciliation.service'
+import { removeTeamMember } from '@/services/dashboard/team.dashboard.service'
 import { acceptInvitation } from '@/services/invitation.service'
 import { aTiempo, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
@@ -20,6 +21,7 @@ const s: Record<string, string> = {}
 let A = ''
 let B = ''
 let C = ''
+let D = '' // plan Gratis (tope 2): el espacio de «Volver a activarlas»
 let n = 0
 
 async function persona(clave: string, role: 'OWNER' | 'MEMBER' = 'MEMBER') {
@@ -60,10 +62,25 @@ const ficha = (clave: string, venueId: string) =>
     select: { active: true, deactivatedBySeatCap: true },
   })
 
-/** Las dos formas de volver a un plan de pago: Pro/Premium (todas) y Básico (hasta su tope). */
-async function volverAPlanDePago() {
-  await reactivateSeatCapDeactivated(B)
-  await reactivateSeatCapDeactivatedUpTo(B, 50)
+const idDeFicha = async (clave: string, venueId: string) =>
+  (await prisma.staffVenue.findUniqueOrThrow({ where: { staffId_venueId: { staffId: s[clave], venueId } }, select: { id: true } })).id
+
+/** A quiénes enseña el aviso de Equipo como «apagadas por el plan» en esa sucursal. */
+const delAviso = async (venueId: string) => (await getVenueSeatStatus(venueId)).suspendedByCap.people.map(p => p.id)
+
+/**
+ * La dueña toca «Volver a activarlas» en B (exenta del tope: caben todas) con TODAS las fichas de B en la lista, también la de
+ * quien se dio de baja: aunque alguien la mandara (un panel viejo, el MCP), el servidor no la prende (hz:4f44541a:D13, rumbo B).
+ */
+async function laDuenaLasReactiva(venueId = B) {
+  const todas = await prisma.staffVenue.findMany({ where: { venueId }, select: { id: true }, take: 100 })
+  return reactivateSeatCapSuspended(venueId, { actorStaffId: s.owner, callerRole: 'OWNER', staffVenueIds: todas.map(f => f.id) })
+}
+
+/** La baja ya no sale en el aviso, y «Volver a activarlas» no la prende. */
+async function volverAPlanDePago(clave: string) {
+  expect(await delAviso(B)).not.toContain(await idDeFicha(clave, B))
+  await laDuenaLasReactiva()
 }
 
 async function invitacion(
@@ -91,13 +108,16 @@ beforeAll(async () => {
   await prisma.organization.create({
     data: { id: ORG_ANTES, name: `${tag} antes`, email: `${tag}-antes@example.test`, phone: '5500000000' },
   })
-  for (const nombre of ['A', 'B', 'C']) {
+  for (const nombre of ['A', 'B', 'C', 'D']) {
     const id = (
-      await prisma.venue.create({ data: { organizationId: ORG, name: `${tag} ${nombre}`, slug: `${tag}-${nombre.toLowerCase()}` } })
+      await prisma.venue.create({
+        data: { organizationId: ORG, name: `${tag} ${nombre}`, slug: `${tag}-${nombre.toLowerCase()}`, seatCapExempt: nombre === 'B' },
+      })
     ).id
     if (nombre === 'A') A = id
     else if (nombre === 'B') B = id
-    else C = id
+    else if (nombre === 'C') C = id
+    else D = id
   }
   await persona('owner', 'OWNER')
 })
@@ -108,7 +128,7 @@ afterAll(async () => {
   await prisma.activityLog.deleteMany({
     where: { OR: [{ organizationId: ORG }, { venueId: { in: [A, B, C] } }, { entityId: { in: staffIds } }] },
   })
-  await prisma.staffVenue.deleteMany({ where: { venueId: { in: [A, B, C] } } })
+  await prisma.staffVenue.deleteMany({ where: { venueId: { in: [A, B, C, D] } } })
   await prisma.staffOrganization.deleteMany({ where: { organizationId: ORG } })
   await prisma.venue.deleteMany({ where: { organizationId: ORG } })
   await prisma.staff.deleteMany({ where: { id: { in: staffIds } } })
@@ -116,12 +136,12 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
-describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44541a:D13)', () => {
+describe('🔴 una baja a mano nunca la revive «Volver a activarlas» (hz:4f44541a:D13)', () => {
   it('«Removido de organización»: la ficha suspendida por cupo sigue apagada y sin la marca', async () => {
     await prendidaEnAySuspendidaEnB('sacada')
 
     await removeFromOrganization(s.sacada, ORG)
-    await volverAPlanDePago()
+    await volverAPlanDePago('sacada')
 
     expect(await ficha('sacada', A)).toEqual({ active: false, deactivatedBySeatCap: false })
     expect(await ficha('sacada', B)).toEqual({ active: false, deactivatedBySeatCap: false })
@@ -142,7 +162,7 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
       data: { active: false, endDate: new Date(), pin: null, deactivatedBySeatCap: false },
     })
 
-    await volverAPlanDePago()
+    await volverAPlanDePago('bajaVieja')
 
     expect((await ficha('bajaVieja', B))?.active).toBe(false)
   })
@@ -151,7 +171,7 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
     await prendidaEnAySuspendidaEnB('quitadaDeB')
 
     await removeFromVenue(s.quitadaDeB, B)
-    await volverAPlanDePago()
+    await volverAPlanDePago('quitadaDeB')
 
     expect(await ficha('quitadaDeB', B)).toEqual({ active: false, deactivatedBySeatCap: false })
     expect((await ficha('quitadaDeB', A))?.active).toBe(true)
@@ -173,7 +193,7 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
     })
 
     const { retainedForAudit } = await deleteOrRetainStaffWithH1Provenance(s.borrada)
-    await volverAPlanDePago()
+    await volverAPlanDePago('borrada')
 
     expect(retainedForAudit).toBe(true)
     expect(await ficha('borrada', B)).toEqual({ active: false, deactivatedBySeatCap: false })
@@ -184,17 +204,95 @@ describe('🔴 una baja a mano nunca la revive volver a un plan de pago (hz:4f44
     await prendidaEnAySuspendidaEnB('editadaEnB')
 
     await updateVenueAssignment(s.editadaEnB, B, { active: false })
-    await volverAPlanDePago()
+    await volverAPlanDePago('editadaEnB')
 
     expect(await ficha('editadaEnB', B)).toEqual({ active: false, deactivatedBySeatCap: false })
   })
 
-  it('regresión: a quien sí suspendió el tope (sin baja a mano) volver a un plan de pago lo prende', async () => {
+  it('«Desactivar» en Equipo: la suspendida por cupo sale del aviso y no vuelve (Codex p2 #1)', async () => {
+    await prendidaEnAySuspendidaEnB('desactivadaEnEquipo')
+
+    await removeTeamMember(B, await idDeFicha('desactivadaEnEquipo', B), 'OWNER')
+    await volverAPlanDePago('desactivadaEnEquipo')
+
+    expect(await ficha('desactivadaEnEquipo', B)).toEqual({ active: false, deactivatedBySeatCap: false })
+  })
+
+  it('una cuenta apagada no sale en el aviso aunque su ficha conserve la marca (Codex p2 #1)', async () => {
+    await prendidaEnAySuspendidaEnB('cuentaApagada')
+    await prisma.staff.update({ where: { id: s.cuentaApagada }, data: { active: false } })
+
+    await volverAPlanDePago('cuentaApagada')
+
+    expect((await ficha('cuentaApagada', B))?.active).toBe(false)
+  })
+
+  it('regresión: a quien sólo suspendió el tope la dueña sí la vuelve a activar, con su bitácora a nombre de la dueña', async () => {
     await prendidaEnAySuspendidaEnB('soloSuspendida')
+    const id = await idDeFicha('soloSuspendida', B)
+    expect(await delAviso(B)).toContain(id)
 
-    await reactivateSeatCapDeactivated(B)
+    const r = await laDuenaLasReactiva()
 
+    expect(r.restored).toContain(id)
     expect(await ficha('soloSuspendida', B)).toEqual({ active: true, deactivatedBySeatCap: false })
+    const log = await prisma.activityLog.findFirst({ where: { venueId: B, action: 'SEAT_CAP_RESTORED' }, orderBy: { createdAt: 'desc' } })
+    expect(log).toMatchObject({ staffId: s.owner, actorStaffId: s.owner, organizationId: ORG })
+    expect(log?.data).toMatchObject({ reason: 'OWNER', cap: null })
+    expect((log?.data as { restored: string[] }).restored).toContain(id)
+  })
+})
+
+describe('🔴 «Volver a activarlas» respeta el espacio del plan Gratis (hz:4f44541a:D13, rumbo B)', () => {
+  /** Una ficha de D: prendida o suspendida por el tope `minutos` antes. */
+  async function fichaEnD(clave: string, suspendidaHaceMin?: number) {
+    await persona(clave)
+    const suspendida = suspendidaHaceMin !== undefined
+    return (
+      await prisma.staffVenue.create({
+        data: {
+          staffId: s[clave],
+          venueId: D,
+          role: 'WAITER',
+          pin: `${1000 + ++n}`,
+          ...(suspendida && {
+            active: false,
+            endDate: new Date(Date.now() - suspendidaHaceMin * 60_000),
+            deactivatedBySeatCap: true,
+          }),
+        },
+      })
+    ).id
+  }
+  const prendidasEnD = () => prisma.staffVenue.count({ where: { venueId: D, active: true } })
+  const reactivarEnD = (ids: string[]) => reactivateSeatCapSuspended(D, { actorStaffId: s.owner, callerRole: 'OWNER', staffVenueIds: ids })
+
+  it('con 1 prendida y 1 invitación pendiente no cabe nadie; al cancelar la invitación vuelve la más reciente, y repetir no prende a otra', async () => {
+    await fichaEnD('dActiva')
+    const vieja = await fichaEnD('dVieja', 60)
+    const reciente = await fichaEnD('dReciente', 5)
+    const inv = await invitacion('dInvitada', D)
+
+    expect((await reactivarEnD([vieja, reciente])).restored).toEqual([])
+    expect(await prendidasEnD()).toBe(1)
+
+    await prisma.invitation.update({ where: { id: inv.id }, data: { status: 'REVOKED' } })
+    expect((await reactivarEnD([vieja, reciente])).restored).toEqual([reciente])
+    expect((await reactivarEnD([vieja, reciente])).restored).toEqual([]) // ya no hay lugar: el segundo clic no prende a nadie
+    expect(await prendidasEnD()).toBe(2)
+    expect(await delAviso(D)).toEqual([vieja])
+  })
+
+  it('🔴 dos clics a la vez con un solo lugar libre prenden a una sola persona', async () => {
+    await prisma.staffVenue.updateMany({ where: { venueId: D }, data: { active: false, deactivatedBySeatCap: false } })
+    await fichaEnD('dSola')
+    const x = await fichaEnD('dX', 10)
+    const y = await fichaEnD('dY', 20)
+
+    const [r1, r2] = await Promise.all([reactivarEnD([x, y]), reactivarEnD([x, y])])
+
+    expect(r1.restored.length + r2.restored.length).toBe(1)
+    expect(await prendidasEnD()).toBe(2)
   })
 })
 

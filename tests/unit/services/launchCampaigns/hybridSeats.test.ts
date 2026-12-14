@@ -1,12 +1,10 @@
 import { prismaMock } from '../../../__helpers__/setup'
 const seatCap = jest.fn()
 const execute = jest.fn()
-const reactivate = jest.fn()
 const clearPending = jest.fn()
 jest.mock('@/services/access/seatCap.service', () => ({ getVenueSeatCap: (...args: unknown[]) => seatCap(...args) }))
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: (...args: unknown[]) => execute(...args),
-  reactivateSeatCapDeactivated: (...args: unknown[]) => reactivate(...args),
   clearPendingReconciliation: (...args: unknown[]) => clearPending(...args),
 }))
 import { settleSeatsAfterHybridDelivery, endLapsedHybridContracts } from '@/services/launchCampaigns/hybridSeats'
@@ -22,17 +20,15 @@ beforeEach(() => {
   prismaMock.hybridBillingOperation.upsert.mockResolvedValue({})
   seatCap.mockReset()
   execute.mockReset().mockResolvedValue(2)
-  reactivate.mockReset().mockResolvedValue(3)
   clearPending.mockReset().mockResolvedValue(true)
   prismaMock.venueFeature.findFirst.mockReset().mockResolvedValue(null) // no classic plan row behind the replaced subscriptions
 })
 
 describe('settleSeatsAfterHybridDelivery', () => {
-  it('a paid plan that replaced the classic plan brings back whoever the Free cap turned off, drops its pending choice and marks the purchase', async () => {
+  it('a paid plan that replaced the classic plan brings nobody back by itself (hz:4f44541a:D13), drops its pending choice and marks the purchase', async () => {
     seatCap.mockResolvedValue(null)
     prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'vf_pro' })
     await settleSeatsAfterHybridDelivery('venue', 'purchase', replacing as never)
-    expect(reactivate).toHaveBeenCalledWith('venue')
     expect(clearPending).toHaveBeenCalledWith('venue')
     expect(execute).not.toHaveBeenCalled()
     expect(prismaMock.venueFeature.findFirst).toHaveBeenCalledWith(
@@ -50,10 +46,9 @@ describe('settleSeatsAfterHybridDelivery', () => {
 
   // 🔴 A classic plan with a scheduled downgrade holds the owner's "who stays"; a functions-only purchase must not erase it,
   // or the automatic order runs instead of the owner's choice when that classic plan ends.
-  it('🔴 a functions-only purchase on a paid venue brings people back but keeps the owner’s pending choice', async () => {
+  it('🔴 a functions-only purchase on a paid venue keeps the owner’s pending choice', async () => {
     seatCap.mockResolvedValue(null)
     await settleSeatsAfterHybridDelivery('venue', 'purchase', adding as never)
-    expect(reactivate).toHaveBeenCalledWith('venue')
     expect(clearPending).not.toHaveBeenCalled()
     expect(prismaMock.venueFeature.findFirst).not.toHaveBeenCalled()
   })
@@ -61,7 +56,6 @@ describe('settleSeatsAfterHybridDelivery', () => {
   it('🔴 replacing only a hybrid subscription (not the classic plan) keeps the owner’s pending choice', async () => {
     seatCap.mockResolvedValue(null)
     await settleSeatsAfterHybridDelivery('venue', 'purchase', replacing as never)
-    expect(reactivate).toHaveBeenCalledWith('venue')
     expect(clearPending).not.toHaveBeenCalled()
   })
 
@@ -69,14 +63,12 @@ describe('settleSeatsAfterHybridDelivery', () => {
     seatCap.mockResolvedValue(2)
     await settleSeatsAfterHybridDelivery('venue', 'purchase', replacing as never)
     expect(execute).toHaveBeenCalledWith('venue', { keepStaffVenueIds: ['sv_owner', 'sv_ana'] })
-    expect(reactivate).not.toHaveBeenCalled()
   })
 
   it('buying functions on a venue that was already on Free touches nobody', async () => {
     seatCap.mockResolvedValue(2)
     await settleSeatsAfterHybridDelivery('venue', 'purchase', adding as never)
     expect(execute).not.toHaveBeenCalled()
-    expect(reactivate).not.toHaveBeenCalled()
     expect(prismaMock.hybridBillingOperation.upsert).toHaveBeenCalled()
   })
 
@@ -85,7 +77,6 @@ describe('settleSeatsAfterHybridDelivery', () => {
     await settleSeatsAfterHybridDelivery('venue', 'purchase', replacing as never)
     expect(seatCap).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
-    expect(reactivate).not.toHaveBeenCalled()
   })
 
   it('a failure leaves no mark, so the next replay retries', async () => {

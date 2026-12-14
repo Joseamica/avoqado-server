@@ -357,6 +357,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   collect_sims_from_supervisor: 'write',
   receipt_layout: 'read',
   service_courses: 'read',
+  reactivate_seat_cap_suspended_users: 'write',
   receive_inter_venue_transfer: 'write',
   recent_orders: 'read',
   record_manual_payment: 'write',

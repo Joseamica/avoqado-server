@@ -1,10 +1,17 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { StaffRole } from '@prisma/client'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { auditMcpWrite } from '../audit'
-import { getVenueSeatStatus, getDowngradePreview, scheduleDowngradeToFree } from '@/services/dashboard/seatReconciliation.service'
+import { auditMcpWrite, mcpProvenance } from '../audit'
+import {
+  getVenueSeatStatus,
+  getDowngradePreview,
+  previewSeatCapReactivation,
+  reactivateSeatCapSuspended,
+  scheduleDowngradeToFree,
+} from '@/services/dashboard/seatReconciliation.service'
 import { cancellationAuditData, cancellationFields } from '@/services/shared/cancellationReason'
 
 /**
@@ -12,6 +19,7 @@ import { cancellationAuditData, cancellationFields } from '@/services/shared/can
  *  - get_venue_seat_status     (read)  — cap / current / can-add / exempt
  *  - get_venue_downgrade_preview (read) — who'd be affected by a downgrade
  *  - downgrade_venue_to_free   (write) — schedule the downgrade keeping ≤2 users
+ *  - reactivate_seat_cap_suspended_users (write) — «Volver a activarlas»: bring back whom the cap turned off
  * Kept in lockstep with the dashboard plan portal + seatReconciliation.service.
  */
 export function registerSeatTools(server: McpServer, scope: McpScope) {
@@ -19,7 +27,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'get_venue_seat_status',
-    'Free-tier user-seat status for a venue you can access: the seat cap (null = unlimited on a paid plan or grandfathered venue), how many seats are in use right now broken down into ACTIVE non-support users and OUTSTANDING (pending, not-yet-expired) invitations, the combined total, whether another user can still be invited/added, and whether the venue is exempt (grandfathered) from the cap. Pending invitations COUNT against the cap (a venue at the cap via pending invites can\'t send more). Answers "¿cuántos usuarios puedo tener? ¿ya llegué al límite (contando invitaciones pendientes)? ¿puedo agregar a alguien más?". Pass venueId. Read-only — does not add, remove or change any user.',
+    'Free-tier user-seat status for a venue you can access: the seat cap (null = unlimited on a paid plan or grandfathered venue), how many seats are in use right now broken down into ACTIVE non-support users and OUTSTANDING (pending, not-yet-expired) invitations, the combined total, whether another user can still be invited/added, whether the venue is exempt (grandfathered) from the cap, and who the cap turned off (suspendedByCap: total and the most recent names; they do NOT come back by themselves when the plan is paid again — the owner brings them back with reactivate_seat_cap_suspended_users or «Volver a activarlas» in Equipo). Pending invitations COUNT against the cap (a venue at the cap via pending invites can\'t send more). Answers "¿cuántos usuarios puedo tener? ¿ya llegué al límite (contando invitaciones pendientes)? ¿puedo agregar a alguien más?". Pass venueId. Read-only — does not add, remove or change any user.',
     {
       venueId: z.string().describe('Venue whose seat status to read (must be in your scope)'),
     },
@@ -35,6 +43,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
         current: status.current, // active + pending — total seats counting against the cap
         allowed: status.allowed, // whether one more seat can be added/invited right now
         exempt: status.exempt, // grandfathered → cap never enforced
+        suspendedByCap: status.suspendedByCap, // turned off by the cap; nobody comes back alone (hz:4f44541a:D13)
       })
     },
   )
@@ -55,7 +64,7 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'downgrade_venue_to_free',
-    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan is canceled at PERIOD END (the venue keeps Pro until then); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — reactivated if they return to Pro); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before period end cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change.",
+    "Schedule a Pro→Free downgrade for a venue you can access, choosing which users stay. The paid plan is canceled at PERIOD END (the venue keeps Pro until then); when it drops to Free, every active user NOT in keepStaffVenueIds is DEACTIVATED (not deleted — once a paid plan has room the owner brings them back with reactivate_seat_cap_suspended_users; nobody comes back by themselves); with an empty list (accepted only when the venue is already at/under the cap) the current team stays, and anyone who no longer fits when it drops is deactivated automatically, pending invitations first and then the longest-inactive users. Free cap is 2 users; the OWNER must be included and is always kept. Reactivating the plan before period end cancels this. This WRITES — requires billing:subscriptions:manage. Call get_venue_downgrade_preview first to get the roster (staffVenueId values) and whether a choice is required. Returns the updated plan state. Optionally pass the owner's cancellation reason (reason) and a comment; they are kept with the plan change.",
     {
       venueId: z.string().describe('Venue to downgrade (must be in your scope)'),
       keepStaffVenueIds: z
@@ -78,8 +87,8 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
           change: { label: 'Plan', from: 'PRO', to: 'FREE (al fin del periodo)', keepUsers: keepStaffVenueIds.length, ...why },
           message:
             keepStaffVenueIds.length === 0
-              ? 'Esto AGENDARÁ la baja del plan PRO → FREE al FIN DEL PERIODO. Sin selección (sólo se acepta si el negocio ya está dentro del tope de usuarios de Gratis; si no, te pedirá elegir): si al pasar a Gratis ya no caben todos, los que sobran se desactivan solos — primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: los usuarios desactivados regresan si vuelves a PRO (las invitaciones revocadas hay que reenviarlas). Confirma con el operador y vuelve a llamar con confirm:true.'
-              : `Esto AGENDARÁ la baja del plan PRO → FREE al FIN DEL PERIODO. Mantendrá ${keepStaffVenueIds.length} usuario(s) activo(s); el resto se DESACTIVA (reversible si vuelves a PRO). Revisa el roster con get_venue_downgrade_preview, confirma con el operador, y vuelve a llamar con confirm:true.`,
+              ? 'Esto AGENDARÁ la baja del plan PRO → FREE al FIN DEL PERIODO. Sin selección (sólo se acepta si el negocio ya está dentro del tope de usuarios de Gratis; si no, te pedirá elegir): si al pasar a Gratis ya no caben todos, los que sobran se desactivan solos — primero las invitaciones pendientes y luego quien lleve más tiempo sin entrar. Nadie se borra: al volver a un plan de pago, los usuarios desactivados se vuelven a activar desde Equipo con «Volver a activarlas» (no regresan solos; las invitaciones revocadas hay que reenviarlas). Confirma con el operador y vuelve a llamar con confirm:true.'
+              : `Esto AGENDARÁ la baja del plan PRO → FREE al FIN DEL PERIODO. Mantendrá ${keepStaffVenueIds.length} usuario(s) activo(s); el resto se DESACTIVA (reversible: al volver a un plan de pago se reactivan desde Equipo con «Volver a activarlas»). Revisa el roster con get_venue_downgrade_preview, confirma con el operador, y vuelve a llamar con confirm:true.`,
         })
       }
       try {
@@ -95,6 +104,55 @@ export function registerSeatTools(server: McpServer, scope: McpScope) {
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
+    },
+  )
+
+  server.tool(
+    'reactivate_seat_cap_suspended_users',
+    "«Volver a activarlas»: bring back the users the plan's user cap turned off at a venue you can access. Paying a plan again never brings them back by itself. First call (no confirm): a preview of exactly who would come back — whom the cap turned off, still in the organization, not above your own role, most recently turned off first, only as many as the plan has room for (active users + pending invitations count). Pass staffVenueIds to preview only those. Then call again with confirm:true and the SAME staffVenueIds the preview returned in wouldRestore; only those can come back. WRITES (changes who can sign in) — requires teams:update.",
+    {
+      venueId: z.string().describe('Venue (must be in your scope)'),
+      staffVenueIds: z
+        .array(z.string())
+        .min(1)
+        .max(100)
+        .optional()
+        .describe('Who: for the preview, optional; with confirm:true, required — the wouldRestore ids of the preview'),
+      confirm: z.boolean().optional().describe('Must be true to actually bring them back; without it you get a preview'),
+    },
+    async ({ venueId, staffVenueIds, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('teams:update', venueId)
+      // Sin puesto conocido no prende a nadie (VIEWER no tiene a quién).
+      const callerRole = scope.perVenueAccess.get(venueId)?.role ?? StaffRole.VIEWER
+      if (!confirm || !staffVenueIds?.length) {
+        const [status, preview] = await Promise.all([
+          getVenueSeatStatus(venueId),
+          previewSeatCapReactivation(venueId, { callerRole, staffVenueIds }),
+        ])
+        const names = new Map(status.suspendedByCap.people.map(p => [p.id, `${p.firstName} ${p.lastName}`.trim()]))
+        return text({
+          ok: false,
+          requiresConfirmation: true,
+          waiting: status.suspendedByCap.total,
+          room: preview.room, // null = unlimited
+          wouldRestore: preview.wouldRestore.map(id => ({ staffVenueId: id, name: names.get(id) ?? null })),
+          message:
+            status.suspendedByCap.total === 0
+              ? 'No hay nadie apagado por el tope de usuarios en esta sucursal.'
+              : preview.wouldRestore.length === 0
+                ? `Hay ${status.suspendedByCap.total} persona(s) apagada(s) por el tope, pero ninguna puede volver ahora: el plan ya está lleno o no están a tu alcance. Para volver a activarlas, mejora el plan.`
+                : `Esto volverá a activar a ${preview.wouldRestore.length} de las ${status.suspendedByCap.total} persona(s) apagada(s) por el tope (wouldRestore). Confirma con el operador y vuelve a llamar con confirm:true y esos mismos staffVenueIds.`,
+        })
+      }
+      const result = await reactivateSeatCapSuspended(venueId, {
+        actorStaffId: scope.staffId,
+        callerRole,
+        staffVenueIds,
+        // Una sola entrada de bitácora, con la procedencia del MCP (Codex p2 #8).
+        auditData: await mcpProvenance(scope),
+      })
+      return text({ ok: true, restored: result.restored.length, restoredIds: result.restored, remaining: result.remaining })
     },
   )
 }
