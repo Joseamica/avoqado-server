@@ -19,7 +19,6 @@ import { createNotification } from './dashboard/notification.dashboard.service'
 import { NotificationType, NotificationChannel, NotificationPriority, StaffRole, Prisma } from '@prisma/client'
 import {
   handlePaymentFailure,
-  generateBillingPortalUrl,
   fulfillPlanCheckout,
   estadoDeLaSuscripcion,
   suscripcionVigente,
@@ -1033,21 +1032,15 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
 
     logger.info(`📧 Sending trial ending notifications to ${staffMembers.length} staff members`, { venueId })
 
-    // 2. Get venue organization to generate Stripe billing portal URL
+    // 2. Venue slug for the billing page link
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: {
-        slug: true,
-        stripeCustomerId: true,
-      },
+      select: { slug: true },
     })
 
-    // 3. Generate Stripe billing portal URL (or fallback to dashboard with venue-slug)
-    const returnUrl = billingPageUrl(venue?.slug)
-
-    // hz:025bca09:D1: la sesión del portal (pone la tarjeta sin pasar por permisos) sólo va en el CORREO al contacto del negocio.
-    // El aviso del panel le llega a cada OWNER/ADMIN por su puesto: lleva a «Plan y facturación», que pide los permisos de facturación.
-    const billingPortalUrl = venue?.stripeCustomerId ? await generateBillingPortalUrl(venue.stripeCustomerId, returnUrl) : returnUrl
+    // 3. hz:025bca09:D1: el aviso del panel y el correo llevan a «Plan y facturación», que pide los permisos de facturación. Antes era
+    // una sesión del portal de Stripe: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+    const billingPortalUrl = billingPageUrl(venue?.slug)
 
     // Resolve the preferred email recipient + locale once for this venue.
     // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
@@ -1066,12 +1059,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           type: NotificationType.SUBSCRIPTION_TRIAL_ENDING,
           title: `⏰ Prueba gratuita terminando pronto`,
           message: `Tu prueba gratuita de ${featureName} termina el ${trialEndDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}. Actualiza tu método de pago para continuar usando esta función.`,
-          actionUrl: returnUrl,
+          actionUrl: billingPortalUrl,
           actionLabel: 'Ver mi plan',
           metadata: {
             featureName,
             trialEndDate: trialEndDate.toISOString(),
-            billingPortalUrl: returnUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
+            billingPortalUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
           channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
           priority: NotificationPriority.HIGH,

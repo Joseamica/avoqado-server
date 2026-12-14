@@ -84,8 +84,22 @@ export async function rolesParaCambiarAlEquipo(
   organizationId: string,
   venueIds: string[],
 ): Promise<Map<string, StaffRole | null>> {
+  if (sesion.isImpersonating) return new Map(venueIds.map(id => [id, null]))
+  return rolesConPermisoEnSucursales(sesion, organizationId, venueIds, PERMISO_PARA_CAMBIAR_AL_EQUIPO)
+}
+
+/**
+ * La misma cadena, para cualquier permiso (hz:025bca09:D2: la lista de sucursales pide `venues:read` en CADA una). Sin «Ver como»:
+ * quien la llama decide qué hacer con él.
+ */
+export async function rolesConPermisoEnSucursales(
+  sesion: { userId: string },
+  organizationId: string,
+  venueIds: string[],
+  permiso: string,
+): Promise<Map<string, StaffRole | null>> {
   const roles = new Map<string, StaffRole | null>(venueIds.map(id => [id, null]))
-  if (sesion.isImpersonating || !venueIds.length) return roles
+  if (!venueIds.length) return roles
   if (await esSuperadminReal(sesion.userId)) {
     for (const id of venueIds) roles.set(id, StaffRole.SUPERADMIN)
     return roles
@@ -122,8 +136,7 @@ export async function rolesParaCambiarAlEquipo(
   for (const r of resueltos) {
     if (!r.role) continue
     const fila = r.permissionSet ? null : (filaDe.get(`${r.venueId}:${r.role}`) ?? null)
-    if (rolConcede({ role: r.role, permissionSet: r.permissionSet, fila, permission: PERMISO_PARA_CAMBIAR_AL_EQUIPO }))
-      roles.set(r.venueId, r.role)
+    if (rolConcede({ role: r.role, permissionSet: r.permissionSet, fila, permission: permiso })) roles.set(r.venueId, r.role)
   }
   return roles
 }

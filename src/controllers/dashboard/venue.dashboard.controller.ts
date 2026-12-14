@@ -45,20 +45,15 @@ import { ForbiddenError } from '../../errors/AppError'
 
 export async function listVenues(req: Request<{}, any, any, ListVenuesQueryDto>, res: Response, next: NextFunction): Promise<void> {
   try {
-    const orgId = req.authContext?.orgId
-    const userId = req.authContext?.userId
-    if (!orgId || !userId) {
+    const sesion = req.authContext
+    if (!sesion?.orgId || !sesion.userId) {
       return next(new Error('Contexto de organización no encontrado...'))
     }
     const queryOptions: ListVenuesQueryDto = req.query // ya validado
 
-    // hz:025bca09:D2: sólo las sucursales de la persona (todas si es dueña de la organización); el total va en el encabezado porque
-    // la respuesta sigue siendo la lista sola.
-    const { venues, total } = await venueDashboardService.listVenuesForOrganization(
-      orgId,
-      { staffId: userId, role: req.authContext!.role },
-      queryOptions,
-    )
+    // hz:025bca09:D2: sólo las sucursales donde la sesión pasaría `venues:read`; el total va en el encabezado porque la respuesta
+    // sigue siendo la lista sola.
+    const { venues, total } = await venueDashboardService.listVenuesForOrganization(sesion.orgId, sesion, queryOptions)
 
     res.setHeader('X-Total-Count', String(total))
     res.status(200).json(venues.map(toLegacyVenuePayload))

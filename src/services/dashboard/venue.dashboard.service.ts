@@ -45,7 +45,9 @@ import {
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
 import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
-import { esDuenoDeLaOrganizacion } from '../staffOrganization.service'
+import { esSuperadminReal } from '../access/rolVigente'
+import { esDuenoDeEstaOrganizacionOSuperadmin } from '../access/duenoDeEstaOrganizacion'
+import { rolesConPermisoEnSucursales } from '../access/accionesSobreMiembro'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -154,20 +156,40 @@ export async function createVenueForOrganization(orgId: string, venueData: Creat
 const TOPE_DE_LA_LISTA_DE_SUCURSALES = 100
 
 /**
- * hz:025bca09:D2 · la lista de sucursales de la organización. «Ver configuración del venue» se le puede dar a un gerente de UNA
- * sucursal: ve sólo las sucursales donde está activo. El dueño de la organización (`esDuenoDeLaOrganizacion`) y el superadmin (su
- * token ya se confirmó contra la base al autenticar), todas. Con tope del servidor y el total aparte.
+ * hz:025bca09:D2 · la lista de sucursales de la organización contesta lo mismo que `checkPermission('venues:read')` en la ficha de
+ * CADA sucursal: «Ver configuración del venue» se le puede dar a un gerente en UNA sucursal, y antes veía todas. Todas: el superadmin
+ * de verdad (en la base, aunque su token diga otro puesto) y el dueño de la organización. Una sesión de aparato (POS, TPV) o la de la
+ * ayuda por WhatsApp es de UNA sucursal: sólo esa. Los demás, las sucursales donde tienen ficha activa y el permiso. Con tope del
+ * servidor y el total aparte.
  */
 export async function listVenuesForOrganization(
   orgId: string,
-  quien: { staffId: string; role: StaffRole | string },
+  sesion: { userId: string; venueId?: string; origen?: string; terminalSerialNumber?: string },
   queryOptions: { page?: number; limit?: number; search?: string } = {},
 ): Promise<{ venues: Venue[]; total: number }> {
-  const todas = quien.role === StaffRole.SUPERADMIN || (await esDuenoDeLaOrganizacion(quien.staffId, orgId))
   const where: Prisma.VenueWhereInput = {
     organizationId: orgId,
-    ...(todas ? {} : { staff: { some: { staffId: quien.staffId, active: true } } }),
     ...(queryOptions.search ? { name: { contains: queryOptions.search, mode: 'insensitive' as const } } : {}),
+  }
+  const deAparato = !!(sesion.origen || sesion.terminalSerialNumber) || sesion.venueId === 'support-personal'
+  const todas =
+    !deAparato &&
+    ((await esSuperadminReal(sesion.userId)) || (await esDuenoDeEstaOrganizacionOSuperadmin({ userId: sesion.userId }, orgId)))
+  if (!todas) {
+    const candidatas = deAparato
+      ? sesion.venueId
+        ? [sesion.venueId]
+        : []
+      : (
+          await prisma.staffVenue.findMany({
+            where: { staffId: sesion.userId, active: true, venue: { organizationId: orgId } },
+            select: { venueId: true },
+            // ponytail: una persona con más de 100 fichas activas en una sola organización vería sólo 100; paginar aquí si pasa.
+            take: TOPE_DE_LA_LISTA_DE_SUCURSALES,
+          })
+        ).map(f => f.venueId)
+    const roles = await rolesConPermisoEnSucursales({ userId: sesion.userId }, orgId, candidatas, 'venues:read')
+    where.id = { in: candidatas.filter(id => roles.get(id)) }
   }
   const tope = Math.min(queryOptions.limit ?? TOPE_DE_LA_LISTA_DE_SUCURSALES, TOPE_DE_LA_LISTA_DE_SUCURSALES)
   const [venues, total] = await Promise.all([

@@ -1341,8 +1341,8 @@ describe('Stripe Webhook Service - Critical Tests', () => {
 
     // hz:025bca09:D1: el aviso del PANEL le llega a cada OWNER/ADMIN por su puesto, tenga o no las casillas de facturación. No lleva
     // la sesión del portal de Stripe (con ella se pone la tarjeta sin pasar por los permisos): lleva a «Plan y facturación», que sí
-    // los pide. El correo al contacto del negocio sigue con el portal.
-    it('🔴 función suelta: el aviso del panel lleva a «Plan y facturación», nunca a la sesión del portal de Stripe', async () => {
+    // los pide. El correo, igual.
+    it('🔴 función suelta: el aviso del panel y el correo llevan a «Plan y facturación», nunca a la sesión del portal de Stripe', async () => {
       givenFeature('ANALYTICS', 'Analytics')
       ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({
         name: 'Test Venue',
@@ -1364,10 +1364,12 @@ describe('Stripe Webhook Service - Critical Tests', () => {
         expect(aviso.actionLabel).toBe('Ver mi plan')
         expect(aviso.metadata.billingPortalUrl).toContain(panel)
       }
+      // El correo también (la sesión del portal caduca a los 5 minutos si no se abre).
       expect(emailService.sendTrialEndingEmail).toHaveBeenCalledWith(
         'negocio@test.com',
-        expect.objectContaining({ billingPortalUrl: 'https://billing.stripe.com/p/session/test_portal' }),
+        expect.objectContaining({ billingPortalUrl: expect.stringContaining(panel) }),
       )
+      expect(JSON.stringify(emailService.sendTrialEndingEmail.mock.calls)).not.toContain('billing.stripe.com')
     })
   })
 

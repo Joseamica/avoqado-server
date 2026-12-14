@@ -8,6 +8,7 @@ import { OrgRole, StaffRole } from '@prisma/client'
 import {
   accionesSobreMiembro,
   esDuenoProtegido,
+  rolesConPermisoEnSucursales,
   rolesParaCambiarAlEquipo,
   type AccionesSobreMiembro,
 } from '@/services/access/accionesSobreMiembro'
@@ -204,6 +205,23 @@ describe('rolesParaCambiarAlEquipo (quien mira, una vez por sucursal, con la cad
     prismaMock.staffVenue.findMany.mockResolvedValue([filaDeYo(A, StaffRole.OWNER)] as any)
     const roles = await rolesParaCambiarAlEquipo({ userId: YO }, ORG, [A])
     expect(roles.get(A)).toBeNull()
+  })
+
+  // hz:025bca09:D2: la misma cadena con otro permiso (la lista de sucursales pide `venues:read` en cada una).
+  it('con otro permiso: un GERENTE al que le dieron «Ver configuración» en A lo tiene en A y no en B', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValue([filaDeYo(A, StaffRole.MANAGER), filaDeYo(B, StaffRole.CASHIER)] as any)
+    prismaMock.venueRolePermission.findMany.mockResolvedValue([
+      { venueId: A, role: StaffRole.MANAGER, permissions: ['venues:read'], deniedPermissions: [], exactPermissions: [], exactSince: null },
+    ] as any)
+    const roles = await rolesConPermisoEnSucursales({ userId: YO }, ORG, [A, B], 'venues:read')
+    expect(roles.get(A)).toBe(StaffRole.MANAGER)
+    expect(roles.get(B)).toBeNull()
+  })
+
+  it('«Ver como» no puede cambiar al equipo (regresión del envoltorio)', async () => {
+    const roles = await rolesParaCambiarAlEquipo({ userId: YO, isImpersonating: true }, ORG, [A])
+    expect(roles.get(A)).toBeNull()
+    expect(prismaMock.staffVenue.findMany).not.toHaveBeenCalled()
   })
 
   it('SUPERADMIN real: SUPERADMIN en todas, con una sola consulta', async () => {
