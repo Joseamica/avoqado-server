@@ -12,7 +12,7 @@ import { Prisma } from '@prisma/client'
 const mockVenue = { findUnique: jest.fn() }
 jest.mock('@/utils/prismaClient', () => ({ __esModule: true, default: { venue: mockVenue } }))
 const mockTiene = jest.fn()
-jest.mock('@/middlewares/permissionFlag.middleware', () => ({ tienePermisoEnVenue: (...a: unknown[]) => mockTiene(...a) }))
+jest.mock('@/middlewares/permissionFlag.middleware', () => ({ permisosEnElVenue: (...a: unknown[]) => mockTiene(...a) }))
 const mockLog = jest.fn()
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => mockLog(...a) }))
 
@@ -102,7 +102,19 @@ describe('queNecesitaElGuardado (qué cambia y qué permiso pide)', () => {
 
   it('la lista de datos es la decidida: ni zona horaria, ni moneda, ni giro, ni ventas, ni papel', () => {
     // El correo (Codex r1 #1): primer destinatario de los avisos del plan, con la liga al portal de Stripe.
-    for (const fuera of ['email', 'timezone', 'currency', 'type', 'salesEnabled', 'operationalRole', 'slug', 'stripeAccountId']) {
+    // `instagram` e `image` no son columnas de la sucursal (Codex r2 #10): no se autorizan como datos.
+    for (const fuera of [
+      'email',
+      'instagram',
+      'image',
+      'timezone',
+      'currency',
+      'type',
+      'salesEnabled',
+      'operationalRole',
+      'slug',
+      'stripeAccountId',
+    ]) {
       expect(DATOS_DE_LA_SUCURSAL.has(fuera)).toBe(false)
     }
     for (const dentro of ['name', 'address', 'phone', 'website', 'logo', 'logoFull', 'heroImageUrl', 'primaryColor']) {
@@ -113,7 +125,10 @@ describe('queNecesitaElGuardado (qué cambia y qué permiso pide)', () => {
 
 describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
   const correr = async (body: Record<string, unknown>, tiene: string[]) => {
-    mockTiene.mockImplementation(async (_req: unknown, p: string) => tiene.includes(p))
+    // Una sola lectura del puesto para los dos permisos (Codex r2 #1).
+    mockTiene.mockImplementation(async (_req: unknown, _venueId: string, ps: string[]) =>
+      Object.fromEntries(ps.map(p => [p, tiene.includes(p)])),
+    )
     const req: any = { params: { venueId: 'venue1' }, body, method: 'PUT', originalUrl: '/x', authContext: { userId: 'staff1' } }
     const next = jest.fn()
     await permisoDelGuardadoDeLaSucursal(req, {} as any, next)
@@ -175,6 +190,21 @@ describe('permisoDelGuardadoDeLaSucursal (el middleware de la ruta)', () => {
     mockVenue.findUnique.mockResolvedValue({ ...GUARDADA, seatCapExempt: true })
     const { error } = await correr({ seatCapExempt: true }, [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL])
     expect(error?.statusCode).toBe(400)
+  })
+
+  it('los dos permisos se leen JUNTOS, en una sola consulta del puesto (Codex r2 #1)', async () => {
+    await correr({ name: 'N', timezone: 'America/Cancun' }, [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL])
+    expect(mockTiene).toHaveBeenCalledTimes(1)
+    expect(mockTiene.mock.calls[0][2]).toEqual([PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL])
+  })
+
+  it('una latitud que no es número es un 400 (no un 500 de la base) (Codex r2 #10)', async () => {
+    for (const latitude of ['abc', '', '19,43', { x: 1 }]) {
+      const { error } = await correr({ latitude }, [PERMISO_DATOS_DE_LA_SUCURSAL])
+      expect(error?.statusCode).toBe(400)
+    }
+    const { error } = await correr({ latitude: '19.5' }, [PERMISO_DATOS_DE_LA_SUCURSAL])
+    expect(error).toBeUndefined()
   })
 
   it('si la base falla, error (nunca «tiene permiso»)', async () => {

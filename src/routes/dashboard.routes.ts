@@ -14,7 +14,8 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
-import { permisoDelGuardadoDeLaSucursal } from '../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
+import { MENSAJE_SIN_PERMISO_DEL_PORTAL, permisoDelGuardadoDeLaSucursal } from '../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
+import { checkTodosLosPermisos } from '../middlewares/permissionFlag.middleware'
 import { venueIdDesdeElSlug } from '../middlewares/resolveVenueBySlug.middleware'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
@@ -2305,9 +2306,9 @@ router.put(
 router.post(
   '/venues/:venueId/billing-portal',
   authenticateTokenMiddleware,
-  // hz:a3cf9914:D31 (hz:abdd85a0:D1): el portal pone la tarjeta con que se cobra el plan (y el completo deja cancelarlo): pide los dos.
-  checkPermission('billing:subscriptions:manage'),
-  checkPermission('billing:payment-methods:manage'),
+  // hz:a3cf9914:D31 (hz:abdd85a0:D1): el portal pone la tarjeta con que se cobra el plan (y el completo deja cancelarlo): pide los dos,
+  // leídos juntos del puesto y sin PIN de gerente (Codex r2 #1).
+  checkTodosLosPermisos(['billing:subscriptions:manage', 'billing:payment-methods:manage'], MENSAJE_SIN_PERMISO_DEL_PORTAL),
   validateRequest(createBillingPortalSessionSchema) as RequestHandler,
   venueController.createBillingPortalSession,
 )

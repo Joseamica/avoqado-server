@@ -1,9 +1,9 @@
 import { NextFunction, Request, Response } from 'express'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { ForbiddenError } from '@/errors/AppError'
+import { BadRequestError, ForbiddenError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import { permisosEnElVenue } from '@/middlewares/permissionFlag.middleware'
 import { sinCamposReservados } from '@/services/access/camposReservados'
 
 /**
@@ -37,10 +37,8 @@ export const DATOS_DE_LA_SUCURSAL: ReadonlySet<string> = new Set([
   'longitude',
   'phone',
   'website',
-  'instagram',
   'logo',
   'logoFull',
-  'image',
   'heroImageUrl',
   'primaryColor',
   'secondaryColor',
@@ -83,6 +81,9 @@ export function queNecesitaElGuardado(
   return { cuerpo, permisos }
 }
 
+export const MENSAJE_SIN_PERMISO_DEL_PORTAL =
+  'Para poner o cambiar la tarjeta del plan necesitas los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago». Pídeselos al dueño o a tu administrador.'
+
 const SIN_NINGUNO = 'No tienes permiso para editar esta sucursal. Pídeselo al dueño o a un administrador.'
 const SIN_DATOS =
   'Necesitas el permiso «Editar datos de la sucursal» para cambiar el nombre, la dirección, el contacto, el logo, la portada o los colores. Pídeselo al dueño o a un administrador.'
@@ -95,11 +96,11 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
     const venueId = req.params.venueId
     const guardada = venueId ? await prisma.venue.findUnique({ where: { id: venueId } }) : null
     const { cuerpo, permisos } = queNecesitaElGuardado(req.body ?? {}, guardada as Record<string, unknown> | null)
-    const tiene = new Map<string, boolean>()
-    for (const p of [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL]) tiene.set(p, await tienePermisoEnVenue(req, p))
-    const faltan = permisos.filter(p => !tiene.get(p))
+    // Los dos de UNA lectura del puesto (Codex r2 #1).
+    const tiene = venueId ? await permisosEnElVenue(req, venueId, [PERMISO_DATOS_DE_LA_SUCURSAL, PERMISO_ADMINISTRAR_SUCURSAL]) : {}
+    const faltan = permisos.filter(p => !tiene[p])
     if (faltan.length > 0) {
-      const ninguno = !tiene.get(PERMISO_DATOS_DE_LA_SUCURSAL) && !tiene.get(PERMISO_ADMINISTRAR_SUCURSAL)
+      const ninguno = !tiene[PERMISO_DATOS_DE_LA_SUCURSAL] && !tiene[PERMISO_ADMINISTRAR_SUCURSAL]
       rechazo = new ForbiddenError(
         ninguno ? SIN_NINGUNO : faltan.map(p => (p === PERMISO_DATOS_DE_LA_SUCURSAL ? SIN_DATOS : SIN_ADMINISTRAR)).join(' '),
         'PERMISSION_DENIED',
@@ -115,6 +116,14 @@ export const permisoDelGuardadoDeLaSucursal = async (req: Request, _res: Respons
       })
     } else {
       sinCamposReservados(req.body) // 400 de siempre aunque el campo reservado llegue igual a lo guardado
+      // Codex r2 #10: una latitud o longitud que no es número es un 400 aquí, no un 500 de Prisma.
+      for (const campo of Object.keys(ESCALA_DECIMAL)) {
+        const valor = cuerpo[campo]
+        if (valor === undefined || valor === null) continue
+        const esNumero =
+          typeof valor === 'number' ? Number.isFinite(valor) : typeof valor === 'string' && /^-?\d+(\.\d+)?$/.test(valor.trim())
+        if (!esNumero) throw new BadRequestError(`«${campo === 'latitude' ? 'Latitud' : 'Longitud'}» debe ser un número.`)
+      }
       req.body = cuerpo
     }
   } catch (error) {

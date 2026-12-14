@@ -440,6 +440,10 @@ export async function updateVenue(
           { timeout: 15_000 }, // Codex r4 #2: espera la fila como el UPDATE suelto de antes, no los 5 s de Prisma
         )
 
+  // hz:a3cf9914:D31 (Codex r2 #8): un archivo que la sucursal todavía usa en otra imagen (la misma liga pegada como logo y portada) no
+  // se borra.
+  const sigueEnUso = (url: string) => [updatedVenue.logo, updatedVenue.logoFull, updatedVenue.heroImageUrl].some(enUso => enUso === url)
+
   // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
   if (safeUpdateData.logo !== undefined) {
@@ -449,7 +453,12 @@ export async function updateVenue(
 
     // If logo is changing and there was an old logo, delete it from storage
     // Sólo un archivo de la carpeta de este negocio: la URL del logo la escribe quien edita y puede ser de otro negocio.
-    if (oldLogo && oldLogo !== newLogo && estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug, undefined, CARPETAS_DE_MARCA)) {
+    if (
+      oldLogo &&
+      oldLogo !== newLogo &&
+      !sigueEnUso(oldLogo) &&
+      estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug, undefined, CARPETAS_DE_MARCA)
+    ) {
       logger.info(`🗑️  Auto-cleanup: Deleting old logo from Firebase Storage`, {
         venueId,
         oldLogo,
@@ -476,6 +485,7 @@ export async function updateVenue(
     if (
       oldLogoFull &&
       oldLogoFull !== newLogoFull &&
+      !sigueEnUso(oldLogoFull) &&
       estaEnLaCarpetaDelNegocio(oldLogoFull, existingVenue.slug, undefined, CARPETAS_DE_MARCA)
     ) {
       logger.info(`🗑️  Auto-cleanup: Deleting old full logo from Firebase Storage`, {
@@ -496,16 +506,18 @@ export async function updateVenue(
   }
 
   // hz:f32fb920:D6: quién guardó y qué cambió (antes → después). Antes iba sin autor y sólo con los nombres de los campos enviados.
-  void logAction({
-    staffId: options?.staffId ?? null,
-    venueId,
-    action: 'VENUE_UPDATED',
-    entity: 'Venue',
-    entityId: venueId,
-    data: {
-      changes: cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData)),
-    } as Prisma.InputJsonValue,
-  })
+  // hz:a3cf9914:D31 (Codex r2 #9): dos guardados iguales casi a la vez: el segundo no cambia nada y no se anota.
+  const cambios = cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData))
+  if (Object.keys(cambios).length > 0) {
+    void logAction({
+      staffId: options?.staffId ?? null,
+      venueId,
+      action: 'VENUE_UPDATED',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { changes: cambios } as Prisma.InputJsonValue,
+    })
+  }
 
   return updatedVenue
 }

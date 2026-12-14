@@ -106,6 +106,22 @@ describe('updateVenue · datos de la sucursal (D31)', () => {
     expect(deleteFileFromStorage).toHaveBeenCalledWith(enMarca('logos/b.png'))
   })
 
+  it('🔴 no se borra un logo viejo que la portada todavía usa (la misma liga pegada en las dos) (Codex r2 #8)', async () => {
+    const compartida = enMarca('logos/compartida.png')
+    findFirst.mockResolvedValue({ ...base, logo: compartida, heroImageUrl: compartida })
+    update.mockResolvedValue({ ...base, logo: enMarca('logos/nuevo.png'), heroImageUrl: compartida })
+    await updateVenue(orgId, venueId, { logo: enMarca('logos/nuevo.png') })
+    expect(deleteFileFromStorage).not.toHaveBeenCalled()
+  })
+
+  it('🔴 un guardado que al final no cambió nada (otro igual llegó antes) no anota VENUE_UPDATED (Codex r2 #9)', async () => {
+    findFirst.mockResolvedValue({ ...base, name: 'Viejo' })
+    findUnique.mockResolvedValue({ ...base, name: 'Nuevo' }) // la fila releída ya trae el nombre: otro guardado igual ganó
+    update.mockResolvedValue({ ...base, name: 'Nuevo' })
+    await updateVenue(orgId, venueId, { name: 'Nuevo' })
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
   it('🔴 sin nada que cambiar no se escribe ni se anota VENUE_UPDATED (Codex r1 #6)', async () => {
     findFirst.mockResolvedValue({ ...base })
     findUnique.mockResolvedValue({ ...base, features: [] })

@@ -24,7 +24,15 @@ function capasDeLaRuta(method: string, routePath: string): any[] | undefined {
   }
   return undefined
 }
-const permisosDe = (capas: any[]) => capas.map(c => (c.handle as any)?.requiredPermission).filter((p): p is string => typeof p === 'string')
+const permisosDe = (capas: any[]) =>
+  capas.flatMap(c => {
+    const h = c.handle as any
+    return typeof h?.requiredPermission === 'string'
+      ? [h.requiredPermission]
+      : Array.isArray(h?.requiredPermissions)
+        ? h.requiredPermissions
+        : []
+  })
 
 const exacta = (lista: string[]): FilaDeRol => ({ permissions: [], deniedPermissions: [], exactPermissions: lista, exactSince: new Date() })
 
@@ -34,6 +42,8 @@ describe('Portal de Stripe de la tarjeta del plan (hz:abdd85a0:D1)', () => {
     expect(capas).toBeDefined()
     expect(capas!.some(c => c.handle === authenticateTokenMiddleware)).toBe(true)
     expect(permisosDe(capas!).sort()).toEqual(['billing:payment-methods:manage', 'billing:subscriptions:manage'])
+    // En UN solo guardia (una lectura del puesto, sin PIN de gerente), no dos `checkPermission` encadenados (Codex r2 #1).
+    expect(capas!.filter(c => Array.isArray((c.handle as any)?.requiredPermissions))).toHaveLength(1)
   })
 
   it('un puesto con sólo uno de los dos no pasa; con los dos, sí', () => {

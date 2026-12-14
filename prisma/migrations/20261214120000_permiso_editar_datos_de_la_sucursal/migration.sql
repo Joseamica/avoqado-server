@@ -3,7 +3,11 @@
 -- ventas, correo, borrar, suspender…). Por la regla 3 de `permissions-policy.md`, quien HOY puede guardar los datos (su lista le
 -- concede `venues:manage`) recibe el nombre nuevo, para no perder nada. Qué concede `venues:manage` se midió con el evaluador real
 -- (Codex r1 #7; lo fija `tests/unit/architecture/migracionEditarDatosDeLaSucursal.test.ts`):
---  - lista exacta (`filaConcede`, sin dependencias): `venues:manage` o `*:manage`;
+--  - lista exacta (`filaConcede`, sin dependencias): `venues:manage` o `*:manage`, y SÓLO si ya lee la sucursal (`venues:read` o un
+--    comodín que la cubra; Codex r2 #3): «Este local» la lee con `GET /venues/:venueId`, y darle la casilla a quien no puede abrirla
+--    sería un permiso que no se puede usar (y darle también la lectura, dar de más). Como `20261209100300_permiso_administrar_cajas`.
+--    El editor no deja guardar `venues:manage` sin `venues:read` (`DEPENDENCIAS_DEL_EDITOR`), así que esto sólo excluye listas hechas
+--    a mano;
 --  - fila heredada y `PermissionSet` (con dependencias): además `billing:subscriptions:manage` y `billing:payment-methods:manage`,
 --    que por el alias de facturación traen `venues:manage` (una heredada con `venues:manage` negado no lo tiene).
 -- Lo que ya lo cubre (`venues:edit-info`, `venues:*`, `*:*`) no se toca. Las demás empiezan apagadas: de fábrica la traen DUEÑO y
@@ -34,6 +38,7 @@ WHERE (
     "exactSince" IS NOT NULL
     AND "exactPermissions" && ARRAY['venues:manage', '*:manage']::TEXT[]
     AND NOT ("exactPermissions" && ARRAY['venues:edit-info', 'venues:*', '*:*']::TEXT[])
+    AND ("exactPermissions" && ARRAY['venues:read', '*:read']::TEXT[])
   );
 
 UPDATE "PermissionSet"

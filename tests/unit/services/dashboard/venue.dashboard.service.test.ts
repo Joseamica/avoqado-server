@@ -338,7 +338,8 @@ describe('Venue Dashboard Service', () => {
 
       await updateVenue(orgId, venueId, { salesEnabled: false, name: 'Almacén' }, { staffId: 'staff-b' })
 
-      expect((logAction as jest.Mock).mock.calls[0][0].data).toEqual({ changes: {} })
+      // hz:a3cf9914:D31 (Codex r2 #9): sin nada que atribuirle, el guardado tampoco se anota (antes: un VENUE_UPDATED con `changes: {}`).
+      expect(logAction).not.toHaveBeenCalled()
     })
 
     it('un guardado sin ventas también toma la fila antes de leer el «antes» (el mismo candado que un UPDATE)', async () => {
