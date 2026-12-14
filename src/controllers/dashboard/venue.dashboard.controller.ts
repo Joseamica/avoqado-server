@@ -45,17 +45,23 @@ import { ForbiddenError } from '../../errors/AppError'
 
 export async function listVenues(req: Request<{}, any, any, ListVenuesQueryDto>, res: Response, next: NextFunction): Promise<void> {
   try {
-    const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
-    if (!orgId) {
-      // 2. Sanity check básico (Controller)
+    const orgId = req.authContext?.orgId
+    const userId = req.authContext?.userId
+    if (!orgId || !userId) {
       return next(new Error('Contexto de organización no encontrado...'))
     }
-    const queryOptions: ListVenuesQueryDto = req.query // 3. Extraer de req (Controller, ya validado)
+    const queryOptions: ListVenuesQueryDto = req.query // ya validado
 
-    // 4. Llamada al servicio con datos limpios (Controller delega)
-    const venues = await venueDashboardService.listVenuesForOrganization(orgId, queryOptions)
+    // hz:025bca09:D2: sólo las sucursales de la persona (todas si es dueña de la organización); el total va en el encabezado porque
+    // la respuesta sigue siendo la lista sola.
+    const { venues, total } = await venueDashboardService.listVenuesForOrganization(
+      orgId,
+      { staffId: userId, role: req.authContext!.role },
+      queryOptions,
+    )
 
-    res.status(200).json(venues.map(toLegacyVenuePayload)) // 5. Enviar respuesta HTTP (Controller)
+    res.setHeader('X-Total-Count', String(total))
+    res.status(200).json(venues.map(toLegacyVenuePayload))
   } catch (error) {
     next(error) // 6. Manejo de error HTTP (Controller)
   }

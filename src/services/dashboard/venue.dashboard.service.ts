@@ -45,6 +45,7 @@ import {
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
 import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
+import { esDuenoDeLaOrganizacion } from '../staffOrganization.service'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -150,16 +151,35 @@ export async function createVenueForOrganization(orgId: string, venueData: Creat
   return newVenue
 }
 
-export async function listVenuesForOrganization(orgId: string, _queryOptions: any /* ListVenuesQueryDto */): Promise<Venue[]> {
-  // Aquí implementarías la lógica para paginación, filtros, ordenación basados en queryOptions
-  return prisma.venue.findMany({
-    where: {
-      organizationId: orgId,
-    },
-    // orderBy: { [queryOptions.sortBy || 'createdAt']: queryOptions.sortOrder || 'desc' },
-    // skip: (queryOptions.page - 1) * queryOptions.limit,
-    // take: queryOptions.limit,
-  })
+const TOPE_DE_LA_LISTA_DE_SUCURSALES = 100
+
+/**
+ * hz:025bca09:D2 · la lista de sucursales de la organización. «Ver configuración del venue» se le puede dar a un gerente de UNA
+ * sucursal: ve sólo las sucursales donde está activo. El dueño de la organización (`esDuenoDeLaOrganizacion`) y el superadmin (su
+ * token ya se confirmó contra la base al autenticar), todas. Con tope del servidor y el total aparte.
+ */
+export async function listVenuesForOrganization(
+  orgId: string,
+  quien: { staffId: string; role: StaffRole | string },
+  queryOptions: { page?: number; limit?: number; search?: string } = {},
+): Promise<{ venues: Venue[]; total: number }> {
+  const todas = quien.role === StaffRole.SUPERADMIN || (await esDuenoDeLaOrganizacion(quien.staffId, orgId))
+  const where: Prisma.VenueWhereInput = {
+    organizationId: orgId,
+    ...(todas ? {} : { staff: { some: { staffId: quien.staffId, active: true } } }),
+    ...(queryOptions.search ? { name: { contains: queryOptions.search, mode: 'insensitive' as const } } : {}),
+  }
+  const tope = Math.min(queryOptions.limit ?? TOPE_DE_LA_LISTA_DE_SUCURSALES, TOPE_DE_LA_LISTA_DE_SUCURSALES)
+  const [venues, total] = await Promise.all([
+    prisma.venue.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: ((queryOptions.page ?? 1) - 1) * tope,
+      take: tope,
+    }),
+    prisma.venue.count({ where }),
+  ])
+  return { venues, total }
 }
 
 export async function getVenueById(

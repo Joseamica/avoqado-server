@@ -1045,6 +1045,8 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     // 3. Generate Stripe billing portal URL (or fallback to dashboard with venue-slug)
     const returnUrl = billingPageUrl(venue?.slug)
 
+    // hz:025bca09:D1: la sesión del portal (pone la tarjeta sin pasar por permisos) sólo va en el CORREO al contacto del negocio.
+    // El aviso del panel le llega a cada OWNER/ADMIN por su puesto: lleva a «Plan y facturación», que pide los permisos de facturación.
     const billingPortalUrl = venue?.stripeCustomerId ? await generateBillingPortalUrl(venue.stripeCustomerId, returnUrl) : returnUrl
 
     // Resolve the preferred email recipient + locale once for this venue.
@@ -1064,10 +1066,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           type: NotificationType.SUBSCRIPTION_TRIAL_ENDING,
           title: `⏰ Prueba gratuita terminando pronto`,
           message: `Tu prueba gratuita de ${featureName} termina el ${trialEndDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}. Actualiza tu método de pago para continuar usando esta función.`,
+          actionUrl: returnUrl,
+          actionLabel: 'Ver mi plan',
           metadata: {
             featureName,
             trialEndDate: trialEndDate.toISOString(),
-            billingPortalUrl,
+            billingPortalUrl: returnUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
           channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
           priority: NotificationPriority.HIGH,

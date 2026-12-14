@@ -48,6 +48,8 @@ jest.mock('@/services/stripe.service', () => ({
   getInvoicePdfUrl: jest.fn(),
   syncFeaturesToStripe: jest.fn(),
   createCustomerPortalSession: jest.fn(),
+  // hz:025bca09:D1: la sesión del portal de Stripe (función suelta); la prueba ve a dónde llega cada liga.
+  generateBillingPortalUrl: jest.fn().mockResolvedValue('https://billing.stripe.com/p/session/test_portal'),
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   handlePaymentFailure: jest.fn().mockImplementation(async (subscriptionId, attemptCount, context) => {
     // Mock implementation that updates venueFeature with payment failure tracking
@@ -1335,6 +1337,37 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       const call = createNotification.mock.calls[0][0]
       expect(call.message).toContain('Actualiza tu método de pago')
       expect(call.channels).toEqual(['IN_APP', 'EMAIL'])
+    })
+
+    // hz:025bca09:D1: el aviso del PANEL le llega a cada OWNER/ADMIN por su puesto, tenga o no las casillas de facturación. No lleva
+    // la sesión del portal de Stripe (con ella se pone la tarjeta sin pasar por los permisos): lleva a «Plan y facturación», que sí
+    // los pide. El correo al contacto del negocio sigue con el portal.
+    it('🔴 función suelta: el aviso del panel lleva a «Plan y facturación», nunca a la sesión del portal de Stripe', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({
+        name: 'Test Venue',
+        email: 'negocio@test.com',
+        language: 'es',
+        organization: null,
+        staff: [],
+        slug: 'test-venue',
+        stripeCustomerId: 'cus_123',
+      })
+
+      await trialWillEnd(buildSub())
+
+      const panel = '/venues/test-venue/settings/billing/subscriptions'
+      expect(createNotification).toHaveBeenCalledTimes(2)
+      for (const [aviso] of createNotification.mock.calls) {
+        expect(JSON.stringify(aviso)).not.toContain('billing.stripe.com')
+        expect(aviso.actionUrl).toContain(panel)
+        expect(aviso.actionLabel).toBe('Ver mi plan')
+        expect(aviso.metadata.billingPortalUrl).toContain(panel)
+      }
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledWith(
+        'negocio@test.com',
+        expect.objectContaining({ billingPortalUrl: 'https://billing.stripe.com/p/session/test_portal' }),
+      )
     })
   })
 
