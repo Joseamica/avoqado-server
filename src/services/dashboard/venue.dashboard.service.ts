@@ -84,7 +84,7 @@ import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
 import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones, tomarCandadosDelPlan } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
-import { ajustarEquipoEn, moverFinDelContratoLocal } from '../planesLibres/contratoLocal.service'
+import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
@@ -1259,12 +1259,44 @@ export async function convertDemoVenue(
   let canalesEnLineaSinTarifa: CanalSinTarifaEnLaRespuesta[] = []
   // B2 Task 8 (b2-r1 #10): la limpieza vio, dentro de su candado, que el negocio ya no es demo (otra pestaña lo convirtió).
   let yaNoEraDemo = false
+  let stripeCustomerId: string | undefined
+  let stripePaymentMethodId: string | undefined
+  // Update the venue to convert from demo to real. Una función (D8, r17): la conversión con prueba la usa DENTRO de la limpieza.
+  const datosDeLaConversion = () => ({
+    // ✅ Update status from TRIAL to PENDING_ACTIVATION (single source of truth)
+    status: VenueStatus.PENDING_ACTIVATION,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId, // Audit trail: who performed the conversion
+    demoExpiresAt: null,
+    // Entity type (PERSONA_FISICA or PERSONA_MORAL)
+    entityType: conversionData.entityType,
+    // Store tax/business information
+    rfc: conversionData.rfc,
+    legalName: conversionData.legalName,
+    fiscalRegime: conversionData.fiscalRegime,
+    // Store all KYC documents (Blumonpay requirements)
+    idDocumentUrl: conversionData.idDocumentUrl,
+    rfcDocumentUrl: conversionData.rfcDocumentUrl,
+    comprobanteDomicilioUrl: conversionData.comprobanteDomicilioUrl,
+    caratulaBancariaUrl: conversionData.caratulaBancariaUrl,
+    actaDocumentUrl: conversionData.actaDocumentUrl,
+    poderLegalUrl: conversionData.poderLegalUrl,
+    // Legacy field (backwards compatibility - use rfcDocumentUrl if taxDocumentUrl not provided)
+    taxDocumentUrl: conversionData.taxDocumentUrl || conversionData.rfcDocumentUrl,
+    // Set KYC status to PENDING_REVIEW since all documents are uploaded
+    kycStatus: VerificationStatus.PENDING_REVIEW,
+    kycRejectionReason: null,
+    kycRejectedDocuments: [],
+    // Store Stripe IDs if payment method was provided
+    stripeCustomerId,
+    stripePaymentMethodId,
+  })
   // C1 + R3 + D8 (parada 5 «A» del founder): con la prueba, TODO en la transacción de la limpieza. Su PRIMERA sentencia toma el candado de
   // obligaciones y revisa el plan pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de plan
   // abiertas se expiran); la ÚLTIMA escribe la PRUEBA. En cuanto confirma, el negocio ya tiene su prueba y ninguna compra de plan puede
-  // abrirse encima (B4); la conversión de abajo sólo cambia el estado y ajusta el equipo, sin Stripe. Si algo falla, nada se limpió ni
-  // se escribió, y no se convierte: la dueña reintenta.
-  let pruebaDeLaLimpieza: { id: string; yaExistia: boolean } | undefined
+  // abrirse encima (B4), y el negocio ya no es demo; después sólo se ajusta el equipo, sin Stripe. Si algo falla, nada se limpió ni se
+  // escribió, y no se convierte: la dueña reintenta.
+  let pruebaDeLaLimpieza: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
   const conLaPruebaEnLaLimpieza = {
     antesDeLimpiar: async (tx: Prisma.TransactionClient) => {
       await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
@@ -1276,7 +1308,11 @@ export async function convertDemoVenue(
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)
-      pruebaDeLaLimpieza = { id: contrato.id, yaExistia }
+      // Codex b1b r17: también el cambio de estado, en la MISMA transacción (la fila del negocio es de esta limpieza y seguía en demo):
+      // nunca queda una demo con su prueba a medias. Una conversión clásica en otra pestaña espera la fila y ve que ya no es demo.
+      const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datosDeLaConversion() })
+      if (cas.count !== 1) throw negocioYaConvertido()
+      pruebaDeLaLimpieza = { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia }
     },
     timeoutExtraMs: TIMEOUT_CON_STRIPE_MS,
   }
@@ -1310,9 +1346,7 @@ export async function convertDemoVenue(
     throw negocioYaConvertido()
   }
 
-  // 🎯 STRIPE INTEGRATION: Create customer and attach payment method
-  let stripeCustomerId: string | undefined
-  let stripePaymentMethodId: string | undefined
+  // 🎯 STRIPE INTEGRATION: Create customer and attach payment method (las variables viven arriba, con `datosDeLaConversion`)
 
   // Only process Stripe if payment method is provided
   // C5 (Codex b1b r1 #5): con la prueba local no hay paso de Stripe (el esquema ya rechaza planId con paymentMethodId).
@@ -1370,59 +1404,23 @@ export async function convertDemoVenue(
     }
   }
 
-  // Update the venue to convert from demo to real
-  const datosDeLaConversion = {
-    // ✅ Update status from TRIAL to PENDING_ACTIVATION (single source of truth)
-    status: VenueStatus.PENDING_ACTIVATION,
-    statusChangedAt: new Date(),
-    statusChangedBy: staffId, // Audit trail: who performed the conversion
-    demoExpiresAt: null,
-    // Entity type (PERSONA_FISICA or PERSONA_MORAL)
-    entityType: conversionData.entityType,
-    // Store tax/business information
-    rfc: conversionData.rfc,
-    legalName: conversionData.legalName,
-    fiscalRegime: conversionData.fiscalRegime,
-    // Store all KYC documents (Blumonpay requirements)
-    idDocumentUrl: conversionData.idDocumentUrl,
-    rfcDocumentUrl: conversionData.rfcDocumentUrl,
-    comprobanteDomicilioUrl: conversionData.comprobanteDomicilioUrl,
-    caratulaBancariaUrl: conversionData.caratulaBancariaUrl,
-    actaDocumentUrl: conversionData.actaDocumentUrl,
-    poderLegalUrl: conversionData.poderLegalUrl,
-    // Legacy field (backwards compatibility - use rfcDocumentUrl if taxDocumentUrl not provided)
-    taxDocumentUrl: conversionData.taxDocumentUrl || conversionData.rfcDocumentUrl,
-    // Set KYC status to PENDING_REVIEW since all documents are uploaded
-    kycStatus: VerificationStatus.PENDING_REVIEW,
-    kycRejectionReason: null,
-    kycRejectedDocuments: [],
-    // Store Stripe IDs if payment method was provided
-    stripeCustomerId,
-    stripePaymentMethodId,
-  }
   // Sin versión del editor, el `update` de hoy (sin CAS ni aceptación). Con ella, el CAS y la aceptación en una transacción.
   let pruebaLocal: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
-  let conLaPrueba: Awaited<ReturnType<typeof convertirConLaPrueba>> = null
+  let conLaPrueba: { updatedVenue: Awaited<ReturnType<typeof ajustarElEquipoALaPrueba>> } | null = null
   if (pruebaPedida) {
-    conLaPrueba = await convertirConLaPrueba(venueId, staffId, datosDeLaConversion, pruebaDeLaLimpieza)
-    // Codex b1b r16 #4: otra pestaña la convirtió de otra forma después de esta limpieza: la prueba que escribió ESTA ya se terminó.
-    if (conLaPrueba === 'PERDIO') throw negocioYaConvertido()
-    // C4: el CAS perdió (otra pestaña la convirtió): con su PRUEBA se contesta como la primera vez; sin ella, el 409 de siempre.
-    if (!conLaPrueba) {
-      const yaHecha = await conversionYaHechaConLaPrueba(venueId)
-      if (yaHecha) return yaHecha
-      throw negocioYaConvertido()
-    }
-    pruebaLocal = conLaPrueba.prueba
+    // La limpieza ya convirtió el negocio con su prueba; sin ella (no debería pasar), el 409 de siempre.
+    if (!pruebaDeLaLimpieza) throw negocioYaConvertido()
+    conLaPrueba = { updatedVenue: await ajustarElEquipoALaPrueba(venueId) }
+    pruebaLocal = pruebaDeLaLimpieza
   }
   const { updatedVenue, aceptacion } = conLaPrueba
     ? { updatedVenue: conLaPrueba.updatedVenue, aceptacion: null }
     : compra
-      ? await convertirConElCas(venueId, staffId, datosDeLaConversion, compra)
+      ? await convertirConElCas(venueId, staffId, datosDeLaConversion(), compra)
       : {
           updatedVenue: await prisma.venue.update({
             where: { id: venueId },
-            data: datosDeLaConversion,
+            data: datosDeLaConversion(),
             include: {
               features: true,
             },
@@ -1588,59 +1586,25 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
 }
 
 /**
- * Planes libres B5 (E3) + D8 (parada 5 «A»): la conversión con la prueba local sin tarjeta, DESPUÉS de la limpieza, que ya revisó Stripe
- * y escribió la PRUEBA en su transacción. Aquí, en UNA transacción y sin Stripe: los candados del plan, el CAS `TRIAL` →
- * `PENDING_ACTIVATION` (otra pestaña ganó → 409 VENUE_ALREADY_CONVERTED) y el ajuste del equipo al tope de la prueba. Nadie vuelve solo
- * por la prueba (rumbo B de hz:4f44541a:D13).
+ * Planes libres B5 (E3) + D8 (parada 5 «A», Codex b1b r17): la limpieza ya revisó Stripe, escribió la PRUEBA y convirtió el negocio en su
+ * transacción. Aquí sólo se ajusta el equipo al tope de la prueba (C2: la demo era sin límite; el dueño se queda y quien no cabe se apaga
+ * con `deactivatedBySeatCap`), con los candados del plan. Si esto falla, la conversión ya quedó: se avisa y el vigilante hace el mismo
+ * recorte en su siguiente pasada. Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13).
  */
-async function convertirConLaPrueba<D extends Prisma.VenueUpdateManyMutationInput>(
-  venueId: string,
-  staffId: string,
-  datos: D,
-  /** La PRUEBA que la limpieza escribió en su transacción (D8, parada 5 «A»). */
-  deLaLimpieza: { id: string; yaExistia: boolean } | undefined,
-) {
-  const transaccion = prisma.$transaction(
-    async tx => {
-      // C2 (Codex b1b r1 #2): como `cambiarElPlan`, los candados del plan (obligaciones → invitaciones FOR UPDATE → tope) ANTES del CAS.
-      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
-      const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
-      if (cas.count !== 1) {
-        // Codex b1b r16 #4: la prueba la escribió ESTA limpieza y otra pestaña convirtió el negocio después (p. ej. con un Pro): se
-        // termina aquí (no le cierra a esa pestaña su compra con un plan local) y se contesta el 409 de siempre.
-        const mia = deLaLimpieza && !deLaLimpieza.yaExistia ? await tx.contratoLocal.findUnique({ where: { id: deLaLimpieza.id } }) : null
-        if (mia && !mia.endedAt) {
-          await moverFinDelContratoLocal(tx, mia.id, mia.startsAt, mia.revision, staffId)
-          return 'PERDIO' as const
-        }
-        // C4: nada se escribió (sólo candados). Quien llama decide con la PRUEBA que haya dejado la otra pestaña.
-        return null
-      }
-      // La limpieza ya la escribió (y revisó Stripe antes); sin ella no se convierte (aquí no se habla con Stripe).
-      const contrato = deLaLimpieza ? await tx.contratoLocal.findUnique({ where: { id: deLaLimpieza.id } }) : null
-      if (!contrato) throw new ConflictError('La conversión cambió mientras tanto. Vuelve a intentarlo.', 'CONVERSION_INCOMPLETA')
-      // C2: la demo era sin límite; si el plan de la prueba trae tope, el equipo se ajusta aquí, con el tope leído con `tx` (regla
-      // de Shopify: el dueño se queda; quien no cabe se apaga con `deactivatedBySeatCap`). Inofensivo si el equipo cabe.
-      const tope = await topeDeUsuarios(venueId, new Date(), tx)
-      if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope })
-      const updatedVenue = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
-      return {
-        updatedVenue,
-        prueba: {
-          id: contrato.id,
-          planId: contrato.planId,
-          startsAt: contrato.startsAt,
-          endsAt: contrato.endsAt,
-          yaExistia: deLaLimpieza!.yaExistia,
-        },
-      }
-    },
-    { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
-  )
-  // R5b (Codex b1b r2 #5): la transacción se agotó esperando (P2028) o venció un candado → 409 COBRO_EN_CURSO, nunca 500.
-  return transaccion.catch(e => {
-    throw cobroEnCursoSiVencio(e)
-  })
+async function ajustarElEquipoALaPrueba(venueId: string) {
+  try {
+    await prisma.$transaction(
+      async tx => {
+        await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+        const tope = await topeDeUsuarios(venueId, new Date(), tx)
+        if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope })
+      },
+      { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
+    )
+  } catch (error) {
+    logger.error('🚨 Conversión con prueba: no se pudo ajustar el equipo; lo hará el vigilante de planes libres', { venueId, error })
+  }
+  return prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
 }
 
 /**

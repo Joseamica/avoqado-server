@@ -142,11 +142,6 @@ describe('tope de usuarios', () => {
 })
 
 describe('/plan-tier (getVenuePlanInfo): el tier de las apps viejas sale del contrato que manda', () => {
-  it('REGRESIÓN: sin contratos nuevos en el negocio (hoy) no se pide el ganador: ni una consulta más', async () => {
-    await getVenuePlanInfo(V)
-    expect(mockNuevos).not.toHaveBeenCalled()
-  })
-
   it('PRUEBA del Básico (funciones de Gratis) → FREE, con su plan', async () => {
     conGanador(ganador())
     const info = await getVenuePlanInfo(V)

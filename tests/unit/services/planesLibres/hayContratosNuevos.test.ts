@@ -20,10 +20,11 @@ beforeEach(() => {
 })
 
 describe('¿hay contratos nuevos? (memoria del proceso)', () => {
-  it('sin cargar todavía → «sí» (el camino seguro: leer), con los subselects', async () => {
+  it('sin cargar todavía → «sí» (el camino seguro): sin subselects, pide el ganador después (Codex b1b r17 #2)', async () => {
     expect(quizasHayContratosNuevos()).toBe(true)
     await getVenuePlanInfo(V)
-    expect(seleccionDelNegocio()).toHaveProperty('contratosLocales')
+    expect(seleccionDelNegocio()).not.toHaveProperty('contratosLocales')
+    expect(prismaMock.venue.findMany).toHaveBeenCalled() // el ganador (contratosNuevosQueMandan)
   })
 
   it('🔴 cargado sin ninguno (interruptor apagado) → «no»: la lectura del negocio es la de develop, ni subselects ni ganador', async () => {

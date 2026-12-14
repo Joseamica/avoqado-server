@@ -30,7 +30,6 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
 jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
   ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
   ajustarEquipoEn: jest.fn().mockResolvedValue(0),
-  moverFinDelContratoLocal: jest.fn().mockResolvedValue({}),
 }))
 jest.mock('@/services/access/seatCap.service', () => ({
   ...jest.requireActual('@/services/access/seatCap.service'),
@@ -42,7 +41,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
-import { ajustarEquipoEn, moverFinDelContratoLocal } from '@/services/planesLibres/contratoLocal.service'
+import { ajustarEquipoEn } from '@/services/planesLibres/contratoLocal.service'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
 import AppError, { ConflictError } from '@/errors/AppError'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
@@ -65,14 +64,9 @@ const convertir = (extra: Record<string, unknown> = {}) =>
   convertDemoVenue(ORG_ID, VENUE_ID, STAFF_ID, { ...documentos, ...extra } as Parameters<typeof convertDemoVenue>[3])
 
 let orden: string[]
-function transaccion(cas = 1) {
-  const tx = {
-    venue: {
-      updateMany: jest.fn().mockImplementation(async () => (orden.push('cas'), { count: cas })),
-      findUniqueOrThrow: jest.fn().mockResolvedValue(convertido),
-    },
-    contratoLocal: { findUnique: jest.fn().mockResolvedValue(contrato) },
-  }
+/** La transacción del ajuste del equipo (después de la limpieza, que ya convirtió el negocio con su prueba: Codex b1b r17). */
+function transaccion() {
+  const tx = { venue: { findUniqueOrThrow: jest.fn().mockResolvedValue(convertido) } }
   prismaMock.$transaction.mockImplementationOnce((async (cb: (t: unknown) => unknown) => cb(tx)) as never)
   return tx
 }
@@ -88,6 +82,9 @@ beforeEach(() => {
     status: VenueStatus.TRIAL,
   } as never)
   prismaMock.venue.update.mockResolvedValue(convertido as never)
+  // El CAS de la conversión con prueba corre DENTRO de la limpieza (Codex b1b r17).
+  prismaMock.venue.updateMany.mockReset().mockImplementation((async () => (orden.push('cas'), { count: 1 })) as never)
+  prismaMock.venue.findUniqueOrThrow.mockResolvedValue(convertido as never)
   // La revisión de la limpieza mira primero si el negocio sigue en demo (Codex b1b r16 #6).
   prismaMock.venue.findUnique.mockResolvedValue({ status: VenueStatus.TRIAL } as never)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
@@ -125,11 +122,11 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'candados', 'cas'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'candados'])
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
     expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE_ID, { esperar: true })
-    expect(tx.venue.updateMany).toHaveBeenCalledWith({
+    expect(prismaMock.venue.updateMany).toHaveBeenCalledWith({
       where: { id: VENUE_ID, status: VenueStatus.TRIAL },
       data: expect.objectContaining({ status: VenueStatus.PENDING_ACTIVATION, kycStatus: 'PENDING_REVIEW' }),
     })
@@ -163,7 +160,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     await convertir({ planId: 'BASICO_2' })
     expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), tx)
     expect(ajustarEquipoEn).toHaveBeenCalledWith(tx, VENUE_ID, { cap: 3 })
-    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'candados', 'cas', 'recorta'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'candados', 'recorta'])
   })
 
   it('C2: el plan de la prueba es sin límite → no recorta', async () => {
@@ -251,7 +248,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     transaccion()
     ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
     const r = await convertir({ planId: 'BASICO_2' })
-    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'candados', 'cas'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'candados'])
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
@@ -293,23 +290,6 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       const r = await convertir({ planId: 'BASICO_2' })
       expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
     })
-
-    // Codex b1b r16 #4: la prueba la escribió ESTA limpieza y otra pestaña convirtió el negocio después: se termina y 409.
-    it('🔴 el CAS pierde y la prueba es de ESTA limpieza → la termina y 409 VENUE_ALREADY_CONVERTED', async () => {
-      const tx = transaccion(0)
-      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
-      await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_ALREADY_CONVERTED' })
-      expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, contrato.id, contrato.startsAt, undefined, STAFF_ID)
-    })
-
-    it('el CAS pierde y la prueba ya existía (otra pestaña la escribió con su conversión) → éxito con yaExistia, sin terminarla', async () => {
-      transaccion(0)
-      ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: true }))
-      prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
-      const r = await convertir({ planId: 'BASICO_2' })
-      expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: true } })
-      expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
-    })
   })
 
   // C5 (Codex b1b r1 #5): pedir la prueba nunca corre el paso de Stripe.
@@ -319,17 +299,17 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(prismaMock.organization.findUnique).not.toHaveBeenCalled()
   })
 
-  it('otra pestaña la convirtió (el CAS no mueve nada) y no hay PRUEBA → 409 VENUE_ALREADY_CONVERTED', async () => {
-    transaccion(0)
+  it('🔴 la limpieza encuentra el negocio ya convertido al cambiar su estado → 409 y no se convierte', async () => {
+    prismaMock.venue.updateMany.mockResolvedValue({ count: 0 } as never)
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_ALREADY_CONVERTED' })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
   // D8 (parada 5 «A»): la conversión nunca escribe la prueba ni habla con Stripe; sin la de la limpieza, no convierte.
-  it('🔴 sin la PRUEBA de la limpieza, la conversión no escribe nada → 409 CONVERSION_INCOMPLETA', async () => {
-    const tx = transaccion()
-    tx.contratoLocal.findUnique.mockResolvedValue(null)
-    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'CONVERSION_INCOMPLETA' })
-    expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1) // sólo en la limpieza
+  it('🔴 sin la PRUEBA de la limpieza (no corrió su final) → 409 y no se ajusta nada', async () => {
+    mockCleanDemoData.mockImplementationOnce(async () => ({ canalesEnLineaSinTarifa: [] }))
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'VENUE_ALREADY_CONVERTED' })
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
   it('la limpieza ve que ya no es demo → 409 sin abrir la transacción de la conversión', async () => {
@@ -339,9 +319,11 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   })
 
   // R5 (Codex b1b r2 #5): el CAS ya no hereda el tope de 15 s; si la transacción se agota esperando (P2028), 409, nunca 500.
-  it('R5b: la transacción de la conversión se agota esperando (P2028) → 409 COBRO_EN_CURSO, no 500', async () => {
+  // Codex b1b r17: la conversión ya quedó en la limpieza; si el ajuste del equipo falla, se avisa y lo hace el vigilante.
+  it('el ajuste del equipo se agota esperando (P2028) → la conversión ya quedó: éxito con su prueba', async () => {
     prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
-    await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    const r = await convertir({ planId: 'BASICO_2' })
+    expect(r).toMatchObject({ id: VENUE_ID, pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
   it('si la prueba truena dentro de la limpieza, el error sube y no se convierte', async () => {

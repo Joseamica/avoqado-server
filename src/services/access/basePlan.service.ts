@@ -12,7 +12,8 @@ import { tierParaAppsViejas, vistaDelPlanV2 } from '@/services/billing/planOffer
 import {
   contratosNuevosQueMandan,
   dondeHayContratosNuevos,
-  quizasHayContratosNuevos,
+  contratosNuevosSabido,
+  hayContratosNuevosAlLeer,
   type PlanQueManda,
 } from '@/services/planesLibres/planQueManda'
 import {
@@ -395,8 +396,11 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
   // mandar. Sin contratos nuevos (con el interruptor apagado no hay ninguno) no hay otra consulta; un exento nunca la espera.
   const ahora = new Date()
   const dondeHay = dondeHayContratosNuevos(ahora)
-  // Con ningún contrato nuevo en toda la base (el interruptor apagado), ni los subselects: la lectura de develop.
-  const leerNuevos = quizasHayContratosNuevos()
+  // Con ningún contrato nuevo en toda la base (el interruptor apagado), ni los subselects: la lectura de develop. Si todavía no se sabe
+  // (la carga del arranque falló), se pregunta JUNTO con las demás lecturas (Codex b1b r17 #2) y, sólo si hay, se pide el ganador.
+  const sabido = contratosNuevosSabido()
+  const leerNuevos = sabido === true
+  const existenAlLeer = sabido === null ? hayContratosNuevosAlLeer() : Promise.resolve(sabido)
   const ramas = [
     getContractBaseTier(venueId),
     prisma.venue.findUnique({
@@ -427,16 +431,20 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     }),
     // Una sola lectura de la oferta para los nombres y la v2 (Codex r4 #1): con la v1, las mismas lecturas que antes.
     nombresYVigenteV2(),
+    existenAlLeer,
   ] as const
-  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }] =
+  const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }, existen] =
     await (o.esperarTodasLasRamas ? esperarTodas(ramas) : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
   const exempt = exentoDelPlan(venue)
   const conContratosNuevos =
-    leerNuevos &&
     !exempt &&
-    Boolean((venue as VenueConContratos | null)?.contratosLocales?.length || (venue as VenueConContratos | null)?.hybridContracts?.length)
+    (leerNuevos
+      ? Boolean(
+          (venue as VenueConContratos | null)?.contratosLocales?.length || (venue as VenueConContratos | null)?.hybridContracts?.length,
+        )
+      : sabido === null && existen)
   const contratosNuevos = conContratosNuevos ? await contratosNuevosQueMandan([venueId], ahora) : new Map<string, PlanQueManda>()
   const grantedFeatureCodes = [
     ...new Set([

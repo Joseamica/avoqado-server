@@ -481,10 +481,23 @@ export function cargarSiHayContratosNuevos(): Promise<void> {
   return cargando
 }
 
+/** Sin esperar ni consultar: lo que se sabe (`null`: todavía no). Mientras no sea «sí», se vuelve a mirar cada minuto. */
+export function contratosNuevosSabido(): boolean | null {
+  if (hayContratosNuevos !== true && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
+  return hayContratosNuevos
+}
+
 /** Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. */
 export function quizasHayContratosNuevos(): boolean {
-  // Mientras no sea «sí» (también tras una carga fallida al arrancar), se vuelve a mirar cada minuto.
-  if (hayContratosNuevos !== true && cargaPedida && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
+  return contratosNuevosSabido() !== false
+}
+
+/**
+ * Para el lector caliente cuando todavía no se sabe (Codex b1b r17 #2: la carga del arranque falló): la carga misma, para correrla JUNTO
+ * con sus demás lecturas. Sin carga pedida (sin servidor, en pruebas), «sí». Nunca rechaza.
+ */
+export async function hayContratosNuevosAlLeer(): Promise<boolean> {
+  if (hayContratosNuevos === null && cargaPedida) await cargarSiHayContratosNuevos()
   return hayContratosNuevos !== false
 }
 
