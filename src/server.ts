@@ -124,6 +124,7 @@ import { initializeSocketServer, shutdownSocketServer } from './communication/so
 import { getStorageBucket, initializeFirebase } from './config/firebase'
 import { iniciarCajaNegra } from './observability/cajaNegra'
 import { primeVenueNames } from './observability/venueNames'
+import { cargarSiHayContratosNuevos } from './services/planesLibres/planQueManda'
 import { instalarMedidorDeCupoResend } from './services/email/resendQuota'
 import { precalentarSellos } from './services/wallet/precalentarSellos'
 import { primeVenuesEstrictos } from './services/terminal-payment-strictness'
@@ -481,6 +482,8 @@ const startApplication = async (retries = 3) => {
     // Load venue names into memory (non-blocking) so every log line can say WHICH venue an
     // error belongs to, instead of a cuid nobody can read. Never throws: a failure here just
     // means logs fall back to the raw venueId until the lazy refresh picks it up.
+    // Planes libres (D8): ¿hay algún contrato nuevo? Sin ninguno, el POS lee lo de develop. Nunca rechaza.
+    void cargarSiHayContratosNuevos()
     primeVenueNames().then(count => {
       if (count > 0) logger.info(`✅ Venue names cached for logging (${count})`)
     })

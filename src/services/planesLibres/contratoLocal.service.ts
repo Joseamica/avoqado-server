@@ -11,7 +11,7 @@ import type { ContratoLocal, Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { aPlanTierDeVenue, tierParaAppsViejas } from '@/services/billing/planOfferV2'
-import { GRACIA_DIAS, planQueManda } from './planQueManda'
+import { GRACIA_DIAS, marcarQueHayContratosNuevos, planQueManda } from './planQueManda'
 
 export { ajustarEquipoEn, errorDeSeleccion } from '@/services/dashboard/seatReconciliation.service'
 
@@ -45,6 +45,7 @@ export async function crearContratoLocal(tx: Prisma.TransactionClient, c: NuevoC
   if (c.seatCap !== null && !(Number.isInteger(c.seatCap) && c.seatCap >= 1))
     throw new BadRequestError('El tope de usuarios debe ser al menos 1.', 'CONTRATO_TOPE_INVALIDO')
 
+  marcarQueHayContratosNuevos() // antes de crearlo: un «sí» de más sólo hace leer
   const contrato = await tx.contratoLocal.create({
     data: {
       venueId: c.venueId,

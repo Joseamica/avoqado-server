@@ -443,6 +443,47 @@ export async function sigueEnSuPlan(venueId: string, ahora: Date, db: Db = prism
   return fin !== null && ahora < masGracia(fin)
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// ¿Existe ALGÚN contrato nuevo en la base? (D8, Codex b1b r12–r15: el POS)
+// ---------------------------------------------------------------------------------------------------------------------
+// Memoria del proceso (una sola instancia): se carga al arrancar (`cargarSiHayContratosNuevos`, server.ts), se pone en «sí» al crear
+// uno (`crearContratoLocal`) y, mientras sea «no», se vuelve a mirar en segundo plano cada minuto (un contrato híbrido v2 lo crea otro
+// camino). Con el interruptor apagado no existe ninguno: el lector caliente del POS (`getVenuePlanInfo`) hace las lecturas de develop.
+// Sin cargar (null: no arrancó el servidor o la carga falló) se contesta «sí», el camino seguro: leer.
+let hayContratosNuevos: boolean | null = null
+let revisadoEn = 0
+let cargando: Promise<void> | null = null
+const REVISAR_CADA_MS = 60_000
+
+export function marcarQueHayContratosNuevos(): void {
+  hayContratosNuevos = true
+}
+
+export function cargarSiHayContratosNuevos(): Promise<void> {
+  cargando ??= (async () => {
+    try {
+      const [local, hibrido] = await Promise.all([
+        prisma.contratoLocal.findFirst({ select: { id: true } }),
+        prisma.hybridContract.findFirst({ where: { planId: { not: null } }, select: { id: true } }),
+      ])
+      if (local || hibrido) hayContratosNuevos = true
+      else if (hayContratosNuevos !== true) hayContratosNuevos = false
+      revisadoEn = Date.now()
+    } catch (error) {
+      logger.warn('No se pudo saber si hay contratos nuevos; se leen como si los hubiera', { error })
+    } finally {
+      cargando = null
+    }
+  })()
+  return cargando
+}
+
+/** Sin esperar ni consultar: `false` sólo si se sabe que no hay ninguno. */
+export function quizasHayContratosNuevos(): boolean {
+  if (hayContratosNuevos === false && Date.now() - revisadoEn > REVISAR_CADA_MS) void cargarSiHayContratosNuevos()
+  return hayContratosNuevos !== false
+}
+
 /** El filtro de «este negocio tiene un contrato nuevo que podría mandar», en UN lugar (lo usan este lote y `getVenuePlanInfo`). */
 export const dondeHayContratosNuevos = (ahora: Date) => ({
   contratosLocales: { endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_MS) } },
