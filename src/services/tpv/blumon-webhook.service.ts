@@ -981,18 +981,25 @@ async function attemptPaymentMatch(
 
     const resolveTiers = async (): Promise<TierOutcome> => {
       for (const tier of tiers) {
-        const found = await prisma.payment.findMany({
+        // A contradicted Payment must not take one of the 5 slots (Codex r3 #1): the weak tiers read wider, drop the contradicted
+        // ones, then keep the 5 newest — the same 5 the query would return if those Payments did not exist.
+        // ponytail: exact while a weak key has ≤ 45 contradicted rows inside its window; past that it degrades to today's cap.
+        const checksOperation = tier.name !== 'OP_NUMBER' && payloadOperation != null
+        const read = await prisma.payment.findMany({
           where: tier.where,
-          take: 5,
+          take: checksOperation ? 50 : 5,
           orderBy: { createdAt: 'desc' },
           include: paymentInclude,
         })
+        const found = checksOperation
+          ? read.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation).slice(0, 5)
+          : read
         const byAmount = tier.requireAmount ? found.filter(amountMatches) : found
         const byBrand = tier.requireBrand ? byAmount.filter(brandMatches) : byAmount
         let viable = byBrand
-        if (tier.name !== 'OP_NUMBER' && payloadOperation != null) {
+        if (checksOperation) {
           const same = byBrand.filter(p => storedOperation(p) === payloadOperation)
-          viable = same.length === 1 ? same : byBrand.filter(p => storedOperation(p) == null || storedOperation(p) === payloadOperation)
+          if (same.length === 1) viable = same
         }
         if (viable.length === 0) continue
         if (viable.length >= 2) return { kind: 'ambiguous', tier: tier.name, ids: viable.map(v => v.id) }
@@ -1105,11 +1112,18 @@ async function attemptPaymentMatch(
         // Codex R12-10: parche ATÓMICO sobre el JSON vigente, sólo con las llaves de este escritor, y el «si no lo tenía
         // ya» decidido en la misma sentencia — nunca un reemplazo desde la copia leída arriba (reponía un `costPending`
         // viejo sobre una obligación ya convergida y pisaba enriquecimientos concurrentes).
+        // The operation number goes first and only where the Payment has NEITHER a number nor a webhook: a TPV retry can store
+        // the sale's own number between the read above and here, and a webhook must never replace it (hz:485ef8e6:D1, Codex r3 #2).
+        await parcharProcessorData(
+          prisma,
+          payment.id,
+          { blumonOperationNumber: payload.operationNumber },
+          { soloSiFalta: ['blumonOperationNumber', 'blumonWebhookReceived'] },
+        )
         await parcharProcessorData(
           prisma,
           payment.id,
           {
-            blumonOperationNumber: payload.operationNumber,
             blumonWebhookReceived: new Date().toISOString(),
             blumonAuthCode: payload.authorizationCode,
             blumonMembership: payload.membership,

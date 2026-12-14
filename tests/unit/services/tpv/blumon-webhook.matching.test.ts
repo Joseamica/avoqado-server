@@ -223,6 +223,32 @@ describe('Task 2 — deterministic tiered matching', () => {
       expect(result.paymentId).toBe('pay_verdadera')
     })
 
+    it('las contradichas no ocupan los 5 lugares: se lee más ancho y quedan las 5 de siempre (Codex r3 #1)', async () => {
+      // 4 contradichas más nuevas + 2 sin número: sin ellas, la consulta de siempre traería las 2 ⇒ ambiguo (no se elige).
+      const filas = [1, 2, 3, 4].map(i => conOperacion(`pay_otra_${i}`, 12345670 + i))
+      enElEscalon('authorizationNumber', [...filas, candidate('pay_a', 100), candidate('pay_b', 100)])
+
+      const result = await reconcileBlumonEvent('evt_op_cupo', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      expect(result.action).toBe('AMBIGUOUS')
+      const delEscalon = mockedFindMany.mock.calls.find(([a]: any) => a.where.authorizationNumber)
+      expect(delEscalon?.[0].take).toBe(50)
+    })
+
+    it('al ligar, el número de operación sólo se escribe si el pago no tiene número ni aviso (Codex r3 #2)', async () => {
+      ;(prisma.$executeRaw as jest.Mock).mockClear()
+      enElEscalon('authorizationNumber', [candidate('pay_sin_numero', 100)])
+
+      await reconcileBlumonEvent('evt_op_esc', ventaPayload, { scopeVenueIds: ['venue_1'] })
+
+      const valores = (prisma.$executeRaw as jest.Mock).mock.calls.map(([, ...v]: unknown[]) => v)
+      const delNumero = valores.find(v => v.includes(JSON.stringify({ blumonOperationNumber: 99000001 })))
+      expect(delNumero).toContainEqual(['blumonOperationNumber', 'blumonWebhookReceived'])
+      // El sello del aviso ya no lleva el número: no lo puede pisar.
+      const delSello = valores.find(v => v.some(x => typeof x === 'string' && x.includes('blumonWebhookReceived')))
+      expect(delSello?.find(x => typeof x === 'string' && x.startsWith('{'))).not.toContain('blumonOperationNumber')
+    })
+
     it('dos con el mismo número siguen ambiguas (no se elige)', async () => {
       enElEscalon('authorizationNumber', [conOperacion('pay_a', 99000001), conOperacion('pay_b', 99000001)])
 

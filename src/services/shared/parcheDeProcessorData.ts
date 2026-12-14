@@ -10,7 +10,7 @@
  *
  *  · Nunca reemplaza el objeto: `"processorData" || parche`. Un JSON que no sea objeto (NULL, legacy) se trata como `{}`.
  *  · `soloSiFalta`: el parche se aplica ÚNICAMENTE si esa llave todavía no existe (idempotencia atómica: el «si no lo tenía
- *    ya» se decide en la misma sentencia, no en una lectura anterior).
+ *    ya» se decide en la misma sentencia, no en una lectura anterior). Con una lista, sólo si NINGUNA existe.
  *  · Devuelve cuántas filas cambió (0 ⇒ no existía el Payment, o la llave ya estaba).
  */
 import type { Prisma } from '@prisma/client'
@@ -21,15 +21,16 @@ export async function parcharProcessorData(
   db: Cliente,
   paymentId: string,
   parche: Record<string, unknown>,
-  opciones: { soloSiFalta?: string } = {},
+  opciones: { soloSiFalta?: string | string[] } = {},
 ): Promise<number> {
   const json = JSON.stringify(parche)
   if (opciones.soloSiFalta) {
+    const llaves = Array.isArray(opciones.soloSiFalta) ? opciones.soloSiFalta : [opciones.soloSiFalta]
     return db.$executeRaw`
       UPDATE "Payment"
       SET "processorData" = CASE WHEN jsonb_typeof("processorData") = 'object' THEN "processorData" ELSE '{}'::jsonb END || ${json}::jsonb
       WHERE "id" = ${paymentId}
-        AND NOT COALESCE(jsonb_typeof("processorData") = 'object' AND "processorData" ? ${opciones.soloSiFalta}, false)`
+        AND NOT COALESCE(jsonb_typeof("processorData") = 'object' AND "processorData" ?| ${llaves}::text[], false)`
   }
   return db.$executeRaw`
     UPDATE "Payment"
