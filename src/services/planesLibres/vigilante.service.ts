@@ -4,9 +4,9 @@
  * interruptor apagado no existe ningún contrato local: la pasada lee una lista vacía y no toca nada.
  *
  * 1. **El equipo dentro del tope.** Sólo RECORTA, nunca prende a nadie (rumbo B de hz:4f44541a:D13, 13-dic: «nadie vuelve solo»;
- *    la dueña los regresa con «Volver a activarlas»). Recorta con `executeSeatReconciliation`, que marca `deactivatedBySeatCap`
- *    (así salen en ese aviso) y toma los candados de siempre. Un negocio que perdió una cobertura local hace menos de 24 h se deja
- *    para después (la misma espera que el barrido del Básico de D13): una renovación tardía no apaga a quien sí pagó.
+ *    la dueña los regresa con «Volver a activarlas»). Un negocio que perdió una cobertura local hace menos de 24 h se deja
+ *    para después (la misma espera que el barrido del Básico de D13): una renovación tardía no apaga a quien sí pagó. Recorta bajo los candados
+ *    de siempre (invitaciones → tope) con `ajustarEquipoEn`, que marca `deactivatedBySeatCap`, y ahí vuelve a mirar la espera.
  * 2. **Ninguna renovación clásica reactivada a destiempo encima de un plan local** (Codex b1b r4 #1, r5 #3–#5). «Reactivar» se niega
  *    con un plan local vigente, pero su escritura en Stripe puede caer después de soltar su candado si su transacción no terminó. Esa
  *    transacción deja entonces la marca `PLAN_REACTIVATION_UNCONFIRMED` (`setCancelIntent`). Si después de la marca no hay un
@@ -19,10 +19,11 @@
  * ponytail: el cursor vive en memoria (un reinicio empieza desde el primer negocio), como `plan-access-reconciliation`.
  */
 import logger from '@/config/logger'
-import { getActiveSeatCount, getPendingInvitationCount, topeDeUsuarios } from '@/services/access/seatCap.service'
+import type { Prisma } from '@prisma/client'
+import { getActiveSeatCount, getPendingInvitationCount, lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import { ajustarEquipoEn } from '@/services/dashboard/seatReconciliation.service'
 import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { retrievePlanSubscription, setSubscriptionCancelAtPeriodEnd } from '@/services/stripe.service'
@@ -112,7 +113,7 @@ export async function vigilarNegocio(
       return false
     }
   }
-  const recortado = await paso(() => recortarSiNoCabe(venueId, contratos, ahora))
+  const recortado = await paso(() => recortarSiNoCabe(venueId, ahora))
   const renovacionDetenida = await paso(() => detenerRenovacionEncimaDeLoLocal(venueId, contratos, ahora))
   if (error) throw error
   return { recortado, renovacionDetenida }
@@ -129,32 +130,52 @@ const coberturaPerdidaEn = (c: { tipo: string; endsAt: Date; endedAt: Date | nul
   return c.endedAt && c.endedAt < fin ? c.endedAt : fin
 }
 
-async function recortarSiNoCabe(
-  venueId: string,
-  contratos: Array<{ tipo: string; endsAt: Date; endedAt: Date | null }>,
-  ahora: Date,
-): Promise<boolean> {
-  const hace24h = ahora.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS
-  if (contratos.some(c => coberturaPerdidaEn(c).getTime() > hace24h && coberturaPerdidaEn(c) <= ahora)) return false
-  // r5 #6: tampoco si un Básico acabó hace menos de un día (su renovación se cobra ~1 h después): la misma espera que su barrido.
-  const basicoReciente = await prisma.capabilityGrant.findFirst({
-    where: {
-      venueId,
-      endsAt: { gt: new Date(hace24h), lte: ahora },
-      contract: { publication: { definition: BASIC_PLAN_DEFINITION_WHERE } },
-    },
+type Db = Prisma.TransactionClient | typeof prisma
+
+/**
+ * ¿Perdió una cobertura hace menos de un día? Un contrato local (`endedAt` o el fin de su gracia) o un Básico (su renovación se cobra
+ * ~1 h después de acabar: la misma espera que su barrido, D13). Se pregunta antes de los candados y otra vez bajo ellos (r6 #5).
+ */
+async function perdioCoberturaHaceMenosDeUnDia(db: Db, venueId: string, ahora: Date): Promise<boolean> {
+  const hace24h = new Date(ahora.getTime() - ESPERA_TRAS_PERDER_COBERTURA_MS)
+  const contratos = await db.contratoLocal.findMany({
+    where: { venueId, ...relevantesDesde(ahora) },
+    select: { tipo: true, endsAt: true, endedAt: true },
+    take: 50,
+  })
+  if (contratos.some(c => coberturaPerdidaEn(c) > hace24h && coberturaPerdidaEn(c) <= ahora)) return true
+  const basico = await db.capabilityGrant.findFirst({
+    where: { venueId, endsAt: { gt: hace24h, lte: ahora }, contract: { publication: { definition: BASIC_PLAN_DEFINITION_WHERE } } },
     select: { id: true },
   })
-  if (basicoReciente) return false
-  // Sin candados primero (como develop): sin tope, o con el equipo dentro, no se abre la transacción. Si no cabe,
-  // `executeSeatReconciliation` vuelve a leer el tope y el equipo bajo los candados de invitaciones y del tope.
+  return basico !== null
+}
+
+async function recortarSiNoCabe(venueId: string, ahora: Date): Promise<boolean> {
+  // Sin candados primero (como develop): con una cobertura recién perdida, sin tope o con el equipo dentro, no se abre la transacción.
+  if (await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) return false
   const cap = await topeDeUsuarios(venueId, ahora)
   if (cap === null) return false
   const [activos, pendientes] = await Promise.all([getActiveSeatCount(venueId), getPendingInvitationCount(venueId)])
   if (activos + pendientes <= cap) return false
-  const apagados = await executeSeatReconciliation(venueId)
-  logger.warn('🪑 Vigilante de planes libres: el equipo no cabía en su tope y se recortó', { venueId, cap, activos, pendientes, apagados })
-  return true
+  // Bajo los candados de siempre (invitaciones FOR UPDATE → tope), con el reloj de DESPUÉS de esperarlos: si mientras tanto venció una
+  // cobertura (r6 #5) o llegó otra, se ve aquí. Nunca prende a nadie; apaga con la marca de «Volver a activarlas».
+  const apagados = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
+    await lockSeatCap(tx, [venueId])
+    const despues = new Date()
+    if (await perdioCoberturaHaceMenosDeUnDia(tx, venueId, despues)) return 0
+    return ajustarEquipoEn(tx, venueId, { cap: await topeDeUsuarios(venueId, despues, tx) })
+  })
+  if (apagados > 0)
+    logger.warn('🪑 Vigilante de planes libres: el equipo no cabía en su tope y se recortó', {
+      venueId,
+      cap,
+      activos,
+      pendientes,
+      apagados,
+    })
+  return apagados > 0
 }
 
 type Contrato = { tipo: string; endsAt: Date; endedAt: Date | null; createdAt: Date; updatedAt: Date }
