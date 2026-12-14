@@ -24,6 +24,8 @@ const serialDeUna = serialNuevo()
 const serialDeVarias = serialNuevo()
 const serialDeOrganizacion = serialNuevo()
 const serialDeTerminal = serialNuevo()
+/** La caja del motor propio: serie virtual puesta sólo en `assignedMerchantIds` de una terminal (hz:4583764e:D1). */
+const serialDeCaja = serialNuevo()
 const ids: Record<string, string> = {}
 
 async function cobro(nombre: string, datos: Partial<Prisma.PaymentUncheckedCreateInput>) {
@@ -100,7 +102,8 @@ beforeAll(async () => {
   const deUna = await comercio(serialDeUna)
   const deVarias = await comercio(serialDeVarias)
   const deOrganizacion = await comercio(serialDeOrganizacion)
-  ids.comercios = [deUna.id, deVarias.id, deOrganizacion.id].join(',')
+  const caja = await comercio(serialDeCaja)
+  ids.comercios = [deUna.id, deVarias.id, deOrganizacion.id, caja.id].join(',')
   await prisma.organizationPaymentConfig.create({ data: { organizationId: otraOrganizacion, primaryAccountId: deOrganizacion.id } })
   // Serial virtual: sin fila en Terminal; la afiliación de UNA sucursal y la de DOS.
   await prisma.venuePaymentConfig.create({ data: { venueId, primaryAccountId: deUna.id } })
@@ -225,7 +228,13 @@ beforeAll(async () => {
   // sucursal única sin afiliación con su serial.
   await prisma.terminal.create({ data: { venueId, name: 'PAX A', serialNumber: `AVQD-${serialDeVarias}`, type: 'TPV_ANDROID' } })
   await prisma.terminal.create({
-    data: { venueId: sucursalUnica, name: 'PAX única', serialNumber: `AVQD-${serialDeTerminal}`, type: 'TPV_ANDROID' },
+    data: {
+      venueId: sucursalUnica,
+      name: 'PAX única',
+      serialNumber: `AVQD-${serialDeTerminal}`,
+      type: 'TPV_ANDROID',
+      assignedMerchantIds: [caja.id],
+    },
   })
 
   // D3 · avisos huérfanos.
@@ -259,6 +268,12 @@ beforeAll(async () => {
     status: 'ERROR',
     errorReason: 'ORPHANED',
     payload: { amount: '15.00', serialNumber: `AVQD-${serialDeTerminal}` },
+  })
+  // La caja sólo está puesta en la terminal de la sucursal única (no en sus cuentas de cobro): su sucursal (hz:4583764e:D1).
+  await aviso('huerfanoDeCaja', {
+    status: 'ERROR',
+    errorReason: 'ORPHANED',
+    payload: { amount: '1.00', serialNumber: serialDeCaja },
   })
   await aviso('huerfanoDeOrganizacion', {
     status: 'ERROR',
@@ -336,6 +351,9 @@ describe('Fuentes de casos de dinero: aprobado tardío y Blumon', () => {
     const raro = await caso(`blumon-huerfano:${ids.huerfanoMontoRaro}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')
     expect(raro).toEqual(expect.objectContaining({ venueId, amount: null }))
     expect(await caso(`blumon-huerfano:${ids.huerfanoDeTerminal}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
+      expect.objectContaining({ venueId: sucursalUnica }),
+    )
+    expect(await caso(`blumon-huerfano:${ids.huerfanoDeCaja}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(
       expect.objectContaining({ venueId: sucursalUnica }),
     )
     expect(await caso(`blumon-huerfano:${ids.huerfanoConTabulador}`, 'BLUMON_CHARGE_WITHOUT_PAYMENT')).toEqual(

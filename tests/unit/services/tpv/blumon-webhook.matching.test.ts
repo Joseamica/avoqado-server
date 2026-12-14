@@ -22,6 +22,7 @@ jest.mock('@/utils/prismaClient', () => ({
     },
     terminal: {
       findUnique: jest.fn(),
+      findMany: jest.fn(),
     },
     merchantAccount: {
       findFirst: jest.fn(),
@@ -39,6 +40,7 @@ const mockedEventLogUpdate = prisma.providerEventLog.update as jest.Mock
 const mockedEventLogCreate = prisma.providerEventLog.create as jest.Mock
 const mockedEventLogFindFirst = prisma.providerEventLog.findFirst as jest.Mock
 const mockedTerminalFindUnique = prisma.terminal.findUnique as jest.Mock
+const mockedTerminalFindMany = prisma.terminal.findMany as jest.Mock
 const mockedMerchantFindFirst = prisma.merchantAccount.findFirst as jest.Mock
 const mockedVenueConfigFindMany = prisma.venuePaymentConfig.findMany as jest.Mock
 
@@ -69,12 +71,14 @@ beforeEach(() => {
     mockedEventLogCreate,
     mockedEventLogFindFirst,
     mockedTerminalFindUnique,
+    mockedTerminalFindMany,
     mockedMerchantFindFirst,
     mockedVenueConfigFindMany,
   ].forEach(m => m.mockReset())
   mockedEventLogCreate.mockResolvedValue({ id: 'evt_row' })
   mockedEventLogFindFirst.mockResolvedValue(null)
   mockedTerminalFindUnique.mockResolvedValue(null)
+  mockedTerminalFindMany.mockResolvedValue([])
   mockedMerchantFindFirst.mockResolvedValue(null)
   mockedVenueConfigFindMany.mockResolvedValue([])
   mockedPaymentUpdate.mockResolvedValue({})
@@ -322,6 +326,70 @@ describe('Serial virtual (multi-merchant) — el gate acepta terminal O merchant
     const result = await processBlumonPaymentWebhook({ ...webhookSerialVirtual, serialNumber: '2840744167' })
 
     expect(result.action).not.toBe('UNKNOWN_TERMINAL')
+  })
+})
+
+/**
+ * hz:4583764e:D1 (14-dic, $1 real del motor propio): la caja de prueba (serie virtual 28415484179) estaba SÓLO en
+ * `Terminal.assignedMerchantIds` de una terminal, no en las cuentas de cobro de la sucursal. El alcance salía de una Terminal con
+ * esa serie o de `VenuePaymentConfig` ⇒ cero sucursales ⇒ el aviso quedaba PENDING y a las 24 h ORPHANED, aunque su pago existía.
+ * La terminal también cobra con las cuentas que trae puestas (`merchantRouting.getVisibleMerchants`): su sucursal es alcance.
+ */
+describe('Caja puesta sólo en una terminal (assignedMerchantIds) — el aviso se liga a su pago', () => {
+  const avisoDeLaCaja = {
+    serialNumber: '28415484179',
+    amount: '1.00',
+    reference: 'a1b2c3d4e5f60718293a4b5c6ddebf0e',
+    operationNumber: 30149618,
+    operationType: 'VENTA',
+    codeResponse: '00',
+  } as any
+
+  beforeEach(() => {
+    mockedTerminalFindUnique.mockResolvedValue(null) // serie virtual: sin Terminal propia
+    mockedMerchantFindFirst.mockResolvedValue({ id: 'caja_motor' })
+    mockedVenueConfigFindMany.mockResolvedValue([]) // ni en las cuentas de cobro de la sucursal
+    mockedFindMany.mockResolvedValue([{ ...matchingPayment, amount: 1 }])
+  })
+
+  it('el reintento del job empareja con la sucursal de la terminal y la cuenta EXACTA', async () => {
+    mockedTerminalFindMany.mockResolvedValue([{ venueId: 'venue_lab' }])
+
+    const result = await reconcileBlumonEvent('evt_caja', avisoDeLaCaja)
+
+    expect(mockedTerminalFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { assignedMerchantIds: { has: 'caja_motor' } }, take: expect.any(Number) }),
+    )
+    expect(mockedFindMany.mock.calls[0][0].where).toEqual(
+      expect.objectContaining({ merchantAccountId: 'caja_motor', order: { venueId: { in: ['venue_lab'] } } }),
+    )
+    expect(result.action).toBe('MATCHED')
+  })
+
+  it('el aviso nuevo también: no queda PENDING', async () => {
+    mockedTerminalFindMany.mockResolvedValue([{ venueId: 'venue_lab' }, { venueId: 'venue_lab' }])
+
+    const result = await processBlumonPaymentWebhook(avisoDeLaCaja)
+
+    expect(result.action).toBe('MATCHED')
+    expect(mockedFindMany.mock.calls[0][0].where.order).toEqual({ venueId: { in: ['venue_lab'] } }) // sin repetidos
+  })
+
+  it('si ninguna terminal ni sucursal la trae, sigue PENDING sin buscar (no se empareja global)', async () => {
+    const result = await reconcileBlumonEvent('evt_caja_sola', avisoDeLaCaja)
+
+    expect(result.action).toBe('PENDING')
+    expect(mockedFindMany).not.toHaveBeenCalled()
+  })
+
+  it('un serial sin cuenta no pregunta por terminales con cuentas puestas', async () => {
+    mockedMerchantFindFirst.mockResolvedValue(null)
+    mockedTerminalFindUnique.mockResolvedValue({ venueId: 'venue_fisica' })
+
+    await reconcileBlumonEvent('evt_fisica', { ...avisoDeLaCaja, serialNumber: '2841548417' })
+
+    expect(mockedTerminalFindMany).not.toHaveBeenCalled()
+    expect(mockedFindMany.mock.calls[0][0].where.order).toEqual({ venueId: { in: ['venue_fisica'] } })
   })
 })
 

@@ -496,9 +496,10 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
  * Aviso de Blumon TPV de un cargo aprobado sin cobro en Avoqado (hz:cf0cb7d8:D3): la conciliación lo marca `ERROR/ORPHANED` a las
  * 24 h (`markOrphaned`). Monto = el del aviso, en pesos (con propina); si no es un importe que quepa en la columna, sin monto (Codex
  * r1 #5: uno malo no debe tumbar el lote).
- * Sucursal: las mismas dos identidades del serial que usa la conciliación (`resolveBlumonScope`, regla de seriales virtuales):
- * la terminal física (la sucursal que el receptor estampó al llegar; sin estampa, la terminal `AVQD-<serial>` de hoy) y las
- * sucursales que configuran la afiliación con ese serial, por match EXACTO. Sólo si dan
+ * Sucursal: las mismas identidades del serial que usa la conciliación (`resolveBlumonScope`, regla de seriales virtuales):
+ * la terminal física (la sucursal que el receptor estampó al llegar; sin estampa, la terminal `AVQD-<serial>` de hoy), las
+ * sucursales que configuran la afiliación con ese serial y las de las terminales que la traen puesta (`assignedMerchantIds`,
+ * hz:4583764e:D1), por match EXACTO. Sólo si dan
  * UNA sola sucursal; si dan varias (afiliación compartida) o ninguna, «sin negocio», con su serial y comercio a la vista: una
  * sucursal adivinada puede ser la equivocada (Codex r2 #4 y r3 #1 de D1/D3). Se calcula en la MISMA consulta, sin un viaje por
  * aviso, así un lote grande no agota la transacción (Codex r3 #5). No se guardan los datos de la tarjeta.
@@ -537,6 +538,11 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
                      UNION ALL
                      SELECT c."venueId" FROM "MerchantAccount" ma
                      JOIN "VenuePaymentConfig" c ON ma.id IN (c."primaryAccountId", c."secondaryAccountId", c."tertiaryAccountId")
+                     WHERE h.serial <> '' AND ma."blumonSerialNumber" = h.serial
+                     UNION ALL
+                     -- La afiliación puesta sólo en una terminal (hz:4583764e:D1): también cobra ahí.
+                     SELECT t."venueId" FROM "MerchantAccount" ma
+                     JOIN "Terminal" t ON ma.id = ANY(t."assignedMerchantIds")
                      WHERE h.serial <> '' AND ma."blumonSerialNumber" = h.serial) s) AS venue_id
        FROM huerfanos h
        ORDER BY h.recibido, h.id`,
