@@ -13,21 +13,22 @@ import AppError from '@/errors/AppError'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { $transaction: jest.fn(), staff: { findUnique: jest.fn() }, staffVenue: { update: jest.fn(), upsert: jest.fn() } },
+  default: { $transaction: jest.fn(), staff: { findUnique: jest.fn() }, staffVenue: { updateMany: jest.fn(), upsert: jest.fn() } },
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn().mockResolvedValue(undefined) }))
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const m = prisma as unknown as {
   $transaction: jest.Mock
   staff: { findUnique: jest.Mock }
-  staffVenue: { update: jest.Mock; upsert: jest.Mock }
+  staffVenue: { updateMany: jest.Mock; upsert: jest.Mock }
 }
 
 const tx = {
   staff: { findUnique: jest.fn() },
   venue: { findUnique: jest.fn() },
   staffOrganization: { findUnique: jest.fn() },
-  staffVenue: { findFirst: jest.fn(), update: jest.fn(), upsert: jest.fn() },
+  staffVenue: { findFirst: jest.fn(), updateMany: jest.fn(), upsert: jest.fn() },
 }
 
 const choqueDeLlave = () =>
@@ -45,7 +46,7 @@ beforeEach(() => {
   tx.staffOrganization.findUnique.mockResolvedValue({ isActive: true })
   // el PIN lo guarda una ficha INACTIVA: se libera para reusarlo
   tx.staffVenue.findFirst.mockResolvedValue({ id: 'sv-vieja', staffId: 'otra', active: false })
-  tx.staffVenue.update.mockResolvedValue({})
+  tx.staffVenue.updateMany.mockResolvedValue({ count: 1 })
   tx.staffVenue.upsert.mockResolvedValue({})
 })
 
@@ -53,9 +54,9 @@ describe('assignToVenue (SUPERADMIN) — D11', () => {
   it('libera el PIN de la ficha inactiva y asigna DENTRO de la transacción, nunca con el cliente global', async () => {
     await assignToVenue('s1', 'v1', 'WAITER' as any, '1234', 'admin-1')
     expect(m.$transaction).toHaveBeenCalledTimes(1)
-    expect(tx.staffVenue.update).toHaveBeenCalledWith({ where: { id: 'sv-vieja' }, data: { pin: null } })
+    expect(tx.staffVenue.updateMany).toHaveBeenCalledWith({ where: { id: 'sv-vieja', active: false, pin: '1234' }, data: { pin: null } })
     expect(tx.staffVenue.upsert).toHaveBeenCalledTimes(1)
-    expect(m.staffVenue.update).not.toHaveBeenCalled()
+    expect(m.staffVenue.updateMany).not.toHaveBeenCalled()
     expect(m.staffVenue.upsert).not.toHaveBeenCalled()
   })
 
@@ -78,6 +79,25 @@ describe('assignToVenue (SUPERADMIN) — D11', () => {
     const err = await assignToVenue('s1', 'v1', 'WAITER' as any, '1234', 'admin-1').catch(e => e)
     expect(err.statusCode).toBe(503)
     expect(m.$transaction).toHaveBeenCalledTimes(1)
+    // pudo vencer con el COMMIT hecho: queda rastro «sin confirmar» (Codex r1 #3)
+    expect(logAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'STAFF_ROLE_ASSIGNED', data: expect.objectContaining({ unconfirmed: true }) }),
+    )
+  })
+
+  it('si la ficha del PIN fue reactivada en medio (D12), 409 y no se libera ni se asigna', async () => {
+    tx.staffVenue.updateMany.mockResolvedValue({ count: 0 })
+    const err = await assignToVenue('s1', 'v1', 'WAITER' as any, '1234', 'admin-1').catch(e => e)
+    expect(err.statusCode).toBe(409)
+    expect(err.message).toMatch(/PIN ya está en uso/)
+    expect(tx.staffVenue.upsert).not.toHaveBeenCalled()
+  })
+
+  it('una asignación normal guarda su registro de bitácora sin la marca «sin confirmar»', async () => {
+    await assignToVenue('s1', 'v1', 'WAITER' as any, '1234', 'admin-1')
+    const llamada = (logAction as jest.Mock).mock.calls[0][0]
+    expect(llamada.data.unconfirmed).toBeUndefined()
+    expect(llamada.data.freedPinFromStaffId).toBe('otra')
   })
 
   it('un error de negocio (PIN en uso por alguien activo) sale tal cual y sin repetir', async () => {

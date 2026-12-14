@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs'
 
 import logger from '../../config/logger'
 import prisma from '@/utils/prismaClient'
-import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { deleteOrRetainStaffWithH1Provenance } from './staffDeletion.service'
 import { cerrarSesionesNuevasPorCambioDeContrasena } from '@/utils/passwordChangeGuard'
@@ -560,7 +560,24 @@ export async function assignToVenue(staffId: string, venueId: string, role: Staf
   // hz:4f44541a:D11: liberar el PIN de una ficha inactiva y asignar van en UNA transacción, con la misma red que «Dar acceso»
   // (un reintento ante choque o bloqueo mutuo, 409 si vuelve a chocar, 503 si vence el plazo). Antes iba con el cliente global:
   // si el upsert chocaba, el PIN ya liberado se quedaba liberado y el soporte veía un 500.
-  const freedPinByStaffId = await upsertAssignmentsAtomically(venueId, [{ staffId, role, pin }])
+  let freedPinByStaffId: Map<string, string>
+  try {
+    freedPinByStaffId = await upsertAssignmentsAtomically(venueId, [{ staffId, role, pin }])
+  } catch (error) {
+    // Plazo vencido (503): pudo vencer con el COMMIT ya hecho. Sin guardar quién lo intentó, una asignación que sí quedó no
+    // tendría rastro en la bitácora (Codex r1 #3): se anota como «sin confirmar», no como hecha.
+    if (error instanceof ServiceUnavailableError) {
+      void logAction({
+        staffId: performedBy ?? null,
+        venueId,
+        action: 'STAFF_ROLE_ASSIGNED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { venueId, role, unconfirmed: true },
+      })
+    }
+    throw error
+  }
   const freedPin = freedPinByStaffId.has(staffId) ? { staffId: freedPinByStaffId.get(staffId) } : null
 
   logger.info(`[STAFF-SUPERADMIN] Assigned staff to venue`, { staffId, venueId, role })
