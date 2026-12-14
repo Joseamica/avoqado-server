@@ -1,0 +1,71 @@
+{
+  "pagina": "android/ayuda/actualizar-la-app",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d",
+  "version": "2.25.80",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 834,
+      "cita": "label = \"Ajustes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 320,
+      "cita": "titulo = \"Actualizar la app\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 41,
+      "cita": "const val VERSION_INSTALADA = \"Versión instalada:\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 42,
+      "cita": "const val BUSCAR_EN_PLAY = \"Buscar actualización en Google Play\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 60,
+      "cita": "\"market://details?id=com.avoqado.pos\", \"https://play.google.com/store/apps/details?id=com.avoqado.pos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 46,
+      "cita": "const val SUNMI = \"Esta caja se actualiza desde la tienda de Sunmi.\""
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG del Alien (tablet)",
+    "version": "2.25.79-dev (com.avoqado.pos.algoqa), APK de avq-verify en 9b1e32d42 (rama feat/ajustes-rapidos-aparato con develop adentro); abrió la ficha de Avoqado en Google Play",
+    "apkSha256": "8bde282cad2e848efe688f6a60a68922be447d8e053ce99c33ee14203f96cc13",
+    "fecha": "2026-12-14",
+    "fotos": [
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/73-android-actualizar-la-app.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/74-android-google-play.png"
+    ],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
