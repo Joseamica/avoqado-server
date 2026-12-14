@@ -24,6 +24,7 @@ import { decidirDestinoDelReembolso, medioQueLlegaAlEscritor, origenDelDinero } 
 import { isGiftCardTenderKind } from '@/services/giftCards/giftCardTender'
 import { decidesMoney } from '@/services/payments/cardInternationality.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
+import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 import { chainRefundSemanticsInTx } from '@/services/exchanges/exchangeTx'
 import { WHERE_ORDEN_DE_TARJETAS } from '@/services/giftCards/giftCardMarks'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
@@ -282,7 +283,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'payments_by_device',
-    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
+    'How much each device took in a venue you can access, over a date range (default last 7 days): one row per payment terminal (TPV) or POS tablet/PC, plus `noDevice` for payments that did not come through a device of this venue (payment links, the dashboard, POS sales recorded before the device field existed, a deleted device). A card charge sent from the POS to a terminal counts on the TERMINAL that read the card; a refund counts on the device where it was recorded (a dashboard refund in `noDevice`). Per device, `byTab` gives the SAME figures as the dashboard Payments page cards for that date range filtered ONLY by «Aparato» (no method, source, waiter, account, search or amount filters), one entry per tab: `all`, `completed`, `pending`, `refunded`, each with `count`, `totalCollected` (amount + tips; modern refunds are negative rows) and `netSales` (amount only). A device moved to another venue comes back with `name: null` and `movedToAnotherVenue: true`. The legacy QR bridge is not included, nor is «Pagado en línea» (a reservation deposit paid online and applied to its account at check-in): no device took that money. Answers "¿cuánto vendió la terminal 2?", "¿qué caja cobró más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD, venue-local, toDate inclusive).',
     {
       venueId: z.string().describe('Venue whose payments to read (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -312,6 +313,8 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         FROM "Payment" p
         LEFT JOIN "Terminal" t ON t."venueId" = p."venueId" AND t."deviceUid" = p."createdByDeviceUid"
         WHERE ${paymentsSqlScope(venueId, { startDate: start.toISOString(), endDate: end.toISOString() })}
+          -- hz:fa9494ad:D14 (#10): el check-in desde la tablet le estampa su aparato, pero ese dinero se pagó al reservar.
+          AND ${sqlPaymentIsNotReservationPrepayment('p')}
         GROUP BY 1, 2
       `
       const ids = Array.from(new Set(rows.map(r => r.deviceId).filter((id): id is string => Boolean(id))))

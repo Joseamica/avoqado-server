@@ -54,6 +54,7 @@ const schemas = new Map<
   string,
   Record<string, { safeParse: (v: unknown) => { success: boolean; error?: { issues: Array<{ message: string }> } } }>
 >()
+const descripciones = new Map<string, string>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (args: Record<string, unknown>) => handlers.get('list_payments')!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
@@ -64,6 +65,7 @@ beforeAll(() => {
       tool: (...a: unknown[]) => {
         handlers.set(a[0] as string, a[a.length - 1] as never)
         schemas.set(a[0] as string, a[2] as never)
+        descripciones.set(a[0] as string, a[1] as string)
       },
     } as never,
     scope,
@@ -825,6 +827,21 @@ describe('payments_by_device — día de negocio (hz:117e7d39:D6)', () => {
     const valores: unknown[] = (mockQueryRaw.mock.calls[0] as unknown[]).flatMap(arg => (arg as { values?: unknown[] })?.values ?? [])
     const fechas = valores.filter((x): x is Date => x instanceof Date)
     expect(fechas.map(d => d.toISOString())).toEqual(['2026-12-05T10:00:00.000Z', '2026-12-06T09:59:59.999Z'])
+  })
+})
+
+// hz:fa9494ad:D14 (hallazgo #10): el check-in desde la tablet estampa su aparato en «Pagado en línea»; ese dinero no lo cobró ningún
+// aparato (se pagó al reservar), así que no cuenta en ninguna fila.
+describe('payments_by_device — «Pagado en línea» no es de ningún aparato (hz:fa9494ad:D14)', () => {
+  it('🔴 el SQL deja fuera el anticipo y la descripción lo dice', async () => {
+    const { sqlPaymentIsNotReservationPrepayment } = jest.requireActual('@/services/reservation/reservationPrepaymentMarks')
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockQueryRaw.mockResolvedValue([])
+    await handlers.get('payments_by_device')!({ venueId: 'v1' }, {})
+    const [cadenas, ...valores] = mockQueryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+    const sql = [...cadenas, ...valores.map(v => (v as { sql?: string })?.sql ?? '')].join(' ')
+    expect(sql).toContain(sqlPaymentIsNotReservationPrepayment('p').sql)
+    expect(descripciones.get('payments_by_device')).toContain('Pagado en línea')
   })
 })
 

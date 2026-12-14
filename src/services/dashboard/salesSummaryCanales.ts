@@ -18,6 +18,7 @@ import { sqlRangoHoraReal } from '@/services/shared/horaRealDelAparato'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
 import { sqlCobroDeCuentaSinCobrar, sqlComisionDeTerceros, sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
+import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /** Por dónde entró la venta, en nombres de dueño (los textos viven en el panel y en la tool del MCP). */
 export type SalesChannel =
@@ -56,7 +57,10 @@ export interface SalesBreakdownRow<K extends string = string> {
   platformFees: number
   /** Comisión de terceros: Rappi, Uber Eats, DiDi, tipos de pago propios (`tenderCommissions`). */
   tenderCommissions: number
-  /** Neto cobrado (`totalCollected`): ventas netas + propinas − las dos comisiones (puede diferir $0.01 de su renglón por el reparto). */
+  /**
+   * Neto cobrado (`totalCollected`): ventas netas + propinas − las dos comisiones − lo «Pagado en línea» al reservar (hz:fa9494ad:D14:
+   * venta, no dinero nuevo). Puede diferir $0.01 de su renglón por el reparto.
+   */
   totalCollected: number
   /** Cuentas que son venta. `null` en el QR del sistema anterior: sus cobros no traen cuenta. */
   orderCount: number | null
@@ -167,7 +171,13 @@ const CAMPOS_DE_DINERO = [
   'totalCollected',
 ] as const
 type CampoDeDinero = (typeof CAMPOS_DE_DINERO)[number]
-type Crudo = Record<CampoDeDinero, number> & { orderCount: number | null; transactionCount: number; refundCount: number }
+type Crudo = Record<CampoDeDinero, number> & {
+  orderCount: number | null
+  transactionCount: number
+  refundCount: number
+  /** Lo «Pagado en línea» de sus cuentas: sólo se resta del neto cobrado, no sale como columna. */
+  anticipo: number
+}
 
 /** Lo que dice la cabecera (`summary` de `getSalesSummary`): cada tabla se reparte hasta sus importes y se compara con sus conteos. */
 export type CabeceraDeCanales = Partial<Record<CampoDeDinero, number | null>> & { transactionCount?: number; refundCount?: number }
@@ -190,6 +200,7 @@ const vacio = (): Crudo => ({
   orderCount: 0,
   transactionCount: 0,
   refundCount: 0,
+  anticipo: 0,
 })
 
 /**
@@ -271,7 +282,15 @@ type Marcas = {
   monto: boolean | null
   por_tipo: number
 }
-type FilaDeCuentas = Marcas & { bruto: string; descuentos: string; promo_centavos: string; cortesias: string; cuentas: number }
+type FilaDeCuentas = Marcas & {
+  bruto: string
+  descuentos: string
+  promo_centavos: string
+  cortesias: string
+  cuentas: number
+  /** `NULL` si ninguna cuenta del grupo trae anticipo. */
+  anticipo: string | null
+}
 type FilaDeCobros = Marcas & {
   propinas: string
   cobros: number
@@ -325,10 +344,13 @@ export async function computeSalesByChannel(
              COALESCE(SUM(LEAST("Order"."discountAmount", "Order".subtotal)), 0)::text AS descuentos,
              COALESCE(SUM(promo.discount_cents), 0)::text AS promo_centavos,
              COALESCE(SUM(comp.given_away), 0)::text AS cortesias,
-             COUNT(*)::int AS cuentas
+             COUNT(*)::int AS cuentas,
+             -- hz:fa9494ad:D14: lo «Pagado en línea», igual que la cabecera (misma subconsulta, misma población).
+             SUM(anticipo.aplicado)::text AS anticipo
       FROM "Order"
       ${marcasDe('"Order"')}
       ${sqlLateralDeLaCuenta('"Order"')}
+      ${SQL_LATERAL_DEL_ANTICIPO}
       LEFT JOIN LATERAL (
         SELECT SUM("discountCents") AS discount_cents FROM "OrderPromotion" WHERE "orderId" = "Order".id
       ) promo ON TRUE
@@ -356,7 +378,8 @@ export async function computeSalesByChannel(
       SELECT ${COLUMNAS_DE_MARCA('o')},
              COALESCE(SUM(p."tipAmount") FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS propinas,
              (COUNT(*) FILTER (WHERE p.status = 'COMPLETED' AND NOT ${sqlCobroDeCuentaSinCobrar('p')}
-                AND p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}))::int AS cobros,
+                AND p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
+                AND ${sqlPaymentIsNotReservationPrepayment('p').sql}))::int AS cobros,
              COALESCE(SUM(${SQL_COMISION_DEL_COBRO}) FILTER (WHERE (tc."id" IS NOT NULL OR p.status = 'COMPLETED')
                 AND NOT ${sqlCobroDeCuentaSinCobrar('p')}), 0)::text AS comision,
              COALESCE(SUM(${sqlComisionDeTerceros('p', false)}) FILTER (WHERE p.status = 'COMPLETED'
@@ -408,6 +431,7 @@ export async function computeSalesByChannel(
     acc.grossSales += Number(f.bruto) + regalado
     acc.discounts += Number(f.descuentos) + regalado
     acc.orderCount = (acc.orderCount ?? 0) + Number(f.cuentas)
+    acc.anticipo += Number(f.anticipo ?? 0)
   }
   for (const f of cobros) {
     const acc = grupo(f)
@@ -435,7 +459,7 @@ export async function computeSalesByChannel(
   for (const mapa of [porCanal, porTipo] as Array<Map<string, Crudo>>) {
     for (const acc of mapa.values()) {
       acc.netSales = acc.grossSales - acc.discounts - acc.refunds
-      acc.totalCollected = acc.netSales + acc.tips - acc.platformFees - acc.tenderCommissions
+      acc.totalCollected = acc.netSales + acc.tips - acc.platformFees - acc.tenderCommissions - acc.anticipo
     }
   }
 

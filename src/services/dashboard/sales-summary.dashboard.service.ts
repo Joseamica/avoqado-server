@@ -1,4 +1,5 @@
 import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
+import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '../reservation/reservationPrepaymentMarks'
 /**
  * Sales Summary Dashboard Service
  *
@@ -156,6 +157,11 @@ export interface SalesSummaryMetrics {
   reservationDepositsRefunded?: number
   /** Paquetes en línea cobrados en otra moneda (no se suman a los pesos de arriba). */
   packagesSoldOnlineOtherCurrencies?: Array<{ currency: string; amount: number; count: number }>
+  /**
+   * hz:fa9494ad:D14 — aditivo, sólo en la vista de ventas: «Pagado en línea» (anticipos de reserva aplicados a cuentas que ya son
+   * venta). YA está en las ventas y YA está restado de `totalCollected`: se pagó al reservar, no es dinero nuevo del rango.
+   */
+  reservationPrepaymentsApplied?: number
 }
 
 export interface PaymentMethodBreakdown {
@@ -614,7 +620,8 @@ function withPercentages(buckets: PaymentMethodBreakdown[]): PaymentMethodBreakd
  * Las COMISIONES DEL PERSONAL no usan esta exclusión (`incluirMediosDeSistema`): una venta pagada con saldo de regalo sí le genera
  * comisión a quien vendió, y ese gasto no desaparece por cómo pagó la clienta (Codex r1 del carril C2, #1).
  */
-const MEDIOS_DE_SISTEMA = ['GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT'] as const
+// hz:fa9494ad:D14: «Pagado en línea» tampoco: el cliente lo pagó al reservar.
+const MEDIOS_DE_SISTEMA = ['GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT', 'RESERVATION_PREPAYMENT'] as const
 const WHERE_ES_DINERO: Prisma.PaymentWhereInput = {
   AND: [
     {
@@ -1428,6 +1435,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             deferred: Prisma.Decimal | null
             unpaid: Prisma.Decimal | null
             cuentas: number | null
+            prepayment_applied: Prisma.Decimal | null
           }>
         >(
           `
@@ -1439,7 +1447,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
              SUM(comp."given_away") FILTER (WHERE cuenta.es_venta) AS comp_given_away,
              SUM("remainingBalance") FILTER (WHERE cuenta.abierta) AS deferred,
              SUM(cuenta.falta) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta) AS unpaid,
-             (COUNT(*) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta AND cuenta.falta > 0.005))::int AS cuentas
+             (COUNT(*) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta AND cuenta.falta > 0.005))::int AS cuentas,
+             SUM(anticipo.aplicado) FILTER (WHERE cuenta.es_venta) AS prepayment_applied
       FROM "Order"
       ${sqlLateralDeLaCuenta('"Order"')}
       LEFT JOIN LATERAL (
@@ -1448,6 +1457,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       LEFT JOIN LATERAL (
         SELECT SUM("discountAmount") AS given_away FROM "OrderItem" WHERE "orderId" = "Order".id AND "isCortesia" = TRUE AND total = 0
       ) comp ON TRUE
+      ${SQL_LATERAL_DEL_ANTICIPO}
       WHERE "venueId" = $1
         AND ${sqlRangoHoraReal('"Order"', utcTsParam(2), utcTsParam(3))}
         -- B3 (hz:fefa11b6:D19): sólo el prefiltro barato; quién es cuenta (también la mesa abierta de la TPV, PENDING, que antes se
@@ -1469,6 +1479,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           deferred: Number(rows[0]?.deferred ?? 0),
           unpaid: Number(rows[0]?.unpaid ?? 0),
           cuentas: Number(rows[0]?.cuentas ?? 0),
+          prepaymentApplied: Number(rows[0]?.prepayment_applied ?? 0),
         }))
     : null
 
@@ -1533,7 +1544,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           `
     SELECT SUM(p."tipAmount") AS tips,
            SUM(p."cashRoundingAmount") AS cash_rounding,
-           (COUNT(*) FILTER (WHERE p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}))::int AS cobros
+           (COUNT(*) FILTER (WHERE p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
+             AND ${sqlPaymentIsNotReservationPrepayment('p').sql}))::int AS cobros
     FROM "Payment" p
     WHERE p."venueId" = $1
       AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
@@ -1730,10 +1742,12 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // Total Collected = Net Sales + Tips - Platform Fees - Third-party fees (D1)
   // Mexico model: taxes are already included in prices, NOT added on top
   // This represents the actual cash flow (money in account after platform fees)
+  // hz:fa9494ad:D14: «Pagado en línea» es venta pero no dinero del rango; la vista de movimientos ya no lo trae (WHERE_ES_DINERO).
+  const reservationPrepaymentsApplied = round2(grossSalesResult?.prepaymentApplied ?? 0)
   const totalCollected = vistaDeMovimientos
     ? paymentVolumeForFiltered + tips - platformFees - tenderCommissions
     : netSales !== null
-      ? netSales + tips - platformFees - tenderCommissions
+      ? netSales + tips - platformFees - tenderCommissions - reservationPrepaymentsApplied
       : 0
 
   // Net Profit = Net Sales - Platform Fees - Third-party fees - Staff Commissions
@@ -1767,6 +1781,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     refundCount,
     cashRounding,
     ...(cobradoEnLaVista !== null ? { chargedAmount: cobradoEnLaVista } : {}),
+    ...(grossSalesResult ? { reservationPrepaymentsApplied } : {}),
   }
 
   // ⚠️ MindForm legacy QR bridge. Mirrors the gate in
@@ -2069,6 +2084,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           AND ${sqlCobroNoEsSaldoDeRegalo('p')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
           AND ${sqlNoEsDelMedioSaldoAFavor('p')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p')}
         GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
       `,
       wantsBuckets
@@ -2086,6 +2102,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           AND ${sqlCobroNoEsSaldoDeRegalo('p')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
           AND ${sqlNoEsDelMedioSaldoAFavor('p')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p')}
         GROUP BY 1, 2, 3
       `
         : Promise.resolve([] as Array<GroupRow & { refunds: string }>),
@@ -2961,7 +2978,8 @@ async function calculateTimePeriodMetrics(
       COALESCE(SUM("remainingBalance") FILTER (WHERE cuenta.abierta), 0) as deferred_sales,
       COALESCE(SUM(cuenta.falta) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta), 0) as unpaid_sales,
       COUNT(*) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta AND cuenta.falta > 0.005) as unpaid_orders,
-      COUNT(*) FILTER (WHERE cuenta.es_venta) as order_count
+      COUNT(*) FILTER (WHERE cuenta.es_venta) as order_count,
+      COALESCE(SUM(anticipo.aplicado) FILTER (WHERE cuenta.es_venta), 0) as prepayment_applied
     FROM "Order"
     ${sqlLateralDeLaCuenta('"Order"')}
     LEFT JOIN LATERAL (
@@ -2972,6 +2990,7 @@ async function calculateTimePeriodMetrics(
       SELECT SUM("discountAmount") AS given_away
       FROM "OrderItem" WHERE "orderId" = "Order".id AND "isCortesia" = TRUE AND total = 0
     ) comp ON TRUE
+    ${SQL_LATERAL_DEL_ANTICIPO}
     WHERE "venueId" = $1
       AND ${rangoHoraReal}
       -- Must mirror the summary filter so the period bars sum to the headline total (D6: the sales are the collected ones, see
@@ -2992,7 +3011,7 @@ async function calculateTimePeriodMetrics(
   // D10.1: como la cabecera, una devolución no es una transacción (NULL-safe: el `type` NULL de un cobro viejo sí cuenta).
   // D6 (Codex r4 #1): en la vista de ventas, sin los cobros de una cuenta abierta que todavía no es venta (WHERE de abajo).
   const cobrosQueCuentan = ` FILTER (WHERE "Payment".type IS DISTINCT FROM 'REFUND'${
-    isFiltered ? '' : ` AND ${sqlOrdenSinTarjetasTexto('"Payment"."orderId"')}`
+    isFiltered ? '' : ` AND ${sqlOrdenSinTarjetasTexto('"Payment"."orderId"')} AND ${sqlPaymentIsNotReservationPrepayment('"Payment"').sql}`
   })`
   const paymentMetricsQuery = `
     SELECT
@@ -3126,6 +3145,7 @@ async function calculateTimePeriodMetrics(
     unpaid_sales: number
     unpaid_orders: bigint
     order_count: bigint
+    prepayment_applied: number
   }
   const [orderMetrics, paymentMetrics, refundsMetrics, platformFeesMetrics, staffCommissionsMetrics] = await Promise.all([
     isFiltered ? Promise.resolve([] as FilaDeOrdenes[]) : prisma.$queryRawUnsafe<FilaDeOrdenes[]>(orderMetricsQuery, ...queryParams),
@@ -3278,7 +3298,7 @@ async function calculateTimePeriodMetrics(
     const totalCollected = isFiltered
       ? paymentAmount + tips - platformFees - tenderCommissions + legacyAmount
       : netSales !== null
-        ? netSales + tips - platformFees - tenderCommissions
+        ? netSales + tips - platformFees - tenderCommissions - Number(order?.prepayment_applied || 0)
         : 0
     // Net Profit = Net Sales - Platform Fees - Third-party fees - Staff Commissions (true profit).
     // netSales already includes legacyAmount when unfiltered; under filter add it.
