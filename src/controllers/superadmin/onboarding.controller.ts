@@ -588,13 +588,10 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
           // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL y SIN membresía (hz:77148fd2:D1): no puede entrar, y una
           // invitación cancelada o vencida no deja nada que cuente como dueña ni que Soporte pueda revivir. La membresía
           // nace al aceptar (`acceptInvitation` la crea con el rol de la invitación, como primaria).
-          // Sin distinguir mayúsculas: hay cuentas viejas guardadas con ellas (1 de 400, 13-dic) y una búsqueda exacta en
-          // minúsculas le crearía una segunda (Codex r3 #4). La invitación lleva el correo tal como está guardado.
-          let staff = await prisma.staff.findFirst({
-            where: { email: { equals: invite.email, mode: 'insensitive' } },
-            orderBy: { createdAt: 'asc' },
-          })
-          if (staff) invite.email = staff.email
+          // Sólo en minúsculas exactas, como el login del panel, del POS y de la TPV: una cuenta vieja guardada con
+          // mayúsculas no entra a ningún lado, así que reutilizarla dejaba a la dueña sin poder entrar; y buscar «sin
+          // distinguir mayúsculas» con Prisma es ILIKE, donde «_» y «%» son comodines (hz:77148fd2:D1, revisión de publicar).
+          let staff = await prisma.staff.findUnique({ where: { email: invite.email } })
           if (!staff) {
             staff = await prisma.staff.create({
               data: {

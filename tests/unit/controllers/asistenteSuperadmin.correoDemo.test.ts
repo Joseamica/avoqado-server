@@ -43,8 +43,8 @@ beforeEach(() => {
   p.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx))
   p.venue.findUnique.mockResolvedValue(null)
   p.organization.findUnique.mockResolvedValue({ name: 'Negocio Real' })
-  p.staff.findFirst.mockImplementation(async (args: any) =>
-    args.where?.email?.equals === 'bloom@demo.avoqado.io' ? { id: 'staff-bloom', email: 'bloom@demo.avoqado.io' } : null,
+  p.staff.findUnique.mockImplementation(async (args: any) =>
+    args.where?.email === 'bloom@demo.avoqado.io' ? { id: 'staff-bloom', email: 'bloom@demo.avoqado.io' } : null,
   )
   p.staff.create.mockImplementation(async (args: any) => ({ id: cuid(), ...args.data }))
   p.staffOrganization.findUnique.mockResolvedValue(null)
@@ -73,8 +73,8 @@ it('regresión: sin correos demo, invita al dueño y al equipo', async () => {
 
 // hz:f65dda20:D4 (Codex r7 #1): la membresía de dueña no se adelanta a una cuenta que ya entra al panel.
 it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana al aceptar', async () => {
-  p.staff.findFirst.mockImplementation(async (args: any) =>
-    args.where?.email?.equals === 'duena@negocio.mx' ? { id: 'staff-existente', email: 'duena@negocio.mx', active: true } : null,
+  p.staff.findUnique.mockImplementation(async (args: any) =>
+    args.where?.email === 'duena@negocio.mx' ? { id: 'staff-existente', email: 'duena@negocio.mx', active: true } : null,
   )
   await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
 
@@ -126,24 +126,26 @@ it('🔴 el correo se busca y se guarda en minúsculas', async () => {
   const body = payload('Duena@Negocio.MX')
   await createVenueWizard({ body, authContext: { userId: cuid() } } as any, res, jest.fn())
 
-  expect(p.staff.findFirst).toHaveBeenCalledWith(
-    expect.objectContaining({ where: { email: { equals: 'duena@negocio.mx', mode: 'insensitive' } } }),
-  )
+  expect(p.staff.findUnique).toHaveBeenCalledWith({ where: { email: 'duena@negocio.mx' } })
   expect(p.staff.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
   expect(p.invitation.create).toHaveBeenCalledWith(
     expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }),
   )
 })
 
-// hz:77148fd2:D1 (Codex r3 #4): una cuenta vieja guardada con mayúsculas se reutiliza y la invitación lleva SU correo.
-it('🔴 la cuenta guardada con mayúsculas se reutiliza (no se duplica)', async () => {
-  p.staff.findFirst.mockImplementation(async (args: any) =>
-    args.where?.email?.equals === 'duena@negocio.mx' ? { id: 'staff-vieja', email: 'Duena@Negocio.mx' } : null,
+// hz:77148fd2:D1 (revisión de publicar): ni comodines ni cuentas con mayúsculas. «juan_perez» no puede caer en «juan.perez»
+// (ILIKE) y una cuenta vieja con mayúsculas no se reutiliza: el login del panel, del POS y de la TPV no la encuentra.
+it('🔴 busca SÓLO el correo exacto en minúsculas: un parecido no se lleva la invitación', async () => {
+  p.staff.findUnique.mockImplementation(async (args: any) =>
+    args.where?.email === 'juan.perez@negocio.mx' ? { id: 'staff-otro', email: 'juan.perez@negocio.mx' } : null,
   )
-  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+  await createVenueWizard({ body: payload('juan_perez@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
 
-  expect(p.staff.create).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
+  expect(p.staff.findFirst).not.toHaveBeenCalled()
   expect(p.invitation.create).toHaveBeenCalledWith(
-    expect.objectContaining({ data: expect.objectContaining({ email: 'Duena@Negocio.mx' }) }),
+    expect.objectContaining({ data: expect.objectContaining({ email: 'juan_perez@negocio.mx' }) }),
+  )
+  expect(p.invitation.create).not.toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'juan.perez@negocio.mx' }) }),
   )
 })

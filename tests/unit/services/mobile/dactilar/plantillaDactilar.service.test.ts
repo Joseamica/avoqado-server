@@ -1203,20 +1203,91 @@ describe('quitar', () => {
   beforeEach(() => huellaGuardada(ANA))
 
   // hz:4f44541a:D3 — la misma regla por las tres entradas (panel, caja y MCP), aquí en el servicio común.
-  it('🔴 a alguien de rango mayor no se le quita (el GERENTE a la DUEÑA): nada se escribe', async () => {
+  // hz:abdd85a0:D5 — desde la CAJA sale como 422 HUELLA_RANGO con su texto: la caja ya instalada (WINDOWS 2.25.78/79) pinta un
+  // 403 propio como «La autorización venció…» y el gerente pedía otra autorización que también se negaba; un 4xx que no es 403
+  // lo enseña tal cual (DactilarRepository.kt, Rechazo(code, message)). El panel y el MCP siguen con su 403.
+  it('🔴 a alguien de rango mayor no se le quita desde la caja (el GERENTE a la DUEÑA): 422 HUELLA_RANGO y nada se escribe', async () => {
     db.fichas.find(f => f.id === ANA)!.role = 'OWNER'
-    await expect(
-      quitarPlantillaDactilar({
-        venueId: VENUE,
-        staffVenueId: ANA,
-        revision: `crev${ANA}`,
-        quitadaPorStaffVenueId: GERENTE,
-        rolDeQuienQuita: StaffRole.MANAGER,
-        por: 'pos',
-      }),
-    ).rejects.toThrow('No puedes cambiar a alguien con un rol mayor al tuyo.')
+    const error = await quitarPlantillaDactilar({
+      venueId: VENUE,
+      staffVenueId: ANA,
+      revision: `crev${ANA}`,
+      quitadaPorStaffVenueId: GERENTE,
+      rolDeQuienQuita: StaffRole.MANAGER,
+      por: 'pos',
+    }).then(
+      () => null,
+      (e: any) => e,
+    )
+    expect(error).toMatchObject({
+      statusCode: 422,
+      code: 'HUELLA_RANGO',
+      message: 'No puedes quitar la huella de alguien con un rol mayor al tuyo.',
+    })
     expect(fila(ANA)!.quitadaAt).toBeNull()
     expect(fila(ANA)!.plantillasCifradas).not.toBeNull()
+    expect(quitadas()).toHaveLength(0)
+    // El rechazo sigue dejando su PERMISSION_DENIED (fuera de la petición: se espera a que se escriba).
+    await new Promise(r => setImmediate(r))
+    expect((logAction as jest.Mock).mock.calls.filter(([a]) => a.action === 'PERMISSION_DENIED')).toHaveLength(1)
+  })
+
+  it('🔴 si sólo lo explica un cargo de plataforma oculto (la DUEÑA contra quien es superadmin en otra sucursal), sigue el 403 de antes: «rol mayor» lo delataría (Codex d5 r1)', async () => {
+    prismaMock.staff.findFirst.mockResolvedValueOnce({ id: 'cstana0000000000000000000' } as any) // ANA es superadmin en otra sucursal
+    const error = await quitarPlantillaDactilar({
+      venueId: VENUE,
+      staffVenueId: ANA,
+      revision: `crev${ANA}`,
+      quitadaPorStaffVenueId: GERENTE,
+      rolDeQuienQuita: StaffRole.OWNER,
+      por: 'pos',
+    }).then(
+      () => null,
+      (e: any) => e,
+    )
+    expect(error).toMatchObject({ statusCode: 403 })
+    expect(error.code).not.toBe('HUELLA_RANGO')
+    expect(fila(ANA)!.quitadaAt).toBeNull()
+    expect(quitadas()).toHaveLength(0)
+  })
+
+  it('🔴 si la caja la enseña como CAJERA pero es dueña de la organización, al GERENTE le sigue el 403 de antes: el aviso delataría un rango que la caja no enseña (Codex d5 r2)', async () => {
+    // La ficha local dice CAJERA (lo que enseña la caja); su rango cuenta como DUEÑA por la organización.
+    prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'corg00000000000000000000a', name: 'La Tienda' } as any)
+    prismaMock.staffOrganization.findUnique.mockResolvedValueOnce({ role: 'OWNER', isActive: true } as any)
+    const error = await quitarPlantillaDactilar({
+      venueId: VENUE,
+      staffVenueId: ANA,
+      revision: `crev${ANA}`,
+      quitadaPorStaffVenueId: GERENTE,
+      rolDeQuienQuita: StaffRole.MANAGER,
+      por: 'pos',
+    }).then(
+      () => null,
+      (e: any) => e,
+    )
+    expect(error).toMatchObject({ statusCode: 403 })
+    expect(error.code).not.toBe('HUELLA_RANGO')
+    expect(fila(ANA)!.quitadaAt).toBeNull()
+    expect(quitadas()).toHaveLength(0)
+  })
+
+  it.each(['dashboard', 'mcp'] as const)('a alguien de rango mayor tampoco se le quita desde %s: sigue el 403 de siempre', async por => {
+    db.fichas.find(f => f.id === ANA)!.role = 'OWNER'
+    const error = await quitarPlantillaDactilar({
+      venueId: VENUE,
+      staffVenueId: ANA,
+      revision: `crev${ANA}`,
+      quitadaPorStaffVenueId: GERENTE,
+      rolDeQuienQuita: StaffRole.MANAGER,
+      por,
+    }).then(
+      () => null,
+      (e: any) => e,
+    )
+    expect(error).toMatchObject({ statusCode: 403, message: 'No puedes cambiar a alguien con un rol mayor al tuyo.' })
+    expect(error.code).not.toBe('HUELLA_RANGO')
+    expect(fila(ANA)!.quitadaAt).toBeNull()
     expect(quitadas()).toHaveLength(0)
   })
 
