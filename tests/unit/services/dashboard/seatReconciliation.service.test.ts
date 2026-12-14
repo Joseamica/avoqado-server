@@ -716,7 +716,21 @@ describe('seatReconciliation.service', () => {
       prismaMock.staffVenue.count.mockResolvedValue(0) // nadie apagado por el tope (hz:4f44541a:D13)
       prismaMock.staffVenue.findMany.mockResolvedValue([])
     })
-    const nadieEspera = { suspendedByCap: { total: 0, people: [] } }
+    const nadieEspera = { suspendedByCap: { total: 0, people: [] }, readAt: expect.any(String) }
+
+    it('🔴 dice a qué hora EMPEZÓ a leer, antes de la primera consulta: el panel se queda con la lectura más nueva (Codex c12)', async () => {
+      prismaMock.venue.findUnique.mockImplementation((async () => {
+        await new Promise(r => setTimeout(r, 30))
+        return { seatCapExempt: false }
+      }) as never)
+      activeCountMock.mockResolvedValue(1)
+      prismaMock.invitation.count.mockResolvedValue(0)
+      const antes = Date.now()
+      const status = await getVenueSeatStatus('venue_1')
+      const leida = Date.parse(status.readAt)
+      expect(leida).toBeGreaterThanOrEqual(antes)
+      expect(leida).toBeLessThan(antes + 25) // antes de esperar a la primera consulta, no al terminar
+    })
 
     it('Free venue: current = active + pending; blocked when current === cap', async () => {
       prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: false })

@@ -649,7 +649,14 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   allowed: boolean
   exempt: boolean
   suspendedByCap: SeatCapSuspended
+  /**
+   * Cuándo EMPEZÓ esta lectura (reloj del servidor, una sola instancia): toda consulta de abajo ve al menos lo guardado antes de
+   * esa hora. El panel recibe el cupo por dos caminos (esta lectura y la respuesta de «Volver a activarlas») y se queda con el
+   * más nuevo por esta hora, sin adivinar (Codex c12, hz:4f44541a:D13). Campo nuevo: un cliente anterior lo ignora.
+   */
+  readAt: string
 }> {
+  const readAt = new Date().toISOString()
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT } })
   // Exempt by the venue's own flag OR its organization's — same resolver the cap itself uses,
   // so this status can never disagree with the gate it is reporting on.
@@ -670,7 +677,7 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   // Unlimited (cap null) is always allowed; otherwise allowed only while current < cap.
   const allowed = cap === null ? true : current < cap
   const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
-  return { cap, active, pending, current, allowed, exempt, suspendedByCap }
+  return { cap, active, pending, current, allowed, exempt, suspendedByCap, readAt }
 }
 
 export default {
