@@ -140,6 +140,12 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
     expect(mockList).not.toHaveBeenCalled()
   })
 
+  it('desde el alta no se adelanta al cierre (él revisa la compra pendiente con su aviso de siempre)', async () => {
+    prismaMock.hybridPurchase.findFirst.mockResolvedValue({ id: 'chp' } as never)
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V, { desdeElAlta: true })).resolves.toBeUndefined()
+    expect(prismaMock.hybridPurchase.findFirst).not.toHaveBeenCalled()
+  })
+
   it('🔴 un plan vivo en Stripe (también suspendido o de una campaña híbrida) → 409 PLAN_CLASICO_CON_TARJETA', async () => {
     mockInventario.mockResolvedValue({ ...sinNada, vivas: [{ subscriptionId: 'sub_pro', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }] })
     await expect(exigirQueStripeNoCobreUnPlan(tx, V)).rejects.toMatchObject({

@@ -192,7 +192,7 @@ export async function empezarPruebaLocal(
       antesDelCierre: async (tx, venueId) => {
         await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
         // D8 (parada 3): antes del FOR UPDATE de la organización, lo que Stripe todavía puede cobrar (una compra del alta abierta).
-        await exigirQueStripeNoCobreUnPlan(tx, venueId)
+        await exigirQueStripeNoCobreUnPlan(tx, venueId, { desdeElAlta: true })
       },
       dentroDelCierre: async (tx, venueId) => {
         // R6: el SUPERADMIN pudo pasarlo a demo después de la lectura de afuera; dentro se vuelve a leer y no se escribe nada.
