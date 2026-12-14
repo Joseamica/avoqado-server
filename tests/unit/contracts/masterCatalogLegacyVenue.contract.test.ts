@@ -31,7 +31,6 @@ const makeResponse = () => {
   const res = {
     status: jest.fn(),
     json: jest.fn(),
-    setHeader: jest.fn(),
   } as unknown as Response
   ;(res.status as jest.Mock).mockReturnValue(res)
   return res
@@ -52,14 +51,14 @@ beforeEach(() => jest.clearAllMocks())
 
 describe('H1A legacy Venue contracts', () => {
   it('keeps dashboard list/create/detail payloads byte-compatible when Prisma returns the internal fence', async () => {
-    jest.mocked(venueDashboardService.listVenuesForOrganization).mockResolvedValue({ venues: [prismaVenueReturn], total: 1 } as never)
+    jest.mocked(venueDashboardService.listVenuesForOrganization).mockResolvedValue([prismaVenueReturn] as never)
     jest.mocked(venueDashboardService.createVenueForOrganization).mockResolvedValue(prismaVenueReturn as never)
     jest.mocked(venueDashboardService.getVenueById).mockResolvedValue(prismaVenueReturn as never)
     const next = jest.fn() as NextFunction
 
     const listResponse = makeResponse()
     await venueDashboardController.listVenues(
-      { authContext: { orgId: organizationId, userId: '<staff-id>', role: 'OWNER' }, query: { page: 1, limit: 20 } } as unknown as Request<
+      { authContext: { orgId: organizationId, venueId }, query: { page: 1, limit: 20 } } as unknown as Request<
         {},
         any,
         any,

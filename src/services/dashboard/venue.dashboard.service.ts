@@ -45,9 +45,6 @@ import {
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
 import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
-import { esSuperadminReal } from '../access/rolVigente'
-import { esDuenoDeEstaOrganizacionOSuperadmin } from '../access/duenoDeEstaOrganizacion'
-import { rolesConPermisoEnSucursales } from '../access/accionesSobreMiembro'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
@@ -153,55 +150,22 @@ export async function createVenueForOrganization(orgId: string, venueData: Creat
   return newVenue
 }
 
-const TOPE_DE_LA_LISTA_DE_SUCURSALES = 100
-
 /**
- * hz:025bca09:D2 · la lista de sucursales de la organización contesta lo mismo que `checkPermission('venues:read')` en la ficha de
- * CADA sucursal: «Ver configuración del venue» se le puede dar a un gerente en UNA sucursal, y antes veía todas. Todas: el superadmin
- * de verdad (en la base, aunque su token diga otro puesto) y el dueño de la organización. Una sesión de aparato (POS, TPV) o la de la
- * ayuda por WhatsApp es de UNA sucursal: sólo esa. Los demás, las sucursales donde tienen ficha activa y el permiso. Con tope del
- * servidor y el total aparte.
+ * hz:025bca09:D2 · `GET /dashboard/venues`: sólo la sucursal de la petición, la misma que `checkPermission('venues:read')` acaba de
+ * validar (`resolveRequestVenueId`: URL → x-venue-id → token). Antes traía TODAS las de la organización, sin tope, a quien tuviera
+ * «Ver configuración del venue» en UNA. Repetir aquí la regla de permisos sucursal por sucursal daba dos autoridades que no coincidían
+ * (Codex r1 y r2: dueño con permisos recortados, «Ver como», sesiones de aparato). Ningún cliente la llama (grep 14-dic); se conserva
+ * para quien la llame de una versión vieja. La lista de toda la organización para el dueño es `GET /organizations/:orgId/venues`.
  */
-export async function listVenuesForOrganization(
-  orgId: string,
-  sesion: { userId: string; venueId?: string; origen?: string; terminalSerialNumber?: string },
-  queryOptions: { page?: number; limit?: number; search?: string } = {},
-): Promise<{ venues: Venue[]; total: number }> {
-  const where: Prisma.VenueWhereInput = {
-    organizationId: orgId,
-    ...(queryOptions.search ? { name: { contains: queryOptions.search, mode: 'insensitive' as const } } : {}),
-  }
-  const deAparato = !!(sesion.origen || sesion.terminalSerialNumber) || sesion.venueId === 'support-personal'
-  const todas =
-    !deAparato &&
-    ((await esSuperadminReal(sesion.userId)) || (await esDuenoDeEstaOrganizacionOSuperadmin({ userId: sesion.userId }, orgId)))
-  if (!todas) {
-    const candidatas = deAparato
-      ? sesion.venueId
-        ? [sesion.venueId]
-        : []
-      : (
-          await prisma.staffVenue.findMany({
-            where: { staffId: sesion.userId, active: true, venue: { organizationId: orgId } },
-            select: { venueId: true },
-            // ponytail: una persona con más de 100 fichas activas en una sola organización vería sólo 100; paginar aquí si pasa.
-            take: TOPE_DE_LA_LISTA_DE_SUCURSALES,
-          })
-        ).map(f => f.venueId)
-    const roles = await rolesConPermisoEnSucursales({ userId: sesion.userId }, orgId, candidatas, 'venues:read')
-    where.id = { in: candidatas.filter(id => roles.get(id)) }
-  }
-  const tope = Math.min(queryOptions.limit ?? TOPE_DE_LA_LISTA_DE_SUCURSALES, TOPE_DE_LA_LISTA_DE_SUCURSALES)
-  const [venues, total] = await Promise.all([
-    prisma.venue.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: ((queryOptions.page ?? 1) - 1) * tope,
-      take: tope,
-    }),
-    prisma.venue.count({ where }),
-  ])
-  return { venues, total }
+export async function listVenuesForOrganization(orgId: string, venueId: string, queryOptions: { search?: string } = {}): Promise<Venue[]> {
+  const venue = await prisma.venue.findFirst({
+    where: {
+      id: venueId,
+      organizationId: orgId,
+      ...(queryOptions.search ? { name: { contains: queryOptions.search, mode: 'insensitive' as const } } : {}),
+    },
+  })
+  return venue ? [venue] : []
 }
 
 export async function getVenueById(
