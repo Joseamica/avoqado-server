@@ -16,7 +16,10 @@ import { WASTE_REASON_CODES } from '../../services/shared/wasteReasons'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../../services/inventory/decimalesDelCosto'
 import {
   calcularTotalesDeOrden,
+  calcularTotalesPorRenglon,
   importeDelRenglon,
+  IVAS_DE_COMPRA,
+  type IvaCompra,
   purchaseOrderAmountOverflow,
   purchaseOrderHeaderOverflow,
   subtotalDeRenglones,
@@ -24,6 +27,11 @@ import {
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
 import { ClassLayoutConfigSchema, ProductBodyBase } from './menu.schema'
+
+// D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
+const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
+  errorMap: () => ({ message: 'El IVA de compra debe ser 16 %, Tasa 0 % o Exento.' }),
+})
 
 // Some legacy products and raw materials in production use non-cuid-v1 IDs
 // (e.g. "rb44l0fgk30kp0soskrlys5c", "prod_ad_blanq_003", UUIDs). Strict z.cuid()
@@ -77,7 +85,7 @@ const COSTO_NO_CABE = 'El costo es tan chico que se guardaría en $0 (admite has
 const cabeEnLaColumna = (v: number) => new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).lt(1_000_000)
 const COSTO_MUY_GRANDE = 'El costo por unidad debe ser menor a $1,000,000'
 /** Un costo o precio por unidad que se guarda tal cual en una columna de 8 decimales (los seis de hz:ca369b5a:D1). */
-const costoQueSeGuarda = (mayorACero: string) =>
+export const costoQueSeGuarda = (mayorACero: string) =>
   z.number().positive(mayorACero).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
 /** Como `costoQueSeGuarda`, pero admite $0: un insumo «Lo hacemos aquí» (hz:ddfcd1d0:D4). El $0 sin la casilla lo rechazan el refine
  *  del alta y `updateRawMaterial`, que ven lo guardado. */
@@ -106,6 +114,9 @@ export const CreateRawMaterialSchema = z.object({
       notifyOnLowStock: z.boolean().optional(),
       // «Lo hacemos aquí» (hz:ddfcd1d0:D4): aparece en «Registrar producción».
       producedInHouse: z.boolean().optional(),
+      // D8: el IVA con que se compra este insumo. Sin él, la columna pone IVA_16; uno fuera del vocabulario es 400 (nada se
+      // vuelve IVA_16 en silencio).
+      ivaCompra: ivaCompraSchema.optional(),
     })
     // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
     // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
@@ -184,6 +195,7 @@ export const UpdateRawMaterialSchema = z.object({
       active: z.boolean().optional(),
       notifyOnLowStock: z.boolean().optional(),
       producedInHouse: z.boolean().optional(),
+      ivaCompra: ivaCompraSchema.optional(), // D8, como en el alta
     })
     .refine(
       data => {
@@ -418,6 +430,19 @@ export const CreateSupplierPricingSchema = z.object({
       bulkDiscount: z.number().min(0).lt(1, 'El descuento por volumen debe ser menor al 100 %').optional(),
       effectiveFrom: z.string().datetime(),
       effectiveTo: z.string().datetime().optional(),
+      // D3 (hz:e0204fcf:D3): el panel liga proveedores al guardar un insumo sin pisar el precio de los que ya tenían.
+      onlyIfMissing: z.boolean().optional(),
+      // D2 (hz:b3f543f2:D2): el DUEÑO escribió el precio de un proveedor; es la tarifa que vio en el editor, o `null` si no tenía.
+      replacesPricingId: cuidLikeId().nullable().optional(),
+    })
+    .refine(data => !(data.onlyIfMissing && data.replacesPricingId !== undefined), {
+      message: 'Elige agregar el proveedor o cambiar su precio, no las dos cosas',
+      path: ['replacesPricingId'],
+    })
+    // Codex r1 #9: cambiar el precio vale desde ahora y sin fecha final (con una ya pasada cerraba la vigente y dejaba una vencida).
+    .refine(data => !(data.replacesPricingId !== undefined && data.effectiveTo), {
+      message: 'Cambiar el precio vale desde ahora y sin fecha final',
+      path: ['effectiveTo'],
     })
     .refine(
       data => {
@@ -493,6 +518,9 @@ const renglonOrdenDeCompra = z
     //
     // En EDITAR, el id del renglón permite conservar el factor de la presentación guardada.
     presentationName: z.string().trim().min(1).max(40).optional(),
+    // D8: el IVA de compra del renglón. Opcional (una pestaña anterior no lo manda) y nunca `null`: ni 8 ni 'IVA_8'.
+    // Todos los renglones lo traen o ninguno; eso lo valida la orden (`ivaPorRenglonTodosONinguno`).
+    ivaCompra: ivaCompraSchema.optional(),
   })
   .superRefine((item, ctx) => {
     const overflow = purchaseOrderAmountOverflow('importe del renglón', importeDelRenglon(item))
@@ -529,6 +557,15 @@ const purchaseOrderRate = (message: string) => z.number().finite(message).min(0,
 const purchaseOrderTaxRate = purchaseOrderRate('El impuesto debe estar entre 0 y 100 %')
 const purchaseOrderCommissionRate = purchaseOrderRate('La comisión debe estar entre 0 y 100 %')
 
+/** D8: o todos los renglones traen `ivaCompra` o ninguno (el modo lo dice la petición). Devuelve si todos lo traen. */
+function ivaPorRenglonTodosONinguno(items: Array<{ ivaCompra?: IvaCompra }>, ctx: z.RefinementCtx): boolean {
+  const conIva = items.filter(item => item.ivaCompra).length
+  if (conIva > 0 && conIva < items.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Todos los renglones deben traer su IVA de compra, o ninguno.', path: ['items'] })
+  }
+  return conIva === items.length
+}
+
 const purchaseOrderOperationId = z.string().uuid('La llave del guardado no es válida').optional()
 
 export const CreatePurchaseOrderSchema = z.object({
@@ -562,7 +599,14 @@ export const CreatePurchaseOrderSchema = z.object({
       items: z.array(renglonOrdenDeCompra).min(1, 'La orden de compra necesita al menos un renglón'),
     })
     .superRefine(({ items, taxRate, commissionRate }, ctx) => {
-      const overflow = purchaseOrderHeaderOverflow(calcularTotalesDeOrden(subtotalDeRenglones(items), taxRate, commissionRate))
+      // Por renglón (todos con IVA) el impuesto sale de cada renglón; sin IVA, la llamada de D51 con el taxRate de cabecera.
+      const totales = ivaPorRenglonTodosONinguno(items, ctx)
+        ? calcularTotalesPorRenglon(
+            items.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+            commissionRate,
+          )
+        : calcularTotalesDeOrden(subtotalDeRenglones(items), taxRate, commissionRate)
+      const overflow = purchaseOrderHeaderOverflow(totales)
       if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
     }),
 })
@@ -576,8 +620,9 @@ export const UpdatePurchaseOrderSchema = z.object({
     .object({
       operationId: purchaseOrderOperationId,
       status: z.nativeEnum(PurchaseOrderStatus).optional(),
-      expectedDeliveryDate: z.string().datetime().optional(),
-      notes: z.string().optional(),
+      // D56: `null` borra el dato; omitirlo lo conserva (paneles anteriores).
+      expectedDeliveryDate: z.string().datetime().nullable().optional(),
+      notes: z.string().nullable().optional(),
       items: z
         .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').nullish() })))
         .min(1, 'La orden de compra necesita al menos un renglón')
@@ -587,6 +632,7 @@ export const UpdatePurchaseOrderSchema = z.object({
     })
     .superRefine(({ items }, ctx) => {
       if (!items) return
+      ivaPorRenglonTodosONinguno(items, ctx)
       const overflow = purchaseOrderAmountOverflow('subtotal', subtotalDeRenglones(items))
       if (overflow) ctx.addIssue({ code: z.ZodIssueCode.custom, message: overflow, path: ['items'] })
     }),
@@ -627,6 +673,24 @@ export const GetPurchaseOrdersQuerySchema = z.object({
     pendingCountOnly: z.enum(['true', 'false'], { message: 'El indicador de sólo conteo debe ser verdadero o falso' }).optional(),
     pendingPage: z.string().optional(),
     search: z.string().optional(),
+  }),
+})
+
+// D54: ids separados por coma (un arreglo en la URL se rompe pasados 20 valores). Hasta 100 por lista; el servicio
+// vuelve a contar las dos juntas.
+const LISTA_DE_IDS = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(,[A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,99}$/
+const listaDeIds = () =>
+  z
+    .string({ message: 'La lista de artículos no es válida' })
+    .regex(LISTA_DE_IDS, { message: 'La lista de artículos no es válida (hasta 100, separados por coma)' })
+    .optional()
+
+export const YaPedidoQuerySchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    rawMaterialIds: listaDeIds(),
+    productIds: listaDeIds(),
+    excludeOrderId: existingId('La orden que se edita no es válida').optional(),
   }),
 })
 

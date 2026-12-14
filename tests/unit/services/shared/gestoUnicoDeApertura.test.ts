@@ -189,6 +189,9 @@ beforeEach(() => {
   jest.clearAllMocks()
   jest.useFakeTimers().setSystemTime(HOY_0900)
   m.$transaction = jest.fn((fn: any) => fn(m))
+  // hz:de3ca3e4:D1 (Task 7): la apertura que CREA la caja barre lo cobrado en esa caja antes de abrir (`adoptarLoDeAntesDeAbrir`,
+  // un `$queryRaw` sobre `Payment`). En este mundo no hay cobros previos: la selección viene vacía y no se adopta nada.
+  m.$queryRaw.mockResolvedValue([])
   mockLogAction.mockResolvedValue(undefined as never)
 })
 
@@ -590,5 +593,32 @@ describe('bitácora y tiempo real', () => {
     await openShiftForVenue(VENUE, STAFF, 100)
 
     expect(mockBroadcastShiftEvent).not.toHaveBeenCalled()
+  })
+})
+
+// ============================================================================
+// 8 · hz:de3ca3e4:D1 (Task 7): la caja que NACE barre lo cobrado antes de abrir; la que sólo se liga, no
+// ============================================================================
+
+describe('lo cobrado antes de abrir', () => {
+  const barridosDeVentas = () =>
+    m.$queryRaw.mock.calls.filter((c: any) => Array.isArray(c[0]) && c[0].join('?').includes('FROM "Payment" p'))
+
+  it('al CREAR la caja se busca lo cobrado en esa caja antes de abrir', async () => {
+    mundo({})
+
+    await openSession({ venueId: VENUE, staffId: STAFF, staffName: 'Viridiana', startingAmount: 0 })
+
+    expect(m.cashDrawerSession.create).toHaveBeenCalledTimes(1)
+    expect(barridosDeVentas()).toHaveLength(1)
+  })
+
+  it('si la caja ya estaba abierta (sólo se liga), no se vuelve a barrer', async () => {
+    mundo({ caja: cajaAbierta() })
+
+    await openShiftForVenue(VENUE, STAFF, 0)
+
+    expect(m.cashDrawerSession.create).not.toHaveBeenCalled()
+    expect(barridosDeVentas()).toHaveLength(0)
   })
 })

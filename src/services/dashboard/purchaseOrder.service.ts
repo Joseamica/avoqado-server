@@ -29,6 +29,8 @@ import {
   costoDeCompraPorUnidadDelInsumo,
   costosDeLaEntrada,
   crearLoteEnTx,
+  insumoBorradoNoSeRecibe,
+  importeAlNacer,
   leerSaldoConCandado,
   pagarDeudaAlEntrar,
 } from './fifoBatch.service'
@@ -43,7 +45,8 @@ import {
 } from '../shared/renglonDeCompra'
 import { conTasa, sendPurchaseOrderEmail } from '../resend.service'
 import { isDeliverableRecipient } from '../../utils/undeliverableEmail'
-import { fechaDeLaOrden, zonaValida } from '../../utils/datetime'
+import { conMiles } from '../../utils/conMiles'
+import { fechaDeLaOrden, relojDelNegocio, zonaValida } from '../../utils/datetime'
 import logger from '@/config/logger'
 import PDFDocument from 'pdfkit'
 import * as fs from 'fs'
@@ -54,8 +57,17 @@ import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
+import { centavos, conTarifa, interruptorDeLotes, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
+import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
+import { ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
 import {
   calcularTotalesDeOrden,
+  calcularTotalesPorRenglon,
+  desgloseDeLaOrden,
+  ordenPorRenglon,
+  IVAS_DE_COMPRA,
+  esIvaCompra,
+  type IvaCompra,
   importeDelRenglon,
   importeDeTasa,
   purchaseOrderAmountOverflow,
@@ -348,6 +360,35 @@ function purchasedQuantityInBaseUnit(
   }
 }
 
+/**
+ * Lotes con importe (hz:77bc0e80:D41, T6), sólo con el interruptor prendido y con la orden ya bloqueada: ¿el renglón vale a la tarifa
+ * de su total guardado? Dos primeras entregas a la vez dejan UNA marca: la segunda espera el candado y ya ve el lote y lo recibido de
+ * la primera. `enLotes` es lo que traen TODOS sus lotes (el «Ya recibido» de la corrección); `marcar`, si esta entrega es la primera.
+ */
+async function tarifaDelRenglonEnTx(tx: Prisma.TransactionClient, venueId: string, itemId: string, quantityReceived: Decimal) {
+  const fila = await tx.purchaseOrderItem.findFirst({
+    where: { id: itemId, purchaseOrder: { venueId } },
+    select: { total: true, valuedAtLineRate: true },
+  })
+  if (!fila) throw new AppError('Item de orden de compra no encontrado', 404)
+  const lotes = await tx.stockBatch.aggregate({
+    where: { purchaseOrderItemId: itemId, venueId },
+    _sum: { initialQuantity: true },
+    _count: { _all: true },
+  })
+  const conLaTarifa = conTarifa({ valuedAtLineRate: fila.valuedAtLineRate, quantityReceived }, lotes._count._all > 0)
+  return {
+    conLaTarifa,
+    marcar: conLaTarifa && fila.valuedAtLineRate === null,
+    total: new Decimal(fila.total),
+    enLotes: new Decimal(lotes._sum.initialQuantity ?? 0),
+  }
+}
+
+/** T6: un total negativo (una orden de antes de T0b) no tiene tarifa; se corrige antes de recibir, sin tocar la existencia. */
+const totalNegativo = (insumo: string) =>
+  new AppError(`El total del renglón de ${insumo} es negativo. Corrige el precio de la orden antes de recibirlo.`, 400)
+
 async function getStaffSummary(staffId?: string | null, db: Prisma.TransactionClient = prisma) {
   if (!staffId) return null
   const staff = await db.staff.findUnique({
@@ -372,9 +413,12 @@ async function getStaffSummary(staffId?: string | null, db: Prisma.TransactionCl
 }
 
 /** Siguiente consecutivo del negocio en el día: PO<fecha>-NNN. Se compara como número: como texto, `-999` queda después de `-1000`. */
-async function generateOrderNumber(tx: Prisma.TransactionClient, venueId: string): Promise<string> {
-  const today = new Date()
-  const datePrefix = `PO${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`
+async function generateOrderNumber(tx: Prisma.TransactionClient, venueId: string, instante: Date = new Date()): Promise<string> {
+  // El día del folio es el del NEGOCIO, no el del servidor (producción corre en UTC: una orden de las 19:00 de México salía con el día
+  // siguiente). La zona se lee aquí, dentro de la misma transacción y bajo el candado del folio (hz:7b93121d:D8).
+  const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
+  const { anio, mes, dia } = relojDelNegocio(instante, zonaValida(venue?.timezone))
+  const datePrefix = `PO${anio}${mes}${dia}`
 
   const [fila] = await tx.$queryRaw<{ ultimo: number | null }[]>(
     Prisma.sql`SELECT max(split_part("orderNumber", '-', 2)::int) AS ultimo FROM "PurchaseOrder"
@@ -391,18 +435,24 @@ async function generateOrderNumber(tx: Prisma.TransactionClient, venueId: string
 export async function crearConNumeroDeOrden<T>(
   venueId: string,
   crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
+  instante?: Date,
 ): Promise<T> {
-  return prisma.$transaction(tx => numerarEnTx(tx, venueId, crear), { timeout: 15_000, maxWait: 5_000 })
+  return prisma.$transaction(tx => numerarEnTx(tx, venueId, crear, instante), { timeout: 15_000, maxWait: 5_000 })
 }
 
-/** Lo mismo dentro de una transacción que ya existe (el reorden automático crea todas sus órdenes bajo su candado, D42). */
+/**
+ * Lo mismo dentro de una transacción que ya existe (el reorden automático crea todas sus órdenes bajo su candado, D42).
+ * `instante` es la hora con la que se fecha la orden: el folio toma su día de ESA hora, para que la orden y su folio nunca digan días
+ * distintos aunque la preparación cruce la medianoche (hz:7b93121d:D8, Codex r1 #3). Sin él, es ahora.
+ */
 export async function numerarEnTx<T>(
   tx: Prisma.TransactionClient,
   venueId: string,
   crear: (tx: Prisma.TransactionClient, orderNumber: string) => Promise<T>,
+  instante?: Date,
 ): Promise<T> {
   await apartarFolio(tx, venueId)
-  return crear(tx, await generateOrderNumber(tx, venueId))
+  return crear(tx, await generateOrderNumber(tx, venueId, instante))
 }
 
 /**
@@ -642,7 +692,8 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       staffEmail,
       items: formattedItems,
       subtotal: po.subtotal.toFixed(2),
-      taxRate: po.taxRate.toNumber(),
+      // null = orden por renglón: no hay una tasa única que imprimir y el correo dice «IVA estimado» (D8, spec §5.1).
+      taxRate: ordenPorRenglon(po) ? null : po.taxRate.toNumber(),
       taxAmount: po.taxAmount.toFixed(2),
       commission:
         po.commission && po.commission.toNumber() > 0 ? { rate: po.commissionRate.toNumber(), amount: po.commission.toFixed(2) } : null,
@@ -846,6 +897,20 @@ export async function getPurchaseOrder(
 
   return {
     ...purchaseOrder,
+    // D8 (spec §5.1 «Al leer»): el desglose por tasa se calcula al leer, con el mismo juez que el PDF y el correo. Tasa a 4
+    // decimales (como su columna) y dinero a 2, en texto: nada de float.
+    ivaPorRenglon: ordenPorRenglon(purchaseOrder),
+    ivaPorTasa: desgloseDeLaOrden(purchaseOrder).map(fila => ({
+      tasa: fila.tasa.toFixed(4),
+      base: fila.base.toFixed(2),
+      importe: fila.importe.toFixed(2),
+    })),
+    // El IVA VIGENTE del artículo (aunque esté inactivo) para editar y «Duplicar»: el del insumo ya viene en `rawMaterial.ivaCompra`;
+    // el del producto se traduce de su IVA de ventas.
+    items: purchaseOrder.items.map(item => ({
+      ...item,
+      product: item.product && { ...item.product, ivaCompraTraducido: ivaDeCompraDelProducto(item.product.ivaTratamiento) },
+    })),
     createdById: purchaseOrder.createdById || purchaseOrder.createdBy || null,
     createdBy,
   } as any
@@ -934,7 +999,7 @@ async function checkDuplicatePurchaseOrder(
   )
   const since = new Date(Date.now() - 30 * 60 * 1000)
   // Compare the full multiset in Postgres using the same precision as the stored lines.
-  const [existing] = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber' | 'createdAt'>[]>`
+  const matches = await tx.$queryRaw<Pick<PurchaseOrder, 'id' | 'orderNumber' | 'createdAt'>[]>`
     WITH requested AS (
       SELECT jsonb_agg(line ORDER BY line) AS lines
       FROM jsonb_to_recordset(${lines}::jsonb) AS item (
@@ -960,15 +1025,34 @@ async function checkDuplicatePurchaseOrder(
         WHERE item."purchaseOrderId" = po.id
       )
     ORDER BY po."createdAt" DESC, po.id DESC
-    LIMIT 1
+    LIMIT 100
   `
+  const [existing] = matches
   if (existing) {
-    throw new ConflictError(
-      `La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`,
-      'PURCHASE_ORDER_DUPLICATE',
-      existing,
-    )
+    // The panel lists every one of these before offering «create another»: nothing is confirmed unseen (100 = what
+    // `allowDuplicateOf` accepts).
+    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
+      ...existing,
+      alsoMatching: matches.slice(1).map(({ id, orderNumber }) => ({ id, orderNumber })),
+    })
   }
+}
+
+/**
+ * D8: ¿la petición va por renglón? Todos los renglones traen `ivaCompra` (por renglón) o ninguno (cabecera, como D51).
+ * El servicio no confía en que el esquema del panel haya corrido (el asistente del chat y otras rutas internas no pasan por él):
+ * una mezcla o un valor fuera de IVA_16, IVA_0 y EXENTO se rechaza con 400 antes de escribir. Alta y edición lo usan igual.
+ */
+function ivaPorRenglonDeLaPeticion(items: Array<{ ivaCompra?: string | null }>): boolean {
+  const conIva = items.filter(item => item.ivaCompra)
+  if (conIva.length > 0 && conIva.length < items.length) {
+    throw new AppError('Todos los renglones deben traer su IVA de compra, o ninguno.', 400)
+  }
+  const invalido = conIva.find(item => !esIvaCompra(item.ivaCompra))
+  if (invalido) {
+    throw new AppError(`El IVA de compra «${invalido.ivaCompra}» no es válido. Usa ${IVAS_DE_COMPRA.join(', ')}.`, 400)
+  }
+  return conIva.length > 0
 }
 
 export async function createPurchaseOrder(
@@ -983,6 +1067,7 @@ export async function createPurchaseOrder(
     throw new ConflictError('Cambió la cuenta. Vuelve a entrar con la cuenta que inició la orden.', 'PURCHASE_ORDER_ACTOR_CHANGED')
   }
   const fromDashboard = origin === 'dashboard'
+  const porRenglon = ivaPorRenglonDeLaPeticion(data.items)
   const prepare = async (db: Prisma.TransactionClient = prisma) => {
     // Verify supplier exists and belongs to venue
     const supplier = await db.supplier.findFirst({
@@ -1007,14 +1092,20 @@ export async function createPurchaseOrder(
 
     await verificarRenglonesDelVenue(venueId, data.items, db, opciones)
 
-    // Calculate totals (con cada renglón como se guarda: D51)
-    const subtotal = subtotalDeRenglones(data.items)
-
-    const taxRate = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
     const commissionRate = tasaComoSeGuarda(data.commissionRate || 0)
 
-    // Misma fórmula que al editar y que al cambiar impuestos — un solo lugar.
-    const totales = calcularTotalesDeOrden(subtotal, taxRate, commissionRate)
+    // D8: el modo lo dice la petición. Todos los renglones con `ivaCompra` → por renglón (se ignora `data.taxRate`; la cabecera
+    // guarda la tasa derivada para los lectores viejos); ninguno → D51 tal cual, con la tasa de cabecera.
+    const tasaDeCabecera = tasaComoSeGuarda(data.taxRate ?? 0.16) // `??`: el 0 del IVA apagado es una tasa válida (hz:b269897f:D3)
+    const porLinea = porRenglon
+      ? calcularTotalesPorRenglon(
+          data.items.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+          commissionRate,
+        )
+      : undefined
+    // Calculate totals (con cada renglón como se guarda: D51). Misma fórmula que al editar y que al cambiar impuestos.
+    const totales = porLinea ?? calcularTotalesDeOrden(subtotalDeRenglones(data.items), tasaDeCabecera, commissionRate)
+    const taxRate = porLinea?.taxRate ?? tasaDeCabecera
     const overflow = purchaseOrderHeaderOverflow(totales)
     if (overflow) throw new AppError(overflow, 400)
     const { subtotal: subtotalAlCentavo, taxAmount, commission, totalAmount } = totales
@@ -1054,6 +1145,8 @@ export async function createPurchaseOrder(
           quantityReceived: 0,
           presentationName: presentation?.name ?? null,
           presentationFactor: presentation?.factor ?? null,
+          // D8: sólo por renglón; en cabecera el campo no viaja (queda NULL) y la orden es idéntica a la de D51.
+          ...(porRenglon ? { ivaCompra: item.ivaCompra } : {}),
         }
       })
       const expectedDeliveryDate = data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined
@@ -1152,6 +1245,8 @@ export async function updatePurchaseOrder(
   data: UpdatePurchaseOrderDto,
   staffId?: string,
 ): Promise<PurchaseOrder> {
+  // D8: el modo (por renglón o cabecera) lo dice la petición; una mezcla o un IVA inválido se rechaza antes de escribir.
+  const porRenglon = data.items ? ivaPorRenglonDeLaPeticion(data.items) : false
   return savePurchaseOrder({ venueId, kind: 'edit', orderId: purchaseOrderId }, data, async tx => {
     // Reorder confirmation reads open lines under the same lock.
     if (data.items || data.status) await apartarFolio(tx, venueId)
@@ -1179,7 +1274,7 @@ export async function updatePurchaseOrder(
 
     let updateData: Prisma.PurchaseOrderUpdateInput = {
       status: data.status,
-      expectedDeliveryDate: data.expectedDeliveryDate ? new Date(data.expectedDeliveryDate) : undefined,
+      expectedDeliveryDate: data.expectedDeliveryDate && new Date(data.expectedDeliveryDate),
       notes: data.notes,
     }
 
@@ -1191,7 +1286,10 @@ export async function updatePurchaseOrder(
         data.items.some((item, index) => {
           const saved = existingOrder.items[index]
           const sameLine = legacyEdit || item.id === saved.id
-          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved)
+          // D8: el mismo renglón también en su IVA. Sin `ivaCompra` (pestaña anterior) no se compara: una edición vieja que no
+          // cambió nada no toca los renglones; con él, un valor distinto del guardado (o un NULL de cabecera) es un cambio.
+          const mismoIva = !item.ivaCompra || item.ivaCompra === saved.ivaCompra
+          return !sameLine || purchaseLineKey(item) !== purchaseLineKey(saved) || !mismoIva
         }))
         ? data.items
         : undefined
@@ -1235,10 +1333,14 @@ export async function updatePurchaseOrder(
       // queda diciendo "no he recibido nada" con la mercancía ya en el almacén, así que
       // volver a recibirla la cuenta DOS VECES. Editar cantidades y precios de lo que ya
       // llegó tampoco tiene sentido de negocio: lo que llegó, llegó.
-      const conRecepciones = existingOrder.items.filter(i => new Decimal(i.quantityReceived).greaterThan(0))
+      // D8: también cuenta un renglón ya marcado (Dañado, No procesado…) aunque no haya recibido nada: cambiar su IVA (o cualquier
+      // renglón) lo recrearía en PENDIENTE y borraría esa decisión de la recepción.
+      const conRecepciones = existingOrder.items.filter(
+        i => new Decimal(i.quantityReceived).greaterThan(0) || i.receiveStatus !== PurchaseOrderItemStatus.PENDING,
+      )
       if (conRecepciones.length > 0) {
         throw new AppError(
-          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con mercancía recibida y sus renglones no se pueden reemplazar. ` +
+          `Esta orden ya tiene ${conRecepciones.length} renglón(es) con recepción registrada y sus renglones no se pueden reemplazar. ` +
             `Ajusta la cantidad recibida desde la recepción del renglón, o cancela la orden y crea una nueva.`,
           400,
         )
@@ -1252,12 +1354,21 @@ export async function updatePurchaseOrder(
       // cuadrar consigo mismo y el proveedor recibía un total menor al pactado.
       // Al crear sí se sumaba (ver `createPurchaseOrder`); que los dos caminos
       // calcularan distinto es la causa raíz, por eso ahora se calcula igual.
-      const totales = calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
+      // D8: por renglón (todos con `ivaCompra`) la cuenta sale de cada renglón y la cabecera guarda la tasa derivada para los
+      // lectores viejos; sin `ivaCompra`, D51 tal cual con la tasa de la orden.
+      const porLinea = porRenglon
+        ? calcularTotalesPorRenglon(
+            replaceItems.map(item => ({ ...item, ivaCompra: item.ivaCompra as IvaCompra })),
+            existingOrder.commissionRate,
+          )
+        : undefined
+      const totales = porLinea ?? calcularTotalesDeOrden(subtotal, existingOrder.taxRate, existingOrder.commissionRate)
       const overflow = purchaseOrderHeaderOverflow(totales)
       if (overflow) throw new AppError(overflow, 400)
 
       updateData = {
         ...updateData,
+        ...(porLinea ? { taxRate: porLinea.taxRate } : {}),
         subtotal: totales.subtotal,
         taxAmount: totales.taxAmount,
         commission: totales.commission,
@@ -1292,6 +1403,8 @@ export async function updatePurchaseOrder(
                   quantityReceived: 0,
                   presentationName: saved?.presentationName ?? presentation?.name ?? null,
                   presentationFactor: saved?.presentationFactor ?? presentation?.factor ?? null,
+                  // D8: el renglón recreado lleva su IVA sólo en una orden por renglón; en cabecera, NULL explícito (D51).
+                  ivaCompra: porRenglon ? item.ivaCompra : null,
                 }
               }),
             },
@@ -1365,6 +1478,16 @@ export async function deletePurchaseOrder(venueId: string, purchaseOrderId: stri
 }
 
 /**
+ * Una orden del reorden automático se envía sólo con su «Enviar al proveedor», que crea el despacho (el correo y «Reenviar correo»).
+ * Por la autorización genérica quedaba Aprobada → «Enviada» sin despacho y el proveedor nunca recibía el correo (hz:db2bd45c:D4).
+ */
+export function rechazarSiEsDelReordenAutomatico(order: Pick<PurchaseOrder, 'autoGenerated'>): void {
+  if (order.autoGenerated) {
+    throw new AppError('Esta orden la preparó el reorden automático: revísala y envíala desde su ficha con «Enviar al proveedor».', 409)
+  }
+}
+
+/**
  * Approve a purchase order (change status to APPROVED)
  * @deprecated Use purchaseOrderWorkflow.service.approvePurchaseOrder instead
  */
@@ -1379,6 +1502,7 @@ export async function approvePurchaseOrder(venueId: string, purchaseOrderId: str
   if (!order) {
     throw new AppError(`Purchase order not found`, 404)
   }
+  rechazarSiEsDelReordenAutomatico(order)
 
   // Allow approval from DRAFT or PENDING_APPROVAL
   const allowedStatuses = [PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.PENDING_APPROVAL] as PurchaseOrderStatus[]
@@ -1494,6 +1618,9 @@ export async function receivePurchaseOrder(
   const excedeLoOrdenado = (renglon: (typeof data.items)[number], insumo: { name: string }) =>
     new AppError(`Cannot receive ${renglon.quantityReceived} of ${insumo.name}. Total would exceed ordered quantity.`, 400)
 
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
+
   // Validate EVERY line first (pure reads) so nothing is written when any
   // renglón is invalid — the tx below assumes the whole batch is applicable.
   const validatedItems: Array<{
@@ -1503,7 +1630,7 @@ export async function receivePurchaseOrder(
     expirationDate: Date | undefined
   }> = []
 
-  for (const receivedItem of data.items) {
+  for (let receivedItem of data.items) {
     const orderItem = order.items.find(item => item.id === receivedItem.purchaseOrderItemId)
 
     if (!orderItem) {
@@ -1523,6 +1650,12 @@ export async function receivePurchaseOrder(
       throw new AppError(`El renglón ${orderItem.id} no apunta a ningún insumo ni producto.`, 400)
     }
     const orderItemRawMaterial = orderItem.rawMaterial
+    // T10, prendido: sin «vi» la cantidad con más de 3 decimales se rechaza antes de la transacción (con «vi» ya se rechazaba arriba).
+    // Prendido, lo validado es lo que se compara con lo ordenado, se calcula y se guarda: 3 decimales (Codex r1 #5, r2 #1).
+    if (!conVi) {
+      rechazarSiExcedeLaPrecision(lotesConImporte, receivedItem.quantityReceived, orderItemRawMaterial.name)
+      receivedItem = { ...receivedItem, quantityReceived: cantidadDelInventario(lotesConImporte, receivedItem.quantityReceived) }
+    }
 
     const totalReceived = orderItem.quantityReceived.add(receivedItem.quantityReceived)
 
@@ -1620,6 +1753,25 @@ export async function receivePurchaseOrder(
           )
         }
 
+        // Lotes con importe (hz:77bc0e80:D41, T6a): prendido, en un renglón con la tarifa la entrega es la meta acumulada (lo recibido
+        // con ésta, en la unidad del insumo a 3 decimales) menos lo que ya traen sus lotes, como la corrección del renglón; si no, la
+        // de hoy. Apagado, ni la marca ni los lotes se leen.
+        const tarifa = lotesConImporte ? await tarifaDelRenglonEnTx(tx, venueId, orderItem.id, vigente.quantityReceived) : null
+        let entrega: { delta: Prisma.Decimal; importe: Prisma.Decimal } | null = null
+        if (tarifa?.conLaTarifa) {
+          if (tarifa.total.isNegative()) throw totalNegativo(orderItemRawMaterial.name)
+          const enElInsumo = (q: Prisma.Decimal) =>
+            purchasedQuantityInBaseUnit(orderItem, q, orderItemRawMaterial).baseQuantity.toDecimalPlaces(3)
+          const delta = enElInsumo(totalReceived).sub(tarifa.enLotes)
+          if (delta.isNegative()) {
+            throw new AppError(
+              `Los lotes de ${orderItemRawMaterial.name} ya traen más de lo recibido en el renglón: alguien lo corrigió mientras recibías. Vuelve a abrir la orden.`,
+              409,
+            )
+          }
+          entrega = { delta, importe: valorDeLaEntrega({ total: tarifa.total, ordenado: enElInsumo(vigente.quantityOrdered) }, delta) }
+        }
+
         // Update order item quantity received and set receiveStatus. Va ANTES del lote: `crearLoteEnTx` toma el candado del
         // insumo (D14, para pagar la deuda de un saldo negativo con el saldo de verdad), y la re-recepción por renglón
         // (`applyItemReceiveStatusInTx`) bloquea renglón → insumo. Mismo orden aquí, o dos recepciones del mismo renglón
@@ -1629,28 +1781,44 @@ export async function receivePurchaseOrder(
           data: {
             quantityReceived: totalReceived,
             receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+            // La primera entrega de un renglón nuevo lo marca, con la orden bloqueada (T6).
+            ...(tarifa?.marcar ? { valuedAtLineRate: true } : {}),
           },
         })
+        // Con la tarifa, una entrega que no mueve los gramos guardados sólo sube lo recibido: sin lote, movimiento ni dinero.
+        if (entrega?.delta.isZero()) continue
 
         // Create FIFO batch for this received quantity. crearLoteEnTx
         // normalizes (quantity, unit, costPerUnit) to the raw material's storage
         // unit internally. Sin bitácora: el caller audita DESPUÉS del commit para no
         // dejar un STOCK_BATCH_CREATED fantasma si la tx se revierte o se repite.
+        const receivedInRmUnit = entrega?.delta ?? purchased.baseQuantity
+        // Función pura: va antes del lote para que el importe salga del mismo precio que el movimiento.
+        const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
+        // Prendido: con la tarifa, `I` (R3); sin ella, lo que hoy dice el movimiento, a centavos. El lote y el movimiento llevan el mismo.
+        const importe = !lotesConImporte
+          ? undefined
+          : (entrega?.importe ??
+            centavos(costoDeCompra ? costoDeCompra.mul(receivedInRmUnit) : purchased.batch.costPerUnit.mul(purchased.batch.quantity)))
+        // Con la tarifa el lote entra ya en la unidad del insumo (Δ a 3 decimales); su costo por unidad lo pone el importe.
+        const delLote = entrega
+          ? { quantity: entrega.delta, unit: orderItemRawMaterial.unit, costPerUnit: orderItemRawMaterial.costPerUnit }
+          : purchased.batch
         const batch = await crearLoteEnTx(
           venueId,
           orderItemRawMaterial.id,
           {
             purchaseOrderItemId: orderItem.id,
-            quantity: purchased.batch.quantity.toNumber(),
-            unit: purchased.batch.unit,
-            costPerUnit: purchased.batch.costPerUnit.toNumber(),
+            quantity: delLote.quantity.toNumber(),
+            unit: delLote.unit,
+            costPerUnit: delLote.costPerUnit.toNumber(),
             receivedDate: new Date(data.receivedDate),
             expirationDate,
+            prendido: lotesConImporte,
+            importe,
           },
           tx,
         )
-
-        const receivedInRmUnit = purchased.baseQuantity
 
         // Update raw material stock — must add the RM-unit-converted quantity, not
         // the raw PO quantity, otherwise receiving "1 KG" of a GRAM raw material
@@ -1667,7 +1835,6 @@ export async function receivePurchaseOrder(
         // actualizaciones.
         // El costo del insumo se mueve con la compra (hz:a66e7173:D10), con el saldo de ANTES de subirlo y el precio de la orden
         // por unidad del insumo (no `batch.costPerUnit`, que ya va redondeado a los 8 decimales de la columna).
-        const costoDeCompra = costoDeCompraPorUnidadDelInsumo(orderItem, orderItemRawMaterial.unit)
         const costo = costoDeCompra
           ? await costoAlRecibirCompraEnTx(tx, venueId, orderItemRawMaterial.id, receivedInRmUnit, costoDeCompra)
           : {}
@@ -1701,7 +1868,8 @@ export async function receivePurchaseOrder(
             // El precio de la orden por unidad del insumo SIN redondear, como la corrección del renglón (`applyItemReceiveStatusInTx`):
             // con el del lote (ya a 8 decimales) 3,600,000 mg a $100 la bolsa de 360 g entraban por $1,000.008 y se corregían por
             // $1,000 (Codex D1 r1 #3). Sin precio convertible, el del lote (ya por unidad del insumo).
-            costImpact: (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
+            // Prendido, la entrada lleva su importe (I1); apagado, el de hoy, sin redondear.
+            costImpact: importe ?? (costoDeCompra ?? batch.costPerUnit).mul(receivedInRmUnit),
             reason: `Orden de compra ${order.orderNumber} recibida (lote ${batch.batchNumber})`,
             reference: order.id,
             createdBy: staffId,
@@ -1711,7 +1879,7 @@ export async function receivePurchaseOrder(
         batches.push({
           batch,
           rawMaterialId: orderItemRawMaterial.id,
-          quantity: purchased.batch.quantity.toNumber(),
+          quantity: delLote.quantity.toNumber(),
           costoNuevo: Boolean(costo.costPerUnit),
         })
       }
@@ -1796,6 +1964,16 @@ export async function cancelPurchaseOrder(
 ): Promise<PurchaseOrder> {
   // El estado se decide BAJO el candado de la orden, el mismo que toman las recepciones (hz:b269897f:D6). Antes se leía fuera y se
   // escribía por id: una recepción que terminaba en medio dejaba la orden «Cancelada» con su mercancía ya en el inventario.
+  const include = {
+    supplier: true,
+    items: {
+      include: {
+        rawMaterial: true,
+        product: true, // renglón de mercancía de reventa: sin esto sale anónimo
+      },
+    },
+  }
+  let yaEstabaCancelada = false
   const updatedOrder = await prisma.$transaction(async tx => {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
     const order = await tx.purchaseOrder.findFirst({
@@ -1810,31 +1988,31 @@ export async function cancelPurchaseOrder(
     }
 
     // Bajo el candado el estado ya no cambia entre leerlo y escribirlo: «Por enviar» se comprueba aquí (hz:77bc0e80:D42).
-    if (onlyPendingAutoReorder && (!order.autoGenerated || order.status !== PurchaseOrderStatus.DRAFT)) {
+    // Una ya cancelada pasa: es el «Cancelar» repetido de abajo, no una orden que cambió de camino (hz:77bc0e80:D56).
+    const sigueAhi = order.status === PurchaseOrderStatus.DRAFT || order.status === PurchaseOrderStatus.CANCELLED
+    if (onlyPendingAutoReorder && (!order.autoGenerated || !sigueAhi)) {
       throw new AppError('Esta orden ya no está «Por enviar». Revisa su estado actualizado antes de cancelarla.', 409)
     }
     if (order.status === PurchaseOrderStatus.RECEIVED) {
       // Es lo que lee COMPRAS en el panel si la recepción le ganó: en español y con qué hacer.
       throw new AppError('Esta orden ya se recibió completa y no se puede cancelar. Actualiza la página para ver su estado.', 400)
     }
+    // «Cancelar» repetido (respuesta perdida o dos personas): se devuelve igual, sin otra nota ni otra bitácora (hz:77bc0e80:D56).
+    if (order.status === PurchaseOrderStatus.CANCELLED) {
+      yaEstabaCancelada = true
+      return tx.purchaseOrder.findUniqueOrThrow({ where: { id: purchaseOrderId }, include })
+    }
 
     return tx.purchaseOrder.update({
       where: { id: purchaseOrderId },
       data: {
         status: PurchaseOrderStatus.CANCELLED,
-        notes: reason ? `${order.notes || ''}\nCancellation reason: ${reason}` : order.notes,
+        notes: reason ? `${order.notes || ''}\nMotivo de cancelación: ${reason}` : order.notes,
       },
-      include: {
-        supplier: true,
-        items: {
-          include: {
-            rawMaterial: true,
-            product: true, // renglón de mercancía de reventa: sin esto sale anónimo
-          },
-        },
-      },
+      include,
     })
   })
+  if (yaEstabaCancelada) return updatedOrder as any
 
   void logAction({
     staffId,
@@ -1954,6 +2132,12 @@ export async function updatePurchaseOrderFees(
     const overflow = purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, totalAmount: total })
     if (overflow) throw new AppError(overflow, 400)
 
+    // D8 (spec §5.1): otra tasa de IVA vuelve la orden de cabecera, y en cabecera ningún renglón guarda `ivaCompra`. Si sólo cambió
+    // la comisión, el IVA por renglón se queda como está (la tasa guardada es la derivada y no se toca).
+    if (!newTaxRate.equals(existingOrder.taxRate)) {
+      await tx.purchaseOrderItem.updateMany({ where: { purchaseOrderId }, data: { ivaCompra: null } })
+    }
+
     const actualizada = await tx.purchaseOrder.update({
       where: { id: purchaseOrderId },
       data: {
@@ -2052,6 +2236,10 @@ export async function updatePurchaseOrderItemStatus(
 ): Promise<void> {
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1); la bitácora, sólo la del
   // intento que se confirmó.
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
+  // T10, prendido: la cantidad recibida con más de 3 decimales se rechaza antes de bloquear nada.
+  if (data.quantityReceived != null) rechazarSiExcedeLaPrecision(lotesConImporte, data.quantityReceived)
   const { asientos, insumos, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -2062,7 +2250,17 @@ export async function updatePurchaseOrderItemStatus(
       // con mercancía (hz:b269897f:D1, r4 #10). `applyItemReceiveStatusInTx` vuelve a tomar el mismo candado (no espera: es suyo).
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
       const yaHabiaMercancia = await yaEntroMercanciaEnTx(tx, purchaseOrderId)
-      const metio = await applyItemReceiveStatusInTx(tx, venueId, purchaseOrderId, itemId, data, staffId, asientos, insumos)
+      const metio = await applyItemReceiveStatusInTx(
+        tx,
+        venueId,
+        purchaseOrderId,
+        itemId,
+        data,
+        staffId,
+        asientos,
+        insumos,
+        lotesConImporte,
+      )
       // El estado de la orden se recalcula DENTRO, con la orden todavía bloqueada (Codex r3 #3): calculado después del commit,
       // una «No recibido» que entraba en medio dejaba la orden «Recibida» con cero mercancía. El actor viaja para que la orden
       // quede sellada con quién recibió, sólo si este guardado metió mercancía (Codex r5 #9).
@@ -2183,6 +2381,17 @@ async function applyProductItemReceiveStatusInTx(
 
   // Recibir 3 sobre 5 ya aplicados devuelve 2 al almacén, no suma 3. Puede ser negativo.
   const delta = nuevaCantidad.minus(yaAplicado)
+
+  // hz:78d02b29:D1 (hermano de hz:e178c47d:D1 en insumos): si el producto se archivó después de pedirlo, la existencia y su costo
+  // entraban a un producto que ya no se ve. Se lee con su fila compartida: un archivado en curso termina antes o espera a esta
+  // recepción. Sólo frena lo que SUMA: «No se tramitará» o devolver lo ya recibido siguen pasando.
+  if (delta.greaterThan(0)) {
+    const [fila] = await tx.$queryRaw<{ deletedAt: Date | null }[]>`
+      SELECT "deletedAt" FROM "Product" WHERE id = ${producto.id} AND "venueId" = ${venueId} FOR SHARE`
+    if (fila?.deletedAt) {
+      throw new AppError(`No se puede recibir: «${producto.name}» se borró del menú. Márcalo «No se tramitará» o quítalo de la orden.`, 409)
+    }
+  }
 
   await tx.purchaseOrderItem.update({
     where: { id: item.id },
@@ -2318,8 +2527,15 @@ export async function applyItemReceiveStatusInTx(
   staffId: string | undefined,
   alConfirmar: LogActionParams[],
   // Los insumos cuyo costo movió esta recepción: quien llama recalcula sus recetas DESPUÉS del commit (hz:a66e7173:D10).
-  insumosConCostoNuevo?: Set<string>,
+  insumosConCostoNuevo: Set<string> | undefined,
+  // Lotes con importe (hz:77bc0e80:D41): el interruptor que leyó quien llama al EMPEZAR su operación (una lectura por operación,
+  // también con varios renglones). Obligatorio: quien llama siempre lo pasa, también apagado (`false`).
+  prendido: boolean,
 ): Promise<boolean> {
+  // Prendido, lo que se compara, se convierte y se guarda es la cantidad que se validó, con 3 decimales en la unidad tecleada
+  // (Codex r2 #1): 1.4999999999999996 g pasa como 1.500 y convertida sin redondear guardaba 0.001 kg (1.5 exacto, 0.002).
+  // Lo usan el renglón del panel, la tablet, «Recibir todo» y la factura. Apagado, el número que llegó: lo de hoy.
+  if (data.quantityReceived != null) data = { ...data, quantityReceived: cantidadDelInventario(prendido, data.quantityReceived) }
   // Load item scoped to PO + venue, with raw material and batches
   const loadItem = () =>
     tx.purchaseOrderItem.findFirst({
@@ -2399,6 +2615,13 @@ export async function applyItemReceiveStatusInTx(
   if (rawMaterial.venueId !== venueId) {
     throw new AppError('No se puede recibir este renglón: su insumo es de otra sucursal. Quítalo de la orden.', 409)
   }
+  // T6: prendido, la marca del renglón (fuera del `omit` global), leída con la orden bloqueada. Con ella (o sin marca, sin lotes y
+  // sin nada recibido), cada entrega vale `I` a la tarifa de su total (R3); si no, la regla de hoy en centavos. Apagado, ni se lee.
+  const marca = prendido
+    ? ((await tx.purchaseOrderItem.findFirst({ where: { id: itemId, purchaseOrderId }, select: { valuedAtLineRate: true } }))
+        ?.valuedAtLineRate ?? null)
+    : null
+  const conLaTarifa = prendido && conTarifa({ valuedAtLineRate: marca, quantityReceived: item.quantityReceived }, item.batches.length > 0)
 
   // ── Compute effective received quantity in PO unit ───────────────────────
   // Only RECEIVED contributes positive stock; DAMAGED / NOT_PROCESSED /
@@ -2491,6 +2714,11 @@ export async function applyItemReceiveStatusInTx(
     saldoDelInsumo = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? saldoDelInsumo
     const fresco = await loadItem()
     if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    // hz:e178c47d:D1: leído con el insumo bloqueado, así que un borrado en curso ya terminó o espera. Sin esto, el saldo y el costo
+    // de la mercancía entraban a un insumo que ya no se ve en ningún lado. Cerrar el renglón sin mercancía («No recibido») sí pasa.
+    if (fresco.rawMaterial.deletedAt) {
+      throw insumoBorradoNoSeRecibe(fresco.rawMaterial.name)
+    }
     huella = huellaDe(fresco.batches)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
     if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
@@ -2528,6 +2756,8 @@ export async function applyItemReceiveStatusInTx(
       400,
     )
   }
+  const entra = deltaInRmUnit.greaterThan(0)
+  if (conLaTarifa && entra && item.total.isNegative()) throw totalNegativo(rawMaterial.name)
 
   // ── 1. Update the PurchaseOrderItem metadata always ──────────────────────
   await tx.purchaseOrderItem.update({
@@ -2541,6 +2771,8 @@ export async function applyItemReceiveStatusInTx(
             : item.quantityReceived
           : new Decimal(0),
       notes: data.notes !== undefined ? data.notes : item.notes,
+      // T6: la primera entrega de un renglón nuevo lo marca, con la orden bloqueada.
+      ...(conLaTarifa && entra && marca === null ? { valuedAtLineRate: true } : {}),
     },
   })
 
@@ -2582,7 +2814,7 @@ export async function applyItemReceiveStatusInTx(
     // del candado, así que no arma un ciclo con la venta (lote → insumo). El kardex usa ese mismo saldo.
     previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
     newStock = previousStock.add(deltaInRmUnit)
-    const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
+    const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
 
     // Forward: create new batch for the increment
     const deltaInPoUnit = presentationFactor
@@ -2600,6 +2832,14 @@ export async function applyItemReceiveStatusInTx(
     } = costosDeLaEntrada(item, rawMaterial.unit, deltaInPoUnit, deltaInRmUnit)
     if (costoDeCompra) costoDelInsumo = await costoAlRecibirCompraEnTx(tx, venueId, rawMaterial.id, deltaInRmUnit, costoDeCompra)
     if (costoDelInsumo.costPerUnit) insumosConCostoNuevo?.add(rawMaterial.id)
+    // Lotes con importe (T6): prendido, lo que vale la entrega. Con la tarifa, `I` (R3, sólo esta entrega); sin ella, lo de hoy a
+    // centavos. El lote guarda su parte (R2) y muestra `I ÷ Δ`; el movimiento lleva el mismo `I`. Apagado, el lote y el movimiento de hoy.
+    const importe = !prendido
+      ? undefined
+      : conLaTarifa
+        ? valorDeLaEntrega({ total: item.total, ordenado: toRmUnit(item.quantityOrdered).toDecimalPlaces(3) }, deltaInRmUnit)
+        : centavos(costImpact)
+    const conImporte = importe === undefined ? null : importeAlNacer(importe, deltaInRmUnit, pagado, rawMaterial.costPerUnit)
 
     const batchNumber = await generateBatchNumberInTx(tx, venueId, rawMaterial.id)
 
@@ -2619,7 +2859,8 @@ export async function applyItemReceiveStatusInTx(
         initialQuantity: deltaInRmUnit,
         remainingQuantity: quedaEnLote,
         unit: rawMaterial.unit,
-        costPerUnit: costPerUnitInRmUnit,
+        costPerUnit: conImporte ? conImporte.costPerUnit : costPerUnitInRmUnit,
+        ...(conImporte ? { remainingValue: conImporte.remainingValue } : {}),
         receivedDate,
         expirationDate,
         status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
@@ -2637,7 +2878,7 @@ export async function applyItemReceiveStatusInTx(
         unit: rawMaterial.unit,
         previousStock,
         newStock,
-        costImpact,
+        costImpact: importe ?? costImpact,
         reason: `Orden de compra ${item.purchaseOrder.orderNumber} recibida (${rawMaterial.name})`,
         reference: item.purchaseOrder.id,
         createdBy: staffId,
@@ -2649,6 +2890,8 @@ export async function applyItemReceiveStatusInTx(
     // «liberar» se esperaban entre sí (40P01), y además le volvía a restar al saldo lo que la retención ya había sacado.
     previousStock = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? previousStock
     newStock = previousStock.add(deltaInRmUnit)
+    // Lotes con importe (hz:77bc0e80:D41): con el interruptor de quien llama. Prendido, el importe se lee en la misma relectura bajo
+    // candado (sin candado nuevo) y cada lote suelta su parte con R1; apagado, ni se lee ni se escribe. Con la marca o sin ella, igual.
     await bloquearLotesSinEsperar(
       tx,
       venueId,
@@ -2656,7 +2899,7 @@ export async function applyItemReceiveStatusInTx(
     )
     const bajoCandado = await tx.stockBatch.findMany({
       where: { id: { in: liveBatches.map(b => b.id) }, venueId },
-      select: { id: true, status: true, remainingQuantity: true, initialQuantity: true },
+      select: { id: true, status: true, remainingQuantity: true, initialQuantity: true, ...(prendido ? { remainingValue: true } : {}) },
       take: liveBatches.length,
     })
     const cambio = liveBatches.some(b => {
@@ -2680,6 +2923,7 @@ export async function applyItemReceiveStatusInTx(
     let remaining = absDelta
     // Sort newest first — last receives are reversed before older ones
     const sortedBatches = [...liveBatches].sort((a, b) => b.receivedDate.getTime() - a.receivedDate.getTime())
+    let tomadoDeLosLotes = new Decimal(0)
 
     for (const batch of sortedBatches) {
       if (remaining.lessThanOrEqualTo(0)) break
@@ -2690,6 +2934,19 @@ export async function applyItemReceiveStatusInTx(
       const newRemainingInBatch = batch.remainingQuantity.minus(reduceBy)
       const newInitialInBatch = batch.initialQuantity.minus(reduceBy)
       const fullyReversed = newInitialInBatch.lessThanOrEqualTo(0)
+      const salida = prendido
+        ? tomarDelLote(
+            {
+              remainingQuantity: batch.remainingQuantity,
+              costPerUnit: batch.costPerUnit,
+              remainingValue:
+                (bajoCandado.find(f => f.id === batch.id) as { remainingValue?: Decimal | null } | undefined)?.remainingValue ?? null,
+            },
+            reduceBy,
+            true,
+          )
+        : null
+      if (salida) tomadoDeLosLotes = tomadoDeLosLotes.add(salida.costo)
       await tx.stockBatch.update({
         where: { id: batch.id },
         data: {
@@ -2697,6 +2954,7 @@ export async function applyItemReceiveStatusInTx(
           remainingQuantity: newRemainingInBatch,
           status: fullyReversed ? BatchStatus.QUARANTINED : batch.status,
           depletedAt: fullyReversed ? receivedDate : batch.depletedAt,
+          ...(salida ? { remainingValue: salida.remainingValue } : {}),
         },
       })
       remaining = remaining.minus(reduceBy)
@@ -2734,6 +2992,8 @@ export async function applyItemReceiveStatusInTx(
         // El precio de la orden por unidad del insumo, como la entrada: con presentación el precio es POR CAJA y sin dividir entre el
         // factor el Historial mostraba $360 el kilo (Codex r3 #8). Sin factor positivo, la aproximación de antes.
         costImpact: (() => {
+          // Prendido (R1): lo que de verdad salió de los lotes, para que el kardex y el importe de los lotes cuadren al centavo.
+          if (prendido) return tomadoDeLosLotes.neg()
           // Lo pagado por lo que baja EN LA ORDEN, como la entrada (lo pagado), si lo recibido en la orden cuadra con los lotes:
           // 1 oz de $600 son 28.3495 g y el lote guardó 28.350; precio por gramo × 28.350 restaba $600.0106 (Codex D1 código r2 #2).
           if (toRmUnit(item.quantityReceived).toDecimalPlaces(3).equals(receivedTotal))
@@ -2819,6 +3079,8 @@ export async function receiveAllItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const { asientos, insumos } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -2860,6 +3122,7 @@ export async function receiveAllItems(
           staffId,
           asientos,
           insumos,
+          lotesConImporte,
         )
         metio = entro || metio
       }
@@ -2928,6 +3191,8 @@ export async function receiveNoItems(
 
   // Repite sola la transacción si choca en un bloqueo mutuo con una venta (40P01, hz:a66e7173:D1). La bitácora nace en cada
   // intento y sale en su retorno: sólo la del intento que se confirmó entero (Codex D14 r6).
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
+  const { prendido: lotesConImporte } = interruptorDeLotes()
   const asientos = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
@@ -2955,6 +3220,9 @@ export async function receiveNoItems(
           { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED, notes: data.reason || 'Items not processed' },
           staffId,
           asientos,
+          // Nueva en cada intento, como en los demás llamadores (el cuerpo se repite entero): «No recibido» sólo baja y nadie la lee.
+          new Set<string>(),
+          lotesConImporte,
         )
       }
 
@@ -2963,7 +3231,7 @@ export async function receiveNoItems(
         where: { id: purchaseOrderId },
         data: {
           status: PurchaseOrderStatus.CANCELLED,
-          notes: data.reason ? `${purchaseOrder.notes || ''}\n\nCancellation reason: ${data.reason}`.trim() : purchaseOrder.notes,
+          notes: data.reason ? `${purchaseOrder.notes || ''}\n\nMotivo de cancelación: ${data.reason}`.trim() : purchaseOrder.notes,
         },
       })
       return asientos
@@ -3161,6 +3429,43 @@ export async function generateLabels(
   return renderLabelsPdf(labelItems, config)
 }
 
+/** Lo que dice la celda «IVA» del PDF de una orden por renglón, según el `ivaCompra` de ESE renglón. */
+function etiquetaDelIvaDelRenglon(ivaCompra: string | null): string {
+  if (ivaCompra === 'IVA_16') return '16 %'
+  if (ivaCompra === 'IVA_0') return 'Tasa 0 %'
+  return 'Exento'
+}
+
+/**
+ * S1 (hz:b269897f:D8, diseño §102): el desglose por tasa del PDF, con 2 o más tasas, en las mismas palabras que el detalle del
+ * panel. La fila de tasa 0 junta «Tasa 0 %» y «Exento» (comparten tasa): su nombre sale de los renglones de ese grupo.
+ */
+function lineasDelDesglosePorTasa(order: Parameters<typeof desgloseDeLaOrden>[0]): string[] {
+  const filas = desgloseDeLaOrden(order)
+  if (filas.length < 2) return []
+  const deTasaCero = order.items.map(item => item.ivaCompra).filter(iva => iva !== 'IVA_16')
+  const etiquetaTasaCero =
+    deTasaCero.includes('IVA_0') && deTasaCero.includes('EXENTO')
+      ? 'Tasa 0 % y exento'
+      : deTasaCero.includes('EXENTO')
+        ? 'Exento'
+        : 'Tasa 0 %'
+  return filas.map(fila =>
+    fila.tasa.gt(0)
+      ? `IVA ${fila.tasa.mul(100).toDecimalPlaces(2).toString()} % sobre $${conMiles(fila.base.toFixed(2))}: $${conMiles(fila.importe.toFixed(2))}`
+      : `${etiquetaTasaCero} sobre $${conMiles(fila.base.toFixed(2))}`,
+  )
+}
+
+/**
+ * Un monto pegado al borde derecho de su columna, SIN ancho fijo: con `width`, PDFKit parte la línea cuando el texto no cabe (aun con
+ * `lineBreak: false`) y el último dígito caía en el renglón de abajo. Así nunca se parte; un importe de diez cifras se recorre a la
+ * izquierda en vez de romperse (hz:7b93121d:D8, Codex r2 #2).
+ */
+function montoAlaDerecha(doc: InstanceType<typeof PDFDocument>, texto: string, bordeDerecho: number, y: number) {
+  doc.text(texto, bordeDerecho - doc.widthOfString(texto), y, { lineBreak: false })
+}
+
 /**
  * Generate PDF document for purchase order
  */
@@ -3240,9 +3545,15 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Items table
   const tableTop = doc.y + 20
-  const tableHeaders = ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
-  const colWidths = [250, 80, 90, 90]
-  const colX = [50, 300, 380, 470]
+  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Artículo»: la tabla sigue de x = 50 a 560 y
+  // cantidad, precio y total no se mueven. Una orden en cabecera (D51) queda con sus cuatro columnas de siempre.
+  const porRenglon = ordenPorRenglon(purchaseOrder)
+  const tableHeaders = porRenglon
+    ? ['Artículo', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
+    : ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
+  const colWidths = porRenglon ? [185, 60, 80, 90, 90] : [250, 80, 90, 90]
+  const colX = porRenglon ? [50, 235, 300, 380, 470] : [50, 300, 380, 470]
+  const [colNombre, colIva, colCantidad, colPrecio, colTotal] = porRenglon ? [0, 1, 2, 3, 4] : [0, -1, 1, 2, 3]
 
   // Table header
   doc.fontSize(10).font(fuente.negrita)
@@ -3272,19 +3583,25 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
     // si la fila no cabe en lo que queda de la página, empieza en la siguiente, con sus cuatro columnas juntas (si se
     // pintaba primero, la cantidad cruzaba el pie y el precio caía solo en la página nueva, Codex D1 r1). 712 = el
     // «> 700» de antes para una fila de una línea (12 pt).
-    const alto = Math.max(doc.heightOfString(nombre, { width: colWidths[0] }), doc.heightOfString(cantidad, { width: colWidths[1] }))
+    const alto = Math.max(
+      doc.heightOfString(nombre, { width: colWidths[colNombre] }),
+      doc.heightOfString(cantidad, { width: colWidths[colCantidad] }),
+    )
     if (yPosition + alto > 712) {
       doc.addPage()
       yPosition = 50
     }
 
-    doc.text(nombre, colX[0], yPosition, { width: colWidths[0] })
-    doc.text(cantidad, colX[1], yPosition, {
-      width: colWidths[1],
+    doc.text(nombre, colX[colNombre], yPosition, { width: colWidths[colNombre] })
+    if (porRenglon) {
+      doc.text(etiquetaDelIvaDelRenglon(item.ivaCompra), colX[colIva], yPosition, { width: colWidths[colIva], align: 'right' })
+    }
+    doc.text(cantidad, colX[colCantidad], yPosition, {
+      width: colWidths[colCantidad],
       align: 'right',
     })
-    doc.text(`$${item.unitPrice.toFixed(2)}`, colX[2], yPosition, { width: colWidths[2], align: 'right' })
-    doc.text(`$${itemTotal.toFixed(2)}`, colX[3], yPosition, { width: colWidths[3], align: 'right' })
+    montoAlaDerecha(doc, `$${conMiles(item.unitPrice.toFixed(2))}`, colX[colPrecio] + colWidths[colPrecio], yPosition)
+    montoAlaDerecha(doc, `$${conMiles(itemTotal.toFixed(2))}`, colX[colTotal] + colWidths[colTotal], yPosition)
 
     // El siguiente artículo empieza debajo de lo más alto de esta fila, no encima.
     yPosition += Math.max(20, alto + 8)
@@ -3292,11 +3609,13 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // El bloque de totales (raya, subtotal, IVA, comisión y TOTAL) va completo en una página y arriba del pie fijo
   // (y=720): se mide ANTES de pintarlo. Si no, «TOTAL:» y su importe podían caer en páginas distintas (Codex D1 r2).
-  const renglonesDeTotales =
-    2 +
-    (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0 ? 1 : 0) +
-    (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
-  if (yPosition + 20 + 15 + renglonesDeTotales * 20 > 712) {
+  // Las líneas por tasa (sólo por renglón y con 2 o más tasas) van debajo del IVA, 14 pt cada una más 6 al final, en la misma página.
+  const lineasPorTasa = porRenglon ? lineasDelDesglosePorTasa(purchaseOrder) : []
+  // Con desglose, el IVA se imprime aunque sea $0.00, como en el detalle (Codex r2, R2-1); sin él, un IVA de $0 no se imprime.
+  const conIva = lineasPorTasa.length > 0 || (!!purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0)
+  const renglonesDeTotales = 2 + (conIva ? 1 : 0) + (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0 ? 1 : 0)
+  const altoDelDesglose = lineasPorTasa.length > 0 ? lineasPorTasa.length * 14 + 6 : 0
+  if (yPosition + 20 + 15 + renglonesDeTotales * 20 + altoDelDesglose > 712) {
     doc.addPage()
     yPosition = 50
   }
@@ -3312,27 +3631,39 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
   // Subtotal
   doc.font(fuente.normal)
   doc.text('Subtotal:', 380, yPosition)
-  doc.text(`$${purchaseOrder.subtotal.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+  montoAlaDerecha(doc, `$${conMiles(purchaseOrder.subtotal.toFixed(2))}`, 560, yPosition)
   yPosition += 20
 
   // Tax
-  if (purchaseOrder.taxAmount && purchaseOrder.taxAmount.toNumber() > 0) {
-    doc.text(`${conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())}:`, 380, yPosition)
-    doc.text(`$${purchaseOrder.taxAmount.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+  if (conIva) {
+    // Por renglón no hay una tasa única: «IVA estimado», sin porcentaje (el de cada renglón va en su columna).
+    const etiquetaIva = porRenglon ? 'IVA estimado' : conTasa('IVA', purchaseOrder.taxRate.toNumber(), purchaseOrder.taxAmount.toNumber())
+    doc.text(`${etiquetaIva}:`, 380, yPosition)
+    montoAlaDerecha(doc, `$${conMiles(purchaseOrder.taxAmount.toFixed(2))}`, 560, yPosition)
     yPosition += 20
+    // De 300 a 560, pegadas a la derecha: un importe de millones cabe en una sola línea.
+    if (lineasPorTasa.length > 0) {
+      doc.fontSize(8)
+      for (const linea of lineasPorTasa) {
+        doc.text(linea, 300, yPosition - 6, { width: 260, align: 'right' })
+        yPosition += 14
+      }
+      doc.fontSize(10)
+      yPosition += 6
+    }
   }
 
   // Commission
   if (purchaseOrder.commission && purchaseOrder.commission.toNumber() > 0) {
     doc.text(`${conTasa('Comisión', purchaseOrder.commissionRate.toNumber(), purchaseOrder.commission.toNumber())}:`, 380, yPosition)
-    doc.text(`$${purchaseOrder.commission.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+    montoAlaDerecha(doc, `$${conMiles(purchaseOrder.commission.toFixed(2))}`, 560, yPosition)
     yPosition += 20
   }
 
   // Total
   doc.fontSize(12).font(fuente.negrita)
   doc.text('TOTAL:', 380, yPosition)
-  doc.text(`$${purchaseOrder.total.toFixed(2)}`, 470, yPosition, { width: 90, align: 'right' })
+  montoAlaDerecha(doc, `$${conMiles(purchaseOrder.total.toFixed(2))}`, 560, yPosition)
 
   // Notes
   if (purchaseOrder.notes) {

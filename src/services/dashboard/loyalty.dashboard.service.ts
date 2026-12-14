@@ -985,7 +985,10 @@ export async function adjustPoints(
   customerId: string,
   points: number,
   reason: string,
-  staffId: string,
+  /** StaffVenue.id (ficha); puede faltar: dueño de la organización sin ficha en esta sucursal (hz:0817eb11:D1). */
+  staffId: string | undefined,
+  /** Staff.id de quien ajusta: firma la bitácora (si falta, la ficha; Codex r2 #1). */
+  actorStaffId?: string,
 ): Promise<{ newBalance: number }> {
   // Validate customer exists and belongs to venue
   const customer = await prisma.customer.findFirst({
@@ -1034,7 +1037,7 @@ export async function adjustPoints(
   )
 
   logAction({
-    staffId,
+    staffId: actorStaffId ?? staffId,
     venueId,
     action: 'LOYALTY_POINTS_ADJUSTED',
     entity: 'Customer',

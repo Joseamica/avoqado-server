@@ -36,6 +36,7 @@
   "cash-out:report",
   "cash-out:view_own",
   "cash-out:withdraw",
+  "cash-registers:manage",
   "catalog-venue:read",
   "catalog-venue:request-override",
   "cfdi:configure",

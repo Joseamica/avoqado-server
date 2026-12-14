@@ -52,6 +52,7 @@ import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirma
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
   redeemCreditsForReservation,
+  exigirCreditoDeLosServicios,
   requireSessionCustomerForCredits,
   titularDelPase,
   type SaldoDespuesDelCanje,
@@ -996,9 +997,9 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // `authenticateCustomerOptional`, que ya rechazó tokens ajenos/inválidos/inactivos).
     // El body nunca confiere identidad: con sesión se liga al token; sin sesión y
     // con `requireAccount`, 401; sin sesión y sin `requireAccount`, invitado.
-    const wantsCredits =
-      (typeof req.body?.creditItemBalanceId === 'string' && req.body.creditItemBalanceId.length > 0) ||
-      (Array.isArray(req.body?.creditItemBalanceIds) && req.body.creditItemBalanceIds.length > 0)
+    // hz:cc60a312:D1 (Codex código r1 #1): la MISMA lista que se canjea. Con el campo suelto y la lista vacía, antes se apagaba el
+    // anticipo sin canjear nada.
+    const wantsCredits = saldosQueSeCanjean(req.body ?? {}).length > 0
     const identity = resolveBookingIdentity({
       customerAuth: (req as any).customerAuth,
       requireAccount: settings.publicBooking.requireAccount,
@@ -1103,15 +1104,22 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // reservation row is written so a failed create doesn't strand the
     // customer with no recovery path.
     let leadProductType: string | null = null
+    let leadRequiereCredito = false
     if (req.body.productId && !req.body.classSessionId) {
       const product = await prisma.product.findFirst({
         where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true },
+        select: { type: true, requireCreditForBooking: true },
       })
       leadProductType = product?.type ?? null
+      leadRequiereCredito = product?.requireCreditForBooking === true
       if (leadProductType === 'CLASS') {
         throw new BadRequestError('classSessionId es requerido para reservar una clase')
       }
+    }
+    // hz:58b8415a:D2: «Requiere crédito para reservar» también en una cita de UN servicio (la clase lo exige en
+    // createClassReservation; la de varios servicios es de hz:58b8415a:D1). Antes de apartar, crear la cita o abrir su liga de anticipo.
+    if (leadRequiereCredito && incomingProductIds.length <= 1) {
+      await exigirCreditoDeLosServicios(prisma, venue.id, [req.body.productId], saldosQueSeCanjean(req.body))
     }
     const normalAppointmentHold =
       incomingHoldId && leadProductType === 'APPOINTMENTS_SERVICE'
@@ -1888,12 +1896,15 @@ async function clasesQueSeDevolverian(reservation: { id: string; venueId: string
   // `devolucionUsable` cuenta después, al leer la cancelada).
   const usable = (t: (typeof redeems)[number]) =>
     t.creditPackPurchase.status !== 'REFUNDED' && (!t.creditPackPurchase.expiresAt || t.creditPackPurchase.expiresAt > momento)
-  const devolverian = redeems.reduce((sum, t) => {
-    if (!usable(t)) return sum
-    if (!t.creditItemBalance.unlimited) return sum + Math.floor((Math.abs(t.quantity) * refundPercent) / 100)
-    return sum + Math.abs(t.quantity)
-  }, 0)
-  return { redeems, creditsUsed, devolverian }
+  const segunLaPolitica = (t: (typeof redeems)[number]) =>
+    t.creditItemBalance.unlimited ? Math.abs(t.quantity) : Math.floor((Math.abs(t.quantity) * refundPercent) / 100)
+  const devolverian = redeems.reduce((sum, t) => (usable(t) ? sum + segunLaPolitica(t) : sum), 0)
+  // hz:cc60a312:D1: lo que la política devolvería pero su paquete ya venció (no reembolsado): si cancela, lo pierde.
+  const perdidasPorVencimiento = redeems.reduce(
+    (sum, t) => (t.creditPackPurchase.status !== 'REFUNDED' && !usable(t) ? sum + segunLaPolitica(t) : sum),
+    0,
+  )
+  return { redeems, creditsUsed, devolverian, perdidasPorVencimiento }
 }
 
 /**
@@ -1925,7 +1936,12 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
   })
 
   const prisma = (await import('../../utils/prismaClient')).default
-  const { redeems, creditsUsed, devolverian } = await clasesQueSeDevolverian(reservation, cancellationPreview.refundPercent, momento)
+  const { redeems, creditsUsed, devolverian, perdidasPorVencimiento } = await clasesQueSeDevolverian(
+    reservation,
+    cancellationPreview.refundPercent,
+    momento,
+  )
+  const creditsLostToExpiry = reservation.status === 'CANCELLED' ? 0 : perdidasPorVencimiento
   // Una reserva ya cancelada dice lo que DE VERDAD se le devolvió (sus devoluciones), no lo que la política de hoy daría: el negocio
   // pudo cambiarla después, o la cancelación se decidió un instante antes de lo que quedó guardado (hz:6ecaa6e1:D2, Codex r3 #1).
   // Al momento en que se canceló: un paquete que venció después no le quita lo que sí se le devolvió.
@@ -2023,6 +2039,8 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         policyLabel: cancellationPreview.label,
         // D679: sólo cuando TODOS sus canjes son de un Ilimitado («Cancelar no te cuesta nada»).
         ...(todoIlimitado ? { unlimited: true } : {}),
+        // hz:cc60a312:D1: campo opcional; el WIDGET ofrece «Cambiar horario» en vez de perderla.
+        ...(creditsLostToExpiry > 0 ? { creditsLostToExpiry } : {}),
       }
     })(),
     // Reschedule eligibility — same window as cancel, plus the venue toggle.
@@ -2671,7 +2689,10 @@ export async function createClassReservation(
 
       // Block booking if product requires credit and none provided
       if (product.requireCreditForBooking && !body.creditItemBalanceId) {
-        throw new BadRequestError('Este servicio requiere un credito para reservar. Compra un paquete de creditos primero.')
+        throw new BadRequestError(
+          'Este servicio requiere un credito para reservar. Compra un paquete de creditos primero.',
+          'CREDIT_REQUIRED_FOR_BOOKING',
+        )
       }
 
       // Resolve effective upfront-payment policy (per-product override or venue default).

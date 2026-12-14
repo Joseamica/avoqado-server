@@ -313,6 +313,9 @@ async function main(): Promise<void> {
   const { releaseTableIfSettled } = await import('../src/services/tpv/table.tpv.service')
   // Dinámico como los demás: `serializableRetry` carga `prismaClient`, que arma su URL al cargarse, ANTES de `elegirBase()`.
   const { withDeadlockRetry } = await import('../src/utils/serializableRetry')
+  const { fijarModoDesdeLaBase } = await import('../src/services/inventory/cargaDelEncendido')
+  // «Lotes con importe» (T11b, R32): este proceso no es el servidor; fija el modo con la base ANTES de tocar inventario (nunca carga; también en simulación).
+  await fijarModoDesdeLaBase(prisma)
 
   try {
     const cargados: Cargado[] = []

@@ -26,7 +26,15 @@ import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { comoJson, nuevoRepartoDeCuenta } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico } from '../shared/repartoDescuentoTx'
-import { abonoDeLaCuentaEnTx, cobroDeTerminalEnCurso, textoDeCuentaConAbono, tieneAbonoEnTx } from '../shared/cuentaConAbono'
+import {
+  CUENTA_CON_ABONO,
+  CUENTA_CON_ABONO_SIN_PUNTOS,
+  CUENTA_DEVUELTA_SIN_PUNTOS,
+  abonoDeLaCuentaEnTx,
+  cobroDeTerminalEnCurso,
+  textoDeCuentaConAbono,
+  tieneAbonoEnTx,
+} from '../shared/cuentaConAbono'
 
 /** Rounds to cents the way every other money path here does. */
 function money(value: number): number {
@@ -209,6 +217,21 @@ export function previaDelCanje(
 }
 
 /**
+ * Por qué el dinero cobrado impide canjear puntos: la misma negativa para el canje y su vista previa. «Ya pagada» queda para la venta
+ * cerrada (devolver no la reabre); con un abono registrado, «primero devuelve el pago» (hz:26a49023:D1).
+ */
+async function dineroQueImpideElCanje(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  order: { id: string; paymentStatus: string | null },
+): Promise<{ mensaje: string; code?: string } | null> {
+  if (order.paymentStatus === 'PAID') return { mensaje: 'No se puede modificar una orden ya pagada' }
+  const abono = await abonoDeLaCuentaEnTx(db, venueId, order)
+  if (!abono) return null
+  return { mensaje: textoDeCuentaConAbono(abono, CUENTA_CON_ABONO_SIN_PUNTOS, CUENTA_DEVUELTA_SIN_PUNTOS), code: CUENTA_CON_ABONO }
+}
+
+/**
  * La vista previa del MCP (`redeem_loyalty_on_check`) sobre una cuenta: las negativas del canje que no dependen de escribir (programa
  * apagado, cuenta que no existe, anulada o ya pagada; luego mínimo, saldo y sin descuento) con sus mismos textos, y la cifra con
  * `previaDelCanje`. Lo que el canje revisa además bajo candado (importada, cuenta de tarjetas, pedido con tarjeta apartada) lo
@@ -233,8 +256,8 @@ export async function previaDelCanjeEnCuenta(
   }
   // D1 (Codex r7 #3): la misma lectura del abono que el canje, no la cabecera: con el abono devuelto vuelve a ofrecerse, y un cobro
   // registrado con la cuenta aún en PENDING ya no se ofrece. Codex r8 #3: ni con la terminal cobrando esa cuenta (el canje lo rechaza).
-  const abono = cuenta.paymentStatus === 'PAID' ? 'ABONO' : await abonoDeLaCuentaEnTx(prisma, venueId, { id: orderId })
-  if (abono) return { ok: false, error: textoDeCuentaConAbono(abono, 'No se puede modificar una orden ya pagada') }
+  const porDinero = await dineroQueImpideElCanje(prisma, venueId, { id: orderId, paymentStatus: cuenta.paymentStatus })
+  if (porDinero) return { ok: false, error: porDinero.mensaje }
   if (await cobroDeTerminalEnCurso(prisma, { venueId, orderId })) return { ok: false, error: CANJE_CON_COBRO_EN_LA_TERMINAL }
   if (!(await estaEnLaCuenta(prisma, orderId, cuenta.customerId, customerId))) return { ok: false, error: CLIENTE_FUERA_DE_LA_CUENTA }
   if (!vista.active) return { ok: false, error: 'El programa de lealtad no está activo en esta sucursal' }
@@ -338,7 +361,8 @@ export async function redeemPointsToOrderInTransaction(
   // Codex candado-r1 #2: con lo que se enseñó, cualquier negativa que dice que la oferta ya no es la de la pantalla (saldo, programa,
   // clienta, abono, anulada, mínimo, nada que descontar) es el 409 del candado: la tablet relee y enseña lo nuevo. Sin ello, 400 como
   // siempre. Lo que no depende de la oferta (cuenta inexistente, importada, de tarjetas, con tarjeta apartada) sigue igual.
-  const negativa = (mensaje: string) => (esperado ? new OfertaDeCanjeCambio(`La cuenta cambió: ${mensaje}`) : new BadRequestError(mensaje))
+  const negativa = (mensaje: string, code?: string) =>
+    esperado ? new OfertaDeCanjeCambio(`La cuenta cambió: ${mensaje}`) : new BadRequestError(mensaje, code)
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
   let existe: boolean
   try {
@@ -382,8 +406,8 @@ export async function redeemPointsToOrderInTransaction(
   // D1 (hz:bfdfe409:D1, Codex r6 #1): con abono se decide por los cobros (la lectura del saldo), no por la cabecera: un cobro ya
   // registrado con la cabecera atrás (cripto, vales) también cuenta, y un abono devuelto completo ya no.
   // Codex r8 #2: si lo cobrado ya se devolvió sin reabrir la cuenta, el texto no dice «ya pagada».
-  const abono = order.paymentStatus === 'PAID' ? 'ABONO' : await abonoDeLaCuentaEnTx(tx, venueId, order)
-  if (abono) throw negativa(textoDeCuentaConAbono(abono, 'No se puede modificar una orden ya pagada'))
+  const porDinero = await dineroQueImpideElCanje(tx, venueId, order)
+  if (porDinero) throw negativa(porDinero.mensaje, porDinero.code)
   // D650: sólo los puntos de un cliente que está en la cuenta, leído bajo su candado (tomado arriba).
   if (!(await estaEnLaCuenta(tx, orderId, order.customerId, customerId))) throw negativa(CLIENTE_FUERA_DE_LA_CUENTA)
   if (esperado?.deLaCabecera && order.customerId !== customerId) throw negativa('La clienta de esta cuenta ya es otra.')

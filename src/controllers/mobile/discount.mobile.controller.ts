@@ -35,6 +35,9 @@ export async function listDiscounts(req: Request, res: Response) {
     } else if (activeParam === 'false') {
       where.active = false
     }
+    // hz:9520ac8a:D4: sin premios de referidos. Son de UNA clienta y le llegan por su ficha («descuento del cliente»); en esta lista la
+    // caja (Cobrar y Mesas) se los ofrecía a cualquier cuenta. El `OR` conserva lo sin origen (un `not` solo deja fuera el null).
+    where.OR = [{ source: null }, { source: { not: 'REFERRAL_TIER' } }]
 
     const discounts = await prisma.discount.findMany({
       where,

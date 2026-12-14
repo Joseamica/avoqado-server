@@ -296,7 +296,7 @@ it.each(['SENDING', 'SENT', 'FAILED'])('previews and confirms a deliberate resen
   })
   expect(mockResend).not.toHaveBeenCalled()
   mockResend.mockResolvedValueOnce({ state: 'FAILED', uncertain: true }).mockResolvedValueOnce({ state: 'SENT' })
-  const confirmation = { ...args, confirm: true, confirmationKey: preview.confirmationKey, confirmationToken: preview.confirmationToken }
+  const confirmation = { ...args, confirm: true, confirmationKey: preview.confirmationKey, previewToken: preview.previewToken }
   expect(parse(await call('resend_purchase_order_email', confirmation))).toMatchObject({
     ok: false,
     emailState: 'FAILED',
@@ -330,7 +330,7 @@ it.each([
       ...other,
       confirm: true,
       confirmationKey: preview.confirmationKey,
-      confirmationToken: preview.confirmationToken,
+      previewToken: preview.previewToken,
     }),
   )
   expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/confirmación.*folio.*sucursal/i) })

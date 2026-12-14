@@ -94,4 +94,54 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     const plain = { content: [{ type: 'text', text: 'Orden KDS no encontrada' }], isError: true }
     expect(redactDirectoryResult(plain)).toEqual(plain)
   })
+  // Varias cajas (Task 11): las tres herramientas de caja certificadas responden lo que se revisó; lo nuevo vive sólo en el MCP libre.
+  it('🔴 cajas certificadas: cash_closeout sin porCaja/sinCaja y las gavetas sin cajaId/cajaNombre; el resto intacto', () => {
+    const corte = redactDirectoryResult(
+      asText({
+        venueId: 'v1',
+        currentDrawer: { expectedCash: 10 },
+        recentCloseouts: [],
+        porCaja: [{ cajaId: null, nombre: 'Caja principal' }],
+        sinCaja: 5,
+      }),
+      'cash_closeout',
+    )
+    expect(parsed(corte)).toEqual({ venueId: 'v1', currentDrawer: { expectedCash: 10 }, recentCloseouts: [] })
+
+    const sesion = { id: 's1', status: 'OPEN', shiftId: null, cajaId: 'c1', cajaNombre: 'Barra', startingAmount: 500 }
+    const { cajaId, cajaNombre, ...revisada } = sesion
+    void cajaId
+    void cajaNombre
+    for (const tool of ['get_cash_drawer_status', 'list_cash_drawer_sessions']) {
+      expect(parsed(redactDirectoryResult(asText({ venueId: 'v1', sessions: [sesion], current: sesion }), tool))).toEqual({
+        venueId: 'v1',
+        sessions: [revisada],
+        current: revisada,
+      })
+    }
+    // Otra herramienta con una llave del mismo nombre no pierde nada.
+    expect(parsed(redactDirectoryResult(asText({ cajaId: 'c1', porCaja: [] }), 'daily_sales'))).toEqual({ cajaId: 'c1', porCaja: [] })
+  })
+
+  // hz:de3ca3e4:D1 (v12.3 B11): lo que agregó «Caja que no falla» a cada sesión vive sólo en el MCP libre; el certificado responde lo
+  // revisado. El MCP libre no pasa por aquí: lo devuelve todo.
+  it('🔴 B11: las gavetas certificadas no publican llegoDespues, sus totales, su cursor, desgloseAlFirmar ni eventoId', () => {
+    const sesion = {
+      id: 's1',
+      status: 'CLOSED',
+      startingAmount: 500,
+      llegoDespues: [{ eventoId: 'e1', monto: 30 }],
+      llegoDespuesSiguiente: 'cursor-2',
+      totalLlegoDespues: 30,
+      diferenciaConLoQueLlego: -30,
+      desgloseAlFirmar: { firmadoEn: 'x', metodos: [] },
+    }
+    for (const tool of ['get_cash_drawer_status', 'list_cash_drawer_sessions']) {
+      expect(parsed(redactDirectoryResult(asText({ venueId: 'v1', sessions: [sesion] }), tool))).toEqual({
+        venueId: 'v1',
+        sessions: [{ id: 's1', status: 'CLOSED', startingAmount: 500 }],
+      })
+    }
+    expect(parsed(redactDirectoryResult(asText({ sessions: [sesion] }), 'otra_herramienta'))).toEqual({ sessions: [sesion] })
+  })
 })

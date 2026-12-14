@@ -16,14 +16,21 @@ import { conCandadoDeEntrada } from '../tpv/candadoDeEntrada'
 import { anotarSalidaQueNoSeUso, cerrarOlvidadasAntesDeChecar } from '../shared/salidaOlvidada'
 import { logAction } from '../dashboard/activity-log.service'
 import logger from '../../config/logger'
-import { BadRequestError, UnauthorizedError } from '../../errors/AppError'
+import { BadRequestError, ConflictError, UnauthorizedError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { ParaLaHuella, revisarPinDeLaHuella } from './dactilar/pinDeLaHuella'
 
 // MARK: - Types
 
+/**
+ * Huella en lugar del PIN (hz:45c542ef:D1): la caja reconoció un dedo y manda el PIN guardado de ESA persona más `huella`
+ * (`{ paraStaffVenueId, huellaRevision }`). El PIN sólo vale como ella y con su huella vigente; si no, 422 `HUELLA_PIN_VIEJO`
+ * (nunca el 401 «PIN inválido»). Sin `huella` (apps viejas, o `null`), las cinco búsquedas son exactamente las de siempre.
+ */
 interface ClockInParams {
   venueId: string
   pin: string
+  huella?: ParaLaHuella | null
   jobRole?: string
   checkInPhotoUrl?: string
   /** Selfie del POS en base64 (JPEG). Va a la caja fuerte privada; gana sobre `checkInPhotoUrl`. */
@@ -37,6 +44,9 @@ interface ClockInParams {
 interface ClockOutParams {
   venueId: string
   pin: string
+  huella?: ParaLaHuella | null
+  /** El turno que muestra la caja (Codex windows-arreglos r1 #2): si ya no es el abierto, 409 TURNO_YA_CERRADO y no se cierra nada. */
+  timeEntryId?: string
   checkOutPhotoUrl?: string
   latitude?: number
   longitude?: number
@@ -50,7 +60,7 @@ interface ClockOutParams {
  * Identify staff by PIN and return their current time entry status
  * Used by time clock to show the correct screen (clock in vs clock out)
  */
-export async function identifyByPin(venueId: string, pin: string) {
+export async function identifyByPin(venueId: string, pin: string, huella?: ParaLaHuella | null) {
   logger.info(`📱 [TIME-ENTRY.MOBILE] Identify by PIN | venue=${venueId}`)
 
   // Find staff by PIN in this venue
@@ -62,6 +72,7 @@ export async function identifyByPin(venueId: string, pin: string) {
       staff: {
         active: true,
       },
+      ...(huella ? { id: huella.paraStaffVenueId } : {}),
     },
     include: {
       staff: {
@@ -76,6 +87,7 @@ export async function identifyByPin(venueId: string, pin: string) {
     },
   })
 
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
   if (!staffVenue) {
     throw new UnauthorizedError('PIN inválido')
   }
@@ -178,7 +190,7 @@ export async function identifyByPin(venueId: string, pin: string) {
  * Clock in a staff member (identified by PIN)
  */
 export async function clockIn(params: ClockInParams) {
-  const { venueId, pin, jobRole, checkInPhotoUrl, checkInPhoto, latitude, longitude, accuracy, note } = params
+  const { venueId, pin, huella, jobRole, checkInPhotoUrl, checkInPhoto, latitude, longitude, accuracy, note } = params
 
   // Interruptor de asistencia: apagado = 403 con mensaje que la app ya sabe mostrar.
   await assertAttendanceEnabled(venueId)
@@ -195,6 +207,7 @@ export async function clockIn(params: ClockInParams) {
       pin,
       active: true,
       staff: { active: true },
+      ...(huella ? { id: huella.paraStaffVenueId } : {}),
     },
     include: {
       staff: {
@@ -207,6 +220,7 @@ export async function clockIn(params: ClockInParams) {
     },
   })
 
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
   if (!staffVenue) {
     throw new UnauthorizedError('PIN inválido')
   }
@@ -302,7 +316,7 @@ export async function clockIn(params: ClockInParams) {
  * Clock out a staff member (identified by PIN)
  */
 export async function clockOut(params: ClockOutParams) {
-  const { venueId, pin, checkOutPhotoUrl, latitude, longitude, accuracy, note } = params
+  const { venueId, pin, huella, timeEntryId, checkOutPhotoUrl, latitude, longitude, accuracy, note } = params
 
   logger.info(`📱 [TIME-ENTRY.MOBILE] Clock-out request | venue=${venueId}`)
 
@@ -313,6 +327,7 @@ export async function clockOut(params: ClockOutParams) {
       pin,
       active: true,
       staff: { active: true },
+      ...(huella ? { id: huella.paraStaffVenueId } : {}),
     },
     include: {
       staff: {
@@ -325,6 +340,7 @@ export async function clockOut(params: ClockOutParams) {
     },
   })
 
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
   if (!staffVenue) {
     throw new UnauthorizedError('PIN inválido')
   }
@@ -348,6 +364,9 @@ export async function clockOut(params: ClockOutParams) {
       },
     })
     if (!activeEntry) return { id: null, cerrada: false }
+    // Con el turno que mostraba la caja: si el abierto es OTRO (la primera salida sí se cerró y la persona ya entró en otra caja),
+    // no se toca. Bajo el candado de la persona y con el cierre condicional a esa fila, nadie lo cambia entre leer y escribir.
+    if (timeEntryId && activeEntry.id !== timeEntryId) return { id: null, cerrada: false, otroTurno: true }
     const cerrada = await cerrarEntrada(tx, activeEntry, {
       clockOutTime: new Date(),
       checkOutPhotoUrl,
@@ -362,7 +381,20 @@ export async function clockOut(params: ClockOutParams) {
   // Sin entrada (la regla la acababa de cerrar) o el cierre automático ganó mientras esta salida leía (Codex r2 #6): la
   // evidencia de esta salida se anota en esa checada y se dice qué pasó (Codex r1 #8).
   if (!cierre.id || !cierre.cerrada) {
-    const yaOlvidada = await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', checkOutPhotoUrl, latitude, longitude, accuracy })
+    const yaOlvidada =
+      'otroTurno' in cierre
+        ? null
+        : await anotarSalidaQueNoSeUso({ staffId, venueId, origen: 'POS', timeEntryId, checkOutPhotoUrl, latitude, longitude, accuracy })
+    // La caja que mandó el turno relee y enseña lo que pasó con él (Codex windows-arreglos r1 #2), con la hora en que se cerró
+    // ESE turno si se conoce (r2 #2): así no depende de que `identify` lo devuelva como `lastEntry`.
+    if (timeEntryId) {
+      const pedido = await prisma.timeEntry.findFirst({ where: { id: timeEntryId, staffId, venueId }, select: { clockOutTime: true } })
+      throw new ConflictError(
+        'Ese turno ya se cerró.',
+        'TURNO_YA_CERRADO',
+        pedido?.clockOutTime ? { clockOutTime: pedido.clockOutTime.toISOString() } : undefined,
+      )
+    }
     throw new BadRequestError(yaOlvidada ?? 'No tienes entrada registrada', yaOlvidada ? 'SALIDA_OLVIDADA' : undefined)
   }
   const updatedEntry = await prisma.timeEntry.findUniqueOrThrow({
@@ -461,7 +493,7 @@ export async function cerrarEntrada(
 /**
  * Start a break for a staff member (identified by PIN)
  */
-export async function startBreak(venueId: string, pin: string, _breakType?: string) {
+export async function startBreak(venueId: string, pin: string, _breakType?: string, huella?: ParaLaHuella | null) {
   logger.info(`📱 [TIME-ENTRY.MOBILE] Start break request | venue=${venueId}`)
 
   // Find staff by PIN
@@ -471,9 +503,11 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
       pin,
       active: true,
       staff: { active: true },
+      ...(huella ? { id: huella.paraStaffVenueId } : {}),
     },
   })
 
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
   if (!staffVenue) {
     throw new UnauthorizedError('PIN inválido')
   }
@@ -513,7 +547,7 @@ export async function startBreak(venueId: string, pin: string, _breakType?: stri
 /**
  * End a break for a staff member (identified by PIN)
  */
-export async function endBreak(venueId: string, pin: string) {
+export async function endBreak(venueId: string, pin: string, huella?: ParaLaHuella | null) {
   logger.info(`📱 [TIME-ENTRY.MOBILE] End break request | venue=${venueId}`)
 
   // Find staff by PIN
@@ -523,9 +557,11 @@ export async function endBreak(venueId: string, pin: string) {
       pin,
       active: true,
       staff: { active: true },
+      ...(huella ? { id: huella.paraStaffVenueId } : {}),
     },
   })
 
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
   if (!staffVenue) {
     throw new UnauthorizedError('PIN inválido')
   }

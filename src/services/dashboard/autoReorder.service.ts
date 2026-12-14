@@ -7,7 +7,7 @@ import { logAction } from './activity-log.service'
 import { venueHasFeatureAccess, getVenueBaseTier } from '../access/basePlan.service'
 import { hasCapabilityGrant } from '../access/capabilityGrants.service'
 import { crearConNumeroDeOrden, llaveDelFolio, numerarEnTx } from './purchaseOrder.service'
-import { calcularTotalesDeOrden, importeDelRenglon } from '../shared/purchaseOrderAmounts'
+import { calcularTotalesPorRenglon, importeDelRenglon, type IvaCompra } from '../shared/purchaseOrderAmounts'
 import { venueStartOfDay } from '../../utils/datetime'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { utcTs } from '../../utils/sqlDates'
@@ -37,9 +37,6 @@ export const DEFAULT_AUTO_REORDER_CONFIG: AutoReorderConfig = {
 
 export const URGENCY_RANK: Record<ReorderUrgency, number> = { LOW: 0, MEDIUM: 1, HIGH: 2, CRITICAL: 3 }
 
-/** IVA de la orden automática; el «Tope de gasto diario» compara el total con él, el mismo que dice la orden (D42). */
-const IVA_DE_LA_ORDEN = new Decimal('0.16')
-
 type SugerenciaDeReorden = Awaited<ReturnType<typeof getReorderSuggestions>>['suggestions'][number]
 
 /**
@@ -57,35 +54,55 @@ export function seOrdenariaSola(s: SugerenciaDeReorden): boolean {
 }
 
 /**
- * El total con IVA de una orden con este subtotal, como lo guarda la orden: subtotal al centavo + su IVA al centavo, la misma cuenta
- * que `calcularTotalesDeOrden` sin comisión (D51: el total es la suma de lo que se ve, como el CFDI). El tope y la orden usan ESTE
- * número (D42).
+ * El total con IVA de una orden con estos renglones, como lo guarda la orden: la MISMA cuenta que el alta (`calcularTotalesPorRenglon`,
+ * sin comisión): cada renglón al centavo con el IVA de compra de su insumo (D8) y el IVA redondeado una vez por tasa. El tope, el
+ * pedido mínimo y la orden usan ESTE número (D42).
  */
-export function totalConIva(subtotal: Decimal): Decimal {
-  const base = subtotal.toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-  return base.add(base.mul(IVA_DE_LA_ORDEN).toDecimalPlaces(2, Decimal.ROUND_HALF_UP))
+export function totalConIva(
+  renglones: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string; ivaCompra: IvaCompra }>,
+): Decimal {
+  return calcularTotalesPorRenglon(renglones, 0).totalAmount
+}
+
+/**
+ * Un pedido a un proveedor mientras se va armando: la suma de los importes de sus renglones por IVA de compra (≤ 3 claves) y su total.
+ * Sumar un renglón cuesta O(1), no volver a recorrer los anteriores (D46, Codex r3 #5: con 800 renglones tardaba 0.5 s). El total sale
+ * de `totalConIva` con cada base como un renglón de cantidad 1: la misma aritmética que la orden, sobre bases que ya son centavos.
+ */
+type PedidoEnCurso = { bases: Map<IvaCompra, Decimal>; total: Decimal }
+const pedidoVacio = (): PedidoEnCurso => ({ bases: new Map(), total: new Decimal(0) })
+
+function conRenglones(pedido: PedidoEnCurso, nuevos: SugerenciaDeReorden[]): PedidoEnCurso {
+  const bases = new Map(pedido.bases)
+  for (const s of nuevos) {
+    const proveedor = s.suggestion.recommendedSupplier!
+    const importe = importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity })
+    bases.set(s.ivaCompra, (bases.get(s.ivaCompra) ?? new Decimal(0)).add(importe))
+  }
+  const total = totalConIva([...bases].map(([ivaCompra, base]) => ({ unitPrice: base, quantityOrdered: 1, ivaCompra })))
+  return { bases, total }
 }
 
 /**
  * Qué renglones caben en el «Tope de gasto diario», los más urgentes primero (así vienen). Cada orden se cuenta como saldrá: agrupada
- * por proveedor, cada renglón al centavo como lo guarda la orden (D51) y su IVA redondeado al centavo una sola vez (Codex r1 #6:
- * redondear el IVA por renglón dejaba fuera uno que sí cabía), encima de lo que el reorden ya ordenó hoy.
+ * por proveedor, cada renglón al centavo como lo guarda la orden (D51) y su IVA redondeado al centavo una sola vez por tasa (Codex r1 #6:
+ * redondear el IVA por renglón dejaba fuera uno que sí cabía; D8: cada renglón con el IVA de su insumo), encima de lo que el reorden ya ordenó hoy.
  */
 export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], tope: Decimal, yaGastado: Decimal) {
-  const subtotalPorProveedor = new Map<string, Decimal>()
+  const pedidoPorProveedor = new Map<string, PedidoEnCurso>()
   let gastado = yaGastado
   const caben: string[] = []
   let fuera = 0
   for (const s of candidatos) {
     const proveedor = s.suggestion.recommendedSupplier!
-    const antes = subtotalPorProveedor.get(proveedor.id) ?? new Decimal(0)
-    const despues = antes.add(importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity }))
-    const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
+    const antes = pedidoPorProveedor.get(proveedor.id) ?? pedidoVacio()
+    const despues = conRenglones(antes, [s])
+    const conEste = gastado.sub(antes.total).add(despues.total)
     if (conEste.greaterThan(tope)) {
       fuera++
       continue
     }
-    subtotalPorProveedor.set(proveedor.id, despues)
+    pedidoPorProveedor.set(proveedor.id, despues)
     gastado = conEste
     caben.push(s.rawMaterial.id)
   }
@@ -98,19 +115,17 @@ export function renglonesQueCabenEnElTope(candidatos: SugerenciaDeReorden[], top
  * D51), sobre el pedido completo y no insumo por insumo.
  */
 export function proveedoresBajoElMinimo(renglones: SugerenciaDeReorden[]) {
-  const pedidos = new Map<string, { supplier: string; minimumOrder: number; subtotal: Decimal }>()
+  const pedidos = new Map<string, { supplier: string; minimumOrder: number; pedido: PedidoEnCurso }>()
   for (const s of renglones) {
     const proveedor = s.suggestion.recommendedSupplier!
     if (!proveedor.minimumOrder) continue
-    const pedido = pedidos.get(proveedor.id) ?? { supplier: proveedor.name, minimumOrder: proveedor.minimumOrder, subtotal: new Decimal(0) }
-    pedido.subtotal = pedido.subtotal.add(
-      importeDelRenglon({ unitPrice: proveedor.effectivePrice, quantityOrdered: s.suggestion.suggestedQuantity }),
-    )
-    pedidos.set(proveedor.id, pedido)
+    const actual = pedidos.get(proveedor.id) ?? { supplier: proveedor.name, minimumOrder: proveedor.minimumOrder, pedido: pedidoVacio() }
+    actual.pedido = conRenglones(actual.pedido, [s])
+    pedidos.set(proveedor.id, actual)
   }
   const cortos = new Map<string, { supplier: string; minimumOrder: number; orderTotal: number; missing: number }>()
-  for (const [id, { supplier, minimumOrder, subtotal }] of pedidos) {
-    const total = totalConIva(subtotal)
+  for (const [id, { supplier, minimumOrder, pedido }] of pedidos) {
+    const total = pedido.total
     if (total.lessThan(minimumOrder)) {
       cortos.set(id, { supplier, minimumOrder, orderTotal: total.toNumber(), missing: new Decimal(minimumOrder).sub(total).toNumber() })
     }
@@ -139,7 +154,7 @@ export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Dec
     if (!s.suggestion.recommendedSupplier!.minimumOrder) continue
     pedidoCompleto.set(proveedorDe(s), [...(pedidoCompleto.get(proveedorDe(s)) ?? []), s])
   }
-  const subtotalPorProveedor = new Map<string, Decimal>()
+  const pedidoPorProveedor = new Map<string, PedidoEnCurso>()
   const yaDecididos = new Set<string>()
   const caben: string[] = []
   let gastado = yaGastado
@@ -148,41 +163,111 @@ export function renglonesQueSePiden(candidatos: SugerenciaDeReorden[], tope: Dec
     const bloque = pedidoCompleto.get(proveedor) ?? [s]
     if (pedidoCompleto.has(proveedor) && yaDecididos.has(proveedor)) continue
     yaDecididos.add(proveedor)
-    const antes = subtotalPorProveedor.get(proveedor) ?? new Decimal(0)
-    const despues = bloque.reduce(
-      (suma, o) =>
-        suma.add(
-          importeDelRenglon({
-            unitPrice: o.suggestion.recommendedSupplier!.effectivePrice,
-            quantityOrdered: o.suggestion.suggestedQuantity,
-          }),
-        ),
-      antes,
-    )
-    const conEste = gastado.sub(totalConIva(antes)).add(totalConIva(despues))
+    const antes = pedidoPorProveedor.get(proveedor) ?? pedidoVacio()
+    const despues = conRenglones(antes, bloque)
+    const conEste = gastado.sub(antes.total).add(despues.total)
     if (conEste.greaterThan(tope)) continue
-    subtotalPorProveedor.set(proveedor, despues)
+    pedidoPorProveedor.set(proveedor, despues)
     gastado = conEste
     caben.push(...bloque.map(o => o.rawMaterial.id))
   }
   return { caben, fuera: alcanzan.length - caben.length, bajoElMinimo }
 }
 
+/** Por qué la corrida de hoy no pediría un insumo que está bajo. Lo enseñan el panel y el MCP. */
+export type MotivoDeNoPedir =
+  | 'NO_SUPPLIER'
+  | 'NO_QUANTITY'
+  | 'UNUSABLE_PRICE'
+  | 'OPEN_ORDER'
+  | 'REJECTED_ORDER'
+  | 'LOW_URGENCY'
+  | 'BELOW_MINIMUM'
+  | 'DAILY_CAP'
+
 /**
- * Lo que las vistas previas del panel y del MCP enseñan de cada renglón: a quién se le pediría y cuánto costaría, o nada si la corrida no
- * lo pediría. D46: si es porque el pedido a su proveedor queda bajo su mínimo, dice de quién es el mínimo y cuánto falta.
+ * LA selección del reorden: la usan la corrida y las vistas previas, así que la lista no promete lo que la corrida salta
+ * (hz:78a44aa6:D3: enseñaba como pedido lo ya pedido, lo de urgencia menor y lo que no cabe en el tope). `gasto` es lo que el
+ * reorden ya ordenó hoy (null sin tope). `rechazadas` cuenta aparte porque un insumo puede tener una orden abierta y otra rechazada.
  */
-export function vistaPreviaDelPedido(sugerencias: SugerenciaDeReorden[]) {
-  const cortos = proveedoresBajoElMinimo(sugerencias.filter(seOrdenariaSola))
-  return (s: SugerenciaDeReorden) => {
-    const corto = seOrdenariaSola(s) ? (cortos.get(s.suggestion.recommendedSupplier!.id) ?? null) : null
-    const sePide = seOrdenariaSola(s) && !corto
-    return {
-      estimatedCost: sePide ? s.suggestion.estimatedCost : null,
-      supplier: sePide ? s.suggestion.recommendedSupplier!.name : null,
-      belowSupplierMinimum: corto,
-    }
+export function seleccionDelReorden(
+  sugerencias: SugerenciaDeReorden[],
+  bloqueos: Array<{ rawMaterialId: string; rejected: boolean; open: boolean }>,
+  ajustes: Pick<AutoReorderConfig, 'dailyCapMxn' | 'minUrgency'>,
+  gasto: Decimal | null,
+) {
+  const bloqueoDe = new Map(bloqueos.map(b => [b.rawMaterialId, b]))
+  const motivos = new Map<string, MotivoDeNoPedir>()
+  let rechazadas = 0
+  const motivoDe = (s: SugerenciaDeReorden): MotivoDeNoPedir | null => {
+    if (!s.suggestion.recommendedSupplier) return 'NO_SUPPLIER'
+    if (s.suggestion.suggestedQuantity <= 0) return 'NO_QUANTITY'
+    if (!tarifaUsable(s)) return 'UNUSABLE_PRICE'
+    const bloqueo = bloqueoDe.get(s.rawMaterial.id)
+    if (bloqueo?.rejected) rechazadas++
+    if (bloqueo) return bloqueo.open ? 'OPEN_ORDER' : 'REJECTED_ORDER'
+    return URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[ajustes.minUrgency] ? 'LOW_URGENCY' : null
   }
+  const candidatos = sugerencias.filter(s => {
+    const motivo = motivoDe(s)
+    if (motivo) motivos.set(s.rawMaterial.id, motivo)
+    return !motivo
+  })
+  candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
+  const cortos = proveedoresBajoElMinimo(candidatos)
+  const { caben } = renglonesQueSePiden(candidatos, ajustes.dailyCapMxn === null ? null : new Decimal(ajustes.dailyCapMxn), gasto)
+  const piden = new Set(caben)
+  for (const s of candidatos) {
+    if (piden.has(s.rawMaterial.id)) continue
+    motivos.set(s.rawMaterial.id, cortos.has(s.suggestion.recommendedSupplier!.id) ? 'BELOW_MINIMUM' : 'DAILY_CAP')
+  }
+  return { candidatos, caben, cortos, motivos, rechazadas }
+}
+
+/** La selección con lo que hoy dice la base: las órdenes que frenan cada insumo y lo que el reorden ya gastó del tope. */
+async function seleccionDeHoy(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  sugerencias: SugerenciaDeReorden[],
+  ajustes: Pick<AutoReorderConfig, 'dailyCapMxn' | 'minUrgency'>,
+  timezone: string | null | undefined,
+  ahora: Date,
+  gastoDeHoy = gastoAutomaticoDeHoy,
+) {
+  const solas = sugerencias.filter(seOrdenariaSola).map(s => s.rawMaterial.id)
+  const gasto =
+    ajustes.dailyCapMxn === null || !solas.length ? null : await gastoDeHoy(db, venueId, venueStartOfDay(zonaDelCalculo(timezone), ahora))
+  const bloqueos = solas.length ? await findReorderBlockers(db, venueId, solas, ahora) : []
+  return seleccionDelReorden(sugerencias, bloqueos, ajustes, gasto)
+}
+
+/**
+ * La lista «Esto se re-ordenaría hoy» del panel y `reorder_suggestions` del MCP: primero lo que se pediría (para que el tope de 50
+ * renglones no lo esconda) y lo demás con su razón, sin proveedor ni costo.
+ */
+export async function vistaPreviaDelReorden(venueId: string) {
+  const ahora = new Date()
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { autoReorderConfig: true, timezone: true } })
+  const config = parseAutoReorderConfig(venue?.autoReorderConfig ?? null)
+  const { suggestions, totalSuggestions, criticalCount } = await getReorderSuggestions(venueId, undefined, prisma, ahora)
+  const { caben, cortos, motivos } = await seleccionDeHoy(prisma, venueId, suggestions, config, venue?.timezone, ahora)
+  const piden = new Set(caben)
+  const enOrden = [...suggestions].sort((a, b) => Number(piden.has(b.rawMaterial.id)) - Number(piden.has(a.rawMaterial.id)))
+  const items = enOrden.slice(0, 50).map(s => {
+    const motivo = motivos.get(s.rawMaterial.id) ?? null
+    return {
+      name: s.rawMaterial.name,
+      currentStock: s.rawMaterial.currentStock,
+      reorderPoint: s.rawMaterial.reorderPoint,
+      urgency: s.suggestion.urgency,
+      suggestedQuantity: s.suggestion.suggestedQuantity,
+      estimatedCost: motivo ? null : s.suggestion.estimatedCost,
+      supplier: motivo ? null : s.suggestion.recommendedSupplier!.name,
+      belowSupplierMinimum: motivo === 'BELOW_MINIMUM' ? cortos.get(s.suggestion.recommendedSupplier!.id)! : null,
+      skippedReason: motivo,
+    }
+  })
+  return { totalSuggestions, criticalCount, items }
 }
 
 function sqlGastoAutomaticoDeHoy(venueId: string, desde: Date, mode: 'prepare' | 'confirm') {
@@ -309,8 +394,8 @@ export function findReorderBlockers(
   excludeOrderId?: string,
 ) {
   const cortePorRechazo = new Date(now.getTime() - DIAS_QUE_UNA_RECHAZADA_FRENA_LA_RECOMPRA * 24 * 60 * 60 * 1000)
-  return db.$queryRaw<{ rawMaterialId: string; rejected: boolean }[]>`
-    SELECT i."rawMaterialId", BOOL_OR(po.status = 'REJECTED') AS rejected
+  return db.$queryRaw<{ rawMaterialId: string; rejected: boolean; open: boolean }[]>`
+    SELECT i."rawMaterialId", BOOL_OR(po.status = 'REJECTED') AS rejected, BOOL_OR(po.status <> 'REJECTED') AS "open"
     FROM "PurchaseOrderItem" i
     JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
     WHERE po."venueId" = ${venueId} AND i."rawMaterialId" = ANY(${materialIds}::text[])
@@ -366,7 +451,9 @@ export async function getReorderSuggestions(
       ...(!options && { currentStock: { lte: db.rawMaterial.fields.reorderPoint } }),
       ...(options?.category && { category: options.category as RawMaterialCategory }),
     },
-    select: { id: true, name: true, sku: true, category: true, unit: true, currentStock: true, reorderPoint: true },
+    select: { id: true, name: true, sku: true, category: true, unit: true, currentStock: true, reorderPoint: true, ivaCompra: true },
+    // Orden fijo: con dos insumos empatados y un tope que sólo deja uno, la vista previa y la corrida escogen el mismo.
+    orderBy: { id: 'asc' },
     ...(options?.limit && { take: options.limit }),
     ...(options?.offset && { skip: options.offset }),
   })
@@ -420,6 +507,8 @@ export async function getReorderSuggestions(
     const daysUntilStockout = avgDailyUsage > 0 ? Math.floor(rm.currentStock.toNumber() / avgDailyUsage) : null
 
     return {
+      // D8: el IVA de compra del insumo; con él cuentan el tope y el pedido mínimo, y con ÉL se guarda la orden (el que aprobó el tope).
+      ivaCompra: rm.ivaCompra as IvaCompra,
       rawMaterial: {
         id: rm.id,
         name: rm.name,
@@ -506,17 +595,18 @@ export async function getReorderSuggestions(
  * Automatically generates POs for materials with supplier recommendations
  */
 /**
- * Totales de una orden del reorden con la MISMA cuenta que el alta manual (`calcularTotalesDeOrden`): cada renglón al centavo,
- * el subtotal es su suma y el IVA del 16 % va al centavo, así que el correo al proveedor muestra un total que suma lo que se ve.
+ * Totales de una orden del reorden con la MISMA cuenta que el alta manual (`calcularTotalesPorRenglon`): cada renglón al centavo con
+ * el IVA de compra de su insumo (D8), el IVA al centavo una vez por tasa, así que el correo al proveedor muestra un total que suma lo
+ * que se ve. `taxRate` es la que se guarda en la cabecera: la común, o la efectiva si hay varias.
  * Antes el reorden guardaba el subtotal sin redondear: $10.013 daba $11.62 contra $11.61 del alta manual (D51 r4 #8).
  */
-export function totalesDelReorden(items: Array<{ quantity: Decimal | number | string; pricePerUnit: Decimal | number | string }>) {
-  const taxRate = IVA_DE_LA_ORDEN
-  const suma = items.reduce(
-    (s, item) => s.add(importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity })),
-    new Decimal(0),
+export function totalesDelReorden(
+  items: Array<{ quantity: Decimal | number | string; pricePerUnit: Decimal | number | string; ivaCompra: IvaCompra }>,
+) {
+  const { subtotal, taxRate, taxAmount, totalAmount } = calcularTotalesPorRenglon(
+    items.map(item => ({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity, ivaCompra: item.ivaCompra })),
+    null,
   )
-  const { subtotal, taxAmount, totalAmount } = calcularTotalesDeOrden(suma, taxRate, null)
   return { subtotal, taxRate, taxAmount, total: totalAmount }
 }
 
@@ -555,6 +645,7 @@ export async function createPurchaseOrdersFromSuggestions(
       quantity: number
       pricePerUnit: number
       unit: string
+      ivaCompra: IvaCompra
     }>
   >()
 
@@ -571,14 +662,16 @@ export async function createPurchaseOrdersFromSuggestions(
       quantity: suggestion.suggestion.suggestedQuantity,
       pricePerUnit: suggestion.suggestion.recommendedSupplier.effectivePrice,
       unit: suggestion.rawMaterial.unit,
+      // El IVA que la sugerencia llevó al tope, aunque el insumo cambie después: la orden guarda lo que se aprobó.
+      ivaCompra: suggestion.ivaCompra,
     })
   }
 
   // Create purchase orders (one per supplier)
   const createdOrders = []
   for (const [supplierId, items] of supplierGroups.entries()) {
-    // Una sola cuenta para toda orden de compra (D51): cada renglón al centavo, el subtotal es su suma y el IVA va al centavo.
-    // Es el MISMO número que contó el tope (D42), y el documento cuadra: subtotal + IVA = total.
+    // Una sola cuenta para toda orden de compra (D51 y D8): cada renglón al centavo con el IVA de su insumo, el subtotal es su suma y
+    // el IVA va al centavo por tasa. Es el MISMO número que contó el tope (D42), y el documento cuadra: subtotal + IVA = total.
     const { subtotal, taxRate, taxAmount, total } = totalesDelReorden(items)
 
     const crear = (tx: Prisma.TransactionClient, orderNumber: string) =>
@@ -607,6 +700,7 @@ export async function createPurchaseOrdersFromSuggestions(
                 unit: item.unit as Unit,
                 unitPrice: item.pricePerUnit,
                 total: importeDelRenglon({ unitPrice: item.pricePerUnit, quantityOrdered: item.quantity }),
+                ivaCompra: item.ivaCompra,
                 quantityReceived: 0,
               })),
             },
@@ -621,7 +715,9 @@ export async function createPurchaseOrdersFromSuggestions(
           },
         },
       })
-    const order = options?.tx ? await numerarEnTx(options.tx, venueId, crear) : await crearConNumeroDeOrden(venueId, crear)
+    const order = options?.tx
+      ? await numerarEnTx(options.tx, venueId, crear, options.orderDate)
+      : await crearConNumeroDeOrden(venueId, crear, options?.orderDate)
 
     createdOrders.push(order)
   }
@@ -771,50 +867,23 @@ export async function correrReordenDeLaSucursal(
                 result.reason = 'nothing_low'
                 return { result, finalIds: [], creadas: null }
               }
-              let candidatos = suggestions.filter(s => {
-                if (!s.suggestion.recommendedSupplier) {
-                  result.skippedNoSupplier++
-                  return false
-                }
-                if (s.suggestion.suggestedQuantity <= 0) return false
-                if (tarifaUsable(s)) return true
-                result.skippedTarifaNoUsable++
-                return false
-              })
-              if (candidatos.length === 0) return { result, finalIds: [], creadas: null }
-
-              const gasto =
-                vigente.dailyCapMxn === null
-                  ? null
-                  : await d.gastoAutomaticoDeHoy(foto, venueId, venueStartOfDay(zonaDelCalculo(venue?.timezone), ahora))
-              const openItems = await findReorderBlockers(
+              const { candidatos, caben, motivos, rechazadas } = await seleccionDeHoy(
                 foto,
                 venueId,
-                candidatos.map(s => s.rawMaterial.id),
+                suggestions,
+                vigente,
+                venue?.timezone,
                 ahora,
+                d.gastoAutomaticoDeHoy,
               )
-              const abiertas = new Set(openItems.map(i => i.rawMaterialId))
-              result.skippedRejectedPo = openItems.filter(i => i.rejected).length
-              candidatos = candidatos.filter(s => {
-                if (abiertas.has(s.rawMaterial.id)) {
-                  result.skippedOpenPo++
-                  return false
-                }
-                if (URGENCY_RANK[s.suggestion.urgency] < URGENCY_RANK[vigente.minUrgency]) {
-                  result.skippedLowUrgency++
-                  return false
-                }
-                return true
-              })
-              candidatos.sort((a, b) => URGENCY_RANK[b.suggestion.urgency] - URGENCY_RANK[a.suggestion.urgency])
-
-              const { caben, fuera, bajoElMinimo } = renglonesQueSePiden(
-                candidatos,
-                vigente.dailyCapMxn === null ? null : new Decimal(vigente.dailyCapMxn),
-                gasto,
-              )
-              result.skippedCap = fuera
-              result.skippedBajoElMinimo = bajoElMinimo
+              const cuantos = (motivo: MotivoDeNoPedir) => [...motivos.values()].filter(m => m === motivo).length
+              result.skippedNoSupplier = cuantos('NO_SUPPLIER')
+              result.skippedTarifaNoUsable = cuantos('UNUSABLE_PRICE')
+              result.skippedRejectedPo = rechazadas
+              result.skippedOpenPo = cuantos('OPEN_ORDER') + cuantos('REJECTED_ORDER')
+              result.skippedLowUrgency = cuantos('LOW_URGENCY')
+              result.skippedBajoElMinimo = cuantos('BELOW_MINIMUM')
+              result.skippedCap = cuantos('DAILY_CAP')
               const finalIds = caben
               const creadas = finalIds.length
                 ? await d.createPurchaseOrdersFromSuggestions(venueId, finalIds, {

@@ -367,6 +367,21 @@ describe('«No tengo este artículo» desde el KDS (Tarea 14)', () => {
     expect(await prisma.payment.count({ where: { orderId: s.order.id, type: 'REFUND' } })).toBe(0)
   })
 
+  it('hz:e313e873:D1 · retirar un producto sube la versión de la cuenta UNA vez; repetir el retiro no la sube', async () => {
+    const s = await sembrar()
+    resolver.mockResolvedValue({ ok: true, status: 200, raw: '{}' })
+    // Sin la reconciliación, lo único que escribe la cuenta es el retiro.
+    jest.spyOn(reconciliacion, 'reconcileDeliveryOrderFromProvider').mockRejectedValue(new Error('aislada en esta prueba'))
+    const version = async () => (await prisma.order.findUniqueOrThrow({ where: { id: s.order.id }, select: { version: true } })).version
+    const antes = await version()
+
+    expect((await retirar(s.kds.id, s.itemB.id)).status).toBe(200)
+    expect(await version()).toBe(antes + 1)
+
+    expect((await retirar(s.kds.id, s.itemB.id)).status).toBe(200)
+    expect(await version()).toBe(antes + 1)
+  })
+
   it('timeout de Uber ⇒ 202 UNCERTAIN y CERO reenvios', async () => {
     const s = await sembrar()
     resolver.mockRejectedValue(new Error('timeout of 10000ms exceeded'))

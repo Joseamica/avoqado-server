@@ -157,7 +157,10 @@ export const UpdateStep5Schema = z.object({
           email: z.string().email('El correo no es válido'),
           firstName: z.string().min(1, 'El nombre es obligatorio'),
           lastName: z.string().min(1, 'El apellido es obligatorio'),
-          role: z.string().min(1, 'El rol es obligatorio'),
+          role: z
+            .string()
+            .min(1, 'El rol es obligatorio')
+            .refine(r => r !== 'SUPERADMIN', 'No puedes invitar a alguien como superadministrador'),
         }),
       )
       .optional()

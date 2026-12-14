@@ -9,6 +9,7 @@ import prisma from '../../utils/prismaClient'
 import { revokeSessionsForDevice } from '@/services/auth/session.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { screenLockChangeFrom, setScreenLock } from '@/services/devices/screenLock.service'
+import { setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
 
 const LEGACY_CLIENT_METADATA_MAX_LENGTH = 128
 
@@ -516,6 +517,41 @@ export async function revokeDeviceSessions(
     })
 
     res.status(200).json({ data: { deviceId, closed } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Varias cajas (hz:de3ca3e4:D1, Task 11): elegir la caja de un aparato (`PUT /venues/:venueId/tpv/:tpvId/caja`). Lo usan el DASHBOARD y
+ * la tablet; todo lo decide el escritor único `setCajaDelAparato`. `efectivoHoyEnLaAnterior` (centavos) es para el aviso de media
+ * jornada: «Hoy ya cobró $X en efectivo en «Y». Ese dinero se queda en el corte de «Y»».
+ * @permission cash-registers:manage (GERENTE+)
+ */
+export async function setCajaDelAparatoHandler(
+  req: Request<{ venueId: string; tpvId: string }, unknown, { id: string | null; ninguna?: boolean }>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { venueId, tpvId } = req.params
+    const { id, ninguna } = req.body
+    const r = await setCajaDelAparato({
+      venueId,
+      terminalId: tpvId,
+      destino: ninguna ? 'NINGUNA' : id ? { id } : 'PRINCIPAL',
+      actor: { staffId: req.authContext?.userId as string, source: 'DASHBOARD' },
+    })
+    res.status(200).json({
+      caja: {
+        id: r.caja.tipo === 'EXTRA' ? r.caja.id : null,
+        nombre: r.cajaNombre,
+        ninguna: r.caja.tipo === 'NINGUNA',
+        efectiva: r.efectiva,
+      },
+      cambio: r.cambio,
+      efectivoHoyEnLaAnterior: r.efectivoHoyEnLaAnterior,
+    })
   } catch (error) {
     next(error)
   }

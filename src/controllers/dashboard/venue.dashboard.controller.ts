@@ -23,6 +23,7 @@
  */
 import { NextFunction, Request, Response } from 'express'
 import * as venueDashboardService from '../../services/dashboard/venue.dashboard.service'
+import { puedeVerDocumentosKyc } from '../../services/dashboard/venueKyc.service'
 import * as planStateService from '../../services/dashboard/planState.service'
 import { cotizacionDeTuPlanSinRomper, versionDeTuPlanSinRomper } from '../../services/billing/cotizacionDeLaOferta'
 import { LECTURA_ACOTADA } from '../../services/billing/tarjetaQueCobraria'
@@ -37,7 +38,9 @@ import logger from '../../config/logger'
 import AppError from '../../errors/AppError'
 import { toLegacyVenuePayload } from '../../utils/legacyProductPayload'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
-import { resolveRequestVenueId } from '../../middlewares/checkPermission.middleware'
+import { esSesionDelPanel } from '../../services/access/duenoDeEstaOrganizacion'
+import { esSucursalReal } from '../../utils/sucursalDelToken'
+import { resolveRequestVenueId, staffHasPermissionInVenue } from '../../middlewares/checkPermission.middleware'
 import { ForbiddenError } from '../../errors/AppError'
 
 export async function listVenues(req: Request<{}, any, any, ListVenuesQueryDto>, res: Response, next: NextFunction): Promise<void> {
@@ -76,6 +79,41 @@ export async function createVenue(req: Request<{}, any, CreateVenueDto>, res: Re
   }
 }
 
+/**
+ * ¿La ficha se busca sin el filtro de la organización de la sesión? (hz:0817eb11:D4)
+ *
+ * El superadmin, siempre. Y la sesión del PANEL de la propia persona: su ruta ya pasó `checkPermission('venues:read')` contra
+ * ESTA sucursal (`:venueId`), y el panel cambia de sucursal desde la liga sin cambiar la sesión, así que un dueño con dos
+ * organizaciones recibía 404 («Este registro ya no existe» en Documentación Fiscal). Una sesión de alcance limitado (PIN de la
+ * TPV o del POS, la ayuda por WhatsApp, «Ver como») o una sin sucursal todavía (`pending`, `pending-invitation`) conserva el
+ * filtro: `checkPermission` mira la CUENTA, no el alcance de esa sesión (Codex r1 y r2 de D4).
+ */
+async function sinFiltroDeOrganizacion(sesion: Request['authContext']): Promise<boolean> {
+  // Un PIN de gerente prestado (`X-Permission-Override`) autoriza el PERMISO en esa sucursal, no a esta persona: conserva el
+  // filtro, como antes de D2 (Codex r1 #2 de hz:82a72277:D2).
+  const conPinPrestado = !!(sesion as { overrideAuthorizedBy?: string } | undefined)?.overrideAuthorizedBy
+  if (sesion && !conPinPrestado && esSesionDelPanel(sesion) && esSucursalReal(sesion.venueId)) return true
+  return esSuperadminDeLaSesion(sesion)
+}
+
+/**
+ * Las 13 rutas de hz:82a72277:D2 (editar, borrar, plan, tarjetas, suspender, cerrar, reactivar) sobre la sucursal de la liga.
+ * Rumbo A del founder, tras la parada de Codex r5: como el selector de sucursal, una sucursal de OTRA organización sólo si está
+ * operativa. Suspendida o cerrada conserva el filtro (el 404 de antes de D2); el superadmin, siempre, como en el selector. Una de la
+ * propia organización la encuentra igual el filtro. La ficha (`getVenueById`, D4) sigue con `sinFiltroDeOrganizacion`: sólo lee.
+ * Reactivar acepta además la SUSPENDED (`oSuspendida`): es la salida de lo que la misma liga dejó suspender; sin eso la pantalla
+ * «Suspendido» ofrecía «Reactivar Establecimiento» y contestaba «no existe» (full-testing de D2). La de Avoqado (ADMIN_SUSPENDED)
+ * y la cerrada siguen con el filtro.
+ */
+async function sinFiltroParaEscribir(
+  sesion: Request['authContext'],
+  venueId: string,
+  opciones: { oSuspendida?: boolean } = {},
+): Promise<boolean> {
+  if (!(await sinFiltroDeOrganizacion(sesion))) return false
+  return (await venueDashboardService.sucursalOperativa(venueId, opciones)) || esSuperadminDeLaSesion(sesion)
+}
+
 export async function getVenueById(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
@@ -86,9 +124,10 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
     const venueId: string = req.params.venueId // 3. Extraer de req (Controller, ya validado)
 
     // 4. Llamada al servicio con datos limpios (Controller delega)
-    // SUPERADMIN can access any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck })
+    const skipOrgCheck = await sinFiltroDeOrganizacion(req.authContext)
+    // Las ligas del KYC (INE, carátula bancaria…) sólo para el dueño, un administrador o el superadmin (hz:9ec1f8a5:D2)
+    const conDocumentosKyc = await puedeVerDocumentosKyc(venueId, req.authContext)
+    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck, conDocumentosKyc })
 
     res.status(200).json(toLegacyVenuePayload(venue)) // 5. Enviar respuesta HTTP (Controller)
   } catch (error) {
@@ -106,7 +145,9 @@ export async function getVenueBySlug(req: Request<{ slug: string }>, res: Respon
 
     // SUPERADMIN can access any venue across organizations
     const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const venue = await venueDashboardService.getVenueBySlug(orgId, slug, { skipOrgCheck })
+    // hz:54570a1c:D2 (Codex r1 #1): se contesta la sucursal cuyo permiso se revisó (`venueIdDesdeElSlug`), aunque el slug cambie
+    // de dueño entre las dos lecturas.
+    const venue = await venueDashboardService.getVenueBySlug(orgId, slug, { skipOrgCheck, venueId: (req.params as any).venueId })
 
     res.status(200).json({
       success: true,
@@ -127,9 +168,12 @@ export async function updateVenue(req: Request<{ venueId: string }, any, any>, r
     const venueId: string = req.params.venueId
     const updateData = sinCamposReservados(req.body) // 400 con la exención de plan o Pago al personal (I4, fase 3)
 
-    // SUPERADMIN can update any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const updatedVenue = await venueDashboardService.updateVenue(orgId, venueId, updateData, { skipOrgCheck })
+    // Superadmin, o el panel de la persona sobre la sucursal de la liga (checkPermission ya la revisó; hz:82a72277:D2)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
+    const updatedVenue = await venueDashboardService.updateVenue(orgId, venueId, updateData, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId, // hz:f32fb920:D6: la bitácora dice quién guardó
+    })
 
     res.status(200).json({
       success: true,
@@ -150,8 +194,8 @@ export async function deleteVenue(req: Request<{ venueId: string }>, res: Respon
 
     const venueId: string = req.params.venueId
 
-    // SUPERADMIN can delete any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    // Superadmin, o el panel de la persona sobre la sucursal de la liga (checkPermission ya la revisó; hz:82a72277:D2)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
     await venueDashboardService.deleteVenue(orgId, venueId, { skipOrgCheck })
 
     res.status(200).json({
@@ -246,8 +290,8 @@ export async function convertDemoVenue(
       rfc: conversionData.rfc,
     })
 
-    // SUPERADMIN can convert any venue across organizations
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    // Superadmin, o el panel de la persona sobre la sucursal de la liga (checkPermission ya la revisó; hz:82a72277:D2)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
     const updatedVenue = await venueDashboardService.convertDemoVenue(orgId, venueId, staffId, conversionData, { skipOrgCheck })
 
     res.status(200).json({
@@ -403,7 +447,7 @@ export async function updateVenuePaymentMethod(
     const { paymentMethodId } = req.body
 
     // Call service to update payment method
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
     await venueDashboardService.updateVenuePaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
 
     res.status(200).json({
@@ -439,7 +483,7 @@ export async function createBillingPortalSession(
     const { returnUrl } = req.body
 
     // Call service to create billing portal session
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
     // Planes editables (B2, Task 7): `flujo` sin revisar; sólo con versión del editor y `PONER_TARJETA` se pide el flujo de la tarjeta.
     const portalUrl = await venueDashboardService.createVenueBillingPortalSession(orgId, venueId, returnUrl, {
       skipOrgCheck,
@@ -471,8 +515,16 @@ export async function listVenuePaymentMethods(req: Request<{ venueId: string }>,
     }
 
     const venueId: string = req.params.venueId
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const paymentMethods = await venueDashboardService.listVenuePaymentMethods(orgId, venueId, { skipOrgCheck })
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
+    const userId = req.authContext?.userId
+    const paymentMethods = await venueDashboardService.listVenuePaymentMethods(orgId, venueId, {
+      skipOrgCheck,
+      // «Ver como» nunca: `staffHasPermissionInVenue` no apaga al superadmin como lo hace `checkPermission` (Codex r3).
+      puedeElegirPredeterminada: async () =>
+        !!userId &&
+        !req.authContext?.isImpersonating &&
+        staffHasPermissionInVenue({ staffId: userId, venueId, permission: 'billing:payment-methods:manage' }),
+    })
 
     res.status(200).json({
       success: true,
@@ -504,7 +556,7 @@ export async function detachVenuePaymentMethod(
 
     const venueId: string = req.params.venueId
     const paymentMethodId: string = req.params.paymentMethodId
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
     await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
 
@@ -754,7 +806,7 @@ export async function createVenuePlanCheckoutSession(
     const interval = req.body.interval ?? 'monthly'
     const tier = req.body.tier ?? 'PRO'
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
     const checkoutUrl = await venueDashboardService.createVenuePlanCheckoutSession(orgId, venueId, interval, tier, {
       skipOrgCheck,
       primerCobroAnunciado: req.body.primerCobroAnunciado,
@@ -796,7 +848,7 @@ export async function setVenueDefaultPaymentMethod(
 
     const venueId: string = req.params.venueId
     const { paymentMethodId } = req.body
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
     await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
 
@@ -825,7 +877,7 @@ export async function createVenueSetupIntent(req: Request<{ venueId: string }>, 
     }
 
     const venueId: string = req.params.venueId
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
     const clientSecret = await venueDashboardService.createVenueSetupIntent(orgId, venueId, { skipOrgCheck })
 
@@ -872,7 +924,7 @@ export async function suspendVenue(
 
     logger.info('Suspending venue', { orgId, venueId, userId, reason })
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
     const updatedVenue = await venueDashboardService.suspendVenue(orgId, venueId, userId, reason, { skipOrgCheck })
 
     res.status(200).json({
@@ -916,8 +968,9 @@ export async function closeVenue(
 
     logger.info('Closing venue permanently', { orgId, venueId, userId, reason })
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const updatedVenue = await venueDashboardService.closeVenue(orgId, venueId, userId, reason, { skipOrgCheck })
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
+    const esSuperadmin = await esSuperadminDeLaSesion(req.authContext)
+    const updatedVenue = await venueDashboardService.closeVenue(orgId, venueId, userId, reason, { skipOrgCheck, esSuperadmin })
 
     res.status(200).json({
       success: true,
@@ -951,8 +1004,10 @@ export async function reactivateVenue(req: Request<{ venueId: string }>, res: Re
 
     logger.info('Reactivating venue', { orgId, venueId, userId })
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const updatedVenue = await venueDashboardService.reactivateVenue(orgId, venueId, userId, { skipOrgCheck })
+    const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId, { oSuspendida: true })
+    // «Sin filtro» no es «superadmin»: una suspensión de Avoqado sólo la levanta el superadmin (Codex r1 #1 de hz:82a72277:D2).
+    const esSuperadmin = await esSuperadminDeLaSesion(req.authContext)
+    const updatedVenue = await venueDashboardService.reactivateVenue(orgId, venueId, userId, { skipOrgCheck, esSuperadmin })
 
     res.status(200).json({
       success: true,
@@ -981,8 +1036,7 @@ export async function getVenueStatusHistory(req: Request<{ venueId: string }>, r
 
     const venueId: string = req.params.venueId
 
-    const skipOrgCheck = await esSuperadminDeLaSesion(req.authContext)
-    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck })
+    const venue = await venueDashboardService.getVenueById(orgId, venueId, { skipOrgCheck: await sinFiltroDeOrganizacion(req.authContext) })
 
     // Return current status info (history would require a separate audit log table)
     res.status(200).json({

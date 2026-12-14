@@ -84,7 +84,7 @@ describe('Hermano: PUT /dashboard/venues/:venueId tampoco', () => {
   it('editar la sede como lo hace el dashboard sigue igual (regresión)', async () => {
     const body = { name: 'Sede', timezone: 'America/Mexico_City', salesEnabled: true }
     const { next, r } = await sede(body)
-    expect(venueDashboardService.updateVenue).toHaveBeenCalledWith('org-1', 'venue-1', body, { skipOrgCheck: false })
+    expect(venueDashboardService.updateVenue).toHaveBeenCalledWith('org-1', 'venue-1', body, { skipOrgCheck: false, staffId: 'u-1' })
     expect(r.status).toHaveBeenCalledWith(200)
     expect(next).not.toHaveBeenCalled()
   })

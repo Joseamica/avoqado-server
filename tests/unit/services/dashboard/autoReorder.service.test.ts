@@ -34,6 +34,7 @@ const openOrders = jest.fn()
 
 function suggestion(id: string, urgency: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', estimatedCost: number, hasSupplier = true) {
   return {
+    ivaCompra: 'IVA_16' as const,
     rawMaterial: { id, name: `rm-${id}`, sku: id, category: 'OTHER', unit: 'KILOGRAM', currentStock: 1, reorderPoint: 5, stockLevel: 0.2 },
     suggestion: {
       urgency,
@@ -288,12 +289,14 @@ describe('runAutoReorderForVenue', () => {
     expect(deps.createPurchaseOrdersFromSuggestions).toHaveBeenCalledWith(VENUE, ['c'], expect.anything())
   })
 
-  it('totalConIva es la suma de lo que se ve: subtotal al centavo + su IVA al centavo (D51)', () => {
-    expect(autoReorder.totalConIva(new Decimal('202.02')).toString()).toBe('234.34') // 202.02 + 32.32
-    expect(autoReorder.totalConIva(new Decimal('0.0125')).toString()).toBe('0.01') // 0.01 + 0.00
-    expect(autoReorder.totalConIva(new Decimal('0.03125')).toString()).toBe('0.03') // 0.03 + 0.00, no 0.04 (0.03125 × 1.16 redondeado)
-    expect(autoReorder.totalConIva(new Decimal('10.013')).toString()).toBe('11.61') // 10.01 + 1.60, como el alta del panel
-    expect(autoReorder.totalConIva(new Decimal(0)).toString()).toBe('0')
+  it('totalConIva es la suma de lo que se ve: renglón al centavo + su IVA al centavo (D51)', () => {
+    const total = (precio: string) => autoReorder.totalConIva([{ unitPrice: precio, quantityOrdered: 1, ivaCompra: 'IVA_16' }]).toString()
+    expect(total('202.02')).toBe('234.34') // 202.02 + 32.32
+    expect(total('0.0125')).toBe('0.01') // 0.01 + 0.00
+    expect(total('0.03125')).toBe('0.03') // 0.03 + 0.00, no 0.04 (0.03125 × 1.16 redondeado)
+    expect(total('10.013')).toBe('11.61') // 10.01 + 1.60, como el alta del panel
+    expect(total('0')).toBe('0')
+    expect(autoReorder.totalConIva([]).toString()).toBe('0')
   })
 
   it('🔴 D42 · Codex r1 #6: el tope cuenta la ORDEN de cada proveedor, no cada renglón redondeado', () => {

@@ -57,6 +57,8 @@ jest.mock('@/services/shared/turnoDeCaja', () => ({
   abrirTurnoDeCaja: jest.fn(),
   cerrarTurnoDeCaja: jest.fn(),
   esperadoDelCajonAbierto: jest.fn(),
+  // Ronda 6: el cierre desde la gaveta relee su corte firmado; sin respuesta (undefined) usa el esperado que le pasó la gaveta.
+  esperadoDeLaGavetaFirmada: jest.fn(),
 }))
 jest.mock('@/services/shared/parejaDeCierre', () => ({ __esModule: true, asegurarLaLiga: jest.fn() }))
 
@@ -239,6 +241,7 @@ describe('el esperado del turno sale de la GAVETA cuando hay una', () => {
 
 describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => {
   it('🔴 sin conteo, la gaveta se cierra SIN conteo: nunca se inventa uno', async () => {
+    mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
     await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
 
     expect(mockCerrar).toHaveBeenCalledTimes(1)
@@ -258,6 +261,7 @@ describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => 
     // fuera, y además dejaría las dos mitades diciendo cosas distintas.
     const { isCashReconciliationEnabled } = require('@/services/access/cashReconciliationAccess.service')
     ;(isCashReconciliationEnabled as jest.Mock).mockResolvedValueOnce(false)
+    mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
 
     await closeShiftForVenueWithResult(VENUE, TURNO, conteo('2950.00'), { now: () => AHORA })
 
@@ -269,6 +273,7 @@ describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => 
     // `cashDifference` («H0.6 does not retrofit a reconciliation difference»). Pasarlo a la gaveta
     // le fabricaría un `overShort` que ese protocolo decidió no calcular: un descuadre firmado que
     // nadie pidió, y en el único camino donde el conteo no lo hizo quien está viendo el cajón.
+    mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
     await closeShiftForVenueWithResult(VENUE, TURNO, { cashDeclared: 2950 }, { now: () => AHORA })
 
     expect(mockCerrar).toHaveBeenCalledTimes(1)
@@ -293,10 +298,6 @@ describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => 
   })
 
   it('🔴 la gaveta recibe el MISMO esperado que el turno acaba de firmar, no una segunda foto', async () => {
-    // Entre que el turno resuelve su esperado y la gaveta se cierra pasan segundos (pagos, reporte,
-    // transacción, publicación al POS, broadcast). Una venta en efectivo en esa ventana postea su
-    // `CASH_SALE` a la gaveta abierta: si la gaveta releyera sus eventos firmaría `overShort` = −venta
-    // mientras el turno firma 0. La foto es una sola; las firmas, dos.
     mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
 
     await closeShiftForVenueWithResult(VENUE, TURNO, conteo('2950.00'), { now: () => AHORA })
@@ -304,39 +305,50 @@ describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => 
     expect(Number(mockCerrar.mock.calls[0][0].esperadoDelCajon)).toBe(2950)
   })
 
-  it('sin gaveta, no se le inventa un esperado a la que no existe', async () => {
-    await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
-
-    expect(mockCerrar.mock.calls[0][0].esperadoDelCajon ?? null).toBeNull()
-  })
-
-  it('🔴 un fallo al cerrar la gaveta NO tumba el cierre del turno, que ya está commiteado', async () => {
-    mockCerrar.mockRejectedValue(new Error('la base se cayó') as never)
-
-    const r = await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
-
-    expect(r.shift.id).toBe(TURNO)
-  })
-
   /**
-   * 🔴 Y lo que queda cuando eso pasa NO «degrada a lo de hoy» (Codex, 3-sep-2026): la gaveta sigue
-   * OPEN mientras `turnoAbiertoDelNegocio` ya devuelve `null`, así que cada cobro nuevo nace sin
-   * turno y su `CASH_SALE` se sigue posteando a esa caja. Efectivo acumulándose en una gaveta que
-   * ya nadie va a cuadrar. Por eso el fallo tiene que quedar REPARABLE.
+   * 🔴 Codex vc-r3-final #9 y #10: la lectura del esperado, las dos firmas y la respuesta guardada van en UNA transacción. Nada
+   * entra entre la lectura y las firmas (#9), y no hay re-firma después del commit que deje la respuesta guardada atrás (#10).
    */
-  it('🔴 el fallo queda REPARABLE: la gaveta se liga al turno ANTES de que el turno se cierre', async () => {
+  it('🔴 lee el esperado y cierra la gaveta DENTRO de la transacción que firma el turno', async () => {
+    const tx = mundo()
     mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
-    mockCerrar.mockRejectedValue(new Error('la base se cayó') as never)
 
     await closeShiftForVenueWithResult(VENUE, TURNO, conteo('2950.00'), { now: () => AHORA })
 
-    expect(mockLigar).toHaveBeenCalledWith(expect.anything(), VENUE, TURNO, CAJA)
-    // ANTES: si la liga se escribiera después del commit del turno, un proceso que muere en medio
-    // dejaría la pareja sin identificar y el barrido no podría cerrarla nunca.
-    // La primera transacción es ahora el claim OPEN→CLOSING. La segunda contiene la firma CLOSED:
-    // la liga debe existir antes de ESA finalización, que es el contrato reparable relevante.
-    expect(m.$transaction).toHaveBeenCalledTimes(2)
-    expect(mockLigar.mock.invocationCallOrder[0]).toBeLessThan(m.$transaction.mock.invocationCallOrder[1])
+    expect(mockEsperado).toHaveBeenCalledWith(VENUE, TURNO, expect.any(Date), tx)
+    expect(mockCerrar.mock.calls[0][0].tx).toBe(tx)
+    // El orden de candados de siempre: ciclo de vida del turno → gaveta (en la lectura) → turno. (El mismo doble sirve al reclamo:
+    // se mira la ÚLTIMA llamada, la de la firma.)
+    const ultima = (f: jest.Mock) => f.mock.invocationCallOrder[f.mock.invocationCallOrder.length - 1]
+    expect(ultima(tx.$queryRaw)).toBeLessThan(mockEsperado.mock.invocationCallOrder[0])
+    expect(mockEsperado.mock.invocationCallOrder[0]).toBeLessThan(ultima(tx.shift.updateMany))
+    // Y la bitácora del turno se escribe después de cerrar la gaveta, en el mismo commit.
+    expect(mockCerrar.mock.invocationCallOrder[0]).toBeLessThan(tx.activityLog.create.mock.invocationCallOrder[0])
+  })
+
+  it('sin gaveta no se cierra ninguna (no se le inventa un esperado a la que no existe)', async () => {
+    await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
+
+    expect(mockCerrar).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si cerrar la gaveta falla, NO se cierra el turno: todo o nada, y se libera el reclamo para reintentar', async () => {
+    mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
+    mockCerrar.mockRejectedValue(new Error('la base se cayó') as never)
+
+    await expect(closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })).rejects.toThrow('la base se cayó')
+    // La bitácora del cierre no llegó a escribirse: iba en la transacción que se deshizo.
+    expect(m.$transaction).toHaveBeenCalledTimes(3) // reclamo, firma (falla) y liberación del reclamo
+  })
+
+  it('🔴 la gaveta se liga a su turno en la MISMA transacción que firma los dos', async () => {
+    const tx = mundo()
+    mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
+
+    await closeShiftForVenueWithResult(VENUE, TURNO, conteo('2950.00'), { now: () => AHORA })
+
+    expect(mockLigar).toHaveBeenCalledWith(tx, VENUE, TURNO, CAJA)
+    expect(mockLigar.mock.invocationCallOrder[0]).toBeLessThan(mockCerrar.mock.invocationCallOrder[0])
   })
 
   /**
@@ -355,6 +367,7 @@ describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => 
 
   it('🔴 el aviso de turno cerrado sale DESPUÉS de cerrar la gaveta ligada', async () => {
     const aviso = conAvisos()
+    mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
     try {
       await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
 
@@ -366,14 +379,14 @@ describe('cerrar el turno desde la PAX cierra también la gaveta ligada', () => 
     }
   })
 
-  it('🔴 si cerrar la gaveta truena, el aviso de turno cerrado sale igual', async () => {
+  it('🔴 si cerrar la gaveta truena, no se cerró nada y no sale el aviso de turno cerrado', async () => {
     const aviso = conAvisos()
+    mockEsperado.mockResolvedValue({ sessionId: CAJA, esperado: new Decimal('2950.00') })
     mockCerrar.mockRejectedValue(new Error('la base se cayó') as never)
     try {
-      await closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })
+      await expect(closeShiftForVenueWithResult(VENUE, TURNO, {}, { now: () => AHORA })).rejects.toThrow('la base se cayó')
 
-      expect(aviso).toHaveBeenCalledTimes(1)
-      expect(aviso).toHaveBeenCalledWith(VENUE, 'closed', expect.objectContaining({ shiftId: TURNO }))
+      expect(aviso).not.toHaveBeenCalledWith(VENUE, 'closed', expect.anything())
     } finally {
       require('@/communication/sockets').default.getBroadcastingService.mockReturnValue(null)
     }

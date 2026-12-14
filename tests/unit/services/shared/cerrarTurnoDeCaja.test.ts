@@ -24,10 +24,22 @@ jest.mock('@/services/tpv/shift.tpv.service', () => ({
   cerrarTurnoPorCierreDeCaja: jest.fn(),
 }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
+// hz:de3ca3e4:D1 (plan v12 §6): la foto de «Métodos de pago» tiene su propia prueba (desgloseAlFirmar.test.ts); aquí sólo se cuenta.
+jest.mock('@/services/shared/desgloseAlFirmar', () => ({
+  ...jest.requireActual('@/services/shared/desgloseAlFirmar'),
+  guardarFotoDelDesglose: jest.fn().mockResolvedValue(undefined),
+}))
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { cerrarTurnoPorCierreDeCaja } from '@/services/tpv/shift.tpv.service'
-import { cerrarTurnoDeCaja, esperadoDelCajonAbierto } from '@/services/shared/turnoDeCaja'
+import { cerrarTurnoDeCaja, esperadoDelCajonAbierto, GavetaYaFirmada } from '@/services/shared/turnoDeCaja'
 import { Prisma } from '@prisma/client'
 
 const m = prisma as any
@@ -271,6 +283,56 @@ describe('cerrarTurnoDeCaja — desde la PAX: el turno cerró, se cierra la gave
 })
 
 // ============================================================================
+// Codex vc-r3-final #9 y #10: DESDE LA TPV, DENTRO DE LA TRANSACCIÓN QUE FIRMA EL TURNO
+// ============================================================================
+
+describe('cerrarTurnoDeCaja — desde la TPV, dentro de la transacción del turno (una lectura, un commit)', () => {
+  // La TPV leyó el esperado ($580: fondo $500 + $80 de antes de abrir) con el candado de la gaveta, en SU transacción, y la cierra
+  // en esa misma transacción. La CAJERA contó $580.
+  const enLaTransaccion = (over: Record<string, unknown> = {}) =>
+    paramsPax({ conteo: new Prisma.Decimal(580), esperadoDelCajon: new Prisma.Decimal(580), tx: m, ...over })
+
+  beforeEach(() => {
+    m.activityLog.create.mockResolvedValue({ id: 'asiento' })
+  })
+
+  it('🔴 firma con el esperado de esa lectura y no abre otra transacción ni vuelve a barrer', async () => {
+    const { adoptarAntesDeFirmar } = require('@/services/shared/cashDrawerPosting')
+    const r = await cerrarTurnoDeCaja(enLaTransaccion())
+
+    expect(r).toMatchObject({ cajaCerradaId: CAJA, conConteo: true })
+    expect(Number(m.cashDrawerSession.update.mock.calls[0][0].data.overShort)).toBe(0)
+    expect(m.$transaction).not.toHaveBeenCalled()
+    expect(adoptarAntesDeFirmar).not.toHaveBeenCalled()
+    // Ya no hay re-firma del turno después: lo que firmó el turno es lo que firma la gaveta.
+    expect(m.shift.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 el asiento de la gaveta va en la misma transacción (si el cierre se deshace, el asiento también)', async () => {
+    await cerrarTurnoDeCaja(enLaTransaccion())
+
+    expect(m.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'CASH_DRAWER_CLOSED', entityId: CAJA, venueId: VENUE }),
+    })
+    expect(mockLogAction.mock.calls.filter(c => (c[0] as { action?: string })?.action === 'CASH_DRAWER_CLOSED')).toHaveLength(0)
+  })
+
+  it('la hora de cierre es la de la lectura (ahora), y la gaveta que se cierra es la abierta ANTES del inicio del trámite', async () => {
+    const antes = Date.now()
+    await cerrarTurnoDeCaja(enLaTransaccion())
+
+    expect(datosDelCas().data.closedAt.getTime()).toBeGreaterThanOrEqual(antes)
+    expect(m.cashDrawerSession.findFirst.mock.calls[0][0].where.openedAt).toEqual({ lte: AHORA })
+  })
+
+  it('un error dentro de la transacción NO se atrapa: el cierre entero se deshace (todo o nada)', async () => {
+    m.cashDrawerEvent.create.mockRejectedValue(new Error('la base se cayó'))
+
+    await expect(cerrarTurnoDeCaja(enLaTransaccion())).rejects.toThrow('la base se cayó')
+  })
+})
+
+// ============================================================================
 // LA TABLET CIERRA LA GAVETA ⇒ SE CIERRA EL TURNO DEL NEGOCIO
 // ============================================================================
 
@@ -335,7 +397,7 @@ describe('cerrarTurnoDeCaja — desde la tablet: la gaveta cerró, se cierra el 
   it('🔴 el turno se busca por NEGOCIO, no por persona: quien cierra puede no ser quien abrió', async () => {
     await cerrarTurnoDeCaja(paramsTablet())
 
-    expect(m.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, status: 'OPEN', endTime: null })
+    expect(m.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null })
   })
 
   it('un cierre en curso del turno NO tumba el cierre de la gaveta, que ya está commiteado', async () => {
@@ -368,6 +430,7 @@ describe('esperadoDelCajonAbierto — la gaveta es la que conoce los movimientos
   const conEventos = (eventos: Array<{ type: string; amount: number }>, fondo: number) => {
     m.cashDrawerSession.findFirst.mockResolvedValue({
       id: CAJA,
+      status: 'OPEN',
       startingAmount: new Prisma.Decimal(fondo),
       events: eventos.map(e => ({ type: e.type, amount: new Prisma.Decimal(e.amount) })),
     })
@@ -408,6 +471,55 @@ describe('esperadoDelCajonAbierto — la gaveta es la que conoce los movimientos
     m.cashDrawerSession.findFirst.mockResolvedValue(null)
 
     expect(await esperadoDelCajonAbierto(VENUE, TURNO, AHORA)).toBeNull()
+  })
+
+  it('🔴 lee los movimientos DESPUÉS del candado y en la transacción que le dan (Codex vc-r3-final #9)', async () => {
+    const { adoptarAntesDeFirmar } = require('@/services/shared/cashDrawerPosting')
+    conEventos([{ type: 'OPEN', amount: 500 }], 500)
+    const tx = m
+
+    await esperadoDelCajonAbierto(VENUE, TURNO, AHORA, tx)
+
+    expect(adoptarAntesDeFirmar).toHaveBeenCalledWith(tx, VENUE, CAJA)
+    expect(m.$transaction).not.toHaveBeenCalled()
+    // La lectura que firma (la segunda) va después del candado de la gaveta (`FOR UPDATE` + lo de antes de abrir).
+    expect(m.cashDrawerSession.findFirst).toHaveBeenCalledTimes(2)
+    expect(adoptarAntesDeFirmar.mock.invocationCallOrder[0]).toBeLessThan(m.cashDrawerSession.findFirst.mock.invocationCallOrder[1])
+  })
+
+  // Ronda 6 (dirección B): sólo firma el primero que empezó a cerrar. Si el POS ya firmó la gaveta con su conteo, la TPV no saca cifra.
+  it('🔴 la gaveta la firmó el POS entre la búsqueda y el candado: lanza GavetaYaFirmada, sin cifra', async () => {
+    m.cashDrawerSession.findFirst.mockResolvedValueOnce({ id: CAJA }).mockResolvedValueOnce({
+      status: 'CLOSED',
+      actualAmount: new Prisma.Decimal(450),
+      startingAmount: new Prisma.Decimal(500),
+      events: [],
+    })
+
+    const r = esperadoDelCajonAbierto(VENUE, TURNO, AHORA, m)
+
+    await expect(r).rejects.toBeInstanceOf(GavetaYaFirmada)
+    await expect(r).rejects.toMatchObject({ sessionId: CAJA })
+  })
+
+  it('🔴 ya no hay gaveta abierta pero la de ESTE turno está firmada: lanza GavetaYaFirmada', async () => {
+    m.cashDrawerSession.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: CAJA })
+
+    await expect(esperadoDelCajonAbierto(VENUE, TURNO, AHORA, m)).rejects.toMatchObject({ name: 'GavetaYaFirmada', sessionId: CAJA })
+    expect(m.cashDrawerSession.findFirst.mock.calls[1][0].where).toEqual({
+      venueId: VENUE,
+      shiftId: TURNO,
+      status: 'CLOSED',
+      actualAmount: { not: null },
+    })
+  })
+
+  it('la cerró el sistema SIN conteo entre la búsqueda y el candado: no es una firma, devuelve null', async () => {
+    m.cashDrawerSession.findFirst
+      .mockResolvedValueOnce({ id: CAJA })
+      .mockResolvedValueOnce({ status: 'CLOSED', actualAmount: null, startingAmount: new Prisma.Decimal(500), events: [] })
+
+    expect(await esperadoDelCajonAbierto(VENUE, TURNO, AHORA, m)).toBeNull()
   })
 
   it('🔴 y busca con el MISMO filtro que el cierre: de este turno o de ninguno, abierta antes', async () => {

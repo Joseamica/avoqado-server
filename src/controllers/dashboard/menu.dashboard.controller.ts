@@ -18,14 +18,19 @@ import {
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
 import { resolveLegacyCatalogActor } from '../../services/master-catalog/catalogGovernance.service'
+import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
 
 // Helper to check venue access against authContext.
 // 🔴 Usa el chequeo BARATO (select { id }), nunca getVenueById: cargar el venue completo
 // con sus relaciones sólo para verificar existencia fue la causa del incidente del
 // 2026-09-01 (los 29 handlers de este archivo lo pagaban en cada petición).
-async function checkVenueAccess(orgIdFromAuth: string, venueIdFromParams: string, userRole: string): Promise<void> {
-  // SUPERADMIN can access any venue (skip org check)
-  const skipOrgCheck = userRole === 'SUPERADMIN'
+async function checkVenueAccess(
+  orgIdFromAuth: string,
+  venueIdFromParams: string,
+  session: { userId?: string; role?: string } | undefined,
+): Promise<void> {
+  // SUPERADMIN can access any venue (skip org check) — sólo si la base lo confirma, no por lo que diga el token (hz:0817eb11:D6).
+  const skipOrgCheck = await esSuperadminDeLaSesion(session)
   await venueService.assertVenueAccessible(orgIdFromAuth, venueIdFromParams, { skipOrgCheck })
 }
 
@@ -36,7 +41,7 @@ export async function getMenusHandler(req: Request<{ venueId: string }>, res: Re
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const menus = await menuCategoryService.getMenus(venueId)
     res.status(200).json(menus)
@@ -60,7 +65,7 @@ export async function listModifierGroupsHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const groups = await menuCategoryService.getModifierGroups(venueId, req.query as any)
     res.status(200).json(groups)
@@ -80,7 +85,7 @@ export async function createModifierGroupHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const created = await menuCategoryService.createModifierGroup(venueId, req.body)
     res.status(201).json(created)
@@ -100,7 +105,7 @@ export async function getModifierGroupHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const group = await menuCategoryService.getModifierGroupById(venueId, modifierGroupId)
     res.status(200).json(group)
@@ -120,7 +125,7 @@ export async function updateModifierGroupHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const updated = await menuCategoryService.updateModifierGroup(venueId, modifierGroupId, req.body)
     res.status(200).json(updated)
@@ -140,7 +145,7 @@ export async function deleteModifierGroupHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.deleteModifierGroup(venueId, modifierGroupId)
     res.status(204).send()
@@ -160,7 +165,7 @@ export async function listModifiersHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const group = await menuCategoryService.getModifierGroupById(venueId, modifierGroupId)
     res.status(200).json(group.modifiers)
@@ -180,7 +185,7 @@ export async function createModifierHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const created = await menuCategoryService.createModifier(venueId, modifierGroupId, req.body)
     res.status(201).json(created)
@@ -201,7 +206,7 @@ export async function searchLinkableProductsHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const { search, cursor, limit } = req.query
     const result = await menuCategoryService.searchLinkableProducts(venueId, {
@@ -226,7 +231,7 @@ export async function getModifierHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const modifier = await menuCategoryService.getModifierById(venueId, modifierGroupId, modifierId)
     res.status(200).json(modifier)
@@ -246,7 +251,7 @@ export async function updateModifierHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const updated = await menuCategoryService.updateModifier(venueId, modifierGroupId, modifierId, req.body)
     res.status(200).json(updated)
@@ -266,7 +271,7 @@ export async function deleteModifierHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.deleteModifier(venueId, modifierGroupId, modifierId)
     res.status(204).send()
@@ -286,7 +291,7 @@ export async function assignModifierGroupToProductHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const assignment = await menuCategoryService.assignModifierGroupToProduct(venueId, productId, req.body)
     res.status(201).json(assignment)
@@ -306,7 +311,7 @@ export async function removeModifierGroupFromProductHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.removeModifierGroupFromProduct(venueId, productId, modifierGroupId)
     res.status(204).send()
@@ -328,7 +333,7 @@ export async function createMenuCategoryHandler(
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
     // Ensure the venue belongs to the user's organization
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const newCategory = await menuCategoryService.createMenuCategory(venueId, req.body)
     res.status(201).json(newCategory)
@@ -344,7 +349,7 @@ export async function listMenuCategoriesHandler(req: Request<{ venueId: string }
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const categories = await menuCategoryService.listMenuCategoriesForVenue(venueId)
     res.status(200).json(categories)
@@ -364,7 +369,7 @@ export async function getMenuCategoryHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const category = await menuCategoryService.getMenuCategoryById(venueId, categoryId)
     res.status(200).json(category)
@@ -384,7 +389,7 @@ export async function updateMenuCategoryHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const updatedCategory = await menuCategoryService.updateMenuCategory(venueId, categoryId, req.body)
     res.status(200).json(updatedCategory)
@@ -404,7 +409,7 @@ export async function deleteMenuCategoryHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.deleteMenuCategory(venueId, categoryId)
     res.status(204).send()
@@ -424,7 +429,7 @@ export async function reorderMenuCategoriesHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.reorderMenuCategories(venueId, req.body)
     res.status(200).json({ message: 'Menu categories reordered successfully.' })
@@ -448,7 +453,7 @@ export async function createMenuHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const newMenu = await menuCategoryService.createMenu(venueId, req.body)
     res.status(201).json(newMenu)
@@ -464,7 +469,7 @@ export async function getMenuHandler(req: Request<{ venueId: string; menuId: str
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const menu = await menuCategoryService.getMenuById(venueId, menuId)
     res.status(200).json(menu)
@@ -484,7 +489,7 @@ export async function updateMenuHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const updatedMenu = await menuCategoryService.updateMenu(venueId, menuId, req.body, req.authContext?.userId)
     res.status(200).json(updatedMenu)
@@ -504,7 +509,7 @@ export async function deleteMenuHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.deleteMenu(venueId, menuId)
     res.status(204).send()
@@ -524,7 +529,7 @@ export async function cloneMenuHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const clonedMenu = await menuCategoryService.cloneMenu(venueId, menuId, req.body)
     res.status(201).json(clonedMenu)
@@ -544,7 +549,7 @@ export async function reorderMenusHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.reorderMenus(venueId, req.body)
     res.status(200).json({ message: 'Menus reordered successfully.' })
@@ -564,7 +569,7 @@ export async function assignCategoryToMenuHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const assignment = await menuCategoryService.assignCategoryToMenu(venueId, menuId, req.body)
     res.status(201).json(assignment)
@@ -584,7 +589,7 @@ export async function removeCategoryFromMenuHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.removeCategoryFromMenu(venueId, menuId, categoryId)
     res.status(204).send()
@@ -604,7 +609,7 @@ export async function reorderProductsHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     await menuCategoryService.reorderProducts(venueId, req.body)
     res.status(200).json({ message: 'Products reordered successfully.' })
@@ -624,7 +629,7 @@ export async function importMenuHandler(
     if (!orgId) {
       return next(new Error('Authentication context not found. Organization ID is missing.'))
     }
-    await checkVenueAccess(orgId, venueId, req.authContext?.role || '')
+    await checkVenueAccess(orgId, venueId, req.authContext)
 
     const result = await menuCategoryService.importMenu(
       venueId,

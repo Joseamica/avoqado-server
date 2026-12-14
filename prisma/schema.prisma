@@ -614,6 +614,8 @@ model Venue {
   // CASH DRAWER
   // ==========================================
   cashDrawerSessions CashDrawerSession[]
+  /// Las cajas EXTRA de la sucursal (varias cajas, hz:de3ca3e4:D1). La «Caja principal» no tiene fila: es `cashRegisterId = null`.
+  cashRegisters      CashRegister[]
 
   // Máquina de efectivo (QuickPay Mini)
   cashMachineCloses       CashMachineClose[]
@@ -763,6 +765,10 @@ model Venue {
 
   // CRM propio: sólo en el venue del equipo de ventas de Avoqado
   crmTeam CrmTeam?
+
+  // Huella en lugar del PIN (hz:45c542ef:D1)
+  plantillasDactilares PlantillaDactilar[]
+  dactilarDeLaSucursal DactilarDeLaSucursal?
 
   @@unique([id, organizationId])
   @@index([organizationId])
@@ -1274,6 +1280,9 @@ model VenueSettings {
   shiftDuration             Int     @default(8) // hours
   enableShifts              Boolean @default(true) // Enable/disable shift system for venue
   cashReconciliationEnabled Boolean @default(false) // PRO + explicit opt-in; effective gate is server-owned
+  /// Fondo sugerido al abrir la «Caja principal» (varias cajas, D-M1). Null = sin sugerencia. Las cajas extra guardan el suyo en
+  /// `CashRegister.suggestedStartingAmount`: la principal no tiene fila propia.
+  fondoSugeridoCajaPrincipal Decimal? @db.Decimal(12, 2)
   requirePinLogin           Boolean @default(true)
   terminalPermissions       Json? // Permissions for terminal session when requirePinLogin=false
 
@@ -1789,6 +1798,9 @@ model StaffVenue {
 
   loyaltyPromotionsCreated LoyaltyPromotion[] @relation("LoyaltyPromotionCreatedBy")
 
+  /// Huella en lugar del PIN (hz:45c542ef:D1): su plantilla en esta sucursal, o la constancia si se quitó.
+  plantillaDactilar PlantillaDactilar?
+
   @@unique([venueId, posStaffId]) // Asegura que no se duplique posStaffId por venue
   @@unique([staffId, venueId]) // Un staff solo puede tener una relación por venue
   @@unique([venueId, pin]) // ✅ PIN único por venue
@@ -1797,6 +1809,58 @@ model StaffVenue {
   @@index([role])
   @@index([pin]) // ✅ Índice para búsquedas de PIN
   @@index([permissionSetId])
+}
+
+/// Huella en lugar del PIN (hz:45c542ef:D1): la plantilla del dedo de una persona en una sucursal, cifrada. Una por persona y
+/// sucursal. Quitarla no borra la fila: deja la constancia (plantilla y formato en null, `quitadaAt`) y sube `cambio`.
+/// Toda escritura (alta, quitada, baja) sube también `DactilarDeLaSucursal.version` en la misma transacción.
+/// La baja de la persona (`StaffVenue.active` o `Staff.active` a false) la quita un disparador de la base, y borrar la fila
+/// sube la versión (migración …_plantilla_dactilar). Un solo orden de candados en todo el sistema:
+/// Venue → Session → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal.
+model PlantillaDactilar {
+  id                 String     @id @default(cuid())
+  venueId            String
+  venue              Venue      @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  staffVenueId       String     @unique
+  staffVenue         StaffVenue @relation(fields: [staffVenueId], references: [id], onDelete: Cascade)
+  staffId            String
+  /// cuid del alta; lo pone el SERVIDOR al empezarla.
+  revision           String
+  /// Sube con cada alta, quitada o baja de esta persona.
+  cambio             Int        @default(1)
+  formato            String?
+  /// null = quitada (constancia). Nunca sale a un log, ActivityLog, el DASHBOARD ni el MCP.
+  plantillasCifradas Bytes?
+
+  registradaAt              DateTime?
+  registradaPorStaffVenueId String?
+  registradaPorNombre       String?
+  consentimientoVersion     String?
+  /// sha256 del texto del permiso ya lleno que la persona aceptó.
+  consentimientoSha256      String?
+  /// El texto del permiso ya lleno que la persona aceptó (el de `consentimientoSha256`), con la versión del aviso de privacidad.
+  consentimientoTexto       String?
+  /// La persona aceptó tecleando su PIN.
+  aceptadaConPinAt          DateTime?
+  registradaEnTerminalId    String?
+
+  quitadaAt              DateTime?
+  /// 'pos' | 'dashboard' | 'mcp' | 'baja'
+  quitadaPor             String?
+  quitadaPorStaffVenueId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([venueId, quitadaAt])
+}
+
+/// Huella en lugar del PIN (hz:45c542ef:D1): la versión de la lista de huellas de la sucursal. Su fila es el candado de altas,
+/// quitadas y bajas de la sucursal. Ningún disparador la inserta (borrar la sucursal no choca con su llave foránea).
+model DactilarDeLaSucursal {
+  venueId String @id
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  version Int    @default(0)
 }
 
 // ==========================================
@@ -2912,6 +2976,9 @@ model RawMaterial {
   // Costing
   costPerUnit    Decimal @db.Decimal(14, 8) // Current purchase price
   avgCostPerUnit Decimal @db.Decimal(14, 8) // Weighted average cost
+  /// IVA con que se COMPRA este insumo (hz:b269897f:D8). Aparte del IVA de venta de los productos. Sólo IVA_16, IVA_0 o EXENTO
+  /// (CHECK `RawMaterial_ivaCompra_ofrecido`, que Prisma no declara pero respeta: no lo quites).
+  ivaCompra IvaTratamiento @default(IVA_16)
 
   // Perishability
   perishable    Boolean @default(false)
@@ -3273,6 +3340,10 @@ model PurchaseOrderItem {
   productId     String?
   product       Product?     @relation(fields: [productId], references: [id], onDelete: Restrict)
 
+  /// Tasa de IVA que usó ESTE renglón (hz:b269897f:D8). NULL = renglón en modo cabecera: su IVA sale de `PurchaseOrder.taxRate`.
+  /// CHECK `PurchaseOrderItem_ivaCompra_ofrecido`: NULL, IVA_16, IVA_0 o EXENTO.
+  ivaCompra IvaTratamiento?
+
   // Quantities
   quantityOrdered  Decimal @db.Decimal(12, 3)
   quantityReceived Decimal @default(0) @db.Decimal(12, 3)
@@ -3297,6 +3368,10 @@ model PurchaseOrderItem {
   // Pricing
   unitPrice Decimal @db.Decimal(14, 8)
   total     Decimal @db.Decimal(12, 2)
+
+  // El renglón nació valuado con la tarifa de la línea (estado de ESE renglón, como el importe lo es del lote). NULL = renglón de hoy,
+  // sin marca (interruptor «lotes» apagado). El `omit` global de Prisma lo esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  valuedAtLineRate Boolean?
 
   notes String?
 
@@ -3549,6 +3624,14 @@ model RawMaterialMovement {
   // Cost impact
   costImpact Decimal? @db.Decimal(10, 4) // How this affected total cost
 
+  // Lo que acreditó un REGRESO (lo que un reembolso devuelve al inventario) de una venta nueva, aunque sea $0, en pesos y centavos; NULL en todo
+  // movimiento de hoy. `cogsCreditQuantity` es la cantidad que ese regreso tomó del fondo (`min(q, lo que quedaba)`: el fondo resta
+  // ésta y no la cantidad física) y `cogsCreditAfterReversal` dice si, al valuarse, su venta ya tenía la reversa aplicada. Las escriben
+  // sólo los escritores prendidos; el `omit` global de Prisma las esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  cogsCredit              Decimal? @db.Decimal(18, 2)
+  cogsCreditQuantity      Decimal? @db.Decimal(12, 3)
+  cogsCreditAfterReversal Boolean?
+
   // Batch tracking for FIFO
   batchId String?
   batch   StockBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
@@ -3730,6 +3813,11 @@ model StockBatch {
   // Costing (locked at time of receipt)
   costPerUnit Decimal @db.Decimal(14, 8) // Historical cost for FIFO accuracy
 
+  // Importe (en pesos y centavos) de lo que queda del lote. NULL = lote sin valuar: así están todos con el interruptor «lotes» apagado.
+  // Lo llena la carga del encendido y lo mueven sólo los escritores prendidos; el `omit` global de Prisma lo esconde de toda consulta
+  // de hoy (hz:77bc0e80:D41).
+  remainingValue Decimal? @db.Decimal(18, 2)
+
   // Dates
   receivedDate   DateTime // When this batch was received
   expirationDate DateTime? // Optional expiration date
@@ -3753,6 +3841,18 @@ model StockBatch {
   @@index([receivedDate]) // Critical for FIFO ordering (oldest first)
   @@index([expirationDate]) // For expiration tracking
   @@index([purchaseOrderItemId])
+}
+
+/// El interruptor y la marca de la carga de «lotes con importe» (hz:77bc0e80:D41): una fila por interruptor (`lotes`; la fila `deuda`
+/// llega en F4). `id` es el NOMBRE del interruptor (texto, no cuid). Las tres fechas son `timestamptz` a propósito: la carga las escribe
+/// con `clock_timestamp()` de la base, también desde `psql`, y una columna sin zona dependería de la zona de la sesión. Sin `createdAt`
+/// ni `updatedAt`. Todas nulas al nacer: `loadedAt` = la carga ya se hizo (desde ahí todo arranque es prendido), `boletoHasta` = hasta
+/// cuándo se puede cargar, `rescateEn` = cuándo lo borró el rescate. La migración inserta sólo la fila `lotes`.
+model ValuationSwitch {
+  id          String    @id
+  loadedAt    DateTime? @db.Timestamptz(3)
+  boletoHasta DateTime? @db.Timestamptz(3)
+  rescateEn   DateTime? @db.Timestamptz(3)
 }
 
 // ==========================================
@@ -3860,6 +3960,10 @@ model InterVenueTransferAllocation {
   sourceReceivedDate DateTime
   expirationDate     DateTime?
   allocationOrder    Int
+
+  // Importe que salió del lote de origen con lo despachado. NULL = traslado sin valuar (interruptor «lotes» apagado: hoy). Lo escribe
+  // sólo el despacho prendido; el `omit` global de Prisma lo esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  valueDispatched Decimal? @db.Decimal(18, 2)
 
   receiptLines InterVenueTransferReceiptLine[]
 
@@ -4169,6 +4273,11 @@ model Shift {
   /// Prisma no sabe expresar (migración `20260903030000_shift_one_open_per_venue`): es lo que
   /// garantiza UN turno abierto por negocio, que es la premisa de `turnoAbiertoDelNegocio`.
   cashDrawerSession CashDrawerSession?
+
+  /// Caja del turno (varias cajas, D-M1/D-M3). Null = «Caja principal». En la BASE, `Shift_venueId_open_key` sólo cubre los de
+  /// la principal (`… AND "cashRegisterId" IS NULL`) y `Shift_cashRegisterId_open_key` da UNO abierto por caja extra.
+  cashRegisterId String?
+  cashRegister   CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
 
   // Commission System
   commissionCalculations CommissionCalculation[]
@@ -5451,6 +5560,14 @@ model Payment {
   /// Folio (`referenceCC`, `AQ` + 12 `[0-9A-Z]`) del cobro en la máquina de efectivo QuickPay Mini que hizo este pago.
   /// Null = no lo cobró la máquina. Su cierre vive en `CashMachineClose` (mismo `venueId` + `referenceCC`).
   cashMachineRef  String?   @db.VarChar(32)
+  /// Caja en la que estaba el aparato AL COBRAR (varias cajas, D-M4: «lo ya cobrado nunca se mueve»). Null = «Caja principal».
+  /// Sin cascada: una caja se archiva, nunca se borra. Sin índice a propósito (la tabla es la más escrita; se lee por venue y fecha).
+  cashRegisterId  String?
+  cashRegister    CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  /// El aparato estaba en «Ninguna» al cobrar (D-M2): su efectivo no entra a ninguna caja.
+  sinCaja         Boolean   @default(false)
+  /// Hora del cobro en el aparato, si el SERVIDOR la sabe (D-M4). Null = hora desconocida: la red de seguridad no lo adopta.
+  horaDelCobro    DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -6481,6 +6598,14 @@ model Terminal {
   /// Minutos sin tocar la caja en reposo: sólo 1, 2, 5 o 10 (CHECK en la base).
   screenLockMinutes Int     @default(2)
 
+  /// Huella en lugar del PIN (hz:45c542ef:D1): el lector de huellas está activado en esta caja. Sólo las cajas activadas, de
+  /// la sucursal y no retiradas, reciben huellas. «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran.
+  dactilarActivadaAt              DateTime?
+  dactilarActivadaPorStaffVenueId String?
+  /// sha256 (hex) del secreto que el SERVIDOR le dio a la caja al activarla (`X-Dactilar-Caja`); el secreto nunca se guarda.
+  /// Reactivar lo cambia; «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran junto con la activación.
+  dactilarSecretoHash             String?
+
   customerDisplayRequest          Json?
   customerDisplayRequestVersion   Int       @default(0)
   customerDisplayRequestExpiresAt DateTime?
@@ -6521,6 +6646,13 @@ model Terminal {
   // Orders and payments processed by this terminal for sales reports
   orders   Order[]   @relation("OrderTerminal")
   payments Payment[] @relation("PaymentTerminal")
+
+  /// Caja del aparato (varias cajas, D-M1/D-M2). Null = «Caja principal». `sinCaja = true` = «Ninguna» (no maneja efectivo).
+  /// En la BASE, un CHECK impide `sinCaja` junto a una caja (`Terminal_sinCaja_sin_caja_check`). El default `false` es el seguro:
+  /// un aparato creado por un camino que no conoce la columna cae en la principal (pide caja; no esconde efectivo).
+  cashRegisterId String?
+  cashRegister   CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  sinCaja        Boolean       @default(false)
 
   // 🆕 Remote Command System (2025-11-30)
   // Device lock state for remote lock/unlock commands
@@ -8080,20 +8212,36 @@ model ProcessedStripeEvent {
   @@index([account])
 }
 
+/// Un error de dinero que no se pudo bloquear: un caso con negocio, responsable y plazo hasta cerrarse con la devolución hecha
+/// o el movimiento explicado (regla de dinero del método, hz:38974bf4:D2). La llave «regla + objeto» es
+/// `(stripeEventId, category)`: `stripeEventId` es la llave genérica del objeto, no sólo de Stripe. El disparador
+/// `money_anomaly_fill_venue` llena `venueId` desde el estado guardado o la reserva; `dueAt` y `owner` salen de la base.
 model MoneyAnomaly {
-  id            String    @id @default(cuid())
-  detectedAt    DateTime  @default(now())
-  category      String
-  reservationId String?
-  stripeEventId String?
-  expectedState Json
-  observedState Json
-  resolution    String?
-  resolvedAt    DateTime?
-  resolvedBy    String?
+  id             String    @id @default(cuid())
+  detectedAt     DateTime  @default(now())
+  category       String
+  reservationId  String?
+  stripeEventId  String?
+  expectedState  Json
+  observedState  Json
+  resolution     String?
+  resolvedAt     DateTime?
+  /// Id de la persona que lo cerró, o 'SYSTEM' si lo cerró el sistema al confirmar la devolución.
+  resolvedBy     String?
+  /// 'DEVUELTO' | 'EXPLICADO'. Nulo en los cierres viejos que no eran una devolución confirmada.
+  resolutionKind String?
+  venueId        String?
+  /// Pesos. Nulo cuando la fuente no lo guarda en una forma conocida (se ve el detalle).
+  amount         Decimal?  @db.Decimal(12, 2)
+  owner          String    @default("Avoqado")
+  dueAt          DateTime? @default(dbgenerated("(timezone('utc'::text, now()) + '3 days'::interval)"))
+  /// Cuándo se avisó por la alarma que venció sin cerrarse. Una sola vez por caso.
+  escalatedAt    DateTime?
 
   @@unique([stripeEventId, category])
   @@index([category, resolvedAt])
+  @@index([resolvedAt, dueAt])
+  @@index([venueId])
 }
 
 // ==========================================
@@ -17346,6 +17494,15 @@ model CashDrawerSession {
   /// lo único que se puede hacer con lo histórico). Postgres admite varios NULL en un único.
   shiftId         String?           @unique
   shift           Shift?            @relation(fields: [shiftId], references: [id])
+  /// Caja de la sesión (varias cajas, D-M1/D-M3). Null = «Caja principal». En la BASE, `CashDrawerSession_venueId_open_key` sólo
+  /// cubre las de la principal (`… AND "cashRegisterId" IS NULL`) y `CashDrawerSession_cashRegisterId_open_key` da UNA abierta por
+  /// caja extra.
+  cashRegisterId  String?
+  cashRegister    CashRegister?     @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  /// hz:de3ca3e4:D1 (plan v12 §6, B8): «Métodos de pago» del corte, foto tomada en la MISMA transacción que firma con conteo
+  /// (efectivo de la gaveta, «Efectivo · máquina» y los demás métodos). Null = corte de antes de la foto: se lee con la consulta de hoy.
+  /// Los totales del turno que lee la TPV no salen de aquí.
+  desgloseAlFirmar Json?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
@@ -17359,19 +17516,19 @@ model CashDrawerSession {
 }
 
 model CashDrawerEvent {
-  id        String              @id @default(cuid())
-  sessionId String
-  session   CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  venueId   String
-  type      CashDrawerEventType
-  amount    Decimal             @db.Decimal(12, 2)
-  note      String?
-  staffId   String
-  staffName String
-  orderId   String?
+  id                 String              @id @default(cuid())
+  sessionId          String
+  session            CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  venueId            String
+  type               CashDrawerEventType
+  amount             Decimal             @db.Decimal(12, 2)
+  note               String?
+  staffId            String
+  staffName          String
+  orderId            String?
   /// Redondeo de efectivo (spec 2026-11-27): la parte de `amount` de un CASH_SALE que es ajuste de redondeo y no venta. Ya va
   /// sumada en `amount`; aparte para que el corte enseñe «Redondeo de efectivo». 0 en lo demás.
-  cashRoundingAmount Decimal @default(0) @db.Decimal(10, 2)
+  cashRoundingAmount Decimal             @default(0) @db.Decimal(10, 2)
   /// Llave de idempotencia generada por el POS: el UUID con el que la app guarda el evento
   /// en su base local (Android: `CashDrawerEventEntity.id`). Las apps mandan los eventos a
   /// `/sync` en lote, fire-and-forget y sin cola de reintento; si la respuesta se pierde,
@@ -17379,11 +17536,56 @@ model CashDrawerEvent {
   /// cajón quedaba con dinero que nunca existió, con el arqueo dándolo por bueno.
   /// Nullable a propósito: una app vieja que no la manda sigue sincronizando igual
   /// (Postgres permite varios NULL en un índice único), sólo sin la protección.
-  localId   String?
-  createdAt DateTime            @default(now())
+  localId            String?
+  /// hz:de3ca3e4:D1 (v10.2, P2): entró a una sesión que, bajo su candado de fila, ya estaba CERRADA (con o sin conteo). Lo pone quien
+  /// escribe, al escribir; nunca se deduce después por la hora. Con conteo es «Llegó después de firmar»; sin conteo, «después del cierre».
+  posteriorAlCierre  Boolean             @default(false)
+  /// Cuándo constó el aviso al gerente de este movimiento posterior. Null con `posteriorAlCierre` = aviso pendiente (índice parcial
+  /// `CashDrawerEvent_posteriorAlCierre_pendiente_idx`, escrito a mano en su migración: Prisma no lo puede expresar).
+  avisadoAt          DateTime?
+  /// hz:de3ca3e4:D1 (plan v12 §8, B4): a quiénes (staffId) ya les llegó el aviso de este movimiento posterior. Se escribe en la misma
+  /// transacción que su fila del buzón; cuando constan todos, `avisadoAt`. Arranca con quienes ya recibieron el aviso de «sin corte».
+  avisadosA          String[]            @default([])
+  /// El aparato del POS (ANDROID/WINDOWS) que subió el ingreso o retiro (`/pay-in`, `/pay-out`, `/sync`): su `X-Device-ID`, como
+  /// `Order.createdByDeviceUid`. Null si no se conoce (app vieja, panel, TPV).
+  createdByDeviceUid String?
+  createdAt          DateTime            @default(now())
 
   @@unique([venueId, localId])
   @@index([sessionId])
+}
+
+/// Una caja EXTRA de la sucursal (varias cajas por sucursal, spec 2026-12-03, D-M1). La «Caja principal» NO tiene fila: en
+/// `CashDrawerSession`, `Shift`, `Terminal` y `Payment`, `cashRegisterId = null` es la principal, así el historial y los caminos
+/// que no conocen la columna siguen en ella. Una caja no se borra: se archiva (`archivedAt`) y su historial queda.
+model CashRegister {
+  id                      String    @id @default(cuid())
+  venueId                 String
+  venue                   Venue     @relation(fields: [venueId], references: [id])
+  name                    String
+  /// Fondo sugerido al abrir esta caja. Null = sin sugerencia.
+  suggestedStartingAmount Decimal?  @db.Decimal(12, 2)
+  archivedAt              DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  sessions  CashDrawerSession[]
+  shifts    Shift[]
+  terminals Terminal[]
+  payments  Payment[]
+
+  @@unique([venueId, name])
+  @@index([venueId])
+}
+
+/// hz:de3ca3e4:D1 (salida A): el número de las cajas de una sucursal. Sube en la MISMA transacción que cada cambio a lo que ve el
+/// sondeo del POS (una gaveta que abre o cierra, la caja de un aparato), como su última escritura (`subirVersionDeCajas`): así sube
+/// en el orden en que se guardan los cambios, y el POS obedece a la foto de número más alto. Sin relación con `Venue` a propósito: la
+/// llave foránea tomaba la fila del negocio y se cruzaba con la limpieza de demos (Codex plan r1 #2).
+model CashRegisterStateVersion {
+  venueId   String   @id
+  version   BigInt
+  updatedAt DateTime @default(now())
 }
 
 // ==========================================
@@ -19110,6 +19312,25 @@ model McpToolCall {
   @@index([venueId, createdAt])
   @@index([staffId, createdAt])
   @@map("mcp_tool_calls")
+}
+
+// Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).
+model McpFeedback {
+  id        String   @id @default(cuid())
+  staffId   String // quien lo mandó (de la conexión OAuth)
+  orgId     String?
+  venueId   String? // sucursal de la que hablaba, si la dio
+  clientId  String? // app OAuth (ChatGPT, Claude…)
+  toolName  String? // herramienta que falló
+  errorRef  String? // la `ref` del error genérico (instrument.ts) para unirlo con McpToolCall y BetterStack
+  goal      String // qué quería lograr el usuario
+  expected  String?
+  happened  String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([staffId, createdAt])
+  @@map("mcp_feedback")
 }
 
 // ─── Facturación CFDI 4.0 ───────────────────────────────────────────────

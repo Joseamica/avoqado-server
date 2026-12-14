@@ -4,6 +4,7 @@ import { extensionCancellableReads, extensionCancellableTransactions } from './r
 import { buildDatasourceUrl } from './datasourceUrl'
 import { extensionAparatoDelPos } from './aparatoDelPos'
 import { extensionVentasApagadas } from './ventasApagadas'
+import { SIN_DOCUMENTOS_KYC } from './documentosKyc'
 
 /**
  * Prisma Client Singleton
@@ -35,10 +36,27 @@ const datasourceUrl = buildDatasourceUrl()
 // we did not enumerate; internal H1 readers can override with select/omit=false.
 // Terminal: the Windows POS drawing report (hz:a5fa2439:D1) stays out of every
 // existing Terminal response; only its own readers ask for it.
+// «Lotes con importe» (hz:77bc0e80:D41): hasta la fase F3 ninguna consulta de hoy debe devolver las seis columnas nuevas del importe
+// (interruptor apagado = respuestas idénticas a hoy, también las de los modelos anidados que no enumeramos). Sólo los escritores
+// prendidos y la carga las piden, con `omit: { …: false }`, `select` o SQL.
 const serverOnlyOmit = {
   product: { createdById: true },
-  venue: { catalogGovernanceEnforcedAt: true },
+  // Llaves de Google Business Profile (hz:b82ca1b7:D1): nunca salen en una respuesta; sólo googleBusinessProfile.service las pide con select.
+  // Ligas del KYC y posConfig (hz:9ec1f8a5:D2): tampoco salen; el KYC las pide con omit: CON_DOCUMENTOS_KYC (utils/documentosKyc).
+  venue: {
+    catalogGovernanceEnforcedAt: true,
+    googleAccessToken: true,
+    googleRefreshToken: true,
+    posConfig: true,
+    ...SIN_DOCUMENTOS_KYC,
+  },
   terminal: { deviceDiagnostics: true },
+  // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
+  plantillaDactilar: { plantillasCifradas: true },
+  stockBatch: { remainingValue: true },
+  interVenueTransferAllocation: { valueDispatched: true },
+  rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
+  purchaseOrderItem: { valuedAtLineRate: true },
 } as const
 
 // Prisma encodes global omit in the client's generic type, which otherwise

@@ -1,4 +1,5 @@
 import { Decimal } from '@prisma/client/runtime/library'
+import type { IvaTratamiento } from '@/services/fiscal/ivaTratamiento'
 
 /**
  * Los totales de una orden de compra, calculados en UN SOLO lugar.
@@ -86,4 +87,108 @@ export function purchaseOrderHeaderOverflow({ subtotal, taxAmount, commission, t
     purchaseOrderAmountOverflow('comisión', commission) ??
     purchaseOrderAmountOverflow('total', totalAmount)
   )
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// D8 · IVA de compra por renglón (hz:b269897f:D8, spec §5.1 y §5.2). Todo lo de arriba (D51) queda igual.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Los tres tratamientos de compras los fija la base con el CHECK `PurchaseOrderItem_ivaCompra_ofrecido` / `RawMaterial_ivaCompra_ofrecido`:
+ * compras no crece sola si ventas algún día ofrece IVA_8. Con el `Extract`, un renombre en el enum rompe la compilación.
+ */
+export type IvaCompra = Extract<IvaTratamiento, 'IVA_16' | 'IVA_0' | 'EXENTO'>
+export const IVAS_DE_COMPRA: readonly IvaCompra[] = ['IVA_16', 'IVA_0', 'EXENTO']
+
+export const esIvaCompra = (valor: unknown): valor is IvaCompra => (IVAS_DE_COMPRA as readonly unknown[]).includes(valor)
+
+/** IVA_16 → 0.16; IVA_0 y EXENTO → 0 (mismo importe: sólo cambia lo que dice el documento). */
+export function tasaDeCompra(iva: IvaCompra): Decimal {
+  if (iva === 'IVA_16') return new Decimal('0.16')
+  if (iva === 'IVA_0' || iva === 'EXENTO') return new Decimal(0)
+  throw new Error(`Tratamiento de IVA de compra desconocido: ${String(iva)}`)
+}
+
+export type FilaPorTasa = { tasa: Decimal; base: Decimal; importe: Decimal }
+
+/**
+ * La cuenta de una orden por renglón. IVA = Σ por tasa DISTINTA de round2(Σ importes de esa tasa × tasa): con una sola tasa
+ * da lo mismo que D51 (`calcularTotalesDeOrden`) y con varias no pierde ni inventa centavos por redondear renglón a renglón.
+ * Se agrupa por el VALOR de la tasa y no por el enum: IVA_0 y EXENTO son ambos 0 y comparten fila y redondeo.
+ * `taxRate` es la que se guarda en la cabecera para los lectores viejos: la tasa común si hay una; si no, la efectiva
+ * (con subtotal 0, la mayor presente).
+ */
+export function calcularTotalesPorRenglon(
+  items: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string; ivaCompra: IvaCompra }>,
+  commissionRate: Decimal | number | null | undefined,
+): {
+  subtotal: Decimal
+  taxAmount: Decimal
+  commission: Decimal
+  totalAmount: Decimal
+  taxRate: Decimal
+  porTasa: FilaPorTasa[]
+} {
+  const bases = new Map<string, { tasa: Decimal; base: Decimal }>()
+  for (const item of items) {
+    const tasa = tasaDeCompra(item.ivaCompra)
+    const clave = tasa.toString()
+    const fila = bases.get(clave) ?? { tasa, base: new Decimal(0) }
+    fila.base = fila.base.add(importeDelRenglon(item))
+    bases.set(clave, fila)
+  }
+  const porTasa = [...bases.values()]
+    .sort((a, b) => b.tasa.comparedTo(a.tasa))
+    .map(({ tasa, base }) => ({ tasa, base, importe: importeDeTasa(base, tasa) }))
+
+  const subtotal = porTasa.reduce((suma, fila) => suma.add(fila.base), new Decimal(0))
+  const taxAmount = porTasa.reduce((suma, fila) => suma.add(fila.importe), new Decimal(0))
+  const commission = importeDeTasa(subtotal, commissionRate)
+
+  let taxRate: Decimal
+  if (porTasa.length === 0) taxRate = new Decimal(0)
+  else if (porTasa.length === 1 || subtotal.isZero())
+    taxRate = porTasa[0].tasa // la mayor: van de mayor a menor
+  else taxRate = tasaComoSeGuarda(taxAmount.div(subtotal))
+
+  return { subtotal, taxAmount, commission, totalAmount: subtotal.add(taxAmount).add(commission), taxRate, porTasa }
+}
+
+/** Lo que se lee de la base de una orden (Decimal, número o texto, como llegue). */
+export type OrdenParaLeer = {
+  taxAmount: Decimal | number | string
+  taxRate: Decimal | number | string
+  commissionRate?: Decimal | number | string | null
+  items: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string; ivaCompra: string | null }>
+}
+
+/**
+ * Spec §5.1 «Al leer»: la orden está POR RENGLÓN sólo si (a) todos sus renglones traen un `ivaCompra` de compras, (b) la cuenta
+ * por tasa da exactamente el `taxAmount` guardado y (c) su `taxRate` es exactamente la derivada (a 4 decimales). Si no, se lee
+ * en cabecera con lo guardado: (b) y (c) delatan una vuelta atrás a D51 que cambió la cabecera sin limpiar los renglones.
+ * Un solo juez para todos los lectores.
+ */
+export function ordenPorRenglon(order: OrdenParaLeer): boolean {
+  if (order.items.length === 0) return false
+  const items: Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string; ivaCompra: IvaCompra }> = []
+  for (const item of order.items) {
+    if (!esIvaCompra(item.ivaCompra)) return false
+    items.push({ unitPrice: item.unitPrice, quantityOrdered: item.quantityOrdered, ivaCompra: item.ivaCompra })
+  }
+  const calculada = calcularTotalesPorRenglon(items, order.commissionRate == null ? 0 : new Decimal(order.commissionRate))
+  return new Decimal(order.taxAmount).equals(calculada.taxAmount) && tasaComoSeGuarda(order.taxRate).equals(calculada.taxRate)
+}
+
+/**
+ * El desglose por tasa que enseñan el detalle y el PDF: por tasa si la orden va por renglón; si no, UNA fila con lo guardado
+ * en la cabecera (su tasa, su subtotal y su impuesto).
+ */
+export function desgloseDeLaOrden(order: OrdenParaLeer & { subtotal: Decimal | number | string }): FilaPorTasa[] {
+  if (ordenPorRenglon(order)) {
+    return calcularTotalesPorRenglon(
+      order.items as Array<{ unitPrice: Decimal | number | string; quantityOrdered: Decimal | number | string; ivaCompra: IvaCompra }>,
+      0,
+    ).porTasa
+  }
+  return [{ tasa: tasaComoSeGuarda(order.taxRate), base: new Decimal(order.subtotal), importe: new Decimal(order.taxAmount) }]
 }

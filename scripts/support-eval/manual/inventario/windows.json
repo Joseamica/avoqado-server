@@ -972,7 +972,7 @@
       "nombre": "Cobrar {total}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:457",
       "quienLaVe": "Quien ve Cobrar (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:56) con artículos en el carrito; el botón dice «Cobrar $total». En Windows también con F12 (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:673).",
-      "paginas": ["windows/cobro/cobrar-en-efectivo", "windows/cobro/cobrar-con-terminal", "windows/cobro/cobrar-con-el-teclado"]
+      "paginas": ["windows/cobro/cobrar-en-efectivo", "windows/cobro/cobrar-con-terminal", "windows/cobro/cobrar-con-el-teclado", "windows/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-en-efectivo",
@@ -1250,7 +1250,9 @@
       "nombre": "Crear transferencia",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt:140",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583); se guarda con «Crear transferencia» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt:261).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-transferencia",
@@ -1258,7 +1260,9 @@
       "nombre": "Enviar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:219",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia»; ahí también «Completar» y «Cancelar» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231, :210).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/completar-transferencia",
@@ -1266,7 +1270,9 @@
       "nombre": "Completar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/cancelar-transferencia",
@@ -1274,7 +1280,9 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:210",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/solicitar-traslado-entre-sucursales",
@@ -1282,7 +1290,9 @@
       "nombre": "Nueva solicitud",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:123",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Traslados» (entre sucursales); leerlos pide inventory-transfers:read, respaldo MANAGER+ (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:405).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/pedir-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/imprimir-lista-de-inventario",
@@ -1338,7 +1348,9 @@
       "nombre": "Aprobar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:359",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (respaldo MANAGER+, RoleManager.canDecideInventoryTransfers, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:409-410; app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/rechazar-traslado",
@@ -1346,7 +1358,7 @@
       "nombre": "Rechazar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:354",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": ["windows/inventario/recibir-traslado"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/despachar-traslado",
@@ -1354,7 +1366,9 @@
       "nombre": "Despachar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:362",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-traslado",
@@ -1362,7 +1376,7 @@
       "nombre": "Recibir…",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:365",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve`; «Confirmar recepción» (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:706).",
-      "paginas": []
+      "paginas": ["windows/inventario/recibir-traslado"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/cancelar-traslado",
@@ -1370,7 +1384,9 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:349",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273); confirma con «Cancelar traslado» (:374).",
-      "paginas": []
+      "paginas": [
+        "windows/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "nav:MainTab.MORE.route",
@@ -1745,7 +1761,7 @@
       "nombre": "Abrir caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt:106",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270); pide «Monto inicial ($)» (:80). Sin turno abierto la pantalla ofrece «Abrir caja» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:855).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/registrar-ingreso-de-efectivo",
@@ -1777,7 +1793,7 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:173",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), con el turno abierto (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1080); pide «Conteo real ($)» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:134).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/imprimir-corte",
@@ -1785,7 +1801,7 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:135). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",
@@ -3098,6 +3114,59 @@
       "origen": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt:19",
       "quienLaVe": "Quien abre Mesas con servicio de mesas (TABLE_SERVICE, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:167); lo ajusta en el panel quien tiene `tables:configure`.",
       "paginas": ["windows/mesas/colores-de-mesa-por-tiempo"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/lector-de-huellas",
+      "tipo": "accion",
+      "nombre": "Lector de huellas",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:165",
+      "quienLaVe": "Sólo en WINDOWS, todos los que entran a Más › Ajustes, en «Hardware y aparatos» (app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:164-170); dice si el lector está «Conectado» y deja elegirlo (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:141). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/activar-lector-de-huellas",
+      "tipo": "accion",
+      "nombre": "Activar en esta caja",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:132",
+      "quienLaVe": "En «Lector de huellas» con la caja sin activar; con internet y teams:update o la autorización de un encargado (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:346-353). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/registrar-huella",
+      "tipo": "accion",
+      "nombre": "Registrar huella",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:124",
+      "quienLaVe": "En «Lector de huellas» con la caja activada y el lector «Conectado» (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:126); con internet y teams:update o la autorización de un encargado al «Aceptar» (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:478-486). La persona acepta el aviso con su PIN. Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/quitar-huella",
+      "tipo": "accion",
+      "nombre": "Quitar (huella)",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLector.kt:119",
+      "quienLaVe": "En «Lector de huellas», junto a cada persona de «Con huella en esta sucursal»; con internet y teams:update o la autorización de un encargado (app/src/main/java/com/avoqado/pos/dactilar/ajustes/PaginaDelLectorViewModel.kt:377-385). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/registrar-huellas"
+      ]
+    },
+    {
+      "id": "extra:dedo-en-el-teclado-de-pin",
+      "tipo": "pantalla",
+      "nombre": "Pon tu dedo o escribe tu PIN",
+      "origen": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt:118",
+      "quienLaVe": "Cualquiera con huella registrada, en los teclados de PIN de «Cambiar usuario», «Se necesita autorización» y «Autorizar retiro», la pantalla bloqueada y el «Reloj checador», con el lector listo, la caja activada y huellas en la sucursal (app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt:106-110). Rama feat/huella-dactilar-windows (8a85b302), posterior a la ref de este inventario: no existe en las versiones vivas y sus páginas llevan versionMin.",
+      "paginas": [
+        "windows/personal/entrar-con-la-huella",
+        "windows/personal/cambiar-de-usuario",
+        "windows/personal/bloqueo-de-pantalla",
+        "windows/personal/checar-entrada-y-salida"
+      ]
     },
     {
       "id": "extra:sucursal-sin-ventas",

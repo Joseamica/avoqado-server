@@ -296,6 +296,10 @@ const WRITERS: Record<string, Writer> = {
     class: 'METADATA',
     reason: 'platform order closed by status and dates only; the raw UPDATE rechecks decision B without writing money columns',
   },
+  'src/services/shared/versionDeLaCuenta.ts#subirVersionDeLaCuenta': {
+    class: 'METADATA',
+    reason: 'hz:e313e873:D1: only bumps Order.version (UPDATE … SET version = version + 1); its caller already holds the Order lock',
+  },
   // ── TPV line and inline-discount writers (T2) ─────────────────────────────────────────────────
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder': {
     class: 'LOCKED',
@@ -557,6 +561,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceCharges',
       'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
       'src/services/mobile/order.mobile.service.ts#updateOrderDetailsInTransaction',
+      // D3 (Codex r8 #2, hz:bfdfe409:D3): la ronda del POS sincroniza el cargo automático dentro de su transacción, ya con el candado.
+      'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
     ],
     proof: T1('syncAutomaticServiceCharges'),
   },

@@ -550,7 +550,9 @@ describe('🔴 D2: el banco pide autenticar el primer cobro', () => {
  * nunca días contados desde ahora) y con `discounts` explícitos (b2-r9 #1). Sin esas opciones, el cuerpo de siempre.
  */
 describe('B2: el fin de prueba del comprobante y los descuentos explícitos', () => {
-  const FIN = new Date('2026-12-25T12:34:56.789Z')
+  // Relativa a hoy: una fecha fija caduca y `createPlanSubscription` rechaza un fin de prueba ya pasado (hz:a029cb6b:D22).
+  // Los 789 ms conservan el caso de un instante que no cae en segundo exacto.
+  const FIN = new Date(Math.floor(Date.now() / 1000) * 1000 + 30 * 24 * 60 * 60 * 1000 + 789)
   const errorDeAutenticacion = () =>
     Object.assign(new Error('Payment for this subscription requires additional user action…'), {
       type: 'StripeCardError',
@@ -648,7 +650,8 @@ describe('B2: el fin de prueba del comprobante y los descuentos explícitos', ()
  * tarjeta, Stripe la cancela (`missing_payment_method: 'cancel'`). La metadata `sinTarjeta: 'true'` es la que la reconoce.
  */
 describe('B2 Task 6: la prueba sin tarjeta', () => {
-  const FIN = new Date('2026-12-09T16:00:00.000Z')
+  // Relativa a hoy, por lo mismo que la de arriba: la fija venció el 9-dic y dejó en rojo todo el CI (hz:a029cb6b:D22).
+  const FIN = new Date(Math.floor(Date.now() / 1000) * 1000 + 14 * 24 * 60 * 60 * 1000)
   const base = (extra: Partial<CreatePlanSubscriptionInput> = {}): CreatePlanSubscriptionInput => ({
     venueId: 'v1',
     customerId: 'cus_1',

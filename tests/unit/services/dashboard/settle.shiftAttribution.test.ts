@@ -186,6 +186,8 @@ describe('settleOrder — turno y señal atómica', () => {
     prismaMock.$transaction.mockImplementationOnce(async (callback: any) => {
       const staged = { payments: [...committed.payments], audits: [...committed.audits] }
       const tx = {
+        // hz:de3ca3e4:D1: el ayudante de la caja del cobro busca la gaveta abierta; en esta prueba no hay ninguna.
+        cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
         $queryRaw: jest.fn().mockResolvedValue([]),
         // Pedidos en línea fase 2 (T8): la guarda de tarjeta lee el pedido en línea de la cuenta; aquí no hay ninguno.
         onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -247,6 +249,8 @@ describe('settleOrder — turno y señal atómica', () => {
     prismaMock.$transaction.mockImplementationOnce(async (callback: any) => {
       const staged = { payments: [...committed.payments], audits: [...committed.audits] }
       const tx = {
+        // hz:de3ca3e4:D1: el ayudante de la caja del cobro busca la gaveta abierta; en esta prueba no hay ninguna.
+        cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
         $queryRaw: jest.fn().mockResolvedValue([]),
         // Pedidos en línea fase 2 (T8): la guarda de tarjeta lee el pedido en línea de la cuenta; aquí no hay ninguno.
         onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -359,6 +363,8 @@ describe('settleCustomerBalance — un claim por cada Payment ganador', () => {
       version: 1,
     })
     const makeTx = (name: TxName) => ({
+      // hz:de3ca3e4:D1: el ayudante de la caja del cobro busca la gaveta abierta; en esta prueba no hay ninguna.
+      cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
         if (!sql.join('?').includes('"Order"')) return []
         if (Array.isArray(values[1])) {

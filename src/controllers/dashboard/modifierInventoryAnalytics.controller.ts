@@ -11,12 +11,13 @@ import { Request, Response, NextFunction } from 'express'
 import * as modifierAnalyticsService from '../../services/dashboard/modifierInventoryAnalytics.service'
 import logger from '../../config/logger'
 import { ForbiddenError } from '../../errors/AppError'
+import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
 
 // Helper to validate tenant isolation
-function validateVenueAccess(req: Request, venueId: string): void {
+async function validateVenueAccess(req: Request, venueId: string): Promise<void> {
   const authContext = (req as any).authContext
-  // OWNER and SUPERADMIN can access any venue in their org
-  if (authContext.role === 'OWNER' || authContext.role === 'SUPERADMIN') {
+  // OWNER and SUPERADMIN can access any venue in their org (el SUPERADMIN, sólo si la base lo confirma: hz:0817eb11:D6)
+  if (authContext.role === 'OWNER' || (await esSuperadminDeLaSesion(authContext))) {
     return
   }
   // Other roles must match the venue they're assigned to
@@ -36,7 +37,7 @@ export async function getModifierUsageStatsHandler(
 ): Promise<void> {
   try {
     const { venueId } = req.params
-    validateVenueAccess(req, venueId)
+    await validateVenueAccess(req, venueId)
 
     const { startDate, endDate, modifierGroupId, limit } = req.query
 
@@ -64,7 +65,7 @@ export async function getModifierUsageStatsHandler(
 export async function getModifiersLowStockHandler(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    validateVenueAccess(req, venueId)
+    await validateVenueAccess(req, venueId)
 
     const lowStock = await modifierAnalyticsService.getModifiersLowStock(venueId)
 
@@ -90,7 +91,7 @@ export async function getModifierInventorySummaryHandler(
 ): Promise<void> {
   try {
     const { venueId } = req.params
-    validateVenueAccess(req, venueId)
+    await validateVenueAccess(req, venueId)
 
     const { startDate, endDate } = req.query
 
@@ -120,7 +121,7 @@ export async function getModifiersWithInventoryHandler(
 ): Promise<void> {
   try {
     const { venueId } = req.params
-    validateVenueAccess(req, venueId)
+    await validateVenueAccess(req, venueId)
 
     const { includeInactive, groupId } = req.query
 

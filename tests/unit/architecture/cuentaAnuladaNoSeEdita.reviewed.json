@@ -570,5 +570,10 @@
   },
   "services/wallet/redeemStampReward.service.ts#canjearPremioEnTx": {
     "clase": "EDITOR"
+  },
+  "services/shared/versionDeLaCuenta.ts#subirVersionDeLaCuenta": {
+    "clase": "EXCEPCION",
+    "categoria": "PLATAFORMA",
+    "motivo": "hz:e313e873:D1: sólo sube la versión (no cambia productos ni importes); su único llamador es el retiro de reparto (PLATAFORMA). Subir la versión de una anulada no la edita: hace que quien la tenga abierta relea."
   }
 }

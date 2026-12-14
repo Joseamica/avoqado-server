@@ -37,7 +37,7 @@ it('lee renglones y filas con el tx y escribe el reparto que cambió; nada con e
   expect(tx.orderDiscount.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orderId: 'o1' } }))
   expect(tx.orderDiscount.update).toHaveBeenCalledWith({
     where: { id: 'od' },
-    data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { a: 1000 } } },
+    data: { reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { a: 1000 }, sobreLoRebajado: true } },
   })
   expect(prismaMock.orderDiscount.update).not.toHaveBeenCalled()
 })

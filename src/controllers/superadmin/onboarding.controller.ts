@@ -15,7 +15,7 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import { exigirQueSePuedaConceder } from '@/services/access/concederPlan'
 import { planesPedidos } from '@/services/access/concederPlanDecision'
 import { ConflictError } from '@/errors/AppError'
-import { Prisma, AccountType, StaffRole, OrgRole, InvitationStatus } from '@prisma/client'
+import { Prisma, AccountType, StaffRole, InvitationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { generateSlug, validateSlug } from '@/utils/slugify'
 import { bulkCreateSettlementConfigurations } from '@/services/superadmin/settlementConfiguration.service'
@@ -32,8 +32,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { addDays } from 'date-fns'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
-import crypto from 'crypto'
 import { parseLinkedWizard } from '@/services/document-requests/wizardInput'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import {
   Selection,
   parseSelection,
@@ -212,6 +212,10 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
               slug: orgSlug,
               email: payload.organization.email!,
               phone: payload.organization.phone!,
+              // El alta la hizo el SUPERADMIN: sin esto el panel manda a la dueña al asistente de alta propia, que
+              // puede crearle OTRA sucursal, y Google le abre la sesión de alta (hz:77148fd2:D1, Codex r2 #1 y #4).
+              // Igual que los negocios demo y el del equipo de ventas.
+              onboardingCompletedAt: new Date(),
             },
           })
           orgId = org.id
@@ -488,6 +492,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
             model: payload.terminal.model || '',
             name: payload.terminal.name || `Terminal ${payload.terminal.serialNumber}`,
             type: 'TPV_ANDROID',
+            sinCaja: (await cajaPorDefectoDelNegocio(prisma, venueId, 'TPV_ANDROID')).sinCaja,
             status: 'ACTIVE',
             // If a merchant account was linked, attach it to the terminal
             ...(payload.pricing?.merchantAccountId ? { assignedMerchantIds: [payload.pricing.merchantAccountId] } : {}),
@@ -557,7 +562,11 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
     // ─── Step 5a: Team Invitations ─────────────────────────────
     if (payload.team?.owner) {
       try {
-        const allInvites = [{ ...payload.team.owner, role: payload.team.owner.role || 'OWNER' }, ...(payload.team.additionalStaff || [])]
+        // En minúsculas, como toda cuenta: con una mayúscula no se encontraba la que ya existe y se creaba otra (hz:77148fd2:D1).
+        const allInvites = [
+          { ...payload.team.owner, role: payload.team.owner.role || 'OWNER' },
+          ...(payload.team.additionalStaff || []),
+        ].map(i => ({ ...i, email: i.email.trim().toLowerCase() }))
         // hz:f26b3afc:D4: un usuario demo tiene contraseña pública, y este paso da la membresía ANTES de aceptar (Codex r1).
         const correoDemo = allInvites.find(i => esCorreoDemo(i.email))
         if (correoDemo) throw new BadRequestError(`${correoDemo.email} es un usuario de demostración: no se puede invitar a un negocio`)
@@ -572,10 +581,16 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
         })
 
         for (const invite of allInvites) {
-          const token = crypto.randomBytes(32).toString('hex')
           const expiresAt = addDays(new Date(), 7)
 
-          // Create or find staff record
+          // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
+          // Antes quedaba dueña de la organización desde su sesión de siempre, sin haber aceptado (Codex r7 #1,
+          // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL y SIN membresía (hz:77148fd2:D1): no puede entrar, y una
+          // invitación cancelada o vencida no deja nada que cuente como dueña ni que Soporte pueda revivir. La membresía
+          // nace al aceptar (`acceptInvitation` la crea con el rol de la invitación, como primaria).
+          // Sólo en minúsculas exactas, como el login del panel, del POS y de la TPV: una cuenta vieja guardada con
+          // mayúsculas no entra a ningún lado, así que reutilizarla dejaba a la dueña sin poder entrar; y buscar «sin
+          // distinguir mayúsculas» con Prisma es ILIKE, donde «_» y «%» son comodines (hz:77148fd2:D1, revisión de publicar).
           let staff = await prisma.staff.findUnique({ where: { email: invite.email } })
           if (!staff) {
             staff = await prisma.staff.create({
@@ -583,32 +598,16 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
                 email: invite.email,
                 firstName: invite.firstName,
                 lastName: invite.lastName,
+                active: false,
+                emailVerified: false,
               },
             })
           }
 
-          // Ensure StaffOrganization exists
-          const existingStaffOrg = await prisma.staffOrganization.findUnique({
-            where: {
-              staffId_organizationId: { staffId: staff.id, organizationId },
-            },
-          })
-          if (!existingStaffOrg) {
-            await prisma.staffOrganization.create({
-              data: {
-                staffId: staff.id,
-                organizationId,
-                role: invite.role === 'OWNER' ? OrgRole.OWNER : OrgRole.MEMBER,
-                isPrimary: true,
-              },
-            })
-          }
-
-          // Create invitation
-          await prisma.invitation.create({
+          // El código lo pone la base (cuid), como en el panel: el formulario sólo acepta ése (hz:77148fd2:D1).
+          const invitation = await prisma.invitation.create({
             data: {
               email: invite.email,
-              token,
               type: invite.role === 'OWNER' || invite.role === 'ADMIN' ? 'VENUE_ADMIN' : 'VENUE_STAFF',
               status: InvitationStatus.PENDING,
               role: invite.role as StaffRole,
@@ -620,7 +619,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
           })
 
           // Send email
-          const inviteLink = `${process.env.DASHBOARD_URL || 'https://dashboard.avoqado.io'}/invitations/${token}`
+          const inviteLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/invite/${invitation.token}`
           try {
             await emailService.sendTeamInvitation(invite.email, {
               inviterName: 'Superadmin',

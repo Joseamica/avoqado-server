@@ -108,7 +108,10 @@ import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { claimPaymentEffects, runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 import { readShiftPaymentsForClose } from '@/services/tpv/shift.tpv.service'
 import { deleteShift } from '@/services/dashboard/shift.dashboard.service'
+import { calculateExpectedAmount } from '@/services/mobile/cash-drawer.mobile.service'
+import { avisosNuevosDeCaja } from '../../helpers/avisosDeCaja'
 import { claimShiftForCapturedPayment, ventaDeLaColaEnTx } from '@/services/shared/paymentShiftClaim'
+import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 
 const express = require('express') as typeof import('express')
 const request = require('supertest') as typeof import('supertest')
@@ -279,8 +282,23 @@ afterAll(async () => {
 
 const conciliaciones = (venueId: string) =>
   prisma.activityLog.findMany({ where: { venueId, action: 'PAYMENT_WITHOUT_SHIFT' }, orderBy: { createdAt: 'asc' }, take: 10 })
-const avisos = (venueId: string) => prisma.paymentEffect.findMany({ where: { venueId, kind: 'AVISO_TURNO_CERRADO' }, take: 10 })
+// hz:de3ca3e4:D1 (plan v12 §8): el aviso de la venta apartada es el nuevo («llegó después» o «sin corte»), del barrido del conciliador.
+const avisos = avisosNuevosDeCaja
+/** Un `AVISO_TURNO_CERRADO` pendiente como los de antes del deploy (v12 §8 + A1: en un negocio con caja ya no nace). */
+const avisoViejoPendiente = (venueId: string, paymentId: string) =>
+  prisma.paymentEffect.create({
+    data: {
+      venueId,
+      paymentId,
+      kind: 'AVISO_TURNO_CERRADO',
+      dedupeKey: `AVISO_TURNO_CERRADO:${paymentId}`,
+      payload: { externalId: paymentId },
+    },
+  })
 const ventasDeCaja = (cajaId: string) => prisma.cashDrawerEvent.count({ where: { sessionId: cajaId, type: 'CASH_SALE' } })
+// hz:de3ca3e4:D1 (v12 §3, B3): la venta tardía de una caja ya cerrada entra a ESA caja como «llegó después», debajo del corte.
+const llegaronDespues = (cajaId: string) =>
+  prisma.cashDrawerEvent.count({ where: { sessionId: cajaId, type: 'CASH_SALE', posteriorAlCierre: true } })
 const overShortDe = async (cajaId: string) =>
   Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: cajaId } })).overShort)
 
@@ -311,7 +329,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     const filas = await conciliaciones(n.venueId)
     expect(filas).toHaveLength(1)
     expect(filas[0].data).toMatchObject({ reason: 'SALE_SHIFT_CLOSED', saleShiftId: a.turnoId, paymentId })
-    expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId, status: 'PENDING' })])
+    expect(await avisos(n.venueId)).toEqual([{ paymentId }])
+    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(0)
   })
 
   it('el MISMO envío otra vez ⇒ un solo cobro, una conciliación y un aviso', async () => {
@@ -337,16 +356,19 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await avisos(n.venueId)).toHaveLength(0)
   })
 
-  it('sin isOfflineReplay ⇒ la caja se ignora: como hoy, en el turno vivo B', async () => {
+  // vc-r7 #2: el cobro EN LÍNEA con su caja va a ESA caja (abajo, «el cobro en línea con su caja»). Sin el campo (las apps de hoy no lo
+  // mandan en línea), como siempre; crear la orden en línea sigue ignorando la caja.
+  it('en línea sin la caja (apps de hoy) ⇒ como hoy, en el turno vivo B; crear la orden en línea ignora la caja', async () => {
     const { n, a, b } = await aCerradaYBAbierta()
     const creada = await request(app)
       .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
       .set(n.como)
       .send({ staffId: n.staffId, orderType: 'TAKEOUT', items: [{ productId: n.productId, quantity: 2 }], cashDrawerSessionId: a.cajaId })
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: creada.body.order.id } })).shiftId).toBe(b.turnoId)
     const pagada = await request(app)
       .post(`/api/v1/mobile/venues/${n.venueId}/orders/${creada.body.order.id}/pay`)
       .set(n.como)
-      .send({ amount: 10000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}`, cashDrawerSessionId: a.cajaId })
+      .send({ amount: 10000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}` })
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: pagada.body.payment.paymentId } })).shiftId).toBe(b.turnoId)
     expect(await avisos(n.venueId)).toHaveLength(0)
   })
@@ -379,7 +401,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
-  // Codex r1 (código) #1: el replay de la venta rápida con su caja todavía abierta va a ESA caja (`targetSessionId` + `exigirAbierta`).
+  // Codex r1 (código) #1: el replay de la venta rápida con su caja todavía abierta va a ESA caja (`targetSessionId`).
   it('venta rápida de la cola con la caja A todavía abierta ⇒ su turno y su efectivo en A', async () => {
     const n = await negocio()
     const a = await abrirCaja(n, 1000)
@@ -477,34 +499,25 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await ventasDelTurno(b.turnoId)).toBe(0)
     expect((await conciliaciones(n.venueId))[0].data).toMatchObject({ reason: 'SALE_DRAWER_CLOSED', saleDrawerId: vieja.id })
     const turnoB = await prisma.shift.findUniqueOrThrow({ where: { id: b.turnoId } })
-    const delCierre = await readShiftPaymentsForClose(n.venueId, b.turnoId, turnoB.startTime, new Date())
+    const delCierre = await readShiftPaymentsForClose(n.venueId, b.turnoId, turnoB.startTime, new Date(), null)
     expect(delCierre.map(p => p.id)).not.toContain(pago.id)
   })
 
-  it('la notificación falla una vez ⇒ el trabajador de efectos la crea en el siguiente pase, sin otro envío del aparato', async () => {
+  // hz:de3ca3e4:D1 (v12.3 B6): un emisor por pago y sin llamada cruzada entre emisores: el aviso viejo pendiente de antes del deploy se
+  // manda por su camino, sin consultar el aviso nuevo (sólo esas filas de antes del deploy pueden traer los dos).
+  it('B6: un AVISO_TURNO_CERRADO de antes del deploy, con el aviso nuevo ya enviado ⇒ el trabajador manda el suyo sin consultar el nuevo', async () => {
     const { n, a } = await aCerradaYBAbierta()
-    await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
-    const [efecto] = await avisos(n.venueId)
-
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    expect(await avisos(n.venueId)).toEqual([{ paymentId }])
+    const efecto = await avisoViejoPendiente(n.venueId, paymentId)
     // El reclamo toma un lote de 25 por `nextAttemptAt` de TODA la base (CI corre todas las suites juntas): primero en la fila.
-    const alFrente = () => prisma.paymentEffect.update({ where: { id: efecto.id }, data: { nextAttemptAt: new Date(0) } })
-    mockNotificacion.fallarUnaVez = true
-    await alFrente()
-    const primero = (await claimPaymentEffects({ now: new Date() })).filter(c => c.id === efecto.id)
-    expect(primero).toHaveLength(1)
-    expect(await runClaimedPaymentEffect(primero[0])).toBe(false)
-    expect(await prisma.paymentEffect.findUniqueOrThrow({ where: { id: efecto.id } })).toMatchObject({ status: 'PENDING', attempts: 0 })
+    await prisma.paymentEffect.update({ where: { id: efecto.id }, data: { nextAttemptAt: new Date(0) } })
 
-    // El siguiente pase: su espera ya pasó a los 6 min.
-    const despues = new Date(Date.now() + 6 * 60_000)
-    expect((await prisma.paymentEffect.findUniqueOrThrow({ where: { id: efecto.id } })).nextAttemptAt.getTime()).toBeLessThanOrEqual(
-      despues.getTime(),
-    )
-    await alFrente()
-    const segundo = (await claimPaymentEffects({ now: despues })).filter(c => c.id === efecto.id)
-    expect(await runClaimedPaymentEffect(segundo[0])).toBe(true)
+    const [reclamado] = (await claimPaymentEffects({ now: new Date() })).filter(c => c.id === efecto.id)
+    expect(await runClaimedPaymentEffect(reclamado)).toBe(true)
+
     expect(await prisma.paymentEffect.findUniqueOrThrow({ where: { id: efecto.id } })).toMatchObject({ status: 'DONE' })
-    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBe(1)
+    expect(await prisma.notification.count({ where: { venueId: n.venueId, entityType: 'VentaSinRed' } })).toBeGreaterThan(0)
   })
 
   it('cobro dividido: parte 1 con red en A, parte 2 tardía con A cerrado ⇒ la 1 en A, la 2 aparte', async () => {
@@ -665,7 +678,9 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await ventasDeCaja(cajaB)).toBe(0)
     // Codex r6 (código) #1: el billete está en A; nadie la contó, así que se anota ahí (sin recalcular nada).
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
-    expect(await avisos(n.venueId)).toHaveLength(0)
+    // v12 §8: entró a A ya cerrada (por el sistema), así que avisa «llegó después de cerrar la caja», sin cambiar nada.
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
+    expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
   // 🔴 Codex r6 (código) #1: la caja A la cerró el sistema (sin conteo) y su turno T sigue abierto; no hay otra caja. Antes, `/pay` exigía
@@ -713,6 +728,109 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(await ventasDeCaja(cajaB)).toBe(0)
   })
 
+  // 🔴 hz:de3ca3e4:D1 (#3): A la cerró el SISTEMA sin conteo y su turno T ya se cerró. La venta queda aparte (no suma al turno cerrado ni
+  // al abierto), pero el billete está en A y nadie firmó un corte: el barrido la anota en A. Si A la contó una persona, no.
+  it('turno T cerrado y A cerrada sola por el sistema ⇒ aparte, y el barrido anota el efectivo en A (nunca en B)', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    await cerrarSolaPorElSistema(a.cajaId)
+    await prisma.shift.update({ where: { id: a.turnoId }, data: { status: 'CLOSED', endTime: new Date() } })
+    const b = await abrirCaja(n, 500)
+
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    const pago = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })
+    expect(pago.shiftId).toBeNull()
+    expect(pago.posRawData).toMatchObject({ ventaDeTurnoCerrado: a.turnoId, cajaDeLaVenta: a.cajaId })
+    // v12 §3 (B3): ya en línea entra a A, como «llegó después»; el barrido no la repite.
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
+
+    await correrElBarrido()
+
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(await ventasDeCaja(b.cajaId)).toBe(0)
+    expect(await ventasDelTurno(b.turnoId)).toBe(0)
+    const cajaA = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
+    expect(cajaA).toMatchObject({ status: 'CLOSED', actualAmount: null, overShort: null })
+  })
+
+  it('caja vieja SIN turno cerrada sola por el sistema ⇒ SALE_DRAWER_CLOSED y el barrido la anota en ESA caja', async () => {
+    const n = await negocio()
+    const vieja = await prisma.cashDrawerSession.create({
+      data: {
+        venueId: n.venueId,
+        openedByStaffId: n.staffId,
+        openedByName: 'Caja vieja',
+        startingAmount: new Prisma.Decimal(0),
+        status: 'CLOSED',
+        closedAt: new Date(Date.now() - 60_000),
+        shiftId: null,
+      },
+    })
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: vieja.id })
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).posRawData).toMatchObject({
+      cajaDeLaVentaCerrada: vieja.id,
+      cajaDeLaVenta: vieja.id,
+    })
+    await correrElBarrido()
+    expect(await ventasDeCaja(vieja.id)).toBe(1)
+  })
+
+  // 🔴 Codex a-plan r5 #1: el cobro se guardó para A (abierta) y su movimiento todavía no se anota cuando el gerente cierra contando. El
+  // cierre lo recoge bajo su candado ANTES de firmar: «Debe haber» = fondo + venta, y el barrido no cambia después el corte firmado.
+  it('cobro guardado para A sin su movimiento y A se cierra contando ⇒ el corte ya lo trae al firmar; el barrido no lo cambia', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    mockMovimiento.saltar = true
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).posRawData).toMatchObject({ cajaDeLaVenta: a.cajaId })
+    expect(await ventasDeCaja(a.cajaId)).toBe(0)
+
+    await cerrarCaja(n, a.cajaId, 1100)
+
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    const firmada = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
+    expect(Number(firmada.overShort)).toBe(0)
+    await correrElBarrido()
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })).overShort)).toBe(0)
+  })
+
+  // 🔴 Codex a-codigo-r1 #1: lo mismo con un cobro de Rappi que trae efectivo por cuenta del tercero ($100 de venta + $10 de Rappi). El
+  // cierre recoge las DOS filas antes de firmar (la venta y el PAY_IN del tercero), como las escribe el cobro.
+  it('cobro de Rappi guardado para A sin sus movimientos y A se cierra contando ⇒ el corte trae la venta y lo del tercero al firmar', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    mockMovimiento.saltar = true
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    await prisma.payment.update({ where: { id: paymentId }, data: { thirdPartyCashAmount: 10 } })
+
+    await cerrarCaja(n, a.cajaId, 1110)
+
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(
+      await prisma.cashDrawerEvent.count({ where: { sessionId: a.cajaId, type: 'PAY_IN', localId: `srv-third-party:${paymentId}` } }),
+    ).toBe(1)
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })).overShort)).toBe(0)
+    await correrElBarrido()
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(Number((await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })).overShort)).toBe(0)
+  })
+
+  // v12 §3 (B3): entra a A como «llegó después», debajo del corte firmado, que no cambia.
+  it('🔴 turno T cerrado y A CONTADA por una persona ⇒ debajo del corte de A, que no se recalcula', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    await cerrarAContadaYT(n, a)
+    const antes = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
+    await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    await correrElBarrido()
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
+    const cajaA = await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: a.cajaId } })
+    expect(Number(cajaA.actualAmount)).toBe(1000)
+    expect(Number(cajaA.overShort)).toBe(Number(antes.overShort))
+  })
+
   // 🔴 Codex r6 (código) #2: el replay lee A ABIERTA y ligada a T; a media subida otro aparato cierra A CONTANDO y T sigue abierto. Sin
   // releer la caja ligada, el cobro sumaba a T sin marca ni aviso, y el barrido podía recalcular el corte firmado de A.
   it('entrada real /pay: la caja ligada se cierra CONTADA a media subida con su turno abierto ⇒ aparte, T no suma', async () => {
@@ -727,7 +845,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect(pago.shiftId).toBeNull()
     expect(pago.posRawData).toMatchObject({ cajaDeLaVentaCerrada: a.cajaId })
     expect(await ventasDelTurno(a.turnoId)).toBe(0)
-    expect(await ventasDeCaja(a.cajaId)).toBe(0)
+    expect(await llegaronDespues(a.cajaId)).toBe(1) // v12 §3: debajo del corte firmado de A
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
@@ -740,7 +859,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     const pago = await ventaRapidaDeLaCola(n, a.cajaId)
     expect(pago.shiftId).toBeNull()
     expect(await ventasDelTurno(a.turnoId)).toBe(0)
-    expect(await ventasDeCaja(a.cajaId)).toBe(0)
+    expect(await llegaronDespues(a.cajaId)).toBe(1) // v12 §3: debajo del corte firmado de A
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
     expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
@@ -755,7 +875,9 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).shiftId).toBe(a.turnoId)
     expect(await ventasDelTurno(a.turnoId)).toBe(100)
     expect(await ventasDeCaja(a.cajaId)).toBe(1)
-    expect(await avisos(n.venueId)).toHaveLength(0)
+    // v12 §8: entró a A ya cerrada (por el sistema), así que avisa «llegó después de cerrar la caja», sin cambiar nada.
+    expect(await llegaronDespues(a.cajaId)).toBe(1)
+    expect(await avisos(n.venueId)).toHaveLength(1)
   })
 
   // 🔴 Codex r7 (código) #1: A la cerró el sistema con su turno T ya cerrado, y U está abierto. A media subida, un ADMIN borra T desde el
@@ -900,8 +1022,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
   // 🔴 Codex r1 (código) #4: el aviso nunca se descarta, ni siquiera con el agotamiento del reclamo (seis reclamos interrumpidos).
   it('un aviso con los intentos agotados se sigue reclamando: nunca DEAD_LETTER', async () => {
     const { n, a } = await aCerradaYBAbierta()
-    await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
-    const [efecto] = await avisos(n.venueId)
+    const { paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId })
+    const efecto = await avisoViejoPendiente(n.venueId, paymentId) // v12 §8: los pendientes de antes del deploy
     // El reclamo toma un lote de 25 por `nextAttemptAt`: primero en la fila, para no depender de cuántos efectos dejaron las demás pruebas.
     await prisma.paymentEffect.update({ where: { id: efecto.id }, data: { attempts: 9, nextAttemptAt: new Date(0) } })
 
@@ -913,7 +1035,8 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
 
   // 🔴 Codex r1 (código) #5: un pago APARTADO que nació antes del efecto durable (la versión anterior lo avisaba directo) y cuya
   // respuesta se perdió: el reintento con la misma llave le crea el aviso que le falta, sin crear otro cobro.
-  it('pago apartado de antes del efecto durable + reintento con la misma llave ⇒ se crea su aviso, una sola vez', async () => {
+  // v12 §8: el reintento ya no crea el aviso viejo; el aviso nuevo sale una sola vez del barrido.
+  it('pago apartado de antes del efecto durable + reintento con la misma llave ⇒ un cobro y un aviso (el nuevo)', async () => {
     const { n, a } = await aCerradaYBAbierta()
     const llave = `cobro-${randomUUID()}`
     const { orderId, paymentId } = await subirCobroTardio(n, { cashDrawerSessionId: a.cajaId, idempotencyKey: llave })
@@ -928,6 +1051,214 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
     }
 
     expect(await prisma.payment.count({ where: { venueId: n.venueId, orderId } })).toBe(1)
-    expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId, status: 'PENDING' })])
+    expect(await prisma.paymentEffect.count({ where: { venueId: n.venueId, kind: 'AVISO_TURNO_CERRADO' } })).toBe(0)
+    expect(await avisos(n.venueId)).toEqual([{ paymentId }])
+  })
+})
+
+// vc-r7 #2 (Codex vc-codigo-r7 #2): la CAJERA confirma $80 en «Efectivo» con la caja A abierta; el GERENTE cuenta y firma A y abre B con
+// $500; llega el PRIMER envío del cobro, en línea, con la caja que el POS apartó (A). Hoy el SERVIDOR sólo respetaba esa caja en el
+// replay de la cola y en línea elegía la abierta al recibirlo (B). Ahora, como el replay: va a ESA caja si sigue abierta (o la cerró el
+// sistema sin conteo); firmada, el cobro queda aparte con aviso sobre A. B sigue esperando $500.
+describe('vc-r7 #2 · el cobro en línea con su caja (/pay y /fast)', () => {
+  const esperadoDe = async (cajaId: string) =>
+    calculateExpectedAmount(await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: cajaId }, include: { events: true } }))
+  /** Un negocio con un producto de $40 y la caja A abierta con $500. */
+  async function conAAbierta() {
+    const n = await negocio()
+    await prisma.product.update({ where: { id: n.productId }, data: { price: new Prisma.Decimal(40) } })
+    return { n, a: await abrirCaja(n, 500) }
+  }
+  /** La cuenta de $80 (dos de $40), creada en línea. */
+  const cuentaDe80 = async (n: Negocio) => {
+    const creada = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
+      .set(n.como)
+      .send({
+        staffId: n.staffId,
+        orderType: 'TAKEOUT',
+        externalId: `venta-${randomUUID()}`,
+        items: [{ productId: n.productId, quantity: 2 }],
+      })
+    expect(creada.status).toBe(201)
+    return creada.body.order.id as string
+  }
+  /** El primer envío del cobro de $80 en efectivo, EN LÍNEA (sin `isOfflineReplay`), con la caja que el POS apartó. */
+  const pagarEnLinea = async (n: Negocio, orderId: string, cajaId: string) => {
+    const r = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders/${orderId}/pay`)
+      .set(n.como)
+      .send({ amount: 8000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}`, cashDrawerSessionId: cajaId })
+    expect(r.status).toBe(200)
+    return prisma.payment.findUniqueOrThrow({ where: { id: r.body.payment.paymentId } })
+  }
+  /** La venta rápida de $80 en efectivo, EN LÍNEA, con la caja que el POS apartó. */
+  const rapidaEnLinea = async (n: Negocio, cajaId: string) => {
+    const r = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/fast`)
+      .set(n.como)
+      .send({
+        venueId: n.venueId,
+        amount: 8000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CASH',
+        source: 'APP',
+        splitType: 'FULLPAYMENT',
+        staffId: n.staffId,
+        paidProductsId: [],
+        currency: 'MXN',
+        idempotencyKey: `rapida-${randomUUID()}`,
+        cashDrawerSessionId: cajaId,
+      })
+    expect(r.status).toBeLessThan(300)
+    return prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId }, orderBy: { createdAt: 'desc' } })
+  }
+
+  it.each([
+    ['/pay', async (n: Negocio, orderId: string, cajaId: string) => pagarEnLinea(n, orderId, cajaId)],
+    ['/fast', async (n: Negocio, _orderId: string, cajaId: string) => rapidaEnLinea(n, cajaId)],
+  ] as const)(
+    '%s: el GERENTE firma A ($500, $0) y abre B con $500 antes del primer envío → B sigue esperando $500; los $80 quedan aparte con aviso sobre A',
+    async (_ruta, cobrar) => {
+      const { n, a } = await conAAbierta()
+      const orderId = await cuentaDe80(n)
+      await cerrarCaja(n, a.cajaId, 500)
+      expect(await overShortDe(a.cajaId)).toBe(0)
+      const b = await abrirCaja(n, 500)
+
+      const pago = await cobrar(n, orderId, a.cajaId)
+
+      expect(pago.shiftId).toBeNull()
+      expect(await ventasDeCaja(b.cajaId)).toBe(0)
+      expect(await esperadoDe(b.cajaId)).toBe(500)
+      expect(await ventasDelTurno(b.turnoId)).toBe(0)
+      expect(await overShortDe(a.cajaId)).toBe(0)
+      expect(await avisos(n.venueId)).toEqual([expect.objectContaining({ paymentId: pago.id })])
+      // El barrido tampoco lo mete en B ni en el corte firmado de A.
+      await correrElBarrido()
+      expect(await ventasDeCaja(b.cajaId)).toBe(0)
+      // v12 §3: los $80 van debajo del corte firmado de A («llegó después»); su diferencia no cambia.
+      expect(await ventasDeCaja(a.cajaId)).toBe(1)
+      expect(await llegaronDespues(a.cajaId)).toBe(1)
+      expect(await overShortDe(a.cajaId)).toBe(0)
+      expect(await esperadoDe(b.cajaId)).toBe(500)
+    },
+  )
+
+  it.each([
+    ['/pay', async (n: Negocio, orderId: string, cajaId: string) => pagarEnLinea(n, orderId, cajaId)],
+    ['/fast', async (n: Negocio, _orderId: string, cajaId: string) => rapidaEnLinea(n, cajaId)],
+  ] as const)('%s con A abierta: el cobro en línea con su caja entra a A, como siempre', async (_ruta, cobrar) => {
+    const { n, a } = await conAAbierta()
+    const orderId = await cuentaDe80(n)
+
+    const pago = await cobrar(n, orderId, a.cajaId)
+
+    expect(pago.shiftId).toBe(a.turnoId)
+    expect(await ventasDeCaja(a.cajaId)).toBe(1)
+    expect(await esperadoDe(a.cajaId)).toBe(580)
+    expect(await avisos(n.venueId)).toHaveLength(0)
+  })
+})
+
+// Codex v12 r1 #1: el cobro EN LÍNEA guarda en el pago la caja que leyó. Si alguien firma esa caja entre el commit del cobro y su
+// movimiento, la firma lo adopta: entra NORMAL al corte (no «llegó después») y el corte cuadra.
+describe('v12 r1 #1 — cobro en línea confirmado antes de firmar', () => {
+  it('🔴 /pay en línea con A abierta; A se firma antes de anotar el movimiento ⇒ su venta entra normal a A y A cuadra', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    const creada = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
+      .set(n.como)
+      .send({ staffId: n.staffId, orderType: 'TAKEOUT', items: [{ productId: n.productId, quantity: 2 }] })
+    expect(creada.status).toBe(201)
+    mockMovimiento.antes = () => cerrarCaja(n, a.cajaId, 1100)
+    const pagada = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders/${creada.body.order.id}/pay`)
+      .set(n.como)
+      .send({ amount: 10000, tip: 0, staffId: n.staffId, idempotencyKey: `cobro-${randomUUID()}` })
+    expect(pagada.status).toBe(200)
+    const paymentId = pagada.body.payment.paymentId as string
+
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).posRawData).toMatchObject({ cajaDeLaVenta: a.cajaId })
+    const eventos = await prisma.cashDrawerEvent.findMany({
+      where: { venueId: n.venueId, localId: `srv-cash-sale:${paymentId}` },
+      select: { sessionId: true, posteriorAlCierre: true },
+    })
+    expect(eventos).toEqual([{ sessionId: a.cajaId, posteriorAlCierre: false }])
+    expect(await overShortDe(a.cajaId)).toBe(0)
+  })
+
+  // Codex v12 r3 (B1): el cobro de orden de la TPV (`recordOrderPayment`) también guarda su gaveta en su transacción.
+  it('🔴 cobro de orden de la TPV con A abierta; A se firma antes de anotar el movimiento ⇒ su venta entra normal a A y A cuadra', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    const creada = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/orders`)
+      .set(n.como)
+      .send({ staffId: n.staffId, orderType: 'TAKEOUT', items: [{ productId: n.productId, quantity: 2 }] })
+    expect(creada.status).toBe(201)
+    mockMovimiento.antes = () => cerrarCaja(n, a.cajaId, 1100)
+    const pago = await recordOrderPayment(
+      n.venueId,
+      creada.body.order.id,
+      {
+        venueId: n.venueId,
+        amount: 10000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CASH',
+        source: 'TPV',
+        splitType: 'FULLPAYMENT',
+        staffId: n.staffId,
+        paidProductsId: [],
+        currency: 'MXN',
+        isInternational: false,
+        idempotencyKey: `tpv-${randomUUID()}`,
+      } as any,
+      n.staffId,
+    )
+
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: pago.id } })).posRawData).toMatchObject({ cajaDeLaVenta: a.cajaId })
+    const eventos = await prisma.cashDrawerEvent.findMany({
+      where: { venueId: n.venueId, localId: `srv-cash-sale:${pago.id}` },
+      select: { sessionId: true, posteriorAlCierre: true },
+    })
+    expect(eventos).toEqual([{ sessionId: a.cajaId, posteriorAlCierre: false }])
+    expect(await overShortDe(a.cajaId)).toBe(0)
+  })
+
+  // v12.3 B1: la venta rápida de una app que NO manda su caja también guarda en el pago la gaveta abierta, dentro de su transacción.
+  it('🔴 /fast en línea SIN caja con A abierta; A se firma antes de anotar el movimiento ⇒ su venta entra normal a A y A cuadra', async () => {
+    const n = await negocio()
+    const a = await abrirCaja(n, 1000)
+    mockMovimiento.antes = () => cerrarCaja(n, a.cajaId, 1080)
+    const r = await request(app)
+      .post(`/api/v1/mobile/venues/${n.venueId}/fast`)
+      .set(n.como)
+      .send({
+        venueId: n.venueId,
+        amount: 8000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CASH',
+        source: 'APP',
+        splitType: 'FULLPAYMENT',
+        staffId: n.staffId,
+        paidProductsId: [],
+        currency: 'MXN',
+        idempotencyKey: `rapida-${randomUUID()}`,
+      })
+    expect(r.status).toBeLessThan(300)
+    const pago = await prisma.payment.findFirstOrThrow({ where: { venueId: n.venueId }, orderBy: { createdAt: 'desc' } })
+
+    expect(pago.posRawData).toMatchObject({ cajaDeLaVenta: a.cajaId })
+    const eventos = await prisma.cashDrawerEvent.findMany({
+      where: { venueId: n.venueId, localId: `srv-cash-sale:${pago.id}` },
+      select: { sessionId: true, posteriorAlCierre: true },
+    })
+    expect(eventos).toEqual([{ sessionId: a.cajaId, posteriorAlCierre: false }])
+    expect(await overShortDe(a.cajaId)).toBe(0)
   })
 })

@@ -1,7 +1,8 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
-import { turnoAbiertoDelNegocio } from '@/services/shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
 import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
@@ -280,7 +281,7 @@ export async function createOrderFromReservation(
   // Y el ICP son citas y clases: dejarla sin turno haría que un spa o un gym —cuyo día ENTERO
   // pasa por este camino— viera «0 órdenes» en su turno, que es justo el defecto que se arregla.
   // Con el cliente de la transacción; opcional, sin turno abierto el check-in ocurre igual.
-  const currentShift = await turnoAbiertoDelNegocio(tx, venueId)
+  const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
   const created = await tx.order.create({
     data: {

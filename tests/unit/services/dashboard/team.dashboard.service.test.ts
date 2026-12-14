@@ -370,7 +370,12 @@ describe('hardDeleteTeamMember — future commitment safety', () => {
     expect(lockQuery.sql).toContain('FOR UPDATE')
     expect(lockQuery.sql).not.toMatch(/now\(\)|current_timestamp/i)
     expect(lockQuery.values).toEqual([TEAM_MEMBER_ID, VENUE_ID])
-    expect(prismaMock.staffVenue.findFirst).not.toHaveBeenCalled()
+    // La única otra lectura de fichas: ¿es superadmin en otra sucursal? (hz:4f44541a:D3, Codex r6 #2)
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith({
+      where: { staffId: STAFF_ID, role: StaffRole.SUPERADMIN, active: true },
+      select: { id: true },
+    })
     expect(prismaMock.reservation.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -624,6 +629,19 @@ describe('hardDeleteTeamMember — guardas al abrirlo al OWNER', () => {
 
     await expect(hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true)).rejects.toThrow(ConflictError)
 
+    expectNoHardDeleteWrites()
+  })
+
+  // hz:4f44541a:D3 (Codex r6 #2): una cuenta superadmin de Avoqado con ficha de Mesero aquí. El panel ya esconde el botón;
+  // el SERVIDOR tampoco la borra (se lleva su PIN y su huella de esta tienda).
+  it('no borra la ficha normal de quien es superadmin en otra sucursal', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ id: 'sv-superadmin' } as any)
+
+    await expect(hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true)).rejects.toThrow(ConflictError)
+
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ staffId: STAFF_ID, role: StaffRole.SUPERADMIN, active: true }) }),
+    )
     expectNoHardDeleteWrites()
   })
 

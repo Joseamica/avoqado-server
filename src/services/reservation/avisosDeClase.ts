@@ -15,7 +15,7 @@ import prisma from '../../utils/prismaClient'
 import { devolucionUsable } from './devolucionUsable'
 import logger from '../../config/logger'
 import emailService from '../email.service'
-import { sendReservationRescheduleWhatsApp } from '../whatsapp.service'
+import { sendReservationCancelledWhatsApp, sendReservationRescheduleWhatsApp } from '../whatsapp.service'
 import { getReservationSettings } from '../dashboard/reservationSettings.service'
 
 const SELECT_DEL_AVISO = {
@@ -191,9 +191,18 @@ export async function avisarClaseMovida(args: {
   }
 }
 
-/** El estudio canceló la clase: correo «canceló tu reservación» a cada reserva que se canceló por eso (sin plantilla de WhatsApp). */
-export async function avisarClaseCancelada(args: { venueId: string; reservationIds: string[] }): Promise<void> {
-  const { venueId, reservationIds } = args
+/**
+ * El estudio canceló la clase (`tipo` CLASE) o una reservación suelta (`RESERVACION`): a cada reserva que se canceló por eso, correo
+ * «canceló tu reservación» y WhatsApp (`reservation_cancelled`), cada uno si hay el dato (hz:cc60a312:D2): quien no tiene correo se
+ * entera por WhatsApp. Dos filas aparte, como el cambio de hora: un correo o un WhatsApp que falla (p. ej. la plantilla de Meta aún sin
+ * aprobar) no detiene al otro ni lanza.
+ */
+export async function avisarClaseCancelada(args: {
+  venueId: string
+  reservationIds: string[]
+  tipo?: 'CLASE' | 'RESERVACION'
+}): Promise<void> {
+  const { venueId, reservationIds, tipo = 'CLASE' } = args
   if (reservationIds.length === 0) return
   try {
     const { venue, reservas } = await leer(venueId, reservationIds)
@@ -210,10 +219,11 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
         })
       ).map(t => t.reservationId),
     )
-    for (const r of reservas) {
-      if (r.status !== 'CANCELLED') continue
+    const canceladas = reservas.filter(r => r.status === 'CANCELLED')
+    const quePaso = tipo === 'CLASE' ? `${venue.name} canceló la clase.` : `${venue.name} canceló tu reservación.`
+    const correoA = async (r: (typeof canceladas)[number]) => {
       const email = r.customer?.email || r.guestEmail
-      if (!email) continue
+      if (!email) return
       const dia = formatInTimeZone(r.startsAt, tz, "EEEE d 'de' MMMM 'de' yyyy", { locale: esLocale })
       try {
         await turnoDeCorreo()
@@ -225,9 +235,7 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
             confirmationCode: r.confirmationCode,
             dateLong: dia.charAt(0).toUpperCase() + dia.slice(1),
             time: formatInTimeZone(r.startsAt, tz, 'HH:mm'),
-            reason: devueltas.has(r.id)
-              ? `${venue.name} canceló la clase. Ya regresamos la clase a tu paquete.`
-              : `${venue.name} canceló la clase.`,
+            reason: devueltas.has(r.id) ? `${quePaso} Ya regresamos la clase a tu paquete.` : quePaso,
             cancelledBy: 'STAFF',
             // «Reservar nuevo horario» va a la página del estudio, que enseña sus clases (la de citas las esconde; Codex r2 #6).
             bookAgainUrl: `${process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'}/${venue.slug}`,
@@ -239,6 +247,36 @@ export async function avisarClaseCancelada(args: { venueId: string; reservationI
         logger.warn(`[CLASE CANCELADA] Falló el correo de ${r.confirmationCode}: ${(err as Error).message}`)
       }
     }
+    const whatsA = async (r: (typeof canceladas)[number]) => {
+      // Primero la ficha (si cambió su número en «Mi cuenta», ése vale), como los avisos de cambio de hora.
+      const phone = r.customer?.phone || r.guestPhone
+      if (!phone) return
+      const dia = formatInTimeZone(r.startsAt, tz, "EEEE d 'de' MMMM", { locale: esLocale })
+      try {
+        // Plantilla `reservation_cancelled`; su botón «Reservar otro horario» lleva a la página del estudio (slug).
+        await sinColgarse(
+          sendReservationCancelledWhatsApp(phone, {
+            customerName: r.guestName ?? 'Cliente',
+            venueName: venue.name,
+            venueSlug: venue.slug,
+            date: dia.charAt(0).toUpperCase() + dia.slice(1),
+            time: formatInTimeZone(r.startsAt, tz, 'HH:mm'),
+          }),
+          `[CLASE CANCELADA] El WhatsApp de ${r.confirmationCode}`,
+        )
+      } catch (err) {
+        logger.warn(`[CLASE CANCELADA] Falló el WhatsApp de ${r.confirmationCode}: ${(err as Error).message}`)
+      }
+    }
+    // Una fila por proveedor, de uno en uno (límites de Resend y de Meta; Codex r4 #3, r5 #5).
+    await Promise.all([
+      (async () => {
+        for (const r of canceladas) await correoA(r)
+      })(),
+      (async () => {
+        for (const r of canceladas) await whatsA(r)
+      })(),
+    ])
   } catch (err) {
     logger.error(`❌ [CLASE CANCELADA] No se pudieron mandar los avisos (venue ${venueId})`, err)
   }

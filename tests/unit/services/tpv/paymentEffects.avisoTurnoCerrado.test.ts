@@ -3,9 +3,12 @@
  * transacción del cobro y lo completa el trabajador. Si la notificación no consta, el efecto vuelve a PENDIENTE SIN gastar intentos
  * (como la espera de `TRANSACTION_COST`): nunca llega a DEAD_LETTER ni queda DONE sin notificación (Codex plan r4 #3).
  */
-jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({ enviarAvisoDeVentaSinRed: jest.fn() }))
+jest.mock('@/services/mobile/avisoDeVentaSinRed', () => ({
+  enviarAvisoDeVentaSinRed: jest.fn(),
+  cierreDeLaVentaApartada: jest.fn().mockResolvedValue({ tipo: 'TURNO' }),
+}))
 
-import { enviarAvisoDeVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
+import { cierreDeLaVentaApartada, enviarAvisoDeVentaSinRed } from '@/services/mobile/avisoDeVentaSinRed'
 import { runClaimedPaymentEffect } from '@/services/tpv/paymentEffects.service'
 
 const enviar = enviarAvisoDeVentaSinRed as jest.Mock
@@ -22,12 +25,26 @@ const efecto = {
   createdAt: new Date(),
 }
 
-function db() {
+/**
+ * Un mundo con destinatarios (`ana` y `beto`), constancias de «sin corte» y avisados del movimiento posterior. Desde v12.3 B6 el aviso
+ * viejo ya no lo lee: la prueba de abajo lo comprueba.
+ */
+function db(constancias: string[] = [], avisadosA: string[] = []) {
   return {
     paymentEffect: {
       findFirst: jest.fn().mockResolvedValue(efecto),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn(),
+      findMany: jest.fn(async ({ where }: any) =>
+        constancias.filter(k => where.dedupeKey.in.includes(k)).map(dedupeKey => ({ dedupeKey })),
+      ),
+    },
+    cashDrawerEvent: { findMany: jest.fn().mockResolvedValue(avisadosA.length ? [{ avisadosA }] : []) },
+    staffVenue: {
+      findMany: jest.fn().mockResolvedValue([
+        { id: 'sv-1', staffId: 'ana' },
+        { id: 'sv-2', staffId: 'beto' },
+      ]),
     },
   }
 }
@@ -48,7 +65,10 @@ it('es un efecto externo: lo busca por su token entre los externos y manda el av
     montoCents: 10000,
     orderId: 'order-1',
     terminalSerial: undefined,
+    // hz:de3ca3e4:D1 (Codex a-plan r4 #5): lo que consta cerrado al mandarlo, leído del pago.
+    cierre: { tipo: 'TURNO' },
   })
+  expect(cierreDeLaVentaApartada).toHaveBeenCalledWith('venue-1', 'pay-1')
   expect(d.paymentEffect.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'DONE' }) }))
 })
 
@@ -107,4 +127,15 @@ it('la falla genérica del trabajador (fuera de su rama) tampoco lo descarta tra
   await failClaimedPaymentEffect({ ...(claim as object), attempts: 9 } as never, new Date(), new Error('x'), d as never)
 
   expect(d.paymentEffect.updateMany.mock.calls[0][0].data).toMatchObject({ status: 'PENDING', attempts: 0 })
+})
+
+// hz:de3ca3e4:D1 (v12.3 B5/B6): un solo emisor por pago, decidido al crearlo. El aviso viejo se manda siempre que nació: ya no consulta
+// el aviso nuevo (el barrido nuevo es el que se salta los pagos con este efecto).
+it('🔴 B6: el aviso viejo se manda aunque haya constancias del nuevo, sin consultarlas', async () => {
+  const d = db(['CAJA_SIN_CORTE:pay-1:ana'], ['beto'])
+  enviar.mockResolvedValue(undefined)
+  expect(await runClaimedPaymentEffect(claim, d as never)).toBe(true)
+  expect(enviar).toHaveBeenCalled()
+  expect(d.paymentEffect.findMany).not.toHaveBeenCalled()
+  expect(d.staffVenue.findMany).not.toHaveBeenCalled()
 })

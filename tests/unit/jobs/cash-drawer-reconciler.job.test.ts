@@ -8,9 +8,9 @@
  * reponer es idempotente por construcción.
  *
  * Lo que estas pruebas protegen:
- *   1. 🔴 repone SÓLO ventas que ocurrieron DENTRO de una sesión de caja [openedAt, closedAt].
- *      Una venta hecha sin caja abierta NO se mete en la caja que se abra después: eso movería
- *      dinero histórico a un cierre ajeno y cambiaría un arqueo ya firmado.
+ *   1. 🔴 hz:de3ca3e4:D1 (plan v12 §3): el conciliador NO decide la caja: llama al mismo helper que el cobro en línea (que decide con
+ *      `destinoDelEfectivo`, probado en `destinoDelEfectivo.test.ts`) y cuenta «sin destino» como fuera de caja. Cada pasada marca
+ *      el lote como revisado (`revisadoPorConciliadorAt`), también lo fallido, y el lote rota NULLS FIRST.
  *   2. 🔴 barrer dos veces no duplica: el helper es idempotente (ALREADY_POSTED) y el barrido
  *      sólo cuenta como "repuesto" lo que de verdad creó.
  *   3. reembolsos en efectivo sin su PAY_OUT también se reponen.
@@ -24,6 +24,7 @@ jest.mock('@/config/logger', () => ({
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/observability/jobContext', () => ({ scheduleJob: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })) }))
 jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
   postCashSaleToDrawer: jest.fn().mockResolvedValue('POSTED'),
   postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED'),
   cashRefundDrawerLocalId: jest.fn((paymentId: string) => `srv-refund:${paymentId}`),
@@ -32,7 +33,7 @@ jest.mock('@/services/shared/cashDrawerPosting', () => ({
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { CashDrawerReconcilerJob, defaults, elegirCajaParaReponer } from '@/jobs/cash-drawer-reconciler.job'
+import { CashDrawerReconcilerJob, defaults } from '@/jobs/cash-drawer-reconciler.job'
 import { prismaMock } from '../../__helpers__/setup'
 import { postCashRefundToDrawer } from '@/services/shared/cashDrawerPosting'
 
@@ -55,13 +56,6 @@ const pago = (over: Record<string, unknown> = {}) => ({
   createdAt: t('2026-08-20T15:00:00Z'),
   ...over,
 })
-const sesion = (over: Record<string, unknown> = {}) => ({
-  id: 's-1',
-  venueId: 'v1',
-  openedAt: t('2026-08-20T14:00:00Z'),
-  closedAt: t('2026-08-20T22:00:00Z'),
-  ...over,
-})
 
 function makeJob(over: Record<string, unknown> = {}) {
   const deps = {
@@ -70,9 +64,10 @@ function makeJob(over: Record<string, unknown> = {}) {
     retryEntry: ((fn: () => Promise<unknown>) => fn()) as any,
     findUnpostedCashPayments: jest.fn().mockResolvedValue([]),
     findUnpostedCashRefunds: jest.fn().mockResolvedValue([]),
-    findSessionsCovering: jest.fn().mockResolvedValue([]),
     postSale: jest.fn().mockResolvedValue('POSTED'),
     postRefund: jest.fn().mockResolvedValue('POSTED'),
+    marcarRevisados: jest.fn().mockResolvedValue(undefined),
+    avisar: jest.fn().mockResolvedValue(undefined),
     ...over,
   }
   return { job: new CashDrawerReconcilerJob(deps as any), deps }
@@ -95,112 +90,35 @@ describe('CashDrawerReconcilerJob — la forma del SQL', () => {
     expect(sinComentarios).not.toMatch(/\bNOW\(\)/)
   })
 
-  it('la ventana de VENTAS y la de REEMBOLSOS acotan la caja abierta con la misma forma', () => {
-    const formas = fuente.match(/\(s\."closedAt" IS NULL OR p\."createdAt" <= s\."closedAt"\)/g) ?? []
-    expect(formas).toHaveLength(2)
-  })
-})
-
-describe('elegirCajaParaReponer — a qué caja va un cobro cuando más de una cubre el instante', () => {
-  // Con la hora REAL del aparato (N1) dos cajas del mismo venue pueden traslaparse: cierre a mano a
-  // las 15:00 y reapertura a las 15:05 con `openedAt` 14:00. La vieja regla «la más nueva» movía un
-  // cobro de las 14:30 a la caja nueva aunque su `shiftId` apuntara al turno de la vieja.
-  const vieja = sesion({ id: 's-vieja', openedAt: t('2026-08-20T08:00:00Z'), closedAt: t('2026-08-20T15:00:00Z'), shiftId: 'turno-viejo' })
-  const nueva = sesion({ id: 's-nueva', openedAt: t('2026-08-20T14:00:00Z'), closedAt: null, shiftId: 'turno-nuevo' })
-
-  it('🔴 con dos cajas traslapadas gana la LIGADA al turno del cobro, no la más nueva', () => {
-    expect(elegirCajaParaReponer({ shiftId: 'turno-viejo' }, [nueva, vieja])).toEqual({ kind: 'SESSION', id: 's-vieja' })
+  it('🔴 v12 §3: el SQL no decide la caja (sin «alguna gaveta lo cubre», sin vetos de apartadas): lo decide destinoDelEfectivo', () => {
+    expect(fuente).not.toMatch(/ventaDeTurnoCerrado' IS NULL/)
+    expect(fuente).not.toMatch(/p\."createdAt" >= s\."openedAt"/)
   })
 
-  it('🔴 con dos cajas traslapadas y un cobro SIN turno no se adivina: es ambiguo', () => {
-    expect(elegirCajaParaReponer({ shiftId: null }, [nueva, vieja])).toEqual({ kind: 'AMBIGUOUS', candidates: ['s-nueva', 's-vieja'] })
-  })
-
-  it('una sola caja sin liga (anterior a la apertura unificada) sí recibe el cobro, traiga turno o no', () => {
-    const legacy = sesion({ id: 's-legacy', shiftId: null })
-    expect(elegirCajaParaReponer({ shiftId: 'turno-x' }, [legacy])).toEqual({ kind: 'SESSION', id: 's-legacy' })
-    expect(elegirCajaParaReponer({ shiftId: null }, [legacy])).toEqual({ kind: 'SESSION', id: 's-legacy' })
-  })
-
-  it('🔴 una sola caja ligada a OTRO turno es una contradicción, no «la única candidata»', () => {
-    expect(elegirCajaParaReponer({ shiftId: 'turno-viejo' }, [nueva])).toEqual({ kind: 'AMBIGUOUS', candidates: ['s-nueva'] })
-  })
-
-  it('sin ninguna caja que cubra el instante, sigue siendo «fuera de caja»', () => {
-    expect(elegirCajaParaReponer({ shiftId: 'turno-viejo' }, [])).toEqual({ kind: 'OUTSIDE' })
-  })
-
-  // 🔴 S3 (Codex r6 código #1): la caja que el POS capturó al cobrar sin red manda sobre la hora del cobro.
-  it('🔴 la caja capturada que cerró antes de que subiera la venta gana sobre la abierta después, sólo sin conteo', () => {
-    const despues = sesion({ id: 's-despues', shiftId: null })
-    expect(elegirCajaParaReponer({ shiftId: 'turno-a', cajaDeLaVenta: 's-a' }, [despues])).toEqual({
-      kind: 'SESSION',
-      id: 's-a',
-      fueraDeSuVentana: true,
-    })
-    expect(elegirCajaParaReponer({ shiftId: 'turno-a', cajaDeLaVenta: 's-a' }, [])).toEqual({
-      kind: 'SESSION',
-      id: 's-a',
-      fueraDeSuVentana: true,
-    })
-  })
-
-  it('la caja capturada que todavía cubre la hora del cobro se repone como cualquier otra', () => {
-    const a = sesion({ id: 's-a', shiftId: 'turno-a' })
-    expect(elegirCajaParaReponer({ shiftId: 'turno-a', cajaDeLaVenta: 's-a' }, [nueva, a])).toEqual({ kind: 'SESSION', id: 's-a' })
+  it('🔴 v12 §4 (B6): el lote rota — primero lo nunca revisado, luego lo revisado hace más tiempo', () => {
+    expect(fuente).toMatch(/'revisadoPorConciliadorAt'\) ASC NULLS FIRST, p\."createdAt" ASC, p\.id ASC/)
   })
 })
 
 describe('CashDrawerReconcilerJob.runNow', () => {
-  it('🔴 un cobro ambiguo NO se repone y se cuenta aparte de «fuera de caja»', async () => {
-    const { job, deps } = makeJob({
-      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago({ shiftId: null })]),
-      findSessionsCovering: jest
-        .fn()
-        .mockResolvedValue([sesion({ id: 's-nueva', shiftId: 'turno-nuevo' }), sesion({ id: 's-vieja', shiftId: 'turno-viejo' })]),
-    })
+  it('🔴 repone con el helper (que decide la caja) y cuenta lo repuesto', async () => {
+    const { job, deps } = makeJob({ findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]) })
     const r = await job.runNow()
-    expect(deps.postSale).not.toHaveBeenCalled()
-    expect(r).toMatchObject({ scanned: 1, reposted: 0, outsideDrawer: 0, ambiguous: 1 })
-  })
-
-  it('🔴 el cobro con turno se repone en la caja LIGADA aunque no sea la más nueva', async () => {
-    const { job, deps } = makeJob({
-      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago({ shiftId: 'turno-viejo' })]),
-      findSessionsCovering: jest
-        .fn()
-        .mockResolvedValue([sesion({ id: 's-nueva', shiftId: 'turno-nuevo' }), sesion({ id: 's-vieja', shiftId: 'turno-viejo' })]),
-    })
-    const r = await job.runNow()
-    expect(deps.postSale).toHaveBeenCalledWith(expect.objectContaining({ id: 'pay-1' }), 's-vieja')
-    expect(r).toMatchObject({ reposted: 1, ambiguous: 0 })
-  })
-
-  it('🔴 repone una venta en efectivo sin evento que ocurrió DENTRO de una sesión', async () => {
-    const { job, deps } = makeJob({
-      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]),
-      findSessionsCovering: jest.fn().mockResolvedValue([sesion()]),
-    })
-    const r = await job.runNow()
-    expect(deps.postSale).toHaveBeenCalledTimes(1)
-    expect(deps.postSale).toHaveBeenCalledWith(expect.objectContaining({ id: 'pay-1', venueId: 'v1', amount: 250 }), 's-1')
+    expect(deps.postSale).toHaveBeenCalledWith(expect.objectContaining({ id: 'pay-1', venueId: 'v1', amount: 250 }))
     expect(r).toMatchObject({ scanned: 1, reposted: 1, outsideDrawer: 0, errors: 0 })
   })
 
-  it('🔴 una venta hecha SIN caja abierta NO se mete en una sesión posterior — se reporta como "fuera de caja"', async () => {
-    const { job, deps } = makeJob({
-      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago({ createdAt: t('2026-08-20T10:00:00Z') })]), // antes de openedAt
-      findSessionsCovering: jest.fn().mockResolvedValue([]),
+  it('🔴 sin destino (NO_OPEN_DRAWER) no se inventa caja: cuenta como fuera de caja («Efectivo sin corte»)', async () => {
+    const { job } = makeJob({
+      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]),
+      postSale: jest.fn().mockResolvedValue('NO_OPEN_DRAWER'),
     })
-    const r = await job.runNow()
-    expect(deps.postSale).not.toHaveBeenCalled()
-    expect(r).toMatchObject({ reposted: 0, outsideDrawer: 1 })
+    expect(await job.runNow()).toMatchObject({ reposted: 0, outsideDrawer: 1 })
   })
 
   it('🔴 barrer dos veces no duplica: ALREADY_POSTED no cuenta como repuesto', async () => {
     const { job, deps } = makeJob({
       findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]),
-      findSessionsCovering: jest.fn().mockResolvedValue([sesion()]),
       postSale: jest.fn().mockResolvedValue('ALREADY_POSTED'),
     })
     const r = await job.runNow()
@@ -211,27 +129,54 @@ describe('CashDrawerReconcilerJob.runNow', () => {
   it('repone el PAY_OUT de un reembolso en efectivo sin evento', async () => {
     const { job, deps } = makeJob({
       findUnpostedCashRefunds: jest.fn().mockResolvedValue([pago({ id: 'ref-1', type: 'REFUND', amount: -80 })]),
-      findSessionsCovering: jest.fn().mockResolvedValue([sesion()]),
     })
     const r = await job.runNow()
-    expect(deps.postRefund).toHaveBeenCalledWith(expect.objectContaining({ id: 'ref-1', type: 'REFUND', amount: -80 }), 's-1')
+    expect(deps.postRefund).toHaveBeenCalledWith(expect.objectContaining({ id: 'ref-1', type: 'REFUND', amount: -80 }))
     expect(r).toMatchObject({ reposted: 1 })
   })
 
-  it('🔴 multi-tenant: la sesión se busca por el venue DEL PAGO', async () => {
+  it('🔴 B6: marca TODO el lote como revisado, también lo que falló o no tuvo destino', async () => {
     const { job, deps } = makeJob({
-      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago({ venueId: 'v2' })]),
-      findSessionsCovering: jest.fn().mockResolvedValue([sesion({ venueId: 'v2', id: 's-v2' })]),
+      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago({ id: 'pay-a' }), pago({ id: 'pay-b' })]),
+      findUnpostedCashRefunds: jest.fn().mockResolvedValue([pago({ id: 'ref-c', type: 'REFUND' })]),
+      postSale: jest.fn().mockRejectedValueOnce(new Error('db')).mockResolvedValueOnce('NO_OPEN_DRAWER'),
     })
     await job.runNow()
-    expect(deps.findSessionsCovering).toHaveBeenCalledWith('v2', expect.anything())
-    expect(deps.postSale).toHaveBeenCalledWith(expect.anything(), 's-v2')
+    expect(deps.marcarRevisados).toHaveBeenCalledWith(['pay-a', 'pay-b', 'ref-c'], t('2026-08-21T00:00:00Z'))
+  })
+
+  it('una falla al marcar no tumba la pasada', async () => {
+    const { job } = makeJob({
+      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]),
+      marcarRevisados: jest.fn().mockRejectedValue(new Error('db')),
+    })
+    await expect(job.runNow()).resolves.toMatchObject({ reposted: 1 })
+  })
+
+  // hz:de3ca3e4:D1 (plan v12 §8): los avisos de caja corren DESPUÉS de reponer, con la misma ventana, y nunca tumban la pasada.
+  it('🔴 v12 §8: avisa después de reponer, con la ventana de la pasada; si el aviso falla, la pasada termina igual', async () => {
+    const { job, deps } = makeJob({
+      findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]),
+      avisar: jest.fn().mockRejectedValue(new Error('db')),
+    })
+    await expect(job.runNow()).resolves.toMatchObject({ reposted: 1 })
+    expect(deps.postSale.mock.invocationCallOrder[0]).toBeLessThan(deps.avisar.mock.invocationCallOrder[0])
+    const [desde, hasta] = deps.avisar.mock.calls[0]
+    expect(hasta.getTime()).toBeLessThan(t('2026-08-21T00:00:00Z').getTime())
+    expect(desde.getTime()).toBeLessThan(hasta.getTime())
+  })
+
+  it('🔴 la marca de rotación es un merge del JSON que no toca updatedAt', async () => {
+    ;(prismaMock as any).$executeRaw = jest.fn().mockResolvedValue(1)
+    await defaults.marcarRevisados(['p1'], t('2026-08-21T00:00:00Z'))
+    const sql = ((prismaMock as any).$executeRaw as jest.Mock).mock.calls[0][0].join('?')
+    expect(sql).toContain(`jsonb_build_object('revisadoPorConciliadorAt'`)
+    expect(sql).not.toContain('updatedAt')
   })
 
   it('un fallo en un pago no tumba el barrido: sigue con los demás y lo cuenta', async () => {
     const { job, deps } = makeJob({
       findUnpostedCashPayments: jest.fn().mockResolvedValue([pago({ id: 'pay-a' }), pago({ id: 'pay-b' })]),
-      findSessionsCovering: jest.fn().mockResolvedValue([sesion()]),
       postSale: jest.fn().mockRejectedValueOnce(new Error('db')).mockResolvedValueOnce('POSTED'),
     })
     const r = await job.runNow()
@@ -246,7 +191,6 @@ describe('CashDrawerReconcilerJob.runNow', () => {
 
     const { job: conRepuesto } = makeJob({
       findUnpostedCashPayments: jest.fn().mockResolvedValue([pago()]),
-      findSessionsCovering: jest.fn().mockResolvedValue([sesion()]),
     })
     await conRepuesto.runNow()
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'CASH_DRAWER_EVENT_REPOSTED', venueId: 'v1' }))
@@ -267,7 +211,7 @@ describe('CashDrawerReconcilerJob.runNow', () => {
   // ese faltante inventado ya no se puede corregir nunca.
   it('🔴 el repost de un reembolso saca del cajón venta + propina, no sólo la venta', async () => {
     ;(postCashRefundToDrawer as jest.Mock).mockClear()
-    await defaults.postRefund({ id: 'ref-9', venueId: 'v-1', orderId: null, amount: -80, tipAmount: -20, method: 'CASH' } as never, 's-1')
+    await defaults.postRefund({ id: 'ref-9', venueId: 'v-1', orderId: null, amount: -80, tipAmount: -20, method: 'CASH' } as never)
     const arg = (postCashRefundToDrawer as jest.Mock).mock.calls[0][0]
     expect(Math.abs(Number(arg.amount))).toBeCloseTo(100, 2)
   })
@@ -288,7 +232,6 @@ describe('CashDrawerReconcilerJob.runNow', () => {
     const sql = ((prismaMock as any).$queryRaw as jest.Mock).mock.calls[0][0].join('?')
     expect(sql).toContain(`"originSystem" = 'AVOQADO'`)
     expect(sql).toContain('NOT EXISTS') // sin su movimiento de caja
-    expect(sql).toContain('CashDrawerSession') // y dentro de una sesión: sólo lo reparable
   })
 
   // 🔴 El presupuesto del barrido (200 filas) se gastaba en casos IMPOSIBLES. El filtro de
@@ -347,12 +290,9 @@ describe('CashDrawerReconcilerJob.runNow', () => {
     expect(sql).toContain('NOT EXISTS')
     expect(sql).toContain('CashDrawerEvent')
     expect(sql).toContain('e."venueId" = p."venueId" AND e."localId" = ? || p.id')
-    expect(sql).toContain('CashDrawerSession')
-    expect(sql).toContain('p."createdAt" >= s."openedAt"')
-    expect(sql).toContain('s."closedAt" IS NULL OR p."createdAt" <= s."closedAt"')
     expect(sql.indexOf('NOT EXISTS')).toBeLessThan(limitAt)
-    expect(sql.indexOf('CashDrawerSession')).toBeLessThan(limitAt)
-    expect(sql).toContain('ORDER BY p."createdAt" ASC, p.id ASC')
+    // El orden que rota (B6) va como fragmento: `Prisma.sql` anidado.
+    expect(raw.mock.calls[0].some((v: any) => typeof v?.sql === 'string' && v.sql.includes('NULLS FIRST'))).toBe(true)
     expect(raw.mock.calls[0]).toContain('srv-refund:')
     expect((prismaMock as any).payment.findMany).not.toHaveBeenCalled()
   })
@@ -364,8 +304,12 @@ describe('CashDrawerReconcilerJob — redondeo de efectivo', () => {
   it('🔴 el repost lleva el ajuste del pago (lo suma y lo guarda aparte `postCashSaleToDrawer`)', async () => {
     const { postCashSaleToDrawer } = jest.requireMock('@/services/shared/cashDrawerPosting') as { postCashSaleToDrawer: jest.Mock }
     postCashSaleToDrawer.mockClear()
-    await defaults.postSale(pago({ amount: '39.92', tipAmount: '0', cashRoundingAmount: '0.08' }) as never, 's-1', false)
-    expect(postCashSaleToDrawer.mock.calls[0][0]).toMatchObject({ amount: '39.92', cashRoundingAmount: '0.08', targetSessionId: 's-1' })
+    await defaults.postSale(pago({ amount: '39.92', tipAmount: '0', cashRoundingAmount: '0.08' }) as never)
+    expect(postCashSaleToDrawer.mock.calls[0][0]).toMatchObject({
+      amount: '39.92',
+      cashRoundingAmount: '0.08',
+      llegada: t('2026-08-20T15:00:00Z'),
+    })
   })
 
   it('🔴 la lectura de ventas sin evento trae el ajuste (un select sin él repondría $39.92); los reembolsos no lo llevan', async () => {

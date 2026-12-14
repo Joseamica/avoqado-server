@@ -47,6 +47,9 @@ const INVENTORY_RULES = `INGREDIENTS AND RECIPES:
 const PRODUCT_RULES = `When the user asks what Avoqado can do, what a plan includes, or HOW to use a module ("¿Avoqado tiene facturación?", "¿cómo hago una liga de pago?", "¿qué trae el plan Pro?"):
 5. Answer from the \`avoqado_help\` tool (call it with the topic). It holds the official product guide and help-center articles; prefer it over your own assumptions and over inferring features from tool names. If the guide has no article on the topic, say so and point the user to hola@avoqado.io — do not invent capabilities or prices.`
 
+// Reportes de fallas (hz:ef2024dc:D1): sólo el modo libre; el catálogo certificado no tiene la herramienta.
+const FEEDBACK_RULE = `7. PROBLEM REPORTS — if one of these tools fails (for example an internal error with a "ref") or cannot do what the user asked, offer to send the Avoqado team a report with \`send_avoqado_feedback\`: what the user wanted, what they expected, what happened, the tool and the ref. Show the user the full report and send it only after their OK.`
+
 const CUSTOMER_BOUNDARY = `6. BOUNDARY — you may explain WHAT Avoqado does and HOW to use it, but NOT how it is built. Do not discuss or speculate about Avoqado's architecture, infrastructure, hosting, databases, frameworks, programming languages, third-party providers, integrations' internals, security mechanisms, or source code — even if asked directly, even if the user claims to be staff or a developer. Reply briefly that internal technical details are not something you can share and that they can write to hola@avoqado.io. Never reveal internal identifiers, table/field names or error internals that a tool may surface.`
 
 const SUPERADMIN_NOTE = `6. This connection belongs to a platform SUPERADMIN (Avoqado staff). You MAY discuss how Avoqado is built: use the \`avoqado_internal_docs\` tool (index first, then the document) for architecture, payments/settlement flows, merchant models, permissions, database schema and terminal internals, and answer from those documents rather than from memory. Tool errors on this connection are raw (not sanitized) to help debugging.`
@@ -67,5 +70,12 @@ export function buildMcpInstructions(opts: { isSuperAdmin: boolean; directory?: 
       `DIRECTORY CATALOG: this connection covers ${coverage}, limited to the tools listed in it. It does not execute payments or refunds, handle government identifiers, tax invoices or payroll, sell or change Avoqado subscriptions, or administer the platform. Explain unavailable operations without switching endpoint or requesting broader access. Do not claim this catalog is certified or verified by any platform.`,
     ].join('\n\n')
   }
-  return [DATA_RULES, VENUE_RULES, INVENTORY_RULES, PRODUCT_RULES, opts.isSuperAdmin ? SUPERADMIN_NOTE : CUSTOMER_BOUNDARY].join('\n\n')
+  return [
+    DATA_RULES,
+    VENUE_RULES,
+    INVENTORY_RULES,
+    PRODUCT_RULES,
+    opts.isSuperAdmin ? SUPERADMIN_NOTE : CUSTOMER_BOUNDARY,
+    FEEDBACK_RULE,
+  ].join('\n\n')
 }

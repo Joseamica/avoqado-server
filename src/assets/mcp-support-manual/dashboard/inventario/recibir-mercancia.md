@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1d19339aefaf8e89d7a3d644aab9a3c58d877670
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 keywords:
   - recibir mercancía
   - recibir orden de compra
@@ -26,6 +26,9 @@ keywords:
   - dañado en la entrega
   - no se tramitará
   - no puedo recibir la orden
+  - se borró del menú
+  - no puedo borrar el producto
+  - viene en la orden
 ---
 
 ## Antes de empezar
@@ -34,7 +37,7 @@ El inventario es para los negocios que tienen incluida la función de inventario
 
 ## Pasos
 
-1. En *Inventario* › *Pedidos*, abre la orden de compra que llegó.
+1. En *Inventario* › *Órdenes de compra*, abre la orden de compra que llegó.
 2. En el artículo que llegó, toca *Recibir*, escribe cuántos en *¿Cuántos llegaron ahora?* y toca *Guardar* en esa ventana. Si llegó todo, toca *Recibir todo*, arriba de la tabla.
 3. Si algo llegó roto o no se va a surtir, toca los tres puntos del artículo y elige *Dañado en la entrega* o *No se tramitará*.
 4. Para quitar un renglón de lo capturado toca *Deshacer*; para limpiar todo, *Recibir ninguno*.
@@ -48,3 +51,5 @@ El inventario es para los negocios que tienen incluida la función de inventario
 - Si sale «No supimos si se guardó», se perdió la respuesta (internet lento o cortado) y el panel no lo repite solo. Revisa *Recibido* en la orden recargada y, si no aparece lo que capturaste, vuelve a capturarlo: no se suma dos veces.
 - Si dice que tampoco se pudo cargar cómo quedó la orden, recarga la página y revisa *Recibido* antes de capturar otra vez.
 - Si ya recibiste de más (por ejemplo, confirmaste «Sí, llegaron otras» sin ser otras), no captures nada más: pide que lo revise una persona del equipo de Avoqado.
+- Si sale «No se puede recibir: «X» se borró del menú», ese producto se borró después de pedirlo y no se suma al inventario de algo que ya no se ve. Márcalo *No se tramitará* o quítalo de la orden; si sí lo vas a seguir vendiendo, vuelve a darlo de alta antes de recibirlo.
+- Si al borrar un producto sale «No se puede borrar «X»: viene en la orden …», primero recibe esa orden, marca el producto *No se tramitará* o quítalo de la orden, y luego bórralo.

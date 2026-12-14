@@ -1,13 +1,15 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
+import { regimenParaElTicket } from '@/services/fiscal/satCatalog'
 import { getReceiptLayout } from './receiptLayout.service'
+import { esLeyendaDeFabricaDelQr, QR_DEFAULT_CAPTION_ANTERIOR } from '@/services/shared/receiptLayout/schema'
 
 /**
  * Las columnas de CADA emisor que consume el recibo. 🔴 La firma fiscal del venue (`venueSignatures.ts`) hashea
  * EXACTAMENTE éstas: una prueba falla si el recibo empieza a leer una columna que la firma no cubre.
  */
-export const RECEIPT_EMISOR_COLUMNS = ['id', 'legalName', 'rfc', 'lugarExpedicion'] as const
+export const RECEIPT_EMISOR_COLUMNS = ['id', 'legalName', 'rfc', 'lugarExpedicion', 'regimenFiscal'] as const
 /** Las de cada asociación comercio-emisor que consume el recibo (spec §5.7.4). */
 export const RECEIPT_ASSOCIATION_COLUMNS = ['merchantAccountId'] as const
 
@@ -39,6 +41,7 @@ export const RECEIPT_VENUE_SELECT = {
       legalName: true,
       rfc: true,
       lugarExpedicion: true,
+      regimenFiscal: true,
       merchantConfigs: {
         // Estable también: la lista `merchantAccountIds` de cada emisor viaja al aparato.
         orderBy: [{ merchantAccountId: 'asc' }, { id: 'asc' }] as Prisma.MerchantFiscalConfigOrderByWithRelationInput[],
@@ -63,6 +66,7 @@ type VenueDelRecibo = {
     legalName: string
     rfc: string
     lugarExpedicion: string | null
+    regimenFiscal: string | null
     merchantConfigs: Array<{ merchantAccountId: string | null }>
   }>
 }
@@ -92,11 +96,14 @@ export function buildReceiptInfo(venue: VenueDelRecibo) {
     rfc: principal?.rfc ?? null,
     lugarExpedicion: principal?.lugarExpedicion ?? null,
     // — lo nuevo, aditivo —
+    // D3: el régimen del principal, para la TPV, que imprime el emisor principal.
+    regimenFiscal: regimenParaElTicket(principal?.regimenFiscal),
     fiscalEmisors: emisores.map(e => ({
       id: e.id ?? null,
       legalName: e.legalName,
       rfc: e.rfc,
       lugarExpedicion: e.lugarExpedicion ?? null,
+      regimenFiscal: regimenParaElTicket(e.regimenFiscal),
       merchantAccountIds: (e.merchantConfigs ?? []).map(m => m.merchantAccountId).filter((id): id is string => Boolean(id)),
     })),
     principalEmisorId: principal?.id ?? null,
@@ -109,6 +116,21 @@ export type ReceiptInfoPayload = ReturnType<typeof buildReceiptInfo>
 export interface DeviceReceiptPayload {
   receiptInfo?: ReceiptInfoPayload
   receiptLayout?: { schemaVersion: number; revision: number; blocks: unknown[] }
+}
+
+/**
+ * D2 (hz:abdd85a0:D2, «recibo» → «ticket»): la leyenda de fábrica del QR viaja a los aparatos como la de ANTES. Una app
+ * vieja sólo reconoce ésa como de fábrica: con la nueva la imprimiría tal cual y prometería factura donde el negocio no
+ * factura (el arreglo del 11-sep). Una app nueva cuenta las dos como de fábrica e imprime la de hoy. Una leyenda propia
+ * no se toca.
+ */
+export function leyendaDelQrCompatible(blocks: unknown[]): unknown[] {
+  return blocks.map(b => {
+    const bloque = b as { type?: unknown; caption?: unknown } | null
+    return bloque?.type === 'qr' && typeof bloque.caption === 'string' && esLeyendaDeFabricaDelQr(bloque.caption)
+      ? { ...bloque, caption: QR_DEFAULT_CAPTION_ANTERIOR }
+      : b
+  })
 }
 
 /**
@@ -125,7 +147,7 @@ async function armarPayloadDelRecibo(venueId: string): Promise<DeviceReceiptPayl
       return null
     }),
     getReceiptLayout(venueId)
-      .then(l => ({ schemaVersion: l.schemaVersion, revision: l.revision, blocks: l.blocks as unknown[] }))
+      .then(l => ({ schemaVersion: l.schemaVersion, revision: l.revision, blocks: leyendaDelQrCompatible(l.blocks as unknown[]) }))
       .catch(error => {
         logger.error('No se pudo resolver el diseño del ticket; la respuesta sale sin receiptLayout', { venueId, error })
         return null

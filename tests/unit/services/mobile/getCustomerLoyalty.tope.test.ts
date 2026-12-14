@@ -19,7 +19,7 @@ import {
 import { prismaMock } from '../../../__helpers__/setup'
 import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
 import * as cercoDeLaTerminal from '@/services/shared/orderCancelGuard'
-import { CUENTA_CON_DEVOLUCION_SIN_REABRIR } from '@/services/shared/cuentaConAbono'
+import { CUENTA_DEVUELTA_SIN_PUNTOS } from '@/services/shared/cuentaConAbono'
 
 const config = (o: Partial<{ redemptionRate: number; minPointsRedeem: number; active: boolean }> = {}) => ({
   active: true,
@@ -114,7 +114,7 @@ describe('getCustomerLoyalty — tope igual al canje (D18)', () => {
     expect(await getCustomerLoyalty('v1', 'c1', 'o1')).toMatchObject({ maxRedeemableValue: 0, canRedeem: false })
     await expect(previaDelCanjeEnCuenta('v1', 'c1', 'o1', 50)).resolves.toEqual({
       ok: false,
-      error: 'No se puede modificar una orden ya pagada',
+      error: 'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
     })
   })
 
@@ -145,7 +145,7 @@ describe('getCustomerLoyalty — tope igual al canje (D18)', () => {
       { type: 'REGULAR', _sum: { amount: 40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
       { type: 'REFUND', _sum: { amount: -40, tipAmount: 0, reopenedAmount: null, reopenedTipAmount: null } },
     ] as any)
-    await expect(previaDelCanjeEnCuenta('v1', 'c1', 'o1', 50)).resolves.toEqual({ ok: false, error: CUENTA_CON_DEVOLUCION_SIN_REABRIR })
+    await expect(previaDelCanjeEnCuenta('v1', 'c1', 'o1', 50)).resolves.toEqual({ ok: false, error: CUENTA_DEVUELTA_SIN_PUNTOS })
   })
 
   it('con mínimo 0, una cuenta sin nada que descontar no prende el botón (Codex r5)', async () => {
@@ -334,7 +334,7 @@ describe('previaDelCanjeEnCuenta — las negativas del canje también en la prev
     })
   })
 
-  it('cuenta que no existe, anulada o ya pagada', async () => {
+  it('cuenta que no existe, anulada o con un pago', async () => {
     preparar({ saldo: 500, orden: null })
     await expect(previaDelCanjeEnCuenta('v1', 'c1', 'o1', 50)).resolves.toEqual({ ok: false, error: 'Orden no encontrada' })
     preparar({ saldo: 500, orden: cuenta({ status: 'CANCELLED' }) as any })
@@ -342,7 +342,7 @@ describe('previaDelCanjeEnCuenta — las negativas del canje también en la prev
     preparar({ saldo: 500, orden: cuenta({ paymentStatus: 'PARTIAL' }) as any })
     await expect(previaDelCanjeEnCuenta('v1', 'c1', 'o1', 50)).resolves.toEqual({
       ok: false,
-      error: 'No se puede modificar una orden ya pagada',
+      error: 'Esta cuenta ya tiene un pago: los puntos se canjean antes de cobrar. Para canjearlos ahora, primero devuelve el pago.',
     })
   })
 })

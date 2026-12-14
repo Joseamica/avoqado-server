@@ -558,7 +558,7 @@ export async function retirarComandasDeVentaAnulada(
           action: 'KITCHEN_ORDER_CANCEL',
           entity: 'KdsOrderItem',
           entityId: row.id,
-          data: { orderId, reason: actor.reason ?? 'Cuenta anulada', before, after, revision: row.preparationRevision + 1 },
+          data: { orderId, reason: actor.reason ?? 'Cuenta cancelada', before, after, revision: row.preparationRevision + 1 },
         },
       })
       kdsOrderItemIds.push(row.id)
@@ -654,7 +654,7 @@ export async function marcarRenglonesAnuladosEnComandas(
       .sort()
     if (faltan.length === 0) break
     if (vueltas >= 10)
-      throw new ConflictError('La comanda de cocina cambió mientras se anulaba. Vuelve a intentar.', 'KDS_ORDER_OWNER_CHANGED')
+      throw new ConflictError('La comanda de cocina cambió mientras se cancelaba. Vuelve a intentar.', 'KDS_ORDER_OWNER_CHANGED')
     for (const id of faltan) {
       await tomarCandadoDeComandas(tx, id)
       conCandado.add(id)
@@ -698,7 +698,7 @@ export async function marcarRenglonesAnuladosEnComandas(
             entityId: f.id,
             data: {
               orderId: f.kdsOrder.orderId,
-              reason: actor.reason ?? 'Producto anulado',
+              reason: actor.reason ?? 'Producto cancelado',
               before,
               after,
               revision: f.preparationRevision + 1,

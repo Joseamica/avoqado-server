@@ -246,11 +246,12 @@ export function registerLoyaltyTools(server: McpServer, scope: McpScope) {
       // scope.staffId (a Staff.id) violates the FK → P2003 → the whole $transaction rolls
       // back, so the confirmed adjustment SILENTLY never persisted. Resolve the caller's
       // staff-venue row first, exactly like redeem_credit / the dashboard controller.
+      // hz:0817eb11:D1: un dueño de la organización puede no tener ficha en esta sucursal; el ajuste va igual, sin ficha de
+      // autor, y la bitácora se firma con su persona (como el panel y `create_discount`).
       const sv = await prisma.staffVenue.findFirst({ where: { staffId: scope.staffId, venueId }, select: { id: true } })
-      if (!sv) return text({ ok: false, error: 'No pude resolver tu asignación a este local para registrar el ajuste de puntos.' })
 
       try {
-        const result = await adjustPoints(venueId, c.id, points, reason, sv.id) // service re-validates + self-audits
+        const result = await adjustPoints(venueId, c.id, points, reason, sv?.id, scope.staffId) // service re-validates + self-audits
         await auditMcpWrite(scope, {
           action: 'LOYALTY_POINTS_ADJUSTED',
           entity: 'Customer',

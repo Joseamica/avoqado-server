@@ -147,6 +147,11 @@ export interface QueryActivityLogsParams {
   endDate?: string
   page?: number
   pageSize?: number
+  /**
+   * Sólo acciones que empiezan así. La bitácora del catálogo maestro pasa `CATALOG_` para no enseñar la de TODA la
+   * organización (cobros, accesos, caja) a quien sólo puede leer el catálogo (hz:b18b3ed3:D3).
+   */
+  actionPrefix?: string
 }
 
 export interface ActivityLogEntry {
@@ -190,6 +195,7 @@ export function buildOrganizationActivityLogWhere(params: QueryActivityLogsParam
     // this remains defense-in-depth even for newly classified rows.
     and.push({ venueId: { in: venueIds } })
   }
+  if (params.actionPrefix) and.push({ action: { startsWith: params.actionPrefix } })
   if (params.staffId) and.push({ staffId: params.staffId })
   if (params.action) and.push({ action: params.action })
   if (params.entity) and.push({ entity: params.entity })
@@ -276,7 +282,7 @@ export async function queryActivityLogs(params: QueryActivityLogsParams): Promis
  * Get distinct action types for an organization's venues.
  * Used for filter dropdowns.
  */
-export async function getDistinctActions(organizationId: string): Promise<string[]> {
+export async function getDistinctActions(organizationId: string, actionPrefix?: string): Promise<string[]> {
   const orgVenues = await prisma.venue.findMany({
     where: { organizationId },
     select: { id: true },
@@ -287,7 +293,9 @@ export async function getDistinctActions(organizationId: string): Promise<string
   const results = await prisma.activityLog.findMany({
     // Reusing the exact tenant predicate keeps dropdown values from disclosing
     // actions that the corresponding organization list can never display.
-    where: buildOrganizationActivityLogTenantScope(organizationId, venueIds),
+    where: actionPrefix
+      ? { AND: [buildOrganizationActivityLogTenantScope(organizationId, venueIds), { action: { startsWith: actionPrefix } }] }
+      : buildOrganizationActivityLogTenantScope(organizationId, venueIds),
     select: { action: true },
     distinct: ['action'],
     orderBy: { action: 'asc' },

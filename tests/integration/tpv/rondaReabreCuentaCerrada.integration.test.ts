@@ -56,6 +56,22 @@ describe('una ronda tardía sobre una cuenta cerrada sin pagar', () => {
     expect(mesas[0].openOrders?.map(x => x.id)).toEqual([o.id])
   })
 
+  it('hz:e313e873:D1 · reenviar la MISMA ronda sobre la cuenta cerrada la reabre y sube la versión UNA vez', async () => {
+    const o = await cuentaCerradaEnMesa('PENDING')
+    const ronda = [{ productId: taco, quantity: 2, externalId: `ronda-${randomUUID()}` }]
+    await addItemsToOrder(venueId, o.id, ronda, o.version, true)
+    // Alguien la vuelve a cerrar sin cobrar; luego llega el reenvío de la misma ronda (respuesta perdida o cola sin red).
+    const cerrada = await prisma.order.update({ where: { id: o.id }, data: { status: 'COMPLETED', completedAt: new Date() } })
+
+    await addItemsToOrder(venueId, o.id, ronda, cerrada.version, true)
+
+    const despues = await prisma.order.findUniqueOrThrow({ where: { id: o.id } })
+    expect(despues.status).toBe('PENDING')
+    expect(Number(despues.total)).toBe(100)
+    // La marca apaga el disparador en esta operación: si esta ronda dejara de subir la versión, otra caja editaría sobre la vieja.
+    expect(despues.version).toBe(cerrada.version + 1)
+  })
+
   it('regresión: una cuenta PAGADA sigue rechazando la ronda', async () => {
     const o = await cuentaCerradaEnMesa('PAID')
     await expect(addItemsToOrder(venueId, o.id, [{ productId: taco, quantity: 1 }], o.version, true)).rejects.toMatchObject({

@@ -15,6 +15,7 @@ import logger from '@/config/logger'
 import { uploadFileToStorage, buildStoragePath } from '@/services/storage.service'
 import { signApprovalToken, signSerialAssignmentToken } from './token.service'
 import { buildMagicLinkUrls, buildSerialAssignmentUrls } from './urls'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
   if (items.length === 0) {
@@ -175,6 +176,7 @@ export async function assignSerials(input: AssignSerialsInput) {
       throw new Error(`Ese número de serie ya está en uso: ${existing.serialNumber}`)
     }
 
+    const { sinCaja } = await cajaPorDefectoDelNegocio(tx, order.venueId, 'TPV_ANDROID')
     const terminalsToCreate = input.items.flatMap(payload => {
       const item = itemsById[payload.orderItemId]
       return payload.units.map(unit => ({
@@ -185,6 +187,7 @@ export async function assignSerials(input: AssignSerialsInput) {
         name: unit.name.trim(),
         serialNumber: unit.serial.trim(),
         type: 'TPV_ANDROID' as const,
+        sinCaja,
         status: 'PENDING_ACTIVATION' as const,
         activationCode: generateActivationCode(),
         activationCodeExpiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),

@@ -3,6 +3,7 @@ import { grantVenueAccessBatch } from '@/services/dashboard/venue-access.service
 import * as staffSvc from '@/services/superadmin/staff.superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import AppError from '@/errors/AppError'
+import { Prisma } from '@prisma/client'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -18,6 +19,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   // run the interactive-transaction callback with a fake tx client
   m.$transaction.mockImplementation(async (cb: any) => cb({}))
+  upsert.mockReset() // sin esto, un `…Once` que una prueba no consumió pasa a la siguiente
   upsert.mockResolvedValue(undefined)
 })
 
@@ -101,5 +103,77 @@ describe('grantVenueAccessBatch', () => {
       'boom',
     )
     expect(logAction).not.toHaveBeenCalled()
+  })
+
+  // hz:4f44541a:D8 — doble clic: dos POST a la vez para la misma persona y sucursal. El segundo choca con una llave única de la
+  // ficha que el primero acaba de crear (visto en la base: la del PIN, (venueId, pin)). Debe terminar como el segundo clic de hoy
+  // (uno después del otro): se repite UNA vez, ya encuentra la ficha y la actualiza. Nunca 500.
+  const choqueDeLlave = () =>
+    new Prisma.PrismaClientKnownRequestError('Unique constraint failed on the fields: (`venueId`,`pin`)', {
+      code: 'P2002',
+      clientVersion: 'test',
+    })
+
+  it('dos clics a la vez: el choque de la llave única se repite una vez y termina como el segundo clic (200)', async () => {
+    upsert.mockRejectedValueOnce(choqueDeLlave())
+    const res = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(upsert).toHaveBeenCalledTimes(2)
+    expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
+    expect(logAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('si al repetir vuelve a chocar, 409 con un mensaje en español (no 500) y sin bitácora', async () => {
+    upsert.mockRejectedValueOnce(choqueDeLlave()).mockRejectedValueOnce(choqueDeLlave())
+    const err = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any).catch(e => e)
+    expect(err).toBeInstanceOf(AppError)
+    expect(err.statusCode).toBe(409)
+    expect(err.message).toMatch(/al mismo tiempo/)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('un bloqueo mutuo (dos lotes con las mismas personas en orden distinto) también se repite una vez', async () => {
+    upsert.mockRejectedValueOnce(
+      new Prisma.PrismaClientUnknownRequestError('QueryError(PostgresError { code: "40P01", message: "deadlock detected" })', {
+        clientVersion: 'test',
+      }),
+    )
+    const res = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(res).toEqual([{ staffId: 's1', role: 'MANAGER', pin: '1111' }])
+  })
+
+  // Codex r3: el plazo puede vencer con el COMMIT ya hecho (repetir reescribiría y perdería quién soltó el PIN) o porque no hubo
+  // conexión a tiempo (repetir agrega carga). No se repite: 503 con un motivo honesto, nunca 500.
+  it('un plazo vencido de la transacción (P2028) no se repite: 503 que dice que puede que sí haya quedado', async () => {
+    m.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Transaction already closed: A query cannot be executed on an expired transaction.', {
+        code: 'P2028',
+        clientVersion: 'test',
+      }),
+    )
+    const err = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any).catch(e => e)
+    expect(m.$transaction).toHaveBeenCalledTimes(1)
+    expect(err).toBeInstanceOf(AppError)
+    expect(err.statusCode).toBe(503)
+    expect(err.message).toMatch(/puede que sí haya quedado/)
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('si el reintento por choque vence el plazo, también 503 (no 409 ni 500)', async () => {
+    upsert.mockRejectedValueOnce(choqueDeLlave())
+    m.$transaction
+      .mockImplementationOnce(async (cb: any) => cb({}))
+      .mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('expired', { code: 'P2028', clientVersion: 'test' }))
+    const err = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any, pin: '1111' }], actor as any).catch(e => e)
+    expect(m.$transaction).toHaveBeenCalledTimes(2)
+    expect(err.statusCode).toBe(503)
+  })
+
+  it('otro error dentro de la transacción no se repite', async () => {
+    upsert.mockRejectedValueOnce(new Error('boom'))
+    await expect(grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any }], actor as any)).rejects.toThrow('boom')
+    expect(m.$transaction).toHaveBeenCalledTimes(1)
   })
 })

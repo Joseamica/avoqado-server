@@ -12,6 +12,7 @@
 import { StaffRole } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { esDuenoDeLaOrganizacion } from '../staffOrganization.service'
+import { MASTER_ADMIN_PRINCIPAL_ID } from '../../lib/authPrincipals'
 
 interface SesionParaRol {
   userId: string
@@ -29,6 +30,17 @@ export async function esSuperadminReal(staffId: string): Promise<boolean> {
     select: { id: true },
   })
   return !!fila
+}
+
+/**
+ * hz:89b928ef:D1 · a quién hay que confirmar como superadmin para que este token siga valiendo: quien actúa en «Ver como»
+ * (`act.sub`) o el dueño de un token SUPERADMIN. MASTER_ADMIN (entrada de soporte con código) no tiene fila: exento.
+ * `null` = no hay nada que confirmar (cero consultas para los demás puestos).
+ */
+export function superadminPorConfirmar(token: { sub: string; role?: string; act?: { sub: string } }): string | null {
+  if (token.act) return token.act.sub
+  if (token.role === StaffRole.SUPERADMIN && token.sub !== MASTER_ADMIN_PRINCIPAL_ID) return token.sub
+  return null
 }
 
 /**
@@ -59,7 +71,7 @@ export async function rolVigente(sesion: SesionParaRol): Promise<StaffRole | nul
   if (venue) {
     if (await esDuenoDeLaOrganizacion(sesion.userId, venue.organizationId)) return StaffRole.OWNER
     const fila = await prisma.staffVenue.findFirst({
-      where: { staffId: sesion.userId, venueId: sesion.venueId, active: true },
+      where: { staffId: sesion.userId, venueId: sesion.venueId, active: true, staff: { active: true } },
       select: { role: true },
     })
     return fila?.role ?? null

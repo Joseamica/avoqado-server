@@ -58,9 +58,41 @@ const ALLOWED_ACTIONS: Record<InterVenueTransferStatusValue, ReadonlySet<InterVe
   CANCELLED: new Set(),
 }
 
+// Mismas palabras que enseñan las apps y el panel (Solicitado, Aprobado, En tránsito…): el mensaje llega tal cual a la pantalla.
+const STATUS_TEXT: Record<InterVenueTransferStatusValue, string> = {
+  REQUESTED: 'solicitado',
+  APPROVED: 'aprobado',
+  IN_TRANSIT: 'en tránsito',
+  PARTIALLY_RECEIVED: 'recibido parcial',
+  COMPLETED: 'recibido',
+  COMPLETED_WITH_VARIANCE: 'recibido con diferencias',
+  REJECTED: 'rechazado',
+  CANCELLED: 'cancelado',
+}
+
+const ACTION_TEXT: Record<InterVenueTransferAction, string> = {
+  APPROVE: 'aprobar',
+  REJECT: 'rechazar',
+  CANCEL: 'cancelar',
+  DISPATCH: 'despachar',
+  RECEIVE: 'recibir',
+  RESOLVE_VARIANCE: 'resolver la diferencia de',
+}
+
+/** Código del 409 «el traslado ya cambió de estado»: lo distingue de otros 409 (existencia insuficiente, llave repetida). */
+export const TRANSFER_STATE_CHANGED_CODE = 'TRANSFER_STATE_CHANGED'
+
 export function assertTransferTransition(status: InterVenueTransferStatusValue, action: InterVenueTransferAction): void {
   if (!ALLOWED_ACTIONS[status]?.has(action)) {
-    throw new AppError(`Transición de traslado no permitida: ${status} -> ${action}`, 409)
+    // Texto en llano para quien lo lee en la tablet (antes: «Transición … CANCELLED -> DISPATCH»); el 409 no cambia.
+    // `code` + `details.status` (campos nuevos, opcionales): la app pone el estado real sin pedir el traslado otra vez.
+    throw new AppError(
+      `No se puede ${ACTION_TEXT[action]} este traslado: ya está ${STATUS_TEXT[status]}.`,
+      409,
+      true,
+      TRANSFER_STATE_CHANGED_CODE,
+      { status },
+    )
   }
 }
 
@@ -145,13 +177,27 @@ export function allocateReceiptFIFO(
   quantity: Decimal.Value,
   previouslyResolvedInTransit: Decimal.Value = 0,
 ): Array<{ allocationId: string; quantity: Decimal }> {
+  return tramosFIFO(allocations, quantity, previouslyResolvedInTransit).map(({ allocationId, quantity }) => ({ allocationId, quantity }))
+}
+
+/**
+ * Las mismas líneas (y los mismos rechazos) que `allocateReceiptFIFO`, más DÓNDE empieza cada una dentro de su asignación
+ * (hz:77bc0e80:D41, R3 de traslados): `desde` = lo ya recibido + la diferencia en tránsito que este mismo reparto FIFO le
+ * atribuye a esa asignación. Como la diferencia siempre se atribuye a las primeras posiciones sin recibir y las recepciones la
+ * saltan, los tramos `[desde, desde + quantity)` de recepciones y diferencias no se enciman y juntos cubren lo despachado.
+ */
+export function tramosFIFO(
+  allocations: ReceiptAllocationInput[],
+  quantity: Decimal.Value,
+  previouslyResolvedInTransit: Decimal.Value = 0,
+): Array<{ allocationId: string; quantity: Decimal; desde: Decimal }> {
   let pending = new Decimal(quantity)
   let toSkip = new Decimal(previouslyResolvedInTransit)
   if (!pending.greaterThan(0) || toSkip.isNegative()) {
     throw new AppError('Las cantidades de recepción deben ser válidas', 400)
   }
 
-  const lines: Array<{ allocationId: string; quantity: Decimal }> = []
+  const lines: Array<{ allocationId: string; quantity: Decimal; desde: Decimal }> = []
   for (const allocation of allocations) {
     if (pending.equals(0)) break
     let available = new Decimal(allocation.quantityDispatched).sub(allocation.quantityReceived)
@@ -163,7 +209,7 @@ export function allocateReceiptFIFO(
     if (!available.greaterThan(0)) continue
 
     const received = Decimal.min(available, pending)
-    lines.push({ allocationId: allocation.id, quantity: received })
+    lines.push({ allocationId: allocation.id, quantity: received, desde: new Decimal(allocation.quantityReceived).add(skipped) })
     pending = pending.sub(received)
   }
 

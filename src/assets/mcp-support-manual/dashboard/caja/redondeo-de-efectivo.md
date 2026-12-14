@@ -8,7 +8,7 @@ requiredPermissions:
   - venues:update
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 322ac7ffe32e321992ab5b38e3add90c8b1b6408
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 browserTested: 2026-11-28
 keywords:
   - redondeo
@@ -39,7 +39,7 @@ El redondeo sólo cambia lo que se cobra **en efectivo** en el POS (Android y Wi
 
 - En el POS, debajo de *Efectivo* sale una línea gris como «Redondeo +$0.08 · al $0.50 más cercano», y al terminar «Venta $39.92 · Redondeo +$0.08».
 - En el corte de caja del POS, en el turno de caja del panel, en el detalle del pago y en el *Resumen de ventas* sale *Redondeo de efectivo* aparte: el cajón tiene la venta más ese ajuste.
-- El recibo digital trae el total exacto, el renglón *Redondeo* y lo pagado en efectivo.
+- El ticket digital trae el total exacto, el renglón *Redondeo* y lo pagado en efectivo.
 
 ## Problemas frecuentes
 

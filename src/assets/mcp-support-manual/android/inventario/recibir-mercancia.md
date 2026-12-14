@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd
+sourceRef: d376c01201591a46cd6102ebedbfd6bf5dff2f17
 versionMin: 2.25.76
 keywords:
   - recibir mercancía
@@ -27,6 +27,9 @@ keywords:
   - se sumó dos veces
   - stock recibido
   - no me deja recibir
+  - recíbelo desde el panel
+  - kilos con decimales
+  - no se pudieron cargar las órdenes de compra
 ---
 
 ## Antes de empezar
@@ -49,8 +52,10 @@ keywords:
 - Si sale «No supimos si se guardó la recepción», se perdió la respuesta y la tablet no la repite sola. Revisa *Ya recibidos* y, si no aparece lo que capturaste, vuelve a capturarlo: no se suma dos veces.
 - Si sale «La orden debe estar enviada antes de recibir mercancía», la orden todavía no se envía al proveedor.
 - Si sale «No se pudo completar», lee el motivo: sin permiso para editar el inventario el servidor rechaza la recepción.
+- Si un artículo dice «Recíbelo desde el panel», lo pedido o lo ya recibido lleva decimales (por ejemplo 1.5 kg) y la tablet no lo recibe: su casilla queda apagada. Recíbelo en el panel web, en la misma orden de compra.
 - Si ya recibiste de más, no captures otra vez: pide que lo revise una persona del equipo de Avoqado.
 
 ## Sin internet
 
+- Sin conexión, *Órdenes de compra* enseña las órdenes guardadas en este aparato con «No se pudo actualizar: estas son las órdenes guardadas en este aparato.». Si no hay ninguna guardada sale «No se pudieron cargar las órdenes de compra» con *Reintentar*.
 - Recibir mercancía necesita internet y no queda en cola: sin conexión sale «No supimos si se guardó la recepción». Con «No se pudo cargar cómo quedó», cuando vuelva la conexión desliza la lista hacia abajo para actualizarla y abre la orden antes de capturar otra vez.

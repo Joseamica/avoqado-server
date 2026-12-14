@@ -13,7 +13,7 @@ import prisma from '@/utils/prismaClient'
 import * as ctrl from '@/controllers/public/onlineOrdering.public.controller'
 import { validateRequest } from '@/middlewares/validation'
 import { createOrderSchema } from '@/schemas/public/onlineOrdering.schema'
-import { cotizarConBeneficios } from '@/services/online-ordering/beneficios.service'
+import { cotizarConBeneficios, SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { unpaidFoliosWhere } from '@/services/online-ordering/constants'
 import { createOnlineOrder } from '@/services/online-ordering/order.service'
 import { HORARIO, PESOS, TZ, mundoYaLlego } from './alLlegar.mundo'
@@ -102,6 +102,16 @@ describe('pedir sin caja prendida · «Ya llegó» con la tienda y los candados 
       (e: any) => e,
     )
   const sinPagar = () => prisma.onlineOrder.count({ where: unpaidFoliosWhere(m.venueId) })
+
+  // Mide QUÉ se cotiza, no la velocidad: con el plazo de producción (800 ms) una máquina lenta contesta «sin calcular» y la
+  // prueba falla sola (hz:19aedcbb:D3). El plazo de producción lo fija beneficios.service.test.ts.
+  const plazoDeProduccion = SIMULACION.transaccion
+  beforeAll(() => {
+    SIMULACION.transaccion = { maxWait: 10_000, timeout: 30_000 }
+  })
+  afterAll(() => {
+    SIMULACION.transaccion = plazoDeProduccion
+  })
 
   beforeAll(async () => {
     // Una caja capaz (aparato + persona con permiso) vista hace un momento: sin ella la tienda no ofrece ni admite «al llegar» (§3.9).

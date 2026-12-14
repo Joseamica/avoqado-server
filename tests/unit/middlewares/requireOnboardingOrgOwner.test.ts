@@ -30,11 +30,24 @@ describe('requireOnboardingOrgOwner', () => {
     await requireOnboardingOrgOwner(req, res, next)
 
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'ORG_OWNER_REQUIRED' }))
-    // La consulta exige las cuatro condiciones: quién, cuál organización, activo y OWNER.
+    // La consulta exige las cinco condiciones: quién, cuál organización, fila activa, OWNER y PERSONA activa (hz:0817eb11:D5).
     expect(prismaMock.staffOrganization.findFirst).toHaveBeenCalledWith({
-      where: { staffId: 'staff-otro', organizationId: 'org-ajena', isActive: true, role: 'OWNER' },
+      where: { staffId: 'staff-otro', organizationId: 'org-ajena', isActive: true, role: 'OWNER', staff: { active: true } },
       select: { id: true },
     })
+  })
+
+  it('🔴 hz:0817eb11:D5: el dueño dado de baja (Staff.active=false) con su fila de organización viva NO pasa', async () => {
+    // La baja no toca la fila `StaffOrganization`: sólo la persona. Con un token todavía vivo, el candado debe preguntarle a la
+    // base por la persona, igual que `requireOrgOwner` y `checkOwnerAccess`. El mock imita a la base: sólo contesta si el
+    // `where` pide persona activa, y la persona de este caso no lo está.
+    prismaMock.staffOrganization.findFirst.mockImplementation((async (args: { where?: { staff?: { active?: boolean } } }) =>
+      args?.where?.staff?.active === true ? null : { id: 'so-baja' }) as never)
+    const { req, res, next } = ctx({ userId: 'dueno-de-baja', role: 'OWNER' }, { organizationId: 'org-1' })
+
+    await requireOnboardingOrgOwner(req, res, next)
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'ORG_OWNER_REQUIRED' }))
   })
 
   it('OWNER activo de ESA organización pasa', async () => {
@@ -200,5 +213,55 @@ describe('auditoría de los rechazos del alta', () => {
     const ok = ctxHttp({ userId: 'staff-1', role: 'OWNER' }, { organizationId: 'org-1' })
     await requireOnboardingOrgOwner(ok.req, ok.res, ok.next)
     expect(logAction).not.toHaveBeenCalled()
+  })
+})
+
+describe('hz:9ec1f8a5:D3 · el alta sólo desde el panel de la persona', () => {
+  // El progreso del alta trae la CLABE y las ligas del KYC (INE, carátula). Una sesión de aparato abierta por PIN (TPV o POS)
+  // o la de la ayuda por WhatsApp es de un aparato compartido: no entra al alta aunque sea del dueño.
+  it.each([
+    ['TPV (PIN en la terminal)', { terminalSerialNumber: 'AVQD-123' }],
+    ['POS (PIN en la tablet)', { origen: 'POS' }],
+    ['ayuda por WhatsApp', { venueId: 'support-personal' }],
+  ])('🔴 el DUEÑO con sesión de %s → 403 PANEL_SESSION_REQUIRED, sin consultar la organización', async (_n, extra) => {
+    prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as never)
+    const { req, res, next } = ctx({ userId: 'staff-1', role: 'OWNER', ...extra }, { organizationId: 'org-1' })
+    await requireOnboardingOrgOwner(req, res, next)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'PANEL_SESSION_REQUIRED' }))
+    expect(prismaMock.staffOrganization.findFirst).not.toHaveBeenCalled()
+  })
+
+  it('🔴 también en las rutas por sucursal (requireOnboardingVenueOwner)', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({ organizationId: 'org-1' } as never)
+    prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as never)
+    const { req, res, next } = ctx({ userId: 'staff-1', role: 'OWNER', terminalSerialNumber: 'AVQD-1' }, { venueId: 'v-1' })
+    await requireOnboardingVenueOwner(req, res, next)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'PANEL_SESSION_REQUIRED' }))
+  })
+
+  it('regresión: el mismo DUEÑO desde su panel (con la sucursal en el token) pasa', async () => {
+    prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1' } as never)
+    const { req, res, next } = ctx({ userId: 'staff-1', role: 'OWNER', venueId: 'v-1' }, { organizationId: 'org-1' })
+    await requireOnboardingOrgOwner(req, res, next)
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it('🔴 Codex r1: un SUPERADMIN que entró por PIN a un aparato tampoco abre el alta', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'fila-sa' } as never)
+    for (const extra of [{ terminalSerialNumber: 'AVQD-1' }, { origen: 'POS' }]) {
+      const { req, res, next } = ctx({ userId: 'sa', role: 'SUPERADMIN', ...extra }, { organizationId: 'org-1' })
+      await requireOnboardingOrgOwner(req, res, next)
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'PANEL_SESSION_REQUIRED' }))
+      const v = ctx({ userId: 'sa', role: 'SUPERADMIN', ...extra }, { venueId: 'v-1' })
+      await requireOnboardingVenueOwner(v.req, v.res, v.next)
+      expect(v.next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 403, code: 'PANEL_SESSION_REQUIRED' }))
+    }
+  })
+
+  it('regresión: el SUPERADMIN real sigue pasando (destraba altas)', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'fila-sa' } as never)
+    const { req, res, next } = ctx({ userId: 'sa', role: 'SUPERADMIN' }, { organizationId: 'org-1' })
+    await requireOnboardingOrgOwner(req, res, next)
+    expect(next).toHaveBeenCalledWith()
   })
 })

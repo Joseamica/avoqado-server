@@ -14,6 +14,7 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { venueIdDesdeElSlug } from '../middlewares/resolveVenueBySlug.middleware'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { requireVenueRole } from '../middlewares/requireVenueRole.middleware'
@@ -188,7 +189,7 @@ import {
   bulkConfirmIncidentSchema,
 } from '../schemas/dashboard/settlementIncident.schema'
 import { createCloseoutSchema, closeoutHistoryQuerySchema } from '../schemas/dashboard/cashCloseout.schema'
-import { updateTerminalTpvSettingsSchema, updateTpvSchema } from '../schemas/dashboard/tpv.schema'
+import { setCajaDelAparatoSchema, updateTerminalTpvSettingsSchema, updateTpvSchema } from '../schemas/dashboard/tpv.schema'
 import { ListDeviceMenuOptionsSchema, ListDeviceMenusSchema, SetTerminalMenusSchema } from '../schemas/dashboard/deviceMenus.schema'
 import {
   loginSchema,
@@ -325,6 +326,7 @@ import {
 import {
   InvitationParamsSchema,
   InviteTeamMemberSchema,
+  QuitarDactilarSchema,
   TeamMemberParamsSchema,
   TeamMembersQuerySchema,
   VenueIdParamsSchema as TeamVenueIdParamsSchema,
@@ -1961,7 +1963,13 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.get('/venues/slug/:slug', authenticateTokenMiddleware, checkPermission('venues:read'), venueController.getVenueBySlug)
+router.get(
+  '/venues/slug/:slug',
+  authenticateTokenMiddleware,
+  venueIdDesdeElSlug, // hz:54570a1c:D2: el permiso se revisa en la sucursal del slug, no en la del token
+  checkPermission('venues:read'),
+  venueController.getVenueBySlug,
+)
 
 /**
  * @openapi
@@ -2235,7 +2243,8 @@ router.get(
 router.put(
   '/venues/:venueId/payment-method',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   validateRequest(updatePaymentMethodSchema) as RequestHandler,
   venueController.updateVenuePaymentMethod,
 )
@@ -2716,7 +2725,8 @@ router.put(
 router.post(
   '/venues/:venueId/setup-intent',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   venueController.createVenueSetupIntent,
 )
 
@@ -5135,6 +5145,40 @@ router.put(
   checkPermission('tpv:update'),
   validateRequest(updateTpvSchema),
   tpvController.updateTpv,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/tpv/{tpvId}/caja:
+ *   put:
+ *     tags: [Terminals]
+ *     summary: Elegir la caja de un aparato (varias cajas). Aplica desde el siguiente cobro; lo ya cobrado no se mueve.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: venueId, required: true, schema: { type: string } }
+ *       - { in: path, name: tpvId, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [id]
+ *             properties:
+ *               id: { type: string, nullable: true, description: 'null = «Caja principal»' }
+ *               ninguna: { type: boolean, description: '«Ninguna»: el aparato no maneja efectivo (nunca en una TPV)' }
+ *     responses:
+ *       200: { description: '{ caja: { id, nombre, ninguna, efectiva }, cambio, efectivoHoyEnLaAnterior: { cents, cajaNombre } | null }' }
+ *       400: { description: 'APP_VIEJA_PARA_OTRA_CAJA · CAJA_NINGUNA_NO_EN_TPV · CAJA_DE_OTRA_SUCURSAL · CAJA_ARCHIVADA' }
+ *       403: { description: 'Sin cash-registers:manage («Administrar cajas»)' }
+ *       409: { description: 'TERMINAL_MOVED: el aparato ya no es de esta sucursal' }
+ */
+router.put(
+  '/venues/:venueId/tpv/:tpvId/caja',
+  authenticateTokenMiddleware,
+  checkPermission('cash-registers:manage'),
+  validateRequest(setCajaDelAparatoSchema),
+  tpvController.setCajaDelAparatoHandler,
 )
 
 /**
@@ -8486,6 +8530,35 @@ router.get(
   teamController.getDeactivationImpact,
 )
 
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/team/{teamMemberId}/dactilar:
+ *   delete:
+ *     tags: [Team Management]
+ *     summary: Quitar la huella de una persona (la que se vio en su ficha)
+ *     description: |
+ *       Huella en lugar del PIN. Quita la huella vigente de la persona sólo si sigue siendo la revisión que viste en la ficha
+ *       (`huellaDactilar.revision`); si ya había cambiado o ya no estaba, lo dice y no quita nada. Pide `teams:update`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
+ *       - { name: teamMemberId, in: path, required: true, schema: { type: string, format: cuid } }
+ *       - { name: revision, in: query, required: true, schema: { type: string, format: cuid } }
+ *     responses:
+ *       200: { description: "{ quitada: true } o { quitada: false, motivo: 'ya-no-estaba' | 'cambio' }" }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ *       503: { description: HUELLA_REINTENTA (un cruce con otra operación; nada se escribió, se puede reintentar) }
+ */
+router.delete(
+  '/venues/:venueId/team/:teamMemberId/dactilar',
+  authenticateTokenMiddleware,
+  validateRequest(QuitarDactilarSchema), // antes del permiso: una petición sin `revision` no gasta la autorización de un gerente
+  checkPermission('teams:update'),
+  teamController.quitarDactilar,
+)
+
 router.put(
   '/venues/:venueId/team/:teamMemberId/permission-set',
   authenticateTokenMiddleware,
@@ -9102,6 +9175,13 @@ router.get(
   checkPermission('shifts:read'),
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerController.getDrawerSessions,
+)
+// hz:de3ca3e4:D1 (plan v12 §4): «Efectivo sin corte», la misma lista que el POS. Son cobros, no el esperado de una caja: `payments:read`.
+router.get(
+  '/venues/:venueId/cash-without-drawer',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  cashDrawerController.getEfectivoSinCorte,
 )
 
 // ── Máquina de efectivo · «Cobros de la máquina en duda» (fase 1a, R4-4) ────────────────────────────────────────────

@@ -168,7 +168,7 @@ describe('TPV: aplicar un descuento elegido de la lista', () => {
     const orden = await nuevaOrden()
     await expect(applyPredefinedDiscount(venueId, orden.id, ids[clave], staffVenueId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'This discount cannot be applied to this order',
+      message: 'Este descuento no aplica a esta cuenta',
     })
     expect(await prisma.orderDiscount.count({ where: { orderId: orden.id } })).toBe(0)
     expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).total)).toBe(100)
@@ -215,7 +215,7 @@ describe('D22: el asignado con compra mínima, por las tres puertas de caja', ()
     expect(nombres(await getAvailableDiscounts(venueId, orden.id))).not.toContain('MINIMO_500')
     await expect(applyPredefinedDiscount(venueId, orden.id, ids.MINIMO_500, staffVenueId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'This discount cannot be applied to this order',
+      message: 'Este descuento no aplica a esta cuenta',
     })
     expect(await prisma.orderDiscount.count({ where: { orderId: orden.id } })).toBe(0)
 

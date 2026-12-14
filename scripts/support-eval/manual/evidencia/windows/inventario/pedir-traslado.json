@@ -1,0 +1,131 @@
+{
+  "pagina": "windows/inventario/pedir-traslado",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "6d72f85f8ab454b9280fae7cfbb5f4b910c2f4cd",
+  "version": "2.25.76",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 341,
+      "cita": "text = \"Inventario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 79,
+      "cita": "INTER_VENUE(\"Traslados\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 123,
+      "cita": "PrimaryButton(text = \"Nueva solicitud\", onClick = { viewModel.openCreate() })"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 470,
+      "cita": "Text(\"Sucursal de origen\", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 508,
+      "cita": "Text(\"Del origen\", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 515,
+      "cita": "Text(\"Entra como\", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 525,
+      "cita": "label = { Text(\"Cantidad\") },"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 493,
+      "cita": "Text(\"Agregar\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 543,
+      "cita": "text = \"Enviar solicitud\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 294,
+      "cita": "mutate(\"Solicitud enviada\") { api.create(input) }"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "inventory-transfers:read",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1890
+    },
+    {
+      "permiso": "inventory-transfers:request",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1902
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "INVENTORY_TRACKING",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
+      "linea": 585
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Cualquier fallo sólo enseña el error; no hay cola",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 323
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "«No tienes otra sucursal accesible»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt",
+      "linea": 474
+    },
+    {
+      "ruta": "Los insumos del origen se piden con tu acceso a esa sucursal",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersViewModel.kt",
+      "linea": 246
+    },
+    {
+      "ruta": "«…la misma unidad base»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 272
+    },
+    {
+      "ruta": "«No se puede repetir el mismo insumo…»",
+      "archivo": "avoqado-server/src/services/dashboard/interVenueTransfer.service.ts",
+      "linea": 275
+    },
+    {
+      "ruta": "Crear no lleva llave: reenviar crea otra solicitud",
+      "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
+      "linea": 1904
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

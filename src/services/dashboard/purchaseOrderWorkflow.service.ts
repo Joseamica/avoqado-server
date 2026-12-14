@@ -3,7 +3,7 @@ import prisma from '../../utils/prismaClient'
 import { broadcastPurchaseOrder } from '../../communication/sockets'
 import AppError from '../../errors/AppError'
 import { logAction } from './activity-log.service'
-import { apartarFolio } from './purchaseOrder.service'
+import { apartarFolio, rechazarSiEsDelReordenAutomatico } from './purchaseOrder.service'
 
 /**
  * Include compartido por TODAS las respuestas de este servicio.
@@ -103,6 +103,7 @@ export async function submitForApproval(venueId: string, purchaseOrderId: string
   if (!order) {
     throw new AppError('Orden de compra no encontrada', 404)
   }
+  rechazarSiEsDelReordenAutomatico(order)
 
   // Se acepta también una orden RECHAZADA: es el ciclo de corregir y reenviar. Sin él,
   // rechazar sería irreversible y quien capturó la orden tendría que volver a armarla
@@ -161,6 +162,7 @@ export async function approvePurchaseOrder(venueId: string, purchaseOrderId: str
   if (!order) {
     throw new AppError('Purchase order not found', 404)
   }
+  rechazarSiEsDelReordenAutomatico(order)
 
   const allowedStatuses = [PurchaseOrderStatus.DRAFT, PurchaseOrderStatus.PENDING_APPROVAL] as PurchaseOrderStatus[]
   if (!allowedStatuses.includes(order.status)) {

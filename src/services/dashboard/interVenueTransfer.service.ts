@@ -13,19 +13,29 @@ import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
+import { utcTs } from '@/utils/sqlDates'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
+import { rechazarSiExcedeLaPrecision } from '@/services/inventory/precisionDelInventario'
+import {
+  centavos,
+  importeInicial,
+  interruptorDeLotes,
+  repartirEntrada,
+  tomarDelLote,
+  valorAcumulado,
+} from '@/services/inventory/importeDelLote'
 import {
   allocateDispatchFIFO,
-  allocateReceiptFIFO,
   assertTransferQuantities,
   assertTransferTransition,
   calculateVarianceCostFIFO,
   deriveTransferCompletionStatus,
+  tramosFIFO,
 } from './interVenueTransfer.domain'
 
 const TRANSFER_DETAIL_INCLUDE = Prisma.validator<Prisma.InterVenueTransferInclude>()({
@@ -67,17 +77,25 @@ export interface CreateInterVenueTransferInput {
 
 export interface DispatchInterVenueTransferInput {
   idempotencyKey: string
+  /** La versión del traslado que vio la persona al capturar; sin ella no se compara (apps viejas, MCP). */
+  expectedVersion?: number
   items: Array<{ itemId: string; quantity: Prisma.Decimal.Value; shortfallReason?: string }>
 }
 
 export interface ReceiveInterVenueTransferInput {
   idempotencyKey: string
+  /** La versión del traslado que vio la persona al capturar; sin ella no se compara (apps viejas, MCP). */
+  expectedVersion?: number
+  /** «Sí, llegaron otras» tras el 409 `RECEIVE_LOOKS_REPEATED`. */
+  confirmarRepetida?: boolean
   notes?: string
   items: Array<{ itemId: string; quantity: Prisma.Decimal.Value }>
 }
 
 export interface ResolveInterVenueTransferVarianceInput {
   idempotencyKey: string
+  /** La versión del traslado que vio la persona al capturar; sin ella no se compara (apps viejas, MCP). */
+  expectedVersion?: number
   notes?: string
   items: Array<{
     itemId: string
@@ -87,16 +105,61 @@ export interface ResolveInterVenueTransferVarianceInput {
   }>
 }
 
+/**
+ * R3 de traslados (hz:77bc0e80:D41): lo que vale el tramo `[desde, desde + q)` de una asignación y la tarifa con que entra al
+ * promedio del destino. `prendido` se lee UNA vez por operación y llega aquí sin default.
+ *  - apagado ⇒ `null`: quien llama sigue con la regla de hoy (`q × costPerUnit`, sin redondear).
+ *  - prendido con `valueDispatched` ⇒ `V(desde + q) − V(desde)` en centavos; la tarifa es `valueDispatched ÷ quantityDispatched`
+ *    sin redondear (no el tramo en centavos: 1 kg de un envío de 3 kg por $0.01 vale $0.00 pero no es gratis).
+ *  - prendido sin `valueDispatched` (despachada apagado) ⇒ la regla de hoy, en centavos para el lote, y su costo como tarifa.
+ */
+function tramoDeLaAsignacion(
+  asignacion: { quantityDispatched: Decimal.Value; costPerUnit: Decimal.Value; valueDispatched?: Decimal.Value | null },
+  desde: Decimal,
+  q: Decimal,
+  prendido: boolean,
+): { valor: Decimal; tarifa: Decimal } | null {
+  if (!prendido) return null
+  const { valueDispatched: total, quantityDispatched: n } = asignacion
+  if (total == null) return { valor: centavos(q.mul(asignacion.costPerUnit)), tarifa: new Decimal(asignacion.costPerUnit) }
+  return {
+    valor: valorAcumulado(total, n, desde.add(q)).sub(valorAcumulado(total, n, desde)),
+    tarifa: new Decimal(total).div(n),
+  }
+}
+
+/** Un lote destino ya bloqueado. Las tres últimas columnas sólo vienen prendido. */
+type LoteDestinoBloqueado = {
+  id: string
+  status: BatchStatus
+  expirationDate: Date | null
+  batchNumber: string
+  remainingQuantity?: Prisma.Decimal
+  costPerUnit?: Prisma.Decimal
+  remainingValue?: Prisma.Decimal | null
+}
+
+/** El importe de un lote destino bloqueado; uno nulo (nació apagado) toma su importe inicial, como R1. */
+function importeDelLoteDestino(lote: LoteDestinoBloqueado | undefined): Decimal {
+  // Todo lote destino que ya existe se bloqueó arriba (mismo venue): sin él no hay de dónde partir, y no se inventa.
+  if (!lote) throw new AppError('El lote destino del traslado no pertenece a esta sucursal', 409)
+  if (lote.remainingValue != null) return new Decimal(lote.remainingValue)
+  return importeInicial({ remainingQuantity: lote.remainingQuantity ?? 0, costPerUnit: lote.costPerUnit ?? 0 }, [])
+}
+
 type LockedBatch = {
   id: string
   remainingQuantity: Prisma.Decimal
   costPerUnit: Prisma.Decimal
   receivedDate: Date
   expirationDate: Date | null
+  /** Sólo con los lotes con importe prendidos (la salida lo pide en su candado). */
+  remainingValue?: Prisma.Decimal | null
 }
 
 type LockedRawMaterial = {
   id: string
+  name: string
   currentStock: Prisma.Decimal
   costPerUnit: Prisma.Decimal
   avgCostPerUnit: Prisma.Decimal
@@ -137,6 +200,98 @@ async function loadVenuePair(sourceVenueId: string, destinationVenueId: string) 
   return { organizationId: venues[0].organizationId }
 }
 
+/**
+ * hz:35560d5d:D1 — la captura se armó con una vista vieja del traslado: otra recepción, otra diferencia u otro despacho entró
+ * después. Se revisa DESPUÉS de la llave (el reintento con la misma llave devuelve lo registrado aunque la versión ya cambió) y
+ * ANTES de escribir nada. Así una entrega que ya entró no se vuelve a sumar aunque la pantalla haya perdido su llave.
+ */
+function exigirLaVersionQueVio(actual: number, vista: number | undefined, mensaje: string): void {
+  if (vista !== undefined && vista !== actual) throw new AppError(mensaje, 409, true, 'TRANSFER_CHANGED')
+}
+
+const VENTANA_DE_REPETIDA_MS = 10 * 60 * 1000
+
+/**
+ * «¿Son otras?» (hz:35560d5d:D1; la misma regla que compras, founder 8-dic «A»): por cada insumo que llega, la recepción más reciente
+ * de este traslado, de los últimos 10 min, que trajo esa MISMA cantidad de ese insumo. Si la hay, 409 `RECEIVE_LOOKS_REPEATED` con lo
+ * que se iba a recibir otra vez, cuándo entró y quién lo recibió (sólo para que la persona lo reconozca). No escribe nada.
+ * Se busca entre TODAS las de la ventana, no sólo la última (Codex r3 #1): otra recepción del mismo insumo en medio no la esconde.
+ * Cada insumo se compara sólo con las recepciones que de verdad lo trajeron (Codex r4 #1 y #2): las de otro insumo no lo esconden y
+ * una cantidad que se redondea a 0 nunca «ya se recibió». Todo en UNA consulta, no una por insumo (Codex r5 #1): un traslado grande
+ * no espera cien búsquedas con el traslado bloqueado. Devuelve a lo más una fila por insumo que llega.
+ */
+export async function recepcionRepetida(
+  tx: Prisma.TransactionClient,
+  transfer: { id: string; items: Array<{ id: string; unit: string; destinationRawMaterialId: string }> },
+  items: ReceiveInterVenueTransferInput['items'],
+): Promise<AppError | null> {
+  const desde = new Date(Date.now() - VENTANA_DE_REPETIDA_MS)
+  const llegan = items.filter(llega => new Decimal(llega.quantity).toDecimalPlaces(3).gt(0))
+  if (llegan.length === 0) return null
+  // Un insumo repetido en la captura no se pregunta: más abajo lo rechaza el 400 «No se puede repetir un insumo» (Codex r6).
+  if (new Set(llegan.map(llega => llega.itemId)).size !== llegan.length) return null
+  // Por insumo, la recepción más reciente de la ventana cuyos renglones de ESE insumo (uno por lote) suman lo que llega.
+  const filas = await tx.$queryRaw<Array<{ itemId: string; receivedAt: Date; receivedByStaffId: string }>>`
+    SELECT DISTINCT ON (a."itemId") a."itemId" AS "itemId", r."receivedAt" AS "receivedAt", r."receivedByStaffId" AS "receivedByStaffId"
+    FROM "InterVenueTransferReceipt" r
+    JOIN "InterVenueTransferReceiptLine" l ON l."receiptId" = r.id
+    JOIN "InterVenueTransferAllocation" a ON a.id = l."allocationId"
+    JOIN unnest(${llegan.map(llega => llega.itemId)}::text[], ${llegan.map(llega => new Decimal(llega.quantity).toDecimalPlaces(3).toString())}::numeric[])
+      AS llega("itemId", cantidad) ON llega."itemId" = a."itemId"
+    WHERE r."transferId" = ${transfer.id} AND r."receivedAt" >= ${utcTs(desde)}
+    GROUP BY a."itemId", r.id, r."receivedAt", r."receivedByStaffId", llega.cantidad
+    HAVING SUM(l.quantity) = llega.cantidad
+    ORDER BY a."itemId", r."receivedAt" DESC, r.id DESC
+  `
+  const repetidos = llegan.flatMap(llega => {
+    const ultima = filas.find(f => f.itemId === llega.itemId)
+    return ultima ? [{ llega, ultima }] : []
+  })
+  if (repetidos.length === 0) return null
+  const renglones = repetidos.map(r => transfer.items.find(i => i.id === r.llega.itemId)).filter(Boolean) as typeof transfer.items
+  const [insumos, personas] = await Promise.all([
+    tx.rawMaterial.findMany({
+      where: { id: { in: renglones.map(r => r.destinationRawMaterialId) } },
+      select: { id: true, name: true },
+      take: renglones.length,
+    }),
+    tx.staff.findMany({
+      where: { id: { in: [...new Set(repetidos.map(r => r.ultima.receivedByStaffId))] } },
+      select: { id: true, firstName: true, lastName: true },
+      take: repetidos.length,
+    }),
+  ])
+  const detalle = repetidos.map(({ llega, ultima }) => {
+    const renglon = transfer.items.find(i => i.id === llega.itemId)
+    const persona = personas.find(p => p.id === ultima.receivedByStaffId)
+    return {
+      itemId: llega.itemId,
+      nombre: insumos.find(m => m.id === renglon?.destinationRawMaterialId)?.name ?? 'el insumo',
+      cantidad: Number(llega.quantity),
+      unidad: renglon?.unit ?? '',
+      recibidoEn: ultima.receivedAt.toISOString(),
+      por: persona ? [persona.firstName, persona.lastName].filter(Boolean).join(' ') : undefined,
+    }
+  })
+  return new AppError(
+    detalle.length === 1
+      ? `Hace poco ya se recibió esa misma cantidad de "${detalle[0].nombre}". ¿Son otras?`
+      : 'Hace poco ya se recibieron esas mismas cantidades. ¿Son otras?',
+    409,
+    true,
+    'RECEIVE_LOOKS_REPEATED',
+    { repetidos: detalle },
+  )
+}
+
+/**
+ * hz:35560d5d:D1: el panel y el POS repiten la MISMA llave mientras la captura siga abierta. Si llega con otras cantidades, lo primero
+ * sí había entrado: se dice en llano, con el código que los dos reconocen (`IDEMPOTENCY_KEY_REUSED`, como reembolsos y pagos manuales).
+ */
+function llaveYaUsada(mensaje: string): AppError {
+  return new AppError(mensaje, 409, true, 'IDEMPOTENCY_KEY_REUSED')
+}
+
 async function lockTransfer(tx: Prisma.TransactionClient, transferId: string): Promise<void> {
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM "InterVenueTransfer" WHERE id = ${transferId} FOR UPDATE
@@ -146,7 +301,7 @@ async function lockTransfer(tx: Prisma.TransactionClient, transferId: string): P
 
 async function lockRawMaterial(tx: Prisma.TransactionClient, rawMaterialId: string, venueId: string): Promise<LockedRawMaterial> {
   const rows = await tx.$queryRaw<LockedRawMaterial[]>`
-    SELECT id, "currentStock", "costPerUnit", "avgCostPerUnit", unit, "producedInHouse"
+    SELECT id, name, "currentStock", "costPerUnit", "avgCostPerUnit", unit, "producedInHouse"
     FROM "RawMaterial"
     WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL
     FOR UPDATE
@@ -436,14 +591,24 @@ export async function dispatchInterVenueTransfer(
       })
       if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de origen', 404)
       if (transfer.dispatchIdempotencyKey === input.idempotencyKey) {
-        if (transfer.dispatchRequestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra salida', 409)
+        if (transfer.dispatchRequestHash !== hash)
+          throw llaveYaUsada('Este traslado ya se había despachado con otras cantidades. Revisa cómo quedó antes de seguir.')
         return true
       }
+      exigirLaVersionQueVio(
+        transfer.version,
+        input.expectedVersion,
+        'Este traslado cambió mientras capturabas: alguien más ya lo movió. Revisa cómo quedó antes de seguir.',
+      )
       assertTransferTransition(transfer.status, 'DISPATCH')
       if (input.items.length !== transfer.items.length) throw new AppError('La salida debe indicar una cantidad para cada insumo', 400)
 
       const dispatchItems = new Map(input.items.map(item => [item.itemId, item]))
       if (dispatchItems.size !== transfer.items.length) throw new AppError('No se puede repetir un insumo en la salida', 400)
+      // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la salida; cada reintento de la tx la vuelve a hacer.
+      const { prendido } = interruptorDeLotes()
+      // Apagado (`Prisma.empty`) el candado sale letra por letra como hoy.
+      const importeDelLote = prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty
 
       for (const item of transfer.items) {
         const dispatchItem = dispatchItems.get(item.id)
@@ -460,7 +625,7 @@ export async function dispatchInterVenueTransfer(
         // 🔴 Lotes primero y el insumo después (hz:a66e7173:D1), el orden de la venta y de la recepción: al revés, una venta del
         // mismo insumo con un lote tomado esperaba el insumo que tenía esta salida, y la salida su lote (40P01).
         const batches = await tx.$queryRaw<LockedBatch[]>`
-        SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "expirationDate"
+        SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "expirationDate"${importeDelLote}
         FROM "StockBatch"
         WHERE "rawMaterialId" = ${item.sourceRawMaterialId}
           AND "venueId" = ${sourceVenueId}
@@ -470,11 +635,12 @@ export async function dispatchInterVenueTransfer(
         FOR UPDATE
       `
         const rawMaterial = await lockRawMaterial(tx, item.sourceRawMaterialId, sourceVenueId)
-        if (new Decimal(rawMaterial.currentStock).lessThan(quantity)) {
-          throw new AppError(
-            `Existencia insuficiente para despachar el insumo ${item.sourceRawMaterialId}; revisa la conciliación entre existencias y lotes`,
-            409,
-          )
+        // Con el nombre y sin cifras (hz:35560d5d:D6): quien despacha lo ve tal cual en el POS o el panel. Sin cifras porque, con
+        // dos renglones del mismo insumo, la existencia que se lee aquí ya trae restado el renglón anterior (que se deshace).
+        // También cuando faltan lotes activos aunque la existencia alcance (inventario viejo sin conciliar).
+        const enLotes = batches.reduce((suma, lote) => suma.add(lote.remainingQuantity), new Decimal(0))
+        if (new Decimal(rawMaterial.currentStock).lessThan(quantity) || enLotes.lessThan(quantity)) {
+          throw new AppError(`Existencia insuficiente para despachar «${rawMaterial.name}»`, 409)
         }
         const allocations = allocateDispatchFIFO(batches, quantity)
         let stock = new Decimal(rawMaterial.currentStock)
@@ -482,12 +648,24 @@ export async function dispatchInterVenueTransfer(
         for (const [index, allocation] of allocations.entries()) {
           const previousStock = stock
           stock = stock.sub(allocation.quantity)
+          // Prendido, R1 sobre el lote de origen (bloqueado arriba). Va aquí y no en el dominio: sólo el servicio escribe el importe.
+          // Apagado no se calcula nada y todo queda como hoy.
+          const lote = prendido ? batches.find(b => b.id === allocation.batchId) : undefined
+          const salida = lote
+            ? tomarDelLote(
+                { remainingQuantity: lote.remainingQuantity, costPerUnit: lote.costPerUnit, remainingValue: lote.remainingValue ?? null },
+                allocation.quantity,
+                true,
+              )
+            : null
           await tx.stockBatch.update({
             where: { id: allocation.batchId },
             data: {
               remainingQuantity: allocation.remainingAfter,
               status: allocation.remainingAfter.equals(0) ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
               depletedAt: allocation.remainingAfter.equals(0) ? new Date() : null,
+              // R1: el importe que le queda al lote de origen. Apagado no se escribe.
+              ...(salida ? { remainingValue: salida.remainingValue } : {}),
             },
           })
           await tx.interVenueTransferAllocation.create({
@@ -499,6 +677,8 @@ export async function dispatchInterVenueTransfer(
               sourceReceivedDate: allocation.receivedDate,
               expirationDate: allocation.expirationDate,
               allocationOrder: index,
+              // R3: lo que se llevó del lote de origen (el mismo número que su movimiento). Apagado no se escribe.
+              ...(salida ? { valueDispatched: salida.costo } : {}),
             },
           })
           await tx.rawMaterialMovement.create({
@@ -511,7 +691,7 @@ export async function dispatchInterVenueTransfer(
               unit: rawMaterial.unit,
               previousStock,
               newStock: stock,
-              costImpact: allocation.quantity.mul(allocation.costPerUnit).neg(),
+              costImpact: salida ? salida.costo.neg() : allocation.quantity.mul(allocation.costPerUnit).neg(),
               reason: `Salida de traslado ${transfer.number}`,
               reference: transfer.id,
               createdBy: staffId,
@@ -566,6 +746,8 @@ export async function receiveInterVenueTransfer(
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
+  // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números de hoy.
+  const { prendido } = interruptorDeLotes()
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
   // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
   const insumosRecibidos = await withSerializableRetry(
@@ -575,24 +757,48 @@ export async function receiveInterVenueTransfer(
         where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
       })
       if (prior) {
-        if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra recepción', 409)
+        if (prior.requestHash !== hash)
+          throw llaveYaUsada(
+            'Esta recepción ya se había registrado con otras cantidades. Revisa cómo quedó el traslado antes de registrar otra.',
+          )
         return null
       }
+      // Sin versión (apps viejas, iOS, MCP) no hay aviso de «cambió» que anteponer: los decimales se rechazan antes de leer el
+      // traslado, como en develop (hz:77bc0e80:D41). Con versión van después de ella (Codex r3 #5).
+      if (input.expectedVersion === undefined)
+        for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
 
       const transfer = await tx.interVenueTransfer.findFirst({
         where: { id: transferId, destinationVenueId },
         include: {
           items: {
             include: {
-              allocations: { orderBy: { allocationOrder: 'asc' } },
+              // Prendido pide lo que salió de cada asignación (el `omit` global lo esconde).
+              allocations: { orderBy: { allocationOrder: 'asc' }, ...(prendido ? { omit: { valueDispatched: false } } : {}) },
               varianceLines: { select: { quantity: true, reason: true } },
             },
           },
         },
       })
       if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de destino', 404)
+      exigirLaVersionQueVio(
+        transfer.version,
+        input.expectedVersion,
+        'Este traslado cambió mientras capturabas: ya entró otra recepción o se cerró una diferencia. Revisa «Recibido» y captura sólo lo que falta.',
+      )
+      // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
+      // Después de buscar la constancia (Codex r1 #8): la repetición de una recepción registrada apagado contesta lo de siempre. Y
+      // después de la versión (hz:35560d5d:D1, Codex r3 #5): con el traslado cambiado, el aviso es ése y la pantalla relee.
+      if (input.expectedVersion !== undefined)
+        for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
       assertTransferTransition(transfer.status, 'RECEIVE')
       if (input.items.length === 0) throw new AppError('La recepción debe contener al menos un insumo', 400)
+      // «¿Son otras?»: quien no vio que su entrega entró la vuelve a capturar sobre «Recibido» ya al día y su versión pasa. Sólo con
+      // la versión: una app vieja no sabría contestar la pregunta y se porta como hoy.
+      if (input.expectedVersion !== undefined && !input.confirmarRepetida) {
+        const repetida = await recepcionRepetida(tx, transfer, input.items)
+        if (repetida) throw repetida
+      }
 
       // 🔴 Los lotes destino que ya existen se bloquean TODOS, por id, ANTES del primer insumo (hz:a66e7173:D1). Antes cada
       // renglón tomaba el insumo (`lockRawMaterial`) y después actualizaba su lote: al revés que la venta (lotes → insumo), y una
@@ -601,7 +807,7 @@ export async function receiveInterVenueTransfer(
       // Sólo los de los renglones que llegan en esta recepción: bloquear los de otros insumos los retendría sin necesidad.
       const recibidos = new Set(input.items.map(receivedItem => receivedItem.itemId))
       // hz:a66e7173:D2: el estado de cada lote destino, leído con el lote ya bloqueado.
-      const estadoDelLoteDestino = new Map<string, { status: BatchStatus; expirationDate: Date | null; batchNumber: string }>()
+      const estadoDelLoteDestino = new Map<string, LoteDestinoBloqueado>()
       const lotesDestino = [
         ...new Set(
           transfer.items
@@ -611,8 +817,10 @@ export async function receiveInterVenueTransfer(
       ].filter((id): id is string => Boolean(id))
       if (lotesDestino.length > 0) {
         // En el mismo orden que los toman la salida y la venta (fecha de recepción, luego id).
-        const bloqueados = await tx.$queryRaw<Array<{ id: string; status: BatchStatus; expirationDate: Date | null; batchNumber: string }>>`
-        SELECT id, status, "expirationDate", "batchNumber" FROM "StockBatch"
+        // Prendido, el mismo candado trae lo que hace falta para sumarle su tramo (apagado, `Prisma.empty`: letra por letra como hoy).
+        const importeDelLote = prendido ? Prisma.sql`, "remainingQuantity", "costPerUnit", "remainingValue"` : Prisma.empty
+        const bloqueados = await tx.$queryRaw<LoteDestinoBloqueado[]>`
+        SELECT id, status, "expirationDate", "batchNumber"${importeDelLote} FROM "StockBatch"
         WHERE id IN (${Prisma.join(lotesDestino)}) AND "venueId" = ${destinationVenueId}
         ORDER BY "receivedDate" ASC, id ASC
         FOR UPDATE
@@ -643,7 +851,8 @@ export async function receiveInterVenueTransfer(
         const resolvedInTransit = item.varianceLines
           .filter(line => line.reason !== InterVenueTransferVarianceReason.NOT_DISPATCHED)
           .reduce((sum, line) => sum.add(line.quantity), new Decimal(0))
-        const receiptLines = allocateReceiptFIFO(item.allocations, quantity, resolvedInTransit)
+        // Las mismas líneas de siempre; `desde` sólo lo usa el tramo de R3.
+        const receiptLines = tramosFIFO(item.allocations, quantity, resolvedInTransit)
         const destinationRawMaterial = await lockRawMaterial(tx, item.destinationRawMaterialId, destinationVenueId)
         const previousMaterialStock = new Decimal(destinationRawMaterial.currentStock)
         let stock = previousMaterialStock
@@ -652,12 +861,22 @@ export async function receiveInterVenueTransfer(
         // Lo que queda disponible de lotes a $0 (regalo del proveedor): suma existencia pero no entra al promedio, como la compra a $0.
         let sinCostoQueQueda = new Decimal(0)
         let latestCostPerUnit = new Decimal(destinationRawMaterial.costPerUnit)
+        // Prendido: entró al promedio cantidad con precio (su tarifa > 0) aunque el promedio a 8 decimales dé 0.
+        let entroConPrecio = false
 
         for (const receiptLine of receiptLines) {
           const allocation = item.allocations.find(candidate => candidate.id === receiptLine.allocationId)!
           const previousStock = stock
-          const loteConCosto = new Decimal(allocation.costPerUnit).greaterThan(0)
-          if (loteConCosto) latestCostPerUnit = allocation.costPerUnit
+          const entrada = tramoDeLaAsignacion(
+            allocation as typeof allocation & { valueDispatched?: Decimal | null },
+            receiptLine.desde,
+            receiptLine.quantity,
+            prendido,
+          )
+          // Apagado, el costo de la asignación (hoy); prendido, su tarifa.
+          const tarifa = entrada ? entrada.tarifa : new Decimal(allocation.costPerUnit)
+          const loteConCosto = tarifa.greaterThan(0)
+          if (loteConCosto) latestCostPerUnit = tarifa
           let destinationBatchId = allocation.destinationBatchId
           // Lote destino RETENIDO o CADUCADO (hz:a66e7173:D2): lo recibido se queda con él, fuera de la venta.
           let fueraDeLaVenta: { batchNumber: string; estado: 'retenido' | 'caducado' } | null = null
@@ -676,6 +895,8 @@ export async function receiveInterVenueTransfer(
                 initialQuantity: { increment: receiptLine.quantity },
                 remainingQuantity: { increment: receiptLine.quantity },
                 ...(destino === 'CADUCA_AHORA' ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
+                // Prendido: el tramo entero, sin deuda (fuera de la venta no paga la de un saldo negativo); al liberarlo regresa todo.
+                ...(entrada ? { remainingValue: importeDelLoteDestino(lote).add(entrada.valor) } : {}),
               },
             })
             fueraDeLaVenta = {
@@ -686,9 +907,12 @@ export async function receiveInterVenueTransfer(
             stock = stock.add(receiptLine.quantity)
             // D14: con el destino en negativo (ventas que restaron sin lote), lo recibido paga primero esa deuda. `previousStock`
             // es el saldo bajo el candado de `lockRawMaterial`, antes de esta línea; el saldo se sube al final como siempre.
-            const { quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
-            valorQueQueda = valorQueQueda.add(quedaEnLote.mul(allocation.costPerUnit))
+            const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, receiptLine.quantity)
+            valorQueQueda = valorQueQueda.add(quedaEnLote.mul(tarifa))
             if (!loteConCosto) sinCostoQueQueda = sinCostoQueQueda.add(quedaEnLote)
+            else if (entrada && quedaEnLote.greaterThan(0)) entroConPrecio = true
+            // R2: lo que pagó la deuda ya salió en una venta; al lote, sólo el resto (el movimiento lleva el tramo entero).
+            const valorDelLote = entrada ? repartirEntrada(entrada.valor, receiptLine.quantity, pagado).valorDelLote : null
             if (destinationBatchId) {
               await tx.stockBatch.update({
                 where: { id: destinationBatchId },
@@ -697,6 +921,7 @@ export async function receiveInterVenueTransfer(
                   remainingQuantity: { increment: quedaEnLote },
                   // Si todo se fue a la deuda, el lote se queda como estaba (agotado sigue agotado).
                   ...(agotado ? {} : { status: BatchStatus.ACTIVE, depletedAt: null }),
+                  ...(valorDelLote ? { remainingValue: importeDelLoteDestino(lote).add(valorDelLote) } : {}),
                 },
               })
             } else {
@@ -713,6 +938,7 @@ export async function receiveInterVenueTransfer(
                   expirationDate: allocation.expirationDate,
                   status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
                   depletedAt: agotado ? new Date() : undefined,
+                  ...(valorDelLote ? { remainingValue: valorDelLote } : {}),
                 },
               })
               destinationBatchId = batch.id
@@ -757,7 +983,7 @@ export async function receiveInterVenueTransfer(
                 unit: item.unit,
                 previousStock,
                 newStock: stock,
-                costImpact: receiptLine.quantity.mul(allocation.costPerUnit),
+                costImpact: entrada ? entrada.valor : receiptLine.quantity.mul(allocation.costPerUnit),
                 reason: `Recepción de traslado ${transfer.number}`,
                 reference: transfer.id,
                 createdBy: staffId,
@@ -779,7 +1005,9 @@ export async function receiveInterVenueTransfer(
         ).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
         // Un costo que en la columna (8 decimales, hz:ca369b5a:D1) es 0 no se guarda: sólo sube la existencia. Tampoco en un insumo
         // «Lo hacemos aquí» (hz:ddfcd1d0:D4): el traslado conserva su costo en su lote y no cambia el de las siguientes horneadas.
-        const conCosto = costo.greaterThan(0) && !destinationRawMaterial.producedInHouse
+        // Prendido, si entró cantidad con precio y el promedio da 0 a 8 decimales, se guarda 0: lo más cercano, no el costo de antes
+        // (3,000,000 mg por $0.01). Si todo lo que entró es gratis, como hoy: se queda el de antes.
+        const conCosto = (costo.greaterThan(0) || entroConPrecio) && !destinationRawMaterial.producedInHouse
         await tx.rawMaterial.update({
           where: { id: item.destinationRawMaterialId },
           data: conCosto ? { currentStock: stock, costPerUnit: costo, avgCostPerUnit: costo } : { currentStock: stock },
@@ -843,6 +1071,8 @@ export async function resolveInterVenueTransferVariance(
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
+  // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la resolución.
+  const { prendido } = interruptorDeLotes()
   let replayed = false
   await withSerializableRetry(async tx => {
     await lockTransfer(tx, transferId)
@@ -850,22 +1080,35 @@ export async function resolveInterVenueTransferVariance(
       where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
     })
     if (prior) {
-      if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra resolución', 409)
+      if (prior.requestHash !== hash)
+        throw llaveYaUsada('Esta diferencia ya se había cerrado con otras cantidades. Revisa cómo quedó el traslado antes de cerrar otra.')
       replayed = true
       return
     }
+    // Sin versión, los decimales antes de leer el traslado (hz:77bc0e80:D41); con versión, después de ella (Codex r3 #5).
+    if (input.expectedVersion === undefined)
+      for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     const transfer = await tx.interVenueTransfer.findFirst({
       where: { id: transferId, destinationVenueId },
       include: {
         items: {
           include: {
-            allocations: { orderBy: { allocationOrder: 'asc' } },
+            allocations: { orderBy: { allocationOrder: 'asc' }, ...(prendido ? { omit: { valueDispatched: false } } : {}) },
             varianceLines: { select: { quantity: true, reason: true } },
           },
         },
       },
     })
     if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de destino', 404)
+    exigirLaVersionQueVio(
+      transfer.version,
+      input.expectedVersion,
+      'Este traslado cambió mientras capturabas: ya entró otra recepción o se cerró una diferencia. Revisa «Recibido» y la diferencia que falta antes de cerrarla.',
+    )
+    // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de escribir nada (su columna guarda 3 y redondearía).
+    // Después de buscar la constancia (Codex r1 #8) y de la versión (hz:35560d5d:D1, Codex r3 #5).
+    if (input.expectedVersion !== undefined)
+      for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     assertTransferTransition(transfer.status, 'RESOLVE_VARIANCE')
     if (input.items.length === 0) throw new AppError('La resolución debe contener al menos una diferencia', 400)
 
@@ -885,7 +1128,9 @@ export async function resolveInterVenueTransferVariance(
       inputIds.add(varianceItem.itemId)
       const item = transfer.items.find(candidate => candidate.id === varianceItem.itemId)
       if (!item) throw new AppError('La resolución contiene un insumo ajeno al traslado', 400)
-      const quantity = new Decimal(varianceItem.quantity)
+      // Prendido, la de 3 decimales (Codex r1 #5): `0.09999999999999998` pasó la validación como 0.100 y con ella se calcula y se
+      // guarda, como la recepción. Apagado, la de hoy.
+      const quantity = prendido ? new Decimal(varianceItem.quantity).toDecimalPlaces(3) : new Decimal(varianceItem.quantity)
       const nextResolved = new Decimal(item.quantityVarianceResolved).add(quantity)
       assertTransferQuantities({
         requested: item.quantityRequested,
@@ -910,6 +1155,17 @@ export async function resolveInterVenueTransferVariance(
         }
       } else {
         varianceCost = calculateVarianceCostFIFO(item.allocations, quantity, priorInTransit)
+        // Prendido, R3: lo que se perdió vale sus tramos (los mismos que tomaría una recepción después de la diferencia ya resuelta).
+        // Una asignación sin `valueDispatched` conserva el costo de hoy, sin redondear.
+        if (prendido) {
+          varianceCost = tramosFIFO(item.allocations, quantity, priorInTransit).reduce((suma, linea) => {
+            const asignacion = item.allocations.find(a => a.id === linea.allocationId)! as (typeof item.allocations)[number] & {
+              valueDispatched?: Decimal | null
+            }
+            const tramo = asignacion.valueDispatched == null ? null : tramoDeLaAsignacion(asignacion, linea.desde, linea.quantity, true)
+            return suma.add(tramo ? tramo.valor : linea.quantity.mul(asignacion.costPerUnit))
+          }, new Decimal(0))
+        }
       }
 
       await tx.interVenueTransferVarianceLine.create({

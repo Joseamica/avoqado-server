@@ -88,6 +88,8 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'role-config:update': ['role-config:read'],
 
   // Aparatos
+  // «Administrar cajas» (varias cajas): elegir la caja de un aparato se hace en su ficha del DASHBOARD, que abre con «Ver aparatos».
+  'cash-registers:manage': ['tpv:read'],
   'tpv:create': ['tpv:read'],
   'tpv:update': ['tpv:read'],
   'tpv:delete': ['tpv:read'],

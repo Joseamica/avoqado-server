@@ -25,6 +25,7 @@ import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryP
 import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
+import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { esRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx } from '../online-ordering/card/guards'
 import { lockOrdersForUpdate } from '../shared/tableOrderLock'
@@ -33,6 +34,7 @@ import {
   claimShiftForCapturedPayment,
   recordPendingPaymentShiftReconciliation,
   resolvePaymentShiftReconciliationEnabled,
+  guardarLaCajaDelCobroEnTx,
 } from '../shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
 import { grantMarketingConsent, revokeMarketingConsent } from '@/services/customer/consent.service'
@@ -1098,6 +1100,18 @@ export async function settleCustomerBalance(
           tipPesos: shiftTip,
           reconciliationEnabled,
         })
+
+        // hz:de3ca3e4:D1 (v12.3 B1): la gaveta abierta de su caja se GUARDA en el pago aquí (ayudante común de los escritores de efectivo):
+        // si alguien firma antes de que se anote el movimiento, entra NORMAL a ese corte.
+        await guardarLaCajaDelCobroEnTx(tx, {
+          venueId,
+          paymentId: settlementPayment.id,
+          caja: { tipo: 'PRINCIPAL' },
+          llegada: settlementPayment.createdAt,
+          horaDelCobro: null,
+          efectivo: paymentCountsAsDrawerCash(settlementPayment),
+        })
+
         // 🔴 S9 v5 (B3): la nota del dinero que entra en cada cuenta; «Liquidar todo» nunca reabre (rechaza las canceladas).
         await notarDineroEnFolioCerradoEnTx(tx, {
           venueId,
@@ -1161,6 +1175,8 @@ export async function settleCustomerBalance(
       await postCashSaleToDrawer({
         venueId,
         paymentId: s.paymentId,
+        // Varias cajas: la liquidación del panel es un pago nuevo sin aparato, de la principal (D-M15).
+        caja: { tipo: 'PRINCIPAL' },
         orderId: s.orderId,
         status: 'COMPLETED',
         type: 'REGULAR',

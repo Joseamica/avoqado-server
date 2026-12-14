@@ -1,6 +1,6 @@
 ---
-title: Ver pedidos
-description: Consulta pedidos, productos, estados, cancelaciones, productos anulados y detalle operativo.
+title: Ver el historial de ventas
+description: Consulta el historial de ventas, productos, estados, cancelaciones, productos cancelados y detalle operativo.
 product: dashboard
 category: ventas
 featureCode: AVOQADO_ORDERS
@@ -17,6 +17,8 @@ sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
   - pedidos
+  - historial de ventas
+  - ventas
   - dónde veo las cancelaciones
   - cancelaciones
   - cancelaciones del día
@@ -27,46 +29,48 @@ keywords:
   - falta un pedido
   - el total no coincide con el pago
   - pedido sin pago
+  - productos cancelados
+  - con productos anulados
 ---
 
 ## Antes de empezar
 
-Pedidos concentra la operación de órdenes: productos vendidos, estado, total, propina, mesa o datos del servicio cuando existen. Es la mejor sección para entender qué se vendió; Pagos es mejor para entender cómo se cobró.
+**Historial de ventas** concentra todas las ventas: productos vendidos, estado, total, propina, mesa o datos del servicio cuando existen. Es la mejor sección para entender qué se vendió; Pagos es mejor para entender cómo se cobró.
 
-Antes de revisar pedidos, confirma sucursal y periodo. Si el local usa varias fuentes de venta, como QR, POS o terminales, los pedidos pueden llegar con estados o datos diferentes.
+Antes de revisar el historial, confirma sucursal y periodo. Si el local usa varias fuentes de venta, como QR, POS o terminales, las ventas pueden llegar con estados o datos diferentes.
 
 ## Pasos
 
-1. Abre **Ventas > Pedidos**.
+1. Abre **Ventas > Historial de ventas** (antes se llamaba **Ventas > Pedidos**).
 2. Selecciona el rango de fechas.
 3. Filtra por estado, mesa, mesero, cliente o búsqueda cuando aplique.
-4. Abre un pedido para revisar productos, modificadores, descuentos, propina y total.
-5. Si el pedido tiene pago asociado, compara monto y estado con **Ventas > Transacciones**.
+4. Abre una venta para revisar productos, modificadores, descuentos, propina y total.
+5. Si la venta tiene pago asociado, compara monto y estado con **Ventas > Transacciones**.
 6. Usa el detalle para resolver dudas de operación antes de revisar reportes.
 
-## Ver lo cancelado y lo anulado
+## Ver las cuentas y los productos cancelados
 
-- **Cuentas canceladas:** en **Ventas > Pedidos**, elige el rango de fechas y toca la pestaña **Cancelados**, arriba de la lista (junto a **Todos**, **Activos** y **Completados**).
-- **Cuentas con productos anulados:** en **Ventas > Pedidos**, elige el rango de fechas, toca el filtro **Con productos anulados**, marca la casilla **Con productos anulados** y toca **Aplicar**. La lista enseña las cuentas donde se anuló algún producto con **Anular producto**, también las mesas que siguen abiertas. Las cuentas canceladas no entran aquí: están en la pestaña **Cancelados**, y en esa pestaña este filtro no aparece.
-- **Qué producto se anuló, por qué y quién:** abre la cuenta (en la pestaña donde esté) y baja a **Actividad**: ahí aparece cada anulación con su motivo y quién la hizo, y con el nombre del producto cuando quedó registrado al anularlo. Si esa anulación no guardó el nombre (pasa con algunas anulaciones antiguas), sólo verás **Producto anulado** con los datos que sí se guardaron, como el motivo y quién la hizo.
-- **Los dos números juntos:** en **Reportes > Resumen de ventas** hay un renglón **Cancelaciones** que dice cuántas cuentas se cancelaron y cuántas tienen productos anulados. Cada número abre esta pantalla con las mismas fechas; un número en 0 no se puede tocar. Cómo funciona ese renglón está en la guía de **Revisar reportes de ventas**.
+- **Cuentas canceladas:** en **Ventas > Historial de ventas**, elige el rango de fechas y toca la pestaña **Cancelados**, arriba de la lista (junto a **Todos**, **Activos** y **Completados**).
+- **Cuentas con productos cancelados:** en **Ventas > Historial de ventas**, elige el rango de fechas, toca el filtro **Con productos cancelados**, marca la casilla **Con productos cancelados** y toca **Aplicar**. La lista enseña las cuentas donde se canceló algún producto con **Cancelar producto** (en versiones anteriores de las apps, **Anular producto**), también las mesas que siguen abiertas. Las cuentas canceladas no entran aquí: están en la pestaña **Cancelados**, y en esa pestaña este filtro no aparece.
+- **Qué producto se canceló, por qué y quién:** abre la cuenta (en la pestaña donde esté) y baja a **Actividad**: ahí aparece cada cancelación con su motivo y quién la hizo, y con el nombre del producto cuando quedó registrado al cancelarlo. Si esa cancelación no guardó el nombre (pasa con algunas cancelaciones antiguas), sólo verás **Producto cancelado** con los datos que sí se guardaron, como el motivo y quién la hizo.
+- **Los dos números juntos:** en **Reportes > Resumen de ventas** hay un renglón **Cancelaciones** que dice cuántas cuentas se cancelaron y cuántas tienen productos cancelados. Cada número abre esta pantalla con las mismas fechas; un número en 0 no se puede tocar. Cómo funciona ese renglón está en la guía de **Revisar reportes de ventas**.
 - **Devoluciones de dinero:** abre la cuenta y revisa **Pagos** y **Actividad**: ahí sale cada reembolso. Para verlas todas juntas por periodo está **Reportes > Reembolsos**, si tu sucursal tiene **Reportes avanzados** y tienes permiso para ver reportes.
 
-Qué entra y qué no en **Con productos anulados**:
+Qué entra y qué no en **Con productos cancelados**:
 
-- Sólo entra lo que se registró con **Anular producto**. Un producto que se quitó con **Quitar** en la terminal, que quitó la plataforma de reparto o que se quitó desde la pantalla de cocina no sale en este filtro.
+- Sólo entra lo que se registró con **Cancelar producto** (en versiones anteriores, **Anular producto**). Un producto que se quitó con **Quitar** en la terminal, que quitó la plataforma de reparto o que se quitó desde la pantalla de cocina no sale en este filtro.
 - Las fechas son las de las cuentas **abiertas** en el periodo. Una cuenta que se abrió ayer y se canceló hoy cuenta en ayer, no en hoy.
 
 ## Problemas frecuentes
 
-Si falta un pedido, revisa el local activo, el rango de fechas y filtros aplicados. Si el total no coincide con pagos, verifica descuentos, propina, impuestos o cancelaciones. Si un pedido aparece sin pago, puede estar pendiente, cancelado o provenir de un flujo que todavía no cerró cobro.
+Si falta una venta, revisa el local activo, el rango de fechas y filtros aplicados. Si el total no coincide con pagos, verifica descuentos, propina, impuestos o cancelaciones. Si una venta aparece sin pago, puede estar pendiente, cancelado o provenir de un flujo que todavía no cerró cobro.
 
 ## Cómo interpretar el detalle
 
-En el detalle del pedido revisa primero el estado operativo y después los importes. Los productos explican qué se vendió; los descuentos, propinas e impuestos explican por qué el total puede cambiar; el pago asociado explica si ya hubo cobro. Esta separación ayuda a evitar confundir una venta cerrada con una orden todavía pendiente.
+En el detalle de la venta revisa primero el estado operativo y después los importes. Los productos explican qué se vendió; los descuentos, propinas e impuestos explican por qué el total puede cambiar; el pago asociado explica si ya hubo cobro. Esta separación ayuda a evitar confundir una venta cerrada con una cuenta todavía pendiente.
 
-Si investigas un reclamo, anota mesa, mesero, hora, productos y cualquier modificador relevante. Después compara el pedido con **Ventas > Transacciones** para confirmar si el cobro existe y si el monto final coincide.
+Si investigas un reclamo, anota mesa, mesero, hora, productos y cualquier modificador relevante. Después compara la venta con **Ventas > Transacciones** para confirmar si el cobro existe y si el monto final coincide.
 
 ## Cuándo pedir ayuda
 
-Escala el caso si el pedido existe pero el pago asociado no aparece, si el pedido cambió de estado sin acción clara del equipo o si hay diferencias repetidas en el mismo canal de venta. Incluye sucursal, fecha, hora aproximada, total y estado del pedido.
+Escala el caso si la venta existe pero el pago asociado no aparece, si la venta cambió de estado sin acción clara del equipo o si hay diferencias repetidas en el mismo canal de venta. Incluye sucursal, fecha, hora aproximada, total y estado de la venta.

@@ -98,7 +98,8 @@ describe('panel y POS: guardan la unidad que llega, igual que develop (el SERVID
   beforeEach(() => {
     jest.clearAllMocks()
     prismaMock.supplier.findFirst.mockResolvedValue({ id: SUPPLIER, name: 'Proveedor', minimumOrder: null, active: true, deletedAt: null })
-    prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, name: 'Mayonesa', unit: 'LITER' }])
+    // `ivaCompra`: el alta del móvil (D8) lee el IVA de compra del insumo de cada renglón.
+    prismaMock.rawMaterial.findMany.mockResolvedValue([{ id: RM, name: 'Mayonesa', unit: 'LITER', ivaCompra: 'IVA_16' }])
     prismaMock.product.findMany.mockResolvedValue([{ id: PROD, name: 'Refresco', trackInventory: true, unit: 'PIECE' }])
     prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'LITER' })
     prismaMock.$queryRaw.mockResolvedValue([])

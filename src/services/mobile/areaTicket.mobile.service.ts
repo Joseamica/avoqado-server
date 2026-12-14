@@ -53,7 +53,8 @@ import { computeStoredOrderTotal } from '../shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { importesDeLasFilas, leerReparto } from '../shared/repartoDescuento'
 import { RENGLON_PARA_REPARTO_SELECT, filasDeLaOrden, sincronizarRepartos } from '../shared/repartoDescuentoTx'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
 import {
   buildOrderItemsData,
   CreateOrderItemInput,
@@ -585,7 +586,7 @@ export async function openAreaTicket(venueId: string, input: OpenAreaTicketInput
     const created = await prisma.$transaction(async tx => {
       // 🔴 El vale se abre EN el mostrador: la cuenta nace en el turno de caja abierto ahora
       // (`../shared/turnoDeCaja.ts`), resuelto con el cliente de la transacción. Opcional.
-      const currentShift = await turnoAbiertoDelNegocio(tx, venueId)
+      const currentShift = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
 
       const order = await tx.order.create({
         data: {

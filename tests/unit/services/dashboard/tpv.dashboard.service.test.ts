@@ -518,6 +518,7 @@ describe('updateTpv — «Estado: Activa» registra la activación sólo si lo p
   })
 
   it('superadmin + ACTIVE sobre una terminal nunca activada: sella activatedAt y quién la activó', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-super' } as any) // superadmin de verdad en la base
     await updateTpv(venueId, 'terminal-1', { status: 'ACTIVE' as any }, { staffId: 'sa-1', role: 'SUPERADMIN' })
 
     const { data } = prismaMock.terminal.update.mock.calls[0][0] as any
@@ -526,6 +527,17 @@ describe('updateTpv — «Estado: Activa» registra la activación sólo si lo p
     expect(data.activatedBy).toBe('sa-1')
     const audit = (logAction as jest.Mock).mock.calls.map(([params]) => params).find(params => params?.action === 'TPV_UPDATED')
     expect(audit.data.updatedFields).toEqual(['activatedAt', 'activatedBy', 'status'])
+  })
+
+  it('🔴 hz:0817eb11:D6: el token dice SUPERADMIN pero la base ya no (dado de baja o con otro puesto): NO activa', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null) // sin fila SUPERADMIN activa de una persona activa
+
+    await updateTpv(venueId, 'terminal-1', { status: 'ACTIVE' as any }, { staffId: 'ex-super', role: 'SUPERADMIN' })
+
+    const { data } = prismaMock.terminal.update.mock.calls[0][0] as any
+    expect(data.status).toBe('ACTIVE')
+    expect(data).not.toHaveProperty('activatedAt')
+    expect(data).not.toHaveProperty('activatedBy')
   })
 
   it('un dueño con tpv:update pone ACTIVE: cambia el estado pero NO activa (sigue pidiendo código)', async () => {

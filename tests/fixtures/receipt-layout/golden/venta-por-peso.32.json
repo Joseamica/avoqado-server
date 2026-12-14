@@ -65,7 +65,7 @@
     },
     {
       "type": "qr",
-      "caption": "Escanea para tu recibo y factura"
+      "caption": "Escanea para tu ticket y factura"
     },
     {
       "type": "fiscalNotice"
@@ -77,7 +77,7 @@
     {
       "type": "text",
       "lines": [
-        "Gracias por su compra"
+        "Gracias por tu compra"
       ],
       "align": "center",
       "emphasis": "normal"
@@ -136,6 +136,7 @@
           "legalName": "TESTARUDO CAFE S.A.P.I. DE C.V.",
           "rfc": "TCA2501231A6",
           "lugarExpedicion": "06600",
+          "regimenFiscal": "601 General de Ley Personas Morales",
           "merchantAccountIds": [
             "maA"
           ]
@@ -182,6 +183,20 @@
     },
     {
       "kind": "text",
+      "text": "Régimen: 601 General de Ley",
+      "align": "center",
+      "bold": false,
+      "double": false
+    },
+    {
+      "kind": "text",
+      "text": "Personas Morales",
+      "align": "center",
+      "bold": false,
+      "double": false
+    },
+    {
+      "kind": "text",
       "text": "Lugar de expedición: CP 06600",
       "align": "center",
       "bold": false,
@@ -217,7 +232,7 @@
     },
     {
       "kind": "text",
-      "text": "Orden #:                     501",
+      "text": "Folio:                       501",
       "align": "left",
       "bold": false,
       "double": false
@@ -344,7 +359,7 @@
     },
     {
       "kind": "text",
-      "text": "Escanea para tu recibo y factura",
+      "text": "Escanea para tu ticket y factura",
       "align": "center",
       "bold": false,
       "double": false
@@ -363,7 +378,7 @@
     },
     {
       "kind": "text",
-      "text": "Este comprobante no es un CFDI",
+      "text": "Este ticket no es una factura",
       "align": "center",
       "bold": false,
       "double": false
@@ -377,7 +392,7 @@
     },
     {
       "kind": "text",
-      "text": "Gracias por su compra",
+      "text": "Gracias por tu compra",
       "align": "center",
       "bold": false,
       "double": false
