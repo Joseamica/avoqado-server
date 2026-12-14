@@ -21,7 +21,7 @@
  * Los marcadores no llevan `attemptId`: no son eventos del procesador y no deben entrar a los vetos por intento.
  * Del folio, al log sólo sus 4 últimos. Sin tool del MCP: es un aviso al dueño, no una capacidad nueva que consultar.
  */
-import { EventStatus, NotificationPriority, NotificationType, Prisma, ProviderType } from '@prisma/client'
+import { EventStatus, NotificationPriority, NotificationType, Prisma, ProviderType, TerminalStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
@@ -327,9 +327,17 @@ async function avisarUno(c: Candidato, ahora: Date): Promise<'AVISADO' | 'SIN_SU
   }
 
   // ¿La cuenta del aviso es una de las que esta sucursal le entrega a la terminal (la del motor)? Sin cuenta resuelta, no.
-  const terminal = terminalId
-    ? await prisma.terminal.findUnique({ where: { id: terminalId }, select: { venueId: true, brand: true, assignedMerchantIds: true } })
-    : null
+  const select = { venueId: true, brand: true, assignedMerchantIds: true } as const
+  const conocida = terminalId ? await prisma.terminal.findUnique({ where: { id: terminalId }, select }) : null
+  // Sin terminal conocida en esa sucursal (una serie virtual sin reporte del motor): la de la sucursal que trae puesta la cuenta del
+  // aviso, que es la que le dio la sucursal (`resolveBlumonScope`, hz:4583764e:D1). Si no, la caja de sólo-terminal quedaba CUENTA_AJENA.
+  const terminal =
+    (conocida?.venueId !== venueId && scope.merchantAccountId
+      ? await prisma.terminal.findFirst({
+          where: { venueId, assignedMerchantIds: { has: scope.merchantAccountId }, status: { not: TerminalStatus.RETIRED } },
+          select,
+        })
+      : null) ?? conocida
   const delMotor = await afiliacionesQueEntregaConfig(prisma, {
     venueId,
     brand: terminal?.brand ?? null,

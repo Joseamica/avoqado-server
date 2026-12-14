@@ -278,6 +278,18 @@ describe('S-motor-2 · aviso al dueño de un cobro del motor que no está en Avo
       expect(await prisma.notification.count({ where: { venueId: { in: [f.venueId, otro.venueId] } } })).toBe(0)
       expect(delFolio(logger.error, '🚨 [Motor] aviso sin sucursal única', folio)).toHaveLength(1)
     })
+
+    it('hz:4583764e:D1 · la cuenta puesta SÓLO en la terminal (serie virtual, fuera de las cuentas de cobro), sin reporte ni sucursal en el aviso: avisa al dueño de esa sucursal', async () => {
+      // `afiliacionVirtual()` la puso en `assignedMerchantIds` de la terminal de f; ninguna configuración de cobro la trae.
+      const folio = f.folio()
+      await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, serial: virtual.serial })
+
+      await vuelta()
+
+      const { m } = await avisado(folio)
+      expect(m.payload).toMatchObject({ regla: 'c' })
+      expect(await prisma.notification.count({ where: { venueId: otro.venueId } })).toBe(0)
+    })
   })
 
   describe('una sola vez, aunque algo falle a la mitad', () => {

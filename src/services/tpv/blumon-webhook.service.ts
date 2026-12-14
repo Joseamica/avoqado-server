@@ -18,7 +18,7 @@
 
 import { parcharProcessorData } from '../shared/parcheDeProcessorData'
 import prisma from '../../utils/prismaClient'
-import { Prisma, ProviderType, EventStatus } from '@prisma/client'
+import { Prisma, ProviderType, EventStatus, TerminalStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { isVenueOperational } from '@/lib/venueStatus.constants'
 
@@ -179,7 +179,7 @@ export async function resolveBlumonScope(
   if (terminal?.venueId) venueIds.add(terminal.venueId)
 
   if (merchantAccount?.id) {
-    const [configs, terminalesConLaCuenta] = await Promise.all([
+    const [configs, venuesConTerminalDeLaCuenta] = await Promise.all([
       prisma.venuePaymentConfig.findMany({
         where: {
           OR: [
@@ -189,21 +189,19 @@ export async function resolveBlumonScope(
           ],
         },
         select: { venueId: true },
-        take: 500, // one row per venue (venueId is unique); max in prod is 55 (14-dic)
       }),
       // A terminal also charges through the accounts set on it (`merchantRouting.getVisibleMerchants`). An account set ONLY there
       // (the own-engine test box, a virtual serial) had zero venues → its webhook stayed PENDING and went ORPHANED although its
-      // Payment existed (hz:4583764e:D1, 14-dic). Matching still requires this exact merchantAccountId.
-      // ponytail: seq scan of Terminal (no GIN on assignedMerchantIds); max in prod is 31 terminals per account (14-dic). Past the
-      // cap the scope is partial and matching defers (safe side); add a GIN index if Terminal grows big.
-      prisma.terminal.findMany({
-        where: { assignedMerchantIds: { has: merchantAccount.id } },
-        select: { venueId: true },
-        take: 500,
+      // Payment existed (hz:4583764e:D1, 14-dic). Matching still requires this exact merchantAccountId. A RETIRED terminal cannot
+      // charge, so it does not widen the scope. One row per venue (GROUP BY in the database): bounded by venues, never truncated.
+      // ponytail: seq scan of Terminal (no GIN on assignedMerchantIds; 284 rows in prod, 14-dic); add the index if it grows big.
+      prisma.terminal.groupBy({
+        by: ['venueId'],
+        where: { assignedMerchantIds: { has: merchantAccount.id }, status: { not: TerminalStatus.RETIRED } },
       }),
     ])
     for (const cfg of configs) venueIds.add(cfg.venueId)
-    for (const t of terminalesConLaCuenta) venueIds.add(t.venueId)
+    for (const t of venuesConTerminalDeLaCuenta) venueIds.add(t.venueId)
   }
 
   return { venueIds: Array.from(venueIds), merchantAccountId: merchantAccount?.id ?? null }

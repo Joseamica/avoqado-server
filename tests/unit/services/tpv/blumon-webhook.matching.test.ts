@@ -22,7 +22,7 @@ jest.mock('@/utils/prismaClient', () => ({
     },
     terminal: {
       findUnique: jest.fn(),
-      findMany: jest.fn(),
+      groupBy: jest.fn(),
     },
     merchantAccount: {
       findFirst: jest.fn(),
@@ -40,7 +40,7 @@ const mockedEventLogUpdate = prisma.providerEventLog.update as jest.Mock
 const mockedEventLogCreate = prisma.providerEventLog.create as jest.Mock
 const mockedEventLogFindFirst = prisma.providerEventLog.findFirst as jest.Mock
 const mockedTerminalFindUnique = prisma.terminal.findUnique as jest.Mock
-const mockedTerminalFindMany = prisma.terminal.findMany as jest.Mock
+const mockedTerminalGroupBy = prisma.terminal.groupBy as jest.Mock
 const mockedMerchantFindFirst = prisma.merchantAccount.findFirst as jest.Mock
 const mockedVenueConfigFindMany = prisma.venuePaymentConfig.findMany as jest.Mock
 
@@ -71,14 +71,14 @@ beforeEach(() => {
     mockedEventLogCreate,
     mockedEventLogFindFirst,
     mockedTerminalFindUnique,
-    mockedTerminalFindMany,
+    mockedTerminalGroupBy,
     mockedMerchantFindFirst,
     mockedVenueConfigFindMany,
   ].forEach(m => m.mockReset())
   mockedEventLogCreate.mockResolvedValue({ id: 'evt_row' })
   mockedEventLogFindFirst.mockResolvedValue(null)
   mockedTerminalFindUnique.mockResolvedValue(null)
-  mockedTerminalFindMany.mockResolvedValue([])
+  mockedTerminalGroupBy.mockResolvedValue([])
   mockedMerchantFindFirst.mockResolvedValue(null)
   mockedVenueConfigFindMany.mockResolvedValue([])
   mockedPaymentUpdate.mockResolvedValue({})
@@ -353,13 +353,15 @@ describe('Caja puesta sólo en una terminal (assignedMerchantIds) — el aviso s
   })
 
   it('el reintento del job empareja con la sucursal de la terminal y la cuenta EXACTA', async () => {
-    mockedTerminalFindMany.mockResolvedValue([{ venueId: 'venue_lab' }])
+    mockedTerminalGroupBy.mockResolvedValue([{ venueId: 'venue_lab' }])
 
     const result = await reconcileBlumonEvent('evt_caja', avisoDeLaCaja)
 
-    expect(mockedTerminalFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { assignedMerchantIds: { has: 'caja_motor' } }, take: expect.any(Number) }),
-    )
+    // Una fila por sucursal (sin tope que recorte) y sin las terminales retiradas.
+    expect(mockedTerminalGroupBy).toHaveBeenCalledWith({
+      by: ['venueId'],
+      where: { assignedMerchantIds: { has: 'caja_motor' }, status: { not: 'RETIRED' } },
+    })
     expect(mockedFindMany.mock.calls[0][0].where).toEqual(
       expect.objectContaining({ merchantAccountId: 'caja_motor', order: { venueId: { in: ['venue_lab'] } } }),
     )
@@ -367,12 +369,20 @@ describe('Caja puesta sólo en una terminal (assignedMerchantIds) — el aviso s
   })
 
   it('el aviso nuevo también: no queda PENDING', async () => {
-    mockedTerminalFindMany.mockResolvedValue([{ venueId: 'venue_lab' }, { venueId: 'venue_lab' }])
+    mockedTerminalGroupBy.mockResolvedValue([{ venueId: 'venue_lab' }])
 
     const result = await processBlumonPaymentWebhook(avisoDeLaCaja)
 
     expect(result.action).toBe('MATCHED')
-    expect(mockedFindMany.mock.calls[0][0].where.order).toEqual({ venueId: { in: ['venue_lab'] } }) // sin repetidos
+  })
+
+  it('la sucursal de la terminal se suma a las de las cuentas de cobro, sin repetir', async () => {
+    mockedVenueConfigFindMany.mockResolvedValue([{ venueId: 'venue_a' }, { venueId: 'venue_lab' }])
+    mockedTerminalGroupBy.mockResolvedValue([{ venueId: 'venue_lab' }, { venueId: 'venue_b' }])
+
+    await reconcileBlumonEvent('evt_caja_union', avisoDeLaCaja)
+
+    expect(mockedFindMany.mock.calls[0][0].where.order).toEqual({ venueId: { in: ['venue_a', 'venue_lab', 'venue_b'] } })
   })
 
   it('si ninguna terminal ni sucursal la trae, sigue PENDING sin buscar (no se empareja global)', async () => {
@@ -388,7 +398,7 @@ describe('Caja puesta sólo en una terminal (assignedMerchantIds) — el aviso s
 
     await reconcileBlumonEvent('evt_fisica', { ...avisoDeLaCaja, serialNumber: '2841548417' })
 
-    expect(mockedTerminalFindMany).not.toHaveBeenCalled()
+    expect(mockedTerminalGroupBy).not.toHaveBeenCalled()
     expect(mockedFindMany.mock.calls[0][0].where.order).toEqual({ venueId: { in: ['venue_fisica'] } })
   })
 })

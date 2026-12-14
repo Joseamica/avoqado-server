@@ -288,6 +288,43 @@ describe('avisarAprobadosDelMotorSinPago', () => {
     expect(logger.error).toHaveBeenCalled()
   })
 
+  describe('hz:4583764e:D1 · la caja puesta sólo en una terminal (serie virtual, sin reporte ni terminal en el aviso)', () => {
+    beforeEach(() => {
+      lecturas([candidato({ avisoVenueId: null, avisoTerminalId: null, serialNumber: '28415484179' })])
+      // La sucursal salió de la terminal que trae la cuenta; la configuración de la sucursal NO la trae.
+      ;(afiliacionesQueEntregaConfig as jest.Mock).mockImplementation(async (_db: unknown, t: { assignedMerchantIds: string[] }) =>
+        t.assignedMerchantIds.includes(CUENTA) ? [{ id: CUENTA, provider: { code: 'BLUMON' } }] : [],
+      )
+    })
+
+    it('avisa al dueño con la terminal de la sucursal que trae la cuenta (antes: CUENTA_AJENA)', async () => {
+      prismaMock.terminal.findFirst.mockResolvedValue({ venueId: VENUE, brand: 'PAX', assignedMerchantIds: [CUENTA] })
+
+      expect(await avisarAprobadosDelMotorSinPago(AHORA)).toEqual({ avisados: 1, corregidos: 0, sinSucursal: 0 })
+
+      expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith({
+        where: { venueId: VENUE, assignedMerchantIds: { has: CUENTA }, status: { not: 'RETIRED' } },
+        select: { venueId: true, brand: true, assignedMerchantIds: true },
+      })
+      expect(prismaMock.providerEventLog.create.mock.calls[0][0].data).not.toHaveProperty('errorReason')
+      expect(prismaMock.notification.create).toHaveBeenCalled()
+    })
+
+    it('si ninguna terminal de la sucursal la trae, sigue siendo CUENTA_AJENA', async () => {
+      prismaMock.terminal.findFirst.mockResolvedValue(null)
+
+      expect(await avisarAprobadosDelMotorSinPago(AHORA)).toEqual({ avisados: 0, corregidos: 0, sinSucursal: 0 })
+      expect(prismaMock.providerEventLog.create.mock.calls[0][0].data).toMatchObject({ errorReason: 'CUENTA_AJENA' })
+    })
+  })
+
+  it('con la terminal del aviso en la sucursal, no busca otra (camino de siempre)', async () => {
+    lecturas([candidato()])
+
+    expect(await avisarAprobadosDelMotorSinPago(AHORA)).toEqual({ avisados: 1, corregidos: 0, sinSucursal: 0 })
+    expect(prismaMock.terminal.findFirst).not.toHaveBeenCalled()
+  })
+
   it('la SEGUNDA notificación falla: no se emite nada y la vuelta siguiente avisa una vez', async () => {
     lecturas([candidato()])
     prismaMock.notification.create

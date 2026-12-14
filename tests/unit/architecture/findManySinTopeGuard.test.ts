@@ -464,7 +464,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/terminal-payment.service.ts': 6,
   // 2026-09-18: settlementCalendar.superadmin 1 → 0. El calendario de todos los negocios
   // recorre por páginas con cursor; al llegar a cero sale del inventario.
-  'src/services/tpv/blumon-webhook.service.ts': 1,
+  'src/services/tpv/blumon-webhook.service.ts': 2,
   'src/services/tpv/command-execution.service.ts': 3,
   'src/services/tpv/fastPaymentCustomer.ts': 1,
   'src/services/tpv/floor-element.tpv.service.ts': 1,

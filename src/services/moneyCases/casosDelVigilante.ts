@@ -540,9 +540,9 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
                      JOIN "VenuePaymentConfig" c ON ma.id IN (c."primaryAccountId", c."secondaryAccountId", c."tertiaryAccountId")
                      WHERE h.serial <> '' AND ma."blumonSerialNumber" = h.serial
                      UNION ALL
-                     -- La afiliación puesta sólo en una terminal (hz:4583764e:D1): también cobra ahí.
+                     -- La afiliación puesta en una terminal (hz:4583764e:D1): también cobra ahí; una retirada ya no cobra.
                      SELECT t."venueId" FROM "MerchantAccount" ma
-                     JOIN "Terminal" t ON ma.id = ANY(t."assignedMerchantIds")
+                     JOIN "Terminal" t ON ma.id = ANY(t."assignedMerchantIds") AND t.status <> 'RETIRED'
                      WHERE h.serial <> '' AND ma."blumonSerialNumber" = h.serial) s) AS venue_id
        FROM huerfanos h
        ORDER BY h.recibido, h.id`,
