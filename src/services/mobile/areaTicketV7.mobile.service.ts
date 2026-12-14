@@ -36,6 +36,7 @@ import {
   PaymentMethod,
   Prisma,
   RawMaterialMovementType,
+  Unit,
 } from '@prisma/client'
 
 import logger from '../../config/logger'
@@ -794,6 +795,23 @@ function linkedProductTargets(
   return []
 }
 
+/** Lo que aparta un extra de insumo: su cantidad por vez, en la unidad del insumo, por la cantidad del renglón. */
+function apartadoDelExtra(
+  lineIndex: number,
+  rawMaterial: { id: string; name: string; unit: Unit },
+  quantityPerUnit: Prisma.Decimal,
+  unit: Unit,
+  effectiveQuantity: Prisma.Decimal,
+): ReservationSpec {
+  return {
+    lineIndex,
+    inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
+    inventoryId: rawMaterial.id,
+    quantityBaseUnits: paraElAlmacen(convertUnit(quantityPerUnit, unit, rawMaterial.unit).mul(effectiveQuantity)), // mínimo 0.001 (Codex D14 r3 #2)
+    label: rawMaterial.name,
+  }
+}
+
 /** Exportada sólo para sus pruebas (encargo 27771e): qué inventario aparta cada renglón al emitir el vale. */
 export async function buildReservationSpecs(
   venueId: string,
@@ -883,18 +901,19 @@ export async function buildReservationSpecs(
       for (const target of linkedProductTargets(venueId, modifier.linkedProduct, new Prisma.Decimal(snapshot.quantity))) {
         specs.push({ lineIndex, ...target })
       }
-      if (!modifier.rawMaterial || !modifier.quantityPerUnit || !modifier.unit) continue
-      // Codex r3 #4: con el principal SIN inventario sólo se aparta el insumo de un extra de ADICIÓN; una sustitución no sustituye
-      // nada (no hay receta) y al cobrar tampoco se consume, como antes de este cambio.
-      if (!product.trackInventory && modifier.inventoryMode !== 'ADDITION') continue
-      const normalized = convertUnit(modifier.quantityPerUnit, modifier.unit, modifier.rawMaterial.unit)
-      specs.push({
-        lineIndex,
-        inventoryKind: AreaTicketInventoryTarget.RAW_MATERIAL,
-        inventoryId: modifier.rawMaterial.id,
-        quantityBaseUnits: paraElAlmacen(normalized.mul(effectiveQuantity)), // mínimo 0.001, como la venta normal (Codex D14 r3 #2)
-        label: modifier.rawMaterial.name,
-      })
+      // Aquí sólo la ADICIÓN. Una SUSTITUCIÓN la aparta el renglón de receta que reemplaza (abajo), con la misma regla del cobro y de la
+      // venta normal: sin receta que la use (producto por piezas, renglón opcional o grupo sin ligar) no baja nada (hz:090f52b0:D1).
+      // Sin unidad, la del insumo, como la descuenta el cobro.
+      if (modifier.inventoryMode !== 'ADDITION' || !modifier.rawMaterial || !modifier.quantityPerUnit) continue
+      specs.push(
+        apartadoDelExtra(
+          lineIndex,
+          modifier.rawMaterial,
+          modifier.quantityPerUnit,
+          modifier.unit ?? modifier.rawMaterial.unit,
+          effectiveQuantity,
+        ),
+      )
     }
 
     if (!product.trackInventory) return
@@ -914,14 +933,26 @@ export async function buildReservationSpecs(
       if (!product.recipe) {
         throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No existe receta para "${product.name}".`)
       }
-      const selectedSubstitutionGroups = new Set(
-        extrasDeLaLinea(lineIndex)
-          .filter(modifier => modifier.inventoryMode === 'SUBSTITUTION')
-          .map(modifier => modifier.groupId),
-      )
       for (const recipeLine of product.recipe.lines) {
         if (recipeLine.isOptional) continue
-        if (recipeLine.isVariable && recipeLine.linkedModifierGroupId && selectedSubstitutionGroups.has(recipeLine.linkedModifierGroupId)) {
+        // Cada sustitución elegida del grupo ligado aparta lo suyo en vez de la base: el mismo filtro que `buildUnreservedAreaOrderInventoryDemands`
+        // y `deductStockForRecipe` (con insumo y cantidad; sin unidad, la del insumo). Sin ninguna, se aparta la base (hz:090f52b0:D1).
+        const sustituciones =
+          recipeLine.isVariable && recipeLine.linkedModifierGroupId
+            ? extrasDeLaLinea(lineIndex).filter(
+                modifier =>
+                  modifier.groupId === recipeLine.linkedModifierGroupId &&
+                  modifier.inventoryMode === 'SUBSTITUTION' &&
+                  modifier.rawMaterial &&
+                  modifier.quantityPerUnit,
+              )
+            : []
+        if (sustituciones.length > 0) {
+          for (const sust of sustituciones) {
+            specs.push(
+              apartadoDelExtra(lineIndex, sust.rawMaterial!, sust.quantityPerUnit!, sust.unit ?? sust.rawMaterial!.unit, effectiveQuantity),
+            )
+          }
           continue
         }
         const perSale = porPorcion(
