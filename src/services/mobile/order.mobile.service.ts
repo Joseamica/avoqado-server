@@ -1,4 +1,5 @@
 import {
+  isReservationPrepaymentTenderKind,
   sinReversoDelAnticipo,
   MENSAJE_LA_RESERVA_TRAE_ANTICIPO,
   RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
@@ -816,6 +817,12 @@ export interface OrderDetailResponse {
   refundedAmount: number
   /** 1b S-1, Q27, Q49 (aditivos): los mismos de `OrderSummaryResponse`. */
   esCuentaDeTarjetas?: boolean
+  /**
+   * hz:fa9494ad:D14, aditivo: lo «Pagado en línea» al reservar que esta cuenta trae aplicado, en CENTAVOS (0 si no trae o si la llegada se
+   * deshizo). Ese pago NO viaja en `payments`: la caja instalada sólo ofrece «Cobrar» si ahí no hay ningún COMPLETED, y el saldo
+   * (`preBillBalance`) ya lo descuenta. No se devuelve ni se cobra desde la caja.
+   */
+  pagadoEnLineaCents?: number
   cobrosConSaldo?: number
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
@@ -833,6 +840,10 @@ function cobrosConSaldoVivos(
   if (orden.status === 'CANCELLED') return 0
   return pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind)).length
 }
+
+/** hz:fa9494ad:D14: ¿el pago es el anticipo «Pagado en línea» de la reserva (o su reverso de «Deshacer llegada»)? */
+const esAnticipoEnLinea = (p: { tenderType?: { systemKind: string | null } | null }): boolean =>
+  isReservationPrepaymentTenderKind(p.tenderType?.systemKind)
 
 // MARK: - Service Functions
 
@@ -3632,7 +3643,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
     })),
-    payments: (flattenedOrder.payments || []).map((p: any) => ({
+    payments: (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)).map((p: any) => ({
       id: p.id,
       amount: Number(p.amount),
       tipAmount: Number(p.tipAmount),
@@ -3661,6 +3672,11 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     refundedAmount: Number(balance.refundedAmount),
     esCuentaDeTarjetas: tieneRenglonDeTarjeta(flattenedOrder.items),
     cobrosConSaldo: cobrosConSaldoVivos(flattenedOrder, flattenedOrder.payments || []),
+    // hz:fa9494ad:D14: el anticipo y su reverso (importe negativo) se netean; deshecha la llegada, queda en 0.
+    pagadoEnLineaCents: Math.max(
+      0,
+      completados.filter(esAnticipoEnLinea).reduce((suma: number, p: any) => suma + pesosToCents(Number(p.amount)), 0),
+    ),
     esDeMesa: flattenedOrder.tableId != null,
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.

@@ -107,3 +107,42 @@ describe('lista del POS con una llegada deshecha', () => {
     expect(fila.refundedAmount).toBe(100)
   })
 })
+
+// hz:fa9494ad:D14 (visto en la tablet, 14-dic): el POS instalado sólo ofrece «Cobrar» en «Cuentas» si el detalle no trae ningún pago
+// COMPLETED. El anticipo «Pagado en línea» viaja aparte (`pagadoEnLineaCents`) y el saldo ya lo descuenta: la caja cobra lo que falta.
+describe('detalle del POS de una cuenta con anticipo pagado en línea', () => {
+  const ANTICIPO = { systemKind: 'RESERVATION_PREPAYMENT' }
+  const anticipo = (amount: number, type = 'REGULAR') => ({ ...pago(amount, 0, type), method: 'OTHER', tenderType: ANTICIPO })
+
+  it('🔴 el anticipo no va en `payments` (la caja instalada puede cobrar) y el saldo es sólo lo que falta', async () => {
+    prismaMock.order.findUnique.mockResolvedValue(orden({ total: 800, subtotal: 800, payments: [anticipo(200)], paymentStatus: 'PARTIAL' }))
+    const d = await getOrder('v1', 'o1')
+    expect(d.payments).toEqual([])
+    expect(d.pagadoEnLineaCents).toBe(20000)
+    expect(d.preBillBalance).toMatchObject({ orderTotalCents: 80000, totalPaidCents: 20000, remainingBalanceCents: 60000 })
+  })
+
+  it('el cobro de la caja sí va en `payments`, junto al anticipo aparte', async () => {
+    const o = orden({ total: 800, subtotal: 800, payments: [anticipo(200), pago(600)], paymentStatus: 'PAID', status: 'COMPLETED' })
+    prismaMock.order.findUnique.mockResolvedValue(o)
+    const d = await getOrder('v1', 'o1')
+    expect(d.payments.map(p => p.amount)).toEqual([600])
+    expect(d.pagadoEnLineaCents).toBe(20000)
+    expect(d.preBillBalance!.remainingBalanceCents).toBe(0)
+  })
+
+  it('llegada deshecha: ni el anticipo ni su reverso van en `payments`, y ya no hay nada pagado en línea', async () => {
+    const o = orden({ total: 800, subtotal: 800, status: 'CANCELLED', payments: [anticipo(200), anticipo(-200, 'REFUND')] })
+    prismaMock.order.findUnique.mockResolvedValue(o)
+    const d = await getOrder('v1', 'o1')
+    expect(d.payments).toEqual([])
+    expect(d.pagadoEnLineaCents).toBe(0)
+  })
+
+  it('una cuenta sin anticipo no cambia (regresión): sus abonos siguen en `payments` y el campo va en 0', async () => {
+    prismaMock.order.findUnique.mockResolvedValue(orden({ payments: [pago(40)], paymentStatus: 'PARTIAL' }))
+    const d = await getOrder('v1', 'o1')
+    expect(d.payments.map(p => p.amount)).toEqual([40])
+    expect(d.pagadoEnLineaCents).toBe(0)
+  })
+})
