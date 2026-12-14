@@ -10,6 +10,10 @@ import { cruzaPlanYSuelta } from '../../services/access/basePlan.service'
 import logger from '../../config/logger'
 import { ConflictError } from '../../errors/AppError'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { hayObligacionLocal, PLAN_LOCAL_VIGENTE } from '../../services/planesLibres/planQueManda'
+
+const MENSAJE_FACTURA_CON_PLAN_LOCAL =
+  'Este negocio tiene un plan vigente de Avoqado. Escríbenos para pagar esta factura sin que se cobre dos veces.'
 
 /** Venta suelta cerrada (founder, 21-sep): el mensaje dice qué hacer, no sólo que no se puede. */
 const MENSAJE_VENTA_SUELTA_CERRADA =
@@ -560,6 +564,10 @@ export async function retryInvoicePayment(
       })
       return
     }
+
+    // Planes libres (D8, Codex b1b r12 #2): con un plan local vigente no se cobra una factura de un plan clásico (p. ej. la de un Pro
+    // cancelado por impago que cubre parte de la cortesía): Avoqado no lo pudo cobrar encima. Sin planes libres no hay planes locales.
+    if (await hayObligacionLocal(venueId, new Date())) throw new ConflictError(MENSAJE_FACTURA_CON_PLAN_LOCAL, PLAN_LOCAL_VIGENTE)
 
     // Retry payment using Stripe
     // 🔴 Sólo si la factura es del cliente de Stripe de ESTE negocio (aislamiento entre negocios, 21-sep).

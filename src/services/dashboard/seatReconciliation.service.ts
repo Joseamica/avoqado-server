@@ -27,7 +27,7 @@
 import { InvitationStatus, StaffRole, type Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { BadRequestError } from '../../errors/AppError'
+import AppError, { BadRequestError } from '../../errors/AppError'
 import {
   FREE_TIER_SEAT_CAP,
   getVenueSeatCap,
@@ -392,6 +392,18 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
       ORDER BY "createdAt" ASC, "id" ASC
       FOR UPDATE SKIP LOCKED`
   ).map(r => r.id)
+  // Codex b1b r12 #6: si se saltó alguna que ya no cabría, no se deja «Pendiente» con el tope lleno: la transacción entera se repite
+  // después (el aviso de Stripe vuelve a correr, el vigilante en su siguiente pasada, el SUPERADMIN vuelve a intentar).
+  const todas = await tx.invitation.count({
+    where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() }, role: { not: StaffRole.SUPERADMIN } },
+  })
+  if (todas > pendientes.length && todas > Math.max(0, seatsLeft))
+    throw new AppError(
+      'Alguien está aceptando una invitación de este negocio en este momento. Intenta de nuevo en un minuto.',
+      409,
+      true,
+      'INVITACION_EN_CURSO',
+    )
   const fuera = pendientes.slice(Math.max(0, seatsLeft))
   const revoked =
     fuera.length > 0

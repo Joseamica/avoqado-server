@@ -14,6 +14,7 @@ import { restoreBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSea
 import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const mismatch = () =>
@@ -294,8 +295,9 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
       skipDuplicates: true,
     })
     const restored =
-      // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura: «válido» y «restaurado» van juntos.
-      before && (before.disputed || before.fundedAmount.lt(expected) || before.revertidoAt)
+      // Un periodo sellado (revertidoAt) que vuelve a ser válido también restaura: «válido» y «restaurado» van juntos. Sólo con planes
+      // libres prendidos (Codex b1b r12 #4): apagado, como develop (anotado en docs/audit/deuda-encontrada.md del workspace).
+      before && (before.disputed || before.fundedAmount.lt(expected) || (PLANES_LIBRES_LISTOS && before.revertidoAt))
         ? await tx.capabilityGrant.updateMany({
             where: {
               venueId,

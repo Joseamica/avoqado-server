@@ -393,6 +393,27 @@ describe('seatReconciliation.service', () => {
 
     // D8 (Astra #10): an invitation someone is accepting (its row locked, waiting for the seat-cap lock this trim holds) is
     // skipped, never waited for: no lock cycle. Its accept re-checks the cap under that lock.
+    // Codex b1b r12 #6: a skipped invitation that would no longer fit is not left «Pending» with the cap full: the whole
+    // transaction fails with a retryable 409 (the webhook replays, the vigilante's next pass, the SUPERADMIN tries again).
+    it('🔴 skipped one that would no longer fit (someone is accepting it) → 409 INVITACION_EN_CURSO, revokes nothing', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
+      tomables = ['i1']
+      prismaMock.invitation.count.mockResolvedValueOnce(2) // one more than it could take
+      await expect(executeSeatReconciliation('venue_1')).rejects.toMatchObject({ statusCode: 409, code: 'INVITACION_EN_CURSO' })
+      expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('a skipped one that still fits (seats left for every pending) → no error, nothing to revoke', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+      capMock.mockResolvedValue(5)
+      tomables = ['i1']
+      prismaMock.invitation.count.mockResolvedValueOnce(2)
+      await executeSeatReconciliation('venue_1')
+      expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
+    })
+
     it('🔴 takes the invitations it revokes with FOR UPDATE SKIP LOCKED; none it can take → no revoke', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])

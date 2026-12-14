@@ -3,15 +3,16 @@
  * prueba) no nace mientras Stripe todavía pueda cobrarle un PLAN a ese negocio. Es la regla común de compra
  * (`autorizarObligacionNueva`), con lo que le toca a quien da cobertura local en vez de vender:
  *   - lo que puede estar cobrando sin verse aún en Stripe (una compra híbrida pendiente, el alta cobrando) → 409;
- *   - las compras de PLAN abiertas del negocio se expiran (una ya pagada → 409); las de una función suelta se dejan;
- *   - lo vivo en Stripe (también un plan suspendido por un cobro fallido, que vuelve si la dueña paga, y el Pro de una campaña
- *     híbrida): con un plan → 409 `PLAN_CLASICO_CON_TARJETA`; con algo que no se reconoce o un cambio programado → 409;
+ *   - lo vivo en Stripe (también un plan suspendido por un cobro fallido, que vuelve si la dueña paga, el Pro de una campaña
+ *     híbrida y el plan Básico): con un plan → 409 `PLAN_CLASICO_CON_TARJETA`; con algo que no se reconoce o un cambio programado → 409;
+ *   - y AL FINAL, si nada lo impidió, las compras de PLAN abiertas del negocio se expiran (una ya pagada → 409); las de una función
+ *     suelta se dejan. Al final (Codex b1b r12 #7): un rechazo nunca le cierra a la dueña una liga de pago válida;
  *   - no poder ver (Stripe caído, lento o una lectura incompleta) → 503: «no pude ver» nunca es «no hay nada».
  * Así no queda nada que conciliar después: la conciliación diaria contra las facturas se borró (Codex b1b r11, Astra).
  *
  * 🔴 Se llama DENTRO de la transacción que ya tiene `stripe-obligaciones:<negocio>` y ANTES de cualquier candado de fila (las
- * invitaciones, el tope, la organización): nunca se habla con Stripe con una fila tomada. Esa transacción dura
- * {@link TIMEOUT_CON_STRIPE_MS}.
+ * invitaciones, el tope, la organización): nunca se habla con Stripe con una fila tomada. Quien la llama revisa ANTES lo suyo que
+ * pueda fallar (plan, fechas, revisión), por la misma razón. Esa transacción dura {@link TIMEOUT_CON_STRIPE_MS}.
  */
 import type { Prisma } from '@prisma/client'
 import AppError, { ConflictError } from '@/errors/AppError'
@@ -22,6 +23,7 @@ import {
   PRESUPUESTO_LECTURAS_MS,
 } from '@/services/access/autorizarObligacionNueva'
 import { inventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
+import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import { MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA, TIMEOUT_CON_ESPERA_DEL_CANDADO_MS } from './planQueManda'
 
 /** El candado (15 s) + las lecturas de Stripe (45 s) + los candados de fila y la escritura. */
@@ -42,16 +44,32 @@ export async function exigirQueStripeNoCobreUnPlan(tx: Prisma.TransactionClient,
   try {
     const enCurso = await barreraDeCobrosEnCurso(tx, venueId, false)
     if (enCurso) throw enCurso
+    const { vivas, conCambiosProgramados } = await inventarioDeObligaciones(venueId, { limite })
+    const conTarjeta = () => new ConflictError(MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA)
+    if (vivas.some(v => v.proyecciones.some(p => p.tipo === 'PLAN'))) throw conTarjeta()
+    if (conCambiosProgramados.length || vivas.some(v => v.proyecciones.some(p => p.tipo === 'DESCONOCIDO')))
+      throw new ConflictError(MENSAJE_COBRO_EN_STRIPE_SIN_REVISAR, COBRO_EN_STRIPE_SIN_REVISAR)
+    // Codex b1b r12 #1: el plan Básico se cobra como un paquete de la campaña híbrida (el inventario no lo distingue de unas
+    // funciones sueltas): es plan si su contrato vivo es de la publicación del Básico.
+    const conPaquete = vivas.filter(v => v.proyecciones.some(p => p.tipo === 'PAQUETE')).map(v => v.subscriptionId)
+    if (
+      conPaquete.length &&
+      (await tx.hybridContract.findFirst({
+        where: {
+          venueId,
+          endedAt: null,
+          purchase: { stripeSubscriptionId: { in: conPaquete } },
+          publication: { definition: BASIC_PLAN_DEFINITION_WHERE },
+        },
+        select: { id: true },
+      }))
+    )
+      throw conTarjeta()
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
     if (venue?.stripeCustomerId) {
       const yaPagada = await expirarConfirmacionesAbiertas(venue.stripeCustomerId, aTiempo, esDePlan)
       if (yaPagada) throw yaPagada
     }
-    const { vivas, conCambiosProgramados } = await inventarioDeObligaciones(venueId, { limite })
-    if (vivas.some(v => v.proyecciones.some(p => p.tipo === 'PLAN')))
-      throw new ConflictError(MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA)
-    if (conCambiosProgramados.length || vivas.some(v => v.proyecciones.some(p => p.tipo === 'DESCONOCIDO')))
-      throw new ConflictError(MENSAJE_COBRO_EN_STRIPE_SIN_REVISAR, COBRO_EN_STRIPE_SIN_REVISAR)
   } catch (e) {
     if (e instanceof AppError) throw e
     // Astra: un error de Stripe sin traducir (p. ej. al listar las compras abiertas) es «no pude ver», nunca un 500.

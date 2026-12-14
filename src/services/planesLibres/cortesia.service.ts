@@ -6,7 +6,8 @@
  * (`planesLibresAbiertos`: interruptor y una v2 vigente); `extenderPrueba` y `corregirFin` operan lo que ya existe y corren con el
  * interruptor como esté.
  *
- * Cada una, en UNA transacción: `tomarCandadosDelPlan` (obligaciones → invitaciones → seat-cap) → el tope de antes → el escritor de B3
+ * Cada una, en UNA transacción (`cambiarElPlan`): obligaciones → lo que puede fallar → Stripe, si da cobertura (D8) → invitaciones →
+ * seat-cap → el tope de antes → el escritor de B3
  * (que ya deja su propia auditoría y reescribe `Venue.planTier`) → la auditoría de esta acción con antes y después → el tope de
  * después. Si el tope baja, se recorta dentro con `ajustarEquipoEn`; si sube, nadie vuelve solo (rumbo B de hz:4f44541a:D13): la
  * dueña los regresa desde Equipo.
@@ -25,7 +26,6 @@ import {
   intentarCandadoDeCancelarElPlan,
   MENSAJE_COBRO_EN_CURSO,
   planQueManda,
-  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadoDeObligaciones,
   tomarCandadosDelPlan,
 } from './planQueManda'
@@ -42,41 +42,41 @@ type Tope = number | null
 const baja = (antes: Tope, despues: Tope) => despues !== null && (antes === null || despues < antes)
 
 /**
- * La transacción común: candados → tope de antes → `escribir` (contrato + auditoría) → tope de después y recorte si bajó.
- * `daCobertura` (dar una cortesía, extender una prueba, alargar un fin): con el candado de obligaciones y antes de cualquier fila,
- * la revisión de Stripe (D8, parada 3 «A»: `exigirQueStripeNoCobreUnPlan`).
+ * La transacción común: candado de obligaciones → `revisar` (lo que puede fallar: plan, fechas, revisión) → si da cobertura, la
+ * revisión de Stripe (D8, parada 3 «A»: `exigirQueStripeNoCobreUnPlan`) → invitaciones y tope → tope de antes → `escribir` (contrato +
+ * auditoría) → tope de después y recorte si bajó. Stripe va DESPUÉS de lo que puede fallar (Codex b1b r12 #7: un rechazo por una
+ * pantalla vieja no le cierra a la dueña su liga de pago) y ANTES de cualquier fila.
  */
-async function cambiarElPlan(
+async function cambiarElPlan<R extends { daCobertura: boolean }>(
   venueId: string,
-  o: { daCobertura: boolean },
+  revisar: (tx: Prisma.TransactionClient) => Promise<R>,
   escribir: (
     tx: Prisma.TransactionClient,
     ahora: Date,
     topeAntes: Tope,
+    revisado: R,
   ) => Promise<{ contrato: ContratoLocal; auditar: (topeDespues: Tope) => Promise<void> }>,
 ): Promise<ContratoLocal> {
-  // F1: el lock_timeout de 15 s (lo pone `tomarCandadosDelPlan`) vence antes que este timeout; R5b: si las esperas suman el plazo
-  // (P2028), también 409 COBRO_EN_CURSO.
+  // F1: el lock_timeout de 15 s vence antes que este timeout; R5b: si las esperas suman el plazo (P2028), también 409 COBRO_EN_CURSO.
   const transaccion = prisma.$transaction(
     async tx => {
-      if (o.daCobertura) {
-        await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
-        await exigirQueStripeNoCobreUnPlan(tx, venueId)
-      }
-      // El candado de obligaciones otra vez (ya es de esta transacción: no espera), y las filas.
-      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
       // R1 + ola 2b: dar, extender o corregir un fin revive cobertura local; con «Terminar/Reactivar mi Pro» en curso (su candado,
       // sin esperar: no forma ciclo) → 409 y no se escribe nada.
       if (!(await intentarCandadoDeCancelarElPlan(tx, venueId))) throw new AppError(MENSAJE_COBRO_EN_CURSO, 409, true, COBRO_EN_CURSO)
+      const revisado = await revisar(tx)
+      if (revisado.daCobertura) await exigirQueStripeNoCobreUnPlan(tx, venueId)
+      // El candado de obligaciones otra vez (ya es de esta transacción: no espera), y las filas.
+      await tomarCandadosDelPlan(tx, venueId, { esperar: true })
       const ahora = new Date()
       const topeAntes = await topeDeUsuarios(venueId, ahora, tx)
-      const { contrato, auditar } = await escribir(tx, ahora, topeAntes)
+      const { contrato, auditar } = await escribir(tx, ahora, topeAntes, revisado)
       const topeDespues = await topeDeUsuarios(venueId, new Date(), tx)
       await auditar(topeDespues)
       if (baja(topeAntes, topeDespues)) await ajustarEquipoEn(tx, venueId, { cap: topeDespues })
       return contrato
     },
-    { timeout: o.daCobertura ? TIMEOUT_CON_STRIPE_MS : TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+    { timeout: TIMEOUT_CON_STRIPE_MS },
   )
   return transaccion.catch(e => {
     throw cobroEnCursoSiVencio(e)
@@ -91,7 +91,7 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
   // se vuelve a revisar con `tx` (la oferta pudo cambiar mientras esperaba).
   const apagada = () => new ConflictError(MENSAJE_CORTESIA_APAGADA, 'PLANES_LIBRES_APAGADO')
   if (!planesLibresAbiertos(await ofertaVigente())) throw apagada()
-  return cambiarElPlan(venueId, { daCobertura: true }, async (tx, ahora, topeAntes) => {
+  const revisar = async (tx: Prisma.TransactionClient) => {
     const vigente = await ofertaVigente(tx)
     if (!planesLibresAbiertos(vigente)) throw apagada()
     const plan = planDe(aV2(vigente.definition), i.planId)
@@ -100,11 +100,13 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
     if (!(await tx.venue.findUnique({ where: { id: venueId }, select: { id: true } })))
       throw new NotFoundError('No encontramos ese negocio.', 'VENUE_NOT_FOUND')
     const viva = await tx.contratoLocal.findFirst({
-      where: { venueId, tipo: 'CORTESIA', planId: plan.id, endedAt: null, endsAt: { gt: ahora } },
+      where: { venueId, tipo: 'CORTESIA', planId: plan.id, endedAt: null, endsAt: { gt: new Date() } },
       select: { id: true },
     })
     if (viva) throw new ConflictError('Este negocio ya tiene una cortesía de ese plan. Corrige su fecha de fin.', 'CORTESIA_VIGENTE')
-
+    return { daCobertura: true, vigente, plan }
+  }
+  return cambiarElPlan(venueId, revisar, async (tx, ahora, topeAntes, { vigente, plan }) => {
     const ganador = await planQueManda(venueId, ahora, tx)
     const contrato = await crearContratoLocal(tx, {
       venueId,
@@ -137,10 +139,13 @@ export async function darCortesia(venueId: string, staffId: string, i: { planId:
 export async function extenderPrueba(venueId: string, staffId: string, i: { dias: number }): Promise<ContratoLocal> {
   if (!(Number.isInteger(i.dias) && i.dias >= 1 && i.dias <= 365))
     throw new BadRequestError('Los días a extender deben ser un número entero de 1 a 365.', 'DIAS_INVALIDOS')
-  return cambiarElPlan(venueId, { daCobertura: true }, async (tx, _ahora, topeAntes) => {
+  const revisar = async (tx: Prisma.TransactionClient) => {
     const prueba = await tx.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
     if (!prueba) throw new NotFoundError('Este negocio no tiene una prueba que extender.', 'SIN_PRUEBA')
     if (prueba.endedAt) throw new ConflictError('Esta prueba ya terminó. No se puede extender.', 'CONTRATO_TERMINADO')
+    return { daCobertura: true, prueba }
+  }
+  return cambiarElPlan(venueId, revisar, async (tx, _ahora, topeAntes, { prueba }) => {
     const hasta = new Date(prueba.endsAt.getTime() + i.dias * DIA_MS)
     const contrato = await moverFinDelContratoLocal(tx, prueba.id, hasta, prueba.revision, staffId)
     const auditar = async (topeDespues: Tope) =>
@@ -170,18 +175,19 @@ export async function corregirFin(
   i: { hasta: Date; revision: number; motivo: string },
 ): Promise<ContratoLocal> {
   // `venueId` no cambia nunca: se lee antes para saber qué candados tomar; lo demás se vuelve a leer dentro.
-  const fuera = await prisma.contratoLocal.findUnique({ where: { id: contratoId }, select: { venueId: true, endsAt: true } })
+  const fuera = await prisma.contratoLocal.findUnique({ where: { id: contratoId }, select: { venueId: true } })
   if (!fuera) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
-  // Alargarlo da más cobertura local (revisión de Stripe); acortarlo (la «cortesía negativa») siempre se puede.
-  const alarga = i.hasta > fuera.endsAt
-  return cambiarElPlan(fuera.venueId, { daCobertura: alarga }, async (tx, _ahora, topeAntes) => {
+  const revisar = async (tx: Prisma.TransactionClient) => {
     const antes = await tx.contratoLocal.findUnique({ where: { id: contratoId } })
     if (!antes) throw new NotFoundError('No encontramos ese plan.', 'CONTRATO_NO_ENCONTRADO')
     if (!CORREGIBLES.includes(antes.tipo))
       throw new BadRequestError('Sólo se corrige el fin de una prueba, un prepago o una cortesía.', 'CONTRATO_NO_CORREGIBLE')
-    // El fin cambió entre la lectura de afuera y aquí y ahora sí lo alargaría sin la revisión de Stripe: que lo vuelva a intentar.
-    if (!alarga && i.hasta > antes.endsAt)
-      throw new ConflictError('Este plan cambió mientras lo corregías. Vuelve a cargarlo e intenta de nuevo.', 'CONTRATO_CAMBIO')
+    // Codex b1b r12 #7: una pantalla vieja (otra revisión) se rechaza antes de hablar con Stripe; el CAS de abajo lo vuelve a exigir.
+    if (antes.revision !== i.revision) throw new ConflictError('El plan cambió mientras tanto. Vuelve a cargarlo.', 'CONTRATO_CAMBIO')
+    // Alargarlo da más cobertura local (revisión de Stripe); acortarlo (la «cortesía negativa») siempre se puede.
+    return { daCobertura: i.hasta > antes.endsAt, antes }
+  }
+  return cambiarElPlan(fuera.venueId, revisar, async (tx, _ahora, topeAntes, { antes }) => {
     const contrato = await moverFinDelContratoLocal(tx, contratoId, i.hasta, i.revision, staffId)
     const auditar = async (topeDespues: Tope) =>
       writeLegacyActivityAuditTx(tx, {

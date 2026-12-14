@@ -70,12 +70,41 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
     expect(mockExpire.mock.calls.map(c => c[0])).toEqual(['cs_plan', 'cs_vieja'])
   })
 
-  it('🔴 una compra de plan abierta que ya se pagó → 409 PURCHASE_ALREADY_COMPLETED, sin leer el inventario', async () => {
+  it('🔴 una compra de plan abierta que ya se pagó → 409 PURCHASE_ALREADY_COMPLETED', async () => {
     mockList.mockResolvedValue({ data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false })
     mockExpire.mockRejectedValue(new Error('ya no está abierta'))
     mockRetrieve.mockResolvedValue({ status: 'complete' })
     await rechaza('PURCHASE_ALREADY_COMPLETED')
-    expect(mockInventario).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r12 #7: un rechazo nunca le cierra a la dueña una liga de pago válida: las compras abiertas se expiran AL FINAL.
+  it('🔴 con un plan vivo se rechaza SIN expirar la liga de pago abierta de la dueña', async () => {
+    mockList.mockResolvedValue({ data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false })
+    mockInventario.mockResolvedValue({ ...sinNada, vivas: [{ subscriptionId: 'sub_pro', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }] })
+    await rechaza('PLAN_CLASICO_CON_TARJETA')
+    expect(mockList).not.toHaveBeenCalled()
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r12 #1: el Básico se cobra como un paquete de la campaña híbrida; es plan si su contrato vivo es del Básico.
+  it('🔴 un paquete vivo que es el plan Básico → 409 PLAN_CLASICO_CON_TARJETA; un paquete de funciones, no', async () => {
+    mockInventario.mockResolvedValue({
+      ...sinNada,
+      vivas: [{ subscriptionId: 'sub_b', proyecciones: [{ tipo: 'PAQUETE', featureCodes: ['CFDI'] }] }],
+    })
+    prismaMock.hybridContract.findFirst.mockResolvedValueOnce({ id: 'chc' } as never)
+    await rechaza('PLAN_CLASICO_CON_TARJETA')
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith({
+      where: {
+        venueId: V,
+        endedAt: null,
+        purchase: { stripeSubscriptionId: { in: ['sub_b'] } },
+        publication: { definition: { path: ['basicPlan'], equals: true } },
+      },
+      select: { id: true },
+    })
+    prismaMock.hybridContract.findFirst.mockResolvedValueOnce(null)
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V)).resolves.toBeUndefined()
   })
 
   it('🔴 una compra híbrida pendiente → 409 HYBRID_PURCHASE_IN_PROGRESS, sin hablar con Stripe', async () => {

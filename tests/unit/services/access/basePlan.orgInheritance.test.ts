@@ -82,10 +82,11 @@ describe('Grandfathering inherited from the organization', () => {
 
   it('getVenuePlanInfo: reports grandfathered + exempt when only the ORGANIZATION is flagged', async () => {
     venueFindUnique.mockResolvedValue(venueRow({ own: false, org: true }))
-    venueFindMany.mockResolvedValue([]) // planes libres: ningún contrato nuevo (se lee en paralelo con lo demás)
     const info = await getVenuePlanInfo('v1')
     expect(info.grandfathered).toBe(true)
     expect(info.exempt).toBe(true)
+    // Codex b1b r12 #3: exento, no espera ni depende de la lectura de contratos nuevos (como develop).
+    expect(venueFindMany).not.toHaveBeenCalled()
     // No paid base plan exists → the tier itself is still FREE; exemption is the separate axis.
     expect(info.tier).toBe('FREE')
   })

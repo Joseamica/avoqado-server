@@ -150,7 +150,7 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
       creadoPorId: STAFF,
     })
     expect(nuevo.startsAt.getTime()).toBeGreaterThanOrEqual(antes)
-    expect(orden).toEqual(['obligaciones', 'stripe', 'candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
+    expect(orden).toEqual(['obligaciones', 'candado de cancelar el plan', 'stripe', 'candados', 'escribe', 'auditoria'])
     expect(intentarCandadoDeCancelarElPlan).toHaveBeenCalledWith(tx, VENUE)
     const a = auditoria('PLAN_LOCAL_CORTESIA')!
     expect(a).toMatchObject({ staffId: STAFF, venueId: VENUE, entity: 'ContratoLocal', entityId: 'cnueva' })
@@ -237,6 +237,9 @@ describe('darCortesia — crea cobertura nueva: pide el interruptor y una v2 vig
   it('la transacción lleva su timeout propio: el de los candados más las lecturas de Stripe', async () => {
     await darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: hasta() })
     expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 90_000 })
+    // Codex b1b r12 #7: lo que puede fallar se revisa ANTES de Stripe; un plan que no existe no le toca a Stripe.
+    await expect(darCortesia(VENUE, STAFF, { planId: 'NO_EXISTE', hasta: hasta() })).rejects.toMatchObject({ statusCode: 404 })
+    expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
   })
 
   it('un plan que la vigente no trae → 404 PLAN_NO_ENCONTRADO; Gratis → 400', async () => {
@@ -293,7 +296,7 @@ describe('extenderPrueba — opera lo que ya existe: corre con el interruptor co
 
     expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE, tipo: 'PRUEBA' } })
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, new Date(p.endsAt.getTime() + 10 * DIA), 4, STAFF)
-    expect(orden).toEqual(['obligaciones', 'stripe', 'candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
+    expect(orden).toEqual(['obligaciones', 'candado de cancelar el plan', 'stripe', 'candados', 'escribe', 'auditoria'])
     expect(auditoria('PLAN_LOCAL_PRUEBA_EXTENDIDA')).toMatchObject({
       staffId: STAFF,
       venueId: VENUE,
@@ -353,7 +356,7 @@ describe('un solo plan cobrando a la vez: la revisión de Stripe antes de dar co
     stripeDiceQueSi()
     await expect(darCortesia(VENUE, STAFF, { planId: 'PRO', hasta: new Date(Date.now() + 30 * DIA) })).rejects.toMatchObject(rechazo)
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledWith(tx, VENUE)
-    expect(orden).toEqual(['obligaciones']) // Stripe dijo que sí: ni una fila se tomó
+    expect(orden).toEqual(['obligaciones', 'candado de cancelar el plan']) // Stripe dijo que sí: ni una fila se tomó
     expect(crearContratoLocal).not.toHaveBeenCalled()
     expect(writeLegacyActivityAuditTx).not.toHaveBeenCalled()
   })
@@ -377,12 +380,11 @@ describe('un solo plan cobrando a la vez: la revisión de Stripe antes de dar co
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, antes, 4, STAFF)
   })
 
-  it('corregirFin: el fin se acortó entre la lectura de afuera y la de adentro (ahora lo alargaría sin revisar) → 409 CONTRATO_CAMBIO', async () => {
-    const hasta = new Date(Date.now() + 10 * DIA)
-    prismaMock.contratoLocal.findUnique
-      .mockResolvedValueOnce(contratoLocal({ endsAt: new Date(Date.now() + 25 * DIA) }) as never) // afuera: lo acortaría
-      .mockResolvedValueOnce(contratoLocal({ endsAt: new Date(Date.now() + 5 * DIA) }) as never) // adentro: lo alargaría
-    await expect(corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'x' })).rejects.toMatchObject({ code: 'CONTRATO_CAMBIO' })
+  it('🔴 corregirFin con una revisión vieja (pantalla vieja) → 409 CONTRATO_CAMBIO ANTES de hablar con Stripe', async () => {
+    const despues = new Date(Date.now() + 40 * DIA)
+    await expect(corregirFin(CONTRATO, STAFF, { hasta: despues, revision: 3, motivo: 'x' })).rejects.toMatchObject({
+      code: 'CONTRATO_CAMBIO',
+    })
     expect(exigirQueStripeNoCobreUnPlan).not.toHaveBeenCalled()
     expect(moverFinDelContratoLocal).not.toHaveBeenCalled()
   })
@@ -396,7 +398,7 @@ describe('corregirFin — PRUEBA, PREPAGO o CORTESIA; también hacia atrás', ()
     const c = await corregirFin(CONTRATO, STAFF, { hasta, revision: 4, motivo: 'Se acordó otra fecha' })
     expect(tomarCandadosDelPlan).toHaveBeenCalledWith(tx, VENUE, { esperar: true })
     expect(moverFinDelContratoLocal).toHaveBeenCalledWith(tx, CONTRATO, hasta, 4, STAFF)
-    expect(orden).toEqual(['candados', 'candado de cancelar el plan', 'escribe', 'auditoria'])
+    expect(orden).toEqual(['obligaciones', 'candado de cancelar el plan', 'candados', 'escribe', 'auditoria'])
     expect(auditoria('PLAN_LOCAL_FIN_CORREGIDO')).toMatchObject({
       staffId: STAFF,
       venueId: VENUE,

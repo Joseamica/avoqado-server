@@ -2,14 +2,14 @@ import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { moduleService, MODULE_CODES } from '@/services/modules/module.service'
-import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
+import { GRANDFATHER_SELECT, resolveGrandfathered, type GrandfatherSource } from './grandfather'
 import { grantedCapabilityCodes, hasCapabilityGrant, venuesWithCapabilityGrant } from './capabilityGrants.service'
 import { esperarTodas } from '@/services/customer-display/pollWork' // PURO y sin imports: no arrastra nada
 import { daAcceso, ventanaDeAccesoWhere, type FilaConVentana } from './ventanaDeAcceso'
 import { repartosPublicados } from './repartosDeLaOferta'
 import { nombresYVigenteV2 } from '@/services/billing/nombresDeLosPlanes'
 import { tierParaAppsViejas, vistaDelPlanV2 } from '@/services/billing/planOfferV2'
-import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import { contratosNuevosQueMandan, type PlanQueManda } from '@/services/planesLibres/planQueManda'
 import {
   PAID_PLAN_TIER_CODES,
   FREE_TIER_CODES,
@@ -378,11 +378,16 @@ export async function getVenueGrantedFeatureCodes(venueId: string): Promise<stri
  * error, para que el lugar del poll no se suelte con consultas vivas (F0-B, Codex r2 #2). Sin la opción —el `/settings` del POS,
  * la TPV, el dashboard y el MCP—, el `Promise.all` de siempre: misma latencia y el mismo primer rechazo (Codex r3 N2).
  */
+/** Exento del plan: grandfathered (el negocio o su organización) o demo. */
+const exentoDelPlan = (venue: (GrandfatherSource & { status: unknown }) | null) =>
+  resolveGrandfathered(venue) || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
+
 export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRamas?: boolean } = {}): Promise<VenuePlanInfo> {
   const accessObservedAt = new Date().toISOString()
+  const venueLeido = prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } })
   const ramas = [
     getContractBaseTier(venueId),
-    prisma.venue.findUnique({ where: { id: venueId }, select: { ...GRANDFATHER_SELECT, status: true } }),
+    venueLeido,
     getVenueGrantedFeatureCodes(venueId),
     planDelNegocio(venueId),
     prisma.hybridContract.findFirst({
@@ -398,14 +403,15 @@ export async function getVenuePlanInfo(venueId: string, o: { esperarTodasLasRama
     }),
     // Una sola lectura de la oferta para los nombres y la v2 (Codex r4 #1): con la v1, las mismas lecturas que antes.
     nombresYVigenteV2(),
-    // Planes libres (B4): en paralelo con las demás (Astra #2: en serie alargaba la respuesta aunque no hubiera contratos nuevos).
-    contratosNuevosQueMandan([venueId], new Date()),
+    // Planes libres (B4): en paralelo con las demás (Astra #2: en serie alargaba la respuesta) y sólo para quien no está exento
+    // (Codex b1b r12 #3: una demo o un negocio exento no espera ni depende de esa lectura, como hoy).
+    venueLeido.then(v => (exentoDelPlan(v) ? new Map<string, PlanQueManda>() : contratosNuevosQueMandan([venueId], new Date()))),
   ] as const
   const [commercialTier, venue, individualCodes, { plan, repartos }, billingPlan, { nombres: planNames, v2 }, contratosNuevos] =
     await (o.esperarTodasLasRamas ? esperarTodas(ramas) : Promise.all(ramas))
   const legacyTier = tierMasAlto(plan.legacy)
   const grandfathered = resolveGrandfathered(venue)
-  const exempt = grandfathered || (venue != null && (DEMO_VENUE_STATUSES as readonly string[]).includes(venue.status as string))
+  const exempt = exentoDelPlan(venue)
   const grantedFeatureCodes = [
     ...new Set([
       ...individualCodes,
