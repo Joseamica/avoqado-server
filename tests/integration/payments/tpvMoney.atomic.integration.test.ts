@@ -221,7 +221,7 @@ describe('new atomic TPV money behavior', () => {
     remove:
       'Esta cuenta ya está pagada y ya no se le pueden quitar artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
     comp: 'Esta cuenta ya está pagada y ya no admite cortesías. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
-    void: 'Esta cuenta ya está pagada y ya no se pueden anular artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+    void: 'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
     discount: 'Esta cuenta ya está pagada y ya no admite descuentos. Si cobraste de más, reembolsa la diferencia.',
   }
   it.each(writers)('%s waits for fiscal admission and rereads PAID without a version bump', async (name, run) => {

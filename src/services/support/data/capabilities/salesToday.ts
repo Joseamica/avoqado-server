@@ -20,7 +20,7 @@ export const salesToday: DataCapability<Record<string, never>, SalesSummaryMetri
   key: 'sales_today',
   label: 'ventas de hoy',
   object: 'las ventas de hoy',
-  aiHint: 'Cuánto vendió hoy la sucursal: ventas brutas, descuentos, devoluciones, ventas netas, propinas y transacciones. Sólo de hoy.',
+  aiHint: 'Cuánto vendió hoy la sucursal: ventas brutas, descuentos, reembolsos, ventas netas, propinas y transacciones. Sólo de hoy.',
   permissions: ['reports:read'],
   // La sucursal del puente suma cobros del sistema anterior: por aquí no se da un total que no es el completo.
   notOffered: scope => (sumsLegacyQrPayments(scope.venueId) ? 'SALES_LEGACY_QR' : null),
@@ -45,7 +45,7 @@ export const salesToday: DataCapability<Record<string, never>, SalesSummaryMetri
     const count = summary.transactionCount
     const lines = [
       `Ventas de hoy, ${t.shortDay(businessTodayBounds(scope).from)}, en ${t.text(scope.venueName)} (corte ${t.time(scope.now)}):`,
-      `Ventas brutas ${t.money(present(summary.grossSales))} · Descuentos ${t.money(-present(summary.discounts))} · Devoluciones ${t.money(-summary.refunds)}`,
+      `Ventas brutas ${t.money(present(summary.grossSales))} · Descuentos ${t.money(-present(summary.discounts))} · Reembolsos ${t.money(-summary.refunds)}`,
       `*Ventas netas ${t.money(present(summary.netSales))}*`,
       `Propinas (aparte) ${t.money(summary.tips)} · ${t.count(count)} ${count === 1 ? 'transacción' : 'transacciones'}`,
       'Es lo mismo que Reportes › Resumen de ventas.',

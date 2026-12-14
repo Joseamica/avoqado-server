@@ -507,7 +507,7 @@ describe('Anular artículos en la TPV (voidItems)', () => {
       statusCode: 400,
       // D21: sin «Reembólsalos antes de…»; un reembolso no baja lo cobrado (`orderBalance.ts`).
       message:
-        'Esta cuenta ya tiene pagos registrados y ya no se pueden anular todos sus artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+        'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar todos sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
     })
     const final = await estado(orden.id)
     expect(final.status).not.toBe('CANCELLED')

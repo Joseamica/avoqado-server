@@ -1,43 +1,43 @@
 {
   "pagina": "dashboard/caja/llego-despues-de-cerrar",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "484706674fe67844194a6f42a376bc132050e557",
-  "version": "main",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
       "linea": 160,
-      "cita": "\"shifts\": \"Turnos de caja\","
+      "cita": "\"shifts\": \"Cortes de caja\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 203,
-      "cita": "\"title\": \"Caja física\","
+      "linea": 204,
+      "cita": "\"title\": \"Caja\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 206,
+      "linea": 207,
       "cita": "\"history\": \"Historial de cajas\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 214,
+      "linea": 215,
       "cita": "\"starting\": \"Fondo inicial\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 230,
+      "linea": 231,
       "cita": "\"result\": \"Resultado\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 235,
+      "linea": 236,
       "cita": "\"title\": \"Llegó después de cerrar\","
     },
     {
@@ -49,8 +49,8 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 240,
-      "cita": "\"payIn\": \"Entrada\","
+      "linea": 241,
+      "cita": "\"payIn\": \"Entrada de efectivo\","
     },
     {
       "paso": 4,
@@ -61,13 +61,13 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 246,
+      "linea": 247,
       "cita": "\"total\": \"Total que llegó después\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 248,
+      "linea": 249,
       "cita": "\"withOver\": \"Con lo que llegó después: sobrante {{amount}}\","
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/shifts.json",
-      "linea": 268,
+      "linea": 269,
       "cita": "\"fromNotice\": \"Corte del aviso\","
     }
   ],
@@ -122,12 +122,12 @@
     {
       "ruta": "Sin shifts:read la ruta dice «Acceso denegado»",
       "archivo": "src/locales/es/common.json",
-      "linea": 675
+      "linea": 708
     },
     {
       "ruta": "Error del corte del aviso",
       "archivo": "src/locales/es/shifts.json",
-      "linea": 269
+      "linea": 270
     },
     {
       "ruta": "Límite (b): un corte sin foto del desglose (de antes de D1) se lee con la consulta de siempre",

@@ -8,7 +8,7 @@ describe('método de pago del recibo por correo', () => {
   })
 
   it('los que antes salían crudos', () => {
-    expect(metodoDePagoDelRecibo('DIGITAL_WALLET')).toBe('Monedero digital')
+    expect(metodoDePagoDelRecibo('DIGITAL_WALLET')).toBe('Cartera digital')
     expect(metodoDePagoDelRecibo('BANK_TRANSFER')).toBe('Transferencia')
     expect(metodoDePagoDelRecibo('CRYPTOCURRENCY')).toBe('Cripto')
     expect(metodoDePagoDelRecibo('OTHER')).toBe('Otro método')

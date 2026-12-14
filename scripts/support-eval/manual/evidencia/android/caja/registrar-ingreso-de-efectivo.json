@@ -1,8 +1,8 @@
 {
   "pagina": "android/caja/registrar-ingreso-de-efectivo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7",
-  "version": "2.25.42",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,26 +13,26 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 699,
+      "linea": 741,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 54,
-      "cita": "CURRENT(\"Turno en curso\"),"
+      "linea": 76,
+      "cita": "CURRENT(\"Caja actual\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1010,
-      "cita": "text = \"Ingreso\","
+      "linea": 1074,
+      "cita": "text = \"Entrada\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt",
       "linea": 52,
-      "cita": "\"Registrar ingreso\""
+      "cita": "\"Registrar entrada de efectivo\""
     },
     {
       "paso": 3,
@@ -65,39 +65,39 @@
     {
       "afirmacion": "El ingreso se guarda en Room y en la cola del cajón antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 1966
+      "linea": 2618
     },
     {
       "afirmacion": "Sólo se quita de la cola cuando el servidor lo confirma",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 1969
+      "linea": 2623
     },
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 431
+      "linea": 528
     },
     {
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
-      "linea": 650
+      "linea": 836
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 695
+      "linea": 737
     },
     {
       "ruta": "Antes: canManageCashDrawer = cajero, gerente, administrador, dueño (y superadmin)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 329
+      "linea": 402
     },
     {
       "ruta": "Antes: «Ingreso» sólo con la caja abierta (OpenDrawerContent)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 796
+      "linea": 837
     }
   ],
   "aparato": {

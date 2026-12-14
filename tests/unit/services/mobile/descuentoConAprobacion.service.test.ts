@@ -1112,7 +1112,7 @@ describe('D6 · B: el escritor juzga el descuento de cuenta que aplica (permiso,
       await expect(createOrderWithItems(VENUE, conEtiqueta(LIBRE))).rejects.toMatchObject({
         statusCode: 403,
         code: 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION',
-        message: expect.stringContaining('también si se anuló'),
+        message: expect.stringContaining('también si se canceló'),
       })
     })
 

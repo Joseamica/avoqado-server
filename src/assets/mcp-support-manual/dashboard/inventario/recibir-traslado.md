@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: aa7b0bb65a236af9656fe560d18c499f585f13fa
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 keywords:
   - recibir traslado
   - llegó un traslado
@@ -32,7 +32,7 @@ keywords:
 
 ## Antes de empezar
 
-Arriba, elige la sucursal que recibe. Los traslados son para los negocios que tienen incluida la función de inventario, y tu puesto necesita los permisos de ver y de recibir traspasos. La mercancía de un proveedor se recibe en *Pedidos*.
+Arriba, elige la sucursal que recibe. Los traslados son para los negocios que tienen incluida la función de inventario, y tu puesto necesita los permisos de ver y de recibir traspasos. La mercancía de un proveedor se recibe en *Órdenes de compra*.
 
 ## Pasos
 

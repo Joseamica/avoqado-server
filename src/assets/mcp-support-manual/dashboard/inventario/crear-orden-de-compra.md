@@ -1,6 +1,6 @@
 ---
 title: Crear una orden de compra en el panel
-description: Pide mercancía a un proveedor con una orden de compra desde Inventario › Pedidos en el panel; cada artículo trae su IVA y el total es estimado.
+description: Pide mercancía a un proveedor con una orden de compra desde Inventario › Órdenes de compra en el panel; cada artículo trae su IVA y el total es estimado.
 product: dashboard
 category: inventario
 task: crear-orden-de-compra
@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 68347528d8ae17c23d65d9466bde79571475b1e3
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 keywords:
   - orden de compra
   - pedido a proveedor
@@ -34,7 +34,7 @@ El inventario es para los negocios que tienen incluida la función de inventario
 
 ## Pasos
 
-1. En *Inventario* › *Pedidos*, toca *Crear Orden de Compra*.
+1. En *Inventario* › *Órdenes de compra*, toca *Crear Orden de Compra*.
 2. En *Nombre de proveedor*, toca *Seleccionar proveedor* y elige uno. Si no existe, escribe su nombre, toca *Crear "…"*, llena sus datos y toca *Guardar Proveedor*.
 3. En *Artículos de la Orden*, toca *Agregar Artículo*, elige qué pides y llena la *Cantidad* y el *Precio Unitario*. Repite por cada artículo.
 4. Mira la columna *IVA* de cada renglón (*16 %*, *Tasa 0 %* o *Exento*) y, abajo, el *IVA estimado* y el *Total estimado*. Tú no eliges el impuesto: lo trae cada artículo.
@@ -54,7 +54,7 @@ Al abrir la orden verás la columna *IVA* de cada renglón y, si hay dos tasas, 
 - En una orden nueva, *Editar tarifas* sólo cambia la *Comisión*: el IVA sale de cada renglón. Las órdenes creadas antes de este cambio llevan un solo IVA para toda la orden: se ven y se ajustan como antes y ahí *Editar tarifas* sí cambia el impuesto.
 - Si un artículo de la orden queda como *Dañado* o *No tramitado*, el total ajustado le quita el IVA con la tasa de ese artículo.
 - *Crear Orden* crea la orden y la deja confirmada en el mismo guardado. Si sale «Para confirmar la orden necesitas el permiso de editar órdenes de compra. Pídeselo a tu administrador.», todavía puedes usar *Guardar como Borrador*.
-- Si sale «No pudimos confirmar el guardado. Toca «Reintentar» para confirmar este mismo envío.», toca *Reintentar*: repite el mismo envío y no crea otra orden. Si ya cerraste la pantalla, busca el folio en *Inventario* › *Pedidos* antes de capturarla otra vez.
+- Si sale «No pudimos confirmar el guardado. Toca «Reintentar» para confirmar este mismo envío.», toca *Reintentar*: repite el mismo envío y no crea otra orden. Si ya cerraste la pantalla, busca el folio en *Inventario* › *Órdenes de compra* antes de capturarla otra vez.
 - Si sale «¿Es la misma compra?», el panel encontró una orden reciente con los mismos artículos de ese proveedor. Toca *Ver orden* para revisarla y, si es otra compra, toca *Sí, crear otra*.
 - Si sale «Error al crear la orden de compra» u otro aviso, lee lo que dice y corrígelo. Si no queda claro, pide que lo revise una persona del equipo de Avoqado.
 - Si un ingrediente estaba en negativo porque se vendió sin tenerlo registrado, lo que recibes cubre primero lo que faltaba: con −200 g y 1 kg recibido, quedan 800 g.

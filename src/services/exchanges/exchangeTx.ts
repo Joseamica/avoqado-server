@@ -161,7 +161,7 @@ async function puertasTrasLaLlaveEnTx(
   if (!effectiveExchangesEnabled(venue.settings?.exchangesEnabled, venue.type))
     throw new ExchangeError(
       'EXCHANGES_DISABLED',
-      'Los cambios de producto están apagados en esta sucursal. Actívalos en el panel: Configuración › Devoluciones y cambios.',
+      'Los cambios de producto están apagados en esta sucursal. Actívalos en el panel: Configuración › Cambios de producto.',
       422,
     )
   await assertVenueSalesEnabled(p.venueId, tx)
@@ -363,7 +363,7 @@ export async function prepareExchangeInTx(
   if (aSaldo && calc.kind !== 'PAYOUT')
     throw new ExchangeError('EXCHANGE_SETTLEMENT_UNAVAILABLE', 'El saldo a favor sólo se da cuando el cambio le deja dinero a favor.', 422)
   if (settlement.method === 'TENDER' && (calc.kind !== 'COLLECT' || !settlement.tenderTypeId || settlement.tenderRevision == null))
-    throw new BadRequestError('Selecciona un tipo de pago vigente para cobrar la diferencia.')
+    throw new BadRequestError('Selecciona una forma de pago vigente para cobrar la diferencia.')
   const orderedPayments = [...sale.payments].sort(
     (a, b) =>
       Number(b.id === body.originalPaymentId) - Number(a.id === body.originalPaymentId) ||

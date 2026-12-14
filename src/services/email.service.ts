@@ -149,7 +149,7 @@ export const METODOS_DE_PAGO_DEL_RECIBO: Record<string, string> = {
   TRANSFER: 'Transferencia',
   CREDIT_CARD: 'Tarjeta de crédito',
   DEBIT_CARD: 'Tarjeta de débito',
-  DIGITAL_WALLET: 'Monedero digital',
+  DIGITAL_WALLET: 'Cartera digital',
   BANK_TRANSFER: 'Transferencia',
   CRYPTOCURRENCY: 'Cripto',
   OTHER: 'Otro método',
@@ -3489,7 +3489,7 @@ Avoqado Dashboard
           <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.serviceCosts, lw?.serviceCosts)}; text-align: right;">${weeklyChangeFor(data.metrics.serviceCosts, lw?.serviceCosts)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 16px 0; font-size: 15px; color: #000;">Devoluciones</td>
+          <td style="padding: 16px 0; font-size: 15px; color: #000;">Reembolsos</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.refunds)}</td>
           <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.refunds, lw?.refunds)}; text-align: right;">${weeklyChangeFor(data.metrics.refunds, lw?.refunds)}</td>
         </tr>
@@ -3529,7 +3529,7 @@ Avoqado Dashboard
           (data.metrics.tenderCommissions ?? 0) !== 0
             ? `
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 16px 0; font-size: 15px; color: #000;">Comisiones de terceros (Rappi, Uber Eats, tipos de pago)</td>
+          <td style="padding: 16px 0; font-size: 15px; color: #000;">Comisiones de terceros (Rappi, Uber Eats, formas de pago)</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.tenderCommissions ?? 0)}</td>
           <td style="padding: 16px 0; font-size: 14px; color: #666; text-align: right;"></td>
         </tr>`
@@ -3655,14 +3655,14 @@ DESGLOSE DE VENTAS
 ------------------
 Ventas brutas: ${formatCurrency(data.metrics.grossSales)}
 Descuentos: ${formatCurrency(data.metrics.discounts)}
-Devoluciones: ${formatCurrency(data.metrics.refunds)}
+Reembolsos: ${formatCurrency(data.metrics.refunds)}
 Ventas netas: ${formatCurrency(data.metrics.netSales)}
 Impuestos: ${formatCurrency(data.metrics.taxes)}
 Propinas: ${formatCurrency(data.metrics.tips)}
 Total: ${formatCurrency(data.metrics.totalCollected)}
 Comisiones: ${formatCurrency(data.metrics.platformFees)}${
       (data.metrics.tenderCommissions ?? 0) !== 0
-        ? `\nComisiones de terceros (Rappi, Uber Eats, tipos de pago): ${formatCurrency(data.metrics.tenderCommissions ?? 0)}`
+        ? `\nComisiones de terceros (Rappi, Uber Eats, formas de pago): ${formatCurrency(data.metrics.tenderCommissions ?? 0)}`
         : ''
     }${
       (data.metrics.unpaidSales ?? 0) > 0
@@ -3857,7 +3857,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
     </p>
 
     ${pendingHtml}
-    ${data.pending && data.pending.count > data.pending.orders.length ? `<p>${cta(data.pending.url, 'Ver pedidos por enviar')}</p>` : ''}
+    ${data.pending && data.pending.count > data.pending.orders.length ? `<p>${cta(data.pending.url, 'Ver órdenes de compra por enviar')}</p>` : ''}
     ${
       data.items.length > 0
         ? `
@@ -3919,7 +3919,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
 
     const text = `${subject}
 ${dateCapitalized}
-${pendingText ? `\n${pendingText}\n\nVer pedidos por enviar: ${data.pending?.url}\n` : ''}
+${pendingText ? `\n${pendingText}\n\nVer órdenes de compra por enviar: ${data.pending?.url}\n` : ''}
 ${
   data.items.length
     ? `\n${data.items.length} ingrediente(s) requieren tu atención.\n
