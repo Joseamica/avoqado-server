@@ -1038,8 +1038,8 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
       select: { slug: true },
     })
 
-    // 3. hz:025bca09:D1: el aviso del panel y el correo llevan a «Plan y facturación», que pide los permisos de facturación. Antes era
-    // una sesión del portal de Stripe: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+    // 3. hz:025bca09:D1: el correo lleva a «Plan y facturación», que pide los permisos de facturación, y el aviso del panel ya no guarda
+    // liga de Stripe. Antes era una sesión del portal: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
     const billingPortalUrl = billingPageUrl(venue?.slug)
 
     // Resolve the preferred email recipient + locale once for this venue.
@@ -1059,8 +1059,8 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           type: NotificationType.SUBSCRIPTION_TRIAL_ENDING,
           title: `⏰ Prueba gratuita terminando pronto`,
           message: `Tu prueba gratuita de ${featureName} termina el ${trialEndDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}. Actualiza tu método de pago para continuar usando esta función.`,
-          actionUrl: billingPortalUrl,
-          actionLabel: 'Ver mi plan',
+          // Sin botón, como antes (Codex r3 #2): «Plan y facturación» pide ver suscripciones y este aviso le llega a cada ADMIN por su
+          // puesto; un ADMIN que sólo administra tarjetas vería «Acceso denegado».
           metadata: {
             featureName,
             trialEndDate: trialEndDate.toISOString(),

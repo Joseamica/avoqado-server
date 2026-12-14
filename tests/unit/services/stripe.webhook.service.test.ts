@@ -1342,7 +1342,7 @@ describe('Stripe Webhook Service - Critical Tests', () => {
     // hz:025bca09:D1: el aviso del PANEL le llega a cada OWNER/ADMIN por su puesto, tenga o no las casillas de facturación. No lleva
     // la sesión del portal de Stripe (con ella se pone la tarjeta sin pasar por los permisos): lleva a «Plan y facturación», que sí
     // los pide. El correo, igual.
-    it('🔴 función suelta: el aviso del panel y el correo llevan a «Plan y facturación», nunca a la sesión del portal de Stripe', async () => {
+    it('🔴 función suelta: ni el aviso del panel ni el correo llevan la sesión del portal de Stripe; el correo, a «Plan y facturación»', async () => {
       givenFeature('ANALYTICS', 'Analytics')
       ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({
         name: 'Test Venue',
@@ -1360,8 +1360,8 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(createNotification).toHaveBeenCalledTimes(2)
       for (const [aviso] of createNotification.mock.calls) {
         expect(JSON.stringify(aviso)).not.toContain('billing.stripe.com')
-        expect(aviso.actionUrl).toContain(panel)
-        expect(aviso.actionLabel).toBe('Ver mi plan')
+        // Sin botón, como antes (Codex r3 #2: un ADMIN que sólo administra tarjetas vería «Acceso denegado» en «Plan»).
+        expect(aviso.actionUrl).toBeUndefined()
         expect(aviso.metadata.billingPortalUrl).toContain(panel)
       }
       // El correo también (la sesión del portal caduca a los 5 minutos si no se abre).

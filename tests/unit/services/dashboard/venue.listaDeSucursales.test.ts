@@ -58,6 +58,20 @@ describe('listVenues: la sucursal es la misma que valida checkPermission (URL �
     expect(res.status).toHaveBeenCalledWith(200)
   })
 
+  it('🔴 sesión de una TPV o del POS que pide otra sucursal (x-venue-id): lista vacía, sin consultar (Codex r3 #1)', async () => {
+    for (const aparato of [{ terminalSerialNumber: 'AVQD-1' }, { origen: 'POS' }]) {
+      const { res } = await pedir({ authContext: { orgId: 'org-1', venueId: 'centro', ...aparato }, headers: { 'x-venue-id': 'norte' } })
+      expect(res.json).toHaveBeenCalledWith([])
+    }
+    expect(findFirst).not.toHaveBeenCalled()
+  })
+
+  it('la sesión de una TPV sí lista su propia sucursal', async () => {
+    findFirst.mockResolvedValue({ id: 'centro' })
+    await pedir({ authContext: { orgId: 'org-1', venueId: 'centro', terminalSerialNumber: 'AVQD-1' } })
+    expect(findFirst.mock.calls[0][0].where.id).toBe('centro')
+  })
+
   it('sin sesión no consulta nada', async () => {
     const { next } = await pedir({})
     expect(next).toHaveBeenCalledWith(expect.any(Error))
