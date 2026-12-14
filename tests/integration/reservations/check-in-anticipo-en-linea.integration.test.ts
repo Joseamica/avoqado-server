@@ -9,10 +9,29 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { checkInReservationAndOpenOrder, undoCheckInConSello, type CheckInActor } from '@/services/reservation/checkIn.service'
+import {
+  checkInReservation,
+  checkInReservationAndOpenOrder,
+  undoCheckInConSello,
+  type CheckInActor,
+} from '@/services/reservation/checkIn.service'
 import { sqlLateralDeLaCuenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
+import { payCashOrder } from '@/services/mobile/order.mobile.service'
+import {
+  abrirCasosDeAnticiposSinAplicar,
+  CATEGORIA_ANTICIPO_SIN_APLICAR,
+  llaveDeAnticipoSinAplicar,
+} from '@/services/moneyCases/anticiposSinAplicar'
+
+// Codex c4 #1: el cobro en efectivo de la cola (`payCashOrder`) avisa por socket, alertas y recibo; aquí no hay servidor de sockets.
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null) }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn() }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
 
 const RUN = Date.now()
 
@@ -22,6 +41,7 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
   let staffId: string | undefined
   let actor: CheckInActor
   let yogaId: string
+  let masajeId: string
   let customerId: string
 
   const mkReservation = async (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) =>
@@ -123,7 +143,15 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
       },
     })
     venueId = venue.id
-    const staff = await prisma.staff.create({ data: { email: `recep-ant-${RUN}@test.com`, firstName: 'Recepción', lastName: 'ITEST' } })
+    // Codex c4 #1: también cobra en efectivo (el cobro valida que sea del negocio).
+    const staff = await prisma.staff.create({
+      data: {
+        email: `recep-ant-${RUN}@test.com`,
+        firstName: 'Recepción',
+        lastName: 'ITEST',
+        venues: { create: { venueId: venue.id, role: 'CASHIER', active: true } },
+      },
+    })
     staffId = staff.id
     actor = { type: 'HUMAN', staffId: staff.id }
     const category = await prisma.menuCategory.create({ data: { venueId: venue.id, name: 'Clases', slug: `clases-ant-${RUN}` } })
@@ -131,12 +159,19 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
       data: { venueId: venue.id, sku: `ANT-${RUN}`, name: 'Yoga', categoryId: category.id, price: new Prisma.Decimal(200) },
     })
     yogaId = yoga.id
+    masajeId = (
+      await prisma.product.create({
+        data: { venueId: venue.id, sku: `ANT-M-${RUN}`, name: 'Masaje', categoryId: category.id, price: new Prisma.Decimal(880) },
+        select: { id: true },
+      })
+    ).id
     customerId = (await prisma.customer.create({ data: { venueId: venue.id, firstName: 'Ana' }, select: { id: true } })).id
   })
 
   afterAll(async () => {
     const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
     if (!venueId) return
+    await step(() => prisma.moneyAnomaly.deleteMany({ where: { venueId } }))
     await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
     await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
     await step(() => prisma.payment.deleteMany({ where: { venueId } }))
@@ -150,6 +185,7 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
     await step(() => prisma.customer.deleteMany({ where: { venueId } }))
     await step(() => prisma.product.deleteMany({ where: { venueId } }))
     await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
+    await step(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
     await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
     if (staffId) await step(() => prisma.staff.deleteMany({ where: { id: staffId } }))
     if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
@@ -295,6 +331,111 @@ describe('hz:fa9494ad:D14 — llegada de una reserva con anticipo pagado en lín
     })
     expect(anulaciones).toHaveLength(2)
     expect((await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).depositStatus).toBe('PAID')
+  })
+
+  // hz:fa9494ad:D14 (Codex c4 #2). GERENTE deshace una llegada equivocada (su cuenta se anula con el reverso del anticipo) → la
+  // clienta llega de verdad → RECEPCIÓN marca la llegada y se guarda, pero falla la apertura de su cuenta → RECEPCIÓN reintenta.
+  // Antes el reintento contestaba «ya registrada» sin cuenta para siempre: la cuenta anulada por el deshacer contaba como «ya hubo».
+  describe('reintento de la llegada tras deshacer otra (Codex c4 #2)', () => {
+    /** La llegada se guarda y su cuenta NO se abre (lo que deja una apertura que falló). */
+    const llegadaSinCuenta = (reservationId: string) =>
+      prisma.$transaction(tx => checkInReservation(tx, { reservationId, venueId: venueId!, actor, source: 'DASHBOARD', now: new Date() }))
+
+    it('🔴 la segunda llegada cuya cuenta no se abrió: el reintento SÍ la abre, con su anticipo', async () => {
+      const r = await conAnticipo(80)
+      await llegada(r.id)
+      await deshacer(r.id)
+      expect((await llegadaSinCuenta(r.id)).outcome).toBe('CHECKED_IN')
+
+      const reintento = await llegada(r.id)
+
+      const { vivas, anticiposVivos } = await vivasDeLaReserva(r.id)
+      expect(vivas).toHaveLength(1)
+      expect(reintento).toMatchObject({ outcome: 'already', orderId: vivas[0].id, orderCreated: true })
+      expect(anticiposVivos).toHaveLength(1)
+      expect(await faltaDe(vivas[0].id)).toBe(120)
+    })
+
+    it('regresión: si el negocio canceló la cuenta de la llegada vigente, el reintento NO abre otra', async () => {
+      const r = await conAnticipo(80)
+      await llegada(r.id)
+      await deshacer(r.id)
+      const segunda = await llegada(r.id)
+      await prisma.order.update({ where: { id: segunda.orderId! }, data: { status: 'CANCELLED' } })
+
+      const reintento = await llegada(r.id)
+
+      expect(reintento).toMatchObject({ outcome: 'already', orderId: null, orderCreated: false })
+      expect(await prisma.order.count({ where: { venueId, reservationId: r.id } })).toBe(2)
+    })
+  })
+
+  // hz:fa9494ad:D14 (Codex c4 #1). La CAJERA cobra en efectivo SIN RED lo que falta (queda en la cola), alguien deshace la llegada
+  // en el panel y DESPUÉS la caja sube su cola. Antes la cuenta quedaba «Pagada» $880 con $580 de dinero real: el reverso del
+  // anticipo no reabría el saldo y el efectivo ya capturado reabría la cuenta contando el anticipo anulado.
+  describe('efectivo de la cola sin red que llega después de deshacer la llegada (Codex c4 #1)', () => {
+    /** El efectivo que ya entró al cajón y llega por la cola (dinero capturado, no un cobro nuevo). */
+    const efectivoDeLaCola = (orderId: string, pesos: number) =>
+      payCashOrder(venueId!, orderId, {
+        amount: pesos * 100,
+        tip: 0,
+        staffId: staffId!,
+        idempotencyKey: `cola-${RUN}-${Math.random().toString(36).slice(2, 10)}`,
+        isOfflineReplay: true,
+      })
+    const casosDe = (orderId: string) =>
+      prisma.moneyAnomaly.count({ where: { stripeEventId: llaveDeAnticipoSinAplicar(orderId), category: CATEGORIA_ANTICIPO_SIN_APLICAR } })
+    const laCuenta = (orderId: string) => prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } })
+
+    it('🔴 la cuenta NO queda pagada: debe los $300 del anticipo, trae UN efectivo de $580 y el vigilante abre el caso', async () => {
+      const r = await conAnticipo(300, { productId: masajeId })
+      const { orderId } = await llegada(r.id)
+      await deshacer(r.id)
+      await efectivoDeLaCola(orderId!, 580)
+
+      const order = await laCuenta(orderId!)
+      expect(order.status).not.toBe('CANCELLED')
+      expect(order.paymentStatus).toBe('PARTIAL')
+      expect(Number(order.paidAmount)).toBe(580)
+      expect(Number(order.remainingBalance)).toBe(300)
+      expect(await faltaDe(order.id)).toBe(300)
+      const efectivos = order.payments.filter(p => p.type !== 'REFUND' && p.method === 'CASH')
+      expect(efectivos).toHaveLength(1)
+      expect(Number(efectivos[0].amount)).toBe(580)
+      // El reverso no devuelve dinero: sólo vuelve a deber el anticipo anulado.
+      const reverso = order.payments.find(p => p.idempotencyKey === `resdep-undo:${order.id}`)
+      expect(Number(reverso?.reopenedAmount)).toBe(300)
+      // El depósito sigue PAGADO en la reserva y la cuenta viva no lo trae: lo atiende la bandeja de casos de dinero.
+      await abrirCasosDeAnticiposSinAplicar()
+      expect(await casosDe(order.id)).toBe(1)
+    })
+
+    it('con el depósito ya devuelto a la clienta: la cuenta debe sus $300 y el vigilante NO abre caso', async () => {
+      const r = await conAnticipo(300, { productId: masajeId })
+      const { orderId } = await llegada(r.id)
+      await deshacer(r.id)
+      await prisma.reservation.update({ where: { id: r.id }, data: { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' } })
+      await efectivoDeLaCola(orderId!, 580)
+
+      const order = await laCuenta(orderId!)
+      expect(order.paymentStatus).toBe('PARTIAL')
+      expect(Number(order.remainingBalance)).toBe(300)
+      await abrirCasosDeAnticiposSinAplicar()
+      expect(await casosDe(order.id)).toBe(0)
+    })
+
+    it('el anticipo cubría la cuenta entera (PAID): deshacer no reabre nada', async () => {
+      const r = await conAnticipo(200)
+      const { orderId } = await llegada(r.id)
+      await deshacer(r.id)
+
+      const order = await laCuenta(orderId!)
+      expect(order.status).toBe('CANCELLED')
+      expect(order.paymentStatus).toBe('PAID')
+      expect(Number(order.paidAmount)).toBe(200)
+      expect(Number(order.remainingBalance)).toBe(0)
+      expect(order.payments.find(p => p.idempotencyKey === `resdep-undo:${order.id}`)?.reopenedAmount ?? null).toBeNull()
+    })
   })
 
   it('el primer anticipo del negocio crea solo su medio de sistema, una vez', async () => {

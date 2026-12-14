@@ -321,6 +321,29 @@ describe('checkInReservationAndOpenOrder', () => {
     expect('orderError' in r).toBe(false)
   })
 
+  // hz:fa9494ad:D14 (Codex c4 #2): GERENTE deshace una llegada con anticipo (su cuenta se anula con el reverso), la clienta llega de
+  // verdad y la apertura de la segunda cuenta falla. Antes el reintento contestaba «ya registrada» sin cuenta para siempre: la cuenta
+  // anulada por el deshacer contaba como «ya hubo cuenta».
+  it('🔴 COUNTER ya registrada cuya única cuenta la anuló «Deshacer llegada» ⇒ SÍ intenta abrir la de la llegada vigente', async () => {
+    armReservation('CHECKED_IN')
+    prismaMock.order.findFirst.mockImplementation(((args: any) =>
+      Promise.resolve(args?.where?.status || args?.where?.payments?.none ? null : { id: 'ord-deshecha' })) as any)
+    ;(createOrderFromReservation as jest.Mock).mockResolvedValue({ orderId: 'ord-nueva', created: true })
+
+    const r = await checkInReservationAndOpenOrder(cmd)
+
+    expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
+      where: {
+        reservationId: 'res-1',
+        venueId: 'v1',
+        payments: { none: { venueId: 'v1', idempotencyKey: { startsWith: 'resdep-undo:' } } },
+      },
+      select: { id: true },
+    })
+    expect(createOrderFromReservation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ noReabrirAnulada: true }))
+    expect(r).toMatchObject({ outcome: 'already', orderId: 'ord-nueva', orderCreated: true })
+  })
+
   it('si el check-in puro truena (409), NO se intenta la orden', async () => {
     armReservation('NO_SHOW')
     await expect(checkInReservationAndOpenOrder(cmd)).rejects.toMatchObject({ statusCode: 409 })

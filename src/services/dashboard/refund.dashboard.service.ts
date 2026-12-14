@@ -714,6 +714,7 @@ interface WriteRefundBase {
    * Un reembolso con `refundedItems` nunca reabre (devolución de producto, revisión de la Mac del 12-nov), aunque esto diga `true`.
    * `false` sólo donde el reembolso NO es un abono que se regresa: el reverso del saldo de regalo que cancela la cuenta en la misma
    * transacción, y el ajuste de precio del proveedor de reparto (la plataforma bajó lo que cobra; nadie va a pagar la diferencia).
+   * hz:fa9494ad:D14 (Codex c4 #1): el reverso del anticipo de «Deshacer llegada» SÍ reabre: un efectivo tardío no la cierra contándolo.
    */
   reabreSaldo?: boolean
   /** Pedidos en línea fase 2 (T10): comisión de la plataforma devuelta por Stripe, en centavos (ver `IssueRefundInput`). */

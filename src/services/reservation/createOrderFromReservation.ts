@@ -5,7 +5,7 @@ import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
-import { reservaTraeAnticipoPorAplicar } from './reservationPrepaymentPredicates'
+import { reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
 import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
@@ -92,7 +92,12 @@ export async function createOrderFromReservation(
     select: { id: true },
   })
   if (existing) return { orderId: existing.id, created: false }
-  if (input.noReabrirAnulada && (await tx.order.findFirst({ where: { reservationId, venueId }, select: { id: true } }))) return null
+  // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior y no frena la de la vigente.
+  if (
+    input.noReabrirAnulada &&
+    (await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer(venueId) }, select: { id: true } }))
+  )
+    return null
 
   await assertVenueSalesEnabled(venueId, tx)
 

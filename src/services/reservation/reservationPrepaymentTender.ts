@@ -32,10 +32,9 @@ export async function ensureReservationPrepaymentTender(
   db: Prisma.TransactionClient | PrismaClient,
   venueId: string,
 ): Promise<{ id: string; revision: number }> {
-  const existente = await db.venueTenderType.findFirst({
-    where: { venueId, systemKind: SYSTEM_KIND },
-    select: { id: true, revision: true },
-  })
+  const delSistema = () =>
+    db.venueTenderType.findFirst({ where: { venueId, systemKind: SYSTEM_KIND }, select: { id: true, revision: true } })
+  const existente = await delSistema()
   if (existente) return existente
 
   const ocupados = await db.venueTenderType.findMany({
@@ -45,6 +44,9 @@ export async function ensureReservationPrepaymentTender(
   })
   const nombre = NOMBRES_DEL_MEDIO.find(n => !ocupados.some(o => o.normalizedName === normalizeTenderName(n)))
   if (!nombre) {
+    // hz:fa9494ad:D14 (Codex c4 #3): uno de los «ocupados» puede ser el medio que otra llegada creó después de la primera lectura.
+    const ganador = await delSistema()
+    if (ganador) return ganador
     throw new Error(
       `El negocio ${venueId} ya usa todos los nombres de «Pagado en línea» en sus formas de pago: renombra una para abrir la cuenta con su anticipo.`,
     )
@@ -83,10 +85,7 @@ export async function ensureReservationPrepaymentTender(
     })
   } catch (error) {
     if ((error as { code?: string }).code !== 'P2002') throw error
-    const ganador = await db.venueTenderType.findFirst({
-      where: { venueId, systemKind: SYSTEM_KIND },
-      select: { id: true, revision: true },
-    })
+    const ganador = await delSistema()
     if (ganador) return ganador
     throw error
   }

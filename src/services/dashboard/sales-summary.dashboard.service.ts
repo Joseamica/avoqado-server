@@ -1718,6 +1718,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           venueId,
           type: 'REFUND' as const,
           reopenedAmount: { gt: 0 },
+          // hz:fa9494ad:D14 (Codex c4 #1): el reverso de «Deshacer llegada» reabre el anticipo y no está en `refundsResult`: no se resta.
+          AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
           order: {
             ...WHERE_ORDEN_SIN_TARJETAS,
             status: { notIn: ['CANCELLED', 'DELETED'] as Array<'CANCELLED' | 'DELETED'> },

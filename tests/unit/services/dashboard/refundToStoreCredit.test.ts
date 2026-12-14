@@ -473,8 +473,8 @@ describe('writeRefundInTx con aSaldoAFavor', () => {
     expect(prismaMock.shift.updateMany).not.toHaveBeenCalled()
   })
 
-  // hz:fa9494ad:D14 · pieza 4: «Deshacer llegada» anula el anticipo aplicado con ESTE escritor. No mueve dinero: sin turno, sin
-  // obligación de costo y sin reabrir saldo; el anticipo sigue en la reserva.
+  // hz:fa9494ad:D14 · pieza 4: «Deshacer llegada» anula el anticipo aplicado con ESTE escritor. No mueve dinero: sin turno y sin
+  // obligación de costo; el anticipo sigue en la reserva. Desde Codex c4 #1 sí reabre el saldo (D19) si la cuenta debía.
   it('🔴 «viaReserva» deja anular el anticipo pagado en línea sin turno ni dinero', async () => {
     const enLinea = bloqueado({
       method: 'OTHER',
@@ -490,7 +490,7 @@ describe('writeRefundInTx con aSaldoAFavor', () => {
           aSaldoAFavor: undefined,
           reason: 'CANCELLED_ORDER',
           shift: 'INHERIT_ORIGINAL',
-          reabreSaldo: false,
+          reabreSaldo: true,
           skipNegativeCostObligation: true,
           viaReserva: true,
         },

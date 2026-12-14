@@ -90,7 +90,8 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
   })
 
   it('todos los nombres del tope ocupados ⇒ truena con un mensaje que dice qué hacer (no crea nada)', async () => {
-    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null)
+    // Codex c4 #3: también la relectura del medio de sistema (antes de dar por agotados los nombres) contesta que no hay.
+    prismaMock.venueTenderType.findFirst.mockResolvedValue(null)
     const consulta = () => prismaMock.venueTenderType.findMany.mock.calls[0][0]
     prismaMock.venueTenderType.findMany.mockImplementation((async (args: any) =>
       args.where.normalizedName.in.map((normalizedName: string) => ({ normalizedName }))) as never)
@@ -98,6 +99,22 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
     await expect(ensureReservationPrepaymentTender(prismaMock, VENUE)).rejects.toThrow(/renombra/)
     expect(prismaMock.venueTenderType.create).not.toHaveBeenCalled()
     expect(consulta()).toMatchObject({ where: { venueId: VENUE }, take: consulta().where.normalizedName.in.length })
+  })
+
+  // hz:fa9494ad:D14 (Codex c4 #3): el negocio ocupa cinco de los seis nombres; dos llegadas a la vez. La primera crea el medio con el
+  // único nombre libre; la segunda ya había buscado el medio (no estaba) y al leer los nombres ve los seis ocupados (uno es el medio
+  // de sistema recién creado). Antes tronaba «renombra una» y la llegada quedaba sin cuenta.
+  it('🔴 los seis nombres ocupados porque otra llegada acaba de crear el medio: devuelve ese medio, no truena', async () => {
+    prismaMock.venueTenderType.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'tt-ganador', revision: 1 })
+    prismaMock.venueTenderType.findMany.mockImplementation((async (args: any) =>
+      args.where.normalizedName.in.map((normalizedName: string) => ({ normalizedName }))) as never)
+
+    await expect(ensureReservationPrepaymentTender(prismaMock, VENUE)).resolves.toEqual({ id: 'tt-ganador', revision: 1 })
+    expect(prismaMock.venueTenderType.findFirst).toHaveBeenLastCalledWith({
+      where: { venueId: VENUE, systemKind: 'RESERVATION_PREPAYMENT' },
+      select: { id: true, revision: true },
+    })
+    expect(prismaMock.venueTenderType.create).not.toHaveBeenCalled()
   })
 
   it('dos llegadas que lo crean a la vez: la perdedora (P2002) devuelve el de la ganadora, nunca un 500', async () => {

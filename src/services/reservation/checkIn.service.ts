@@ -32,6 +32,7 @@ import { revertirSelloDeLlegadaEnTx } from '@/services/wallet/selloDeLlegada.ser
 import {
   isReservationPrepaymentTenderKind,
   PREFIJO_DEL_DESHACER_DEL_ANTICIPO,
+  whereCuentaNoAnuladaPorElDeshacer,
 } from '@/services/reservation/reservationPrepaymentPredicates'
 import { centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
 import { aCentavos } from '@/services/shared/repartoDescuento'
@@ -432,9 +433,13 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
   // Codex c1 #5 (hz:fa9494ad:D14): el kiosco también reintenta la que nunca nació; antes contestaba «ya llegaste» sin cuenta para siempre.
   // Codex c2 #2: pero sólo la de una llegada que SÍ intentó abrirla (su lista o su código). La que sólo registró asistencia (QR,
   // teléfono, la corrección de un «No asistió») nunca abre cuenta desde el kiosco: se trata como «ya hubo cuenta», como antes de c1 #5.
+  // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior: no cuenta, y el reintento abre la de la vigente.
   if (result.outcome === 'ALREADY_CHECKED_IN') {
     const yaHuboCuenta =
-      (await prisma.order.findFirst({ where: { reservationId: cmd.reservationId, venueId: cmd.venueId }, select: { id: true } })) != null ||
+      (await prisma.order.findFirst({
+        where: { reservationId: cmd.reservationId, venueId: cmd.venueId, ...whereCuentaNoAnuladaPorElDeshacer(cmd.venueId) },
+        select: { id: true },
+      })) != null ||
       (cmd.source === 'KIOSK' && (await llegadaSinIntentoDeCuenta(cmd.reservationId, cmd.venueId)))
     if (yaHuboCuenta) {
       const alive = await prisma.order.findFirst({
@@ -759,7 +764,10 @@ async function anularAnticipoDeLaLlegadaEnTx(tx: TxConReintento, cmd: UndoCheckI
     shift: 'INHERIT_ORIGINAL',
     provenance: 'MANUAL',
     bloqueado,
-    reabreSaldo: false,
+    // hz:fa9494ad:D14 (Codex c4 #1): con la cuenta todavía debiendo, el anticipo anulado vuelve a deberse (D19), así lo pagado queda
+    // en 0. Sin esto, un efectivo de la cola sin red que llega DESPUÉS reabría la cuenta y la cerraba «Pagada» contando el anticipo
+    // que ya no está ($880 con $300 de anticipo y $580 reales). Una cuenta que el anticipo cubría entera (PAID) no reabre nada.
+    reabreSaldo: true,
     skipNegativeCostObligation: true,
     viaReserva: true,
   })

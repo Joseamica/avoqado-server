@@ -63,6 +63,8 @@ const LECTORES: Record<string, Decision> = {
   'services/organization/organization.service.ts': APARTE,
   'services/reservation/checkIn.service.ts': APARTE,
   'services/reservation/reservationPrepaymentMarks.ts': APARTE,
+  // Codex c4 #2: el filtro de «¿ya hubo cuenta?» deja fuera la cuenta que anuló el reverso del deshacer.
+  'services/reservation/reservationPrepaymentPredicates.ts': APARTE,
   'services/shared/destinoDelReembolso.ts': APARTE,
   'services/shared/reasignarCobro.ts': APARTE,
   'services/superadmin/creditAssessment.service.ts': APARTE,
@@ -246,7 +248,8 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/loyaltyOnPaidOrder.ts': 'IGUAL: es pago real de la venta; da puntos',
   'services/shared/pagadaPeroAbierta.ts': 'IGUAL: lo pagado que cubre la cuenta; el reverso la deja cancelada',
   'services/shared/puntosAlReembolsar.ts': 'IGUAL: su reverso quita los puntos que dio',
-  'services/shared/saldoReabiertoAlReembolsar.ts': 'IGUAL: el deshacer no reabre saldo',
+  'services/shared/saldoReabiertoAlReembolsar.ts':
+    'IGUAL: el reverso del deshacer reabre el anticipo como cualquier abono devuelto (Codex c4 #1): un efectivo tardío no cierra la cuenta contándolo',
   'services/shared/setCajaDelAparato.ts': 'IGUAL: sólo efectivo del aparato',
   'services/shared/ticketTotals.ts': 'IGUAL: el anticipo es cobro de la venta en el ticket, como un abono',
   'services/shared/ventasDelTurno.ts': 'IGUAL: sólo cobros con turno; el anticipo nace sin turno',

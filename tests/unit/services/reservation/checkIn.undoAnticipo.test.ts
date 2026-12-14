@@ -140,7 +140,8 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
         idempotencyKey: 'resdep-undo:ord-1',
         tenderCommission: 'NONE',
         shift: 'INHERIT_ORIGINAL',
-        reabreSaldo: false,
+        // Codex c4 #1: el anticipo anulado vuelve a deberse si la cuenta debía (D19); un efectivo tardío ya no la deja «Pagada».
+        reabreSaldo: true,
         skipNegativeCostObligation: true,
         viaReserva: true,
       }),
