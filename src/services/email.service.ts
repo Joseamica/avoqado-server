@@ -138,6 +138,29 @@ interface InvitationEmailData {
   inviteLink: string
 }
 
+/**
+ * D3 (hz:abdd85a0:D3): la forma de pago como la lee el CLIENTE en su ticket. Cubre los 7 de `PaymentMethod` del schema
+ * (más CARD/TRANSFER, que mandan clientes viejos); antes 4 llegaban en inglés crudo («DIGITAL_WALLET»).
+ * Mismos nombres que «Métodos de pago» del panel (`salesSummaryExportLabels.ts`).
+ */
+export const METODOS_DE_PAGO_DEL_RECIBO: Record<string, string> = {
+  CASH: 'Efectivo',
+  CARD: 'Tarjeta',
+  TRANSFER: 'Transferencia',
+  CREDIT_CARD: 'Tarjeta de crédito',
+  DEBIT_CARD: 'Tarjeta de débito',
+  DIGITAL_WALLET: 'Cartera digital',
+  BANK_TRANSFER: 'Transferencia',
+  CRYPTOCURRENCY: 'Cripto',
+  OTHER: 'Otro método',
+}
+
+export function metodoDePagoDelRecibo(method: string | undefined): string {
+  if (!method) return 'N/A'
+  // Un valor nuevo que nadie tradujo sale como «Otro método», nunca como el código en inglés.
+  return METODOS_DE_PAGO_DEL_RECIBO[method] ?? 'Otro método'
+}
+
 interface ReceiptEmailData {
   venueName: string
   receiptUrl: string
@@ -779,7 +802,7 @@ class EmailService {
   }
 
   async sendReceiptEmail(email: string, data: ReceiptEmailData): Promise<boolean> {
-    const subject = `Recibo #${data.receiptNumber} - ${data.venueName}`
+    const subject = `Ticket #${data.receiptNumber} - ${data.venueName}`
     const currency = data.currency || 'MXN'
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
@@ -789,18 +812,7 @@ class EmailService {
       return new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(amount)
     }
 
-    // Format payment method
-    const formatPaymentMethod = (method: string | undefined) => {
-      if (!method) return 'N/A'
-      const methods: Record<string, string> = {
-        CASH: 'Efectivo',
-        CARD: 'Tarjeta',
-        TRANSFER: 'Transferencia',
-        CREDIT_CARD: 'Tarjeta de Credito',
-        DEBIT_CARD: 'Tarjeta de Debito',
-      }
-      return methods[method] || method
-    }
+    const formatPaymentMethod = metodoDePagoDelRecibo
 
     // Redondeo de efectivo: «Redondeo +$0.08» / «Redondeo −$0.42», sólo cuando hubo. La venta (el total) sigue exacta.
     const redondeo =
@@ -857,7 +869,7 @@ class EmailService {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Recibo #${data.receiptNumber} - ${data.venueName}</title>
+  <title>Ticket #${data.receiptNumber} - ${escapeHtml(data.venueName)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -872,21 +884,21 @@ class EmailService {
     <div style="text-align: center; padding: 24px 0; border-bottom: 1px solid #e0e0e0;">
       ${
         data.venueLogoUrl
-          ? `<img src="${data.venueLogoUrl}" alt="${data.venueName}" style="max-width: 80px; max-height: 80px; width: auto; height: auto; margin-bottom: 12px; border-radius: 8px;">`
+          ? `<img src="${escapeHtml(data.venueLogoUrl)}" alt="${escapeHtml(data.venueName)}" style="max-width: 80px; max-height: 80px; width: auto; height: auto; margin-bottom: 12px; border-radius: 8px;">`
           : ''
       }
-      <h1 style="margin: 0 0 4px 0; font-size: 24px; font-weight: 400; color: #000;">${data.venueName}</h1>
-      ${data.venueAddress || data.venueCity ? `<p style="color: #666; margin: 0; font-size: 14px;">${[data.venueAddress, data.venueCity, data.venueState].filter(Boolean).join(', ')}</p>` : ''}
+      <h1 style="margin: 0 0 4px 0; font-size: 24px; font-weight: 400; color: #000;">${escapeHtml(data.venueName)}</h1>
+      ${data.venueAddress || data.venueCity ? `<p style="color: #666; margin: 0; font-size: 14px;">${escapeHtml([data.venueAddress, data.venueCity, data.venueState].filter(Boolean).join(', '))}</p>` : ''}
     </div>
 
     <!-- Receipt Info -->
     <div style="padding: 24px 0; border-bottom: 1px solid #e0e0e0;">
-      <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 400; color: #000;">Recibo #${data.receiptNumber}</h2>
+      <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 400; color: #000;">Ticket #${data.receiptNumber}</h2>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
-        ${data.orderNumber ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Orden</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">#${data.orderNumber}</td></tr>` : ''}
+        ${data.orderNumber ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Orden</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">#${escapeHtml(data.orderNumber)}</td></tr>` : ''}
         ${data.paymentDate ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Fecha</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${data.paymentDate}</td></tr>` : ''}
-        ${data.processedBy ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Atendido por</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${data.processedBy}</td></tr>` : ''}
-        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Metodo de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${formatPaymentMethod(data.paymentMethod)}</td></tr>
+        ${data.processedBy ? `<tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Atendido por</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${escapeHtml(data.processedBy)}</td></tr>` : ''}
+        <tr><td style="padding: 4px 0; font-size: 14px; color: #666;">Forma de pago</td><td style="padding: 4px 0; font-size: 14px; color: #000; text-align: right;">${formatPaymentMethod(data.paymentMethod)}</td></tr>
       </table>
     </div>
 
@@ -928,7 +940,7 @@ class EmailService {
     <!-- CTA Button -->
     <div style="padding: 32px 0; text-align: center;">
       <a href="${data.receiptUrl}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
-        Ver Recibo Completo
+        Ver ticket completo
       </a>
     </div>
 
@@ -940,7 +952,7 @@ class EmailService {
         <span style="font-size: 16px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
       </div>
       <p style="margin: 0; font-size: 14px; color: #666;">
-        Recibo enviado por ${data.venueName} via Avoqado
+        Ticket enviado por ${escapeHtml(data.venueName)} vía Avoqado
       </p>
       <p style="margin: 16px 0 0 0; font-size: 14px;">
         <a href="https://avoqado.io/privacy" style="color: #000; text-decoration: none; font-weight: 600;">Política de Privacidad</a>
@@ -970,12 +982,12 @@ ${data.tipAmount !== undefined && data.tipAmount > 0 ? `Propina: ${formatCurrenc
 ${data.esDevolucion ? 'Total reembolsado' : 'TOTAL'}: ${formatCurrency(data.totalAmount)}
 ${redondeo ? `Redondeo ${redondeo}` : ''}
 
-Metodo de pago: ${formatPaymentMethod(data.paymentMethod)}
+Forma de pago: ${formatPaymentMethod(data.paymentMethod)}
 
-Ver recibo completo: ${data.receiptUrl}
+Ver ticket completo: ${data.receiptUrl}
 
 Gracias por tu preferencia!
-Recibo enviado por ${data.venueName} via Avoqado
+Ticket enviado por ${data.venueName} vía Avoqado
     `
 
     return this.sendEmail({
@@ -993,6 +1005,7 @@ Recibo enviado por ${data.venueName} via Avoqado
   }
 
   async sendTeamInvitation(email: string, data: InvitationEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6034db65:D1); el texto plano usa `data`
     const subject = `Invitacion para unirte al equipo de ${data.venueName}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
@@ -1023,12 +1036,12 @@ Recibo enviado por ${data.venueName} via Avoqado
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola,</p>
 
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
-        <strong>${data.inviterName}</strong> te ha invitado a unirte al equipo de
-        <strong>${data.venueName}</strong> como <strong>${data.roleDisplayName || data.role}</strong>.
+        <strong>${h.inviterName}</strong> te ha invitado a unirte al equipo de
+        <strong>${h.venueName}</strong> como <strong>${h.roleDisplayName || data.role}</strong>.
       </p>
 
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        Esto te dará acceso al panel de administración de ${data.organizationName} donde podrás:
+        Esto te dará acceso al panel de administración de ${h.organizationName} donde podrás:
       </p>
 
       <ul style="font-size: 15px; margin: 0 0 24px 0; padding-left: 24px; color: #000;">
@@ -1041,7 +1054,7 @@ Recibo enviado por ${data.venueName} via Avoqado
 
     <!-- CTA Button -->
     <div style="padding: 32px 0; text-align: center;">
-      <a href="${data.inviteLink}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
+      <a href="${h.inviteLink}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
         Aceptar invitación
       </a>
     </div>
@@ -1049,7 +1062,7 @@ Recibo enviado por ${data.venueName} via Avoqado
     <!-- Note -->
     <div style="padding-bottom: 24px;">
       <p style="font-size: 14px; color: #666; margin: 0;">
-        Esta invitación expirará en 7 días. Si tienes alguna pregunta, contacta con ${data.inviterName}.
+        Esta invitación expirará en 7 días. Si tienes alguna pregunta, contacta con ${h.inviterName}.
       </p>
     </div>
 
@@ -1171,7 +1184,7 @@ Equipo de Avoqado
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${t.title}</h1>
-      <p style="margin: 0; font-size: 14px; color: #666;">${data.venueName}</p>
+      <p style="margin: 0; font-size: 14px; color: #666;">${escapeHtml(data.venueName)}</p>
     </div>
 
     <!-- Content -->
@@ -1301,7 +1314,7 @@ ${t.textSignoff}
               'Limite de credito alcanzado',
               'Bloqueo temporal del banco',
             ],
-            cta: 'Actualizar Metodo de Pago',
+            cta: 'Actualizar método de pago',
             footerCompanyLine: 'Servicios Tecnologicos Avo S.A. de C.V.<br>Ciudad de Mexico, Mexico',
             footerHelp: '¿Necesitas ayuda? Contáctanos en cualquier momento o verifica con tu banco.',
             privacy: 'Política de Privacidad',
@@ -1362,7 +1375,7 @@ ${t.textSignoff}
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${t.title}</h1>
-      <p style="margin: 0; font-size: 14px; color: #666;">${data.venueName}</p>
+      <p style="margin: 0; font-size: 14px; color: #666;">${escapeHtml(data.venueName)}</p>
     </div>
 
     <!-- Content -->
@@ -1512,7 +1525,7 @@ ${t.textSignoff}
               'Puedes reactivar tu suscripción actualizando tu método de pago',
               `Después del ${cancellationDateFormatted}, la suscripción será cancelada`,
             ],
-            cta: 'Actualizar Metodo de Pago',
+            cta: 'Actualizar método de pago',
             footerHelp: '¿Necesitas ayuda? Contáctanos en cualquier momento.',
             privacy: 'Política de Privacidad',
             textSuspendedHeadline: `Tu suscripción de ${data.featureName} ha sido SUSPENDIDA debido a múltiples intentos de pago fallidos.`,
@@ -1546,7 +1559,7 @@ ${t.textSignoff}
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${t.title}</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">${data.venueName}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">${escapeHtml(data.venueName)}</p>
     </div>
 
     <!-- Content -->
@@ -1736,7 +1749,7 @@ ${t.textSignoff}
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${t.title}</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">${data.venueName}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">${escapeHtml(data.venueName)}</p>
     </div>
 
     <!-- Content -->
@@ -1915,7 +1928,7 @@ ${t.textSignoff}
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${t.title}</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">${data.venueName}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">${escapeHtml(data.venueName)}</p>
     </div>
 
     <!-- Content -->
@@ -2004,6 +2017,7 @@ ${t.textSignoff}
   }
 
   async sendEmailVerification(email: string, data: EmailVerificationData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     // El código en el asunto: se lee en la notificación sin abrir el correo (como Google o Slack).
     const subject = `${data.verificationCode} es tu código de Avoqado`
     // «Usuario» era el relleno del registro directo, que no pide nombre: «Hola Usuario» se veía de robot.
@@ -2035,7 +2049,7 @@ ${t.textSignoff}
 
     <!-- Content -->
     <div style="padding-bottom: 24px;">
-      <p style="font-size: 16px; color: #000; margin: 0 0 16px 0;">${saludo}</p>
+      <p style="font-size: 16px; color: #000; margin: 0 0 16px 0;">${escapeHtml(saludo)}</p>
       <p style="font-size: 15px; color: #000; margin: 0 0 24px 0;">
         Gracias por registrarte en Avoqado. Para continuar, verifica tu correo con este código:
       </p>
@@ -2047,7 +2061,7 @@ ${t.textSignoff}
         TU CÓDIGO DE VERIFICACIÓN
       </p>
       <div style="font-size: 40px; font-weight: 600; color: #000; letter-spacing: 12px; font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Mono', monospace; line-height: 1.2;">
-        ${data.verificationCode}
+        ${h.verificationCode}
       </div>
     </div>
 
@@ -2106,6 +2120,7 @@ Equipo de Avoqado
   }
 
   async sendPasswordResetEmail(email: string, data: PasswordResetData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const subject = `Restablece tu contraseña - Avoqado`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
@@ -2133,7 +2148,7 @@ Equipo de Avoqado
 
     <!-- Content -->
     <div style="padding-bottom: 24px;">
-      <p style="font-size: 16px; color: #000; margin: 0 0 16px 0;">Hola ${data.firstName},</p>
+      <p style="font-size: 16px; color: #000; margin: 0 0 16px 0;">Hola ${h.firstName},</p>
       <p style="font-size: 15px; color: #000; margin: 0 0 24px 0;">
         Recibimos una solicitud para restablecer la contraseña de tu cuenta de Avoqado. Haz clic en el botón de abajo para crear una nueva contraseña.
       </p>
@@ -2141,7 +2156,7 @@ Equipo de Avoqado
 
     <!-- CTA Button -->
     <div style="padding: 16px 0 24px 0; text-align: center;">
-      <a href="${data.resetLink}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
+      <a href="${h.resetLink}" style="background: #000; color: #fff; padding: 14px 32px; text-decoration: none; border-radius: 4px; font-weight: 600; font-size: 14px; display: inline-block;">
         Restablecer contraseña
       </a>
     </div>
@@ -2152,14 +2167,14 @@ Equipo de Avoqado
         O copia y pega este enlace:
       </p>
       <p style="color: #000; margin: 0; font-size: 13px; word-break: break-all; font-family: 'Courier New', monospace;">
-        ${data.resetLink}
+        ${h.resetLink}
       </p>
     </div>
 
     <!-- Warning -->
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
       <p style="font-size: 14px; color: #92400e; margin: 0;">
-        <strong>Expira en ${data.expiresInMinutes} minutos</strong><br>
+        <strong>Expira en ${h.expiresInMinutes} minutos</strong><br>
         Este enlace solo puede usarse una vez por seguridad.
       </p>
     </div>
@@ -2219,6 +2234,7 @@ Equipo de Avoqado
   }
 
   async sendTerminalPurchaseEmail(email: string, data: TerminalPurchaseEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const subject = `Confirmacion de compra de terminales - ${data.venueName}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
@@ -2235,7 +2251,7 @@ Equipo de Avoqado
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Confirmacion de Compra - ${data.venueName}</title>
+  <title>Confirmacion de Compra - ${h.venueName}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -2249,12 +2265,12 @@ Equipo de Avoqado
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">Compra Confirmada</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">${data.venueName}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">${h.venueName}</p>
     </div>
 
     <!-- Content -->
     <div style="padding-bottom: 24px;">
-      <p style="font-size: 16px; color: #000; margin: 0 0 16px 0;">Hola ${data.contactName},</p>
+      <p style="font-size: 16px; color: #000; margin: 0 0 16px 0;">Hola ${h.contactName},</p>
       <p style="font-size: 15px; color: #000; margin: 0 0 24px 0;">
         Gracias por tu compra! Hemos recibido tu orden de terminales PAX A910S. A continuacion encontraras los detalles de tu pedido:
       </p>
@@ -2266,15 +2282,15 @@ Equipo de Avoqado
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Producto</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${data.productName}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${h.productName}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Cantidad</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${data.quantity} ${data.quantity === 1 ? 'terminal' : 'terminales'}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${h.quantity} ${h.quantity === 1 ? 'terminal' : 'terminales'}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Precio unitario</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.productPrice.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.productPrice.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Fecha de orden</td>
@@ -2287,9 +2303,9 @@ Equipo de Avoqado
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Informacion de Envio</h3>
       <p style="font-size: 14px; color: #000; margin: 0 0 8px 0;">
-        ${data.shippingAddress}<br>
-        ${data.shippingCity}, ${data.shippingState} ${data.shippingPostalCode}<br>
-        ${data.shippingCountry}
+        ${h.shippingAddress}<br>
+        ${h.shippingCity}, ${h.shippingState} ${h.shippingPostalCode}<br>
+        ${h.shippingCountry}
       </p>
       <p style="font-size: 14px; color: #666; margin: 16px 0 0 0;">
         <strong>Velocidad de envio:</strong> ${shippingSpeedText}
@@ -2301,20 +2317,20 @@ Equipo de Avoqado
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Resumen de Pago</h3>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         <tr>
-          <td style="padding: 8px 0; font-size: 14px; color: #666;">Subtotal (${data.quantity} ${data.quantity === 1 ? 'terminal' : 'terminales'})</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.subtotal.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #666;">Subtotal (${h.quantity} ${h.quantity === 1 ? 'terminal' : 'terminales'})</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.subtotal.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Envio</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.shippingCost.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.shippingCost.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">IVA (16%)</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.tax.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.tax.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr style="border-top: 1px solid #e0e0e0;">
           <td style="padding: 16px 0 0 0; font-size: 16px; font-weight: 600; color: #000;">Total</td>
-          <td style="padding: 16px 0 0 0; font-size: 16px; font-weight: 600; color: #000; text-align: right;">$${data.totalAmount.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 16px 0 0 0; font-size: 16px; font-weight: 600; color: #000; text-align: right;">$${h.totalAmount.toFixed(2)} ${h.currency}</td>
         </tr>
       </table>
     </div>
@@ -2404,6 +2420,7 @@ Equipo de Avoqado
    * This email is sent to Avoqado team to process and ship the order
    */
   async sendTerminalPurchaseAdminNotification(data: TerminalPurchaseEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const adminEmail = process.env.ORDER_NOTIFICATIONS_EMAIL
 
     if (!adminEmail) {
@@ -2427,7 +2444,7 @@ Equipo de Avoqado
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Nueva Orden - ${data.venueName}</title>
+  <title>Nueva Orden - ${h.venueName}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -2457,15 +2474,15 @@ Equipo de Avoqado
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Restaurante</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${data.venueName}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${h.venueName}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Contacto</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${data.contactName}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${h.contactName}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Email</td>
-          <td style="padding: 8px 0; font-size: 14px; text-align: right;"><a href="mailto:${data.contactEmail}" style="color: #1a73e8; text-decoration: none;">${data.contactEmail}</a></td>
+          <td style="padding: 8px 0; font-size: 14px; text-align: right;"><a href="mailto:${h.contactEmail}" style="color: #1a73e8; text-decoration: none;">${h.contactEmail}</a></td>
         </tr>
       </table>
     </div>
@@ -2476,19 +2493,19 @@ Equipo de Avoqado
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Producto</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${data.productName}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${h.productName}</td>
         </tr>
         <tr style="background: #f5f5f5;">
           <td style="padding: 12px 8px; font-size: 14px; color: #666;">Cantidad</td>
-          <td style="padding: 12px 8px; font-size: 16px; font-weight: 600; color: #000; text-align: right;">${data.quantity} ${data.quantity === 1 ? 'terminal' : 'terminales'}</td>
+          <td style="padding: 12px 8px; font-size: 16px; font-weight: 600; color: #000; text-align: right;">${h.quantity} ${h.quantity === 1 ? 'terminal' : 'terminales'}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Precio unitario</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.productPrice.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.productPrice.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Total</td>
-          <td style="padding: 8px 0; font-size: 16px; font-weight: 600; color: #000; text-align: right;">$${data.totalAmount.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 16px; font-weight: 600; color: #000; text-align: right;">$${h.totalAmount.toFixed(2)} ${h.currency}</td>
         </tr>
       </table>
     </div>
@@ -2497,10 +2514,10 @@ Equipo de Avoqado
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Direccion de Envio</h3>
       <p style="font-size: 14px; color: #000; margin: 0 0 8px 0;">
-        <strong>${data.contactName}</strong><br>
-        ${data.shippingAddress}<br>
-        ${data.shippingCity}, ${data.shippingState} ${data.shippingPostalCode}<br>
-        ${data.shippingCountry}
+        <strong>${h.contactName}</strong><br>
+        ${h.shippingAddress}<br>
+        ${h.shippingCity}, ${h.shippingState} ${h.shippingPostalCode}<br>
+        ${h.shippingCountry}
       </p>
       <p style="font-size: 14px; color: #666; margin: 16px 0 0 0;">
         <strong>Velocidad de envio:</strong> ${shippingSpeedText}
@@ -2512,20 +2529,20 @@ Equipo de Avoqado
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Resumen Financiero</h3>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         <tr>
-          <td style="padding: 8px 0; font-size: 14px; color: #666;">Subtotal (${data.quantity}x)</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.subtotal.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #666;">Subtotal (${h.quantity}x)</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.subtotal.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Envio</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.shippingCost.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.shippingCost.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">IVA (16%)</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${data.tax.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">$${h.tax.toFixed(2)} ${h.currency}</td>
         </tr>
         <tr style="border-top: 1px solid #e0e0e0;">
           <td style="padding: 16px 0 0 0; font-size: 16px; font-weight: 600; color: #000;">Total</td>
-          <td style="padding: 16px 0 0 0; font-size: 16px; font-weight: 600; color: #000; text-align: right;">$${data.totalAmount.toFixed(2)} ${data.currency}</td>
+          <td style="padding: 16px 0 0 0; font-size: 16px; font-weight: 600; color: #000; text-align: right;">$${h.totalAmount.toFixed(2)} ${h.currency}</td>
         </tr>
       </table>
     </div>
@@ -2612,6 +2629,7 @@ Avoqado Dashboard
    * Sent to order.contactEmail after the Stripe checkout.session.completed webhook (or SPEI confirmation) flips the order to PAID.
    */
   async sendTerminalOrderPaymentConfirmed(data: TerminalOrderEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, items } = data
     const subject = `✅ Pago confirmado ${order.orderNumber}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
@@ -2621,7 +2639,7 @@ Avoqado Dashboard
         maximumFractionDigits: 2,
       })} ${order.currency}`
 
-    const itemsRows = items
+    const itemsRows = h.items
       .map(
         i => `
         <tr>
@@ -2632,12 +2650,12 @@ Avoqado Dashboard
       .join('')
 
     const receiptLink = order.stripeReceiptUrl
-      ? `<p style="margin: 16px 0 0 0; font-size: 14px;"><a href="${order.stripeReceiptUrl}" style="color: #1a73e8; text-decoration: none;">Ver recibo de Stripe →</a></p>`
+      ? `<p style="margin: 16px 0 0 0; font-size: 14px;"><a href="${h.order.stripeReceiptUrl}" style="color: #1a73e8; text-decoration: none;">Ver recibo de Stripe →</a></p>`
       : ''
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Pago confirmado ${order.orderNumber}</title></head>
+<html><head><meta charset="utf-8"><title>Pago confirmado ${h.order.orderNumber}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2646,7 +2664,7 @@ Avoqado Dashboard
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">Pago confirmado</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${order.orderNumber}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
     </div>
     <div style="background: #ecfdf5; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #065f46; margin: 0;">
@@ -2689,6 +2707,7 @@ Avoqado Dashboard
    * Sent to ORDER_NOTIFICATIONS_EMAIL — sales clicks the link, signs in to /superadmin, and assigns serials.
    */
   async sendTerminalOrderSerialAssignmentRequest(data: SerialAssignmentRequestEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const adminEmail = process.env.ORDER_NOTIFICATIONS_EMAIL
     if (!adminEmail) {
       logger.warn('ORDER_NOTIFICATIONS_EMAIL not configured — skipping serial-assignment notification')
@@ -2704,7 +2723,7 @@ Avoqado Dashboard
         maximumFractionDigits: 2,
       })} ${order.currency}`
 
-    const itemsRows = items
+    const itemsRows = h.items
       .map(
         i => `
       <tr>
@@ -2716,7 +2735,7 @@ Avoqado Dashboard
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Asigna serials ${order.orderNumber}</title></head>
+<html><head><meta charset="utf-8"><title>Asigna serials ${h.order.orderNumber}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2725,7 +2744,7 @@ Avoqado Dashboard
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400;">Pedido pagado — Asigna serials</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">${order.orderNumber} · ${order.contactName}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">${h.order.orderNumber} · ${h.order.contactName}</p>
     </div>
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #92400e; margin: 0;"><strong>Acción requerida:</strong> Asigna los números de serie de los dispositivos a enviar y se notifica automáticamente al cliente.</p>
@@ -2737,13 +2756,13 @@ Avoqado Dashboard
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Envío a</h3>
-      <p style="font-size: 14px; margin: 0;"><strong>${order.contactName}</strong><br>${order.shippingAddress}${order.shippingAddress2 ? `, ${order.shippingAddress2}` : ''}<br>${order.shippingCity}, ${order.shippingState} ${order.shippingZip}<br>${order.shippingCountry}<br><br>Teléfono: ${order.contactPhone}<br>Email: ${order.contactEmail}</p>
+      <p style="font-size: 14px; margin: 0;"><strong>${h.order.contactName}</strong><br>${h.order.shippingAddress}${h.order.shippingAddress2 ? `, ${h.order.shippingAddress2}` : ''}<br>${h.order.shippingCity}, ${h.order.shippingState} ${h.order.shippingZip}<br>${h.order.shippingCountry}<br><br>Teléfono: ${h.order.contactPhone}<br>Email: ${h.order.contactEmail}</p>
     </div>
     <div style="text-align: center; margin-bottom: 24px;">
-      <a href="${serialAssignmentUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Asignar números de serie</a>
+      <a href="${h.serialAssignmentUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Asignar números de serie</a>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
+      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -2765,11 +2784,12 @@ Avoqado Dashboard
    * Sent to order.contactEmail after sales assigns serial numbers + activation codes.
    */
   async sendTerminalOrderTerminalsShipped(data: TerminalOrderShippedEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, terminals } = data
     const subject = `📦 Tu pedido ${order.orderNumber} está en camino`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
-    const termRows = terminals
+    const termRows = h.terminals
       .map(
         t => `
       <tr style="background: #f5f5f5;">
@@ -2791,7 +2811,7 @@ Avoqado Dashboard
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">📦 Tu pedido está en camino</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${order.orderNumber}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
     </div>
     <div style="background: #ecfdf5; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #065f46; margin: 0;">Tus terminales fueron asignados y se enviarán pronto. Cuando los recibas, usa los códigos de activación para encenderlos.</p>
@@ -2835,13 +2855,14 @@ Avoqado Dashboard
    * Sent right after createOrder when paymentMethod = SPEI
    */
   async sendTerminalOrderSpeiInstructions(data: SpeiInstructionsEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, items, speiRecipient, orderDetailUrl } = data
     const subject = `Datos para completar tu pedido ${order.orderNumber}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const fmtMx = (cents: number) =>
       `$${(cents / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${order.currency}`
 
-    const itemsRows = items
+    const itemsRows = h.items
       .map(
         i => `
       <tr>
@@ -2853,7 +2874,7 @@ Avoqado Dashboard
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>SPEI ${order.orderNumber}</title></head>
+<html><head><meta charset="utf-8"><title>SPEI ${h.order.orderNumber}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2862,7 +2883,7 @@ Avoqado Dashboard
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000;">Completa tu pago por SPEI</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${order.orderNumber}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
     </div>
     <div style="background: #eff6ff; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #1e3a8a; margin: 0;">
@@ -2873,12 +2894,12 @@ Avoqado Dashboard
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Datos para la transferencia</h3>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
-        <tr><td style="padding: 8px 0; font-size: 14px; color: #666;">Beneficiario</td><td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${speiRecipient.beneficiary}</td></tr>
-        <tr style="background: #f5f5f5;"><td style="padding: 12px 8px; font-size: 14px; color: #666;">CLABE</td><td style="padding: 12px 8px; font-size: 16px; color: #000; text-align: right; font-family: monospace; font-weight: 600;">${speiRecipient.clabe}</td></tr>
-        <tr><td style="padding: 8px 0; font-size: 14px; color: #666;">Banco</td><td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${speiRecipient.bank}</td></tr>
-        <tr><td style="padding: 8px 0; font-size: 14px; color: #666;">RFC</td><td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right; font-family: monospace;">${speiRecipient.rfc}</td></tr>
+        <tr><td style="padding: 8px 0; font-size: 14px; color: #666;">Beneficiario</td><td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${h.speiRecipient.beneficiary}</td></tr>
+        <tr style="background: #f5f5f5;"><td style="padding: 12px 8px; font-size: 14px; color: #666;">CLABE</td><td style="padding: 12px 8px; font-size: 16px; color: #000; text-align: right; font-family: monospace; font-weight: 600;">${h.speiRecipient.clabe}</td></tr>
+        <tr><td style="padding: 8px 0; font-size: 14px; color: #666;">Banco</td><td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right;">${h.speiRecipient.bank}</td></tr>
+        <tr><td style="padding: 8px 0; font-size: 14px; color: #666;">RFC</td><td style="padding: 8px 0; font-size: 14px; color: #000; text-align: right; font-family: monospace;">${h.speiRecipient.rfc}</td></tr>
         <tr style="background: #fef3c7;"><td style="padding: 12px 8px; font-size: 14px; color: #666;">Monto exacto</td><td style="padding: 12px 8px; font-size: 18px; font-weight: 700; color: #000; text-align: right;">${fmtMx(order.totalCents)}</td></tr>
-        <tr style="background: #fef3c7;"><td style="padding: 12px 8px; font-size: 14px; color: #666;">Concepto</td><td style="padding: 12px 8px; font-size: 16px; color: #000; text-align: right; font-family: monospace; font-weight: 600;">${order.orderNumber}</td></tr>
+        <tr style="background: #fef3c7;"><td style="padding: 12px 8px; font-size: 14px; color: #666;">Concepto</td><td style="padding: 12px 8px; font-size: 16px; color: #000; text-align: right; font-family: monospace; font-weight: 600;">${h.order.orderNumber}</td></tr>
       </table>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
@@ -2891,7 +2912,7 @@ Avoqado Dashboard
       </table>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Subir comprobante</a>
+      <a href="${h.orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Subir comprobante</a>
       <p style="margin: 12px 0 0 0; font-size: 12px; color: #666;">Una vez que hagas la transferencia, sube el comprobante (PDF o imagen) en tu dashboard.</p>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
@@ -2919,6 +2940,7 @@ Avoqado Dashboard
    * Sent when the customer uploads a payment proof. Includes approve/reject token URLs.
    */
   async sendTerminalOrderSpeiProofForSales(data: SpeiProofForSalesEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const adminEmail = process.env.ORDER_NOTIFICATIONS_EMAIL
     if (!adminEmail) {
       logger.warn('ORDER_NOTIFICATIONS_EMAIL not configured — skipping SPEI-proof notification')
@@ -2931,7 +2953,7 @@ Avoqado Dashboard
     const fmtMx = (cents: number) =>
       `$${(cents / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${order.currency}`
 
-    const itemsRows = items
+    const itemsRows = h.items
       .map(
         i => `
       <tr>
@@ -2974,7 +2996,7 @@ Avoqado Dashboard
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>${subject}</title></head>
+<html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2983,10 +3005,10 @@ Avoqado Dashboard
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 26px; font-weight: 400;">${isResubmit ? 'Comprobante re-subido' : 'Comprobante SPEI recibido'}</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">${order.orderNumber} · ${order.contactName} · ${fmtMx(order.totalCents)}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">${h.order.orderNumber} · ${h.order.contactName} · ${fmtMx(order.totalCents)}</p>
     </div>
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-      <p style="font-size: 14px; color: #92400e; margin: 0;"><strong>Acción requerida:</strong> Verifica en el banco que llegó el SPEI por ${fmtMx(order.totalCents)} con concepto <strong>${order.orderNumber}</strong>, después aprueba o rechaza.</p>
+      <p style="font-size: 14px; color: #92400e; margin: 0;"><strong>Acción requerida:</strong> Verifica en el banco que llegó el SPEI por ${fmtMx(order.totalCents)} con concepto <strong>${h.order.orderNumber}</strong>, después aprueba o rechaza.</p>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Items</h3>
@@ -2998,15 +3020,15 @@ Avoqado Dashboard
         ${attachments ? 'Adjunto en este correo' : 'No se pudo adjuntar (demasiado grande o no disponible)'}.
       </p>
       <p style="font-size: 13px; margin: 8px 0 0 0;">
-        <a href="${proofUrl}" style="color: #1a73e8; text-decoration: none;">Ver comprobante online →</a>
+        <a href="${h.proofUrl}" style="color: #1a73e8; text-decoration: none;">Ver comprobante online →</a>
       </p>
     </div>
     <div style="text-align: center; margin-bottom: 24px;">
-      <a href="${approveUrl}" style="display: inline-block; background: #059669; color: #fff; padding: 14px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px; margin-right: 12px;">✅ Aprobar pedido</a>
-      <a href="${rejectUrl}" style="display: inline-block; background: #dc2626; color: #fff; padding: 14px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">❌ Rechazar pago</a>
+      <a href="${h.approveUrl}" style="display: inline-block; background: #059669; color: #fff; padding: 14px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px; margin-right: 12px;">✅ Aprobar pedido</a>
+      <a href="${h.rejectUrl}" style="display: inline-block; background: #dc2626; color: #fff; padding: 14px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">❌ Rechazar pago</a>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
+      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -3039,13 +3061,14 @@ Avoqado Dashboard
    * back to the order detail page so they can re-upload.
    */
   async sendTerminalOrderSpeiRejected(data: SpeiRejectedEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, reason, orderDetailUrl } = data
     const subject = `Necesitamos verificar tu pago ${order.orderNumber}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>${subject}</title></head>
+<html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -3054,17 +3077,17 @@ Avoqado Dashboard
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 26px; font-weight: 400;">Necesitamos verificar tu pago</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${order.orderNumber}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
     </div>
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #92400e; margin: 0 0 8px 0;"><strong>No pudimos confirmar tu pago.</strong></p>
-      <p style="font-size: 14px; color: #92400e; margin: 0;">Motivo: ${reason}</p>
+      <p style="font-size: 14px; color: #92400e; margin: 0;">Motivo: ${escapeHtml(reason)}</p>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <p style="margin: 0 0 12px 0; font-size: 14px;">Por favor verifica los datos del comprobante (monto exacto, concepto = <strong>${order.orderNumber}</strong>) y vuelve a subirlo desde tu dashboard.</p>
+      <p style="margin: 0 0 12px 0; font-size: 14px;">Por favor verifica los datos del comprobante (monto exacto, concepto = <strong>${h.order.orderNumber}</strong>) y vuelve a subirlo desde tu dashboard.</p>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Volver a subir comprobante</a>
+      <a href="${h.orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Volver a subir comprobante</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -3082,6 +3105,7 @@ Avoqado Dashboard
   }
 
   async sendTerminalOrderSpeiReminder(data: SpeiReminderEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, daysSinceCreation, daysRemaining, orderDetailUrl, speiRecipient } = data
     const subject = `Recordatorio: pago pendiente ${order.orderNumber}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
@@ -3090,7 +3114,7 @@ Avoqado Dashboard
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>${subject}</title></head>
+<html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -3099,7 +3123,7 @@ Avoqado Dashboard
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 26px; font-weight: 400;">Recordatorio de pago</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${order.orderNumber} · creado hace ${daysSinceCreation} día${daysSinceCreation === 1 ? '' : 's'}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber} · creado hace ${daysSinceCreation} día${daysSinceCreation === 1 ? '' : 's'}</p>
     </div>
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #92400e; margin: 0;">
@@ -3109,15 +3133,15 @@ Avoqado Dashboard
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Datos para tu transferencia</h3>
       <p style="font-size: 14px; margin: 0;">
-        Beneficiario: <strong>${speiRecipient.beneficiary}</strong><br>
-        CLABE: <strong style="font-family: monospace;">${speiRecipient.clabe}</strong><br>
-        Banco: ${speiRecipient.bank}<br>
+        Beneficiario: <strong>${h.speiRecipient.beneficiary}</strong><br>
+        CLABE: <strong style="font-family: monospace;">${h.speiRecipient.clabe}</strong><br>
+        Banco: ${h.speiRecipient.bank}<br>
         Monto: <strong>${fmtMx(order.totalCents)}</strong><br>
-        Concepto: <strong style="font-family: monospace;">${order.orderNumber}</strong>
+        Concepto: <strong style="font-family: monospace;">${h.order.orderNumber}</strong>
       </p>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Subir comprobante</a>
+      <a href="${h.orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Subir comprobante</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -3143,6 +3167,7 @@ Avoqado Dashboard
    * Sent to hola@avoqado.io with device info and venue context
    */
   async sendTpvFeedbackEmail(data: TpvFeedbackEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const feedbackTypeLabel = data.feedbackType === 'bug' ? 'Reporte de Bug' : 'Sugerencia de Funcion'
     const subject = data.feedbackType === 'bug' ? `Reporte de bug - ${data.venueSlug}` : `Sugerencia - ${data.venueSlug}`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
@@ -3153,7 +3178,7 @@ Avoqado Dashboard
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${feedbackTypeLabel} - ${data.venueSlug}</title>
+  <title>${feedbackTypeLabel} - ${h.venueSlug}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -3167,13 +3192,13 @@ Avoqado Dashboard
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${feedbackTypeLabel}</h1>
-      <p style="margin: 0; font-size: 16px; color: #666;">Desde TPV: ${data.venueSlug}</p>
+      <p style="margin: 0; font-size: 16px; color: #666;">Desde TPV: ${h.venueSlug}</p>
     </div>
 
     <!-- Message Box -->
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Mensaje del Usuario:</h3>
-      <div style="font-size: 14px; color: #000; white-space: pre-wrap; word-wrap: break-word;">${data.message}</div>
+      <div style="font-size: 14px; color: #000; white-space: pre-wrap; word-wrap: break-word;">${h.message}</div>
     </div>
 
     <!-- Device Info -->
@@ -3182,23 +3207,23 @@ Avoqado Dashboard
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666; width: 140px;">Venue</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000;"><strong>${data.venueSlug}</strong></td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000;"><strong>${h.venueSlug}</strong></td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">App Version</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000;">${data.appVersion}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000;">${h.appVersion}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Build</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000;">${data.buildVersion}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000;">${h.buildVersion}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Android</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000;">${data.androidVersion}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000;">${h.androidVersion}</td>
         </tr>
         <tr>
           <td style="padding: 8px 0; font-size: 14px; color: #666;">Device</td>
-          <td style="padding: 8px 0; font-size: 14px; color: #000;">${data.deviceManufacturer} ${data.deviceModel}</td>
+          <td style="padding: 8px 0; font-size: 14px; color: #000;">${h.deviceManufacturer} ${h.deviceModel}</td>
         </tr>
       </table>
     </div>
@@ -3214,7 +3239,7 @@ Avoqado Dashboard
         Este email fue enviado automáticamente desde Avoqado TPV
       </p>
       <p style="margin: 8px 0 0 0; font-size: 14px; color: #666;">
-        Para responder al usuario, contacta directamente al venue: ${data.venueSlug}
+        Para responder al usuario, contacta directamente al venue: ${h.venueSlug}
       </p>
     </div>
 
@@ -3373,7 +3398,7 @@ Avoqado Dashboard
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Resumen de ventas - ${data.venueName}</title>
+  <title>Resumen de ventas - ${escapeHtml(data.venueName)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -3386,7 +3411,7 @@ Avoqado Dashboard
 
     <!-- Title Section -->
     <div style="padding-bottom: 16px;">
-      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">${reportDateCapitalized}, ${data.venueName}</h1>
+      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">${reportDateCapitalized}, ${escapeHtml(data.venueName)}</h1>
       <p style="margin: 0 0 8px 0; font-size: 14px; color: #000;">
         ${reportDateFormatted}${businessHours} (${venueZoneLabel})
       </p>
@@ -3464,7 +3489,7 @@ Avoqado Dashboard
           <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.serviceCosts, lw?.serviceCosts)}; text-align: right;">${weeklyChangeFor(data.metrics.serviceCosts, lw?.serviceCosts)}</td>
         </tr>
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 16px 0; font-size: 15px; color: #000;">Devoluciones</td>
+          <td style="padding: 16px 0; font-size: 15px; color: #000;">Reembolsos</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.refunds)}</td>
           <td style="padding: 16px 0; font-size: 14px; color: ${weeklyColorFor(data.metrics.refunds, lw?.refunds)}; text-align: right;">${weeklyChangeFor(data.metrics.refunds, lw?.refunds)}</td>
         </tr>
@@ -3504,7 +3529,7 @@ Avoqado Dashboard
           (data.metrics.tenderCommissions ?? 0) !== 0
             ? `
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 16px 0; font-size: 15px; color: #000;">Comisiones de terceros (Rappi, Uber Eats, tipos de pago)</td>
+          <td style="padding: 16px 0; font-size: 15px; color: #000;">Comisiones de terceros (Rappi, Uber Eats, formas de pago)</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(data.metrics.tenderCommissions ?? 0)}</td>
           <td style="padding: 16px 0; font-size: 14px; color: #666; text-align: right;"></td>
         </tr>`
@@ -3540,7 +3565,7 @@ Avoqado Dashboard
           .map(
             cat => `
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 16px 0; font-size: 15px; color: #000;">${cat.name}</td>
+          <td style="padding: 16px 0; font-size: 15px; color: #000;">${escapeHtml(cat.name)}</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${cat.itemsSold ?? '—'}</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(cat.netSales)}</td>
         </tr>
@@ -3569,7 +3594,7 @@ Avoqado Dashboard
           .map(
             src => `
         <tr style="border-bottom: 1px solid #f0f0f0;">
-          <td style="padding: 16px 0; font-size: 15px; color: #000;">${src.source}</td>
+          <td style="padding: 16px 0; font-size: 15px; color: #000;">${escapeHtml(src.source)}</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${src.orders}</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(src.netSales)}</td>
           <td style="padding: 16px 0; font-size: 15px; color: #000; text-align: right;">${formatCurrency(src.avgOrder)}</td>
@@ -3630,14 +3655,14 @@ DESGLOSE DE VENTAS
 ------------------
 Ventas brutas: ${formatCurrency(data.metrics.grossSales)}
 Descuentos: ${formatCurrency(data.metrics.discounts)}
-Devoluciones: ${formatCurrency(data.metrics.refunds)}
+Reembolsos: ${formatCurrency(data.metrics.refunds)}
 Ventas netas: ${formatCurrency(data.metrics.netSales)}
 Impuestos: ${formatCurrency(data.metrics.taxes)}
 Propinas: ${formatCurrency(data.metrics.tips)}
 Total: ${formatCurrency(data.metrics.totalCollected)}
 Comisiones: ${formatCurrency(data.metrics.platformFees)}${
       (data.metrics.tenderCommissions ?? 0) !== 0
-        ? `\nComisiones de terceros (Rappi, Uber Eats, tipos de pago): ${formatCurrency(data.metrics.tenderCommissions ?? 0)}`
+        ? `\nComisiones de terceros (Rappi, Uber Eats, formas de pago): ${formatCurrency(data.metrics.tenderCommissions ?? 0)}`
         : ''
     }${
       (data.metrics.unpaidSales ?? 0) > 0
@@ -3765,7 +3790,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
     const pendingHtml = pendingSections
       .map(
         section => `
-      <h2 style="font-size:13px;font-weight:600;color:#666;letter-spacing:.5px;text-transform:uppercase">${section.label}</h2>
+      <h2 style="font-size:13px;font-weight:600;color:#666;letter-spacing:.5px;text-transform:uppercase">${escapeHtml(section.label)}</h2>
       <table style="width:100%;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden">
         ${section.orders.map(order => `<tr><td style="padding:12px 16px;border-bottom:1px solid #e5e7eb">${orderLines(order).map(escapeHtml).join('<br>')}<br>${cta(order.url, 'Revisar y enviar')}</td></tr>`).join('')}
       </table>`,
@@ -3793,11 +3818,11 @@ Servicios Tecnologicos Avo S.A. de C.V.
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; text-align: right;">
               <span style="font-size: 14px; font-weight: 600; color: ${stockColor};">${item.currentStock}</span>
-              <span style="font-size: 12px; color: #666;"> ${item.unit}</span>
+              <span style="font-size: 12px; color: #666;"> ${escapeHtml(item.unit)}</span>
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; text-align: right;">
               <span style="font-size: 14px; color: #666;">${item.reorderPoint}</span>
-              <span style="font-size: 12px; color: #666;"> ${item.unit}</span>
+              <span style="font-size: 12px; color: #666;"> ${escapeHtml(item.unit)}</span>
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; text-align: center;">
               <span style="font-size: 13px; font-weight: 600; color: ${statusColor};">${statusLabel}</span>
@@ -3832,7 +3857,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
     </p>
 
     ${pendingHtml}
-    ${data.pending && data.pending.count > data.pending.orders.length ? `<p>${cta(data.pending.url, 'Ver pedidos por enviar')}</p>` : ''}
+    ${data.pending && data.pending.count > data.pending.orders.length ? `<p>${cta(data.pending.url, 'Ver órdenes de compra por enviar')}</p>` : ''}
     ${
       data.items.length > 0
         ? `
@@ -3894,7 +3919,7 @@ Servicios Tecnologicos Avo S.A. de C.V.
 
     const text = `${subject}
 ${dateCapitalized}
-${pendingText ? `\n${pendingText}\n\nVer pedidos por enviar: ${data.pending?.url}\n` : ''}
+${pendingText ? `\n${pendingText}\n\nVer órdenes de compra por enviar: ${data.pending?.url}\n` : ''}
 ${
   data.items.length
     ? `\n${data.items.length} ingrediente(s) requieren tu atención.\n
@@ -4138,7 +4163,7 @@ Este correo sale una vez al día mientras haya algo por revisar.`
     // se lee como un correo roto, y prometer algo sin nombre no convence a nadie.
     const premio = data.rewardLabel?.trim() ?? ''
     const lineaPremio = premio
-      ? `<p style="margin: 0 0 24px 0; font-size: 14px; color: #000;">Al juntar ${data.stampsRequired}, te ganas: <strong>${premio}</strong>.</p>`
+      ? `<p style="margin: 0 0 24px 0; font-size: 14px; color: #000;">Al juntar ${data.stampsRequired}, te ganas: <strong>${escapeHtml(premio)}</strong>.</p>`
       : `<p style="margin: 0 0 24px 0; font-size: 14px; color: #000;">Al juntar ${data.stampsRequired} sellos, te ganas tu premio.</p>`
     const lineaPremioTexto = premio
       ? `Al juntar ${data.stampsRequired}, te ganas: ${premio}.`
@@ -4150,7 +4175,7 @@ Este correo sale una vez al día mientras haya algo por revisar.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4161,10 +4186,10 @@ Este correo sale una vez al día mientras haya algo por revisar.`
     </div>
 
     <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400; color: #000; line-height: 1.2;">
-      Ya tienes tu tarjeta de ${data.venueName}
+      Ya tienes tu tarjeta de ${escapeHtml(data.venueName)}
     </h1>
     <p style="margin: 0 0 24px 0; font-size: 14px; color: #666;">
-      ${saludo} gu&aacute;rdala en tu tel&eacute;fono y tus sellos se suman solos.
+      ${escapeHtml(saludo)} gu&aacute;rdala en tu tel&eacute;fono y tus sellos se suman solos.
     </p>
 
     <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; margin-bottom: 24px;">
@@ -4203,7 +4228,7 @@ Este correo sale una vez al día mientras haya algo por revisar.`
         <span style="font-size: 14px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 6px;">Avoqado</span>
       </div>
       <p style="margin: 0 0 8px 0; font-size: 12px; color: #999;">
-        Recibiste este correo porque ${data.venueName} te dio un sello en tu tarjeta.
+        Recibiste este correo porque ${escapeHtml(data.venueName)} te dio un sello en tu tarjeta.
       </p>
       <p style="margin: 0 0 8px 0; font-size: 12px; color: #999;">
         Servicios Tecnologicos Avo S.A. de C.V.
@@ -4344,14 +4369,15 @@ Aviso de privacidad: https://avoqado.io/privacy`
   }
 
   async sendReservationRescheduledEmail(email: string, data: ReservationRescheduledEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const subject = `Tu reservacion en ${data.venueName} cambio de horario`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
-    const serviceLine = data.serviceName ? `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${data.serviceName}</p>` : ''
+    const serviceLine = data.serviceName ? `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${h.serviceName}</p>` : ''
     const customMessageBlock = data.customMessage
       ? `
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 24px;">
-      <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Nota de ${data.venueName}</p>
-      <p style="font-size: 15px; margin: 0; color: #000; white-space: pre-wrap;">${data.customMessage}</p>
+      <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Nota de ${h.venueName}</p>
+      <p style="font-size: 15px; margin: 0; color: #000; white-space: pre-wrap;">${h.customMessage}</p>
     </div>`
       : ''
 
@@ -4375,14 +4401,14 @@ Aviso de privacidad: https://avoqado.io/privacy`
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">Cambio de horario</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">Reservacion ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">Reservacion ${h.confirmationCode}</p>
     </div>
 
     <!-- Greeting -->
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">
-        Tu reservacion en <strong>${data.venueName}</strong> se cambio a un nuevo horario.
+        Tu reservacion en <strong>${h.venueName}</strong> se cambio a un nuevo horario.
       </p>
       ${serviceLine}
     </div>
@@ -4394,14 +4420,14 @@ Aviso de privacidad: https://avoqado.io/privacy`
       <tr>
         <td style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; vertical-align: top;">
           <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Original</p>
-          <p style="font-size: 16px; color: #666; margin: 0; text-decoration: line-through;">${data.oldDateTime}</p>
+          <p style="font-size: 16px; color: #666; margin: 0; text-decoration: line-through;">${h.oldDateTime}</p>
         </td>
       </tr>
       <tr><td style="height: 12px;"></td></tr>
       <tr>
         <td style="padding: 16px 20px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; vertical-align: top;">
           <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Nuevo horario</p>
-          <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0;">${data.newDateTime}</p>
+          <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0;">${h.newDateTime}</p>
         </td>
       </tr>
     </table>
@@ -4409,7 +4435,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
     ${
       data.manageUrl
         ? `<div style="margin: 0 0 32px 0;">
-      <a href="${data.manageUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(data.manageUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Ver mi reservación
       </a>
     </div>`
@@ -4417,7 +4443,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
     }
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Si tienes preguntas, contacta directamente con ${data.venueName}.
+      Si tienes preguntas, contacta directamente con ${h.venueName}.
     </p>
 
     <!-- Footer -->
@@ -4432,7 +4458,7 @@ Aviso de privacidad: https://avoqado.io/privacy`
         Ciudad de Mexico, Mexico
       </p>
       <p style="margin: 0; font-size: 12px; color: #666;">
-        Recibiste este correo porque tienes una reservacion activa en ${data.venueName}.
+        Recibiste este correo porque tienes una reservacion activa en ${h.venueName}.
       </p>
       <p style="margin: 16px 0 0 0; font-size: 14px;">
         <a href="https://avoqado.io/privacy" style="color: #000; text-decoration: none; font-weight: 600;">Política de Privacidad</a>
@@ -4496,6 +4522,7 @@ Equipo de Avoqado
       currency?: string
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     const manageUrl = data.cancelSecret
@@ -4525,10 +4552,10 @@ Equipo de Avoqado
               const qtyLabel = m.quantity > 1 ? ` × ${m.quantity}` : ''
               const lineTotal = m.price * m.quantity
               const priceLabel = lineTotal > 0 ? ` (${fmt(lineTotal)})` : ''
-              return `<p style="font-size: 13px; color: #666; margin: 2px 0 0 12px;">• ${m.name}${qtyLabel}${priceLabel}</p>`
+              return `<p style="font-size: 13px; color: #666; margin: 2px 0 0 12px;">• ${escapeHtml(m.name)}${qtyLabel}${priceLabel}</p>`
             })
             .join('')
-          return `<div style="margin: 0 0 6px 0;"><p style="font-size: 15px; color: #000; margin: 0;">${svc.name}</p>${mods}</div>`
+          return `<div style="margin: 0 0 6px 0;"><p style="font-size: 15px; color: #000; margin: 0;">${escapeHtml(svc.name)}</p>${mods}</div>`
         })
         .join('')}
     </div>`
@@ -4557,7 +4584,7 @@ Equipo de Avoqado
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4569,37 +4596,37 @@ Equipo de Avoqado
 
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">¡Tu reservación está confirmada!</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.confirmationCode}</p>
     </div>
 
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Tu cita en <strong>${data.venueName}</strong> quedó agendada. Te esperamos.</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Tu cita en <strong>${h.venueName}</strong> quedó agendada. Te esperamos.</p>
     </div>
 
     <div style="padding: 20px 24px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Tu cita</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${data.dateLong}</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${data.time} hrs</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${h.dateLong}</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${h.time} hrs</p>
     </div>
 
     ${servicesBlock}
 
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Código de confirmación</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${data.confirmationCode}</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${h.confirmationCode}</p>
     </div>
 
     ${paymentBlock}
 
     <div style="margin: 0 0 32px 0;">
-      <a href="${manageUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(manageUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Ver mi reservación
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Te enviaremos un recordatorio antes de tu cita. Si necesitas cancelar o reagendar, hazlo desde el enlace de arriba o contacta directamente con ${data.venueName}.
+      Te enviaremos un recordatorio antes de tu cita. Si necesitas cancelar o reagendar, hazlo desde el enlace de arriba o contacta directamente con ${h.venueName}.
     </p>
 
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
@@ -4613,7 +4640,7 @@ Equipo de Avoqado
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Recibiste este correo porque hiciste una reservación en ${data.venueName}.
+        Recibiste este correo porque hiciste una reservación en ${h.venueName}.
       </p>
     </div>
 
@@ -4661,6 +4688,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       bookAgainUrl?: string
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     const bookAgainUrl = data.bookAgainUrl ?? `${bookingHost}/${data.venueSlug}/appointments`
@@ -4677,7 +4705,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       ? `
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Motivo</p>
-      <p style="font-size: 15px; color: #000; margin: 0; white-space: pre-wrap;">${data.reason}</p>
+      <p style="font-size: 15px; color: #000; margin: 0; white-space: pre-wrap;">${h.reason}</p>
     </div>`
       : ''
 
@@ -4687,7 +4715,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4699,30 +4727,30 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">Reservación cancelada</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.confirmationCode}</p>
     </div>
 
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${intro}</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${escapeHtml(intro)}</p>
     </div>
 
     <div style="padding: 20px 24px; background-color: #fef2f2; border-radius: 8px; border-left: 4px solid #dc2626; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #dc2626; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Horario cancelado</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0 0 4px 0; text-decoration: line-through;">${data.dateLong}</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; text-decoration: line-through;">${data.time} hrs</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0 0 4px 0; text-decoration: line-through;">${h.dateLong}</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; text-decoration: line-through;">${h.time} hrs</p>
     </div>
 
     ${reasonBlock}
 
     <div style="margin: 0 0 32px 0;">
-      <a href="${bookAgainUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(bookAgainUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Reservar nuevo horario
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Si esto fue un error o tienes preguntas, contacta directamente con ${data.venueName}.
+      Si esto fue un error o tienes preguntas, contacta directamente con ${h.venueName}.
     </p>
 
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
@@ -4736,7 +4764,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Recibiste este correo porque tenías una reservación en ${data.venueName}.
+        Recibiste este correo porque tenías una reservación en ${h.venueName}.
       </p>
     </div>
 
@@ -4784,6 +4812,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       timeZone?: string
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6034db65:D1); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     const portalUrl = `${bookingHost}/${data.venueSlug}`
@@ -4803,7 +4832,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         })()
       : 'Sin fecha de vencimiento'
 
-    const itemsHtml = data.itemLines.map(line => `<li style="font-size: 15px; color: #000; margin: 0 0 6px 0;">${line}</li>`).join('')
+    const itemsHtml = h.itemLines.map(line => `<li style="font-size: 15px; color: #000; margin: 0 0 6px 0;">${line}</li>`).join('')
 
     const html = `
 <!DOCTYPE html>
@@ -4811,7 +4840,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4823,17 +4852,17 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">¡Compra exitosa!</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.purchaseRef}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.purchaseRef}</p>
     </div>
 
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Gracias por tu compra en <strong>${data.venueName}</strong>. Tus créditos ya están disponibles para reservar.</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Gracias por tu compra en <strong>${h.venueName}</strong>. Tus créditos ya están disponibles para reservar.</p>
     </div>
 
     <div style="padding: 20px 24px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Paquete adquirido</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 12px 0;">${data.packName}</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 12px 0;">${h.packName}</p>
       ${itemsHtml ? `<ul style="margin: 0 0 8px 0; padding: 0 0 0 20px;">${itemsHtml}</ul>` : ''}
       <p style="font-size: 13px; color: #666; margin: 8px 0 0 0;">${validityText}</p>
     </div>
@@ -4848,13 +4877,13 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     </div>
 
     <div style="margin: 0 0 32px 0;">
-      <a href="${portalUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(portalUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Reservar mi primera sesión
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      Puedes ver el saldo de tus créditos y reservar sesiones en cualquier momento desde tu cuenta en ${data.venueName}.
+      Puedes ver el saldo de tus créditos y reservar sesiones en cualquier momento desde tu cuenta en ${h.venueName}.
     </p>
 
     <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 32px 0;" />
@@ -4868,7 +4897,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Este correo confirma tu compra de un paquete de créditos en ${data.venueName}.
+        Este correo confirma tu compra de un paquete de créditos en ${h.venueName}.
       </p>
     </div>
 
@@ -4914,6 +4943,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       dashboardUrl: string
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const currency = data.currency || 'MXN'
     const fmt = (n: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(n)
@@ -4921,14 +4951,14 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 
     const customerLine =
       data.customerName || data.customerEmail
-        ? `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Pagado por <strong>${data.customerName ?? data.customerEmail}</strong>${data.customerName && data.customerEmail ? ` (${data.customerEmail})` : ''}.</p>`
+        ? `<p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Pagado por <strong>${h.customerName ?? h.customerEmail}</strong>${h.customerName && h.customerEmail ? ` (${h.customerEmail})` : ''}.</p>`
         : ''
     const tipRow =
       data.tipAmount && data.tipAmount > 0
         ? `<tr><td style="padding: 6px 0; font-size: 14px; color: #666;">Propina</td><td style="padding: 6px 0; font-size: 14px; color: #1f9d55; text-align: right; font-weight: 600;">${fmt(data.tipAmount)}</td></tr>`
         : ''
     const cardRow = data.cardLast4
-      ? `<tr><td style="padding: 6px 0; font-size: 14px; color: #666;">Tarjeta</td><td style="padding: 6px 0; font-size: 14px; color: #000; text-align: right;">···· ${data.cardLast4}</td></tr>`
+      ? `<tr><td style="padding: 6px 0; font-size: 14px; color: #666;">Tarjeta</td><td style="padding: 6px 0; font-size: 14px; color: #000; text-align: right;">···· ${h.cardLast4}</td></tr>`
       : ''
 
     const html = `
@@ -4937,7 +4967,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -4947,24 +4977,24 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     </div>
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">Pago recibido</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.linkShortCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.linkShortCode}</p>
     </div>
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.recipientName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.recipientName},</p>
       ${customerLine}
     </div>
     <div style="padding: 20px 24px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Monto cobrado</p>
       <p style="font-size: 28px; font-weight: 700; color: #000; margin: 0;">${fmt(data.amountPaid)}</p>
-      <p style="font-size: 13px; color: #666; margin: 4px 0 0 0;">${data.paidAtLong}</p>
+      <p style="font-size: 13px; color: #666; margin: 4px 0 0 0;">${h.paidAtLong}</p>
     </div>
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Liga de pago</p>
-      <p style="font-size: 16px; color: #000; margin: 0;">${data.linkTitle}</p>
+      <p style="font-size: 16px; color: #000; margin: 0;">${h.linkTitle}</p>
     </div>
     ${tipRow || cardRow ? `<table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">${tipRow}${cardRow}</table>` : ''}
     <div style="margin: 0 0 32px 0;">
-      <a href="${data.dashboardUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${h.dashboardUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Ver detalles en el dashboard
       </a>
     </div>
@@ -5014,6 +5044,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       offsetMinutes: number
     },
   ): Promise<boolean> {
+    const h = escaparTextos(data) // lo que va al HTML, escapado (hz:6dab954e:D3); el texto plano usa `data`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const bookingHost = process.env.BOOKING_PUBLIC_URL || 'https://book.avoqado.io'
     // Link straight into the widget's Manage Booking flow if we have a cancel
@@ -5042,7 +5073,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${escapeHtml(subject)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -5056,37 +5087,37 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     <!-- Title -->
     <div style="padding-bottom: 24px;">
       <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000; line-height: 1.2;">Recordatorio de tu cita</h1>
-      <p style="font-size: 15px; color: #666; margin: 0;">${data.venueName} · ${data.confirmationCode}</p>
+      <p style="font-size: 15px; color: #666; margin: 0;">${h.venueName} · ${h.confirmationCode}</p>
     </div>
 
     <!-- Greeting -->
     <div style="padding-bottom: 16px;">
-      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${data.customerName},</p>
+      <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola ${h.customerName},</p>
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${leadline}</p>
     </div>
 
     <!-- Highlight card with date/time -->
     <div style="padding: 20px 24px; background-color: #ecfdf5; border-radius: 8px; border-left: 4px solid #1f9d55; margin-bottom: 24px;">
       <p style="font-size: 13px; font-weight: 600; color: #1f9d55; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px;">Tu cita</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${data.dateLong}</p>
-      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${data.time} hrs</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0 0 4px 0;">${h.dateLong}</p>
+      <p style="font-size: 20px; font-weight: 600; color: #000; margin: 0;">${h.time} hrs</p>
     </div>
 
     <!-- Confirmation code block -->
     <div style="padding: 16px 20px; background-color: #f5f5f5; border-radius: 8px; margin-bottom: 32px;">
       <p style="font-size: 13px; font-weight: 600; color: #666; margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;">Código de confirmación</p>
-      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${data.confirmationCode}</p>
+      <p style="font-size: 18px; font-weight: 600; color: #000; margin: 0; font-family: 'SFMono-Regular', Menlo, Monaco, monospace;">${h.confirmationCode}</p>
     </div>
 
     <!-- CTA Button -->
     <div style="margin: 0 0 32px 0;">
-      <a href="${manageUrl}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
+      <a href="${escapeHtml(manageUrl)}" style="display: inline-block; background-color: #000; color: #fff; padding: 14px 28px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600;">
         Ver mi reservación
       </a>
     </div>
 
     <p style="font-size: 14px; color: #666; margin: 0 0 24px 0;">
-      ¿Necesitas cancelar o reagendar? Puedes hacerlo desde el enlace de arriba o contactando directamente con ${data.venueName}.
+      ¿Necesitas cancelar o reagendar? Puedes hacerlo desde el enlace de arriba o contactando directamente con ${h.venueName}.
     </p>
 
     <!-- Divider -->
@@ -5102,7 +5133,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         Servicios Tecnologicos Avo S.A. de C.V.
       </p>
       <p style="margin: 0; font-size: 12px; color: #999;">
-        Recibiste este correo porque tienes una reservación activa en ${data.venueName}.
+        Recibiste este correo porque tienes una reservación activa en ${h.venueName}.
       </p>
     </div>
 
@@ -5169,7 +5200,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${opts.title}</title>
+  <title>${escapeHtml(opts.title)}</title>
 </head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
@@ -5182,8 +5213,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 
     <!-- Title -->
     <div style="padding-bottom: 24px;">
-      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${opts.title}</h1>
-      <p style="margin: 0; font-size: 14px; color: #666;">${opts.venueName}</p>
+      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400; color: #000;">${escapeHtml(opts.title)}</h1>
+      <p style="margin: 0; font-size: 14px; color: #666;">${escapeHtml(opts.venueName)}</p>
     </div>
 
     <!-- Content -->
@@ -5292,7 +5323,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
         bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${greeting}</p>
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        Your <strong>Avoqado ${planName}</strong> plan for ${data.venueName} is active. ${introClause}
+        Your <strong>Avoqado ${planName}</strong> plan for ${escapeHtml(data.venueName)} is active. ${introClause}
       </p>
       <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 24px 0;">
         <p style="font-size: 14px; margin: 0; color: #666;">Next renewal: <strong>${dateFormatted}</strong> · <strong>${nextAmount}</strong>/${intervalLabel}.</p>
@@ -5320,7 +5351,7 @@ Avoqado Team`
         bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">${greeting}</p>
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        Tu plan <strong>Avoqado ${planName}</strong> para ${data.venueName} está activo. ${introClause}
+        Tu plan <strong>Avoqado ${planName}</strong> para ${escapeHtml(data.venueName)} está activo. ${introClause}
       </p>
       <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 24px 0;">
         <p style="font-size: 14px; margin: 0; color: #666;">Próxima renovación: <strong>${dateFormatted}</strong> · <strong>${nextAmount}</strong>/${intervalLabel}.</p>
@@ -5416,7 +5447,7 @@ Equipo de Avoqado`
 
     const html = this.buildPlanEmailHtml({
       locale: data.locale,
-      title: escapeHtml(subject),
+      title: subject,
       venueName: data.venueName,
       bodyHtml: bodyHtml + descargarAppHtml({ idioma }),
       ctaLabel,
@@ -5488,7 +5519,7 @@ Equipo de Avoqado`
       ${pageUri ? `<p style="font-size: 12px; margin: 24px 0 0 0; color: #666;">Desde: ${esc(pageUri)}</p>` : ''}`
     const html = this.buildPlanEmailHtml({
       locale: 'es',
-      title: esc(subject),
+      title: subject,
       venueName: 'Presentación de precios',
       bodyHtml,
       ctaLabel: data.whatsappUrl ? 'Escribir por WhatsApp' : 'Ver la presentación',
@@ -5613,7 +5644,7 @@ ${boton}: ${data.billingPortalUrl}`
 
     const html = this.buildPlanEmailHtml({
       locale: data.locale,
-      title: escapeHtml(subject),
+      title: subject,
       venueName: data.venueName,
       bodyHtml,
       ctaLabel,
@@ -5673,8 +5704,8 @@ ${data.unsubscribe ? `\n${en ? 'Stop receiving these notices' : 'Dejar de recibi
 ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
     const html = this.buildPlanEmailHtml({
       locale: data.locale,
-      title: escapeHtml(subject),
-      venueName: escapeHtml(data.venueName),
+      title: subject,
+      venueName: data.venueName,
       bodyHtml,
       ctaLabel,
       ctaUrl: data.billingUrl,
@@ -5742,8 +5773,8 @@ ${data.unsubscribe ? `\n${en ? 'Stop receiving these notices' : 'Dejar de recibi
 ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
     const html = this.buildPlanEmailHtml({
       locale: data.locale,
-      title: escapeHtml(subject),
-      venueName: escapeHtml(data.venueName),
+      title: subject,
+      venueName: data.venueName,
       bodyHtml,
       ...(precio
         ? { ctaLabel: contratarBasico, ctaUrl: data.billingUrl, secondaryCta: { label: contratarProHtml, url: data.billingUrl } }
@@ -5819,8 +5850,8 @@ ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
 
     const html = this.buildPlanEmailHtml({
       locale: data.locale,
-      title: escapeHtml(subject),
-      venueName: escapeHtml(data.venueName),
+      title: subject,
+      venueName: data.venueName,
       bodyHtml,
       ctaLabel,
       ctaUrl,
@@ -5911,8 +5942,8 @@ ${en ? 'Avoqado Team' : 'Equipo de Avoqado'}`
 
     const html = this.buildPlanEmailHtml({
       locale: data.locale,
-      title: escapeHtml(subject),
-      venueName: escapeHtml(data.venueName),
+      title: subject,
+      venueName: data.venueName,
       bodyHtml,
       ctaLabel,
       ctaUrl,
@@ -5966,7 +5997,7 @@ Equipo de Avoqado`
 
     const html = this.buildPlanEmailHtml({
       locale: data.locale,
-      title: escapeHtml(subject),
+      title: subject,
       venueName: data.venueName,
       bodyHtml,
       ctaLabel,
@@ -6013,7 +6044,7 @@ Equipo de Avoqado`
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hi,</p>
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        We've scheduled the cancellation of your Avoqado plan for ${data.venueName}. You'll keep full access ${untilEnHtml} — nothing changes before then.
+        We've scheduled the cancellation of your Avoqado plan for ${escapeHtml(data.venueName)}. You'll keep full access ${untilEnHtml} — nothing changes before then.
       </p>
       <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 24px 0;">
         <p style="font-size: 14px; margin: 0; color: #666;">Changed your mind? ${codeLineEn}</p>
@@ -6035,7 +6066,7 @@ Avoqado Team`
       bodyHtml = `
       <p style="font-size: 16px; margin: 0 0 16px 0; color: #000;">Hola,</p>
       <p style="font-size: 16px; margin: 0 0 24px 0; color: #000;">
-        Programamos la cancelación de tu plan Avoqado para ${data.venueName}. Conservarás el acceso completo ${untilEsHtml} — nada cambia antes de esa fecha.
+        Programamos la cancelación de tu plan Avoqado para ${escapeHtml(data.venueName)}. Conservarás el acceso completo ${untilEsHtml} — nada cambia antes de esa fecha.
       </p>
       <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 24px 0;">
         <p style="font-size: 14px; margin: 0; color: #666;">¿Cambiaste de opinión? ${codeLineEs}</p>
@@ -6228,6 +6259,20 @@ export default new EmailService()
 function escapeHtmlForReferralEmail(value: string | null | undefined): string {
   if (!value) return ''
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
+/**
+ * Copia de los datos de un correo con cada texto escapado para el HTML (hz:6dab954e:D3): el nombre de quien reserva, un
+ * motivo o una nota los escribe una persona y, sin esto, un `<a href>` salía como liga viva en un correo de Avoqado.
+ * Recorre objetos simples y listas; números, fechas y lo demás pasan igual.
+ */
+function escaparTextos<T>(valor: T): T {
+  if (typeof valor === 'string') return escapeHtml(valor) as T
+  if (Array.isArray(valor)) return valor.map(escaparTextos) as T
+  if (valor && Object.getPrototypeOf(valor) === Object.prototype) {
+    return Object.fromEntries(Object.entries(valor).map(([k, v]) => [k, escaparTextos(v)])) as T
+  }
+  return valor
 }
 
 export interface SendReferralWelcomeEmailInput {

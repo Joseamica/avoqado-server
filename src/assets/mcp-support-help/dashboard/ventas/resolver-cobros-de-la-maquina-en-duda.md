@@ -12,7 +12,7 @@ roles:
   - MANAGER
 lastVerified: 2026-11-21
 sourceRepo: avoqado-web-dashboard
-sourceRef: a0f0ac68aa0225db9e8f30c6e01e7106367aea86
+sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
 relatedArticles:
   - gestionar-turnos
 keywords:
@@ -24,6 +24,7 @@ keywords:
   - efectivo máquina en el corte
   - máquina de efectivo
   - QuickPay
+  - turnos de caja
 ---
 
 ## Antes de empezar
@@ -38,7 +39,7 @@ Necesitas el permiso «Resolver cobros de la máquina en duda», que de fábrica
 2. Ubica el cobro por su **Hora de inicio**, lo que **Debía** y su **Carrito**. La columna **La máquina reportó que entraron** dice lo más que la máquina alcanzó a reportar.
 3. Ve a la máquina y revisa su pantalla o su comprobante.
 4. Toca **Resolver**. En **¿Qué pasó en la máquina?** elige **Se cobró**, **Se canceló y devolvió** o **Se canceló y se quedó con el dinero**.
-5. Escribe **Recibió $** y **Devolvió $**. Si fue una cancelación, contesta **¿Qué hizo la máquina con el dinero?**. Si tienes la **Hora del comprobante**, escríbela; si no, la venta queda con turno por conciliar.
+5. Escribe **Recibió $** y **Devolvió $**. Si fue una cancelación, contesta **¿Qué hizo la máquina con el dinero?**. Si tienes la **Hora del comprobante**, escríbela; si no, la venta queda con corte por conciliar.
 6. En **Qué viste en la máquina** escribe lo que leíste (por ejemplo, «Pago completado», cuánto entró y cuánto dio de cambio) y toca **Guardar**.
 7. Sale «Listo: el cobro … quedó resuelto». La caja se entera sola y enseña cómo terminó.
 
@@ -58,4 +59,4 @@ Si sale «Queda pendiente regresarle $… al cliente.», ese dinero se le paga d
 
 ## El corte: «Efectivo · máquina»
 
-En **Ventas > Turnos de caja**, abre el turno. En **Metodos de Pago**, el Efectivo se parte en **Gaveta** y **Efectivo · máquina** cuando en ese turno se cobró con la máquina. Lo de la máquina no cuenta en el cajón: el efectivo esperado del arqueo no lo incluye, así que no sale un faltante falso. Cada venta queda en el turno en que se cobró.
+En **Ventas > Cortes de caja**, abre el corte. En **Formas de pago**, el Efectivo se parte en **Gaveta** y **Efectivo · máquina** cuando en ese corte se cobró con la máquina. Lo de la máquina no cuenta en el cajón: el efectivo esperado del conteo no lo incluye, así que no sale un faltante falso. Cada venta queda en el corte en que se cobró.

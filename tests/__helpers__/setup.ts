@@ -16,12 +16,17 @@ const esConsultaDelOutbox = (a: any) =>
   ) &&
   a?.select?.orderId === true
 // tests/__helpers__/setup.ts
+import { vaciarLlavesDeEnvio } from './sinLlavesDeEnvio'
 
 // This file is executed once per test file after the test framework is setup
 // but before the tests are run.
 
 // Set test timeout to 30 seconds to prevent timeout issues
 jest.setTimeout(30000)
+
+// Nunca mandar correo ni WhatsApp de verdad desde una prueba unitaria (hz:a5e98202:D1): el .env de la Mac trae las llaves reales y
+// @prisma/client lo relee al cargarse. Una prueba que necesite el envío pone su propia llave falsa dentro de la prueba.
+vaciarLlavesDeEnvio()
 
 // Set required environment variables for tests
 process.env.NODE_ENV = 'test'
@@ -549,6 +554,7 @@ const prismaMock: any = {
   activityLog: createMockModel(),
   // MCP tool-call audit (12h bad-experience audit cron)
   mcpToolCall: createMockModel(),
+  mcpFeedback: createMockModel(),
   // Sale verification (PlayTelecom SIM-sale documentation / back-office review)
   saleVerification: createMockModel(),
   // Live demo sessions (demo.dashboard.avoqado.io)
@@ -558,6 +564,9 @@ const prismaMock: any = {
   // que sí cascadea desde el venue — el borrado del venue truena si quedan filas.
   consentEvent: createMockModel(),
   privacyNoticeVersion: createMockModel(),
+  // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla de cada persona y la versión de la lista de la sucursal.
+  plantillaDactilar: createMockModel(),
+  dactilarDeLaSucursal: createMockModel(),
   // Lanzamiento con campañas ligeras (spec 2026-09-17). El progreso del alta lo escriben el
   // reclamo de campaña y `activate-plan`; sin estas tres entradas cualquier test que los toque
   // revienta con «Cannot read properties of undefined» en vez de fallar por su aserción.

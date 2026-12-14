@@ -71,6 +71,8 @@ beforeEach(() => {
   ])
   prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 } as never)
   prismaMock.notification.create.mockImplementation((async (a: any) => ({ id: `n-${a.data.recipientId}`, ...a.data })) as never)
+  // hz:cf0cb7d8:D5: el aviso de «tarda» relee la reserva con candado; por default sigue «en proceso».
+  prismaMock.$queryRaw.mockResolvedValue([{ id: 'res-1' }] as never)
 })
 
 describe('devolverDepositoPedido', () => {
@@ -352,6 +354,21 @@ describe('devolverDepositoPedido', () => {
     expect(broadcastNewNotification).toHaveBeenCalledWith(
       expect.objectContaining({ recipientId: 'dueña-org', actionUrl: 'reservations/res-1', actionLabel: 'Ver reserva' }),
     )
+  })
+
+  // hz:cf0cb7d8:D5 (Codex r1 #2 y r2 #2 de la bandeja): entre el intento que siguió «en proceso» y el aviso, otra escritura pudo
+  // confirmar la devolución. El aviso relee la reserva con candado (`FOR UPDATE`, la misma fila que toma el «reembolsado») y, si ya no
+  // está «en proceso», no abre el caso ni avisa: sería un caso abierto por un dinero ya devuelto.
+  it('🔴 si la devolución ya no está «en proceso» al avisar, no nace el «tarda» ni se avisa', async () => {
+    enElOctavo()
+    prismaMock.$queryRaw.mockResolvedValue([] as never)
+
+    await devolverDepositoPedido('res-1', VENUE, AHORA)
+
+    const sql = (prismaMock.$queryRaw.mock.calls[0][0] as unknown as string[]).join('?')
+    expect(sql).toMatch(/"refundStatus" = 'PENDING'[\s\S]*FOR UPDATE/)
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    expect(prismaMock.notification.create).not.toHaveBeenCalled()
   })
 
   // Codex r11 #7: sin nadie a quién avisar no hay «ya se avisó»; el siguiente intento lo vuelve a probar (con quien ya exista).

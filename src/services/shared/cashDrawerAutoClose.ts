@@ -262,7 +262,7 @@ export async function autoCloseStaleDrawerSessions(options: AutoCloseOptions = {
         `${AUTO_CLOSE_NOTE_PREFIX}: nadie la cerró. ` +
         `El día de negocio terminó el ${boundaryLocal} (${timezone}); ` +
         `la caja llevaba ${hoursOpen} h abierta y ${hoursIdle} h sin movimientos. ` +
-        `SIN CONTEO FÍSICO: no hay monto real ni diferencia — esto NO es un arqueo hecho por una persona.`
+        `SIN CONTEO FÍSICO: no hay monto real ni diferencia — esto NO es un conteo hecho por una persona.`
 
       const report: ClosedSessionReport = {
         sessionId: session.id,

@@ -15,6 +15,7 @@ import {
   OverrideInsufficientError,
   OverrideInvalidPinError,
 } from '../../services/mobile/permission-override.mobile.service'
+import { huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
 
 /**
  * @route POST /api/v1/mobile/venues/:venueId/permission-overrides
@@ -35,7 +36,15 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
       requestedById = requester?.id ?? null
     }
 
-    const result = await createPermissionOverride({ venueId, pin, permission, requestedById, operationKey: operationKey ?? null })
+    const result = await createPermissionOverride({
+      venueId,
+      pin,
+      permission,
+      requestedById,
+      operationKey: operationKey ?? null,
+      // Huella en lugar del PIN (hz:45c542ef:D1): null = lo de siempre. El esquema ya validó la forma.
+      huella: huellaDelCuerpo(req.body),
+    })
 
     logger.info('Override de permiso concedido', {
       venueId,
@@ -85,6 +94,8 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
 
       return res.status(403).json({ success: false, code: 'OVERRIDE_INSUFFICIENT', message: error.message })
     }
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
     return next(error)
   }
 }

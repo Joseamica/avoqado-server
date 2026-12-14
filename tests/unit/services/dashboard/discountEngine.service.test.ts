@@ -658,6 +658,43 @@ describe('Discount Engine Service', () => {
     })
   })
 
+  describe('🔴 hz:feb65e93:D1: un % de CUENTA va sobre lo ya rebajado de cada renglón (la regla del recálculo)', () => {
+    const pizza = { id: 'pizza', productId: 'p1', categoryId: 'c1', quantity: 1, unitPrice: 189, total: 189, modifiers: [] }
+    const cafe = { id: 'cafe', productId: 'p2', categoryId: 'c2', quantity: 1, unitPrice: 30, total: 30, modifiers: [] }
+    const conRebaja = (extra: Record<string, any>[] = []) =>
+      createMockOrderContext({
+        items: [{ ...pizza, fueraDeCuentaPesos: 151.2 }, { ...cafe, fueraDeCuentaPesos: 0 }, ...extra],
+        subtotal: 219 + extra.reduce((s, i) => s + i.total, 0),
+        subtotalFueraDeCuenta: 151.2,
+      })
+    it('🔴 antes/después: pizza con 80 % + café, 50 % de la cuenta ⇒ $33.90 (hoy $109.50)', () => {
+      expect(calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 50 }), conRebaja()).amount).toBe(33.9)
+    })
+    it('🔴 con una línea de promoción la base se rearma con lo de cada renglón sin promoción: también $33.90', () => {
+      const combo = {
+        id: 'combo',
+        productId: 'p3',
+        categoryId: 'c1',
+        quantity: 1,
+        unitPrice: 99,
+        total: 99,
+        orderPromotionId: 'op',
+        modifiers: [],
+      }
+      expect(calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', value: 50 }), conRebaja([combo])).amount).toBe(33.9)
+    })
+    it('control — un % de artículo conserva su base (sólo sin lo regalado): 80 % de $189 = $151.20', () => {
+      expect(
+        calculateDiscountAmount(createMockEngineDiscount({ scope: 'ITEM', targetItemIds: ['p1'], value: 80 }), conRebaja()).amount,
+      ).toBe(151.2)
+    })
+    it('control — un FIJO de cuenta no cambia: $50', () => {
+      expect(
+        calculateDiscountAmount(createMockEngineDiscount({ scope: 'ORDER', type: 'FIXED_AMOUNT', value: 50 }), conRebaja()).amount,
+      ).toBe(50)
+    })
+  })
+
   // ==========================================
   // BOGO CALCULATION
   // ==========================================
@@ -1960,10 +1997,11 @@ describe('Discount Engine Service', () => {
           data: expect.objectContaining({
             isComp: true,
             compReason: 'Cold food',
-            authorizedById: 'manager-1',
           }),
         }),
       )
+      // hz:f0b1dac7:D3: el autorizador se escribe después del recálculo (en un regalo nunca queda el del cliente).
+      expect(prismaMock.orderDiscount.update).toHaveBeenCalledWith(expect.objectContaining({ data: { authorizedById: 'manager-1' } }))
     })
 
     it('should reject invalid percentage (> 100)', async () => {
@@ -2251,6 +2289,9 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
     prismaMock.order.findUnique.mockResolvedValue(pedido as never)
     prismaMock.order.update.mockResolvedValue({} as never)
     prismaMock.orderDiscount.create.mockResolvedValue({ id: 'od-x' } as never)
+    // Sin renglones ni filas releídas, salvo la prueba que las arma: una prueba no le hereda las de la anterior.
+    prismaMock.orderItem.findMany.mockResolvedValue([])
+    prismaMock.orderDiscount.findMany.mockResolvedValue([])
     prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as never)
     prismaMock.customerDiscount.findMany.mockResolvedValue([])
@@ -2335,6 +2376,7 @@ describe('S10 · aplicarDescuentosDelMotorEnTx', () => {
         orderDiscounts: [...filas],
       })) as never)
       prismaMock.orderItem.findMany.mockResolvedValue([renglon] as never)
+      prismaMock.orderDiscount.findMany.mockImplementation((async () => [...filas]) as never)
       prismaMock.orderDiscount.create.mockImplementation((async (a: any) => {
         const fila = { id: `od-${filas.length + 1}`, ...a.data }
         filas.push(fila)

@@ -230,7 +230,12 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const matches = await prisma.discount.findMany({
-        where: { ...where, name: { contains: discountName, mode: 'insensitive' as const } },
+        // Los premios de referidos no llevan cupón y comparten nombre entre sí («Premio de referidos 15 %»): no son candidatos.
+        where: {
+          ...where,
+          name: { contains: discountName, mode: 'insensitive' as const },
+          AND: [{ OR: [{ source: null }, { source: { not: 'REFERRAL_TIER' } }] }],
+        },
         select: { id: true, name: true },
         take: 5,
       })

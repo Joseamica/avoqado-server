@@ -1,8 +1,8 @@
 {
   "pagina": "windows/personal/bloqueo-de-pantalla",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50",
-  "version": "2.25.67-escritorio",
+  "sourceRef": "8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b",
+  "version": "rama feat/huella-dactilar-windows en 8a85b302 (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,31 +13,31 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 796,
+      "linea": 825,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2037,
-      "cita": "title = \"Este aparato\","
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 20,
+      "cita": "ESTE_APARATO(\"Este aparato\"),"
     },
     {
       "paso": 1,
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 2060,
-      "cita": "label = \"Bloqueo de pantalla\","
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 214,
+      "cita": "titulo = \"Bloqueo de pantalla\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 329,
+      "linea": 372,
       "cita": "Text(\"Bloquear la pantalla con PIN\", style = MaterialTheme.typography.titleMedium)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 338,
+      "linea": 381,
       "cita": "Text(\"Se bloquea después de\", style = MaterialTheme.typography.titleSmall)"
     },
     {
@@ -55,19 +55,19 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 241,
+      "linea": 287,
       "cita": "TextButton(onClick = { conTeclado = true }) { Text(\"Escribir PIN\") }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 268,
+      "linea": 314,
       "cita": "title = \"Activar el bloqueo\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 273,
+      "linea": 319,
       "cita": "PrimaryButton(text = \"Activar\", onClick = activar, enabled = pin.length in 4..10 && !enviando, isLoading = enviando, fullWidth = true)"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 95,
+      "linea": 131,
       "cita": "text = \"Escribe tu PIN\","
     },
     {
@@ -103,43 +103,49 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 152,
+      "linea": 198,
       "cita": "text = \"Ahora está a nombre de ${estado.nombre}\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 141,
+      "linea": 187,
       "cita": "text = \"Entrar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 209,
-      "cita": "if (esDeLaTitular && estadoDelVerificador(v, sesion, versionDe(sesion)) == EstadoDelVerificador.VIGENTE) {"
+      "linea": 232,
+      "cita": "if (esDeLaTitular && (deLaCajita == null || !fuente.enLinea()) &&"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 101,
+      "linea": 137,
       "cita": "text = \"Entra quien lo escriba, con su nombre y sus permisos.\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 216,
-      "cita": "val puedeRelevo = pendientes == 0"
+      "linea": 244,
+      "cita": "val puedeRelevo = !conSuHuella && pendientes == 0"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 233,
+      "linea": 261,
       "cita": "is RespuestaDelServidor.Entro -> {"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 246,
+      "cita": "return when (val r = fuente.destapar(pin, puedeRelevo, dedo.huellaDelPin())) {"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 214,
+      "linea": 260,
       "cita": "TextButton(onClick = onCerrarSesion, modifier = Modifier.padding(bottom = AvoqadoTheme.spacing.sm)) { Text(\"Cerrar sesión\") }"
     },
     {
@@ -155,9 +161,33 @@
       "cita": "*   entregarlo); el PIN se escribe con clic o con el dedo;"
     },
     {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 42,
+      "cita": "PON_TU_DEDO(\"Pon tu dedo o escribe tu PIN\"),"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 164,
+      "cita": "TecladoConHuella("
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 168,
+      "cita": "prioridad = Prioridad.CANDADO,"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 146,
+      "cita": "is DelDedo.MandarPin -> enviarPin(pin, this)"
+    },
+    {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 292,
+      "linea": 366,
       "cita": "maquinaCobrando = maquina,"
     }
   ],
@@ -167,7 +197,7 @@
     {
       "afirmacion": "Sin respuesta del servidor: la titular abre con su PIN guardado; otra persona ve «Sin conexión · por ahora sólo entra …»",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 247
+      "linea": 287
     },
     {
       "afirmacion": "Texto «Sin conexión · por ahora sólo entra {nombre}»",
@@ -177,39 +207,44 @@
     {
       "afirmacion": "Cambiar el ajuste necesita internet: «Sin conexión: este ajuste se cambia con internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt",
-      "linea": 1035
+      "linea": 1037
     },
     {
       "afirmacion": "Activar el bloqueo necesita internet: «Sin conexión: para activar el bloqueo se necesita internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
-      "linea": 270
+      "linea": 344
+    },
+    {
+      "afirmacion": "Sin internet, quien tiene la sesión entra con el PIN que su dedo guardó en esta caja",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 292
     }
   ],
   "rutas": [
     {
       "ruta": "Sólo ADMIN para arriba puede cambiar el ajuste",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 296
+      "linea": 334
     },
     {
       "ruta": "El renglón «Bloqueo de pantalla» abre la hoja con puedeCambiar",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1300
+      "linea": 1255
     },
     {
       "ruta": "Texto para quien no puede cambiarlo",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 366
+      "linea": 409
     },
     {
       "ruta": "Se tapa sólo la pantalla del POS; la del cliente y el kiosco no",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 351
+      "linea": 394
     },
     {
       "ruta": "Viene apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 331
+      "linea": 374
     },
     {
       "ruta": "Si aparece: PIN incorrecto",
@@ -239,7 +274,7 @@
     {
       "ruta": "Un carrito sin abono sí es reposo (sólo «Saldo pendiente» lo frena)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1488
+      "linea": 1697
     },
     {
       "ruta": "El servidor: screen-unlock (titular o relevo)",
@@ -260,6 +295,26 @@
       "ruta": "WINDOWS: con la caja minimizada el candado se esconde y regresa con ella",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/bloqueo/VentanaDelCandado.kt",
       "linea": 59
+    },
+    {
+      "ruta": "Si aparece: «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN»",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/TecladoConHuella.kt",
+      "linea": 153
+    },
+    {
+      "ruta": "Si aparece: «No pude usar tu huella: escribe tu PIN» (la caja sola sabe que ese PIN ya no vale)",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 313
+    },
+    {
+      "ruta": "Si aparece: «No pude usar tu huella: escribe tu PIN» (PIN cambiado o huella quitada)",
+      "archivo": "avoqado-server/src/services/mobile/dactilar/plantillaDactilar.service.ts",
+      "linea": 59
+    },
+    {
+      "ruta": "La línea del dedo sale sólo con el lector listo, la caja activada y huellas en la sucursal",
+      "archivo": "app/src/main/java/com/avoqado/pos/dactilar/EscuchaDelDedo.kt",
+      "linea": 108
     }
   ],
   "aparato": {

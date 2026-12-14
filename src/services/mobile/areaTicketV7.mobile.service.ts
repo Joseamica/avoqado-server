@@ -1240,7 +1240,7 @@ function buildExternalAlreadyChargedError(status: AreaTicketExternalSettlementSt
       'Este vale se dio por cobrado en la caja externa sin confirmarse. Antes de cancelarlo, declara si en realidad no se cobró.',
     )
   }
-  return domainError(409, 'AREA_TICKET_EXTERNAL_ALREADY_CHARGED', 'Este vale ya se cobró en la caja externa. La devolución se hace ahí.')
+  return domainError(409, 'AREA_TICKET_EXTERNAL_ALREADY_CHARGED', 'Este vale ya se cobró en la caja externa. El reembolso se hace ahí.')
 }
 
 /**

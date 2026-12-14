@@ -2,7 +2,7 @@
  * D1 (hz:bfdfe409:D1, Codex r5 #1 y r6 #1): «con abono, ningún descuento nuevo entra por ningún camino». Dos rondas seguidas apareció
  * un escritor que no preguntaba (el premio de sellos, luego los puntos). Esta prueba hace que la regla tenga UN dueño: toda función de
  * `src/` que CREA un descuento de cuenta (`orderDiscount.create | createMany | upsert`) pregunta por el abono (`tieneAbonoEnTx`, o la
- * guarda del premio que lo envuelve) o está en `EXENTOS` con su razón revisada. Una función nueva que crea descuentos y no pregunta
+ * guarda del premio o del canje que lo envuelve) o está en `EXENTOS` con su razón revisada. Una función nueva que crea descuentos y no pregunta
  * truena aquí antes de llegar a una cuenta con dinero cobrado.
  *
  * Qué garantiza: (1) cada sitio que crea un descuento está guardado o exento, por el nombre de la función que lo encierra (un callback
@@ -19,7 +19,14 @@ import path from 'path'
 import ts from 'typescript'
 
 const SRC = path.join(__dirname, '../../../src')
-const GUARDAS = new Set(['tieneAbonoEnTx', 'abonoDeLaCuentaEnTx', 'rechazarSiTieneAbonoEnTx', 'rechazarPremioConAbonoOCobro'])
+const GUARDAS = new Set([
+  'tieneAbonoEnTx',
+  'abonoDeLaCuentaEnTx',
+  'rechazarSiTieneAbonoEnTx',
+  'rechazarPremioConAbonoOCobro',
+  // hz:26a49023:D1: la del canje de puntos (la comparte con su vista previa); envuelve `abonoDeLaCuentaEnTx`.
+  'dineroQueImpideElCanje',
+])
 const CREAN = new Set(['create', 'createMany', 'upsert'])
 const CREAN_ANIDADO = new Set([...CREAN, 'connectOrCreate'])
 /** Las relaciones del esquema que apuntan a `OrderDiscount` (`orderDiscounts`, `orderDiscountsApplied`…), leídas del esquema. */

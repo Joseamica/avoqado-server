@@ -24,6 +24,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
 import { conNegocio } from '@/services/demo/candadoDemo'
+import { escapeHtml } from '../../controllers/public/publicHtml'
 
 /** Con dos créditos o menos se avisa: da tiempo a renovar sin quedarse a medias. */
 export const LOW_CREDITS_THRESHOLD = 2
@@ -206,10 +207,10 @@ export async function sweepOnce(args: { now: Date; batchSize?: number }): Promis
           to,
           subject,
           html:
-            `<p>Hola ${row.customer.firstName ?? ''},</p>` +
-            `<p>${isExpiring ? `${packName} vence pronto.` : `Ya casi terminas ${packName}.`} ` +
+            `<p>Hola ${escapeHtml(row.customer.firstName ?? '')},</p>` +
+            `<p>${isExpiring ? `${escapeHtml(packName)} vence pronto.` : `Ya casi terminas ${escapeHtml(packName)}.`} ` +
             `Puedes renovarlo cuando quieras:</p>` +
-            `<p><a href="${row.paymentLinkUrl}">Renovar en ${row.venue?.name ?? 'el estudio'}</a></p>`,
+            `<p><a href="${row.paymentLinkUrl}">Renovar en ${escapeHtml(row.venue?.name ?? 'el estudio')}</a></p>`,
           // Resend deduplica esta llave incluso si el proceso muere después de que el
           // proveedor aceptó el correo pero antes de persistir SENT.
           idempotencyKey: row.dedupeKey,

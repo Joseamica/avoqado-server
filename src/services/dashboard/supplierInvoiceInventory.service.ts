@@ -11,6 +11,7 @@ import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { logAction, type LogActionParams } from './activity-log.service'
 import { createSupplierInTx } from './supplier.service'
+import { mismoNombre } from '../../utils/mismoNombre'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { interruptorDeLotes } from '../inventory/importeDelLote'
@@ -80,10 +81,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
   let supplierName = supplier?.name ?? (invoice.emisorNombre.trim() || supplierRfc)
   if (!supplier) {
     if (invoice.purchaseOrder) throw new ConflictError('La orden ya no tiene un proveedor válido. Revisa su historial.')
-    const sameName = await db.supplier.findFirst({ where: { venueId, name: { equals: supplierName, mode: 'insensitive' } } })
+    const sameName = await db.supplier.findFirst({ where: { venueId, name: mismoNombre(supplierName) } })
     // A name alone cannot identify an issuer: preserve vendors with no RFC or a different RFC.
     if (sameName) supplierName = `${supplierName} (${supplierRfc})`
-    if (sameName && (await db.supplier.findFirst({ where: { venueId, name: { equals: supplierName, mode: 'insensitive' } } })))
+    if (sameName && (await db.supplier.findFirst({ where: { venueId, name: mismoNombre(supplierName) } })))
       throw new ConflictError(
         'El nombre y RFC del emisor coinciden con otro registro. Revisa los proveedores antes de preparar esta compra.',
       )

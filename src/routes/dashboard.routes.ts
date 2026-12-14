@@ -14,6 +14,7 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import { venueIdDesdeElSlug } from '../middlewares/resolveVenueBySlug.middleware'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { requireVenueRole } from '../middlewares/requireVenueRole.middleware'
@@ -325,6 +326,7 @@ import {
 import {
   InvitationParamsSchema,
   InviteTeamMemberSchema,
+  QuitarDactilarSchema,
   TeamMemberParamsSchema,
   TeamMembersQuerySchema,
   VenueIdParamsSchema as TeamVenueIdParamsSchema,
@@ -1961,7 +1963,13 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.get('/venues/slug/:slug', authenticateTokenMiddleware, checkPermission('venues:read'), venueController.getVenueBySlug)
+router.get(
+  '/venues/slug/:slug',
+  authenticateTokenMiddleware,
+  venueIdDesdeElSlug, // hz:54570a1c:D2: el permiso se revisa en la sucursal del slug, no en la del token
+  checkPermission('venues:read'),
+  venueController.getVenueBySlug,
+)
 
 /**
  * @openapi
@@ -2235,7 +2243,8 @@ router.get(
 router.put(
   '/venues/:venueId/payment-method',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   validateRequest(updatePaymentMethodSchema) as RequestHandler,
   venueController.updateVenuePaymentMethod,
 )
@@ -2716,7 +2725,8 @@ router.put(
 router.post(
   '/venues/:venueId/setup-intent',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   venueController.createVenueSetupIntent,
 )
 
@@ -8518,6 +8528,35 @@ router.get(
   checkPermission('teams:delete'),
   validateRequest(TeamMemberParamsSchema),
   teamController.getDeactivationImpact,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/team/{teamMemberId}/dactilar:
+ *   delete:
+ *     tags: [Team Management]
+ *     summary: Quitar la huella de una persona (la que se vio en su ficha)
+ *     description: |
+ *       Huella en lugar del PIN. Quita la huella vigente de la persona sólo si sigue siendo la revisión que viste en la ficha
+ *       (`huellaDactilar.revision`); si ya había cambiado o ya no estaba, lo dice y no quita nada. Pide `teams:update`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
+ *       - { name: teamMemberId, in: path, required: true, schema: { type: string, format: cuid } }
+ *       - { name: revision, in: query, required: true, schema: { type: string, format: cuid } }
+ *     responses:
+ *       200: { description: "{ quitada: true } o { quitada: false, motivo: 'ya-no-estaba' | 'cambio' }" }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ *       503: { description: HUELLA_REINTENTA (un cruce con otra operación; nada se escribió, se puede reintentar) }
+ */
+router.delete(
+  '/venues/:venueId/team/:teamMemberId/dactilar',
+  authenticateTokenMiddleware,
+  validateRequest(QuitarDactilarSchema), // antes del permiso: una petición sin `revision` no gasta la autorización de un gerente
+  checkPermission('teams:update'),
+  teamController.quitarDactilar,
 )
 
 router.put(

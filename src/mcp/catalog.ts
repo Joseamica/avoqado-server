@@ -135,6 +135,8 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_raw_material: 'write',
   create_recipe: 'write',
   create_supplier: 'write',
+  update_supplier: 'write',
+  set_supplier_price: 'write',
   enable_recipe_inventory: 'write',
   update_raw_material: 'write',
   set_raw_material_purchase_iva: 'write',
@@ -231,6 +233,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_devices: 'read',
   list_discounts: 'read',
   list_exchanges: 'read',
+  list_fingerprints: 'read',
   get_exchange: 'read',
   get_exchanges_setting: 'read',
   set_exchanges_setting: 'write',
@@ -270,6 +273,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   list_print_stations: 'read',
   list_printers: 'read',
   list_promotions: 'read',
+  items_on_order: 'read',
   list_purchase_orders: 'read',
   list_raw_materials: 'read',
   list_product_recipes: 'read',
@@ -368,6 +372,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   register_production: 'write',
   reject_inter_venue_transfer: 'write',
   release_terminal_payment: 'write',
+  remove_fingerprint: 'write',
   reopen_accounting_period: 'write',
   reopen_sale_verification: 'write',
   reorder_suggestions: 'read',
@@ -410,6 +415,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_customer_tags: 'write',
   set_device_menus: 'write',
   set_device_screen_lock: 'write',
+  send_avoqado_feedback: 'write', // reportes de fallas (hz:ef2024dc:D1): sólo /mcp libre
   set_device_cash_register: 'write',
   update_customer_contact: 'write',
   set_feature_list_price: 'write',
@@ -570,7 +576,15 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
     const readOnly = effect === 'read'
     const title = config.title ?? name.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())
     // Existing durable catalog/waste workflows already bind a preview in their own service.
-    const needsPreview = !readOnly && config.inputSchema?.confirm && !config.inputSchema?.previewToken && !config.inputSchema?.previewDigest
+    // Una herramienta que declara su propio `confirmationToken` ya firma y revisa su confirmación: envolverla le cambiaba el token en la
+    // vista previa y se lo quitaba al confirmar, así que nunca se ejecutaba (hz:02084675:D1: devolver a tarjeta, cancelar un guardado,
+    // factura XML al inventario).
+    const needsPreview =
+      !readOnly &&
+      config.inputSchema?.confirm &&
+      !config.inputSchema?.previewToken &&
+      !config.inputSchema?.previewDigest &&
+      !config.inputSchema?.confirmationToken
     const baseInput = profile === 'directory' ? directoryInputSchema(name, config.inputSchema) : config.inputSchema
     const inputSchema = needsPreview
       ? {
@@ -694,6 +708,8 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
             'expectedLastProductions',
+            // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
+            'expectedPricingId',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

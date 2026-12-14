@@ -13,6 +13,7 @@
  */
 import prisma from '../../utils/prismaClient'
 import { esSuperadminDeLaSesion } from './rolVigente'
+import { ForbiddenError } from '../../errors/AppError'
 
 export async function esDuenoDeEstaOrganizacionOSuperadmin(
   sesion: { userId?: string; role?: string } | undefined | null,
@@ -47,8 +48,20 @@ export type SesionDelPanel = {
  * Sólo el DASHBOARD de la propia persona: ni «Ver como», ni la ayuda por WhatsApp, ni una sesión de aparato abierta por
  * PIN (POS, firmada con `origen: 'POS'`; TPV, con `terminalSerialNumber`), que es de UNA sucursal (Codex r1, D1).
  */
-function esSesionDelPanel(sesion: SesionDelPanel): boolean {
+export function esSesionDelPanel(sesion: SesionDelPanel): boolean {
   return !sesion.isImpersonating && sesion.venueId !== 'support-personal' && !sesion.origen && !sesion.terminalSerialNumber
+}
+
+/**
+ * Datos del dueño (CLABE, documentos del KYC): sólo desde una sesión de persona, nunca desde un aparato compartido
+ * (hz:9ec1f8a5:D4). Una sesión abierta por PIN (TPV: `terminalSerialNumber`; POS: `origen`) o la de la ayuda por WhatsApp
+ * se rechaza aunque diga OWNER, ADMIN o SUPERADMIN: va ANTES de cualquier otra puerta. «Ver como» no se toca aquí: sus
+ * escrituras ya son de sólo lectura (impersonationGuard).
+ */
+export function exigirSesionDePersona(sesion: SesionDelPanel | undefined | null): void {
+  if (sesion?.terminalSerialNumber || sesion?.origen || sesion?.venueId === 'support-personal') {
+    throw new ForbiddenError('Esto sólo se puede hacer desde el panel de Avoqado, no desde un aparato', 'PANEL_SESSION_REQUIRED')
+  }
 }
 
 async function tieneFilaDeDueno(staffId: string, organizationId: string): Promise<boolean> {

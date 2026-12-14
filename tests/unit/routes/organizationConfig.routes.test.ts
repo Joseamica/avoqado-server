@@ -391,7 +391,7 @@ describe('Organization Config Routes', () => {
 
         expect(res.status).toBe(200)
         expect(res.body.success).toBe(true)
-        expect(res.body.data.message).toBe('Org goal deleted')
+        expect(res.body.data.message).toBe('Meta de la organización eliminada')
         expect(goalResolutionService.deleteOrgGoal).toHaveBeenCalledWith(VENUE_ID, GOAL_ID)
       })
     })
@@ -556,7 +556,7 @@ describe('Organization Config Routes', () => {
 
         expect(res.status).toBe(200)
         expect(res.body.success).toBe(true)
-        expect(res.body.data.message).toBe('Category deleted')
+        expect(res.body.data.message).toBe('Categoría eliminada')
         expect(prismaMock.itemCategory.delete).toHaveBeenCalledWith({
           where: { id: CATEGORY_ID, organizationId: ORG_ID },
         })

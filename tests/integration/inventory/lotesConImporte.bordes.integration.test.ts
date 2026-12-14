@@ -540,12 +540,13 @@ describe('lotes con importe · los bordes (T10)', () => {
       expect(await saldo(rm)).toBe('3')
     })
 
-    if (prendido) {
+    {
       // Arreglo r1 (Menor 2): el conteo no tiene esquema; lo que no es número sale 400 y no 500, y la línea no cambia.
+      // hz:3c1c30f5:D1: también apagado (antes salía 500 «error del servidor»).
       it.each([
         ['null', null],
         ['texto', 'abc'],
-      ])('contar %s — prendido 400 «debe ser un número» sin escribir', async (_n, contado) => {
+      ])('contar %s — 400 «debe ser un número» sin escribir', async (_n, contado) => {
         const rm = await insumo(venueId, '3', '10')
         const conteo = await createStockCount(venueId, staffId, 'CYCLE', [], true, [rm])
         const linea = conteo.items[0].id

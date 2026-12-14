@@ -52,6 +52,7 @@ import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirma
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
   redeemCreditsForReservation,
+  exigirCreditoDeLosServicios,
   requireSessionCustomerForCredits,
   titularDelPase,
   type SaldoDespuesDelCanje,
@@ -1103,15 +1104,22 @@ export async function createReservation(req: Request, res: Response, next: NextF
     // reservation row is written so a failed create doesn't strand the
     // customer with no recovery path.
     let leadProductType: string | null = null
+    let leadRequiereCredito = false
     if (req.body.productId && !req.body.classSessionId) {
       const product = await prisma.product.findFirst({
         where: { id: req.body.productId, venueId: venue.id },
-        select: { type: true },
+        select: { type: true, requireCreditForBooking: true },
       })
       leadProductType = product?.type ?? null
+      leadRequiereCredito = product?.requireCreditForBooking === true
       if (leadProductType === 'CLASS') {
         throw new BadRequestError('classSessionId es requerido para reservar una clase')
       }
+    }
+    // hz:58b8415a:D2: «Requiere crédito para reservar» también en una cita de UN servicio (la clase lo exige en
+    // createClassReservation; la de varios servicios es de hz:58b8415a:D1). Antes de apartar, crear la cita o abrir su liga de anticipo.
+    if (leadRequiereCredito && incomingProductIds.length <= 1) {
+      await exigirCreditoDeLosServicios(prisma, venue.id, [req.body.productId], saldosQueSeCanjean(req.body))
     }
     const normalAppointmentHold =
       incomingHoldId && leadProductType === 'APPOINTMENTS_SERVICE'
@@ -2681,7 +2689,10 @@ export async function createClassReservation(
 
       // Block booking if product requires credit and none provided
       if (product.requireCreditForBooking && !body.creditItemBalanceId) {
-        throw new BadRequestError('Este servicio requiere un credito para reservar. Compra un paquete de creditos primero.')
+        throw new BadRequestError(
+          'Este servicio requiere un credito para reservar. Compra un paquete de creditos primero.',
+          'CREDIT_REQUIRED_FOR_BOOKING',
+        )
       }
 
       // Resolve effective upfront-payment policy (per-product override or venue default).

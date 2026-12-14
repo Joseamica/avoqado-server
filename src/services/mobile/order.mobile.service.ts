@@ -2,6 +2,7 @@ import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
+import { nombreDeLaClienta } from '../../utils/nombreDeLaClienta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
@@ -279,8 +280,14 @@ import { cajaDelPago } from '../shared/cajaDelAparato'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
+  CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO,
+  CUENTA_CON_COBRO_SIN_DIVIDIR,
+  CUENTA_CON_COBRO_SIN_SEPARAR,
+  CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO,
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
+  cabeceraConPago,
+  propinaCobradaEnTx,
   rechazarSiHayCobroEnLaTerminal,
   textoDeCuentaConAbono,
   totalSinPropinaDeLaCabecera,
@@ -736,13 +743,21 @@ export interface OrderDetailResponse {
   etiqueta?: string | null
   /** Attached customer (Cliente tab) — needed to read their loyalty balance. */
   customerId: string | null
+  /**
+   * Aditivo (hz:d8f737a3:D6): el NOMBRE de la clienta ligada (`customerId`), aparte de la etiqueta `customerName`. Sólo el nombre: el
+   * detalle lo lee quien tiene `orders:read`, no `customers:read`. null sin clienta o si no tiene nombre.
+   */
+  customerDisplayName?: string | null
   specialRequests: string | null
   /** TABLE_SERVICE: comensales — editable from the check panel. */
   covers: number | null
   /** Cumplimiento: DINE_IN | TAKEOUT | DELIVERY | PICKUP. */
   orderType: string
-  /** Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita). */
-  discounts: Array<{ id: string; name: string; amount: number; congeladoPorVales: boolean }>
+  /**
+   * Applied ORDER-level discounts (check panel Descuentos). D15: `congeladoPorVales` = quedó fija al cobrar vales (no se quita).
+   * hz:39c8d06e:D2: `discountId` = el del catálogo (null en el manual); la caja lo quita de «Disponibles».
+   */
+  discounts: Array<{ id: string; discountId: string | null; name: string; amount: number; congeladoPorVales: boolean }>
   /** Cobros por servicio aplicados — SUMAN al total (ingreso gravable). */
   serviceChargeAmount: number
   serviceCharges: Array<{ id: string; serviceChargeId: string | null; name: string; amount: number; isAutomatic: boolean }>
@@ -1317,7 +1332,7 @@ async function juzgarDescuentoDeCuentaEnTx(
   }
   if (yaUsado) {
     throw new ForbiddenError(
-      'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      'El código del gerente para este descuento ya se usó en otra venta (también si se canceló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
@@ -3477,6 +3492,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       servedBy: {
         select: { firstName: true, lastName: true },
       },
+      // hz:d8f737a3:D6: el panel «Cliente» enseña a la clienta ligada, no la etiqueta. Sólo su nombre (Codex r1 #1).
+      customer: { select: { firstName: true, lastName: true } },
       serviceCharges: true,
       items: {
         include: {
@@ -3523,7 +3540,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, name: true, amount: true, reparto: true },
+        select: { id: true, discountId: true, name: true, amount: true, reparto: true },
       },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
@@ -3602,6 +3619,8 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // The ATTACHED customer (Cliente tab). Additive: the POS needs it to read
     // that customer's loyalty balance for "Recompensas".
     customerId: flattenedOrder.customerId ?? null,
+    // hz:d8f737a3:D6 (visto en la SAMSUNG): tras «Cambiar cliente» la etiqueta seguía con la anterior; el panel lee esto.
+    customerDisplayName: flattenedOrder.customerId ? nombreDeLaClienta(flattenedOrder.customer) : null,
     specialRequests: flattenedOrder.specialRequests,
     covers: flattenedOrder.covers ?? null,
     orderType: flattenedOrder.type,
@@ -3609,6 +3628,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D15: `congeladoPorVales` = la rebaja quedó fija al cobrar vales (Mesas pinta su «Quitar» en gris). Una app vieja lo ignora.
     discounts: (flattenedOrder.orderDiscounts || []).map((d: any) => ({
       id: d.id,
+      discountId: d.discountId ?? null,
       name: d.name,
       amount: Number(d.amount),
       congeladoPorVales: esFilaDeValeV7(d.reparto),
@@ -4429,7 +4449,7 @@ export async function removeOrderDiscountInTransaction(
    * `porAnulacion` (S9): lo pide quien anula (`devolverCanjesDeVentaAnuladaEnTx`); bloquea sin el rechazo de cuenta cancelada de
    * `bloquearCuentaParaEditar`.
    * `abonosDeSaldoSeRegresanEnEstaTx`: sólo «Regresar saldo y cancelar» (deuda P1, 31-oct): sus abonos de saldo se regresan en ESTA
-   * transacción, así que un canje de una cuenta `PARTIAL` sí se puede quitar. `PAID` sigue rechazada siempre.
+   * transacción, así que su anulación sí quita un canje de una cuenta `PARTIAL`. `PAID` sigue rechazada siempre.
    */
   opciones: { porAnulacion?: true; abonosDeSaldoSeRegresanEnEstaTx?: boolean } = {},
 ) {
@@ -4474,8 +4494,23 @@ export async function removeOrderDiscountInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cambios de descuento')
-  if (order.paymentStatus === 'PAID' || (order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx)) {
-    throw new BadRequestError('No se puede modificar una orden ya pagada')
+  if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede modificar una orden ya pagada')
+  if (order.paymentStatus === 'PARTIAL' && !opciones.abonosDeSaldoSeRegresanEnEstaTx) {
+    // hz:26a49023:D1: sólo el aviso depende de los cobros. La cuenta vieja con el pago sólo en el resumen sigue con «ya pagada»: sus
+    // cobros no lo respaldan y el saldo que lee el POS no lo vería (Codex D6 r1 #1). Sin abono y en $0, el pago se devolvió y la cuenta
+    // volvió a deber (D19).
+    const abono = await abonoDeLaCuentaEnTx(tx, venueId, order)
+    if (!abono && cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
+    // hz:26a49023:D6 (founder, 10-dic, «B»): con un abono, «Quitar» del POS sí se deja, como en la TPV: lo pagado se conserva y, si
+    // re-derivar los demás baja la cuenta, decide la puerta común de abajo (D3 «D»). El rechazo se queda para una ANULACIÓN y para la
+    // cuenta de un pedido en línea: su precio lo pactó la clienta, y un folio vencido con el abono devuelto sigue abierto (R44; Codex D6
+    // r1 #2 y r2 #2). Así quedan como antes de D6.
+    const esDePedidoEnLinea =
+      !opciones.porAnulacion && (await tx.onlineOrder.findFirst({ where: { orderId, venueId }, select: { id: true } })) !== null
+    if (opciones.porAnulacion || esDePedidoEnLinea) {
+      const texto = abono === 'ABONO' ? CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO : CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO
+      throw new BadRequestError(texto, CUENTA_CON_ABONO)
+    }
   }
 
   const row = await tx.orderDiscount.findFirst({ where: { id: orderDiscountId, orderId } })
@@ -4500,7 +4535,12 @@ export async function removeOrderDiscountInTransaction(
   const impuestoDevuelto = new Prisma.Decimal(row.taxReduction ?? 0)
   if (impuestoDevuelto.gt(0)) await tx.order.update({ where: { id: orderId }, data: { taxAmount: { increment: impuestoDevuelto } } })
   await tx.orderDiscount.delete({ where: { id: row.id } })
-  const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx ? Number(order.tipAmount || 0) : 0
+  // D6: la propina que ya trajeron los cobros se queda en el total, con la lectura del saldo (Codex r1 #3: no la de la cabecera, que el
+  // alta puede anotar antes de cobrar). Se lee siempre: un cobro ya guardado puede tener la cabecera todavía en PENDING (vales, Codex
+  // r3 #1); sin cobros es 0. «Regresar saldo» sigue con la cabecera: sus abonos se regresan aquí mismo.
+  const propinaYaCobrada = opciones.abonosDeSaldoSeRegresanEnEstaTx
+    ? Number(order.tipAmount || 0)
+    : (await propinaCobradaEnTx(tx, venueId, order)).toNumber()
   // D3 «D»: si re-derivar los demás BAJA la cuenta, la puerta común decide (lo cobrado, la terminal). «Antes» es la cabecera leída arriba,
   // antes de devolver el impuesto de la fila. Una anulación no pasa por ella: la cuenta se cancela y su total ya no se cobra.
   const puerta = opciones.porAnulacion ? undefined : { venueId, antesSinPropina: totalSinPropinaDeLaCabecera(order) }
@@ -4765,7 +4805,8 @@ export async function splitOrderItemsInTransaction(
   }
   // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
   if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
-    throw new BadRequestError('No se puede separar una cuenta ya pagada')
+    // hz:26a49023:D7: con un abono la cuenta todavía debe; sólo PAID dice «ya pagada». Lo que se rechaza no cambia.
+    throw new BadRequestError(source.paymentStatus === 'PAID' ? 'No se puede separar una cuenta ya pagada' : CUENTA_CON_COBRO_SIN_SEPARAR)
   }
   // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
   rechazarSiLaCuentaTieneVales(source)
@@ -4979,7 +5020,8 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   }
   // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja.
   if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
-    throw new BadRequestError('No se puede dividir una cuenta ya pagada')
+    // hz:26a49023:D7: con un abono la cuenta todavía debe; sólo PAID dice «ya pagada». Lo que se rechaza no cambia.
+    throw new BadRequestError(source.paymentStatus === 'PAID' ? 'No se puede dividir una cuenta ya pagada' : CUENTA_CON_COBRO_SIN_DIVIDIR)
   }
   // 🔴 R14-1: una cuenta con vales de mostrador no se divide por puesto (mismo guarda que separar).
   rechazarSiLaCuentaTieneVales(source)
@@ -6554,7 +6596,7 @@ export async function registrarAbonoEnTx(
   }
 
   if (resolvedTender && !resolvedTender.tenderCaptureTip && tipDecimal > 0) {
-    throw new BadRequestError(`El tipo de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
+    throw new BadRequestError(`La forma de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
   }
   // Redondeo de efectivo: si el servidor recortó el cobro (otro aparato abonó en el mismo instante), el cajón recibe lo retenido + r,
   // nunca menos de 0; el `r` que se guarda es ése (asiento, cortes y conciliación leen la misma cifra).

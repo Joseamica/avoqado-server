@@ -111,11 +111,13 @@ jobs:
         run: npm run lint -- --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content
 
       - name: 🔍 TypeScript compilation check
-        # El chequeo completo ya no cabe en un proceso (runner público de 16 GB): `npm run typecheck` lo corre en dos mitades
-        # seguidas (tsconfig.typecheck-a.json y -b.json) que juntas revisan lo mismo: src, prisma, tests/ y scripts/.
+        # El chequeo completo ya no cabe en un proceso (runner público de 16 GB): `npm run typecheck` lo corre en 4 partes
+        # (tsconfig.typecheck-*.json) que juntas revisan lo mismo: src, prisma, tests/ y scripts/. Aquí van las 2 de
+        # integración y en el job de unitarias las otras 2 (hz:77bc0e80:D62): así el CI no tarda más que con 2 mitades.
+        # Cada parte imprime su «Memory used»; el tope es 14 GB y el piso (sólo src) ya pesa 8.9 GB.
         # La memoria vive SÓLO en el script de npm (hz:87f4b879:D3): el 8-nov se subió aquí y no allá, y `npm run typecheck`
         # (avq-verify, pre-deploy-check.sh, fly-deploy.yml) se quedaba sin memoria.
-        run: npm run typecheck
+        run: npm run typecheck:integracion
 
       # S5b (red por traba): ninguna escritura de beneficios con un `tx` que no venga de withDeadlockRetry. Paso aparte: no toca los
       # shards de las unitarias, Jest ni CRONOMETRO. Lleva la memoria del typecheck dentro del propio script de npm.
@@ -152,9 +154,14 @@ jobs:
               -c "CREATE DATABASE avoqado_h1a_test_20260808_$w TEMPLATE avoqado_h1a_test_20260808"
           done
           PESADAS='tests/integration/exchanges/exchange(R7|Batch)\.integration\.test\.ts$'
+          # Los casos de dinero leen TODA la base (el vigilante y la bandeja del SUPERADMIN no se filtran por negocio) y sus
+          # pruebas la suponen vacía: en una copia por proceso veían lo que dejaron los archivos anteriores y fallaban con el
+          # producto sano (hz:19aedcbb:D4). Corren solas, primero, en la base limpia (la de arriba sólo la tocan las PESADAS).
+          SOLAS_LIMPIAS='tests/integration/(moneyCases/detectores|superadmin/moneyCases)\.integration\.test\.ts$'
           CI_DB_POR_PROCESO=1 npx jest --selectProjects=integration --maxWorkers=4 --detectOpenHandles=false --workerIdleMemoryLimit=2GB \
             --testPathIgnorePatterns='tests/integration/master-catalog/h1a-migration(?:-(?:lock-safety|replay))?\.integration\.test\.ts$' \
-            --testPathIgnorePatterns="$PESADAS"
+            --testPathIgnorePatterns="$PESADAS" --testPathIgnorePatterns="$SOLAS_LIMPIAS"
+          npx jest --selectProjects=integration --runInBand --detectOpenHandles=false --testPathPattern="$SOLAS_LIMPIAS"
           npx jest --selectProjects=integration --runInBand --detectOpenHandles=false "$PESADAS"
         env:
           ACCESS_TOKEN_SECRET: test-access-token-secret
@@ -214,6 +221,11 @@ jobs:
 
       - name: 🗄️ Generate Prisma Client
         run: npx prisma generate
+
+      # Las 2 partes de unitarias de `npm run typecheck` (las de integración van en test-and-build). Van aquí porque este
+      # job termina ~30 min antes que test-and-build: así el CI no se alarga (hz:77bc0e80:D62).
+      - name: 🔍 TypeScript compilation check (pruebas unitarias)
+        run: npm run typecheck:unitarias
 
       - name: 💾 Restore Jest cache
         uses: actions/cache@v4

@@ -12,6 +12,7 @@ import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { crearLoteEnTx, deductStockFIFOInTx } from '../dashboard/fifoBatch.service'
 import { centavos, interruptorDeLotes } from '../inventory/importeDelLote'
 import { rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
+import { CANTIDAD_INVALIDA } from '../shared/renglonDeCompra'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { logAction } from '../dashboard/activity-log.service'
 import { computeInventoryAvailability } from '../dashboard/product.dashboard.service'
@@ -524,6 +525,13 @@ export async function updateStockCount(
   const envio = validarEnvio(writeId, writeSeq, expectedRevision)
   // D10: «ahora» se toma al llegar, antes de esperar el candado: la edad que manda el aparato se mide hasta aquí.
   const llegada = new Date()
+  // hz:3c1c30f5:D1 — la forma, antes de todo: una cantidad vacía o con letras llegaba a Prisma y salía 500 «error del servidor».
+  // Con el interruptor de lotes apagado o prendido, 400 con qué está mal. Un número en texto («2») sigue valiendo, como antes.
+  if (!Array.isArray(items)) throw new BadRequestError('Faltan las líneas del conteo')
+  if (items.some(item => typeof item?.id !== 'string' || !item.id)) throw new BadRequestError('Cada línea del conteo necesita su id')
+  // Estricto (Codex r1 #1): un número finito o un texto de dígitos. Decimal.js leía «0x10» como 16 y Prisma lo rechazaba (500).
+  const esCantidad = (c: unknown) => (typeof c === 'number' ? Number.isFinite(c) : typeof c === 'string' && /^-?\d+(\.\d+)?$/.test(c))
+  if (items.some(item => !esCantidad(item.counted))) throw new BadRequestError(CANTIDAD_INVALIDA)
   // Un conteo físico no puede ser negativo: nadie cuenta "menos siete
   // cervezas" en el anaquel. (El DELTA del ajuste sí puede serlo — contaste
   // menos de lo que el sistema creía; lo CONTADO, no.) Sin este guard, una

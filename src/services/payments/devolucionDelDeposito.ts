@@ -175,11 +175,16 @@ async function avisarQueTarda(r: { id: string; venueId: string; confirmationCode
   const destinatarios = await duenosYGerentes(r.venueId)
   // Codex r11 #7: sin nadie a quién avisar no hay «ya se avisó»; el siguiente intento lo vuelve a probar.
   if (destinatarios.length === 0) return
-  const title = `La devolución del depósito de ${r.confirmationCode} está tardando`
+  const title = `El reembolso del depósito de ${r.confirmationCode} está tardando`
   const message =
-    'Stripe no ha confirmado la devolución. Avoqado la sigue intentando sola y la reserva dirá «Reembolsado» en cuanto quede; ' +
-    'no la devuelvas por otro lado. Si en un par de días sigue igual, avísale a soporte.'
+    'Stripe no ha confirmado el reembolso. Avoqado lo sigue intentando solo y la reserva dirá «Reembolsado» en cuanto quede; ' +
+    'no lo devuelvas por otro lado. Si en un par de días sigue igual, avísale a soporte.'
   const creadas = await prisma.$transaction(async tx => {
+    // hz:cf0cb7d8:D5 (Codex r1 #2 y r2 #2 de la bandeja): sólo si la reserva SIGUE «en proceso», leída con la misma fila que toma el
+    // «reembolsado»: si otra escritura ya confirmó la devolución, aquí no se abre un caso por un dinero ya devuelto ni se avisa.
+    const sigue = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Reservation" WHERE id = ${r.id} AND "refundStatus" = 'PENDING' AND "depositStatus" = 'PAID' FOR UPDATE`
+    if (sigue.length === 0) return []
     const marca = await tx.moneyAnomaly.createMany({
       data: [
         {
@@ -249,7 +254,7 @@ async function intentar(
   intento: number,
 ): Promise<Desenlace> {
   const merchant = await comercioDelDeposito(r)
-  if (!merchant) return { estado: 'FAILED', ref: null, motivo: 'El negocio no tiene una cuenta de Stripe activa para devolver el depósito' }
+  if (!merchant) return { estado: 'FAILED', ref: null, motivo: 'El negocio no tiene una cuenta de Stripe activa para reembolsar el depósito' }
   const provider = getProvider(merchant)
   const paymentIntentId = r.depositProcessorRef!
   try {
@@ -257,7 +262,7 @@ async function intentar(
       const leida = await provider.getRefund(merchant, r.refundProcessorRef)
       if (leida.status === 'SUCCEEDED') return { estado: 'SUCCEEDED', ref: leida.refundId }
       if (leida.status === 'PENDING') return { estado: 'PENDING', ref: leida.refundId, motivo: null }
-      return { estado: 'FAILED', ref: leida.refundId, motivo: leida.failureReason ?? 'Stripe no pudo completar la devolución' }
+      return { estado: 'FAILED', ref: leida.refundId, motivo: leida.failureReason ?? 'Stripe no pudo completar el reembolso' }
     }
     const nuestras = (await provider.listRefunds(merchant, paymentIntentId)).filter(
       d => d.metadata?.reservationId === r.id && (d.status === 'SUCCEEDED' || d.status === 'PENDING'),
@@ -276,7 +281,7 @@ async function intentar(
     })
     if (nueva.status === 'SUCCEEDED') return { estado: 'SUCCEEDED', ref: nueva.refundId }
     if (nueva.status === 'PENDING') return { estado: 'PENDING', ref: nueva.refundId, motivo: null }
-    return { estado: 'FAILED', ref: nueva.refundId, motivo: 'Stripe rechazó la devolución' }
+    return { estado: 'FAILED', ref: nueva.refundId, motivo: 'Stripe rechazó el reembolso' }
   } catch (e: any) {
     if (e?.code === 'charge_already_refunded') return { estado: 'SUCCEEDED', ref: null }
     const motivo = String(e?.message ?? 'Error de Stripe').slice(0, 500)

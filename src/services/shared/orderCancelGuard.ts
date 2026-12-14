@@ -120,7 +120,7 @@ export async function assertNoLiveTerminalCharge(
   }
 }
 
-export const MENSAJE_CUENTA_DE_MESA = 'Esta cuenta es de una mesa: anúlala desde el POS, en la mesa («Anular cuenta»).'
+export const MENSAJE_CUENTA_DE_MESA = 'Esta cuenta es de una mesa: cancélala desde el POS, en la mesa («Cancelar cuenta»).'
 
 /** 🔴 `cancelExchange` reconoce estos dos rechazos por su texto exacto: usa las constantes, no copies la frase. */
 /**

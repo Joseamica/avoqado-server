@@ -30,7 +30,7 @@ function planSentence(t: ReturnType<typeof template>, state: PlanState, origin: 
       ? `No pudimos cobrar tu plan. Actualiza tu método de pago antes del ${t.date(state.gracePeriodEndsAt)} para no perderlo.`
       : 'No pudimos cobrar tu plan. Actualiza tu método de pago para no perderlo.'
   if (origin.kind === 'CONTRACT' && origin.paymentIssue)
-    return 'Una devolución o disputa afectó el pago de esta compra. Estamos revisando su acceso. Las funciones pagadas por otras compras se conservan.'
+    return 'Un reembolso o una disputa afectó el pago de esta compra. Estamos revisando su acceso. Las funciones pagadas por otras compras se conservan.'
   // T-F16 (`TRIAL_ENDS_FREE` del panel): la prueba termina sin cobrar y hay un Básico publicado; un contrato del Básico le gana
   if (state.trialModality === 'ENDS_FREE' && state.basicOffer && !state.basicPlan) {
     const ends = state.trialEndsAt ?? origin.cancelAt ?? origin.currentPeriodEnd

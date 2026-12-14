@@ -18,6 +18,11 @@ import { rejectPurchaseOrder, submitForApproval } from '@/services/dashboard/pur
 import { getPendingPurchaseOrders, getPurchaseOrders } from '@/controllers/dashboard/inventory/purchaseOrder.controller'
 import { checkPermission, staffHasPermissionInVenue } from '@/middlewares/checkPermission.middleware'
 import { registerInventoryTools } from '@/mcp/tools/inventory'
+import { registerProcurementTools } from '@/mcp/tools/procurement'
+import { configureToolCatalog } from '@/mcp/catalog'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { McpScope } from '@/mcp/scope'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { listaExacta } from '../../__helpers__/listaExacta'
@@ -555,7 +560,7 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     it('🔴 del borrador al importe sellado: $216 se sella tal cual y el tope se revisa otra vez al sellar con el IVA de cada renglón', async () => {
       const n = await tortillaYDetergente()
       await correr(n.venueId, { enabled: true, dailyCapMxn: 216, minUrgency: 'LOW' }, reordenPremium)
-      const { id, reviewKey, review } = await ficha(n.venueId)
+      const { id, review } = await ficha(n.venueId)
       expect([review.subtotal, review.tax, review.total]).toEqual(['200.00', '16.00', '216.00'])
       const gerente = await crearGerente(n.venueId)
 
@@ -2347,6 +2352,76 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     },
   )
 
+  // hz:db2bd45c:D5: «Reenviar correo» pedido al asistente pasa por el catálogo REAL del MCP (vista previa → confirmar), no sólo por
+  // la herramienta suelta. Antes el catálogo le quitaba su token al confirmar y el correo nunca salía.
+  it('d5: el asistente reenvía el correo por el catálogo real: una vista previa y UN correo al confirmar', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, configR20, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+    await prisma.supplier.update({ where: { id: n.supplierId }, data: { email: 'asistente@example.invalid' } })
+    correo.mockImplementation(sendThroughResend)
+    mockResendSend.mockResolvedValue({ data: { id: 'qa-mcp-resent' }, error: null })
+
+    const { organizationId } = await prisma.venue.findUniqueOrThrow({ where: { id: n.venueId }, select: { organizationId: true } })
+    const scope = {
+      staffId,
+      activeOrg: organizationId,
+      allowedVenueIds: [n.venueId],
+      scopes: ['mcp:read', 'mcp:write'],
+      perVenueAccess: new Map([
+        [
+          n.venueId,
+          {
+            userId: staffId,
+            organizationId,
+            venueId: n.venueId,
+            role: 'MANAGER',
+            corePermissions: ['inventory:read', 'inventory:update', 'mcp:write'],
+            whiteLabelEnabled: false,
+            enabledFeatures: [],
+            featureAccess: {},
+            featureMetadata: {},
+          },
+        ],
+      ]),
+    } as unknown as McpScope
+    const server = new McpServer({ name: 'd5', version: '1' })
+    configureToolCatalog(server, scope, 'manual')
+    registerProcurementTools(server, scope)
+    const client = new Client({ name: 'd5', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    await Promise.all([server.connect(a), client.connect(b)])
+    const call = async (args: Record<string, unknown>) =>
+      JSON.parse(((await client.callTool({ name: 'resend_purchase_order_email', arguments: args })) as any).content[0].text)
+    try {
+      const preview = await call({ venueId: n.venueId, purchaseOrderId: id })
+      expect(preview).toMatchObject({ requiresConfirmation: true, previewToken: expect.any(String) })
+      expect(mockResendSend).not.toHaveBeenCalled()
+
+      const r = await call({
+        venueId: n.venueId,
+        purchaseOrderId: id,
+        confirm: true,
+        confirmationKey: preview.confirmationKey,
+        previewToken: preview.previewToken,
+      })
+      expect(r).toMatchObject({ ok: true, emailState: 'SENT' })
+      expect(mockResendSend).toHaveBeenCalledTimes(1)
+      expect(mockResendSend.mock.calls[0][0]).toMatchObject({ to: 'asistente@example.invalid' })
+      expect(mockResendSend.mock.calls[0][1]).toEqual({ idempotencyKey: preview.confirmationKey })
+      expect(
+        await prisma.activityLog.count({
+          where: { venueId: n.venueId, staffId, entityId: id, action: 'AUTO_REORDER_EMAIL_RESEND_REQUESTED' },
+        }),
+      ).toBe(1)
+    } finally {
+      await client.close()
+      await server.close()
+    }
+  })
+
   it.each(['lost response', 'before contacting Resend', 'double click'] as const)(
     'r31-1: the same confirmation recovers the provider result after %s',
     async scenario => {
@@ -2391,6 +2466,36 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
       ).toBe(1)
     },
   )
+
+  // D56 (hz:77bc0e80:D56, #7 y #16): un rechazo en el reintento no despeja el envío en duda, y el resultado queda en la bitácora.
+  it('d56: a refusal on the retry keeps the first send in doubt, and each outcome is logged', async () => {
+    const n = await negocioConDescuentoPorVolumen()
+    await correr(n.venueId, configR20, reordenPremium)
+    const { id, reviewKey } = await ficha(n.venueId)
+    const staffId = await crearGerente(n.venueId)
+    await confirmarSinPrimerEnvio(n.venueId, id, staffId, reviewKey)
+    const key = randomUUID()
+    const send = () => resendAutoReorderEmail(n.venueId, id, staffId, key)
+    jest.mocked(logAction).mockClear()
+    correo.mockResolvedValueOnce({ ok: false, transient: true, errorCode: 'timeout' })
+    await expect(send()).resolves.toMatchObject({ state: 'FAILED', uncertain: true })
+    correo.mockResolvedValueOnce({ ok: false, transient: false, statusCode: 403, errorCode: 'validation_error' })
+    await expect(send()).resolves.toMatchObject({ state: 'FAILED', uncertain: true })
+    await expect(send()).resolves.toEqual({ state: 'SENT' })
+
+    const resultados = jest
+      .mocked(logAction)
+      .mock.calls.map(([entry]) => entry)
+      .filter(entry => entry.action === 'AUTO_REORDER_EMAIL_RESEND_RESULT')
+    expect(resultados).toHaveLength(3)
+    expect(resultados[2]).toMatchObject({
+      venueId: n.venueId,
+      staffId,
+      entity: 'PurchaseOrder',
+      entityId: id,
+      data: { confirmationKey: key, state: 'SENT' },
+    })
+  })
 
   it.each(['expired key', 'changed address'] as const)('r31-1: protects a prior attempt from %s', async change => {
     const n = await negocioConDescuentoPorVolumen()

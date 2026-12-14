@@ -151,6 +151,38 @@ describe('organization ActivityLog queries', () => {
   })
 })
 
+describe('catalog audit sees only catalog rows (hz:b18b3ed3:D3)', () => {
+  it('adds the action prefix as its own AND group, so search and filters cannot widen it', () => {
+    const where = buildOrganizationActivityLogWhere(
+      { organizationId: ORGANIZATION_ID, actionPrefix: 'CATALOG_', action: 'PAYMENT_COMPLETED', search: 'pago' },
+      VENUE_IDS,
+    )
+    expect(where.AND).toEqual(expect.arrayContaining([{ action: { startsWith: 'CATALOG_' } }, { action: 'PAYMENT_COMPLETED' }]))
+  })
+
+  it('the list and its count use the prefix', async () => {
+    await queryActivityLogs({ organizationId: ORGANIZATION_ID, actionPrefix: 'CATALOG_' })
+    expect(mockPrisma.activityLog.count.mock.calls[0][0].where.AND).toContainEqual({ action: { startsWith: 'CATALOG_' } })
+    expect(mockPrisma.activityLog.findMany.mock.calls[0][0].where.AND).toContainEqual({ action: { startsWith: 'CATALOG_' } })
+  })
+
+  it('the action dropdown only offers catalog actions when asked with the prefix', async () => {
+    mockPrisma.activityLog.findMany.mockResolvedValue([{ action: 'CATALOG_ITEM_CREATED' }])
+    await getDistinctActions(ORGANIZATION_ID, 'CATALOG_')
+    expect(mockPrisma.activityLog.findMany.mock.calls[0][0].where).toEqual({
+      AND: [
+        { OR: [{ organizationId: ORGANIZATION_ID }, { organizationId: null, venueId: { in: VENUE_IDS } }] },
+        { action: { startsWith: 'CATALOG_' } },
+      ],
+    })
+  })
+
+  it('without a prefix the organization log keeps seeing every action', () => {
+    const where = buildOrganizationActivityLogWhere({ organizationId: ORGANIZATION_ID }, VENUE_IDS)
+    expect(JSON.stringify(where)).not.toContain('startsWith')
+  })
+})
+
 describe('legacy logAction compatibility', () => {
   it('remains best-effort and resolves when its global ActivityLog insert fails', async () => {
     mockPrisma.activityLog.create.mockRejectedValue(new Error('legacy audit unavailable'))

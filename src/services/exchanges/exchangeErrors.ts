@@ -33,13 +33,13 @@ export function itemNotReturnable(reason: LineBlockReason, orderItemId: string |
     NOT_MERCHANDISE: 'Las citas, clases, eventos y productos digitales no se cambian.',
     GIFT_CARD_SALE: 'Las tarjetas de regalo no se cambian; se cancelan desde su propia opción.',
     DELIVERY_PLATFORM: 'Los pedidos de plataformas se cambian en la plataforma.',
-    NOT_ATTRIBUTABLE: 'No se puede saber cuánto se cobró por este artículo; haz una devolución por importe.',
+    NOT_ATTRIBUTABLE: 'No se puede saber cuánto se cobró por este artículo; haz un reembolso por importe.',
     SOLD_BY_WEIGHT: 'Los productos por peso no se cambian.',
     NOT_PAID: 'Esta venta no está cobrada.',
     NOTHING_LEFT_TO_REFUND: 'De esta venta ya no queda dinero por devolver para estos artículos.',
     SERIALIZED_ITEM: 'Los artículos con número de serie no se cambian.',
     ONLINE_CARD:
-      'Este pedido se pagó con tarjeta en línea y no admite Cambio. Para regresarle su dinero a la clienta, usa la devolución del pedido.',
+      'Este pedido se pagó con tarjeta en línea y no admite Cambio. Para regresarle su dinero a la clienta, usa el reembolso del pedido.',
   }
   // D661: el dinero de un pedido «Nadie» pagado con tarjeta en línea sólo regresa por la devolución del pedido; no es un renglón: 409.
   if (reason === 'ONLINE_CARD') throw new ExchangeError('EXCHANGE_NOT_FOR_ONLINE_CARD', messages[reason], 409, { orderItemId, reason })

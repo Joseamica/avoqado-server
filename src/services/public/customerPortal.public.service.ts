@@ -36,6 +36,7 @@ import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
 import { normalizarTelefonoMx, phonesMatch } from '@/utils/phone'
 import { errorIlimitado } from '@/services/credits/ilimitado'
 import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import { apartarReto, consumirReto, requestOtp } from '@/services/public/otpAuth.public.service'
 import { fichaConContacto, repetirSiChoca, tapar, type SesionEmitida } from '@/services/public/sesionDeCliente.service'
 
@@ -350,7 +351,7 @@ function reservasPorContactoProbado(customer: { phone: string | null }, contacto
             ],
           },
         }
-      : { guestEmail: { equals: c.valor, mode: 'insensitive' as const } },
+      : { guestEmail: mismoCorreo(c.valor) },
   )
 }
 

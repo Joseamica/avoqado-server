@@ -15,6 +15,7 @@ import prisma from '../utils/prismaClient'
 import emailService from '../services/email.service'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { escapeHtml } from '../controllers/public/publicHtml'
 
 // ─── Types ───
 
@@ -437,7 +438,7 @@ export class VenueCommissionSettlementJob {
       .map(
         r => `
       <tr>
-        <td style="padding:8px 12px;border-bottom:1px solid #eee">${r.venueName}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #eee">${escapeHtml(r.venueName)}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee;font-family:monospace;font-size:11px">${r.tpvSerial}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee">${CARD_TYPE_LABELS[r.cardType] || r.cardType}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:center">${r.txCount}</td>
@@ -460,7 +461,7 @@ export class VenueCommissionSettlementJob {
       .map(
         v => `
       <tr>
-        <td style="padding:8px 12px;border-bottom:1px solid #eee;font-weight:600">${v.venueName}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #eee;font-weight:600">${escapeHtml(v.venueName)}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee;font-family:monospace;font-size:11px">${v.tpvSerial}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:center;font-size:11px">${v.referredBy === 'EXTERNAL' ? 'AVO 70/MG 30' : 'AVO 30/MG 70'}</td>
         <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:center">${v.txCount}</td>
@@ -482,7 +483,7 @@ export class VenueCommissionSettlementJob {
 <div style="max-width:1100px;margin:0 auto;padding:24px">
 
   <div style="background:#2d1b69;color:white;padding:24px 32px;border-radius:12px 12px 0 0">
-    <h1 style="margin:0;font-size:20px">Comisiones por Venue — ${aggregatorName}</h1>
+    <h1 style="margin:0;font-size:20px">Comisiones por Venue — ${escapeHtml(aggregatorName)}</h1>
     <p style="margin:4px 0 0;opacity:0.8;font-size:14px">Liquidación ${settlementDate}</p>
     <p style="margin:4px 0 0;opacity:0.7;font-size:12px">Déb/Créd: transacciones del ${dcDateStr} (D+1) &nbsp;|&nbsp; AMEX/Intl: transacciones del ${aiDateStr} (D+3)</p>
   </div>

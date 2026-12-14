@@ -16,6 +16,7 @@ import { wasteHistoryFields } from './productInventory.service'
 import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializableRetry'
 import { sendLowStockAlertNotification } from './notification.service'
 import { logAction } from './activity-log.service'
+import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { tarifaVigente } from './supplier.service'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
 import { TEMPERATURA_NO_ES_UNIDAD_DE_INSUMO, esUnidadDeTemperatura } from '../shared/renglonDeCompra'
@@ -633,14 +634,37 @@ export async function deleteRawMaterial(venueId: string, rawMaterialId: string, 
     )
   }
 
-  // Soft delete: set deletedAt timestamp instead of actually deleting
-  await prisma.rawMaterial.update({
-    where: { id: rawMaterialId },
-    data: {
-      deletedAt: new Date(),
-      deletedBy: staffId,
-      active: false, // Also mark as inactive
-    },
+  // hz:e178c47d:D1: con una compra en camino, borrarlo escondía la mercancía al recibirla (el saldo y su costo quedaban en un insumo
+  // que ya no se ve). «Abierta» es la misma que el aviso de «ya pedido». Se importa al usarse: ese módulo carga el de compras.
+  // Codex r1 #2: el insumo se bloquea ANTES de mirar las compras y el borrado va en la misma transacción. Toda recepción de compra
+  // toma ese candado y relee el borrado (`crearLoteEnTx`, `applyItemReceiveStatusInTx`): la que ganó ya se ve aquí; la que llega
+  // después espera y contesta 409.
+  const { pedidoEnOrdenesAbiertas } = await import('./purchaseOrderOnOrder.service')
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
+    const enCamino = (await pedidoEnOrdenesAbiertas(venueId, { rawMaterialIds: [rawMaterialId] }, tx))[0]
+    if (enCamino && enCamino.totalDeOrdenes > 0) {
+      // Una orden puede traerlo en dos unidades (dos filas, mismo folio): el aviso no repite folios y el resto cuenta órdenes (r1 #6).
+      const folios = [...new Set(enCamino.ordenes.map(o => o.orderNumber))]
+      const resto = enCamino.totalDeOrdenes - folios.length
+      const donde =
+        enCamino.totalDeOrdenes === 1
+          ? `viene en la orden ${folios[0]} (${etiquetaDelEstadoDeLaOrden(enCamino.ordenes[0].status)})`
+          : `viene en ${enCamino.totalDeOrdenes} órdenes abiertas (${folios.join(', ')}${resto > 0 ? ` y ${resto} más` : ''})`
+      throw new BadRequestError(
+        `No se puede borrar «${existing.name}»: ${donde}. Recíbela, márcalo «No se tramitará» o quítalo de la orden antes de borrarlo.`,
+      )
+    }
+
+    // Soft delete: set deletedAt timestamp instead of actually deleting
+    await tx.rawMaterial.update({
+      where: { id: rawMaterialId },
+      data: {
+        deletedAt: new Date(),
+        deletedBy: staffId,
+        active: false, // Also mark as inactive
+      },
+    })
   })
 
   logAction({

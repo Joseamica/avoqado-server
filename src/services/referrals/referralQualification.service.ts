@@ -92,6 +92,15 @@ async function resolveCodePrefix(tx: Prisma.TransactionClient, venueId: string, 
 }
 
 /**
+ * hz:d8f737a3:D4: el NOMBRE del premio viaja a las bitácoras (las leen puestos sin acceso a clientas) y al ticket: no lleva datos
+ * de la persona. De quién es va en la descripción (Descuentos) y, de verdad, en su `CustomerDiscount`.
+ */
+function textosDelPremio(titulo: string, percent: Prisma.Decimal, input: EmitTierRewardsInput) {
+  const quien = [input.customer.firstName, input.customer.lastName].filter(Boolean).join(' ')
+  return { name: `${titulo} ${percent.toString()} %`, description: quien ? `De ${quien} · premio de nivel ${input.tierLevel}` : null }
+}
+
+/**
  * Mint a PERCENT_COUPON bundle: Discount (one-time, ORDER scope) +
  * CustomerDiscount (referrer's entitlement) + CouponCode (shareable
  * string). Same shape as the pre-Task-4 single-coupon `emitTierReward`.
@@ -109,13 +118,12 @@ async function mintPercentCoupon(
   const customerShort = input.customer.id.slice(-6).toUpperCase()
   const validUntil = new Date()
   validUntil.setUTCDate(validUntil.getUTCDate() + input.config.rewardCouponExpiryDays)
-  const referrerName = [input.customer.firstName, input.customer.lastName].filter(Boolean).join(' ') || 'customer'
   const percent = tierReward.rewardPercent != null ? new Prisma.Decimal(tierReward.rewardPercent) : new Prisma.Decimal(0)
 
   const discount = await tx.discount.create({
     data: {
       venueId: input.venueId,
-      name: `Referral TIER_${input.tierLevel} reward — ${referrerName}`,
+      ...textosDelPremio('Premio de referidos', percent, input),
       type: 'PERCENTAGE',
       value: percent,
       scope: 'ORDER',
@@ -162,13 +170,12 @@ async function mintPercentCoupon(
  * to redeem, it just always applies.
  */
 async function mintPermanentDiscount(tx: TxConReintento, input: EmitTierRewardsInput, tierReward: ReferralTierReward): Promise<Discount> {
-  const referrerName = [input.customer.firstName, input.customer.lastName].filter(Boolean).join(' ') || 'customer'
   const percent = tierReward.rewardPercent != null ? new Prisma.Decimal(tierReward.rewardPercent) : new Prisma.Decimal(0)
 
   const discount = await tx.discount.create({
     data: {
       venueId: input.venueId,
-      name: `Referral TIER_${input.tierLevel} permanent discount — ${referrerName}`,
+      ...textosDelPremio('Descuento permanente por referidos', percent, input),
       type: 'PERCENTAGE',
       value: percent,
       scope: 'ORDER',

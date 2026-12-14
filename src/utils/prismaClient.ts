@@ -4,6 +4,7 @@ import { extensionCancellableReads, extensionCancellableTransactions } from './r
 import { buildDatasourceUrl } from './datasourceUrl'
 import { extensionAparatoDelPos } from './aparatoDelPos'
 import { extensionVentasApagadas } from './ventasApagadas'
+import { SIN_DOCUMENTOS_KYC } from './documentosKyc'
 
 /**
  * Prisma Client Singleton
@@ -40,8 +41,18 @@ const datasourceUrl = buildDatasourceUrl()
 // prendidos y la carga las piden, con `omit: { …: false }`, `select` o SQL.
 const serverOnlyOmit = {
   product: { createdById: true },
-  venue: { catalogGovernanceEnforcedAt: true },
+  // Llaves de Google Business Profile (hz:b82ca1b7:D1): nunca salen en una respuesta; sólo googleBusinessProfile.service las pide con select.
+  // Ligas del KYC y posConfig (hz:9ec1f8a5:D2): tampoco salen; el KYC las pide con omit: CON_DOCUMENTOS_KYC (utils/documentosKyc).
+  venue: {
+    catalogGovernanceEnforcedAt: true,
+    googleAccessToken: true,
+    googleRefreshToken: true,
+    posConfig: true,
+    ...SIN_DOCUMENTOS_KYC,
+  },
   terminal: { deviceDiagnostics: true },
+  // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
+  plantillaDactilar: { plantillasCifradas: true },
   stockBatch: { remainingValue: true },
   interVenueTransferAllocation: { valueDispatched: true },
   rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },

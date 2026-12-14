@@ -2,6 +2,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as paymentDashboardService from '../../services/dashboard/payment.dashboard.service'
+import { cobroConAfiliacionPublica } from '../../utils/afiliacionPublica'
 import * as receiptDashboardService from '../../services/dashboard/receipt.dashboard.service'
 import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '../../services/dashboard/export.helpers'
 
@@ -59,6 +60,7 @@ export async function getPaymentsData(req: Request<{ venueId: string }>, res: Re
 
     res.status(200).json({
       ...paymentsData,
+      data: paymentsData.data.map(cobroConAfiliacionPublica), // afiliación sin secretos y CLABE ****1234 (hz:9ec1f8a5:D5)
       meta: { ...paymentsData.meta, ...(boundedResponse ? { maxPageSize: LIST_PAGE_SIZE_MAX, responseMode: 'paginated-v1' } : {}) },
     })
   } catch (error) {
@@ -102,7 +104,7 @@ export async function getPayment(req: Request<{ venueId: string; paymentId: stri
     const exchange = payment.orderId
       ? (await loadExchangeLinksForOrders(prisma, venueId, [payment.orderId])).get(payment.orderId)
       : undefined
-    res.status(200).json({ ...payment, ...(exchange && { exchange }) })
+    res.status(200).json({ ...cobroConAfiliacionPublica(payment), ...(exchange && { exchange }) })
   } catch (error) {
     next(error)
   }
@@ -231,7 +233,7 @@ export async function updatePayment(
 
     const updatedPayment = await paymentDashboardService.updatePayment(venueId, paymentId, updateData)
 
-    res.status(200).json(updatedPayment)
+    res.status(200).json(cobroConAfiliacionPublica(updatedPayment))
   } catch (error) {
     logger.error('Error updating payment', {
       paymentId: req.params.paymentId,

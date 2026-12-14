@@ -14,6 +14,7 @@ import logger from '../../config/logger'
 import { sendVenueNotification } from './notification.dashboard.service'
 import { filterDeliverableRecipients } from '../../utils/undeliverableEmail'
 import { omitirPorDemo } from '../demo/candadoDemo'
+import { escapeHtml } from '../../controllers/public/publicHtml'
 
 /**
  * Context data for bad review notification
@@ -360,141 +361,74 @@ async function sendBadReviewNotificationEmail(data: BadReviewEmailData): Promise
   try {
     const FROM_EMAIL = process.env.EMAIL_FROM || 'Avoqado <noreply@avoqado.io>'
 
-    // Build star rating visual
-    const filledStars = '★'.repeat(data.rating)
-    const emptyStars = '☆'.repeat(5 - data.rating)
-    const starsHtml = `<span style="color: #f59e0b; font-size: 24px;">${filledStars}</span><span style="color: #d1d5db; font-size: 24px;">${emptyStars}</span>`
+    // Diseño de correos de Avoqado (docs/guides/EMAIL_STANDARDS.md)
+    const logoUrl = 'https://avoqado.io/isotipo.svg'
+    const stars = '★'.repeat(data.rating) + '☆'.repeat(5 - data.rating)
+    const fila = (etiqueta: string, valor: string) =>
+      `<tr><td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;width:160px;font-size:13px;color:#666;">${etiqueta}</td><td style="padding:12px 16px;border-bottom:1px solid #e5e7eb;font-size:14px;color:#000;">${valor}</td></tr>`
+    const seccion = (titulo: string) =>
+      `<h2 style="margin:32px 0 12px;font-size:13px;font-weight:600;color:#666;text-transform:uppercase;letter-spacing:0.5px;">${titulo}</h2>`
 
-    // Build info rows
-    const infoRows: string[] = []
+    const filas = [
+      fila('Calificación', `${stars} ${data.rating} de 5`),
+      data.tableNumber ? fila('Mesa', escapeHtml(data.tableNumber)) : '',
+      data.orderNumber ? fila('Orden', `#${escapeHtml(data.orderNumber)}`) : '',
+      data.customerName ? fila('Cliente', escapeHtml(data.customerName)) : '',
+      data.waiterName ? fila('Atendido por', escapeHtml(data.waiterName)) : '',
+      data.foodRating ? fila('Comida', `${data.foodRating}/5`) : '',
+      data.serviceRating ? fila('Servicio', `${data.serviceRating}/5`) : '',
+      data.ambienceRating ? fila('Ambiente', `${data.ambienceRating}/5`) : '',
+    ].join('')
 
-    if (data.tableNumber) {
-      infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">🪑 Mesa:</td><td style="padding: 8px 0; font-weight: 600;">${data.tableNumber}</td></tr>`,
-      )
-    }
-
-    if (data.orderNumber) {
-      infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">📋 Orden:</td><td style="padding: 8px 0; font-weight: 600;">#${data.orderNumber}</td></tr>`,
-      )
-    }
-
-    if (data.customerName) {
-      infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">👤 Cliente:</td><td style="padding: 8px 0; font-weight: 600;">${data.customerName}</td></tr>`,
-      )
-    }
-
-    if (data.waiterName) {
-      infoRows.push(
-        `<tr><td style="padding: 8px 0; color: #666;">🙋 Atendido por:</td><td style="padding: 8px 0; font-weight: 600;">${data.waiterName}</td></tr>`,
-      )
-    }
-
-    // Build sub-ratings section
-    let subRatingsHtml = ''
-    if (data.foodRating || data.serviceRating || data.ambienceRating) {
-      const subItems: string[] = []
-      if (data.foodRating) {
-        subItems.push(`<span style="margin-right: 15px;">🍽️ Comida: <strong>${data.foodRating}/5</strong></span>`)
-      }
-      if (data.serviceRating) {
-        subItems.push(`<span style="margin-right: 15px;">🙋 Servicio: <strong>${data.serviceRating}/5</strong></span>`)
-      }
-      if (data.ambienceRating) {
-        subItems.push(`<span>✨ Ambiente: <strong>${data.ambienceRating}/5</strong></span>`)
-      }
-      subRatingsHtml = `
-        <div style="background: #fef3c7; padding: 15px; border-radius: 8px; margin: 20px 0;">
-          <p style="margin: 0; font-size: 14px; color: #92400e;">${subItems.join('')}</p>
-        </div>
-      `
-    }
-
-    // Build comment section
-    let commentHtml = ''
-    if (data.comment) {
-      commentHtml = `
-        <div style="background: #fef2f2; border-left: 4px solid #ef4444; padding: 20px; margin: 20px 0; border-radius: 0 8px 8px 0;">
-          <p style="font-size: 14px; margin: 0 0 10px 0; color: #666; font-weight: 600;">💬 Comentario del cliente:</p>
-          <p style="font-size: 16px; margin: 0; color: #333; font-style: italic;">"${data.comment}"</p>
-        </div>
-      `
-    }
+    const commentHtml = data.comment
+      ? `${seccion('Comentario del cliente')}
+      <div style="border:1px solid #e5e7eb;border-radius:8px;padding:16px;font-size:15px;color:#000;white-space:pre-wrap;">${escapeHtml(data.comment)}</div>`
+      : ''
 
     const html = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Calificación baja en ${data.venueName}</title>
-        </head>
-        <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
-          <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
-            <!-- Header with warning style -->
-            <div style="text-align: left; padding: 0 0 20px;">
-              <img src="https://avoqado.io/isotipo.svg" width="32" height="32" alt="Avoqado" style="display: block; margin-bottom: 24px;">
-              <h1 style="color: #000000; margin: 0; font-size: 24px; font-weight: 400;">Calificación Baja Recibida</h1>
-              <p style="color: #fee2e2; margin: 10px 0 0 0; font-size: 16px;">${data.venueName}</p>
-            </div>
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calificación baja en ${escapeHtml(data.venueName)}</title>
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;line-height:1.6;margin:0;padding:0;background-color:#ffffff;color:#000000;">
+  <div style="max-width:600px;margin:0 auto;padding:32px 24px;">
+    <div style="padding-bottom:32px;">
+      <img src="${logoUrl}" alt="Avoqado" width="32" height="32" style="display:inline-block;vertical-align:middle;">
+      <span style="font-size:18px;font-weight:700;color:#000;vertical-align:middle;margin-left:8px;">Avoqado</span>
+    </div>
 
-            <!-- Content -->
-            <div style="padding: 40px 30px;">
-              <!-- Rating display -->
-              <div style="text-align: center; margin-bottom: 30px;">
-                <p style="font-size: 48px; margin: 0;">${starsHtml}</p>
-                <p style="font-size: 24px; font-weight: bold; margin: 10px 0 0 0; color: #dc2626;">${data.rating} de 5 estrellas</p>
-              </div>
+    <h1 style="margin:0 0 8px 0;font-size:28px;font-weight:400;color:#000;line-height:1.2;">Calificación baja recibida</h1>
+    <p style="margin:0 0 24px 0;font-size:14px;color:#666;">${escapeHtml(data.venueName)}</p>
 
-              <!-- Info table -->
-              <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
-                ${infoRows.join('')}
-              </table>
+    <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
+      ${filas}
+    </table>
+    ${commentHtml}
 
-              ${subRatingsHtml}
-              ${commentHtml}
+    <div style="margin:32px 0;">
+      <a href="${data.actionUrl}" style="display:inline-block;background-color:#000000;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;">Ver reseña y responder</a>
+    </div>
+    <p style="margin:0;font-size:13px;color:#666;">Responder rápido a una reseña negativa puede convertir a un cliente insatisfecho en promotor de tu negocio.</p>
 
-              <!-- CTA Button -->
-              <div style="text-align: center; margin: 40px 0;">
-                <a href="${data.actionUrl}"
-                   style="background: #000000;
-                          color: #ffffff;
-                          padding: 12px 24px;
-                          text-decoration: none;
-                          border-radius: 6px;
-                          font-weight: 500;
-                          font-size: 14px;
-                          display: inline-block;
-                          box-shadow: 0 4px 15px rgba(220, 38, 38, 0.4);">
-                  👀 Ver Review y Responder
-                </a>
-              </div>
+    <hr style="border:none;border-top:1px solid #e5e7eb;margin:32px 0;">
 
-              <!-- Tip box -->
-              <div style="background: #f0f9ff; border-left: 4px solid #0ea5e9; padding: 15px; margin: 20px 0; border-radius: 0 8px 8px 0;">
-                <p style="font-size: 13px; margin: 0; color: #0369a1;">
-                  💡 <strong>Tip:</strong> Responder rápidamente a reviews negativas puede convertir clientes insatisfechos en promotores de tu negocio.
-                </p>
-              </div>
-
-              <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
-
-              <!-- Footer -->
-              <p style="font-size: 12px; color: #999; text-align: center; margin: 0;">
-                Notificación automática de Avoqado • Review ID: ${data.reviewId}
-              </p>
-            </div>
-          </div>
-        </body>
-      </html>
-    `
+    <div style="margin-bottom:16px;">
+      <img src="${logoUrl}" alt="Avoqado" width="24" height="24" style="display:inline-block;vertical-align:middle;">
+      <span style="font-size:14px;font-weight:700;color:#000;vertical-align:middle;margin-left:6px;">Avoqado</span>
+    </div>
+    <p style="margin:0 0 8px 0;font-size:12px;color:#999;">Servicios Tecnologicos Avo S.A. de C.V.</p>
+    <p style="margin:0;font-size:12px;color:#999;">Notificación automática · Reseña ${data.reviewId} · <a href="https://avoqado.io/privacy" style="color:#999;">Privacidad</a></p>
+  </div>
+</body>
+</html>`
 
     const text = `
-⚠️ CALIFICACIÓN BAJA RECIBIDA - ${data.venueName}
+CALIFICACIÓN BAJA RECIBIDA - ${data.venueName}
 
-Rating: ${data.rating}/5 estrellas
+Calificación: ${data.rating} de 5
 
 ${data.tableNumber ? `Mesa: ${data.tableNumber}` : ''}
 ${data.orderNumber ? `Orden: #${data.orderNumber}` : ''}
@@ -505,11 +439,12 @@ ${data.foodRating ? `Comida: ${data.foodRating}/5` : ''} ${data.serviceRating ? 
 
 ${data.comment ? `Comentario: "${data.comment}"` : ''}
 
-Ver review y responder: ${data.actionUrl}
+Ver reseña y responder: ${data.actionUrl}
 
 ---
 Notificación automática de Avoqado
-Review ID: ${data.reviewId}
+Reseña ${data.reviewId}
+Servicios Tecnologicos Avo S.A. de C.V.
     `
 
     // Recipients come from the venue's staff, so they carry the same demo/seed
@@ -530,7 +465,7 @@ Review ID: ${data.reviewId}
         resend.emails.send({
           from: FROM_EMAIL,
           to: email,
-          subject: `⚠️ Calificación baja (${data.rating}/5) en ${data.venueName}`,
+          subject: `Calificación baja (${data.rating}/5) en ${data.venueName}`,
           html,
           text,
         }),

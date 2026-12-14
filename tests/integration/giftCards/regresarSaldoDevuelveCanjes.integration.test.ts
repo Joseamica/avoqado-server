@@ -540,19 +540,24 @@ describe('lo que sigue después de cancelar', () => {
   })
 })
 
-describe('la guarda general no se relaja', () => {
-  it('«quitar el descuento» normal sobre una venta con abono se sigue rechazando', async () => {
+describe('la guarda de la cuenta pagada no se relaja', () => {
+  it('hz:26a49023:D6: «quitar el descuento» con un abono se deja, como la TPV: los puntos vuelven y la propina del abono se queda', async () => {
     const c = await cliente(10_000)
     const orderId = await cuenta(c)
     await redeemPointsToOrder(venueId, orderId, c, 1_000, staffId)
     const filaId = (await ventaDe(orderId)).orderDiscounts[0].id
     const t = await tarjeta(1000)
-    await abonar(orderId, t.codigo, 200)
+    await abonar(orderId, t.codigo, 200, 20)
 
-    await expect(removeOrderDiscount(venueId, orderId, filaId, staffId)).rejects.toMatchObject({ statusCode: 400 })
+    await expect(removeOrderDiscount(venueId, orderId, filaId, staffId)).resolves.toBeDefined()
 
-    expect(await puntosDe(c)).toBe(9_000)
-    expect((await ventaDe(orderId)).orderDiscounts).toHaveLength(1)
+    expect(await puntosDe(c)).toBe(10_000)
+    const v = await ventaDe(orderId)
+    expect(v.orderDiscounts).toHaveLength(0)
+    // $1,000 sin el descuento + $20 de propina del abono; cobrado $220 (importe y propina); faltan $800.
+    expect([Number(v.total), Number(v.tipAmount), Number(v.paidAmount), Number(v.remainingBalance)]).toEqual([1020, 20, 220, 800])
+    expect((await getOrder(venueId, orderId)).preBillBalance).toMatchObject({ remainingBalanceCents: 80000 })
+    expect(await saldoDe(t.id)).toBe('780.00')
   })
 
   it('con la opción del camino de regresar saldo, una venta PAID se sigue rechazando', async () => {

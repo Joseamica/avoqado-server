@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { regimenParaElTicket } from '@/services/fiscal/satCatalog'
 import { getReceiptLayout } from './receiptLayout.service'
+import { esLeyendaDeFabricaDelQr, QR_DEFAULT_CAPTION_ANTERIOR } from '@/services/shared/receiptLayout/schema'
 
 /**
  * Las columnas de CADA emisor que consume el recibo. 🔴 La firma fiscal del venue (`venueSignatures.ts`) hashea
@@ -118,6 +119,21 @@ export interface DeviceReceiptPayload {
 }
 
 /**
+ * D2 (hz:abdd85a0:D2, «recibo» → «ticket»): la leyenda de fábrica del QR viaja a los aparatos como la de ANTES. Una app
+ * vieja sólo reconoce ésa como de fábrica: con la nueva la imprimiría tal cual y prometería factura donde el negocio no
+ * factura (el arreglo del 11-sep). Una app nueva cuenta las dos como de fábrica e imprime la de hoy. Una leyenda propia
+ * no se toca.
+ */
+export function leyendaDelQrCompatible(blocks: unknown[]): unknown[] {
+  return blocks.map(b => {
+    const bloque = b as { type?: unknown; caption?: unknown } | null
+    return bloque?.type === 'qr' && typeof bloque.caption === 'string' && esLeyendaDeFabricaDelQr(bloque.caption)
+      ? { ...bloque, caption: QR_DEFAULT_CAPTION_ANTERIOR }
+      : b
+  })
+}
+
+/**
  * Los dos bloques del ticket que viajan a los aparatos, en UNA llamada.
  *
  * 🔴 Tolerante a fallos por diseño: si algo no se puede resolver, el campo se OMITE y la
@@ -131,7 +147,7 @@ async function armarPayloadDelRecibo(venueId: string): Promise<DeviceReceiptPayl
       return null
     }),
     getReceiptLayout(venueId)
-      .then(l => ({ schemaVersion: l.schemaVersion, revision: l.revision, blocks: l.blocks as unknown[] }))
+      .then(l => ({ schemaVersion: l.schemaVersion, revision: l.revision, blocks: leyendaDelQrCompatible(l.blocks as unknown[]) }))
       .catch(error => {
         logger.error('No se pudo resolver el diseño del ticket; la respuesta sale sin receiptLayout', { venueId, error })
         return null

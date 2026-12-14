@@ -11,7 +11,7 @@ roles:
   - MANAGER
 lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
-sourceRef: 484706674fe67844194a6f42a376bc132050e557
+sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
 relatedArticles:
   - gestionar-terminales
   - asignar-permisos-roles
@@ -32,6 +32,7 @@ keywords:
   - no supimos si se guardó
   - pide abrir caja al cobrar
   - efectivo de un aparato sin caja
+  - turnos de caja
 ---
 
 ## Antes de empezar
@@ -39,7 +40,7 @@ keywords:
 Cada punto de venta (tablet o computadora) y cada terminal de cobro cobra su efectivo en una caja. De fábrica todos usan la **Caja principal**. En la ficha del aparato puedes cambiarlo:
 
 - **Caja principal**: el efectivo de ese aparato entra a la caja de siempre.
-- **Ninguna**: el punto de venta no pide abrir caja y no maneja efectivo. Si aun así cobra en efectivo, ese dinero no entra a ningún corte: en el panel lo ves en **Efectivo sin corte** (al final de **Ventas > Turnos de caja**) y en el punto de venta, en la fila **Sin caja** del **Cierre del día**. Sirve, por ejemplo, para una tablet que sólo toma pedidos o sólo cobra con tarjeta.
+- **Ninguna**: el punto de venta no pide abrir caja y no maneja efectivo. Si aun así cobra en efectivo, ese dinero no entra a ningún corte: en el panel lo ves en **Efectivo sin corte** (al final de **Ventas > Cortes de caja**) y en el punto de venta, en la fila **Sin caja** del **Cierre del día**. Sirve, por ejemplo, para una tablet que sólo toma pedidos o sólo cobra con tarjeta.
 
 Una **terminal de cobro** siempre cobra en una caja: no ofrece **Ninguna**. Las impresoras y las pantallas de cocina no tienen caja, así que en su ficha no aparece este renglón.
 

@@ -85,7 +85,7 @@ const COSTO_NO_CABE = 'El costo es tan chico que se guardaría en $0 (admite has
 const cabeEnLaColumna = (v: number) => new Decimal(v).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).lt(1_000_000)
 const COSTO_MUY_GRANDE = 'El costo por unidad debe ser menor a $1,000,000'
 /** Un costo o precio por unidad que se guarda tal cual en una columna de 8 decimales (los seis de hz:ca369b5a:D1). */
-const costoQueSeGuarda = (mayorACero: string) =>
+export const costoQueSeGuarda = (mayorACero: string) =>
   z.number().positive(mayorACero).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
 /** Como `costoQueSeGuarda`, pero admite $0: un insumo «Lo hacemos aquí» (hz:ddfcd1d0:D4). El $0 sin la casilla lo rechazan el refine
  *  del alta y `updateRawMaterial`, que ven lo guardado. */
@@ -430,6 +430,19 @@ export const CreateSupplierPricingSchema = z.object({
       bulkDiscount: z.number().min(0).lt(1, 'El descuento por volumen debe ser menor al 100 %').optional(),
       effectiveFrom: z.string().datetime(),
       effectiveTo: z.string().datetime().optional(),
+      // D3 (hz:e0204fcf:D3): el panel liga proveedores al guardar un insumo sin pisar el precio de los que ya tenían.
+      onlyIfMissing: z.boolean().optional(),
+      // D2 (hz:b3f543f2:D2): el DUEÑO escribió el precio de un proveedor; es la tarifa que vio en el editor, o `null` si no tenía.
+      replacesPricingId: cuidLikeId().nullable().optional(),
+    })
+    .refine(data => !(data.onlyIfMissing && data.replacesPricingId !== undefined), {
+      message: 'Elige agregar el proveedor o cambiar su precio, no las dos cosas',
+      path: ['replacesPricingId'],
+    })
+    // Codex r1 #9: cambiar el precio vale desde ahora y sin fecha final (con una ya pasada cerraba la vigente y dejaba una vencida).
+    .refine(data => !(data.replacesPricingId !== undefined && data.effectiveTo), {
+      message: 'Cambiar el precio vale desde ahora y sin fecha final',
+      path: ['effectiveTo'],
     })
     .refine(
       data => {
@@ -607,8 +620,9 @@ export const UpdatePurchaseOrderSchema = z.object({
     .object({
       operationId: purchaseOrderOperationId,
       status: z.nativeEnum(PurchaseOrderStatus).optional(),
-      expectedDeliveryDate: z.string().datetime().optional(),
-      notes: z.string().optional(),
+      // D56: `null` borra el dato; omitirlo lo conserva (paneles anteriores).
+      expectedDeliveryDate: z.string().datetime().nullable().optional(),
+      notes: z.string().nullable().optional(),
       items: z
         .array(renglonOrdenDeCompra.and(z.object({ id: z.string().cuid('El id del renglón no es válido').nullish() })))
         .min(1, 'La orden de compra necesita al menos un renglón')
@@ -659,6 +673,24 @@ export const GetPurchaseOrdersQuerySchema = z.object({
     pendingCountOnly: z.enum(['true', 'false'], { message: 'El indicador de sólo conteo debe ser verdadero o falso' }).optional(),
     pendingPage: z.string().optional(),
     search: z.string().optional(),
+  }),
+})
+
+// D54: ids separados por coma (un arreglo en la URL se rompe pasados 20 valores). Hasta 100 por lista; el servicio
+// vuelve a contar las dos juntas.
+const LISTA_DE_IDS = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}(,[A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,99}$/
+const listaDeIds = () =>
+  z
+    .string({ message: 'La lista de artículos no es válida' })
+    .regex(LISTA_DE_IDS, { message: 'La lista de artículos no es válida (hasta 100, separados por coma)' })
+    .optional()
+
+export const YaPedidoQuerySchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  query: z.object({
+    rawMaterialIds: listaDeIds(),
+    productIds: listaDeIds(),
+    excludeOrderId: existingId('La orden que se edita no es válida').optional(),
   }),
 })
 

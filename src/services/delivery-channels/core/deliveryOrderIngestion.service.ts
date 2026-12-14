@@ -266,7 +266,7 @@ export async function ingestDeliveryOrder(
       venueId: venue.id,
       provider: link.provider,
       tenderTypeId: tender.id,
-      accion: 'configúrala en Ajustes → Tipos de pago (el comercio negocia su % con el proveedor)',
+      accion: 'configúrala en Ajustes → Formas de pago (el comercio negocia su % con el proveedor)',
     })
   }
 
