@@ -38,6 +38,33 @@ async function tienePaquete(tx: Prisma.TransactionClient, p: Cuenta): Promise<bo
   return renglon !== null
 }
 
+/**
+ * Lo devuelto de cada renglón por renglones (`refundedItems` de las devoluciones COMPLETED, las mismas que resta `dineroDeLaCuenta`),
+ * sumado en la base y sólo para los renglones dados. La ÚNICA suma de «lo devuelto del paquete»: el panel de la compra la reúsa.
+ * Centavos por `orderItemId`; un renglón sin devoluciones no aparece.
+ */
+export async function devueltoPorRenglon(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  p: { venueId: string; orderIds: string[]; lineIds: string[] },
+): Promise<Map<string, number>> {
+  const devuelto = new Map<string, number>()
+  if (p.lineIds.length === 0) return devuelto
+  const filas = await db.$queryRaw<Array<{ orderItemId: string; cents: Prisma.Decimal }>>(Prisma.sql`
+      SELECT e->>'orderItemId' AS "orderItemId",
+             SUM(CASE WHEN jsonb_typeof(e->'amountCents') = 'number' THEN (e->>'amountCents')::numeric
+                      WHEN jsonb_typeof(e->'amount') = 'number' THEN round((e->>'amount')::numeric * 100)
+                      ELSE 0 END) AS cents
+      FROM "Payment" p,
+           jsonb_array_elements(CASE WHEN jsonb_typeof(p."processorData"->'refundedItems') = 'array'
+                                     THEN p."processorData"->'refundedItems' ELSE '[]'::jsonb END) e
+      WHERE p."venueId" = ${p.venueId} AND p."orderId" IN (${Prisma.join(p.orderIds)})
+        AND p.type = 'REFUND' AND p.status = 'COMPLETED'
+        AND e->>'orderItemId' IN (${Prisma.join(p.lineIds)})
+      GROUP BY 1`)
+  for (const f of filas) devuelto.set(f.orderItemId, Number(f.cents))
+  return devuelto
+}
+
 async function leerApartado(tx: Prisma.TransactionClient, p: Cuenta) {
   const cuenta = await tx.order.findFirst({
     where: { id: p.orderId, venueId: p.venueId },
@@ -53,24 +80,7 @@ async function leerApartado(tx: Prisma.TransactionClient, p: Cuenta) {
     },
   })
   const lineas = cuenta?.items ?? []
-  // Lo devuelto de cada renglón por renglones (`refundedItems` de las devoluciones COMPLETED, las mismas que resta
-  // `dineroDeLaCuenta`), sumado en la base y sólo para los renglones de paquete.
-  const devuelto = new Map<string, number>()
-  if (lineas.length > 0) {
-    const filas = await tx.$queryRaw<Array<{ orderItemId: string; cents: Prisma.Decimal }>>(Prisma.sql`
-      SELECT e->>'orderItemId' AS "orderItemId",
-             SUM(CASE WHEN jsonb_typeof(e->'amountCents') = 'number' THEN (e->>'amountCents')::numeric
-                      WHEN jsonb_typeof(e->'amount') = 'number' THEN round((e->>'amount')::numeric * 100)
-                      ELSE 0 END) AS cents
-      FROM "Payment" p,
-           jsonb_array_elements(CASE WHEN jsonb_typeof(p."processorData"->'refundedItems') = 'array'
-                                     THEN p."processorData"->'refundedItems' ELSE '[]'::jsonb END) e
-      WHERE p."venueId" = ${p.venueId} AND p."orderId" = ${p.orderId}
-        AND p.type = 'REFUND' AND p.status = 'COMPLETED'
-        AND e->>'orderItemId' IN (${Prisma.join(lineas.map(l => l.id))})
-      GROUP BY 1`)
-    for (const f of filas) devuelto.set(f.orderItemId, Number(f.cents))
-  }
+  const devuelto = await devueltoPorRenglon(tx, { venueId: p.venueId, orderIds: [p.orderId], lineIds: lineas.map(l => l.id) })
   const pagada = cuentaPagadaYViva(cuenta)
   const renglones: RenglonApartado[] = lineas.map(l => ({
     orderItemId: l.id,

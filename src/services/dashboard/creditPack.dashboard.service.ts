@@ -15,6 +15,8 @@ import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
+import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
@@ -414,6 +416,7 @@ export async function getCustomerPurchases(
             },
           },
         },
+        orderItem: { select: { id: true, order: { select: { id: true, orderNumber: true } } } },
       },
       orderBy: { purchasedAt: 'desc' },
       skip,
@@ -425,7 +428,8 @@ export async function getCustomerPurchases(
   // D679 (regla 8): las compras con un Ilimitado traen sus faltas, contadas por RESERVA (una cita de dos servicios es una falta).
   // Sólo se cuentan: no castigan. Dos agregados sobre las compras de ESTA página.
   const conIlimitado = purchases.filter(p => p.itemBalances.some(b => b.unlimited)).map(p => p.id)
-  if (conIlimitado.length === 0) return { purchases, total, page, limit, totalPages: Math.ceil(total / limit) }
+  if (conIlimitado.length === 0)
+    return { purchases: await conOrigenYDevolucion(venueId, purchases), total, page, limit, totalPages: Math.ceil(total / limit) }
   const [noLlego, cancelTarde] = await Promise.all([
     prisma.creditTransaction.groupBy({
       by: ['creditPackPurchaseId', 'reservationId'],
@@ -453,7 +457,60 @@ export async function getCustomerPurchases(
     conIlimitado.includes(p.id) ? { ...p, faltas: { noLlego: contar(noLlego, p.id), cancelTarde: contar(cancelTarde, p.id) } } : p,
   )
 
-  return { purchases: conFaltas, total, page, limit, totalPages: Math.ceil(total / limit) }
+  return { purchases: await conOrigenYDevolucion(venueId, conFaltas), total, page, limit, totalPages: Math.ceil(total / limit) }
+}
+
+/**
+ * hz:433063d4:D18: de dónde vino cada compra y, si se devolvió desde el folio, qué se devolvió DE VERDAD. Campos nuevos y opcionales:
+ * `origen` (la compra se pagó en el folio de la tienda) y `devolucion` (la compra quedó REFUNDED con la decisión de la puerta). El
+ * `refundDecision` guarda datos internos (faltante visto, devoluciones al retirar…) y NUNCA sale crudo: aquí se quita de cada compra. Lo
+ * devuelto es la suma de las devoluciones COMPLETED que nombran el renglón (`devueltoPorRenglon`, la misma del estado de la puerta), así
+ * que cuenta también lo que se devolvió después con «Devolver más». Una consulta por página, nunca una por compra.
+ */
+type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string } } | null
+
+async function conOrigenYDevolucion<
+  P extends { status: CreditPurchaseStatus; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
+>(venueId: string, purchases: P[]) {
+  const decisiones = new Map<string, DecisionDelPaquete>()
+  for (const p of purchases)
+    if (p.status === CreditPurchaseStatus.REFUNDED && p.orderItem && p.refundDecision && typeof p.refundDecision === 'object')
+      decisiones.set(p.orderItem.id, p.refundDecision as unknown as DecisionDelPaquete)
+
+  const devuelto = await devueltoPorRenglon(prisma, {
+    venueId,
+    orderIds: [...new Set(purchases.flatMap(p => (p.orderItem && decisiones.has(p.orderItem.id) ? [p.orderItem.order.id] : [])))],
+    lineIds: [...decisiones.keys()],
+  })
+  const staffIds = [...new Set([...decisiones.values()].map(d => d.staffId).filter(Boolean))]
+  const personal = staffIds.length
+    ? await prisma.staff.findMany({
+        where: { id: { in: staffIds } },
+        select: { id: true, firstName: true, lastName: true },
+        take: staffIds.length,
+      })
+    : []
+  const nombre = new Map(personal.map(s => [s.id, [s.firstName, s.lastName].filter(Boolean).join(' ')]))
+
+  return purchases.map(p => {
+    const { refundDecision: _decision, orderItem, ...resto } = p
+    const decision = orderItem ? decisiones.get(orderItem.id) : undefined
+    return {
+      ...resto,
+      ...(orderItem && { origen: { folio: orderItem.order.orderNumber, orderId: orderItem.order.id } }),
+      ...(orderItem &&
+        decision && {
+          devolucion: {
+            estado: 'DEVUELTO' as const,
+            devueltoCents: devuelto.get(orderItem.id) ?? 0,
+            quien: nombre.get(decision.staffId) ?? '',
+            at: decision.at,
+            // Un Ilimitado (cantidad nula) no suma clases.
+            clasesRetiradas: (decision.clasesRetiradas ?? []).reduce((s, c) => s + (c.cantidad ?? 0), 0),
+          },
+        }),
+    }
+  })
 }
 
 export async function getTransactionHistory(
