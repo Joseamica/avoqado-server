@@ -92,6 +92,19 @@ export const InviteTeamMemberSchema = z.object({
     ),
 })
 
+/** «Volver a activarlas» (hz:4f44541a:D13): las personas que el aviso enseñó; sólo vuelven las que caben. */
+export const ReactivateSeatCapSuspendedSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  body: z
+    .object({
+      staffVenueIds: z
+        .array(z.string().cuid('Persona no válida'))
+        .min(1, 'Elige al menos una persona')
+        .max(100, 'Elige hasta 100 personas'),
+    })
+    .strict(),
+})
+
 export const UpdateTeamMemberSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),

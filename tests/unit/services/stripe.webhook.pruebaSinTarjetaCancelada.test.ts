@@ -13,7 +13,6 @@ import Stripe from 'stripe'
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(2),
-  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(0),
 }))
 jest.mock('@/services/stripe.service', () => ({
   __esModule: true,
