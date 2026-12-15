@@ -121,6 +121,45 @@ describe('createOrderFromReservation staff prefill', () => {
       }),
     )
   })
+
+  // hz:fa9494ad:D14 (Codex c4 #2): GERENTE deshace una llegada (su cuenta se anula con el reverso del anticipo), la clienta llega de
+  // verdad y la apertura de esa segunda cuenta falla. Al reintentar, la cuenta anulada por el deshacer NO es «ya hubo cuenta».
+  describe('«no reabrir la anulada» con una llegada ya deshecha (Codex c4 #2)', () => {
+    /** Hay una cuenta anulada de la reserva; `deshecha`: la anuló «Deshacer llegada» (lleva su reverso). */
+    const conCuentaAnulada = (deshecha: boolean) =>
+      prismaMock.order.findFirst.mockImplementation(((args: any) => {
+        if (args?.where?.status) return Promise.resolve(null) // ninguna viva
+        if (deshecha && args?.where?.payments?.none) return Promise.resolve(null) // la del deshacer no cuenta
+        return Promise.resolve({ id: 'order-anulada' })
+      }) as any)
+
+    it('🔴 la cuenta que anuló el deshacer no cuenta: el reintento SÍ abre la de la llegada vigente', async () => {
+      conCuentaAnulada(true)
+      prismaMock.reservation.findFirst.mockResolvedValue(reservation(null) as any)
+
+      const r = await createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1', noReabrirAnulada: true })
+
+      expect(r).toEqual({ orderId: 'order-1', created: true })
+      expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
+        where: {
+          reservationId: 'reservation-1',
+          venueId: 'venue-1',
+          payments: { none: { venueId: 'venue-1', idempotencyKey: { startsWith: 'resdep-undo:' } } },
+        },
+        select: { id: true },
+      })
+    })
+
+    it('regresión: la cuenta de la llegada vigente que el negocio canceló sigue contando: no se abre otra', async () => {
+      conCuentaAnulada(false)
+      prismaMock.reservation.findFirst.mockResolvedValue(reservation(null) as any)
+
+      await expect(
+        createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1', noReabrirAnulada: true }),
+      ).resolves.toBeNull()
+      expect(prismaMock.order.create).not.toHaveBeenCalled()
+    })
+  })
 })
 
 // ── La misma invariante que se cerró en Rappi y en Uber (27-ago) ──────────────────────

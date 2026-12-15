@@ -1,4 +1,8 @@
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
+import {
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsNotReservationPrepayment,
+} from '../reservation/reservationPrepaymentMarks'
 import { PaymentMethod, ProductType, TransactionStatus, OrderStatus, Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
@@ -583,6 +587,8 @@ export async function getBasicMetricsData(
         AND (o."id" IS NULL OR o."status" <> 'CANCELLED')
         AND ${sqlOrdenSinTarjetas('p."orderId"')}
         AND ${sqlPaymentIsNotExchangeCredit('p')}
+        -- hz:fa9494ad:D14: «Pagado en línea» lo pagó el cliente al reservar; no es cobro del día.
+        AND ${sqlPaymentIsNotReservationPrepayment('p')}
       GROUP BY 1, 2
       ORDER BY 1, 2
     `,
@@ -710,7 +716,7 @@ async function fetchLegacyBasicMetricPayments(venueId: string, fromDate: Date, t
           type: { not: 'REFUND' },
           // Tarjetas de regalo (spec §7): la venta de una tarjeta no es venta; mismo filtro que el KPI de arriba.
           order: { status: { not: 'CANCELLED' }, ...WHERE_ORDEN_SIN_TARJETAS },
-          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
         },
         fromDate,
         toDate,
@@ -829,6 +835,7 @@ export async function getBasicMetricsDetailsPage(venueId: string, filters: Basic
           order: { status: { not: 'CANCELLED' }, ...WHERE_ORDEN_SIN_TARJETAS },
           AND: [
             WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT,
+            WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
             ...(boundary
               ? [
                   {
@@ -880,7 +887,7 @@ export async function getBasicMetricsDetailsPage(venueId: string, filters: Basic
           type: { not: 'REFUND' },
           // Tarjetas de regalo (spec §7): la venta de una tarjeta no es venta; mismo filtro que el KPI de arriba.
           order: { status: { not: 'CANCELLED' }, ...WHERE_ORDEN_SIN_TARJETAS },
-          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+          AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
         },
         fromDate,
         toDate,

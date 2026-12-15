@@ -19,6 +19,8 @@ keywords:
   - paquetes vendidos en línea
   - depósitos de reservas
   - no aparecen los paquetes
+  - pagado en línea
+  - el neto cobrado no cuadra con las ventas
 ---
 
 ## Antes de empezar
@@ -39,3 +41,4 @@ Necesitas permiso para ver reportes. *Ventas por canal* viene en todos los plane
 - Un cobro rápido (un monto tecleado en la terminal) sale en *Cobro de un monto*, no en *Para llevar*.
 - Un paquete que vendiste en la caja ya está en tus ventas; *Paquetes vendidos en línea* sólo cuenta los que se compraron en línea.
 - *Depósitos de reservas* resta los depósitos que devolviste en el periodo y dice cuántos se cobraron.
+- Cuando la clienta llega y su cuenta se abre con el depósito ya puesto («Pagado en línea»), esa cuenta es venta de su canal ese día, pero lo pagado en línea no entra a su *Neto cobrado*: ya salió en *Depósitos de reservas* el día que se pagó.

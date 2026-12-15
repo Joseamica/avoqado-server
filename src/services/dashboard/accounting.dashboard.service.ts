@@ -12,6 +12,7 @@ import { computePeriodCogsCents } from '../fiscal/cogs.service'
 import { MAX_ORDENES_POR_REPORTE, recorrerLibros, sqlDeOrdenesDelPeriodo, type MovimientoLeido } from '../fiscal/librosDeOrdenes'
 import type { ParteDelLibro } from '../fiscal/libroDeLaOrden'
 import { WHERE_COBRO_NO_ES_SALDO_DE_REGALO } from '../giftCards/giftCardMarks'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 
 /**
  * Accounting — Capa A (gerencial, read-model)
@@ -472,7 +473,10 @@ async function aggregatePeriodPayments(venueId: string, from: Date, to: Date): P
       // Tarjetas de regalo (spec §7, B4 r1): lo pagado con saldo no entra a caja ni a banco (ese dinero entró al vender la tarjeta, y esa
       // venta sí cuenta aquí por su método). NULL-safe: el cobro sin tender sigue contando. ⭐ Dentro de un `AND`, nunca esparcido: su
       // `OR` chocaría en silencio con cualquier otro `OR` que se agregue a este `where`.
-      AND: [WHERE_COBRO_NO_ES_SALDO_DE_REGALO],
+      // hz:fa9494ad:D14: «Pagado en línea» y su reverso tampoco entran a caja ni a banco ese día (el cliente pagó en línea al reservar).
+      // La marca de arriba ya los deja fuera (sólo admite cobros sin medio de sistema); ésta lo fija aunque aquélla se angoste a GIFT_CARD.
+      // El estado de resultados no lee este agregado: ahí el anticipo aplicado sigue siendo ingreso por ventas.
+      AND: [WHERE_COBRO_NO_ES_SALDO_DE_REGALO, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
     },
     _sum: { amount: true, tipAmount: true, feeAmount: true },
     _count: { _all: true },
