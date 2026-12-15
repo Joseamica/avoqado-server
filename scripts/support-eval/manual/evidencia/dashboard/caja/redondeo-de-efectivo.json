@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/caja/redondeo-de-efectivo",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "322ac7ffe32e321992ab5b38e3add90c8b1b6408",
+  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
   "version": "feat/redondeo-de-efectivo",
   "pasos": [
     {
@@ -14,13 +14,13 @@
       "paso": 1,
       "archivo": "src/locales/es/settings.json",
       "linea": 7,
-      "cita": "\"venue\": \"Este local\","
+      "cita": "\"venue\": \"Esta sucursal\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/settings.json",
       "linea": 15,
-      "cita": "\"venueInfo\": \"Información del local\","
+      "cita": "\"venueInfo\": \"Información de la sucursal\","
     },
     {
       "paso": 1,
@@ -31,121 +31,121 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/venue.json",
-      "linea": 341,
+      "linea": 342,
       "cita": "\"basicInfo\": \"Información Básica\","
     },
     {
       "paso": 1,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 842,
+      "linea": 843,
       "cita": "{ path: 'basic-info', element: <BasicInfo /> },"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
-      "linea": 1202,
+      "linea": 1246,
       "cita": "<ManagerPinOverrideSetting venueId={venueId} storedSetting={venue.settings?.managerPinOverrideEnabled ?? false} />"
     },
     {
       "paso": 1,
       "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
-      "linea": 1208,
+      "linea": 1252,
       "cita": "<CashRoundingSetting venueId={venueId} storedMode={venue.settings?.cashRoundingMode} />"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/venue.json",
-      "linea": 222,
+      "linea": 223,
       "cita": "\"title\": \"PIN de gerente\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/venue.json",
-      "linea": 645,
+      "linea": 699,
       "cita": "\"title\": \"Redondeo de efectivo\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/venue.json",
-      "linea": 650,
+      "linea": 705,
       "cita": "\"label\": \"Apagado\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/venue.json",
-      "linea": 651,
+      "linea": 706,
       "cita": "\"hint\": \"Se cobra exacto, con centavos.\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/venue.json",
-      "linea": 655,
+      "linea": 710,
       "cita": "\"hint\": \"El cliente paga un poco menos: $39.92 → $39.50.\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/venue.json",
-      "linea": 659,
+      "linea": 714,
       "cita": "\"hint\": \"A veces sube y a veces baja: $39.92 → $40.00.\""
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/venue.json",
-      "linea": 663,
+      "linea": 718,
       "cita": "\"hint\": \"El cliente paga un poco más: $39.92 → $40.00.\""
     },
     {
       "paso": 2,
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 122,
+      "linea": 128,
       "cita": "{t(`edit.cashRounding.options.${modo}.label`)}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/venue.json",
-      "linea": 680,
+      "linea": 735,
       "cita": "\"count_other\": \"{{odd}} de tus {{count}} cobros en efectivo de los últimos 30 días tenían centavos.\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/venue.json",
-      "linea": 682,
+      "linea": 739,
       "cita": "\"total\": \"Con esta opción, la diferencia en esos días habría sido de {{amount}}.\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/venue.json",
-      "linea": 684,
+      "linea": 741,
       "cita": "\"approx\": \"Aproximado: cuenta todos tus cobros en efectivo de los últimos 30 días, también los de la terminal y los abonos.\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 172,
+      "linea": 187,
       "cita": "t('edit.cashRounding.preview.count', { count: data.cashPayments, odd: data.withOddCents })"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 140,
+      "linea": 146,
       "cita": "<Button type=\"button\" size=\"sm\" onClick={() => guardar.mutate(elegido)} disabled={elegido === guardado || guardar.isPending}>"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 142,
+      "linea": 148,
       "cita": "{t('edit.cashRounding.save')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/venue.json",
-      "linea": 668,
+      "linea": 723,
       "cita": "\"savedTitle\": \"Redondeo de efectivo guardado\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 73,
+      "linea": 77,
       "cita": "toast({ title: t('edit.cashRounding.savedTitle'), description: t('edit.cashRounding.saved') })"
     },
     {
@@ -159,7 +159,7 @@
     {
       "permiso": "venues:update",
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 55
+      "linea": 59
     },
     {
       "permiso": "venues:update",
@@ -173,22 +173,22 @@
     {
       "ruta": "Antes: Información del local sólo para administradores (AdminProtectedRoute ADMIN)",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 836
+      "linea": 837
     },
     {
       "ruta": "Antes: sin venues:update, la tarjeta es de sólo lectura",
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 146
+      "linea": 152
     },
     {
       "ruta": "Antes: texto de sólo lectura",
       "archivo": "src/locales/es/venue.json",
-      "linea": 670
+      "linea": 725
     },
     {
       "ruta": "Antes: la venta queda exacta y la diferencia se anota aparte",
       "archivo": "src/locales/es/venue.json",
-      "linea": 646
+      "linea": 700
     },
     {
       "ruta": "Antes: la TPV está fuera del redondeo (su cola quita el ajuste)",
@@ -203,12 +203,12 @@
     {
       "ruta": "Después: detalle del pago",
       "archivo": "src/locales/es/payment.json",
-      "linea": 635
+      "linea": 640
     },
     {
       "ruta": "Después: Resumen de ventas",
       "archivo": "src/locales/es/reports.json",
-      "linea": 568
+      "linea": 572
     },
     {
       "ruta": "Después: recibo digital con Redondeo y lo pagado en efectivo",
@@ -228,37 +228,37 @@
     {
       "ruta": "Problema: aviso de Profeco sólo en Hacia arriba",
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 129
+      "linea": 135
     },
     {
       "ruta": "Problema: texto del aviso de Profeco",
       "archivo": "src/locales/es/venue.json",
-      "linea": 666
+      "linea": 721
     },
     {
       "ruta": "Problema: Guardar apagado con la opción ya guardada",
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 140
+      "linea": 146
     },
     {
       "ruta": "Problema: si falla, vuelve a la opción guardada",
       "archivo": "src/pages/Venue/Edit/components/CashRoundingSetting.tsx",
-      "linea": 78
+      "linea": 82
     },
     {
       "ruta": "Problema: texto «No se guardó el cambio»",
       "archivo": "src/locales/es/venue.json",
-      "linea": 671
+      "linea": 726
     },
     {
       "ruta": "Problema: vista previa que no se pudo calcular",
       "archivo": "src/locales/es/venue.json",
-      "linea": 676
+      "linea": 731
     },
     {
       "ruta": "Problema: Reintentar",
       "archivo": "src/locales/es/venue.json",
-      "linea": 677
+      "linea": 732
     },
     {
       "ruta": "Problema: sólo el pago que liquida (abono exacto) y nunca a $0",

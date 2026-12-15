@@ -1,25 +1,25 @@
 {
   "pagina": "android/mesas/abrir-cuenta-sin-mesa",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "a7651d2a6ecb3bd55bba5a90d67c0f344c37f359",
-  "version": "2.25.42",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt",
-      "linea": 46,
+      "linea": 56,
       "cita": "+ Abrir cuenta"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt",
-      "linea": 64,
+      "linea": 75,
       "cita": "\"Sin mesa\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 645,
+      "linea": 748,
       "cita": "TEXTO_ABRIR_CUENTA"
     },
     {
@@ -49,31 +49,31 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 519,
+      "linea": 588,
       "cita": "onOpenTableOrder()"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1907,
+      "linea": 1926,
       "cita": "\"Enviar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1904,
+      "linea": 1923,
       "cita": "\"Pagar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2657,
+      "linea": 2682,
       "cita": "\"Mover\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 685,
+      "linea": 788,
       "cita": "\"Unir\""
     }
   ],
@@ -81,21 +81,21 @@
     {
       "permiso": "tables:update",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 184
+      "linea": 212
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 150
+      "linea": 172
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Sin internet la cuenta se abre por la cola (OPEN_TABLE con customerName y visitaNueva) y sube sola",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
-      "linea": 528
+      "linea": 589
     },
     {
       "afirmacion": "Sin lugares de barra libres y sin red: «No hay lugares de barra libres sin internet: usa una mesa o espera la conexión»",
@@ -105,19 +105,19 @@
     {
       "afirmacion": "Con red y sin lugares libres, pide más lugares al SERVIDOR una vez; la primera cuenta de un negocio necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
-      "linea": 609
+      "linea": 662
     }
   ],
   "rutas": [
     {
       "ruta": "POST mobile/venues/{venueId}/tab-slots/ensure",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 337
+      "linea": 370
     },
     {
       "ruta": "Mover no ofrece lugares de barra como destino",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
-      "linea": 36
+      "linea": 74
     }
   ],
   "aparato": {

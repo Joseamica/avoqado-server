@@ -136,8 +136,8 @@ const aLas = (d: Date, zona: string) =>
 
 const QUE_LLEGO: Record<string, string> = {
   CASH_SALE: 'una venta en efectivo',
-  CASH_REFUND: 'una devolución en efectivo',
-  PAY_IN: 'un ingreso de efectivo',
+  CASH_REFUND: 'un reembolso en efectivo',
+  PAY_IN: 'una entrada de efectivo',
   PAY_OUT: 'un retiro de efectivo',
 }
 
@@ -324,8 +324,8 @@ async function avisarUnoSinCorte(c: { id: string; venueId: string; orderId: stri
           recipientId,
           venueId: c.venueId,
           type: NotificationType.ALERT,
-          title: devolucion ? 'Una devolución en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',
-          message: `${devolucion ? 'Una devolución' : 'Un cobro'} en efectivo${porElMonto(p.monto, conSuRedondeo)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Turnos de caja. Si después se abre la caja ese mismo día, puede sumarse sola a esa apertura y ya no salir en esa lista.`,
+          title: devolucion ? 'Un reembolso en efectivo no quedó en ningún corte' : 'Un cobro en efectivo no quedó en ningún corte',
+          message: `${devolucion ? 'Un reembolso' : 'Un cobro'} en efectivo${porElMonto(p.monto, conSuRedondeo)} del ${aLas(p.createdAt, venue.timezone || 'America/Mexico_City')} no entró a ninguna caja. Revísalo en «Efectivo sin corte», en Cortes de caja. Si después se abre la caja ese mismo día, puede sumarse sola a esa apertura y ya no salir en esa lista.`,
           // El aviso es de la caja: la campana abre «Efectivo sin corte» del día de negocio del cobro (el mismo día en que lo lista).
           actionUrl: `/venues/${venue.slug}/shifts?fecha=${diaDeNegocioDe(new Date(p.hora), venue.timezone || 'America/Mexico_City')}`,
           actionLabel: 'Ver el efectivo sin corte',

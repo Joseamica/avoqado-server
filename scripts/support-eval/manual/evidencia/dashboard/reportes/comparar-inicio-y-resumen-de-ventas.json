@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "c095f4c8e6d653fcab65155d8500e29756a031eb",
-  "version": "develop (PR #481 y rama feat/dia-de-negocio, sin publicar; hz:117e7d39:D6)",
+  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -56,7 +56,7 @@
       "paso": 1,
       "archivo": "src/locales/es/home.json",
       "linea": 418,
-      "cita": "\"refunds\": \"Devoluciones\","
+      "cita": "\"refunds\": \"Reembolsos\","
     },
     {
       "paso": 1,
@@ -97,7 +97,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reports.json",
-      "linea": 609,
+      "linea": 613,
       "cita": "\"serviceCosts\": \"Cargos por servicio\","
     },
     {
@@ -133,19 +133,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 804,
+      "linea": 808,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 676,
+      "linea": 680,
       "cita": "\"unpaidOrdersLabel_other\": \"cuentas\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 613,
+      "linea": 617,
       "cita": "\"deferredSales\": \"Sin cobrar\","
     },
     {
@@ -175,7 +175,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 473,
+      "linea": 477,
       "cita": "\"totalSales\": \"Neto cobrado\","
     },
     {
@@ -187,7 +187,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reports.json",
-      "linea": 617,
+      "linea": 621,
       "cita": "\"tenderCommissions\": \"Comisiones de terceros\","
     },
     {
@@ -205,7 +205,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reports.json",
-      "linea": 1001,
+      "linea": 1005,
       "cita": "\"apart\": \"Aparte: no entra en «Neto cobrado»\","
     }
   ],
@@ -247,7 +247,7 @@
     {
       "ruta": "Antes: texto Solo hoy",
       "archivo": "src/locales/es/reports.json",
-      "linea": 479
+      "linea": 483
     },
     {
       "ruta": "Antes: Métricas sólo con reportes avanzados",
@@ -267,7 +267,7 @@
     {
       "ruta": "Antes: texto Filtrar por",
       "archivo": "src/locales/es/reports.json",
-      "linea": 747
+      "linea": 751
     },
     {
       "ruta": "Antes: con filtro, Neto cobrado sale de los pagos filtrados",
@@ -287,7 +287,7 @@
     {
       "ruta": "Antes: texto Comercio",
       "archivo": "src/locales/es/reports.json",
-      "linea": 733
+      "linea": 737
     },
     {
       "ruta": "Paso 1: las ventas del Inicio salen del Resumen de ventas",
@@ -322,12 +322,12 @@
     {
       "ruta": "Paso 4: texto de la ayuda de Neto cobrado",
       "archivo": "src/locales/es/reports.json",
-      "linea": 647
+      "linea": 651
     },
     {
       "ruta": "Problema: la descripción de Ventas diferidas",
       "archivo": "src/locales/es/reports.json",
-      "linea": 635
+      "linea": 639
     },
     {
       "ruta": "Problema: Liquidación de hoy (comentario)",
@@ -382,7 +382,7 @@
     {
       "ruta": "Antes: cada día va de 4:00 a. m. a 4:00 a. m. (texto de la leyenda)",
       "archivo": "src/locales/es/common.json",
-      "linea": 225
+      "linea": 258
     },
     {
       "ruta": "Antes: la leyenda junto a las fechas del Inicio",

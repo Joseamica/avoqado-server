@@ -59,6 +59,7 @@ import {
 } from '@/services/dashboard/paymentLinkDiscount'
 import { filaDeDescuentoDeLiga } from '@/services/shared/discount.service'
 import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import {
   attachIntent,
   consumeHoldInTx,
@@ -2682,7 +2683,7 @@ async function resolvePaymentLinkCustomerId(
   try {
     if (normalizedEmail) {
       const byEmail = await prisma.customer.findFirst({
-        where: { venueId, active: true, email: { equals: normalizedEmail, mode: 'insensitive' as const } },
+        where: { venueId, active: true, email: mismoCorreo(normalizedEmail) },
         select: { id: true },
       })
       if (byEmail) return byEmail.id

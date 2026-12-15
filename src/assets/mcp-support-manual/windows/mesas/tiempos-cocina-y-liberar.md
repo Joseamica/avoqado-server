@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.55
 sourceRepo: avoqado-android
-sourceRef: 19e09d27fcd1d12b9ace8d8d6d6a741a72916675
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 keywords:
   - segundo tiempo
   - no me deja marcar el segundo tiempo
@@ -56,9 +56,9 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 - La cocina no ve *Liberar*: el interruptor está apagado, o la persona no tiene permiso para actualizar cuentas.
 - Si la caja y la cocina liberan el mismo tiempo casi a la vez, se libera una sola vez y ninguna de las dos avisa error; si la otra tenía la ventana abierta, cambia sola a «0 disponibles».
 - Con internet, liberar a una estación que sólo tiene pantalla ya no avisa «Esa estación no tiene impresora…»: la cocina lo ve en su pantalla.
-- En *Servicio y entregas* un producto que se anuló aparece en unos segundos como «ANULADO · …» con «Anulado en la caja: ya no se prepara ni se entrega.», sin cerrar la hoja.
+- En *Servicio y entregas* un producto que se anuló aparece en unos segundos como «CANCELADO · …» con «Cancelado en la caja: ya no se prepara ni se entrega.», sin cerrar la hoja.
 - Si un producto va a dos estaciones (cocina y barra), la pantalla de cocina no ofrece *Liberar*: lo libera la caja desde *Servicio y entregas*, para las dos a la vez.
-- Comandas de días pasados que no se quitaban: las de una cuenta ya cobrada o anulada se archivan solas al terminar el día del negocio (a las 4:00 a. m., y al menos una hora después de su último cambio). Las de una cuenta todavía abierta se quedan.
+- Comandas de días pasados que no se quitaban: las de una cuenta ya cobrada o cancelada se archivan solas al terminar el día del negocio (a las 4:00 a. m., y al menos una hora después de su último cambio). Las de una cuenta todavía abierta se quedan.
 - *Terminar comanda* (y todo lo de *Terminar comanda* y *Deshacer* de abajo) existe desde la versión 2.25.64 del POS; con una anterior no sale el botón. Deja «Listo» todo lo que faltaba, también lo que espera su tiempo, y dice «Comanda terminada». No pide PIN: lo usa quien puede marcar listo. Sin tocarlo, una comanda con algo retenido se queda en la pantalla.
 - Después de *Terminar comanda*, *Deshacer* regresa como «Preparando» también lo que esperaba su tiempo.
 - No veo *Terminar comanda*: sólo sale en las comandas con tiempos que todavía tienen algo sin terminar, a quien puede marcar listo y con la app actualizada.

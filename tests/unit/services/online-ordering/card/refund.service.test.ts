@@ -711,7 +711,7 @@ describe('advanceCardRefund', () => {
         'v1',
         expect.objectContaining({
           message:
-            'La devolución de $250.00 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.',
+            'El reembolso de $250.00 a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.',
         }),
         expect.any(Array),
       )
@@ -816,7 +816,7 @@ describe('resolveReversedCardRefund', () => {
       type: 'PAY_OUT',
       staffId: 'staff2',
       localId: `oocr-payout:${id}`,
-      note: 'Reembolso: Devolución de pedido en línea (falló la tarjeta)',
+      note: 'Reembolso: Reembolso de pedido en línea (falló la tarjeta)',
     })
     expect(drawerEvents[0].amount.toFixed(2)).toBe('250.00')
     expect(get(id).status).toBe('RESOLVED')

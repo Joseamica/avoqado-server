@@ -31,9 +31,10 @@ const payload = (dueno: string) => ({
 })
 
 let res: any
+let tx: any
 beforeEach(() => {
   jest.clearAllMocks()
-  const tx = {
+  tx = {
     $executeRaw: jest.fn(),
     organization: { create: jest.fn().mockResolvedValue({ id: organizationId }) },
     venue: { create: jest.fn().mockResolvedValue({ id: venueId, slug: 'negocio-real' }) },
@@ -67,5 +68,84 @@ it('regresión: sin correos demo, invita al dueño y al equipo', async () => {
   expect(p.invitation.create).toHaveBeenCalledTimes(2)
   expect(res.json.mock.calls.at(-1)?.[0].steps).toEqual(
     expect.arrayContaining([expect.objectContaining({ step: 'invitations', status: 'success' })]),
+  )
+})
+
+// hz:f65dda20:D4 (Codex r7 #1): la membresía de dueña no se adelanta a una cuenta que ya entra al panel.
+it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana al aceptar', async () => {
+  p.staff.findUnique.mockImplementation(async (args: any) =>
+    args.where?.email === 'duena@negocio.mx' ? { id: 'staff-existente', email: 'duena@negocio.mx', active: true } : null,
+  )
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staffOrganization.create).not.toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ staffId: 'staff-existente' }) }),
+  )
+  expect(p.invitation.create).toHaveBeenCalledTimes(2)
+  expect(p.staff.create).toHaveBeenCalledTimes(1) // sólo Ana: la dueña ya existía
+})
+
+// hz:77148fd2:D1 (Codex r2 #4): con la membresía creada al invitar, una invitación cancelada dejaba una dueña pendiente que
+// contaba en «Remover de la organización» y que «Activo» de Soporte revivía. Ahora la membresía nace al aceptar.
+it('🔴 la cuenta nueva nace provisional y SIN membresía: la gana al aceptar', async () => {
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staff.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx', active: false, emailVerified: false }) }),
+  )
+  expect(p.staffOrganization.create).not.toHaveBeenCalled()
+  expect(p.invitation.create).toHaveBeenCalledTimes(2)
+})
+
+// hz:77148fd2:D1 (Codex r2 #1): con el alta «sin terminar», el panel mandaba a la dueña al asistente de alta propia, que
+// podía crearle otra sucursal.
+it('🔴 la organización nueva nace con el alta terminada', async () => {
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(tx.organization.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ onboardingCompletedAt: expect.any(Date) }) }),
+  )
+})
+
+// hz:77148fd2:D1 (Codex r1 #1): el correo llevaba a `/invitations/<64 hex>` y el formulario vive en `/invite/:token` y
+// sólo acepta el código de la base (cuid). Ninguna dueña del alta asistida podía aceptar con el formulario.
+it('🔴 la invitación usa el código de la base y la liga del formulario, como las del panel', async () => {
+  const email = require('@/services/email.service').default
+  p.invitation.create.mockImplementation(async (args: any) => ({ token: 'cinvitaciondelabase00000001', ...args.data }))
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.invitation.create.mock.calls[0][0].data).not.toHaveProperty('token')
+  expect(email.sendTeamInvitation).toHaveBeenCalledWith(
+    'duena@negocio.mx',
+    expect.objectContaining({ inviteLink: expect.stringMatching(/\/invite\/cinvitaciondelabase00000001$/) }),
+  )
+})
+
+// hz:77148fd2:D1 (Codex r1 #2): con una mayúscula no encontraba la cuenta existente y creaba otra.
+it('🔴 el correo se busca y se guarda en minúsculas', async () => {
+  const body = payload('Duena@Negocio.MX')
+  await createVenueWizard({ body, authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staff.findUnique).toHaveBeenCalledWith({ where: { email: 'duena@negocio.mx' } })
+  expect(p.staff.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
+  expect(p.invitation.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }),
+  )
+})
+
+// hz:77148fd2:D1 (revisión de publicar): ni comodines ni cuentas con mayúsculas. «juan_perez» no puede caer en «juan.perez»
+// (ILIKE) y una cuenta vieja con mayúsculas no se reutiliza: el login del panel, del POS y de la TPV no la encuentra.
+it('🔴 busca SÓLO el correo exacto en minúsculas: un parecido no se lleva la invitación', async () => {
+  p.staff.findUnique.mockImplementation(async (args: any) =>
+    args.where?.email === 'juan.perez@negocio.mx' ? { id: 'staff-otro', email: 'juan.perez@negocio.mx' } : null,
+  )
+  await createVenueWizard({ body: payload('juan_perez@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+  expect(p.staff.findFirst).not.toHaveBeenCalled()
+  expect(p.invitation.create).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'juan_perez@negocio.mx' }) }),
+  )
+  expect(p.invitation.create).not.toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ email: 'juan.perez@negocio.mx' }) }),
   )
 })

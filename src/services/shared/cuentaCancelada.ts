@@ -134,7 +134,7 @@ export function assertLlaveEsEsteCobro(
   assertIdempotentPaymentOrder(payment, orderId)
   if (!esCobroCompletadoDeLaOrden(payment, orderId)) {
     throw new ConflictError(
-      'La idempotencyKey ya pertenece a otra operación de esta orden (un intento fallido o una devolución). Genera una llave nueva para este cobro.',
+      'La idempotencyKey ya pertenece a otra operación de esta orden (un intento fallido o un reembolso). Genera una llave nueva para este cobro.',
       'IDEMPOTENCY_KEY_REUSED',
     )
   }

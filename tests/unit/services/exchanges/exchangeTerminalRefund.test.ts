@@ -1,4 +1,4 @@
-import { mandarCambiosARevisarEnTx } from '@/services/exchanges/exchangeTerminalRefund'
+import { casoDeDevolucionSinRegistrar, mandarCambiosARevisarEnTx } from '@/services/exchanges/exchangeTerminalRefund'
 
 // Codex rM2 #1: si guardar la liga del recibo sube `resultRevision` entre la lectura y la escritura, el CAS fallaba y el cambio se
 // quedaba COMPLETED, fuera de «Cambios por revisar». La fila del cambio se aparta ANTES de leerla.
@@ -44,5 +44,62 @@ describe('mandarCambiosARevisarEnTx', () => {
         }),
       }),
     )
+  })
+})
+
+describe('casoDeDevolucionSinRegistrar (hz:8c55a053:D1)', () => {
+  const fila = (i: number, authorizationNumber: string, referenceNumber: string) => ({
+    id: `r${i}`,
+    createdAt: new Date(Date.UTC(2026, 11, 1, 0, i)),
+    authorizationNumber,
+    referenceNumber,
+    amount: -1,
+    tipAmount: 0,
+    status: 'COMPLETED',
+    processorData: { provenance: 'TERMINAL' },
+    tenderType: null,
+  })
+  const caso = (filas: ReturnType<typeof fila>[]) =>
+    casoDeDevolucionSinRegistrar({
+      venueId: 'v1',
+      originalPaymentId: 'p1',
+      orderId: 'o1',
+      orderNumber: 'ORD-1',
+      terminalRefundCents: 100,
+      quedabanCents: 0,
+      totalDelCobroCents: 2100,
+      devueltoAntesCents: 2100,
+      filas,
+      llaveDelCliente: null,
+      authorizationNumber: 'AUT-REPETIDA',
+      referenceNumber: 'REF-REPETIDA',
+      processor: 'blumon',
+      serial: null,
+      staffId: 's1',
+    })
+
+  it('con más de 20 devoluciones, la que comparte autorización con este envío nunca queda fuera del detalle (Codex r3 #2)', () => {
+    const filas = [...Array.from({ length: 20 }, (_, i) => fila(i, `AUT${i}`, `REF${i}`)), fila(20, 'AUT-REPETIDA', 'REF-OTRA')]
+    const { observedState } = caso(filas) as unknown as {
+      observedState: { devolucionesAntes: { refundPaymentId: string }[]; devolucionesAntesTotal: number }
+    }
+
+    expect(observedState.devolucionesAntes).toHaveLength(20)
+    expect(observedState.devolucionesAntes[0].refundPaymentId).toBe('r20')
+    expect(observedState.devolucionesAntesTotal).toBe(21)
+  })
+
+  it('la que coincide en autorización Y referencia va antes que 20 que sólo comparten la autorización (Codex r4 #2)', () => {
+    const filas = [...Array.from({ length: 20 }, (_, i) => fila(i, 'AUT-REPETIDA', `REF${i}`)), fila(20, 'AUT-REPETIDA', 'REF-REPETIDA')]
+    const { observedState } = caso(filas) as unknown as { observedState: { devolucionesAntes: { refundPaymentId: string }[] } }
+
+    expect(observedState.devolucionesAntes[0].refundPaymentId).toBe('r20')
+  })
+
+  it('sin coincidencia, el detalle conserva el orden en que llegaron', () => {
+    const { observedState } = caso([fila(0, 'A', 'B'), fila(1, 'C', 'D')]) as unknown as {
+      observedState: { devolucionesAntes: { refundPaymentId: string }[] }
+    }
+    expect(observedState.devolucionesAntes.map(d => d.refundPaymentId)).toEqual(['r0', 'r1'])
   })
 })

@@ -32,7 +32,7 @@ Mientras el negocio no tenga aviso, la casilla **Acepta recibir correos de marke
 
 ## Pasos
 
-1. Abre **Clientes > Todos los Clientes** y toca **Aviso de privacidad** arriba. Si eres administrador o dueño, también está en **Configuración > Información del local > Aviso de privacidad**.
+1. Abre **Clientes > Todos los Clientes** y toca **Aviso de privacidad** arriba. Si eres administrador o dueño, también está en **Configuración > Información de la sucursal > Aviso de privacidad**.
 2. Arriba dice la **Versión vigente** o «Tu negocio todavía no tiene un aviso de privacidad.». Si todavía no tienes, abajo ya viene una propuesta redactada con tus datos.
 3. Elige el **Idioma**.
 4. Revisa y ajusta el **Contenido del aviso**.

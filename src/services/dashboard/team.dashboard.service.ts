@@ -33,6 +33,8 @@ import { WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
 import { esCorreoDemo } from '../demo/candadoDemo'
 import { esDuenoDeLaOrgEnSuSesion, esSesionDelPanel, type SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
+// Las mismas reglas que la lista del equipo de la org usa para enseñar los botones (hz:720bed89:D4): no pueden divergir.
+import { PUESTOS_DE_ADMINISTRADOR, dejariaSinAdministrador, esDuenoProtegido, puedeAsignarPuesto } from '../access/accionesSobreMiembro'
 
 // El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
 // A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
@@ -969,7 +971,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   }
 
   // Nadie toca (PIN, «activo», rol) a alguien de rango mayor (hz:4f44541a:D3).
-  await exigirRangoSobreMiembro(venueId, teamMemberId, updates.callerRole)
+  await exigirRangoSobreMiembro(venueId, teamMemberId, updates.callerRole, updates.performedBy)
 
   // Prevent privilege escalation via role change. `callerRole` is the caller's
   // role resolved for THIS venue (controller sets it from req.resolvedRole). A
@@ -977,7 +979,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   // MANAGER promoting themselves (or anyone) to OWNER/ADMIN. Absent only for
   // internal/system callers.
   if (updates.callerRole && updates.role && updates.role !== existingStaffVenue.role) {
-    if (!canAssignRole(updates.callerRole, updates.role)) {
+    if (!puedeAsignarPuesto(updates.callerRole, updates.role)) {
       throw new ForbiddenError(`No puedes asignar el rol ${updates.role}`)
     }
   }
@@ -998,7 +1000,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
         },
         select: { role: true, isActive: true },
       })
-      if (orgMembership?.role === OrgRole.OWNER && orgMembership.isActive) {
+      if (esDuenoProtegido(orgMembership)) {
         if (updates.role && updates.role !== StaffRole.OWNER) {
           throw new BadRequestError(
             'No se puede cambiar el rol de un propietario de la organización. Debe modificarse a nivel organización.',
@@ -1012,12 +1014,12 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   }
 
   // Prevent deactivating yourself if you're the only OWNER/ADMIN
-  if (updates.active === false && ['OWNER', 'ADMIN'].includes(existingStaffVenue.role)) {
+  if (updates.active === false && PUESTOS_DE_ADMINISTRADOR.includes(existingStaffVenue.role)) {
     const adminCount = await prisma.staffVenue.count({
       where: {
         venueId,
         role: {
-          in: [StaffRole.OWNER, StaffRole.ADMIN],
+          in: PUESTOS_DE_ADMINISTRADOR,
         },
         active: true,
         id: {
@@ -1026,7 +1028,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       },
     })
 
-    if (adminCount === 0) {
+    if (dejariaSinAdministrador(existingStaffVenue.role, adminCount)) {
       throw new BadRequestError('No se puede desactivar al último administrador del negocio')
     }
   }
@@ -1104,7 +1106,8 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   logger.info('Team member updated', {
     teamMemberId,
     venueId,
-    updates,
+    // El PIN nunca va al log (hz:4f44541a:D6): sólo si se mandó.
+    updates: { ...updates, ...(updates.pin !== undefined && { pin: updates.pin ? '••••' : updates.pin }) },
   })
 
   // Write audit log entries
@@ -1126,6 +1129,19 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       action: updates.active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
       entity: 'Staff',
       entityId: existingStaffVenue.staffId,
+    })
+  }
+
+  // El PIN es la llave para autorizar en la caja: quién se lo cambió a quién y cuándo (hz:4f44541a:D6). La misma acción que el PIN
+  // de la organización; nunca el PIN ni su huella en `data`.
+  if (pinToStore !== undefined && pinToStore !== existingStaffVenue.pin) {
+    logAction({
+      staffId: updates.performedBy || null,
+      venueId,
+      action: 'PIN_UPDATED',
+      entity: 'Staff',
+      entityId: existingStaffVenue.staffId,
+      data: { nombre: `${existingStaffVenue.staff.firstName} ${existingStaffVenue.staff.lastName}`.trim() },
     })
   }
 
@@ -1616,12 +1632,16 @@ export async function cancelInvitation(venueId: string, invitationId: string): P
     throw new NotFoundError('La invitación no existe o ya se procesó')
   }
 
-  await prisma.invitation.update({
-    where: { id: invitationId },
-    data: {
-      status: InvitationStatus.REVOKED,
-    },
+  // 🔴 Sólo cancela si SIGUE pendiente al guardar: si la persona aceptó entre la lectura y aquí, el panel decía
+  // «Invitación cancelada» y ella conservaba el acceso (hz:77148fd2:D1, Codex r3 #3). La aceptación toma la fila con
+  // FOR UPDATE: esta escritura la espera y, ya aceptada, no toca nada.
+  const { count } = await prisma.invitation.updateMany({
+    where: { id: invitationId, venueId, status: InvitationStatus.PENDING },
+    data: { status: InvitationStatus.REVOKED },
   })
+  if (count === 0) {
+    throw new ConflictError('La invitación ya se aceptó o se procesó: revisa la lista del equipo antes de quitar el acceso')
+  }
 
   logger.info('Invitation cancelled', {
     invitationId,

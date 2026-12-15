@@ -44,9 +44,9 @@ Si tu negocio tiene varias sucursales, confirma si el usuario debe entrar a una 
 1. Abre **RH > Personas**.
 2. Busca al usuario por nombre o correo.
 3. Abre el perfil para revisar rol, sucursales asignadas y estado.
-4. Para agregar a alguien, usa el botón **Agregar al equipo** (ya no hay tarjetas separadas «Con correo» y «Solo TPV»). Escribe Nombre y Apellido y elige el rol. Se agrega a la sucursal en la que estás; si el rol es administrador o dueño y tú ves más de una sucursal, puedes marcar **Dar acceso a todos los establecimientos**. Luego elige cómo va a entrar:
+4. Para agregar a alguien, usa el botón **Agregar al equipo** (ya no hay tarjetas separadas «Con correo» y «Solo TPV»). Escribe Nombre y Apellido y elige el rol. Se agrega a la sucursal en la que estás; si el rol es administrador o dueño y tú ves más de una sucursal, puedes marcar **Dar acceso a todas las sucursales**. Luego elige cómo va a entrar:
    - **Con PIN:** escribe un PIN. La persona entra hoy con ese PIN a la terminal (TPV) y al POS (tableta o computadora), con **Cambiar usuario**. No necesita correo y no entra al panel web.
-   - **Con correo:** escribe sólo el correo. Le llega una invitación para entrar al panel. Para la terminal y el POS: con **Pedirle PIN al aceptar**, crea su PIN al aceptar; sin esa opción el PIN no es obligatorio y, si se queda sin PIN, se lo pones después con **Editar**. Ese PIN sirve sólo en la sucursal desde la que invitaste, aunque marques **Dar acceso a todos los establecimientos**. Si ya estaba en tu equipo y elige un PIN nuevo al aceptar, ése es el que sirve en la sucursal desde la que invitaste. En lo demás, donde su acceso sigue activo conserva su PIN; donde estaba inactivo (dado de baja o suspendido por el límite del plan), vuelve sin PIN.
+   - **Con correo:** escribe sólo el correo. Le llega una invitación para entrar al panel. Para la terminal y el POS: con **Pedirle PIN al aceptar**, crea su PIN al aceptar; sin esa opción el PIN no es obligatorio y, si se queda sin PIN, se lo pones después con **Editar**. Ese PIN sirve sólo en la sucursal desde la que invitaste, aunque marques **Dar acceso a todas las sucursales**. Si ya estaba en tu equipo y elige un PIN nuevo al aceptar, ése es el que sirve en la sucursal desde la que invitaste. En lo demás, donde su acceso sigue activo conserva su PIN; donde estaba inactivo (dado de baja o suspendido por el límite del plan), vuelve sin PIN.
 5. Si cambias permisos, explica al usuario que puede necesitar cerrar y volver a iniciar sesión.
 6. Verifica después que el usuario vea las secciones necesarias.
 
@@ -54,7 +54,7 @@ Si tu negocio tiene varias sucursales, confirma si el usuario debe entrar a una 
 
 - **Escribe sólo uno: PIN o correo.** Si llenas los dos, el formulario avisa: «Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.» Elige **Quitar el correo** o **Quitar el PIN**.
 - **El PIN sólo lleva números**, de 4 a 10, pero no de 8 (la terminal usa 8 números para el acceso de soporte). Usa 4 a 7, 9 o 10. Las letras no se pueden escribir.
-- En **Equipo** de la sucursal, quien no tiene correo aparece como **Sin correo · entra con PIN** cuando en esa sucursal tiene PIN. En **Organización > Equipo** esas personas aparecen siempre como **Sin correo**.
+- En **Equipo** de la sucursal, quien no tiene correo aparece como **Sin correo · entra con PIN** cuando en esa sucursal tiene PIN. En **Negocio > Equipo** esas personas aparecen siempre como **Sin correo**.
 
 ### Entrar con PIN en el POS
 

@@ -91,7 +91,7 @@ const FAST_WINDOW_MS = 15 * MIN
 const LATE_CHECKS_MS = [HOUR, DAY, 3 * DAY, 7 * DAY, 30 * DAY]
 /** «Ya no se revisa»: fuera de toda pasada del recorrido. */
 export const NEVER_AGAIN = new Date('9999-12-31T00:00:00.000Z')
-const PAYOUT_REASON = 'Devolución de pedido en línea (falló la tarjeta)'
+const PAYOUT_REASON = 'Reembolso de pedido en línea (falló la tarjeta)'
 const KEY_PATTERN = /^[A-Za-z0-9_-]{8,64}$/
 
 /** `SENDING`/`PENDING`: cada minuto los primeros 15, luego cada 15. */
@@ -219,11 +219,11 @@ async function terminarSinDevolver(
       row.venueId,
       {
         type: 'PAYMENT_FAILED',
-        title: 'No se pudo devolver un pedido a la tarjeta',
+        title: 'No se pudo reembolsar un pedido a la tarjeta',
         // D661 (B3): un «No lo recogió» reservado por el papel sigue cerrado; sólo lo por entregar vuelve a «Por entregar».
         message: YA_ENTREGADO.includes(out.retirada.status)
-          ? `El banco no aceptó la devolución de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido sigue como «No lo recogió»; si la clienta lo reclama, devuélvelo otra vez.`
-          : `El banco no aceptó la devolución de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido vuelve a «Por entregar»; si la clienta no lo quiere, devuélvelo otra vez.`,
+          ? `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido sigue como «No lo recogió»; si la clienta lo reclama, devuélvelo otra vez.`
+          : `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido vuelve a «Por entregar»; si la clienta no lo quiere, devuélvelo otra vez.`,
         entityType: 'OnlineOrderCardRefund',
         entityId: row.id,
         priority: 'HIGH',
@@ -648,8 +648,8 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
     row.venueId,
     {
       type: 'PAYMENT_FAILED',
-      title: 'Falló una devolución a tarjeta',
-      message: `La devolución de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.`,
+      title: 'Falló un reembolso a tarjeta',
+      message: `El reembolso de $${amount} a la tarjeta del cliente falló en el banco. El dinero regresó a tu cuenta de Stripe. Devuélvelo por otro medio.`,
       entityType: 'OnlineOrderCardRefund',
       entityId: row.id,
       priority: 'HIGH',
@@ -666,7 +666,7 @@ async function reverseRecordedRefund(cur: Cur, s: { orderId: string; paymentInte
  */
 async function advance(id: string, now: Date, limites?: ProviderRequestLimits): Promise<{ status: R; alerted: boolean }> {
   const row = await load(id)
-  if (!row) throw new NotFoundError('Devolución no encontrada')
+  if (!row) throw new NotFoundError('Reembolso no encontrado')
   const cur: Cur = { row, alerted: false }
   try {
     switch (cur.row.status) {
@@ -838,7 +838,7 @@ export function hayDevolucionPorFuera(estado: ChargeRefunds, nuestras: ReadonlyM
 }
 
 const MENSAJE_POR_FUERA =
-  'Este cobro ya tiene una devolución hecha fuera de Avoqado, directo en Stripe: termínala desde Stripe. Aquí no se devolvió ni se abonó nada.'
+  'Este cobro ya tiene un reembolso hecho fuera de Avoqado, directo en Stripe: termínalo desde Stripe. Aquí no se devolvió ni se abonó nada.'
 
 /**
  * D661 (Task 6, Ruling 28): fuera de toda transacción, antes de devolver un pedido «Nadie» a cualquier destino, se lee el cargo en
@@ -990,7 +990,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   })
   if (previa) {
     if (previa.requestHash !== s.requestHash) {
-      throw new ConflictError('La llave de idempotencia ya pertenece a otra devolución', 'IDEMPOTENCY_KEY_REUSED')
+      throw new ConflictError('La llave de idempotencia ya pertenece a otro reembolso', 'IDEMPOTENCY_KEY_REUSED')
     }
     return { replay: true, id: previa.id }
   }
@@ -1027,14 +1027,14 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
     select: { id: true },
   })
   if ((ultima?.id ?? null) !== s.expectedLatestRefundId) {
-    throw new ConflictError('Hubo otra devolución de este pedido. Revisa la lista antes de devolver.', 'CARD_REFUND_STALE_VIEW')
+    throw new ConflictError('Hubo otro reembolso de este pedido. Revisa la lista antes de reembolsar.', 'CARD_REFUND_STALE_VIEW')
   }
   const enCurso = await tx.onlineOrderCardRefund.findFirst({
     where: { chargeId: charge.id, status: { in: NO_LEDGER_YET } },
     select: { id: true },
   })
   if (enCurso) {
-    throw new ConflictError('Ya hay una devolución en curso de este pedido; espera a que termine.', 'CARD_REFUND_IN_PROGRESS')
+    throw new ConflictError('Ya hay un reembolso en curso de este pedido; espera a que termine.', 'CARD_REFUND_IN_PROGRESS')
   }
   if (charge.status !== OnlineOrderChargeStatus.CAPTURED || !charge.paymentIntentId) {
     throw new BadRequestError('Este pedido todavía no se cobró con tarjeta; no hay nada que devolver.', 'CARD_NOT_CAPTURED')
@@ -1098,7 +1098,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
       const ahora = await tx.onlineOrder.findFirst({ where: { id: online.id }, select: { printClaimedAt: true, printedAt: true } })
       if (ahora && papelEnVuelo(ahora, reservadaEn)) throw papelEnVueloError()
       throw new ConflictError(
-        'El pedido cambió mientras se reservaba la devolución (por ejemplo, lo cerró el fin del día). Vuelve a intentarlo; no se aplicó nada.',
+        'El pedido cambió mientras se reservaba el reembolso (por ejemplo, lo cerró el fin del día). Vuelve a intentarlo; no se aplicó nada.',
         'ORDER_STATE_CHANGED',
       )
     }
@@ -1430,15 +1430,15 @@ export async function resolveReversedCardRefund(i: {
       throw new NotFoundError('Pedido no encontrado')
     }
     const row = await tx.onlineOrderCardRefund.findFirst({ where: filaDeLaDevolucion })
-    if (!row) throw new NotFoundError('Devolución no encontrada')
+    if (!row) throw new NotFoundError('Reembolso no encontrado')
     if (row.status === R.RESOLVED) return { replay: true, row }
     const reversa = await tx.onlineOrderCardRefundReversal.findUnique({ where: { cardRefundId: row.id } })
     if (row.status !== R.REVERSED || !reversa || reversa.resolvedAt) {
-      throw new ConflictError('Esta devolución no está pendiente de pagarse por otro medio.', 'CARD_REFUND_NOT_REVERSED')
+      throw new ConflictError('Este reembolso no está pendiente de pagarse por otro medio.', 'CARD_REFUND_NOT_REVERSED')
     }
     // D668: se volvió REVERSED después de la lectura de arriba, sin preguntarle a Stripe: no se paga a ciegas.
     if (!preguntadoAStripe) {
-      throw new ConflictError('La devolución cambió mientras se resolvía. Intenta de nuevo.', 'CARD_REFUND_CHANGED')
+      throw new ConflictError('El reembolso cambió mientras se resolvía. Intenta de nuevo.', 'CARD_REFUND_CHANGED')
     }
     const cashDrawerEventId =
       i.method === 'CASH'
@@ -1460,7 +1460,7 @@ export async function resolveReversedCardRefund(i: {
     })
     // Bajo el candado de la orden nadie más resuelve; si aun así cambió, se revierte todo (también la salida de caja).
     if (moved.count !== 1 || resolved.count !== 1)
-      throw new ConflictError('La devolución cambió mientras se resolvía.', 'CARD_REFUND_CHANGED')
+      throw new ConflictError('El reembolso cambió mientras se resolvía.', 'CARD_REFUND_CHANGED')
     return { replay: false, row, cashDrawerEventId }
   }, ORDER_LOCK_WAIT_BUDGET)
 

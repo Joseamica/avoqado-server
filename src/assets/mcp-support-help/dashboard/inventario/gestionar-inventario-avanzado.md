@@ -84,7 +84,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 
 ## Pasos
 
-1. Abre **Inventario > Pedidos** para revisar pedidos a proveedores.
+1. Abre **Inventario > Órdenes de compra** para revisar pedidos a proveedores.
 2. Verifica proveedor, ingredientes, cantidades, costo, IVA, estado y fecha esperada.
 3. Usa **Conteos de inventario** para auditar recuentos físicos y diferencias.
 4. Revisa **Transferencias** cuando existan movimientos entre ubicaciones o áreas.
@@ -94,7 +94,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 
 ## Enviar una orden del reorden automático
 
-1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Pedidos > Por enviar** en el panel.
+1. Abre el correo del reorden y toca **Revisar y enviar**. También puedes abrir **Inventario > Órdenes de compra > Por enviar** en el panel.
    Si **Por enviar** no carga, toca **Reintentar** en esa lista o abre el folio desde el aviso del reorden.
 2. Si el panel pide iniciar sesión, usa tu cuenta con permiso para gestionar el inventario de esa sucursal.
 3. Revisa el proveedor, su correo, la dirección de entrega, las cantidades y el **Total con IVA**, que suma el IVA de cada insumo
@@ -108,7 +108,7 @@ creados por el equipo, mientras que órdenes de compra y rentabilidad requieren 
 5. Al confirmar, la orden queda **Enviada** y su **Total con IVA** cuenta para el tope del día. En la ficha verás **Enviando correo…**
    y después **Correo enviado** o un aviso del correo. Si el panel dice que no pudo confirmar si salió, pregúntale al proveedor si
    ya lo recibió. Si la dirección fue rechazada o falta, corrígela en **Proveedores** y vuelve a la ficha.
-6. Si **no le llegó el pedido al proveedor**, en **Inventario > Pedidos** abre la compra y toca **Reenviar correo**. Lee el aviso y
+6. Si **no le llegó el pedido al proveedor**, en **Inventario > Órdenes de compra** abre la compra y toca **Reenviar correo**. Lee el aviso y
    confirma con **Reenviar correo**. Puedes hacerlo incluso si la ficha dice **Correo enviado**. Se envía el mismo folio y resumen.
    Si el proveedor ya lo recibió, le llegará otra vez. El reenvío requiere permiso para editar pedidos y está disponible mientras la
    compra siga **Enviada** y sin recepción, en una sucursal real y con correo del proveedor.
@@ -124,9 +124,9 @@ Si ves «Se rechazó un pedido de uno de estos insumos en los últimos 14 días�
 Para rehacerlo, toca **Cancelar pedido** y después **Ejecutar ahora** en **Inventario > Re-orden automático**. El sistema omite los
 insumos con un rechazo vigente.
 Si ves «No se pudo ejecutar el reorden» o «Hay una corrida o un guardado en curso», vuelve a tocar **Ejecutar ahora** en esa pantalla.
-Si ves «No pudimos confirmar la corrida. Revisa las órdenes de compra antes de volver a ejecutar.», abre **Inventario > Pedidos** antes
+Si ves «No pudimos confirmar la corrida. Revisa las órdenes de compra antes de volver a ejecutar.», abre **Inventario > Órdenes de compra** antes
 de repetirla. **Ejecutar ahora** está apagado mientras tengas cambios sin guardar: toca **Guardar** primero. Si el aviso dice que uno o
-más artículos quedaron fuera por el tope diario, esos no entraron en las órdenes de esta corrida.
+más insumos quedaron fuera por el tope diario, esos no entraron en las órdenes de esta corrida.
 Si el panel indica que existe otra orden abierta o que se repuso el insumo, revisa el inventario y cancela el borrador que ya no
 corresponde. Si el total supera el tope diario, el panel conserva la orden para que la revises.
 
@@ -140,7 +140,7 @@ también dice cuántos insumos no se pidieron por esta razón.
 pedir pasa a decir que ya está pedido. Primero salen los insumos que sí se pedirían, con su proveedor; los demás llevan un guion
 en lugar del proveedor y dicen debajo por qué no:
 
-- «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Pedidos**.
+- «Ya está pedido: tiene una orden de compra abierta.» Busca esa orden en **Inventario > Órdenes de compra**.
 - «No se pide: ningún proveedor tiene su precio.» Abre el insumo en **Inventario > Ingredientes**, elige quién lo surte en
   **Proveedores**, revisa en su renglón cuánto te cobra por unidad del insumo y guarda. Al elegirlo, si el insumo tiene costo, el
   renglón ya lo trae escrito: cámbialo si el proveedor te cobra otro. Si queda vacío, sale «Escribe el precio de este proveedor.»
@@ -156,7 +156,7 @@ en lugar del proveedor y dicen debajo por qué no:
 Si arriba dice «El re-orden automático está apagado: esto es lo que se pediría al prenderlo.», nada de esa lista se pide solo
 hasta que lo actives. La lista muestra hasta 50 insumos; abajo dice cuántos quedan fuera («Y 13 insumos más.»).
 
-Si el aviso de **Ejecutar ahora** dice que un artículo «quedó fuera por el tope diario», el pedido pasa del
+Si el aviso de **Ejecutar ahora** dice que un insumo «quedó fuera por el tope diario», el pedido pasa del
 **Tope de gasto diario (MXN)** de esa pantalla. Cuando el proveedor tiene **Orden Mínima**, su pedido entra completo o no entra:
 el sistema no lo parte para ajustarlo al tope. Sube el tope y toca **Guardar**, o haz esa compra manual.
 
@@ -191,16 +191,16 @@ receta, costo de ingrediente y precio de venta antes de cambiar el producto.
 
 Cada insumo trae su propio **IVA de compra** (**16 %**, **Tasa 0 %** o **Exento**), que se cambia en **Inventario > Ingredientes**:
 toca los tres puntos del insumo, **Editar**, cambia **IVA de compra** y **Guardar**. Todos empiezan en **16 %**, así que si el IVA de una
-orden sale de más, revisa ahí los insumos que no llevan IVA (la tortilla, por ejemplo). Un artículo de reventa toma el IVA de venta de su
+orden sale de más, revisa ahí los insumos que no llevan IVA (la tortilla, por ejemplo). Un producto de reventa toma el IVA de venta de su
 producto. En **Crear Orden** la columna **IVA** de cada renglón lo muestra, y abajo salen **IVA estimado** y **Total estimado**: el IVA real
 es el de la factura del proveedor, y tú no eliges ningún impuesto (ya no hay **Añadir impuesto**). Al abrir una orden verás la columna
 **IVA** y, si tiene dos tasas, el desglose por tasa. Las órdenes ya guardadas conservan el IVA con que se crearon. **Editar** (borrador o rechazada)
 pone el IVA nuevo sólo si la orden ya es de IVA por renglón; una orden creada antes de este cambio sigue con su único IVA, y para ponerle
 el nuevo toca **Duplicar**. En una orden con IVA por renglón, **Editar tarifas** sólo cambia la comisión.
 Las órdenes creadas antes de este cambio llevan un solo IVA para toda la orden, se ven y se ajustan como antes, y en ellas **Editar tarifas**
-sí cambia el impuesto. Si marcas un artículo como dañado o no tramitado, el total ajustado le quita el IVA con la tasa de ese artículo.
+sí cambia el impuesto. Si marcas un renglón como dañado o no tramitado, el total ajustado le quita el IVA con la tasa de ese renglón.
 Si un renglón dice **IVA…**, espera a que cargue el catálogo; si dice **Este insumo ya no está activo: cámbialo o quítalo**, elige otro
-artículo o quita el renglón.
+producto o quita el renglón.
 
 Si al guardar una orden de compra ves **Escríbelo sin comas y con punto decimal**, escribe cantidades, precios y comisión (o el impuesto de una
 orden antigua) sin comas de miles y con punto decimal (1500 o 1.5). Si ves **La orden cambió mientras la editabas; ábrela de nuevo.**, revisa la versión vigente que
@@ -219,7 +219,7 @@ está desactivada. Mientras la orden dice **Guardando la orden…**, espera a qu
 Si ves **No pudimos confirmar si el proveedor se guardó. Búscalo en la lista antes de crearlo otra vez.**, cierra la ventana y
 búscalo en la lista de proveedores de la orden.
 
-Al **Editar** una orden, el proveedor sólo se muestra: no se cambia. Para pedirle lo mismo a otro, en **Inventario > Pedidos** abre
+Al **Editar** una orden, el proveedor sólo se muestra: no se cambia. Para pedirle lo mismo a otro, en **Inventario > Órdenes de compra** abre
 los tres puntos de la orden, toca **Duplicar**, cambia ahí el proveedor y cancela la anterior. Si ves **Para guardar cambios necesitas
 el permiso de editar órdenes de compra. Pídeselo a tu administrador.**, **Guardar** queda apagado.
 
@@ -236,36 +236,36 @@ la pantalla vuelve a leer sola y lo que muestra es lo que quedó guardado. Si di
 cuando tengas conexión. Si falta tu cambio, hazlo otra vez y toca **Guardar**.
 
 Si ves **No pudimos confirmar el guardado** y la captura sigue abierta, toca **Reintentar**. El panel repite el mismo envío aunque el
-proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Pedidos** de la misma sucursal antes de
+proveedor ya no aparezca en la lista. Si cerraste la captura, busca el folio en **Inventario > Órdenes de compra** de la misma sucursal antes de
 volver a capturar la compra.
 
-Al crear, editar o duplicar una orden, debajo de un artículo puede aparecer **Ya pedido**, por ejemplo «Ya pedido: 30 kg en la orden OC-12
-· Enviada». Quiere decir que ese artículo ya está en otra orden abierta de la misma sucursal: la cantidad es lo que falta por recibir de
+Al crear, editar o duplicar una orden, debajo de un renglón puede aparecer **Ya pedido**, por ejemplo «Ya pedido: 30 kg en la orden OC-12
+· Enviada». Quiere decir que ese insumo o producto ya está en otra orden abierta de la misma sucursal: la cantidad es lo que falta por recibir de
 esa orden, y al final va su estado (Borrador, Pendiente Aprobación, Aprobada, Enviada, Confirmada, Por recibir o Recibida Parcialmente). El
 estado es el que tiene guardado la orden; no confirma que el proveedor ya la surtió. «Por recibir» es una orden marcada En Camino. Toca **Ver orden** para abrirla en otra pestaña. Es
-sólo un aviso: puedes guardar la orden igual. Se enseñan hasta tres órdenes por artículo y, si hay más, «y … órdenes abiertas más». Si la
+sólo un aviso: puedes guardar la orden igual. Se enseñan hasta tres órdenes por renglón y, si hay más, «y … órdenes abiertas más». Si la
 otra orden está en cajas y ésta en kilos, cada una sale con su propia unidad; no se suman. El mismo aviso aparece en el detalle de una
-orden en Borrador, Pendiente Aprobación, Aprobada, Enviada o Rechazada. El aviso se consulta al agregar el artículo, al abrir la orden y
+orden en Borrador, Pendiente Aprobación, Aprobada, Enviada o Rechazada. El aviso se consulta al agregar el renglón, al abrir la orden y
 al regresar a la pestaña; no cambia solo mientras la pantalla sigue abierta, así que si la dejaste abierta un rato y alguien recibió o
 canceló la otra orden, cambia de pestaña y regresa (o vuelve a abrir la orden) para verlo al día. El aviso puede tardar
-unos segundos en salir después de elegir el artículo, sobre todo con internet lento; no hace falta esperarlo para seguir capturando. Si ya
-pasó ese momento y no aparece, es por una de tres cosas: no hay otra orden abierta con ese artículo; sí la hay, pero de ese artículo ya no falta nada por recibir (ya llegó completo, o su
+unos segundos en salir después de elegir el insumo o producto, sobre todo con internet lento; no hace falta esperarlo para seguir capturando. Si ya
+pasó ese momento y no aparece, es por una de tres cosas: no hay otra orden abierta con ese insumo o producto; sí la hay, pero de él ya no falta nada por recibir (ya llegó completo, o su
 renglón se marcó **Dañado** o **No se tramitará**); o no se pudo consultar en ese momento. En los tres casos la orden se guarda normal.
 Las órdenes recibidas completas, rechazadas o canceladas no cuentan.
 
-Al tocar **Crear Orden**, puedes ver **Hace … min se creó OC-… con los mismos artículos de este proveedor. ¿Es la misma compra?**. El panel
-encontró una orden de esa sucursal en los últimos 30 minutos con el mismo proveedor y los mismos artículos, cantidades, unidades,
+Al tocar **Crear Orden**, puedes ver **Hace … min se creó OC-… con los mismos renglones de este proveedor. ¿Es la misma compra?**. El panel
+encontró una orden de esa sucursal en los últimos 30 minutos con el mismo proveedor y los mismos renglones, cantidades, unidades,
 presentaciones y precios. Toca **Ver orden** para revisar el folio en otra pestaña. Si hay más de una igual, el aviso las enlista debajo
-de **También tienen los mismos artículos:** y cada folio se abre al tocarlo. Vuelve a la pestaña de la captura y, si es otra compra,
+de **También tienen los mismos renglones:** y cada folio se abre al tocarlo. Vuelve a la pestaña de la captura y, si es otra compra,
 toca **Sí, crear otra**: vale para las órdenes que enseña el aviso, y sólo vuelve a preguntar si después se creó otra igual. Al editar la captura, el aviso anterior desaparece. **Guardar como Borrador** se puede usar sin ese aviso.
 
-Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el artículo, la
-cantidad usa la unidad del artículo nuevo. Si la orden ya tenía dos cajas de 12, **Editar** conserva 12 por caja al corregir cantidad o
+Si compraste en kilos un insumo que almacenas en gramos, **Editar** y **Duplicar** muestran kilos en la cantidad. Al cambiar el insumo o producto, la
+cantidad usa la unidad del nuevo. Si la orden ya tenía dos cajas de 12, **Editar** conserva 12 por caja al corregir cantidad o
 precio o al volver a elegir la misma «Caja». Para tomar la equivalencia vigente del catálogo, quita ese renglón y agrega de nuevo el
-artículo y su presentación. Si es el único renglón, agrega el nuevo primero y después quita el anterior. Al **Duplicar**, la compra nueva
+producto y su presentación. Si es el único renglón, agrega el nuevo primero y después quita el anterior. Al **Duplicar**, la compra nueva
 usa la equivalencia vigente de cada presentación.
 
-Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Pedidos** y revisa las órdenes que quedan. Si el
+Si dice **La orden que guardaste se eliminó después. Revisa la lista.**, vuelve a **Órdenes de compra** y revisa las órdenes que quedan. Si el
 servidor rechazó la captura, el mensaje indica qué corregir. Si ves **No se encontraron estos insumos en la sucursal**, revisa que los
 insumos de la captura sigan disponibles en esa sucursal.
 

@@ -76,7 +76,7 @@ describe('Esquema: el motivo es obligatorio y la versión opcional', () => {
     for (const body of [{}, { reason: '   ' }]) {
       const r = voidOrderItemSchema.safeParse({ params: p, body })
       expect(r.success).toBe(false)
-      expect(r.success ? [] : r.error.errors.map(e => e.message)).toEqual(['Elige el motivo para anular el producto'])
+      expect(r.success ? [] : r.error.errors.map(e => e.message)).toEqual(['Elige el motivo para cancelar el producto'])
     }
   })
   it('con motivo; versión ausente, null o un entero', () => {
@@ -151,7 +151,7 @@ describe('voidOrderItem (servicio de la mesa del POS)', () => {
     await expect(voidOrderItem(base)).rejects.toMatchObject({
       statusCode: 400,
       code: 'ORDER_ITEM_VOID_PROMOTION',
-      message: 'Es parte de una promoción y no se anula suelto. Puedes darlo de cortesía o anular la cuenta completa.',
+      message: 'Es parte de una promoción y no se cancela suelto. Puedes darlo de cortesía o cancelar la cuenta completa.',
     })
     expect(voidItems).not.toHaveBeenCalled()
   })
