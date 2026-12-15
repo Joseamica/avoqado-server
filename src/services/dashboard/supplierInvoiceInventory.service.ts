@@ -153,10 +153,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     // El XML timbrado del proveedor no se puede corregir (hz:b269897f:D1): la conversión de unidad (125.5 g → 0.1255 kg) se redondea
     // a los 3 decimales del inventario (la mitad hacia arriba, como la columna) y el renglón vale exacto el importe del CFDI
     // (`costAmount`), nunca la cantidad redondeada por el precio: 1,000.4 g a $1 el gramo quedan 1.000 kg por $1,000.40. Con
-    // presentación no: lo recibido se vuelve a dividir entre el factor y contaría otras cajas (Codex r1 #3).
+    // presentación igual, como la orden hecha a mano (hz:2f62da98:D1): una caja de 21.9044 kg entra como 21.904.
     const convertida = factor ? quantity.mul(factor) : convertUnit(quantity, unit, baseUnit)
-    const baseQuantity = convertida.isFinite() && !factor ? convertida.toDecimalPlaces(3) : convertida
-    if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.decimalPlaces() > 3 || baseQuantity.gt('999999999.999'))
+    const baseQuantity = convertida.isFinite() ? convertida.toDecimalPlaces(3) : convertida
+    if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.gt('999999999.999'))
       throw new BadRequestError(
         `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
       )
@@ -171,12 +171,7 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     // r3 #6 y #7) y redondeados como sus columnas: el del lote y el de compra a 8 decimales, el del movimiento a 4. Lo que pasa aquí
     // no truena al confirmar (0.5 g a $600 serían $1,200,000 el kilo; 1,000,000.4 g a $1 el gramo, un movimiento de $1,000,000.40).
     if (line.rawMaterial) {
-      const entra = costosDeLaEntrada(
-        { unit, unitPrice, presentationFactor: factor },
-        baseUnit,
-        factor ? baseQuantity.div(factor) : quantity,
-        baseQuantity,
-      )
+      const entra = costosDeLaEntrada({ unit, unitPrice, presentationFactor: factor }, baseUnit, quantity, baseQuantity)
       if (
         [entra.costoDelLote, entra.costoDeCompra ?? 0].some(c =>
           new Decimal(c).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(COSTO_POR_UNIDAD_MAXIMO),

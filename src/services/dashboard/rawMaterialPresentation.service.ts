@@ -28,6 +28,11 @@ export interface PresentationInput {
    * reemplazo lo borraría en silencio); `null` lo quita.
    */
   tareWeight?: number | string | null
+  /**
+   * El nombre con que estaba guardada, si la renombraron (hz:2f62da98:D2). La factura y lo aprendido del proveedor guardan el NOMBRE de la
+   * presentación: con esto toman el nuevo en la misma transacción. Sin él (una pestaña vieja, el MCP), como siempre.
+   */
+  previousName?: string
 }
 
 type Client = Prisma.TransactionClient | typeof prisma
@@ -96,7 +101,28 @@ export async function setPresentations(
   const oneDefaultOut = presentations.filter(p => p.isDefaultOut).length
   if (oneDefaultOut > 1) throw new AppError('Sólo una presentación puede ser la unidad de salida por defecto', 400)
 
+  const renombradas = presentations
+    .map(p => ({ antes: p.previousName?.trim() ?? '', ahora: p.name.trim() }))
+    .filter(r => r.antes && r.antes !== r.ahora)
+  const nombresDeAntes = renombradas.map(r => r.antes)
+  if (new Set(nombresDeAntes).size !== nombresDeAntes.length) {
+    throw new AppError('Dos presentaciones no pueden venir de la misma. Vuelve a abrir el insumo e inténtalo otra vez.', 400)
+  }
+
   const saved = await prisma.$transaction(async tx => {
+    // Las facturas sin preparar que usan el nombre viejo se bloquean PRIMERO (factura → insumo, como al identificar y al preparar): si
+    // alguien está preparando una, se espera y, ya preparada, sale sola de la lista; su orden conserva el nombre con que nació.
+    const facturas = renombradas.length
+      ? await tx.$queryRaw<{ id: string }[]>`
+          SELECT f.id FROM "PurchaseOrderInvoice" f
+          WHERE f."venueId" = ${venueId} AND f."inventoryPreparedAt" IS NULL AND f."inventoryReceivedAt" IS NULL
+            AND EXISTS (
+              SELECT 1 FROM "PurchaseOrderInvoiceLine" l
+              WHERE l."invoiceId" = f.id AND l."rawMaterialId" = ${rawMaterialId} AND l."presentationName" = ANY(${nombresDeAntes}::text[])
+            )
+          ORDER BY f.id FOR UPDATE`
+      : []
+
     // Candado de fila sobre el insumo padre ANTES de borrar. Sin esto, dos
     // guardados simultáneos del MISMO insumo se intercalan en READ COMMITTED:
     // cada uno borra lo que alcanza a ver y luego inserta lo suyo, y el
@@ -114,7 +140,7 @@ export async function setPresentations(
     })
     const taraDe = (p: PresentationInput) =>
       p.tareWeight === undefined
-        ? (antes.find(a => a.name === p.name.trim())?.tareWeight?.toString() ?? null)
+        ? (antes.find(a => a.name === (p.previousName?.trim() || p.name.trim()))?.tareWeight?.toString() ?? null)
         : p.tareWeight === null
           ? null
           : p.tareWeight.toString()
@@ -132,6 +158,18 @@ export async function setPresentations(
         isDefaultOut: p.isDefaultOut ?? false,
       })),
     })
+    if (renombradas.length > 0) {
+      // Un solo UPDATE por tabla: intercambiar dos nombres no los mezcla.
+      const nuevos = renombradas.map(r => r.ahora)
+      await tx.$executeRaw`
+        UPDATE "PurchaseOrderInvoiceLine" l SET "presentationName" = r.ahora
+        FROM unnest(${nombresDeAntes}::text[], ${nuevos}::text[]) AS r(antes, ahora)
+        WHERE l."invoiceId" = ANY(${facturas.map(f => f.id)}::text[]) AND l."rawMaterialId" = ${rawMaterialId} AND l."presentationName" = r.antes`
+      await tx.$executeRaw`
+        UPDATE "SupplierItemCode" c SET "presentationName" = r.ahora, "updatedAt" = (now() AT TIME ZONE 'UTC')
+        FROM unnest(${nombresDeAntes}::text[], ${nuevos}::text[]) AS r(antes, ahora)
+        WHERE c."venueId" = ${venueId} AND c."rawMaterialId" = ${rawMaterialId} AND c."presentationName" = r.antes`
+    }
     return tx.rawMaterialPresentation.findMany({
       where: { rawMaterialId, venueId },
       orderBy: [{ isPurchase: 'desc' }, { factorToBase: 'desc' }],
@@ -153,6 +191,7 @@ export async function setPresentations(
         factorToBase: p.factorToBase.toString(),
         tareWeight: p.tareWeight?.toString() ?? null,
       })),
+      ...(renombradas.length > 0 ? { renombradas } : {}),
     },
   })
 

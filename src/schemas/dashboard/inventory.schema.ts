@@ -986,6 +986,8 @@ export const SetRawMaterialPresentationsSchema = z.object({
             .optional(),
           isPurchase: z.boolean().optional(),
           isDefaultOut: z.boolean().optional(),
+          // El nombre con que estaba guardada, si la renombraron (hz:2f62da98:D2): las facturas pendientes toman el nuevo.
+          previousName: z.string().trim().min(1).max(40).optional(),
         }),
       )
       .max(20, 'Máximo 20 presentaciones por insumo'),
