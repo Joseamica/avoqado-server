@@ -12,7 +12,7 @@ import { registerInventoryWasteTools } from './inventoryWaste'
 import { registerProductionTools } from './produccion'
 import { adjustInventoryStock } from '@/services/dashboard/productInventory.service'
 import { createRawMaterial, updateRawMaterial, adjustStock as adjustRawMaterialStock } from '@/services/dashboard/rawMaterial.service'
-import { AdjustStockSchema, COSTO_MAYOR_A_CERO } from '@/schemas/dashboard/inventory.schema'
+import { AdjustStockSchema, COSTO_MAYOR_A_CERO, precioDeSurtido } from '@/schemas/dashboard/inventory.schema'
 import { listPresentations, setPresentations } from '@/services/dashboard/rawMaterialPresentation.service'
 import { getAutoReorderConfig, setAutoReorderConfig, vistaPreviaDelReorden } from '@/services/dashboard/autoReorder.service'
 import { getBatchesForRawMaterial, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
@@ -428,7 +428,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'update_raw_material',
-    'Edit the name, description, cost per BASE UNIT, reorder thresholds or «Lo hacemos aquí» (producedInHouse) of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change stock (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 8 decimals; stock thresholds at most 3 decimals.',
+    'Edit the name, description, cost per BASE UNIT, reorder thresholds, warehouse location (storageLocation) or «Lo hacemos aquí» (producedInHouse) of ONE existing ingredient. Obtain its exact id with list_raw_materials. Cost changes recalculate related recipe costs through the shared inventory service. Does NOT change stock (use adjust_raw_material_stock) nor the unit: the unit is fixed when the ingredient is created; if it is wrong, create a new ingredient with the right unit and swap it in its recipes. Never create a duplicate to rename or change a cost. Show current → new values, then confirm with the returned arguments and token. Requires inventory:update, mcp:write and PREMIUM (INVENTORY_TRACKING). Costs are pesos per base unit, with at most 8 decimals; stock thresholds at most 3 decimals.',
     {
       venueId: z.string().min(1),
       rawMaterialId: z.string().min(1),
@@ -439,6 +439,14 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       minimumStock: rawMaterialQuantityInput().optional(),
       reorderPoint: rawMaterialQuantityInput().optional(),
       producedInHouse: z.boolean().optional().describe('«Lo hacemos aquí»: made in the venue; it appears in register_production'),
+      storageLocation: z
+        .string()
+        .trim()
+        .min(1, 'Escribe la ubicación, o manda null para quitarla')
+        .max(40, 'La ubicación lleva hasta 40 letras')
+        .nullable()
+        .optional()
+        .describe('Ubicación en almacén, free text e.g. "A1-P2"; it is printed on the transfer delivery note. null removes it'),
       expectedUpdatedAt: z.string().datetime().optional(),
       confirm: z.boolean().optional(),
     },
@@ -453,7 +461,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           ok: false,
           needsInput: true,
           error:
-            'Indica qué nombre, descripción, costo, umbral o «Lo hacemos aquí» deseas cambiar. Las existencias se ajustan con adjust_raw_material_stock y la unidad en el dashboard.',
+            'Indica qué nombre, descripción, costo, umbral, ubicación o «Lo hacemos aquí» deseas cambiar. Las existencias se ajustan con adjust_raw_material_stock y la unidad en el dashboard.',
         })
       const existing = await prisma.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, active: true, deletedAt: null } })
       if (!existing) return text({ ok: false, needsInput: true, error: 'No encontré ese insumo en esta sucursal. Usa list_raw_materials.' })
@@ -479,7 +487,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
                 k,
                 k === 'costPerUnit' || k === 'minimumStock' || k === 'reorderPoint'
                   ? Number(existing[k as 'costPerUnit'])
-                  : existing[k as 'name' | 'producedInHouse'],
+                  : existing[k as 'name' | 'producedInHouse' | 'storageLocation'],
               ]),
             ),
             to: changes,
@@ -498,6 +506,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         minimumStock: Number(updated.minimumStock),
         reorderPoint: Number(updated.reorderPoint),
         producedInHouse: updated.producedInHouse,
+        storageLocation: updated.storageLocation,
       })
     },
   )
@@ -916,6 +925,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           nombre: p.name,
           equivaleAUnidadesBase: Number(p.factorToBase),
           empaqueVacio: p.tareWeight == null ? null : Number(p.tareWeight),
+          precioDeSurtido: p.transferPrice == null ? null : Number(p.transferPrice),
           esUnidadDeCompra: p.isPurchase,
           esUnidadDeSalida: p.isDefaultOut,
         })),
@@ -942,6 +952,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
               .describe(
                 'Empaque vacío: cuánto pesa el empaque solo (el cartón de la caja), en la unidad base. Sólo insumos por peso. Si no lo mandas se conserva el que ya tenía; null lo quita',
               ),
+            transferPrice: precioDeSurtido()
+              .optional()
+              .describe(
+                'Precio de surtido: lo que dice la remisión por cada una al surtir a otra sucursal, en pesos con IVA. No cambia el costo ni traslados ya creados. Si no lo mandas se conserva el que ya tenía; null lo quita',
+              ),
             isPurchase: z.boolean().optional().describe('Es la unidad en que se compra'),
             isDefaultOut: z.boolean().optional().describe('Es la unidad de salida por defecto'),
           }),
@@ -959,13 +974,13 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if (!rm) return text({ ok: false, error: 'Insumo no encontrado en este venue.' })
 
       const actuales = await listPresentations(venueId, rawMaterialId)
-      const describe = (list: { name: string; factorToBase: unknown; tareWeight?: unknown }[]) =>
+      const describe = (list: { name: string; factorToBase: unknown; tareWeight?: unknown; transferPrice?: unknown }[]) =>
         list.length === 0
           ? 'sin presentaciones'
           : list
               .map(
                 p =>
-                  `1 ${p.name} = ${Number(p.factorToBase)} ${rm.unit}${p.tareWeight != null ? ` (empaque vacío ${Number(p.tareWeight)})` : ''}`,
+                  `1 ${p.name} = ${Number(p.factorToBase)} ${rm.unit}${p.tareWeight != null ? ` (empaque vacío ${Number(p.tareWeight)})` : ''}${p.transferPrice != null ? ` (se surte a $${Number(p.transferPrice).toFixed(2)})` : ''}`,
               )
               .join(' · ')
 
@@ -976,11 +991,16 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           insumo: rm.name,
           preview: {
             actual: describe(actuales),
-            // Sin `tareWeight` se conserva el empaque vacío guardado (como hace el guardado): el previo enseña ese.
+            // Sin empaque vacío o sin precio de surtido se conserva el guardado (como hace el guardado): el previo enseña ese.
             nuevo: describe(
-              presentations.map(p =>
-                p.tareWeight === undefined ? { ...p, tareWeight: actuales.find(a => a.name === p.name.trim())?.tareWeight ?? null } : p,
-              ),
+              presentations.map(p => {
+                const guardada = actuales.find(a => a.name === p.name.trim())
+                return {
+                  ...p,
+                  tareWeight: p.tareWeight === undefined ? guardada?.tareWeight : p.tareWeight,
+                  transferPrice: p.transferPrice === undefined ? guardada?.transferPrice : p.transferPrice,
+                }
+              }),
             ),
           },
           aviso: 'Afecta cómo se valúan y convierten las compras futuras de este insumo. Vuelve a llamar con confirm:true para aplicar.',
@@ -1003,6 +1023,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           nombre: p.name,
           equivaleAUnidadesBase: Number(p.factorToBase),
           empaqueVacio: p.tareWeight == null ? null : Number(p.tareWeight),
+          precioDeSurtido: p.transferPrice == null ? null : Number(p.transferPrice),
         })),
       })
     },

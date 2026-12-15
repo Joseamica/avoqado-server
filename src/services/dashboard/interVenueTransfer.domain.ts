@@ -96,6 +96,41 @@ export function assertTransferTransition(status: InterVenueTransferStatusValue, 
   }
 }
 
+/**
+ * Surtir en presentación (CEDIS fase 2, hz:5e629f81:D4). El inventario se mueve SIEMPRE en la unidad base con 3 decimales, que es lo que
+ * guardan las columnas; la presentación es sólo cómo se captura y cómo sale en la remisión.
+ *
+ * Lo que entra es la diferencia del acumulado: `yaIban` son las presentaciones que ya entraron antes en este renglón. Así 3 conos de
+ * 0.333333 kg recibidos de uno en uno suman 1.000 kg (0.333 + 0.334 + 0.333) y no queda un gramo que nadie puede recibir; y una caja
+ * sigue valiendo una caja, sin llevarse los gramos que le faltaron a otra entrega.
+ */
+export function baseDeLaPresentacion(cantidad: Decimal.Value, factor: Decimal.Value, yaIban: Decimal.Value = 0): Decimal {
+  const acumulado = (presentaciones: Decimal) => presentaciones.mul(factor).toDecimalPlaces(3)
+  return acumulado(new Decimal(yaIban).add(cantidad)).sub(acumulado(new Decimal(yaIban)))
+}
+
+/**
+ * Al revés: cuántas presentaciones son EXACTAMENTE esos kilos, o `null` si no son un número limpio (entonces se dicen los kilos: 20 kg
+ * no son «0.911 cajas»). Se prueba primero `completa` (todo lo pedido o todo lo que falta, que sí puede llevar decimales) y luego el
+ * entero más cercano.
+ */
+export function presentacionDeLaBase(
+  base: Decimal.Value,
+  factor: Decimal.Value,
+  { yaIban = 0, completa }: { yaIban?: Decimal.Value; completa?: Decimal.Value | null } = {},
+): Decimal | null {
+  const candidatas = [...(completa == null ? [] : [new Decimal(completa)]), new Decimal(base).div(factor).toDecimalPlaces(0)]
+  return candidatas.find(c => c.greaterThan(0) && baseDeLaPresentacion(c, factor, yaIban).equals(base)) ?? null
+}
+
+/**
+ * Importe de un renglón de la remisión, a centavos y redondeado una sola vez. `factor` sólo cuando la cantidad va en la unidad base:
+ * kilos × precio ÷ kilos por caja. El total es la suma de estos importes: así la hoja cuadra a mano.
+ */
+export function importeDelRenglon(cantidad: Decimal.Value, precio: Decimal.Value, factor: Decimal.Value = 1): Decimal {
+  return new Decimal(cantidad).mul(precio).div(factor).toDecimalPlaces(2)
+}
+
 export function assertTransferQuantities(input: TransferQuantities): void {
   const requested = new Decimal(input.requested)
   const dispatched = new Decimal(input.dispatched)

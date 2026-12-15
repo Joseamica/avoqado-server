@@ -28,6 +28,12 @@ describe('parámetros del catálogo de directorio', () => {
     expect(Object.keys(directoryInputSchema('create_category', esquema) ?? {}).sort()).toEqual(['description', 'name', 'venueId'])
   })
 
+  // hz:5e629f81:D4: la ubicación en almacén es nueva en el MCP manual.
+  it('update_raw_material pierde «storageLocation» en el directorio', () => {
+    const esquema = { venueId: z.string(), name: z.string().optional(), storageLocation: z.string().nullable().optional() }
+    expect(Object.keys(directoryInputSchema('update_raw_material', esquema) ?? {}).sort()).toEqual(['name', 'venueId'])
+  })
+
   it('las demás herramientas conservan su esquema tal cual', () => {
     expect(directoryInputSchema('create_coupon', schema)).toBe(schema)
     expect(directoryInputSchema('daily_sales', undefined)).toBeUndefined()

@@ -94,6 +94,25 @@ export const costoQueSeGuarda = (mayorACero: string) =>
 const costoQueSeGuardaOCero = (negativo: string) =>
   z.number().min(0, negativo).refine(seGuardaMayorACero, COSTO_NO_CABE).refine(cabeEnLaColumna, COSTO_MUY_GRANDE)
 
+/** «Precio de surtido» de una presentación (CEDIS fase 2, hz:5e629f81:D4), en pesos con IVA. null lo quita. Lo usan el panel y el MCP. */
+export const precioDeSurtido = () =>
+  z
+    .number({ invalid_type_error: 'El precio de surtido debe ser un número' })
+    .finite('El precio de surtido debe ser un número finito')
+    .min(0, 'El precio de surtido debe ser 0 o más')
+    .max(9_999_999.99, 'El precio de surtido excede el máximo permitido')
+    .refine(n => Number(n.toFixed(2)) === n, 'El precio de surtido lleva hasta 2 decimales')
+    .nullable()
+
+/** «Ubicación en almacén» (CEDIS fase 2, hz:5e629f81:D4): texto libre («A1-P2»). Vacío = sin ubicación; sin el campo se conserva. */
+const ubicacionEnAlmacen = z
+  .string()
+  .trim()
+  .max(40, 'La ubicación lleva hasta 40 letras')
+  .nullable()
+  .transform(v => v || null)
+  .optional()
+
 export const CreateRawMaterialSchema = z.object({
   body: z
     .object({
@@ -119,6 +138,7 @@ export const CreateRawMaterialSchema = z.object({
       // D8: el IVA con que se compra este insumo. Sin él, la columna pone IVA_16; uno fuera del vocabulario es 400 (nada se
       // vuelve IVA_16 en silencio).
       ivaCompra: ivaCompraSchema.optional(),
+      storageLocation: ubicacionEnAlmacen,
     })
     // Costo $0 sólo para lo que se hace aquí: su costo ya va en la receta del producto que lo vende (la pieza horneada dentro de
     // la receta de la concha). Un insumo comprado sigue pidiendo su costo.
@@ -198,6 +218,7 @@ export const UpdateRawMaterialSchema = z.object({
       notifyOnLowStock: z.boolean().optional(),
       producedInHouse: z.boolean().optional(),
       ivaCompra: ivaCompraSchema.optional(), // D8, como en el alta
+      storageLocation: ubicacionEnAlmacen,
     })
     .refine(
       data => {
@@ -984,6 +1005,7 @@ export const SetRawMaterialPresentationsSchema = z.object({
             .max(999_999.999999, 'El empaque vacío excede el máximo permitido')
             .nullable()
             .optional(),
+          transferPrice: precioDeSurtido().optional(),
           isPurchase: z.boolean().optional(),
           isDefaultOut: z.boolean().optional(),
         }),

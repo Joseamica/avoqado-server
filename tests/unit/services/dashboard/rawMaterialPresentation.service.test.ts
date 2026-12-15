@@ -221,6 +221,38 @@ describe('rawMaterialPresentation.service', () => {
     })
   })
 
+  // CEDIS fase 2 (hz:5e629f81:D4): lo que dice la remisión por cada caja, cono o kilo. Misma regla de conservar que el empaque vacío.
+  describe('setPresentations — precio de surtido', () => {
+    beforeEach(() => {
+      prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'PIECE' })
+      prismaMock.rawMaterialPresentation.deleteMany.mockResolvedValue({ count: 0 })
+      prismaMock.rawMaterialPresentation.createMany.mockResolvedValue({ count: 1 })
+      prismaMock.rawMaterialPresentation.findMany
+        .mockResolvedValueOnce([{ name: 'caja', tareWeight: null, transferPrice: new Decimal(600) }])
+        .mockResolvedValue([{ name: 'caja', factorToBase: new Decimal(360), tareWeight: null, transferPrice: new Decimal(600) }])
+    })
+    const guardado = () => (prismaMock.rawMaterialPresentation.createMany.mock.calls[0][0] as any).data[0].transferPrice
+
+    it.each([
+      ['lo guarda, en cualquier unidad', { transferPrice: 900.5 }, '900.5'],
+      ['cero es un precio', { transferPrice: 0 }, '0'],
+      ['sin el dato (pestaña vieja) CONSERVA el guardado', {}, '600'],
+      ['null lo quita a propósito', { transferPrice: null }, null],
+    ])('%s', async (_caso, campo, queda) => {
+      await setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360, ...campo }], 'staff-1')
+      expect(guardado()).toBe(queda)
+    })
+
+    it('rechaza uno negativo sin borrar nada, y lo guardado queda en la bitácora', async () => {
+      await expect(setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360, transferPrice: -1 }], 'staff-1')).rejects.toThrow(
+        /precio de surtido/i,
+      )
+      expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
+      await setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360 }], 'staff-1')
+      expect(logActionMock.mock.calls[0][0].data.presentations[0]).toEqual(expect.objectContaining({ transferPrice: '600' }))
+    })
+  })
+
   describe('listPresentations', () => {
     it('filtra por venue (tenant isolation)', async () => {
       prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RM, unit: 'PIECE' })

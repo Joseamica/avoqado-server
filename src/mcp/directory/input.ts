@@ -17,6 +17,8 @@ const OMITTED: Record<string, readonly string[]> = {
   configure_loyalty: ['stampEarnProductIds', 'stampEarnCategoryIds', 'stampRewardCategoryId'],
   // hz:ddfcd1d0:D4: el filtro «Lo hacemos aquí» nace en el MCP manual, con register_production (Codex código r1, ajeno 3).
   list_raw_materials: ['producedInHouse'],
+  // hz:5e629f81:D4: la ubicación en almacén nace en el MCP manual; el certificado conserva la entrada que se revisó.
+  update_raw_material: ['storageLocation'],
   // hz:de3ca3e4:D1 (Codex v12 r1 #7): la página siguiente de «Llegó después» de una sesión nace en el MCP manual.
   list_cash_drawer_sessions: ['sessionId', 'llegoDespuesCursor'],
 }

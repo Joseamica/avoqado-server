@@ -17,10 +17,18 @@ import {
   rejectInterVenueTransfer,
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
+import { presentationQuantity } from '@/schemas/dashboard/interVenueTransfer.schema'
 
-const itemQuantity = z.object({ itemId: z.string(), quantity: z.number().positive() })
+const CANTIDAD_BASE = 'Cantidad en la unidad base del insumo (kg, pz…). Manda ésta o presentationQuantity, nunca las dos'
+const itemQuantity = z.object({
+  itemId: z.string(),
+  quantity: z.number().positive().optional().describe(CANTIDAD_BASE),
+  presentationQuantity: presentationQuantity
+    .optional()
+    .describe('Cuántas cajas, conos, etc. Sólo si el renglón tiene presentationName; el sistema las convierte a la unidad base'),
+})
 const dispatchItemQuantity = itemQuantity.extend({
-  shortfallReason: z.string().min(3).optional().describe('Obligatorio cuando quantity es menor que la cantidad solicitada'),
+  shortfallReason: z.string().min(3).optional().describe('Obligatorio cuando sale menos de lo solicitado'),
 })
 const idempotencyKey = z.string().uuid().describe('UUID estable para reintentar exactamente la misma operación sin duplicarla')
 
@@ -53,7 +61,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
 
   server.tool(
     'inter_venue_transfer_detail',
-    'Obtiene el detalle, asignaciones FIFO, recepciones parciales y diferencias de un traslado entre sucursales.',
+    'Obtiene el detalle, asignaciones FIFO, recepciones parciales y diferencias de un traslado entre sucursales. Cada renglón dice en qué presentación va (presentationName), para qué área de la tienda (destinationArea) y, si tiene precio de surtido, su importe en pesos con IVA (amount; el total en totalAmount): con lo que salió o, antes de salir, con lo pedido. El importe no es el costo del inventario ni una factura.',
     { venueId: z.string(), transferId: z.string() },
     async ({ venueId, transferId }) => {
       guard.venueFilter(venueId)
@@ -66,7 +74,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
 
   server.tool(
     'create_inter_venue_transfer',
-    'Crea una solicitud PULL desde el destino o un envío PUSH desde el origen. Los IDs de insumo origen/destino deben venir de datos reales; nunca los adivines.',
+    'Crea una solicitud PULL desde el destino o un envío PUSH desde el origen. Los IDs de insumo origen/destino deben venir de datos reales; nunca los adivines. El mismo insumo puede ir en varios renglones si cambia la presentación (caja, cono, kilo) o el área de la tienda; el precio de surtido y la equivalencia se toman del insumo de origen al crear.',
     {
       venueId: z.string().describe('Contexto que crea: destino para PULL, origen para PUSH'),
       mode: z.nativeEnum(InterVenueTransferMode),
@@ -79,7 +87,27 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
           z.object({
             sourceRawMaterialId: z.string(),
             destinationRawMaterialId: z.string(),
-            quantity: z.number().positive(),
+            quantity: z.number().positive().optional().describe(CANTIDAD_BASE),
+            presentationName: z
+              .string()
+              .min(1)
+              .optional()
+              .describe(
+                'Nombre exacto de una presentación del insumo de ORIGEN, leído con raw_material_presentations. Va con presentationQuantity',
+              ),
+            presentationQuantity: presentationQuantity.optional().describe('Cuántas de esa presentación, ej. 3 cajas'),
+            presentationFactor: z
+              .number()
+              .positive()
+              .optional()
+              .describe(
+                'La equivalencia que leíste (equivaleAUnidadesBase): si cambió mientras tanto, no se crea y hay que volver a leerla',
+              ),
+            destinationArea: z
+              .string()
+              .max(60)
+              .optional()
+              .describe('Para qué área de la tienda va, ej. "Cafetería". Es una etiqueta para la remisión'),
             notes: z.string().optional(),
           }),
         )

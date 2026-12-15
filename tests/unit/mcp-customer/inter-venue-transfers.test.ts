@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { registerInterVenueTransferTools } from '@/mcp/tools/interVenueTransfers'
 import type { McpScope } from '@/mcp/scope'
 
@@ -37,13 +38,19 @@ jest.mock('@/mcp/guard', () => ({
 }))
 
 const handlers = new Map<string, (args: any, extra: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+const entradas = new Map<string, z.ZodRawShape>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1', 'v2'], perVenueAccess: new Map() } as McpScope
 const call = (name: string, args: Record<string, unknown>) => handlers.get(name)!(args, {})
 const parse = (result: { content: Array<{ text: string }> }) => JSON.parse(result.content[0].text)
 
 beforeAll(() => {
   registerInterVenueTransferTools(
-    { tool: (...args: unknown[]) => handlers.set(args[0] as string, args[args.length - 1] as never) } as never,
+    {
+      tool: (...args: unknown[]) => {
+        handlers.set(args[0] as string, args[args.length - 1] as never)
+        entradas.set(args[0] as string, args[2] as z.ZodRawShape)
+      },
+    } as never,
     scope,
   )
 })
@@ -102,4 +109,52 @@ it.each([
   await call(tool, { ...args, confirm: true })
   expect(write).toHaveBeenCalled()
   expect(mockAudit).toHaveBeenCalled()
+})
+
+// CEDIS fase 2 (hz:5e629f81:D4): lo que no esté en la entrada se pierde antes de llegar al servicio.
+describe('surtir en presentación', () => {
+  const entra = (tool: string, args: unknown) => z.object(entradas.get(tool)!).safeParse(args)
+  const llave = 'c5d2d49a-a693-4b10-97f3-c4ebcb40cd9d'
+
+  it('crea «3 cajas para Pastelería» con todo lo que se pidió', async () => {
+    mockCreate.mockResolvedValue({ id: 't1' })
+    const item = {
+      sourceRawMaterialId: 'a',
+      destinationRawMaterialId: 'b',
+      presentationName: 'caja',
+      presentationQuantity: 3,
+      presentationFactor: 21.96,
+      destinationArea: 'Pastelería',
+    }
+    const entrada = entra('create_inter_venue_transfer', {
+      venueId: 'v1',
+      mode: 'PUSH',
+      sourceVenueId: 'v1',
+      destinationVenueId: 'v2',
+      items: [item],
+    })
+    expect(entrada.success).toBe(true)
+    await call('create_inter_venue_transfer', entrada.data!)
+    expect(mockCreate.mock.calls[0][1].items).toEqual([item])
+  })
+
+  it.each([
+    ['dispatch_inter_venue_transfer', 'v1', mockDispatch],
+    ['receive_inter_venue_transfer', 'v2', mockReceive],
+  ] as const)('%s enseña y manda las cajas, y sigue aceptando la unidad base', async (tool, venueId, write) => {
+    const items = [
+      { itemId: 'i1', presentationQuantity: 2 },
+      { itemId: 'i2', quantity: 1.5 },
+    ]
+    const entrada = entra(tool, { venueId, transferId: 't1', idempotencyKey: llave, items })
+    expect(entrada.data?.items).toEqual(items)
+    expect(parse(await call(tool, entrada.data!)).change.items).toEqual(items)
+    await call(tool, { ...entrada.data!, confirm: true })
+    expect(write.mock.calls[0][2].items).toEqual(items)
+  })
+
+  it('media milésima de caja no pasa', () => {
+    const args = { venueId: 'v1', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', presentationQuantity: 0.0005 }] }
+    expect(entra('dispatch_inter_venue_transfer', args).success).toBe(false)
+  })
 })

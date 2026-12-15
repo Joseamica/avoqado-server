@@ -5,6 +5,9 @@ import {
   assertTransferQuantities,
   assertTransferTransition,
   deriveTransferCompletionStatus,
+  baseDeLaPresentacion,
+  importeDelRenglon,
+  presentacionDeLaBase,
 } from '@/services/dashboard/interVenueTransfer.domain'
 
 describe('interVenueTransfer.domain', () => {
@@ -170,6 +173,51 @@ describe('interVenueTransfer.domain', () => {
       expect(() =>
         calculateVarianceCostFIFO([{ id: 'a1', quantityDispatched: '3', quantityReceived: '2', costPerUnit: '2' }], '2'),
       ).toThrow('supera la cantidad pendiente en tránsito')
+    })
+  })
+
+  // CEDIS fase 2 (hz:5e629f81:D4): el renglón se captura en caja, cono o kilo y el inventario se mueve en la unidad base.
+  describe('surtir en presentación', () => {
+    it('convierte a la unidad base con 3 decimales', () => {
+      expect(baseDeLaPresentacion('3', '21.96').toString()).toBe('65.88')
+      expect(baseDeLaPresentacion('2', '1.83').toString()).toBe('3.66')
+      expect(baseDeLaPresentacion('50.5', '1').toString()).toBe('50.5')
+    })
+
+    it.each([
+      ['0.333333', 3], // conos de 1/3 de kilo: 0.333 + 0.334 + 0.333
+      ['1.0004', 2], // 1.000 + 1.001
+      ['21.9605', 2],
+      ['0.0625', 7],
+    ])('de una en una suma lo mismo que todas juntas (factor %s × %i)', (factor, cuantas) => {
+      let suma = baseDeLaPresentacion(0, factor)
+      for (let ya = 0; ya < cuantas; ya++) suma = suma.add(baseDeLaPresentacion(1, factor, ya))
+      expect(suma.toString()).toBe(baseDeLaPresentacion(cuantas, factor).toString())
+    })
+
+    it('una caja siempre vale una caja: nunca se lleva los gramos que faltaban de otra entrega', () => {
+      // Quedan 21.970 kg porque la primera entrega trajo 21.950: la siguiente caja son 21.960, y los 0.010 siguen pendientes.
+      expect(baseDeLaPresentacion('1', '21.96').toString()).toBe('21.96')
+      expect(presentacionDeLaBase('21.97', '21.96', { yaIban: 0, completa: 2 })).toBeNull()
+    })
+
+    it('reconoce cuántas presentaciones son unos kilos, sólo si son exactas', () => {
+      expect(presentacionDeLaBase('43.92', '21.96')!.toString()).toBe('2')
+      expect(presentacionDeLaBase('20', '21.96')).toBeNull()
+      expect(presentacionDeLaBase('0.001', '21.96')).toBeNull()
+      // 1 empaque de 62.5 g se guarda como 0.063 kg: la tablet que despacha 0.063 mandó 1 empaque, no 1.008.
+      expect(presentacionDeLaBase('0.063', '0.0625', { completa: 1 })!.toString()).toBe('1')
+      // Lo pedido puede llevar decimales («50.5 kilo», «2.5 cajas»).
+      expect(presentacionDeLaBase('54.9', '21.96', { completa: '2.5' })!.toString()).toBe('2.5')
+      // Con una recibida de 3 conos de 1/3: lo que falta son 2, aunque 0.667 ÷ 0.333333 no sea 2 exacto.
+      expect(presentacionDeLaBase('0.667', '0.333333', { yaIban: 1, completa: 2 })!.toString()).toBe('2')
+    })
+
+    it('el importe sale a centavos, también cuando la salida fue en kilos', () => {
+      expect(importeDelRenglon('50.5', '35').toString()).toBe('1767.5')
+      expect(importeDelRenglon('1.005', '1').toString()).toBe('1.01')
+      // 20 kg de una caja de 21.96 kg a $600: se redondea una sola vez, al final.
+      expect(importeDelRenglon('20', '600', '21.96').toString()).toBe('546.45')
     })
   })
 })

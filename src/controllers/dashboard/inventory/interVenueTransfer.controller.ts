@@ -32,6 +32,26 @@ export async function getTransfer(req: Request, res: Response, next: NextFunctio
   }
 }
 
+export async function getRemission(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { number, pdf } = await transferService.getTransferRemission(req.params.venueId, req.params.transferId)
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="remision-${number}.pdf"`)
+    res.send(pdf)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function listDestinationAreas(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await transferService.listTransferDestinationAreas(req.params.venueId, String(req.query.destinationVenueId))
+    res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function createTransfer(req: Request, res: Response, next: NextFunction) {
   try {
     const data = await transferService.createInterVenueTransfer(req.params.venueId, req.body, staffId(req))

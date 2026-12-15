@@ -47,6 +47,7 @@ import {
   ResolveInterVenueTransferVarianceSchema,
   TransferActionSchema,
   TransferDecisionSchema,
+  TransferDestinationAreasSchema,
 } from '../../schemas/dashboard/interVenueTransfer.schema'
 
 // Import schemas
@@ -1914,6 +1915,19 @@ router.get(
   checkPermission('inventory-transfers:read'),
   validateRequest(ListInterVenueTransfersSchema),
   interVenueTransferController.listTransfers,
+)
+// CEDIS fase 2 (hz:5e629f81:D4). Antes de `/:transferId`, o Express la tomaría por un traslado llamado «destination-areas».
+router.get(
+  '/inter-venue-transfers/destination-areas',
+  checkPermission('inventory-transfers:request'),
+  validateRequest(TransferDestinationAreasSchema),
+  interVenueTransferController.listDestinationAreas,
+)
+router.get(
+  '/inter-venue-transfers/:transferId/remission',
+  checkPermission('inventory-transfers:read'),
+  validateRequest(GetInterVenueTransferSchema),
+  interVenueTransferController.getRemission,
 )
 router.get(
   '/inter-venue-transfers/:transferId',

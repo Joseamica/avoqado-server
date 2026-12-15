@@ -28,6 +28,11 @@ export interface PresentationInput {
    * reemplazo lo borraría en silencio); `null` lo quita.
    */
   tareWeight?: number | string | null
+  /**
+   * «Precio de surtido» (CEDIS fase 2, hz:5e629f81:D4): lo que dice la remisión por cada una, en pesos con IVA. No toca el costo.
+   * Misma regla que el empaque vacío: `undefined` lo CONSERVA, `null` lo quita.
+   */
+  transferPrice?: number | string | null
 }
 
 type Client = Prisma.TransactionClient | typeof prisma
@@ -91,6 +96,11 @@ export async function setPresentations(
     if (!tara.isFinite() || tara.isNegative()) throw new AppError(`El empaque vacío de «${p.name.trim()}» debe ser 0 o más`, 400)
   }
 
+  for (const p of presentations.filter(p => p.transferPrice != null)) {
+    const precio = new Decimal(p.transferPrice!)
+    if (!precio.isFinite() || precio.isNegative()) throw new AppError(`El precio de surtido de «${p.name.trim()}» debe ser 0 o más`, 400)
+  }
+
   const onePurchase = presentations.filter(p => p.isPurchase).length
   if (onePurchase > 1) throw new AppError('Sólo una presentación puede ser la unidad de compra', 400)
   const oneDefaultOut = presentations.filter(p => p.isDefaultOut).length
@@ -106,18 +116,14 @@ export async function setPresentations(
     // del mismo insumo; insumos distintos siguen en paralelo.
     await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} FOR UPDATE`
 
-    // El empaque vacío que ya tenía cada presentación, por nombre, para conservarlo si la petición no lo trae (ya bajo el candado).
+    // Lo que ya tenía cada presentación, por nombre, para conservarlo si la petición no lo trae (ya bajo el candado).
     const antes = await tx.rawMaterialPresentation.findMany({
       where: { rawMaterialId, venueId },
-      select: { name: true, tareWeight: true },
+      select: { name: true, tareWeight: true, transferPrice: true },
       take: 100,
     })
-    const taraDe = (p: PresentationInput) =>
-      p.tareWeight === undefined
-        ? (antes.find(a => a.name === p.name.trim())?.tareWeight?.toString() ?? null)
-        : p.tareWeight === null
-          ? null
-          : p.tareWeight.toString()
+    const loGuardado = (p: PresentationInput, campo: 'tareWeight' | 'transferPrice') =>
+      (p[campo] === undefined ? antes.find(a => a.name === p.name.trim())?.[campo] : p[campo])?.toString() ?? null
 
     await tx.rawMaterialPresentation.deleteMany({ where: { rawMaterialId, venueId } })
     if (presentations.length === 0) return []
@@ -127,7 +133,8 @@ export async function setPresentations(
         venueId,
         name: p.name.trim(),
         factorToBase: p.factorToBase.toString(),
-        tareWeight: taraDe(p),
+        tareWeight: loGuardado(p, 'tareWeight'),
+        transferPrice: loGuardado(p, 'transferPrice'),
         isPurchase: p.isPurchase ?? false,
         isDefaultOut: p.isDefaultOut ?? false,
       })),
@@ -152,6 +159,7 @@ export async function setPresentations(
         name: p.name,
         factorToBase: p.factorToBase.toString(),
         tareWeight: p.tareWeight?.toString() ?? null,
+        transferPrice: p.transferPrice?.toString() ?? null,
       })),
     },
   })
