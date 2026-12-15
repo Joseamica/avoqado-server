@@ -81,19 +81,18 @@ beforeEach(() => {
 const savepoints = () => prismaMock.$executeRawUnsafe.mock.calls.map((c: unknown[]) => c[0])
 
 describe('S4 · el combo se canjea en la transacción que crea la venta', () => {
-  it('crear venta con un combo (sin el total de D7) lo canjea antes del commit, bajo un savepoint', async () => {
-    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)
-
-    // S5: y con lo que falta cobrar, leído en la misma transacción.
-    expect(r).toEqual({ revisado: { reward: premio, discountAmount: 135 }, revisadoSinTotal: true, amountDueCents: 6000 })
-    expect(canjearPremioMock).toHaveBeenCalledWith(tx, 'v1', 'o1', 'rw1', {
-      origen: { tipo: 'CAJA', partesAware: true, comboAware: true, replica: false, cobroDelMomento: true },
-      generacionEsperada: new Date(GENERACION),
-    })
-    expect(savepoints()).toEqual(['SAVEPOINT canje_del_combo', 'RELEASE SAVEPOINT canje_del_combo'])
+  it('🔴 Codex r5 #6: un combo sin el total que vio la clienta no crea la venta ni canjea (nadie habría comparado lo cobrado)', async () => {
+    for (const metodoDePago of ['CARD', undefined] as const) {
+      await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada({ metodoDePago }), VENTA)).rejects.toMatchObject({
+        statusCode: 400,
+        code: 'STAMP_REWARD_UPDATE_APP',
+      })
+    }
+    expect(canjearPremioMock).not.toHaveBeenCalled()
+    expect(savepoints()).toEqual([])
   })
 
-  it('si el canje del combo lanza (sin total), la venta nace SIN el combo y con el porqué', async () => {
+  it('una caja que no sabe de combos (ya publicada): la venta nace SIN el combo y con el porqué', async () => {
     canjearPremioMock.mockRejectedValue(new BadRequestError('Actualiza la app para canjear este premio', 'STAMP_REWARD_UPDATE_APP'))
 
     const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada({ stampRewardComboAware: false }), VENTA)
@@ -115,7 +114,9 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
 
   it('un error 5xx del canje no se traga: tumba la transacción entera', async () => {
     canjearPremioMock.mockRejectedValue(new Error('se cayó la base'))
-    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)).rejects.toThrow('se cayó la base')
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada({ stampRewardComboAware: false }), VENTA)).rejects.toThrow(
+      'se cayó la base',
+    )
     expect(savepoints()).not.toContain('ROLLBACK TO SAVEPOINT canje_del_combo')
   })
 
@@ -162,11 +163,13 @@ describe('S4 · el combo se canjea en la transacción que crea la venta', () => 
 })
 
 describe('S4 · efectivo del combo', () => {
+  const REVISION = { rewardId: 'rw1', esperadoCents: 5000 }
+
   it('combo en efectivo con stampRewardCash que no cubre: 409 STAMP_COMBO_CASH_SHORT (la transacción se deshace entera)', async () => {
-    saldos(50)
+    saldos(195, 50, 50)
     const input = entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 4999, tipCents: 0, roundingMode: 'OFF' } })
 
-    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input, VENTA)).rejects.toMatchObject({
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', REVISION, input, VENTA)).rejects.toMatchObject({
       statusCode: 409,
       code: 'STAMP_COMBO_CASH_SHORT',
       message: 'Faltó efectivo. No se cobró y el premio sigue en el carrito: cobra otra vez.',
@@ -187,29 +190,34 @@ describe('S4 · efectivo del combo', () => {
     }
   })
 
-  it('🔴 dirección B: una marca vieja de «pagado por fuera» en el cuerpo no apaga ninguna revisión', async () => {
-    saldos(50)
+  it('🔴 dirección B: una marca vieja de «pagado por fuera» en el cuerpo no apaga ninguna revisión: sin el total no nace nada', async () => {
     const input = {
-      ...entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 4999, tipCents: 0, roundingMode: 'OFF' } }),
+      ...entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 6000, tipCents: 0, roundingMode: 'OFF' } }),
       stampRewardPaidOutside: true,
     }
     await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input as never, VENTA)).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'STAMP_COMBO_CASH_SHORT',
+      statusCode: 400,
+      code: 'STAMP_REWARD_UPDATE_APP',
     })
+    expect(canjearPremioMock).not.toHaveBeenCalled()
   })
 
   it('con lo justo, la venta nace', async () => {
-    saldos(50)
+    saldos(195, 50, 50)
     const input = entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 5000, tipCents: 0, roundingMode: 'OFF' } })
-    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input, VENTA)).resolves.toMatchObject({ revisadoSinTotal: true })
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', REVISION, input, VENTA)).resolves.toMatchObject({
+      revisado: { discountAmount: 135 },
+    })
   })
 
   it('con tarjeta, stampRewardCash no cuenta', async () => {
+    saldos(195, 50)
     const input = entrada({ metodoDePago: 'CARD', stampRewardCash: { receivedCents: 0, tipCents: 0, roundingMode: 'OFF' } })
-    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input, VENTA)).resolves.toMatchObject({ revisadoSinTotal: true })
-    // Con tarjeta no se lee el saldo para el efectivo: la única lectura es la de la petición guardada (S5).
-    expect(prismaMock.order.findUnique).toHaveBeenCalledTimes(1)
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', REVISION, input, VENTA)).resolves.toMatchObject({
+      revisado: { discountAmount: 135 },
+    })
+    // Con tarjeta no se lee el saldo para el efectivo: dos lecturas de la revisión del total y la de la petición guardada (S5).
+    expect(prismaMock.order.findUnique).toHaveBeenCalledTimes(3)
   })
 
   it('combo en efectivo sin stampRewardCash: la caja cuenta como sin comboAware (STAMP_REWARD_UPDATE_APP)', () => {

@@ -100,6 +100,7 @@ const ventaEnEfectivo = (c: Awaited<ReturnType<typeof clienteConCombo>>, externa
     stampRewardPartsAware: true,
     stampRewardComboAware: true,
     stampRewardExpectedDiscount: 13500,
+    stampRewardExpectedTotal: 5000,
     metodoDePago: 'CASH',
     stampRewardCash: { receivedCents: 5000, tipCents: 0 },
   }) as never
