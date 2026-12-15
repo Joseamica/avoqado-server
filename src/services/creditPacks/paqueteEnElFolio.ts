@@ -141,6 +141,15 @@ export async function estadoDelPaqueteEnTx(tx: Prisma.TransactionClient, p: Cuen
 }
 
 /**
+ * ¿`ventaCents` de venta pasan del tope de la cuenta? La misma comparación del escritor común (`writeRefundInTx`), para quien debe
+ * saberlo ANTES de escribir: el Cambio con su diferencia en la terminal. Sin renglón de paquete, nunca.
+ */
+export async function pasaDelTopeDelPaqueteEnTx(tx: Prisma.TransactionClient, p: Cuenta & { ventaCents: number }): Promise<boolean> {
+  const estado = await estadoDelPaqueteEnTx(tx, p)
+  return estado !== null && p.ventaCents > Math.max(0, estado.topeCents)
+}
+
+/**
  * El caso de la cuenta, recalculado con los números de ahora. Quien llama ya tomó el candado de la cuenta; aquí se toma la fila del
  * caso `FOR UPDATE` por su llave y se crea, se reabre o se cierra según la regla (sin `abrirCasos`, que salta las llaves que ya
  * existen). Abierto y todavía roto: se actualizan su monto y sus números, sin plazo nuevo. Reabrir renueva el plazo de 3 días, limpia el

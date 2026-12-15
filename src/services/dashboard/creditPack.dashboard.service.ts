@@ -14,6 +14,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
 
@@ -507,6 +508,16 @@ export async function getTransactionHistory(
 // ==========================================
 
 /**
+ * hz:433063d4:D18: el estado de la compra AHORA, bajo su candado y siempre después del de su saldo (el orden del canje). Lo leído afuera
+ * pudo envejecer mientras se esperaba el saldo: alguien devolvió el paquete.
+ */
+async function estadoDeLaCompraEnTx(tx: Prisma.TransactionClient, purchaseId: string): Promise<CreditPurchaseStatus | undefined> {
+  const [compra] = await tx.$queryRaw<{ status: CreditPurchaseStatus }[]>`
+    SELECT status FROM "CreditPackPurchase" WHERE id = ${purchaseId} FOR UPDATE`
+  return compra?.status
+}
+
+/**
  * Staff manually redeems an item (for non-reservable products like drinks, shakes)
  */
 export async function redeemItemManually(venueId: string, balanceId: string, staffId: string, reason?: string) {
@@ -539,6 +550,9 @@ export async function redeemItemManually(venueId: string, balanceId: string, sta
       data: { remainingQuantity: { decrement: 1 } },
     })
     if (count === 0) throw new BadRequestError('No hay creditos disponibles para canjear')
+    if ((await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)) !== CreditPurchaseStatus.ACTIVE) {
+      throw new BadRequestError('La compra de creditos ya no esta activa')
+    }
 
     const transaction = await tx.creditTransaction.create({
       data: {
@@ -589,6 +603,7 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
   if (balance.creditPackPurchase.venueId !== venueId) throw new NotFoundError('Balance de credito no encontrado')
   // D679 (N4): un Ilimitado no tiene saldo que ajustar (y nunca se enseña su 99,999).
   if (balance.unlimited) throw errorIlimitado('CREDIT_UNLIMITED_NO_ADJUST')
+  if (balance.creditPackPurchase.status === CreditPurchaseStatus.REFUNDED) throw errorDePaquete('PACK_ALREADY_REFUNDED')
 
   // Don't allow negative remaining
   if (balance.remainingQuantity + quantity < 0) {
@@ -613,6 +628,9 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
         data: { remainingQuantity: { increment: quantity } },
       })
     }
+    // Una compra devuelta nunca vuelve a tener clases, aunque se haya devuelto mientras este ajuste esperaba su saldo.
+    const status = await estadoDeLaCompraEnTx(tx, balance.creditPackPurchase.id)
+    if (status === CreditPurchaseStatus.REFUNDED) throw errorDePaquete('PACK_ALREADY_REFUNDED')
 
     const transaction = await tx.creditTransaction.create({
       data: {
@@ -628,7 +646,7 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
     })
 
     // Re-evaluate purchase status
-    if (quantity > 0 && balance.creditPackPurchase.status === CreditPurchaseStatus.EXHAUSTED) {
+    if (quantity > 0 && status === CreditPurchaseStatus.EXHAUSTED) {
       await tx.creditPackPurchase.update({
         where: { id: balance.creditPackPurchase.id },
         data: { status: CreditPurchaseStatus.ACTIVE },
@@ -645,13 +663,16 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
 export async function refundPurchase(venueId: string, purchaseId: string, staffId: string, reason: string) {
   const purchase = await prisma.creditPackPurchase.findFirst({
     where: { id: purchaseId, venueId },
-    include: { itemBalances: true },
+    // Por id: sus saldos se toman en el mismo orden que el canje, la cancelación y el retiro del paquete.
+    include: { itemBalances: { orderBy: { id: 'asc' } }, orderItem: { select: { order: { select: { orderNumber: true } } } } },
   })
 
   if (!purchase) throw new NotFoundError('Compra no encontrada')
   if (purchase.status === CreditPurchaseStatus.REFUNDED) {
     throw new BadRequestError('Esta compra ya fue reembolsada')
   }
+  // hz:433063d4:D18: lo pagado en un folio se devuelve con su dinero, en el folio: aquí quedaría sin clases y con el dinero adentro.
+  if (purchase.orderItem) throw errorDePaquete('PACK_PURCHASE_IN_FOLIO', { folio: purchase.orderItem.order.orderNumber })
 
   // D679 (N5): la bitácora suma sólo los saldos normales; un Ilimitado anulado se cuenta aparte, nunca como 99,999 créditos.
   const creditsVoided = purchase.itemBalances.filter(b => !b.unlimited).reduce((sum, b) => sum + Math.max(b.remainingQuantity, 0), 0)

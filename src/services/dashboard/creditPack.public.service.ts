@@ -28,6 +28,7 @@ import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
+import { bloquearSaldosPorId } from '@/services/reservation/creditRedemption.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
@@ -1055,7 +1056,7 @@ export async function refundCreditsForReservation(
   // D679: con la marca de su saldo (un Ilimitado siempre regresa).
   const redeems = await (db ?? prisma).creditTransaction.findMany({
     where: { venueId, reservationId, type: 'REDEEM' },
-    include: { creditItemBalance: { select: { unlimited: true } }, creditPackPurchase: { select: { status: true } } },
+    include: { creditItemBalance: { select: { unlimited: true } } },
   })
 
   if (redeems.length === 0) return { creditsRefunded: 0, policyApplied: 'no-credits-used' }
@@ -1084,13 +1085,24 @@ export async function refundCreditsForReservation(
         SELECT status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
       if (rows[0]?.status !== onlyIfReservationStatus) return true
     }
+    // hz:433063d4:D18: todos los saldos por id y después sus compras, releídas bajo candado: si el paquete se devolvió mientras esta
+    // cancelación esperaba, su clase ya no regresa. Una compra agotada sí la recibe y se reactiva, como siempre.
+    await bloquearSaldosPorId(
+      conexion,
+      redeems.flatMap(t => t.creditItemBalanceId ?? []),
+    )
+    const compras = await conexion.$queryRaw<{ id: string; status: CreditPurchaseStatus }[]>`
+      SELECT id, status FROM "CreditPackPurchase"
+      WHERE id IN (${Prisma.join(redeems.map(t => t.creditPackPurchaseId))}) ORDER BY id FOR UPDATE`
+    const devueltas = new Set(compras.filter(c => c.status === CreditPurchaseStatus.REFUNDED).map(c => c.id))
     for (const tx of redeems) {
       // D679 (regla 7): un Ilimitado regresa siempre completo; si fue en la ventana tardía, la falta queda anotada en el reason.
       const ilimitado = esIlimitado(tx)
-      // Codex código r1 #7: un pase cuya compra ya se reembolsó está anulado; devolverle una clase sería un crédito que no se puede usar.
-      // Codex código r2 #7b: la cancelación tardía SÍ se anota (un movimiento de 0 con la marca), para el conteo de faltas.
-      if (ilimitado && tx.creditPackPurchase?.status === CreditPurchaseStatus.REFUNDED) {
-        if (tardia && tx.creditItemBalanceId) {
+      // Codex código r1 #7: una compra que ya se reembolsó está anulada; devolverle una clase sería un crédito que no se puede usar. Del
+      // pase y, desde hz:433063d4:D18, de cualquier paquete: lo devuelto nunca vuelve a tener clases.
+      // Codex código r2 #7b: la cancelación tardía de un Ilimitado SÍ se anota (un movimiento de 0 con la marca), para el conteo de faltas.
+      if (devueltas.has(tx.creditPackPurchaseId)) {
+        if (ilimitado && tardia && tx.creditItemBalanceId) {
           await conexion.creditTransaction.create({
             data: {
               venueId,

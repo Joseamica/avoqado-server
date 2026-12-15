@@ -221,6 +221,15 @@ export async function exigirCreditoDeLosServicios(
   }
 }
 
+/**
+ * hz:433063d4:D18: los saldos de una operación que toca varios, todos de una vez y por id, ANTES de recorrerlos en su propio orden: así no
+ * se cruza con otro canje, otra cancelación ni el retiro de un paquete. Siempre saldos primero y después sus compras.
+ */
+export async function bloquearSaldosPorId(tx: Prisma.TransactionClient, balanceIds: string[]): Promise<void> {
+  if (balanceIds.length === 0) return
+  await tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id IN (${Prisma.join(balanceIds)}) ORDER BY id FOR UPDATE`
+}
+
 export async function redeemCreditsForReservation(
   tx: Prisma.TransactionClient,
   args: {
@@ -274,6 +283,8 @@ export async function redeemCreditsForReservation(
     data: { stampProcessedAt: null },
   })
   let pagoConIlimitado = false
+
+  if (args.balanceIds.length > 1) await bloquearSaldosPorId(tx, args.balanceIds)
 
   let totalCreditsUsed = 0
   const saldos: SaldoDespuesDelCanje[] = []

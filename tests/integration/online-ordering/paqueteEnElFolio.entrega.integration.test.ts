@@ -23,6 +23,8 @@ import { releaseCharge } from '@/services/online-ordering/card/release.service'
 import { expireOnlineOrder } from '@/services/online-ordering/transitions.service'
 import { syncPaidClosedFolios } from '@/services/online-ordering/folios.service'
 import { exchangeSalePostingInTx } from '@/services/exchanges/exchangeSettle'
+import { createExchange, type CreateExchangeBody } from '@/services/exchanges/exchange.service'
+import * as reglaDelPaquete from '@/services/creditPacks/paqueteEnElFolio'
 import { notarDineroEnFolioCerradoEnTx } from '@/services/shared/cuentaCancelada'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { buildCreditPackSnapshot, CREDIT_PACK_LINE_HELD } from '@/services/shared/creditPacksOnPaidOrder'
@@ -112,6 +114,11 @@ beforeAll(async () => {
   serial = `AVQD-${cuid()}`
   await prisma.terminal.create({ data: { venueId, name: 'TPV D18', serialNumber: serial, type: 'TPV_ANDROID' } })
   await prisma.giftCardSettings.create({ data: { venueId, enabled: true, suggestedAmounts: [100] } })
+  await prisma.venueSettings.upsert({
+    where: { venueId },
+    create: { venueId, exchangesEnabled: true },
+    update: { exchangesEnabled: true },
+  })
   const provider = await prisma.paymentProvider.upsert({
     where: { code: 'STRIPE_CONNECT' },
     update: {},
@@ -164,6 +171,9 @@ afterAll(async () => {
   await step(() => prisma.onlineOrderCharge.deleteMany({ where: { venueId: { in: venues } } }))
   await step(() => prisma.walletPassOutbox.deleteMany({ where: { venueId: { in: venues } } }))
   await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId: { in: venues } } } }))
+  await step(() => prisma.exchangeCreditLink.deleteMany({ where: { venueId: { in: venues } } }))
+  await step(() => prisma.exchange.deleteMany({ where: { venueId: { in: venues } } }))
+  await step(() => prisma.inventoryPosting.deleteMany({ where: { venueId: { in: venues } } }))
   await step(() => prisma.payment.deleteMany({ where: { venueId: { in: venues } } }))
   await step(() => prisma.order.deleteMany({ where: { venueId: { in: venues } } }))
   await step(() => prisma.shift.deleteMany({ where: { venueId: { in: venues } } }))
@@ -507,12 +517,146 @@ describe('15 · Cambio de producto (`exchangeSalePostingInTx`)', () => {
     expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
   })
 
-  // El caso de la cuenta («Paquete sin respaldo», su plazo y su escalado) ya existe (Task 13, `recalcularCasoDelPaqueteEnTx`), pero
-  // «recalculado una vez» necesita que `writeRefundInTx` recalcule (Task 14) y que el Cambio lo apague con `sinRecalcularPaquete` y
-  // recalcule al final (Task 17). La Task 17 convierte este `it.todo` en prueba real.
-  it.todo(
-    'Cambio de dos piezas en una cuenta con paquete y caso abierto → el caso queda con su estado final, su plazo y su escalado, recalculado una vez',
-  )
+  /** El Cambio real (la operación del POS y el panel): regresan esos renglones y se lleva un shake por cada uno, al mismo precio. */
+  const cambiar = async (orderId: string, originalPaymentId: string, orderItemIds: string[]) => {
+    const body: CreateExchangeBody = {
+      idempotencyKey: cuid(),
+      originalPaymentId,
+      returned: orderItemIds.map(orderItemId => ({ orderItemId, quantity: 1, restock: false, reason: 'TASTE' })),
+      taken: orderItemIds.map(inheritsFromOrderItemId => ({ productId: shakeId, quantity: 1, inheritsFromOrderItemId })),
+      settlement: { kind: 'EVEN', method: null, expectedDifferenceCents: 0 },
+      staffId,
+      deviceId: `aparato-${run}`,
+      createdAtLocal: new Date().toISOString(),
+    }
+    return (await createExchange({ venueId, actorStaffId: staffId, body })).exchange
+  }
+  const renglonesDeShake = async (orderId: string) =>
+    (await prisma.orderItem.findMany({ where: { orderId, creditPackId: null }, orderBy: { sequence: 'asc' }, take: 5 })).map(l => l.id)
+  const cobrosDe = async (orderId: string) =>
+    (await prisma.payment.findMany({ where: { orderId, type: { not: 'REFUND' } }, orderBy: { createdAt: 'asc' }, take: 5 })).map(p => p.id)
+
+  it('Cambio REAL del shake en un folio pagado con paquete: las clases se entregaron una sola vez, también tras la noche', async () => {
+    const f = await folio({ shake: true })
+    await efectivoDelPos(f.orderId, 110_000)
+    expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
+
+    const cambio = await cambiar(f.orderId, (await cobrosDe(f.orderId))[0], await renglonesDeShake(f.orderId))
+
+    expect(cambio).toMatchObject({ status: 'COMPLETED', returnedCents: 10_000, takenCents: 10_000 })
+    expect((await cuenta(cambio.newOrderId)).paymentStatus).toBe('PAID')
+    await noche()
+    expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
+    expect(await prisma.creditPackPurchase.count({ where: { venueId, customerId: f.clienta } })).toBe(1)
+  })
+
+  describe('el caso de la cuenta en el Cambio', () => {
+    /**
+     * Folio de $1,200 (shake y galleta de `pieza` pesos, paquete de $1,000 y, si la pieza vale $0, $200 de otra cosa) pagado en dos cobros,
+     * con $250 ya devueltos en la terminal: conserva $950 de los $1,000 del paquete. Su caso está abierto, vencido y escalado.
+     */
+    async function folioConCasoAbierto(pieza: number) {
+      const f = await folio({ shake: true })
+      const [shake] = await renglonesDeShake(f.orderId)
+      await prisma.orderItem.update({ where: { id: shake }, data: { unitPrice: D(pieza), total: D(pieza) } })
+      const otro = (precio: number, sequence: number) =>
+        prisma.orderItem.create({
+          data: {
+            orderId: f.orderId,
+            productId: shakeId,
+            productName: 'Galleta',
+            quantity: 1,
+            unitPrice: D(precio),
+            taxAmount: D(0),
+            total: D(precio),
+            sequence,
+          },
+        })
+      const galleta = (await otro(pieza, 2)).id
+      if (pieza === 0) await otro(200, 3)
+      await prisma.order.update({ where: { id: f.orderId }, data: { subtotal: D(1200), total: D(1200), remainingBalance: D(1200) } })
+      await efectivoDelPos(f.orderId, 5_000)
+      await efectivoDelPos(f.orderId, 115_000)
+      expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
+      const cobros = await cobrosDe(f.orderId)
+      await movimiento(f.orderId, -250, { originalPaymentId: cobros[1] })
+      await prisma.$transaction(async tx => {
+        await lockExistingOrderForPayment(tx, { venueId, orderId: f.orderId })
+        expect(await reglaDelPaquete.recalcularCasoDelPaqueteEnTx(tx, { venueId, orderId: f.orderId, motivo: 'siembra' })).toBe('ABIERTO')
+      }, ORDER_LOCK_WAIT_BUDGET)
+      const dueAt = new Date(Date.now() - 86_400_000)
+      const escalatedAt = new Date(Date.now() - 3_600_000)
+      const { id } = await casoDe(f.orderId)
+      await prisma.moneyAnomaly.update({ where: { id }, data: { dueAt, escalatedAt } })
+      return { ...f, piezas: [shake, galleta], cobros, caso: { id, dueAt, escalatedAt } }
+    }
+    const movimiento = (orderId: string, pesos: number, processorData?: Prisma.InputJsonValue) =>
+      prisma.payment.create({
+        data: {
+          venueId,
+          orderId,
+          amount: D(pesos),
+          tipAmount: D(0),
+          netAmount: D(pesos),
+          feeAmount: D(0),
+          feePercentage: D(0),
+          method: 'CASH',
+          source: 'TPV',
+          status: 'COMPLETED',
+          type: pesos < 0 ? 'REFUND' : 'REGULAR',
+          processedById: staffId,
+          ...(processorData ? { processorData } : {}),
+        },
+      })
+    const casoDe = async (orderId: string) => {
+      const filas = await prisma.moneyAnomaly.findMany({
+        where: { category: reglaDelPaquete.CREDIT_PACK_UNBACKED, stripeEventId: reglaDelPaquete.llaveDelCasoDelPaquete(orderId) },
+        take: 5,
+      })
+      expect(filas).toHaveLength(1)
+      return filas[0]
+    }
+    afterEach(() => jest.restoreAllMocks())
+
+    it('Cambio de dos piezas en una cuenta con paquete y caso abierto → el caso queda con su estado final, su plazo y su escalado, recalculado una vez', async () => {
+      const f = await folioConCasoAbierto(100)
+      // Otra caja cobró el folio de nuevo: los números ya están en regla, pero cobrar no recalcula el caso; lo hace el Cambio.
+      await movimiento(f.orderId, 1200)
+      const recalculo = jest.spyOn(reglaDelPaquete, 'recalcularCasoDelPaqueteEnTx')
+
+      const cambio = await cambiar(f.orderId, f.cobros[0], f.piezas)
+
+      expect(cambio).toMatchObject({ status: 'COMPLETED', returnedCents: 20_000 })
+      expect(cambio.refundPaymentIds).toHaveLength(2) // $50 del primer cobro y $150 del segundo: dos asientos, un recálculo
+      expect(recalculo).toHaveBeenCalledTimes(1)
+      const caso = await casoDe(f.orderId)
+      expect(caso).toMatchObject({
+        id: f.caso.id,
+        resolutionKind: 'EXPLICADO',
+        resolution: `Cambio ${cambio.newOrderNumber}`,
+        resolvedBy: staffId,
+        dueAt: f.caso.dueAt,
+        escalatedAt: f.caso.escalatedAt,
+      })
+      expect(caso.resolvedAt).toBeInstanceOf(Date)
+    })
+
+    it('si la cuenta sigue rota (las piezas costaron $0), el caso sigue abierto con el mismo plazo y escalado, recalculado una vez', async () => {
+      const f = await folioConCasoAbierto(0)
+      const recalculo = jest.spyOn(reglaDelPaquete, 'recalcularCasoDelPaqueteEnTx')
+
+      expect(await cambiar(f.orderId, f.cobros[0], f.piezas)).toMatchObject({ status: 'COMPLETED', returnedCents: 0 })
+
+      expect(recalculo).toHaveBeenCalledTimes(1)
+      expect(await casoDe(f.orderId)).toMatchObject({
+        id: f.caso.id,
+        resolvedAt: null,
+        amount: D(50),
+        dueAt: f.caso.dueAt,
+        escalatedAt: f.caso.escalatedAt,
+      })
+    })
+  })
 })
 
 describe('16 · barrido nocturno (`giftCardReconciliation.job.ts`, pasada de paquetes)', () => {
