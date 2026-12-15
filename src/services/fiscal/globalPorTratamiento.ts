@@ -35,7 +35,7 @@ export type PorTratamientoGlobal = Partial<Record<TratamientoGlobal, number>>
 /**
  * C1 → C3: un concepto REAL del ticket (el de la factura individual, B3a), congelado al capturar la global, ya cuadrado con lo cobrado
  * del ticket. C3 factura aparte con esto: productos, cantidades, precios y descuentos que se cobraron. Las claves SAT se resuelven al
- * facturar (son clasificación del catálogo, no dinero).
+ * facturar (son clasificación del catálogo, no dinero); las de un paquete no están en el catálogo sino en su foto, y se guardan aquí.
  */
 export interface ConceptoReal {
   orderItemId: string | null
@@ -47,6 +47,9 @@ export interface ConceptoReal {
   descuentoCents: number
   ivaIncluido: boolean
   tratamiento: IvaTratamiento
+  /** Sólo en el renglón de un paquete (hz:433063d4:D18, `clavesDelPaquete`); ausentes en todo lo demás. */
+  satProductKey?: string
+  satUnitKey?: string
 }
 
 /** La foto de UN ticket dentro de la entrada v2 de la global. */

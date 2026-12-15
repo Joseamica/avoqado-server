@@ -1677,6 +1677,8 @@ export type RenglonParaCfdi = {
   isCortesia?: boolean | null
   /** C1/C2: el OrderItem del que nace el concepto (también sus extras). No viaja al PAC. */
   origen?: string
+  /** Paquete en el folio (hz:433063d4:D18): su foto, de donde salen sus claves SAT (`clavesDelPaquete`). */
+  creditPackSnapshot?: unknown
 }
 
 const centavos = (d: any) => Math.round(Number(d ?? 0) * 100)
@@ -2305,6 +2307,8 @@ export async function loadOrderForCfdiFromDb(
           isCortesia: true,
           // Tarjetas de regalo: la cuenta de VENTA de tarjetas no se factura (motivo propio, abajo).
           giftCardId: true,
+          // Paquete en el folio: las claves SAT de un renglón sin producto (`clavesDelPaquete`).
+          creditPackSnapshot: true,
           modifiers: { select: { name: true, price: true, quantity: true } },
           product: {
             select: {
