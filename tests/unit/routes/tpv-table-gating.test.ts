@@ -282,7 +282,7 @@ describe('POST /tpv/venues/:venueId/tables/assign — TABLE_SERVICE gate', () =>
       .send({ tableId: 'table-1' })
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
+    expect(res.body.message).toBe('No tienes acceso a este venue')
     expect(res.body.featureCode).toBeUndefined() // proves this is validateVenueAccess's 403, not checkFeatureAccess's
     // requestIsSuperAdmin (prisma.staffVenue.findFirst) is checkFeatureAccess's FIRST call —
     // uncalled means the feature gate never started.
@@ -322,7 +322,7 @@ describe('POST /tpv/venues/:venueId/tables/:tableId/clear — TABLE_SERVICE gate
     const res = await request(server).post(`/tpv/venues/${OTHER_VENUE_ID}/tables/table-1/clear`).set(authHeader(waiterCtx)).send({})
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
+    expect(res.body.message).toBe('No tienes acceso a este venue')
     expect(staffVenueFindFirst).not.toHaveBeenCalled()
     expect(vfFindMany).not.toHaveBeenCalled()
   })

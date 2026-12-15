@@ -182,7 +182,7 @@ describe.each(routes)('%s %s — TABLE_SERVICE gate', (method, path, handlerName
     const res = await (request(server) as any)[method](crossPath).set(authHeader(waiterCtx)).send({})
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
+    expect(res.body.message).toBe('No tienes acceso a este venue')
     expect(res.body.featureCode).toBeUndefined() // proves this is validateVenueAccess's 403, not checkFeatureAccess's
     expect(staffVenueFindFirst).not.toHaveBeenCalled()
     expect(venueFindUnique).not.toHaveBeenCalled()

@@ -1458,7 +1458,7 @@ describe('C2 · T7 ronda 1 · I3: los centavos de redondeo de una mixta se dicen
       eligible: false,
       reason: 'CENTAVOS_DE_REDONDEO',
       message:
-        'La devolución de un artículo excede por 1 ¢ lo que se facturó de él. Una diferencia de centavos así suele venir del redondeo de la factura original; esta nota no se puede timbrar aquí: hazla con tu contador.',
+        'La devolución de un producto excede por 1 ¢ lo que se facturó de él. Una diferencia de centavos así suele venir del redondeo de la factura original; esta nota no se puede timbrar aquí: hazla con tu contador.',
     })
   })
   const caso2 = () =>

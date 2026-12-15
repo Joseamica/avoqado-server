@@ -460,7 +460,7 @@ describe('vales por área — entrega (§5.5)', () => {
     prismaMock.fulfillmentArea.findFirst.mockResolvedValue(null)
 
     await expect(fulfillOrderArea(VENUE, 'order-1', { fulfillmentAreaId: 'area-de-otro-venue', staffId: 'staff-1' })).rejects.toThrow(
-      /no existe en este local/i,
+      /no existe en esta sucursal/i,
     )
   })
 })

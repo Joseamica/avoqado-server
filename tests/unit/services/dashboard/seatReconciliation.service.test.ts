@@ -158,7 +158,7 @@ describe('seatReconciliation.service', () => {
 
     it('rejects a StaffVenue id that is not an active seat of THIS venue', async () => {
       overCapSetup()
-      await expect(scheduleDowngradeToFree('venue_1', ['o', 'foreign'])).rejects.toThrow('no pertenece a este venue')
+      await expect(scheduleDowngradeToFree('venue_1', ['o', 'foreign'])).rejects.toThrow('no pertenece a esta sucursal')
       expect(cancelPlanMock).not.toHaveBeenCalled()
     })
 
@@ -206,7 +206,7 @@ describe('seatReconciliation.service', () => {
 
     it.each([
       [['o', 'a', 'b'], 'Solo puedes conservar 2'],
-      [['o', 'foreign'], 'no pertenece a este venue'],
+      [['o', 'foreign'], 'no pertenece a esta sucursal'],
       [['a', 'b'], 'propietario debe conservar'],
     ])('rejects %j', async (keep, message) => {
       await expect(assertKeepSelection('venue_1', keep)).rejects.toThrow(message)

@@ -1209,7 +1209,7 @@ describe('C2 · T7 · el artículo que excede: (B), (B′) y el texto', () => {
     ).toEqual({
       reason: 'ARTICULO_EXCEDE_LO_FACTURADO',
       message:
-        'Se devolvieron $20.00 de un artículo que se facturó en $34.99 y al que le quedan $14.99 por acreditar: $5.01 de más. La nota no acredita más de lo facturado de ese producto; revisa la devolución con tu contador.',
+        'Se devolvieron $20.00 de un producto que se facturó en $34.99 y al que le quedan $14.99 por acreditar: $5.01 de más. La nota no acredita más de lo facturado de ese producto; revisa la devolución con tu contador.',
     })
   })
   it('🔴 en el ámbito del ticket (la global, T8) el centavo se registra con su ámbito', () => {

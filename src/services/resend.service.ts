@@ -578,7 +578,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
   }
 
   const empezo = data.stage === 'STARTED'
-  const titulo = empezo ? 'Empezó el alta (falta el plan)' : 'Nueva sucursal en onboarding'
+  const titulo = empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo negocio en onboarding'
   const resumen = empezo
     ? 'creó su negocio en el alta. Todavía no elige plan ni pone su tarjeta: si no lo hace, escríbele hoy.'
     : 'completó el wizard de onboarding.'
@@ -767,7 +767,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
       from: FROM_EMAIL,
       to: ONBOARDING_EMAIL,
       // No emoji in subject — per EMAIL_STANDARDS rules + better deliverability.
-      subject: `${empezo ? 'Empezó el alta (falta el plan)' : 'Nueva sucursal'}: ${data.venueName}${data.businessInfo.city ? ` (${data.businessInfo.city})` : ''}`,
+      subject: `${empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo negocio'}: ${data.venueName}${data.businessInfo.city ? ` (${data.businessInfo.city})` : ''}`,
       html,
       text,
     })

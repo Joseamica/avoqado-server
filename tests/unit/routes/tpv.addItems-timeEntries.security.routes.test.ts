@@ -151,7 +151,7 @@ describe('PATCH /venues/:venueId/orders/:orderId/items — venue IDOR (open find
       .send({ items: [] })
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
+    expect(res.body.message).toBe('No tienes acceso a este venue')
     expect(venueSettingsFindUnique).not.toHaveBeenCalled()
     expect(orderFindFirst).not.toHaveBeenCalled()
   })
@@ -233,7 +233,7 @@ describe.each([
       .send({ staffId: WAITER, pin: '1234' })
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
+    expect(res.body.message).toBe('No tienes acceso a este venue')
   })
 
   it('same-venue token → reaches the controller', async () => {

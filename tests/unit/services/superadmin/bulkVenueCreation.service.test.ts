@@ -632,7 +632,7 @@ describe('bulkCreateVenues', () => {
           organizationId: 'nonexistent-org',
           venues: [{ name: 'Venue A' }],
         }),
-      ).rejects.toThrow('Negocio no encontrado')
+      ).rejects.toThrow('Organización no encontrada')
     })
 
     it('should resolve organization by slug', async () => {

@@ -116,14 +116,14 @@ describe('sendNewVenueOnboardingDigest', () => {
     expect(bodies).not.toContain('CLABE')
   })
 
-  it('sin etapa sigue diciendo «Nuevo venue» (el alta larga y la vieja no cambian)', async () => {
+  it('sin etapa sigue diciendo «Nuevo negocio» (el alta larga y la vieja no cambian)', async () => {
     process.env.RESEND_API_KEY = 're_test_key'
     mockSend.mockResolvedValue({ data: { id: 'resend-legacy' }, error: null })
     const mod = await import('../../../src/services/resend.service')
 
     await mod.sendNewVenueOnboardingDigest(buildData())
 
-    expect(mockSend.mock.calls[0][0].subject).toBe('Nuevo venue: AUTO DETAILING MEXA (Ensenada)')
+    expect(mockSend.mock.calls[0][0].subject).toBe('Nuevo negocio: AUTO DETAILING MEXA (Ensenada)')
     expect(mockSend.mock.calls[0][0].text).toContain('completó el wizard de onboarding')
   })
 
@@ -239,7 +239,7 @@ describe('sendNewVenueOnboardingDigest', () => {
       await mod.sendNewVenueOnboardingDigest(buildData())
       const text: string = mockSend.mock.calls[0][0].text
       expect(text.length).toBeGreaterThan(50)
-      expect(text).toContain('Nueva sucursal en onboarding')
+      expect(text).toContain('Nuevo negocio en onboarding')
     })
 
     // -----------------------------------------------------------------------

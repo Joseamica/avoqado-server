@@ -172,7 +172,7 @@ describe('refund.dashboard.service', () => {
         items: [{ orderItemId: 'oi-1', quantity: 2 }],
         reason: 'RETURNED_GOODS',
       }),
-    ).rejects.toThrow(/No se pueden devolver \d+ de este artículo.*sólo quedan \d+ de \d+ por devolver/)
+    ).rejects.toThrow(/No se pueden devolver \d+ de este producto.*sólo quedan \d+ de \d+ por devolver/)
 
     expect(prismaMock.payment.create).not.toHaveBeenCalled()
   })
