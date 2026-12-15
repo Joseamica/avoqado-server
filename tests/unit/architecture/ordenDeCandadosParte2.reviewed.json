@@ -823,6 +823,10 @@
       "etiqueta": "anularVentaDeCobrarAbandonada",
       "cantidad": 1
     },
+    "src/jobs/abandoned-orders-cleanup.job.ts#liberarComboNoCobrado": {
+      "etiqueta": "liberarComboNoCobrado",
+      "cantidad": 1
+    },
     "src/services/dashboard/order.dashboard.service.ts#deleteOrder": {
       "etiqueta": "deleteOrder",
       "cantidad": 1,
@@ -1007,6 +1011,11 @@
       "etiqueta": "createOrderWithItems",
       "cantidad": 1
     },
+    "src/services/mobile/order.mobile.service.ts#deshacerSiempre": {
+      "etiqueta": "cotizarComboEnVentaNueva",
+      "cantidad": 1,
+      "nota": "Rumbo A del combo (hz:ca384958:D3): la cotización del combo en una venta nueva. Corre el alta real (crearVentaDeMostradorEnTx con folio COTIZACION-<cuid> y el cupón sin su candado) y el canje, y se deshace SIEMPRE lanzando el centinela SimulacroDelAlta (no es una traba: sale al primer intento; si regresara sin lanzar, 500). Como simularLaCadena: techosDeLaSimulacionEnTx (lock_timeout 200 ms, statement_timeout 500 ms) y SIMULACION.transaccion { maxWait: 300, timeout: 800 }; el lugar del semáforo SIMULACION lo toma cotizarComboEnVentaNueva ANTES de abrirla y lo suelta al salir. Un solo cuerpo (cotizarEnTx), con su tx de parámetro."
+    },
     "src/services/mobile/order.mobile.service.ts#executeExchangeInTransaction": {
       "etiqueta": "executeExchangeInTransaction",
       "cantidad": 1
@@ -1047,6 +1056,11 @@
     "src/services/mobile/order.mobile.service.ts#removeOrderDiscount": {
       "etiqueta": "removeOrderDiscount",
       "cantidad": 1
+    },
+    "src/services/mobile/order.mobile.service.ts#respuestaGuardadaDelCombo": {
+      "etiqueta": "respuestaGuardadaDelCombo",
+      "cantidad": 1,
+      "nota": "S5 (hz:ca384958:D3): el reintento de una venta con combo lee su petición guardada bajo el candado de la venta (Venue → Order, lockExistingOrderForPayment) y sólo LEE (orden, cobros, resultado del premio): no escribe ni canjea."
     },
     "src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder": {
       "etiqueta": "returnGiftBalanceAndCancelOrder",
