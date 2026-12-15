@@ -95,6 +95,11 @@ interface Comprobante {
   token?: string
   vista?: EstadoDelPaqueteEnElFolio
 }
+/** Un puesto a la medida con los permisos de las tres acciones (la lista exacta se siembra una vez por puesto). */
+let deDosPermisos: ReturnType<Tienda['persona']> | null = null
+const cajeraDeDosPermisos = () =>
+  (deDosPermisos ??= t.persona('HOST', ['orders:read', 'payments:read', 'payments:refund', 'creditPacks:delete']))
+
 let folioDelComprobante = 0
 /** «Ya se devolvió por fuera»: el POST real con lo que vio la hoja (si no se da, se abre ahora). */
 async function capturar(f: Folio, o: Comprobante) {
@@ -870,6 +875,59 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
       expect((await sinTocar(f, () => capturar(f, { paquetes: 100000, vista, token }))).status).toBe(403)
     expect((await capturar(f, { paquetes: 100000, vista, token: 'nada' })).status).toBe(401)
     rechazo(await sinTocar(f, () => capturar(f, { paquetes: 100000, vista, llave: 'corta' })), 400, undefined)
+  })
+})
+
+describe('hz:433063d4:D18 · las acciones que piden dos permisos los deciden con UNA lectura del puesto', () => {
+  const enviarAbsorber = (f: Folio, vista: EstadoDelPaqueteEnElFolio, token: string) =>
+    request(server)
+      .post(`${ruta(f)}/absorb`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ idempotencyKey: randomUUID(), faltanteVistoCents: vista.caso!.faltanteCents })
+
+  it.each([
+    {
+      accion: 'Devolver paquete',
+      dos: ['payments:refund', 'creditPacks:delete'],
+      sembrar: () => t.folio(),
+      hacer: (f: Folio, vista: EstadoDelPaqueteEnElFolio, token: string) => puerta(f, { centavos: 50000, vista, token }),
+    },
+    {
+      accion: 'Ya se devolvió por fuera',
+      dos: ['payments:refund', 'creditPacks:delete'],
+      sembrar: () => t.folio({ cobros: [tarjeta(1000)] }),
+      hacer: (f: Folio, vista: EstadoDelPaqueteEnElFolio, token: string) => capturar(f, { paquetes: 50000, vista, token }),
+    },
+    {
+      accion: 'El negocio absorbe',
+      dos: ['creditPacks:delete', 'payments:read'],
+      sembrar: async () => {
+        const f = await t.folio({ cobros: [tarjeta(1000)] })
+        await terminal(f, 30000)
+        return f
+      },
+      hacer: enviarAbsorber,
+    },
+  ])('«$accion»: el dueño cambia el puesto en medio y nunca tuvo los dos juntos → 403 sin escribir', async ({ dos, sembrar, hacer }) => {
+    const f = await sembrar()
+    const vista = await hoja(f)
+    const { token } = await cajeraDeDosPermisos()
+    const leer = prisma.venueRolePermission.findUnique.bind(prisma.venueRolePermission)
+    let lecturas = 0
+    // Cada lectura del puesto encuentra uno solo de los dos: el primero antes del cambio, el otro después.
+    const espia = jest.spyOn(prisma.venueRolePermission, 'findUnique').mockImplementation((async (args: never) => {
+      const fila = await leer(args)
+      return fila && { ...fila, exactPermissions: [dos[lecturas++ % 2]] }
+    }) as never)
+    try {
+      const res = await sinTocar(f, () => hacer(f, vista, token))
+      expect([res.status, res.body.code]).toEqual([403, 'PERMISSION_DENIED'])
+      expect(lecturas).toBe(1)
+    } finally {
+      espia.mockRestore()
+    }
+    // Con los dos juntos, pasa.
+    expect((await hacer(f, vista, token)).status).toBeLessThan(300)
   })
 })
 

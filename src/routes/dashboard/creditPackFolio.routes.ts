@@ -4,6 +4,7 @@
  */
 import { Router } from 'express'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
+import { checkTodosLosPermisos } from '../../middlewares/permissionFlag.middleware'
 import { validateRequest } from '../../middlewares/validation'
 import * as controller from '../../controllers/dashboard/creditPackFolio.controller'
 import {
@@ -15,14 +16,17 @@ import {
 
 const router = Router({ mergeParams: true })
 
+// Las que piden dos permisos los deciden con UNA lectura del puesto: con dos `checkPermission`, un cambio del puesto en medio dejaba pasar a
+// quien nunca tuvo los dos juntos. Sin PIN de gerente: sólo las llama el panel, que no lo manda.
+const SIN_PERMISO = 'No tienes permiso para esto. Pídeselo a quien administra el negocio.'
+
 // El permiso del detalle de la cuenta; cada parte de la respuesta sale según los demás permisos de la sesión.
 router.get('/', checkPermission('orders:read'), controller.getCreditPackFolio)
 
 // «Devolver paquete» saca dinero Y retira clases: pide los dos permisos. El de efectivo, si su destino lo pide, lo revisa el servicio.
 router.post(
   '/:orderItemId/refund',
-  checkPermission('payments:refund'),
-  checkPermission('creditPacks:delete'),
+  checkTodosLosPermisos(['payments:refund', 'creditPacks:delete'], SIN_PERMISO),
   validateRequest(refundPackInFolioSchema),
   controller.refundPackInFolio,
 )
@@ -30,8 +34,7 @@ router.post(
 // «Ya se devolvió por fuera»: no mueve dinero, pero también retira clases. Los mismos dos permisos.
 router.post(
   '/external-refund',
-  checkPermission('payments:refund'),
-  checkPermission('creditPacks:delete'),
+  checkTodosLosPermisos(['payments:refund', 'creditPacks:delete'], SIN_PERMISO),
   validateRequest(externalRefundInFolioSchema),
   controller.recordExternalRefundInFolio,
 )
@@ -45,8 +48,7 @@ router.post(
 )
 router.post(
   '/absorb',
-  checkPermission('creditPacks:delete'),
-  checkPermission('payments:read'),
+  checkTodosLosPermisos(['creditPacks:delete', 'payments:read'], SIN_PERMISO),
   validateRequest(absorbPackShortfallSchema),
   controller.absorbPackShortfall,
 )
