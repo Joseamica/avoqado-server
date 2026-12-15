@@ -8,7 +8,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 21d19b6511facbebfde8761481cfb10fd29836ad
+sourceRef: 12d2d0b34d0d83b6e76d4345f2b1333366c0cf10
 keywords:
   - paquete sin respaldo
   - se devolvió el paquete en la terminal
@@ -19,6 +19,7 @@ keywords:
   - la clienta pagó el paquete con tarjeta y quiere su dinero
   - no puedo devolver el paquete a la tarjeta desde el panel
   - la terminal ya devolvió dinero de este folio
+  - ya salió dinero de este paquete
   - entendido aviso de la terminal paquete
   - el faltante cambió
 ---
@@ -27,7 +28,7 @@ keywords:
 
 Un paquete pagado con tarjeta de la terminal no se devuelve desde el panel: la tarjeta sólo vuelve a la tarjeta, con la tarjeta de la clienta presente. Se devuelve en la terminal y después, en el panel, se retiran sus clases.
 
-En cuanto la terminal devuelve dinero de un folio con paquete, ese folio puede quedar con el caso «Paquete sin respaldo · folio …»: «Salió dinero del paquete: la cuenta conserva $… y al paquete le quedan $…», con cada devolución de la terminal (importe, hora, terminal y tarjeta). Mientras no se resuelve, las clases siguen vivas; si nadie lo resuelve, el caso se escala a los 3 días.
+En cuanto la terminal devuelve dinero de un folio con paquete, o alguien lo anota en «Lo demás» de *Ya se devolvió por fuera*, ese folio puede quedar con el caso «Paquete sin respaldo · folio …»: «Salió dinero del paquete: la cuenta conserva $… y al paquete le quedan $…». Debajo sale cada devolución: «$… devueltos en la terminal» (con su hora, terminal y tarjeta) o «$… registrados por fuera» (con quién la anotó y la hora). Mientras no se resuelve, las clases siguen vivas; si nadie lo resuelve, el caso se escala a los 3 días.
 
 Para ver el caso y el aviso hace falta «Ver pagos y transacciones»; sin ese permiso no sale nada. *Retirar el paquete* pide el permiso «Eliminar paquetes y reembolsar compras». *El negocio absorbe* pide ese mismo y «Ver pagos y transacciones». Quitar el aviso con *Entendido* pide «Realizar reembolsos».
 

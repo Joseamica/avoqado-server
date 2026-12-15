@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad",
+  "sourceRef": "12d2d0b34d0d83b6e76d4345f2b1333366c0cf10",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 41,
+      "linea": 45,
       "cita": "function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {"
     },
     {
@@ -55,19 +55,19 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/creditPacks/entregaDelFolio.ts",
-      "linea": 21,
+      "linea": 25,
       "cita": "export async function alQuedarPagadaEnTx("
     },
     {
       "paso": 5,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 204,
+      "linea": 213,
       "cita": "\"payAtCounter\": \"Pagas en caja: tarjeta o efectivo.\","
     },
     {
       "paso": 5,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 199,
+      "linea": 208,
       "cita": "\"helperNadie\": \"Con tu nombre te encuentran en caja y te entregan tu pedido.\","
     },
     {
@@ -114,7 +114,7 @@
     {
       "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, sin máximo por clienta y con factura uniforme",
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 57
+      "linea": 61
     }
   ],
   "aparato": {

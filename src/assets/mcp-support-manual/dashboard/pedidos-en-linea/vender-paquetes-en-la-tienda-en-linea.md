@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 21d19b6511facbebfde8761481cfb10fd29836ad
+sourceRef: 12d2d0b34d0d83b6e76d4345f2b1333366c0cf10
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -25,6 +25,7 @@ keywords:
   - no puedo pagar el paquete con tarjeta en línea
   - un pedido con paquete no se guarda para después
   - pedir y pagar al llegar con paquete
+  - el paquete de tu pedido cambió
 ---
 
 ## Antes de empezar
@@ -55,6 +56,7 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 - «Para comprar un paquete, entra a tu cuenta.»: la clienta tiene que entrar a su cuenta antes de pedirlo.
 - «Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.»: con la tienda en «Pedir y pagar al llegar» el paquete no se agrega. Que lo pida con la tienda abierta o lo compre en la caja.
 - «Este paquete ya no está a la venta.»: lo desactivaron o cambió algo de su ficha; revisa el paso 2.
+- «El paquete de tu pedido cambió. Revísalo antes de confirmar.»: mientras pedía, alguien del negocio cambió el precio, las clases o la vigencia del paquete. No se creó ningún pedido: la tienda le enseña cómo quedó y la clienta toca *Confirmar* si lo quiere así.
 - «Compré un paquete en la tienda y no me aparecen mis clases»: primero revisa que su pedido esté pagado completo en la caja; las clases entran cuando queda pagado, y con un abono parcial no entran todavía. En *Paquetes de Créditos* › *Compras* ya debe salir su compra.
 - Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Clases sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento o dinero devuelto). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:
   - Se devolvió dinero del folio: la venta también dice «Paquete sin respaldo · folio …». Si el negocio quiere que la clienta se quede con sus clases, toca *El negocio absorbe $…*: las clases que estaban sin entregar por falta de dinero se le entregan en ese toque (no si el renglón trae descuento). Si el panel contesta «Este folio ya no tiene faltante», es porque el folio ya recuperó el dinero u otra persona ya lo resolvió; si esas clases seguían sin entregarse por falta de dinero, se entregan en ese mismo toque. *Retirar el paquete* se las quita para siempre, pero si con eso otro paquete retenido ya alcanza, ése se entrega en el mismo toque.

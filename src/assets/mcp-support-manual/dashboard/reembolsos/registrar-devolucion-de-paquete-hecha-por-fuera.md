@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 21d19b6511facbebfde8761481cfb10fd29836ad
+sourceRef: 12d2d0b34d0d83b6e76d4345f2b1333366c0cf10
 keywords:
   - ya se devolvió por fuera
   - devolución por fuera de avoqado
@@ -43,6 +43,7 @@ Pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar com
 
 - Sale «Se registró la devolución». No mueve dinero: sólo anota lo que ya salió.
 - El paquete con importe retira sus clases; uno que ya estaba retirado sólo asienta el dinero. Sirve aunque el paquete ya esté retirado o el folio tenga el caso «Paquete sin respaldo».
+- Si lo que anotas en «Lo demás» deja sin dinero a un paquete que sigue vivo, la venta abre el caso «Paquete sin respaldo» con esta devolución y quién la anotó: ahí se retira el paquete o el negocio absorbe el faltante.
 - Cada importe va dentro de lo que le queda al cobro (la propina, dentro de la propina que le queda) y el del paquete, dentro de lo que le queda a su renglón.
 
 ## Problemas frecuentes

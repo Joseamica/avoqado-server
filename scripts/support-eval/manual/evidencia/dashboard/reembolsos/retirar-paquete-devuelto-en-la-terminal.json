@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad",
+  "sourceRef": "12d2d0b34d0d83b6e76d4345f2b1333366c0cf10",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -25,13 +25,13 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 463,
+      "linea": 464,
       "cita": "\"text\": \"Se devolvieron {{amount}} en la terminal en un folio con paquete: si fue del paquete, retíralo\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Order/components/PackCaseBanner.tsx",
-      "linea": 100,
+      "linea": 103,
       "cita": "{t('pack.actions.retire')}"
     },
     {
@@ -49,25 +49,25 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 465,
+      "linea": 466,
       "cita": "\"dismiss\": \"Entendido\""
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 454,
+      "linea": 455,
       "cita": "\"absorb\": \"El negocio absorbe {{amount}}\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 457,
+      "linea": 458,
       "cita": "\"absorbBody_other\": \"El paquete se queda con sus {{count}} clases\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 460,
+      "linea": 461,
       "cita": "\"absorbed\": \"El negocio absorbe el faltante\""
     }
   ],
@@ -75,17 +75,17 @@
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 292
+      "linea": 303
     },
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 290
+      "linea": 301
     },
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 291
+      "linea": 302
     }
   ],
   "plan": [],
@@ -94,12 +94,12 @@
     {
       "ruta": "puede.retirar = creditPacks:delete; puede.absorber = creditPacks:delete y payments:read; puede.quitarAviso = payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 294
+      "linea": 305
     },
     {
       "ruta": "«Absorber» guarda el faltante visto, con quién y cuándo",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 920
+      "linea": 932
     }
   ],
   "aparato": {
