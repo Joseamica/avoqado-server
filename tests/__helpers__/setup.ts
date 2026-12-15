@@ -649,7 +649,9 @@ prismaMock.$transaction = jest.fn((callback: any) => callback(prismaMock))
 // sin default, como antes.
 // Se llama como plantilla etiquetada (b23 #10): el primer argumento son las cadenas.
 const esLecturaDeVersiones = (sql: any) => Array.isArray(sql) && sql.join('?').includes('FROM "PlanOfferVersion" v')
-prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) ? Promise.resolve([]) : undefined))
+// Tope de usuarios (hz:fcd47470:D2): tampoco hay, por default, invitaciones a quien ya está activo en la sucursal.
+const esInvitacionDeActivos = (sql: any) => String(sql?.strings ?? sql).includes('FROM "Invitation" i')
+prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) || esInvitacionDeActivos(sql) ? Promise.resolve([]) : undefined))
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])

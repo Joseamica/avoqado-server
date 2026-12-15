@@ -15,6 +15,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     staffVenue: { count: jest.fn() },
     invitation: { count: jest.fn() },
     // Plan Básico (Task 3): ningún Básico vigente por default → el tope de Gratis.
+    $queryRaw: jest.fn().mockResolvedValue([]), // invitaciones a quien ya está activo aquí: ninguna
     hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }))
@@ -67,7 +68,7 @@ describe('Seat cap with organization-level exemption', () => {
 
     expect(result.allowed).toBe(true)
     expect(result.cap).toBeNull()
-    await expect(assertCanAddSeat('v')).resolves.not.toThrow()
+    await expect(assertCanAddSeat('v', { db: prisma })).resolves.not.toThrow()
   })
 
   // ─── REGRESSION ───
@@ -84,7 +85,7 @@ describe('Seat cap with organization-level exemption', () => {
     seatCount.mockResolvedValue(2)
     const result = await canAddSeat('v')
     expect(result.allowed).toBe(false)
-    await expect(assertCanAddSeat('v')).rejects.toBeInstanceOf(ForbiddenError)
+    await expect(assertCanAddSeat('v', { db: prisma })).rejects.toBeInstanceOf(ForbiddenError)
   })
 
   it('still fails open (null) for a venue that does not exist', async () => {

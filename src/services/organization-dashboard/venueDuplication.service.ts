@@ -6,6 +6,7 @@
  * Se copia: las 16 columnas permitidas de `Venue`, `VenueSettings`, `VenueModule`, `VenuePaymentConfig` (mismas cuentas
  * de cobro), `VenuePricingStructure`, `VenueRoleConfig`, `VenueRolePermission` y las filas OWNER/ADMIN activas de la
  * modelo cuyo staff sigue activo en la organización (con su `PermissionSet` clonado). El supervisor entra como MANAGER.
+ * Con tope de usuarios (Gratis), quien no cabe se copia apagado (`apagarAQuienNoCabe`).
  * No se copia: conexiones (Google, Stripe), `VenueFeature`, `VenueCommission` ni nada transaccional.
  */
 import { NotificationChannel, NotificationType, OrgRole, Prisma, PrismaClient, StaffRole, VenueStatus } from '@prisma/client'
@@ -18,6 +19,7 @@ import { generateSlug, validateSlug } from '../../utils/slugify'
 import { nombreChoca } from './venueDuplication.rules'
 import { candadosDePuestos } from '../../lib/permisosDelRol'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { getVenueSeatCap } from '../access/seatCap.service'
 
 export const VENUE_DUPLICATED = 'VENUE_DUPLICATED'
 
@@ -74,6 +76,8 @@ export interface DuplicateVenueResult {
   venueId: string
   slug: string
   name: string
+  /** A cuántas personas copió apagadas el tope de usuarios del plan; vuelven con «Volver a activarlas» en Equipo. */
+  seatCapSuspended: number
 }
 
 export async function getVenueDuplicationOptions(orgId: string): Promise<{
@@ -132,7 +136,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
           where: { id: previa.entityId, organizationId: orgId },
           select: { id: true, slug: true, name: true },
         })
-        if (hecha) return { venue: hecha, modelo: null }
+        if (hecha) return { venue: hecha, modelo: null, apagadas: await contarApagadas(tx, hecha.id) }
       }
 
       if (!(await new ModuleService(tx as unknown as PrismaClient).isModuleEnabledForOrganization(orgId, MODULE_CODES.VENUE_DUPLICATION))) {
@@ -243,6 +247,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
 
       await copiarConfiguracion(tx, modelo.id, venue.id)
       await copiarGente(tx, orgId, modelo.id, venue.id, supervisor.id, actorStaffId)
+      const apagadas = await contarApagadas(tx, venue.id)
 
       // Esperada y sin try/catch: es la llave del reintento; si falla, la tienda no queda.
       await tx.activityLog.create({
@@ -253,17 +258,25 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
           staffId: actorStaffId,
           venueId: venue.id,
           organizationId: orgId,
-          data: { templateVenueId: modelo.id, organizationId: orgId, idempotencyKey, name: venue.name },
+          data: { templateVenueId: modelo.id, organizationId: orgId, idempotencyKey, name: venue.name, seatCapSuspended: apagadas },
         },
       })
-      return { venue, modelo: modelo.name }
+      return { venue, modelo: modelo.name, apagadas }
     },
     { etiqueta: 'venue-duplication', maxWait: 10_000, timeout: 30_000 },
   )
 
   if (resultado.modelo !== null) await avisarASuperadmins(actorStaffId, resultado.venue, resultado.modelo)
-  return { venueId: resultado.venue.id, slug: resultado.venue.slug, name: resultado.venue.name }
+  return {
+    venueId: resultado.venue.id,
+    slug: resultado.venue.slug,
+    name: resultado.venue.name,
+    seatCapSuspended: resultado.apagadas,
+  }
 }
+
+const contarApagadas = (tx: Prisma.TransactionClient, venueId: string) =>
+  tx.staffVenue.count({ where: { venueId, active: false, deactivatedBySeatCap: true } })
 
 const slugTomado = (e: unknown) =>
   (e as { code?: string }).code === 'P2002' && String((e as { meta?: { target?: unknown } }).meta?.target ?? '').includes('slug')
@@ -402,7 +415,42 @@ async function copiarGente(
   }
   // Si el supervisor ya entra como OWNER/ADMIN, se queda con ese rol.
   if (!data.some(f => f.staffId === supervisorId)) data.push({ staffId: supervisorId, venueId: hacia, role: StaffRole.MANAGER })
-  await tx.staffVenue.createMany({ data })
+  await tx.staffVenue.createMany({ data: await apagarAQuienNoCabe(tx, hacia, data, supervisorId) })
+}
+
+/**
+ * El tope de usuarios de la tienda nueva (hz:fcd47470:D1). La regla de siempre al quedar en Gratis (`executeSeatReconciliation`,
+ * founder 27-sep): nadie se pierde; quien no cabe queda apagado con la marca del tope y la dueña lo prende en Equipo cuando haya
+ * lugar. OWNER siempre se queda; luego lo elegido a mano (el supervisor de la ventana); luego quien entró más recientemente.
+ * Sin `lockSeatCap`: la tienda nace en esta transacción y nadie más la ve. El tope se lee con `tx` por lo mismo.
+ */
+async function apagarAQuienNoCabe(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  data: Prisma.StaffVenueCreateManyInput[],
+  supervisorId: string,
+): Promise<Prisma.StaffVenueCreateManyInput[]> {
+  const tope = await getVenueSeatCap(venueId, tx)
+  if (tope === null || data.length <= tope) return data
+  const entradas = await tx.staff.findMany({
+    where: { id: { in: data.map(f => f.staffId) } },
+    select: { id: true, lastLoginAt: true },
+    take: data.length,
+  })
+  const entro = new Map(entradas.map(p => [p.id, p.lastLoginAt?.getTime() ?? -Infinity]))
+  const duenas = data.filter(f => f.role === StaffRole.OWNER)
+  const demas = data
+    .filter(f => f.role !== StaffRole.OWNER)
+    .sort(
+      (a, b) =>
+        Number(b.staffId === supervisorId) - Number(a.staffId === supervisorId) ||
+        // Dos que nunca entraron: -Infinity - -Infinity es NaN (falso) y decide el id.
+        entro.get(b.staffId)! - entro.get(a.staffId)! ||
+        a.staffId.localeCompare(b.staffId),
+    )
+  const lugares = Math.max(0, tope - duenas.length)
+  const ahora = new Date()
+  return [...duenas, ...demas.map((f, i) => (i < lugares ? f : { ...f, active: false, endDate: ahora, deactivatedBySeatCap: true }))]
 }
 
 /** Después del commit; nunca lanza (patrón de `notifySuperadminsNewKycSubmission`). */

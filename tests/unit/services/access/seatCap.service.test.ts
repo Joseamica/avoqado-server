@@ -15,6 +15,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     staffVenue: { count: jest.fn() },
     invitation: { count: jest.fn() },
     // Plan Básico (Task 3): ningún Básico vigente por default → el tope de Gratis.
+    $queryRaw: jest.fn().mockResolvedValue([]), // invitaciones a quien ya está activo aquí: ninguna
     hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }))
@@ -133,6 +134,12 @@ describe('getPendingInvitationCount', () => {
   })
 })
 
+it('la invitación «a todas» de quien ya está activo aquí no ocupa un segundo lugar (hz:fcd47470:D2)', async () => {
+  setup({ exempt: false, tier: null, seats: 1, pending: 2 })
+  ;(prisma as any).$queryRaw.mockResolvedValueOnce([{ venueId: 'v', n: 1 }])
+  expect(await canAddSeat('v')).toMatchObject({ active: 1, pending: 1, current: 2 })
+})
+
 describe('canAddSeat', () => {
   it('exempt venue → always allowed (cap null), reports active+pending breakdown', async () => {
     setup({ exempt: true, tier: null, seats: 47, pending: 3 })
@@ -174,22 +181,22 @@ describe('canAddSeat', () => {
 describe('assertCanAddSeat', () => {
   it('no-op for exempt venue, even with many pending invites', async () => {
     setup({ exempt: true, tier: null, seats: 99, pending: 99 })
-    await expect(assertCanAddSeat('v')).resolves.toBeUndefined()
+    await expect(assertCanAddSeat('v', { db: prisma })).resolves.toBeUndefined()
   })
 
   it('no-op for Pro/Premium venue, even with many pending invites', async () => {
     setup({ exempt: false, tier: 'PREMIUM', seats: 99, pending: 99 })
-    await expect(assertCanAddSeat('v')).resolves.toBeUndefined()
+    await expect(assertCanAddSeat('v', { db: prisma })).resolves.toBeUndefined()
   })
 
   it('no-op for Free venue under the cap (1 active + 0 pending)', async () => {
     setup({ exempt: false, tier: null, seats: 1, pending: 0 })
-    await expect(assertCanAddSeat('v')).resolves.toBeUndefined()
+    await expect(assertCanAddSeat('v', { db: prisma })).resolves.toBeUndefined()
   })
 
   it("THROWS for a Free venue at 1 active + 1 pending (the founder bug: can't send a 2nd invite)", async () => {
     setup({ exempt: false, tier: null, seats: 1, pending: 1 })
-    await expect(assertCanAddSeat('v')).rejects.toMatchObject({
+    await expect(assertCanAddSeat('v', { db: prisma })).rejects.toMatchObject({
       statusCode: 403,
       code: SEAT_CAP_REACHED_CODE,
     })
@@ -197,7 +204,7 @@ describe('assertCanAddSeat', () => {
 
   it('throws SEAT_CAP_REACHED (403) for a Free venue at 2 active + 0 pending', async () => {
     setup({ exempt: false, tier: null, seats: 2, pending: 0 })
-    await expect(assertCanAddSeat('v')).rejects.toMatchObject({
+    await expect(assertCanAddSeat('v', { db: prisma })).rejects.toMatchObject({
       statusCode: 403,
       code: SEAT_CAP_REACHED_CODE,
     })
@@ -208,7 +215,7 @@ describe('assertCanAddSeat', () => {
     // Without the exclusion this would be 1 + 1 = cap → wrongly blocked. With excludeInvitationId
     // the pending count drops to 0 → 1 < 2 → allowed.
     setup({ exempt: false, tier: null, seats: 1, pending: 0 }) // inviteCount mocked to honor the exclusion → 0
-    await expect(assertCanAddSeat('v', { excludeInvitationId: 'inv-being-accepted' })).resolves.toBeUndefined()
+    await expect(assertCanAddSeat('v', { db: prisma, excludeInvitationId: 'inv-being-accepted' })).resolves.toBeUndefined()
     expect(inviteCount.mock.calls[0][0].where.id).toEqual({ not: 'inv-being-accepted' })
   })
 
@@ -216,7 +223,7 @@ describe('assertCanAddSeat', () => {
     setup({ exempt: false, tier: null, seats: 1, pending: 1 })
     let err: any
     try {
-      await assertCanAddSeat('v')
+      await assertCanAddSeat('v', { db: prisma })
     } catch (e) {
       err = e
     }

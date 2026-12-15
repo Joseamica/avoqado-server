@@ -476,7 +476,7 @@ export async function acceptInvitation(
             throw new AppError('La invitación ha expirado', 410)
           }
           if (newVenueIds.length > 0) {
-            await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id })
+            await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id, db: tx })
           }
 
           // Create / update StaffVenue for each venue (writes only — all reads/cap checks done above).
