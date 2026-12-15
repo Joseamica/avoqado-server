@@ -646,37 +646,13 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
 
         // Sólo se invita a quien cabe, la dueña primero (hz:fcd47470:D4): cada invitación pendiente ya ocupa un lugar, y con una de
         // más NINGUNA se podía aceptar («Llegaste al límite…»), tampoco la de la dueña, hasta que alguien cancelara.
-        // Se cuentan y se guardan juntas bajo el candado del tope, como «Equipo»; los correos salen después.
-        const { invitadas, sinLugar, cap } = await prisma.$transaction(async tx => {
-          await lockSeatCap(tx, [venueId])
-          const { cap, current } = await canAddSeat(venueId, { db: tx })
-          const caben = cap === null ? allInvites : allInvites.slice(0, Math.max(0, cap - current))
-          const invitadas: { invite: (typeof allInvites)[number]; token: string }[] = []
+        const lasQueCaben = ({ cap, current }: { cap: number | null; current: number }) =>
+          cap === null ? allInvites : allInvites.slice(0, Math.max(0, cap - current))
 
-          for (const invite of caben) {
-            const expiresAt = addDays(new Date(), 7)
-
-            // El código lo pone la base (cuid), como en el panel: el formulario sólo acepta ése (hz:77148fd2:D1).
-            const invitation = await tx.invitation.create({
-              data: {
-                email: invite.email,
-                type: invite.role === 'OWNER' || invite.role === 'ADMIN' ? 'VENUE_ADMIN' : 'VENUE_STAFF',
-                status: InvitationStatus.PENDING,
-                role: invite.role as StaffRole,
-                venueId,
-                organizationId,
-                invitedById: userId,
-                expiresAt,
-              },
-            })
-            invitadas.push({ invite, token: invitation.token })
-          }
-          return { invitadas, sinLugar: allInvites.slice(caben.length).map(i => i.email), cap }
-        })
-
-        for (const { invite, token } of invitadas) {
-          // Fuera del candado y una por una: con las cuentas dentro, dos altas con las mismas personas en otro orden se trababan y una
-          // se quedaba sin ninguna invitación (Codex r2).
+        // En este orden: la cuenta, la invitación y el correo. La cuenta va ANTES y fuera del candado (Codex r2 y r3): dentro, dos altas
+        // con las mismas personas en otro orden se trababan; después, la invitación ya se podía aceptar sin su cuenta, y si fallaba
+        // una cuenta quedaban invitaciones sin correo ocupando lugares. Este conteo es previo; el que vale es el de abajo, con el candado.
+        for (const invite of lasQueCaben(await canAddSeat(venueId))) {
           // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
           // Antes quedaba dueña de la organización desde su sesión de siempre, sin haber aceptado (Codex r7 #1,
           // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL y SIN membresía (hz:77148fd2:D1): no puede entrar, y una
@@ -701,7 +677,37 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
                 if (e?.code !== 'P2002') throw e // otra alta la creó en este instante: es la misma persona
               })
           }
+        }
 
+        // Se cuentan y se guardan juntas bajo el candado del tope, como «Equipo».
+        const { invitadas, sinLugar, cap } = await prisma.$transaction(async tx => {
+          await lockSeatCap(tx, [venueId])
+          const cupo = await canAddSeat(venueId, { db: tx })
+          const caben = lasQueCaben(cupo)
+          const invitadas: { invite: (typeof allInvites)[number]; token: string }[] = []
+
+          for (const invite of caben) {
+            const expiresAt = addDays(new Date(), 7)
+
+            // El código lo pone la base (cuid), como en el panel: el formulario sólo acepta ése (hz:77148fd2:D1).
+            const invitation = await tx.invitation.create({
+              data: {
+                email: invite.email,
+                type: invite.role === 'OWNER' || invite.role === 'ADMIN' ? 'VENUE_ADMIN' : 'VENUE_STAFF',
+                status: InvitationStatus.PENDING,
+                role: invite.role as StaffRole,
+                venueId,
+                organizationId,
+                invitedById: userId,
+                expiresAt,
+              },
+            })
+            invitadas.push({ invite, token: invitation.token })
+          }
+          return { invitadas, sinLugar: allInvites.slice(caben.length).map(i => i.email), cap: cupo.cap }
+        })
+
+        for (const { invite, token } of invitadas) {
           // Send email
           const inviteLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/invite/${token}`
           try {

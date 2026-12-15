@@ -197,7 +197,19 @@ describe('el tope de usuarios del plan', () => {
 
     expect(mockCandado).toHaveBeenCalledWith(tx, [venueId])
     expect(mockTope).toHaveBeenCalledWith(venueId, { db: tx })
-    expect(mockCandado.mock.invocationCallOrder[0]).toBeLessThan(mockTope.mock.invocationCallOrder[0])
+    expect(mockCandado.mock.invocationCallOrder[0]).toBeLessThan(mockTope.mock.invocationCallOrder.at(-1)!)
+    expect(mockCandado.mock.invocationCallOrder[0]).toBeLessThan(p.invitation.create.mock.invocationCallOrder[0])
+  })
+
+  it('🔴 la cuenta existe antes que su invitación, y si una cuenta falla no queda ninguna invitación sin correo (Codex r3)', async () => {
+    await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
+    expect(p.staff.create.mock.invocationCallOrder[1]).toBeLessThan(p.invitation.create.mock.invocationCallOrder[0])
+
+    jest.clearAllMocks()
+    p.staff.create.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('sin conexión'))
+    await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
+    expect(p.invitation.create).not.toHaveBeenCalled()
+    expect(paso()).toMatchObject({ status: 'error', message: 'sin conexión' })
   })
 
   it('🔴 si otra alta crea la misma cuenta a la vez, las invitaciones y los correos siguen (Codex r2)', async () => {
