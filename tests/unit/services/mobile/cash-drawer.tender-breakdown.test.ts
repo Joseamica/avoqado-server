@@ -311,30 +311,39 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     await getTenderBreakdown(VENUE, DESDE, HASTA)
     expect((prismaMock as any).$transaction).toHaveBeenCalledWith(
       expect.any(Function),
-      // r8 #2: 2 s para conseguir conexión y 4 s de lectura, también cortados en la base: la app (15 s) recibe el corte de hoy a tiempo.
-      expect.objectContaining({ isolationLevel: 'RepeatableRead', maxWait: 2_000, timeout: 4_000 }),
+      // r8 #2 y r9 #2: 1 s para conseguir conexión y 2 s de lectura, también cortados en la base: a la lectura de hoy le quedan 12 de los
+      // 15 s que espera la app.
+      expect.objectContaining({ isolationLevel: 'RepeatableRead', maxWait: 1_000, timeout: 2_000 }),
     )
-    expect((prismaMock as any).$executeRawUnsafe).toHaveBeenCalledWith('SET LOCAL statement_timeout = 4000')
+    expect((prismaMock as any).$executeRawUnsafe).toHaveBeenCalledWith('SET LOCAL statement_timeout = 2000')
   })
 
-  it('P1 r8 #3: apagado AHORA pero la caja se firmó prendida mientras se leía: sale de su foto, en tres partes', async () => {
+  it('🔴 r9 #4: apagado, ni una lectura de más que pueda fallar: no se vuelve a mirar si la caja se firmó', async () => {
     prender(false)
-    const metodos = [{ method: 'CREDIT_CARD', destino: 'OTRO', total: 60, tips: 0 }]
-    const porOrigen = [{ seccion: 'AVOQADO', etiqueta: 'Tarjeta de crédito', method: 'CREDIT_CARD', total: 60, tips: 0 }]
     ;(prismaMock as any).cashDrawerSession.findFirst
-      .mockResolvedValueOnce(null) // todavía abierta al empezar
+      .mockResolvedValueOnce(null) // abierta
       .mockResolvedValueOnce({ id: 's1', cashRegisterId: null, openedAt: DESDE, closedAt: null }) // la ventana
-      .mockResolvedValueOnce({
-        desgloseAlFirmar: { version: 1, firmadoEn: '2026-12-08T22:00:00.000Z', metodos, porOrigen },
-        openedAt: DESDE,
-        closedAt: HASTA,
-      })
-    ;(prismaMock as any).cashDrawerSession.count.mockResolvedValue(1)
+    ;(prismaMock as any).cashDrawerSession.count.mockRejectedValue(new Error('se cayó la base un momento'))
     ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
     grupos([grupo('CREDIT_CARD', 60, 0)], [])
     const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
-    expect(r.porOrigen).toEqual(porOrigen)
     expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 60, tips: 0 }])
+    expect(r).not.toHaveProperty('corteQueCuadra')
+    expect((prismaMock as any).cashDrawerSession.count).not.toHaveBeenCalled()
+  })
+
+  it('r9 #4: prendido y sin poder comprobar si se firmó, el corte sale como hoy (no truena)', async () => {
+    prender(true)
+    ;(prismaMock as any).$transaction.mockRejectedValueOnce(new Error('sin conexiones libres'))
+    ;(prismaMock as any).cashDrawerSession.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 's1', cashRegisterId: null, openedAt: DESDE, closedAt: null })
+    ;(prismaMock as any).cashDrawerSession.count.mockRejectedValue(new Error('se cayó la base un momento'))
+    ;(prismaMock as any).cashDrawerEvent.findMany.mockResolvedValue([])
+    grupos([grupo('CREDIT_CARD', 60, 0)], [])
+    const r: any = await getTenderBreakdown(VENUE, DESDE, HASTA, 's1')
+    expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 60, tips: 0 }])
+    expect(r.corteQueCuadra).toBe(true)
   })
 
   it('P1 r7 #1: si la caja se firmó a media lectura, sale de su foto (firmada apagada: sin porOrigen)', async () => {
@@ -356,6 +365,8 @@ describe('getTenderBreakdown — corte que cuadra con el banco', () => {
     expect(r).not.toHaveProperty('porOrigen')
     expect(r.tenderBreakdown).toEqual([{ method: 'CREDIT_CARD', total: 10, tips: 0 }])
     expect((prismaMock as any).payment.groupBy).not.toHaveBeenCalled()
+    // r9 #1: el papel que se pidió es un «Corte parcial»: si la foto quedó por método, la caja sigue ocultando en el conteo ciego.
+    expect(r.corteQueCuadra).toBe(true)
   })
 
   it('P1 r7 #7: con más de 200 grupos (un proveedor distinto por cobro) sale como hoy, sin traerlos todos', async () => {

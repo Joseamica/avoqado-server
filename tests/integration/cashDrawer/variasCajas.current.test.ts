@@ -807,7 +807,9 @@ describe('varias cajas · «Cierre del día» por caja (SQL real)', () => {
     await n.anotar(s.id, await n.cobro(50, hace(100), null))
     await n.cobro(200, hace(90), null, { method: 'CREDIT_CARD' })
 
-    const foto = await calcularFotoDelDesglose(prisma, n.venueId, s.id, new Date(), true)
+    // Por su camino real: el switch de la sucursal (el único que decide el formato de la foto).
+    await prisma.venueSettings.update({ where: { venueId: n.venueId }, data: { corteQueCuadraEnabled: true } })
+    const foto = await calcularFotoDelDesglose(prisma, n.venueId, s.id, new Date())
     expect(foto!.metodos).toEqual(
       expect.arrayContaining([
         { method: 'CASH', destino: 'GAVETA', total: 50, tips: 0 },

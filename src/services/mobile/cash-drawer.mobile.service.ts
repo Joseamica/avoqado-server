@@ -1374,11 +1374,11 @@ const pesosDe = (v: number) => Number(v.toFixed(2))
  * 🔴 Todo se lee en UNA foto de la base (REPEATABLE READ, Codex r7 #1 y #2): una devolución confirmada a media lectura no se mueve de
  * un grupo que no la contiene, y una caja que se firma a media lectura sale de su foto. Devuelve `null` (el corte sale como hoy) si la
  * caja ya se firmó en esa foto o si hay demasiados grupos.
- * Con tope de tiempo también en la base (Codex r8 #2): 2 s para conseguir conexión y 4 s de lectura; si se pasa, el corte sale como
- * hoy y la app (que corta a los 15 s) alcanza a recibirlo.
+ * Con tope de tiempo también en la base (Codex r8 #2 y r9 #2): 1 s para conseguir conexión y 2 s de lectura; si se pasa, el corte sale
+ * como hoy y a esa consulta le quedan 12 de los 15 s que espera la app.
  */
 async function desgloseConPorOrigen(venueId: string, where: Prisma.PaymentWhereInput, sesionId?: string) {
-  return enUnaFoto(tx => desgloseEnUnaFoto(tx, venueId, where, sesionId), { timeoutMs: 4_000, maxWaitMs: 2_000 })
+  return enUnaFoto(tx => desgloseEnUnaFoto(tx, venueId, where, sesionId), { timeoutMs: 2_000, maxWaitMs: 1_000 })
 }
 
 type LectorDelDesglose = Pick<Prisma.TransactionClient, 'cashDrawerSession' | 'payment' | 'venueTenderType'>
@@ -1579,14 +1579,6 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
   const alcance = await alcanceDelDesglose(venueId, from, to, sesionId)
   const ventana = { from: alcance.from.toISOString(), to: alcance.to.toISOString() }
 
-  // hz:80ad6cb1:D1 (Codex r8 #3): la caja se firmó mientras se leía, con el switch como haya estado: manda su foto (una vuelta más la
-  // encuentra firmada). Sólo en el POS y sólo una vez: la vuelta ya trae `firmada`.
-  const seFirmoAlLeer = async () =>
-    paraElPos &&
-    !!sesionId &&
-    !firmada &&
-    (await prisma.cashDrawerSession.count({ where: { id: sesionId, venueId, status: 'CLOSED' } })) > 0
-
   // hz:80ad6cb1:D1: sólo un corte VIVO lleva `porOrigen`, y sólo con el switch prendido AHORA. Uno firmado sin foto (cierre automático,
   // relevo, barrido) sale como hoy: no se reconstruye en tres partes lo que no se firmó así (Codex r4 #1).
   // Prendido y sin las tres partes (la base tardó o hay más de 200 grupos), el corte sale como hoy, pero la caja tiene que saber que
@@ -1598,12 +1590,17 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
       logger.warn('[corte que cuadra] no se pudo leer el desglose en tres partes; el corte sale como hoy', { venueId, error })
       return null
     })
-    if (await seFirmoAlLeer()) return getTenderBreakdown(venueId, from, to, sesionId)
     if (conPorOrigen) {
       const { tenderBreakdown, porOrigen } = conPorOrigen
       const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
       return { tenderBreakdown, totalTips, ...ventana, porOrigen }
     }
+    // Sin las tres partes, ¿fue porque la caja se firmó mientras se leía? Manda su foto (una vuelta: ya trae `firmada`). Sólo con el
+    // switch prendido y sin tirar el corte si no se puede comprobar (Codex r9 #4): apagado no hay ni una lectura más que antes de D1.
+    const seFirmo =
+      !!sesionId && (await prisma.cashDrawerSession.count({ where: { id: sesionId, venueId, status: 'CLOSED' } }).catch(() => 0)) > 0
+    // Lo pedido es un corte parcial: si la foto quedó por método, la caja sigue ocultando en el conteo ciego (Codex r9 #1).
+    if (seFirmo) return { ...(await getTenderBreakdown(venueId, from, to, sesionId)), corteQueCuadra: true }
   }
 
   // 🔴 Se agrega en SQL, no en memoria: antes era un `findMany` sin `take` que traía cada cobro
@@ -1639,7 +1636,6 @@ export async function getTenderBreakdown(venueId: string, from: Date, to: Date, 
 
   const totalTips = Number(tenderBreakdown.reduce((sum, t) => sum + t.tips, 0).toFixed(2))
 
-  if (await seFirmoAlLeer()) return getTenderBreakdown(venueId, from, to, sesionId)
   return { tenderBreakdown, totalTips, ...ventana, ...(prendidoSinPartes && { corteQueCuadra: true }) }
 }
 

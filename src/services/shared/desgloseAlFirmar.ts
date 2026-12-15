@@ -93,15 +93,11 @@ const pesos = (v: Prisma.Decimal | number | null) => Number(Number(v ?? 0).toFix
 /** ponytail: con más grupos (p. ej. un nombre de proveedor distinto por cobro registrado a mano) el corte sale como hoy (Codex r7 #7). */
 export const MAX_GRUPOS_DEL_CORTE = 200
 
-/** Calcula la foto de la sesión (ya cerrada o a punto de cerrarse en `cerradaEn`). */
-export async function calcularFotoDelDesglose(
-  db: Db,
-  venueId: string,
-  sesionId: string,
-  cerradaEn: Date,
-  /** Sin él, lo que diga el switch de la sucursal, leído en la MISMA consulta de la sesión (r6 #5: sin otra lectura que pueda fallar). */
-  conPorOrigen?: boolean,
-): Promise<FotoDelDesglose | null> {
+/**
+ * Calcula la foto de la sesión (ya cerrada o a punto de cerrarse en `cerradaEn`). El switch de la sucursal se lee en la MISMA consulta de
+ * la sesión (r6 #5: sin otra lectura que pueda fallar).
+ */
+export async function calcularFotoDelDesglose(db: Db, venueId: string, sesionId: string, cerradaEn: Date): Promise<FotoDelDesglose | null> {
   const s = await db.cashDrawerSession.findFirst({
     where: { id: sesionId, venueId },
     select: {
@@ -113,7 +109,7 @@ export async function calcularFotoDelDesglose(
     },
   })
   if (!s) return null
-  const detalle = conPorOrigen ?? s.venue?.settings?.corteQueCuadraEnabled === true
+  const detalle = s.venue?.settings?.corteQueCuadraEnabled === true
   const COLUMNAS_ = detalle ? COLUMNAS : COLUMNAS_DE_SIEMPRE
   const UNIONES_ = detalle ? UNIONES : Prisma.empty
   const AGRUPAR_ = detalle ? AGRUPAR : AGRUPAR_DE_SIEMPRE
@@ -161,11 +157,12 @@ export async function calcularFotoDelDesglose(
     return { version: 1, firmadoEn: cerradaEn.toISOString(), metodos: [...filas(g, 'GAVETA'), ...filas(m, 'MAQUINA'), ...filas(o, 'OTRO')] }
   }
   // 🔴 Las tres partes en UNA sentencia (Codex r8 #4): una sola foto de la base, así un tipo de pago renombrado mientras se firma sale
-  // con UN nombre. El tope es de las tres juntas, como el del corte vivo (r8 #1): con más grupos, la foto sale como hoy.
+  // con UN nombre. El tope es de las tres juntas, como el del corte vivo (r8 #1): con más grupos, la foto sale por método, sumada de
+  // estas mismas filas. Sin otra consulta: la caja está bloqueada mientras se firma (Codex r9 #3).
+  // ponytail: sin LIMIT, las filas las acota la sesión (a lo más una por cobro); si una llegara a miles, agrupar por método en SQL.
   const todas = await db.$queryRaw<Array<Fila & { destino: DestinoDelDesglose }>>`
-    SELECT * FROM ((${gaveta}) UNION ALL (${maquina}) UNION ALL (${otros})) partes LIMIT ${MAX_GRUPOS_DEL_CORTE + 1}
+    (${gaveta}) UNION ALL (${maquina}) UNION ALL (${otros})
   `
-  if (todas.length > MAX_GRUPOS_DEL_CORTE) return calcularFotoDelDesglose(db, venueId, sesionId, cerradaEn, false)
   const conDinero = (['GAVETA', 'MAQUINA', 'OTRO'] as const).map(d => todas.filter(f => f.destino === d).map(aFila))
   // Un renglón por método y destino, como antes: las filas más finas del mismo método se suman.
   const filas = (xs: FilaConDinero[], destino: DestinoDelDesglose) => {
@@ -182,7 +179,7 @@ export async function calcularFotoDelDesglose(
     version: 1,
     firmadoEn: cerradaEn.toISOString(),
     metodos: [...filas(conDinero[0], 'GAVETA'), ...filas(conDinero[1], 'MAQUINA'), ...filas(conDinero[2], 'OTRO')],
-    porOrigen: porOrigenDe(conDinero.flat()),
+    ...(todas.length <= MAX_GRUPOS_DEL_CORTE && { porOrigen: porOrigenDe(conDinero.flat()) }),
   }
 }
 

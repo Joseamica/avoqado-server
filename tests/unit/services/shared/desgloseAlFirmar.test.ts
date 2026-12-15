@@ -204,33 +204,26 @@ describe('desgloseAlFirmar', () => {
 
     it('P1 r7 #7 y r8 #1: el tope es de las TRES partes juntas, como en vivo: 1 de efectivo + 200 de otras = la foto sale como hoy', async () => {
       const x = db(SESION, true)
-      x.$queryRaw.mockImplementation(async (...call: any[]) => {
-        const sql = comoSql(call).sql
-        if (sql.includes('UNION ALL'))
-          return [
-            { destino: 'GAVETA', method: 'CASH', monto: d('100'), tips: d('10') },
-            ...Array.from({ length: 200 }, (_, i) => ({
-              destino: 'OTRO',
-              method: 'OTHER',
-              fundsFlow: 'EXTERNAL_RECORDED',
-              externalSource: `P${i}`,
-              monto: d('1'),
-              tips: d('0'),
-            })),
-          ]
-        if (sql.includes('FROM "CashDrawerEvent" e')) return [{ method: 'CASH', monto: d('100'), tips: d('10') }]
-        if (sql.includes('"cashMachineRef" IS NOT NULL')) return []
-        return [{ method: 'OTHER', monto: d('200'), tips: d('0') }]
-      })
+      x.$queryRaw.mockResolvedValue([
+        { destino: 'GAVETA', method: 'CASH', monto: d('100'), tips: d('10') },
+        ...Array.from({ length: 200 }, (_, i) => ({
+          destino: 'OTRO',
+          method: 'OTHER',
+          fundsFlow: 'EXTERNAL_RECORDED',
+          externalSource: `P${i}`,
+          monto: d('1'),
+          tips: d('0'),
+        })),
+      ])
       const foto = await calcularFotoDelDesglose(x, 'v1', 's1', CIERRE)
       expect(foto?.porOrigen).toBeUndefined()
       expect(foto?.metodos).toEqual([
         { method: 'CASH', destino: 'GAVETA', total: 110, tips: 10 },
         { method: 'OTHER', destino: 'OTRO', total: 200, tips: 0 },
       ])
-      const detalle = comoSql(x.$queryRaw.mock.calls[0])
-      expect(detalle.sql).toMatch(/\) partes LIMIT \?\s*$/)
-      expect(detalle.values).toContain(201)
+      // 🔴 r9 #3: la caja está bloqueada mientras se firma; los totales por método salen de las filas ya leídas, sin otra consulta.
+      expect(x.$queryRaw).toHaveBeenCalledTimes(1)
+      expect(x.cashDrawerSession.findFirst).toHaveBeenCalledTimes(1)
     })
 
     it('el panel y el MCP leen la foto SIN porOrigen; el POS la lee con él', () => {
