@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T18:08:37.352Z",
-  "approvedHash": "0d07480e097ce653ee114fb3a8754d8481c8ef1c973b247fe2e26942f1f2d37a",
+  "approvedAt": "2026-12-15T18:17:03.489Z",
+  "approvedHash": "d69787837373cc4360bfb416810495e9ab4fd8e56b8790338fcf10ef96ff644d",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -986,14 +986,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "65a06183cf05a827481beb9791425e1132ab6d0f0964ebf5c43f5ba78c05d0a2",
+      "sha256": "1d0e1263ab9666c49364074e1bf9229e569a374919272537bcc0beb1ff2476e6",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "63c39908c5d1ce9cadd055e0b55659e23ca9ffeed8527b1c5414fb40beb2e286",
+      "sha256": "669393bc3a45ac41c4f83b65e987be50c46bc830ef8cdb114cccfbf2ccc0ef1b",
       "requiredPermissions": [
         "menu:read"
       ]
