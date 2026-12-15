@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T23:16:04.318Z",
-  "approvedHash": "467f0e1072c4f88d48a39f80189ed2d0b333f270a29ac5546167b9cfa40cb78a",
+  "approvedAt": "2026-12-15T23:16:52.990Z",
+  "approvedHash": "ead9faa0eb3f55befebd14ceed7bec41025aa4dd9c069ec74d1a695ccac7dfbb",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
