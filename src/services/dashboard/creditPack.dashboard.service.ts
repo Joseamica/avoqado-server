@@ -390,7 +390,10 @@ export async function getCustomerPurchases(
     page?: number
     limit?: number
   },
+  /** hz:433063d4:D18: cuánto se devolvió, sólo si quien pregunta puede ver los pagos (`payments:read`). Sin decirlo, no. */
+  opciones: { conImportes?: boolean } = {},
 ) {
+  const conImportes = opciones.conImportes === true
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
@@ -429,7 +432,13 @@ export async function getCustomerPurchases(
   // Sólo se cuentan: no castigan. Dos agregados sobre las compras de ESTA página.
   const conIlimitado = purchases.filter(p => p.itemBalances.some(b => b.unlimited)).map(p => p.id)
   if (conIlimitado.length === 0)
-    return { purchases: await conOrigenYDevolucion(venueId, purchases), total, page, limit, totalPages: Math.ceil(total / limit) }
+    return {
+      purchases: await conOrigenYDevolucion(venueId, purchases, conImportes),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    }
   const [noLlego, cancelTarde] = await Promise.all([
     prisma.creditTransaction.groupBy({
       by: ['creditPackPurchaseId', 'reservationId'],
@@ -457,7 +466,13 @@ export async function getCustomerPurchases(
     conIlimitado.includes(p.id) ? { ...p, faltas: { noLlego: contar(noLlego, p.id), cancelTarde: contar(cancelTarde, p.id) } } : p,
   )
 
-  return { purchases: await conOrigenYDevolucion(venueId, conFaltas), total, page, limit, totalPages: Math.ceil(total / limit) }
+  return {
+    purchases: await conOrigenYDevolucion(venueId, conFaltas, conImportes),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  }
 }
 
 /**
@@ -465,23 +480,26 @@ export async function getCustomerPurchases(
  * `origen` (la compra se pagó en el folio de la tienda: su cuenta es un pedido en línea; un paquete vendido en el mostrador también trae renglón y no lleva `origen`) y `devolucion` (la compra quedó REFUNDED con la decisión de la puerta). El
  * `refundDecision` guarda datos internos (faltante visto, devoluciones al retirar…) y NUNCA sale crudo: aquí se quita de cada compra. Lo
  * devuelto es la suma de las devoluciones COMPLETED que nombran el renglón (`devueltoPorRenglon`, la misma del estado de la puerta), así
- * que cuenta también lo que se devolvió después con «Devolver más». Una consulta por página, nunca una por compra.
+ * que cuenta también lo que se devolvió después con «Devolver más». Una consulta por página, nunca una por compra. Sin `conImportes`,
+ * `devueltoCents` no va y no se consulta.
  */
 type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string; onlineOrder: { id: string } | null } } | null
 
 async function conOrigenYDevolucion<
   P extends { status: CreditPurchaseStatus; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
->(venueId: string, purchases: P[]) {
+>(venueId: string, purchases: P[], conImportes: boolean) {
   const decisiones = new Map<string, DecisionDelPaquete>()
   for (const p of purchases)
     if (p.status === CreditPurchaseStatus.REFUNDED && p.orderItem && p.refundDecision && typeof p.refundDecision === 'object')
       decisiones.set(p.orderItem.id, p.refundDecision as unknown as DecisionDelPaquete)
 
-  const devuelto = await devueltoPorRenglon(prisma, {
-    venueId,
-    orderIds: [...new Set(purchases.flatMap(p => (p.orderItem && decisiones.has(p.orderItem.id) ? [p.orderItem.order.id] : [])))],
-    lineIds: [...decisiones.keys()],
-  })
+  const devuelto = conImportes
+    ? await devueltoPorRenglon(prisma, {
+        venueId,
+        orderIds: [...new Set(purchases.flatMap(p => (p.orderItem && decisiones.has(p.orderItem.id) ? [p.orderItem.order.id] : [])))],
+        lineIds: [...decisiones.keys()],
+      })
+    : null
   const staffIds = [...new Set([...decisiones.values()].map(d => d.staffId).filter(Boolean))]
   const personal = staffIds.length
     ? await prisma.staff.findMany({
@@ -502,7 +520,7 @@ async function conOrigenYDevolucion<
         decision && {
           devolucion: {
             estado: 'DEVUELTO' as const,
-            devueltoCents: devuelto.get(orderItem.id) ?? 0,
+            ...(devuelto ? { devueltoCents: devuelto.get(orderItem.id) ?? 0 } : {}),
             quien: nombre.get(decision.staffId) ?? '',
             at: decision.at,
             // Un Ilimitado (cantidad nula) no suma clases.

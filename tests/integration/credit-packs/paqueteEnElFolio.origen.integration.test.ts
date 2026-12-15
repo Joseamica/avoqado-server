@@ -27,6 +27,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
+import * as reglaDelPaquete from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { sembrarTienda, type Folio, type Tienda } from './sembrarFolioConPaquete'
 
@@ -49,8 +50,8 @@ afterAll(async () => {
 })
 
 const BASE = () => `/api/v1/dashboard/venues/${t.venueId}/credit-packs/purchases`
-const pedir = async (url: string) => {
-  const res = await request(server).get(url).set('Authorization', `Bearer ${t.gerente.token}`)
+const pedir = async (url: string, token = t.gerente.token) => {
+  const res = await request(server).get(url).set('Authorization', `Bearer ${token}`)
   expect([res.status, res.body.message]).toEqual([200, undefined])
   return res.body as { purchases: any[] }
 }
@@ -160,6 +161,31 @@ describe('la compra dice de dónde vino', () => {
         at: '2026-12-14T18:30:00.000Z',
         clasesRetiradas: 10,
       })
+  })
+
+  it('quien no puede ver los pagos ve que se devolvió, quién y cuántas clases, pero no cuánto dinero (ni se consulta)', async () => {
+    const f = await folioDeLaTienda()
+    await devolver(f, 600)
+    await retirar(f)
+    const clienta = (await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: f.compraId! } })).customerId
+    const { token } = await t.persona('CASHIER', ['creditPacks:read'])
+    const suma = jest.spyOn(reglaDelPaquete, 'devueltoPorRenglon')
+    try {
+      for (const url of [`${BASE()}?limit=100`, `${BASE()}/${clienta}`]) {
+        const compra = (await pedir(url, token)).purchases.find(p => p.id === f.compraId)
+        expect(compra.devolucion).toEqual({
+          estado: 'DEVUELTO',
+          quien: 'Lupita Prueba',
+          at: '2026-12-14T18:30:00.000Z',
+          clasesRetiradas: 10,
+        })
+      }
+      expect(suma).not.toHaveBeenCalled()
+      expect((await pedir(`${BASE()}/${clienta}`)).purchases[0].devolucion.devueltoCents).toBe(60000)
+      expect(suma).toHaveBeenCalledTimes(1)
+    } finally {
+      suma.mockRestore()
+    }
   })
 
   it('un paquete de mostrador retirado trae su devolución pero no «origen»', async () => {
