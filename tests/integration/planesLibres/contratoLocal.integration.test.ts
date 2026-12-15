@@ -5,7 +5,7 @@ import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
-import { executeSeatReconciliation, reactivateSeatCapDeactivated } from '@/services/dashboard/seatReconciliation.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { acceptInvitation } from '@/services/invitation.service'
 import { tomarCandadosDelPlan } from '@/services/planesLibres/planQueManda'
 import {
@@ -132,18 +132,6 @@ async function retenerComoAceptacion(venueId: string, invitacionId: string) {
   }
 }
 
-/** Un Pro clásico pagado (fila PLAN_PRO viva): sin límite de usuarios. */
-async function conPro(venueId: string) {
-  let pro = await prisma.feature.findUnique({ where: { code: 'PLAN_PRO' } })
-  if (!pro) {
-    pro = await prisma.feature.create({ data: { code: 'PLAN_PRO', name: 'PLAN_PRO', category: 'OPERATIONS', monthlyPrice: 999 } })
-    ids.features.push(pro.id)
-  }
-  await prisma.venueFeature.create({
-    data: { venueId, featureId: pro.id, active: true, monthlyPrice: 0, startDate: new Date(Date.now() - DIA) },
-  })
-}
-
 describe('las concesiones del contrato local abren y cierran la función', () => {
   it('true con una concesión viva (aún en gracia) y false un minuto después de la gracia', async () => {
     const enGracia = await negocio()
@@ -241,28 +229,6 @@ describe('carreras reales (dos conexiones)', () => {
     await expect(cortesia).resolves.toBeUndefined()
     await expect(recorte).resolves.toBe(0)
     expect(await activos(venueId)).toBe(4)
-  }, 30_000)
-
-  // Ola 3 (Codex b1b r3 #2) y D8: pagar Pro es la sentencia de develop, sin candados (el webhook la llama tal cual).
-  it('🔴 pagar Pro (ilimitado) regresa al instante a quien el tope apagó aunque una aceptación retenga su invitación y el tope', async () => {
-    const { venueId, orgId } = await negocio()
-    const [duena] = await equipo(venueId, [StaffRole.OWNER])
-    const s = await prisma.staff.create({ data: { email: `${unico('apagada')}@test.mx`, firstName: 'A', lastName: 'X' } })
-    ids.staff.push(s.id)
-    const apagada = await prisma.staffVenue.create({
-      data: { staffId: s.id, venueId, role: StaffRole.WAITER, active: false, deactivatedBySeatCap: true, endDate: new Date() },
-    })
-    await conPro(venueId)
-    expect(await topeDeUsuarios(venueId, new Date())).toBeNull()
-    const soltar = await retenerComoAceptacion(venueId, (await invitacion(venueId, orgId, duena.staffId)).id)
-    try {
-      const t0 = Date.now()
-      expect(await reactivateSeatCapDeactivated(venueId)).toBe(1)
-      expect(Date.now() - t0).toBeLessThan(2_000) // sin esperar candados (con ellos: ~4 s y null)
-      expect(await prisma.staffVenue.findUnique({ where: { id: apagada.id } })).toMatchObject({ active: true, deactivatedBySeatCap: false })
-    } finally {
-      await soltar()
-    }
   }, 30_000)
 
   // Ola 3 (Codex b1b r3 #3): un negocio exento no tiene nada que recortar: sale antes de la transacción, como develop.

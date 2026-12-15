@@ -81,8 +81,8 @@ export const sellPack = async (req: Request, res: Response, next: NextFunction) 
 
     const staffVenueId = await resolveStaffVenueId(venueId, req.authContext?.userId || '')
     // El monto ya NO viaja en el body: lo pone el servidor con el precio de lista.
-    // Para una venta con descuento real está el otro carril — se registra el cobro y
-    // se acredita con `fulfillCreditPackPurchaseFromPayment`, que toma el monto del cobro.
+    // Para una venta con descuento real está el otro carril: el paquete va como renglón de la
+    // cuenta y se entrega al cobrarla (`creditPacksOnPaidOrder`), con el importe de ese renglón.
     // La foto sólo cuenta con llave: sin llave, un reintento crearía otra compra por lo vendido hace días.
     const foto = deliveryKey ? leerFotoDelPaquete(saleProof) : null
     const purchase = await creditPackService.sellPackInPerson(venueId, packId, customerId, staffVenueId, {

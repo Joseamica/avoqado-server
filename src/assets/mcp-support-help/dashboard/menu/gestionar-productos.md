@@ -30,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-Define si vas a crear un producto nuevo, editar uno existente o solo revisar disponibilidad. Un cambio en producto puede afectar venta en canales conectados, reportes por artículo e inventario si el producto tiene seguimiento de stock o receta.
+Define si vas a crear un producto nuevo, editar uno existente o solo revisar disponibilidad. Un cambio en producto puede afectar venta en canales conectados, reportes por producto e inventario si el producto tiene seguimiento de stock o receta.
 
 Antes de editar precios o categorías, confirma que estás en la sucursal correcta y que entiendes en qué menú debe aparecer el producto. Si el local usa modificadores, revisa también los grupos de modificadores para evitar que el producto quede incompleto.
 

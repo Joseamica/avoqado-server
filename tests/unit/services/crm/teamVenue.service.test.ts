@@ -802,7 +802,7 @@ describe('removeTeamMember', () => {
     // The seat gives its PIN back: @@unique([venueId, pin]) counts inactive seats, so a kept PIN could never be reused.
     expect(tx.staffVenue.updateMany).toHaveBeenCalledWith({
       where: { staffId: SELLER_ID, venueId: VENUE_ID, active: true },
-      data: { active: false, endDate: expect.any(Date), pin: null },
+      data: { active: false, endDate: expect.any(Date), pin: null, deactivatedBySeatCap: false },
     })
     expect(tx.crmAccount.updateManyAndReturn).toHaveBeenCalledWith({
       where: { ownerStaffId: SELLER_ID, stage: { kind: 'ABIERTA' } },

@@ -32,7 +32,7 @@ keywords:
 
 ## Antes de empezar
 
-Inventario combina varias piezas: existencias actuales, ingredientes, recetas, proveedores, órdenes de compra, conteos y movimientos. Antes de ajustar stock, identifica si el artículo se controla por cantidad directa o por receta. Cambiar inventario sin revisar el método puede producir diferencias en reportes de costo o disponibilidad.
+Inventario combina varias piezas: existencias actuales, ingredientes, recetas, proveedores, órdenes de compra, conteos y movimientos. Antes de ajustar stock, identifica si el producto se controla por cantidad directa o por receta. Cambiar inventario sin revisar el método puede producir diferencias en reportes de costo o disponibilidad.
 
 También confirma que estás trabajando en la sucursal correcta. El stock es local: una misma materia prima puede tener existencias diferentes por ubicación.
 

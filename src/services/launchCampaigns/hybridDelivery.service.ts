@@ -10,7 +10,7 @@ import type { HybridQuoteSnapshot } from './hybridPurchase.service'
 import { ensureHybridSchedule } from './hybridSchedule'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
-import { restoreBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSeatChoice } from './hybridSeats'
+import { settleBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSeatChoice } from './hybridSeats'
 import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
@@ -376,11 +376,10 @@ async function reconcileInvoice(venueId: string, purchaseId: string, invoiceId: 
     detectarPagadaAparteDespues(venueId, 'reconcileHybridInvoice')
     await settleSeatsAfterHybridDelivery(venueId, purchaseId, quote)
   }
-  // A Básico follows every paid period, after the commit so the cap sees its grants: a delivered one brings the team
-  // back up to its cap (restoreBasicSeats checks a grant covers now, so a replayed old invoice brings nobody back); a
-  // reversed one (refund or dispute) revoked them, so Free's cap applies. Both idempotent; a failure propagates and the
-  // sweep retries the delivery.
-  if (hasBasicPlan && delivered.status === 'ACTIVE') await restoreBasicSeats(venueId)
+  // A Básico follows every paid period, after the commit so the cap sees its grants: a delivered one trims the team to its
+  // cap (settleBasicSeats checks a grant covers now; nobody comes back by itself, hz:4f44541a:D13); a reversed one (refund
+  // or dispute) revoked them, so Free's cap applies. Both idempotent; a failure propagates and the sweep retries the delivery.
+  if (hasBasicPlan && delivered.status === 'ACTIVE') await settleBasicSeats(venueId)
   if (hasBasicPlan && delivered.status === 'PAYMENT_REVERSED') await executeSeatReconciliation(venueId)
   return delivered
 }

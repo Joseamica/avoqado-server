@@ -36,18 +36,6 @@ interface AcceptInvitationResult {
   }
 }
 
-/**
- * El correo con que se busca la cuenta de una invitación. Se guarda en minúsculas, pero hay cuentas viejas con
- * mayúsculas (1 de 400, 13-dic) y el alta asistida pone en la invitación el correo tal como está guardado: buscar sólo
- * en minúsculas le crearía una segunda cuenta al aceptar (hz:77148fd2:D1, Codex r4 #1). Sin mayúsculas, ni consulta.
- */
-async function correoDeLaCuenta(db: Pick<Prisma.TransactionClient, 'staff'>, correo: string): Promise<string> {
-  const minusculas = correo.toLowerCase()
-  if (correo === minusculas) return minusculas
-  const enMinusculas = await db.staff.findUnique({ where: { email: minusculas }, select: { id: true } })
-  return enMinusculas ? minusculas : correo
-}
-
 export async function getInvitationByToken(token: string) {
   const invitation = await prisma.invitation.findFirst({
     where: {
@@ -89,7 +77,7 @@ export async function getInvitationByToken(token: string) {
   // Get the staff record if it exists (might have been invited to another venue before)
   // Use toLowerCase() for consistent case-insensitive email lookups
   const staff = await prisma.staff.findUnique({
-    where: { email: await correoDeLaCuenta(prisma, invitation.email) },
+    where: { email: invitation.email.toLowerCase() },
     select: {
       firstName: true,
       lastName: true,
@@ -238,7 +226,7 @@ export async function acceptInvitation(
         // Use toLowerCase() for consistent case-insensitive email lookups
         const existingStaff = await tx.staff.findUnique({
           where: {
-            email: await correoDeLaCuenta(tx, invitation.email),
+            email: invitation.email.toLowerCase(),
           },
           include: {
             venues: {

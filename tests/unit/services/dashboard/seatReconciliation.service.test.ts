@@ -44,10 +44,11 @@ import {
   getDowngradePreview,
   scheduleDowngradeToFree,
   executeSeatReconciliation,
+  reactivateSeatCapSuspended,
+  previewSeatCapReactivation,
   clearPendingReconciliation,
   getVenueSeatStatus,
   assertKeepSelection,
-  reactivateSeatCapDeactivated,
   ajustarEquipoEn,
 } from '@/services/dashboard/seatReconciliation.service'
 
@@ -298,6 +299,19 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.venue.update).toHaveBeenCalledWith({ where: { id: 'venue_1' }, data: { pendingSeatReconciliation: null } })
     })
 
+    it('🔴 the plan is read again under the locks: a paid plan confirmed while the downgrade waited cuts nobody (Codex p2 #4)', async () => {
+      capMock.mockResolvedValueOnce(2).mockResolvedValueOnce(null) // Gratis al llegar, Pro al tomar el candado
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.WAITER, null),
+        seat('b', StaffRole.WAITER, null),
+      ])
+
+      expect(await executeSeatReconciliation('venue_1')).toBe(0)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    })
+
     it('🔴 no selection was needed and the team still fits → nobody is deactivated, field cleared', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
@@ -361,13 +375,12 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.venue.update).not.toHaveBeenCalled() // nothing pending to clear
     })
 
-    it('🔴 pending invitations lose their seat first, most recent first (the oldest keeps a free seat)', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
+    it('🔴 pending invitations lose their seat first, most recent first (the oldest keeps a free seat) (cortesía: ajustarEquipoEn)', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
       tomables = ['inv_oldest', 'inv_2', 'inv_3']
       prismaMock.invitation.updateMany.mockResolvedValue({ count: 2 })
 
-      await executeSeatReconciliation('venue_1')
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })
 
       // One seat left after the owner: the oldest keeps it, the rest are revoked.
       const { where, data } = prismaMock.invitation.updateMany.mock.calls[0][0]
@@ -379,12 +392,11 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     })
 
-    it('🔴 no seat left for invitations → every pending invitation it can take is revoked', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
+    it('🔴 no seat left for invitations → every pending invitation it can take is revoked (cortesía: ajustarEquipoEn)', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
       tomables = ['i1', 'i2']
 
-      await executeSeatReconciliation('venue_1')
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })
 
       expect(prismaMock.invitation.updateMany.mock.calls[0][0].where).toEqual({
         id: { in: ['i1', 'i2'] },
@@ -396,38 +408,38 @@ describe('seatReconciliation.service', () => {
     // skipped, never waited for: no lock cycle. Its accept re-checks the cap under that lock.
     // Codex b1b r12 #6: a skipped invitation that would no longer fit is not left «Pending» with the cap full: the whole
     // transaction fails with a retryable 409 (the webhook replays, the vigilante's next pass, the SUPERADMIN tries again).
-    it('🔴 skipped one that would no longer fit (someone is accepting it) → 409 INVITACION_EN_CURSO, revokes nothing', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
+    it('🔴 skipped one that would no longer fit (someone is accepting it) → 409 INVITACION_EN_CURSO, revokes nothing (cortesía: ajustarEquipoEn)', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
       tomables = ['i1']
       prismaMock.invitation.count.mockResolvedValueOnce(2) // one more than it could take
-      await expect(executeSeatReconciliation('venue_1')).rejects.toMatchObject({ statusCode: 409, code: 'INVITACION_EN_CURSO' })
+      await expect(ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'INVITACION_EN_CURSO',
+      })
       expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
     })
 
-    it('a skipped one that still fits (seats left for every pending) → no error, nothing to revoke', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
+    it('a skipped one that still fits (seats left for every pending) → no error, nothing to revoke (cortesía: ajustarEquipoEn)', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
       capMock.mockResolvedValue(5)
       tomables = ['i1']
       prismaMock.invitation.count.mockResolvedValueOnce(2)
-      await executeSeatReconciliation('venue_1')
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 5 })
       expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
     })
 
-    it('🔴 takes the invitations it revokes with FOR UPDATE SKIP LOCKED; none it can take → no revoke', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
+    it('🔴 takes the invitations it revokes with FOR UPDATE SKIP LOCKED; none it can take → no revoke (cortesía: ajustarEquipoEn)', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
 
-      await executeSeatReconciliation('venue_1')
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2 })
 
       expect(prismaMock.$queryRaw.mock.calls.some((c: unknown[]) => sqlDe(c[0]).includes('FOR UPDATE SKIP LOCKED'))).toBe(true)
       expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
     })
 
-    // D8 parada 7 «A» (Codex b1b r22 #4): sin contratos nuevos (con el interruptor apagado, todos) es el recorte de develop: ni el tope
-    // ni saltar invitaciones ni 409. La que alguien esté aceptando se espera (esa aceptación no espera nada de este recorte).
-    it('🔴 sin contratos nuevos: el recorte de develop — sin el tope, sin saltar invitaciones y sin 409', async () => {
+    // D8 parada 7 «A» (Codex b1b r22 #4 y r23 #1): el recorte del fin del Pro es el de develop (con D13): invitaciones → tope, y la
+    // que alguien esté aceptando se espera; ni saltar invitaciones ni 409.
+    it('🔴 el recorte del fin del Pro es el de develop — con el tope, sin saltar invitaciones y sin 409', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
       prismaMock.invitation.findMany.mockResolvedValue([{ id: 'inv_oldest' }] as never)
@@ -438,7 +450,7 @@ describe('seatReconciliation.service', () => {
 
       const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0]))
       expect(sqls.some((q: string) => q.includes('SKIP LOCKED'))).toBe(false)
-      expect(sqls.some((q: string) => q.includes('pg_advisory_xact_lock'))).toBe(false)
+      expect(sqls.some((q: string) => q.includes('pg_advisory_xact_lock'))).toBe(true)
       expect(prismaMock.invitation.count).not.toHaveBeenCalled()
       expect(prismaMock.invitation.findMany.mock.calls[0][0]).toMatchObject({ take: 1, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
       expect(prismaMock.invitation.updateMany.mock.calls[0][0]).toMatchObject({
@@ -449,6 +461,19 @@ describe('seatReconciliation.service', () => {
 
     // D8 parada 7 «A»: la conversión de la demo con prueba no tiene ni el tope ni las invitaciones; la que alguien esté aceptando se
     // salta sin 409 y la recorta el vigilante en su siguiente pasada.
+    // Codex b1b r23 #2: tampoco espera las fichas que otro recorte o una aceptación tiene tomadas; esas las termina el vigilante.
+    it('ajustarEquipoEn sinEsperar: sólo apaga las fichas que puede tomar sin esperar (FOR UPDATE SKIP LOCKED)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.WAITER, '2026-12-01T00:00:00.000Z'),
+        seat('b', StaffRole.WAITER, null),
+      ])
+      prismaMock.$queryRaw.mockImplementation((async (sql: unknown) => (sqlDe(sql).includes('"StaffVenue"') ? [{ id: 'b' }] : [])) as never)
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 1, sinEsperar: true })
+      expect(deactivatedIds()).toEqual(['b']) // 'a' (también fuera del tope) la tenía otro: se queda para el vigilante
+    })
+
     it('ajustarEquipoEn sinEsperar: salta la tomada que ya no cabría SIN 409 y revoca las que sí puede tomar', async () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
       tomables = ['i1']
@@ -458,13 +483,6 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.invitation.count).not.toHaveBeenCalled()
       expect(prismaMock.invitation.updateMany.mock.calls[0][0].where).toEqual({ id: { in: ['i1'] }, status: InvitationStatus.PENDING })
       prismaMock.invitation.count.mockReset()
-    })
-
-    it('con contratos nuevos: toma el tope antes de recortar', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
-      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
-      await executeSeatReconciliation('venue_1')
-      expect(prismaMock.$queryRaw.mock.calls.some((c: unknown[]) => sqlDe(c[0]).includes('pg_advisory_xact_lock'))).toBe(true)
     })
 
     // 🔴 Codex (3rd audit): a late webhook of an OLD subscription must not wipe the selection of a LATER downgrade
@@ -656,30 +674,159 @@ describe('seatReconciliation.service', () => {
     })
   })
 
-  // ── reactivateSeatCapDeactivated ─────────────────────────────────────────────────────────
-  describe('reactivateSeatCapDeactivated', () => {
-    it('reactivates exactly the cap-deactivated rows (active, endDate null, flag cleared) and returns the count', async () => {
-      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 3 })
+  // ── reactivateSeatCapSuspended («Volver a activarlas», hz:4f44541a:D13 rumbo B) ──────────────────────
+  // Cupo, orden y bitácora: seatCap.basicPlan.test.ts (base de juguete). Aquí, a QUIÉN puede tocar el botón.
+  describe('reactivateSeatCapSuspended', () => {
+    const capMock = getVenueSeatCap as jest.Mock
+    beforeEach(() => {
+      capMock.mockResolvedValue(null) // sin tope: el espacio no decide
+      prismaMock.staffVenue.findMany.mockResolvedValue([])
+      prismaMock.staffVenue.count.mockResolvedValue(0)
+    })
+    afterEach(() => capMock.mockImplementation(jest.requireActual('@/services/access/seatCap.service').getVenueSeatCap))
+    const whereDeLaLectura = () => prismaMock.staffVenue.findMany.mock.calls[0][0].where.AND
 
-      const reactivated = await reactivateSeatCapDeactivated('venue_1')
-      expect(reactivated).toBe(3)
-
-      // Targets ONLY rows the cap turned off — never people who were fired/quit.
-      const where = prismaMock.staffVenue.updateMany.mock.calls[0][0].where
-      expect(where).toEqual({ venueId: 'venue_1', deactivatedBySeatCap: true })
-
-      const data = prismaMock.staffVenue.updateMany.mock.calls[0][0].data
-      expect(data.active).toBe(true)
-      expect(data.endDate).toBeNull()
-      expect(data.deactivatedBySeatCap).toBe(false) // cleared so a re-run is a no-op
+    it('sólo las que el tope apagó, con la cuenta activa y que siguen en la organización (Codex c1 #5 y p2 #1)', async () => {
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.SUPERADMIN, staffVenueIds: ['a'] })
+      expect(whereDeLaLectura()[0]).toEqual({
+        venueId: 'venue_1',
+        active: false,
+        deactivatedBySeatCap: true,
+        staff: { active: true },
+        NOT: { staff: { organizations: { some: { isActive: false, organization: { venues: { some: { id: 'venue_1' } } } } } } },
+      })
+      expect(whereDeLaLectura()[2]).toEqual({ id: { in: ['a'] } }) // sólo la lista que enseñó el aviso
     })
 
-    it('is idempotent: no cap-deactivated rows → returns 0 (still a single no-op updateMany)', async () => {
-      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 })
+    it('🔴 un gerente no alcanza a la dueña de la organización ni a un superadmin, aunque su ficha diga «Cajera» (Codex p2 #2)', async () => {
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.MANAGER, staffVenueIds: ['a'] })
+      const alcance = whereDeLaLectura()[1]
+      expect(alcance.role.in).not.toContain(StaffRole.ADMIN)
+      expect(alcance.staff.venues).toEqual({ none: { role: StaffRole.SUPERADMIN, active: true } })
+      expect(alcance.staff.organizations).toEqual({
+        none: { role: 'OWNER', isActive: true, organization: { venues: { some: { id: 'venue_1' } } } },
+      })
+    })
 
-      const reactivated = await reactivateSeatCapDeactivated('venue_1')
-      expect(reactivated).toBe(0)
-      expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledTimes(1)
+    it('la dueña sí alcanza a otra dueña de la organización; nadie que no sea superadmin alcanza a un superadmin', async () => {
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['a'] })
+      const alcance = whereDeLaLectura()[1]
+      expect(alcance.staff.organizations).toBeUndefined()
+      expect(alcance.staff.venues).toEqual({ none: { role: StaffRole.SUPERADMIN, active: true } })
+    })
+
+    it('🔴 el alcance se vuelve a exigir AL ESCRIBIR, y la bitácora queda clasificada a nombre de quien tocó (Codex c3 #3 y #7)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        { id: 'a', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Ana', lastName: 'Ruiz' } },
+      ])
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+
+      const r = await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.MANAGER, staffVenueIds: ['a'] })
+
+      expect(r.restored).toEqual(['a'])
+      const escritura = prismaMock.staffVenue.updateManyAndReturn.mock.calls[0][0].where.AND
+      expect(escritura[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance que al leer: un ascenso a medias no se cuela
+      expect(escritura[2]).toEqual({ id: { in: ['a'] } })
+      expect(prismaMock.activityLog.create.mock.calls[0][0].data).toMatchObject({
+        actorType: 'HUMAN',
+        organizationId: 'org_1',
+        staffId: 'st',
+        actorStaffId: 'st',
+        action: 'SEAT_CAP_RESTORED',
+      })
+    })
+
+    it('sin nadie que prender no escribe nada', async () => {
+      const r = await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['a'] })
+      expect(r).toEqual({ restored: [], cap: null, remaining: 0, notRestored: [{ id: 'a', reason: 'NOT_SUSPENDED' }] })
+      expect(prismaMock.staffVenue.updateManyAndReturn).not.toHaveBeenCalled()
+      expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    })
+
+    it('🔴 rumbo B: DESPUÉS del toque dice por qué no volvió cada una (no cabe, puesto mayor, ya no estaba apagada)', async () => {
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([{ id: 'a', role: StaffRole.WAITER, endDate: null, staff: { firstName: 'Ana', lastName: 'Ruiz' } }])
+        .mockResolvedValueOnce([{ id: 'b' }, { id: 'c' }]) // de las que faltan, siguen apagadas por el tope
+        .mockResolvedValueOnce([{ id: 'b' }]) // y de ésas, al alcance de quien tocó
+      prismaMock.staffVenue.updateManyAndReturn.mockResolvedValue([{ id: 'a' }])
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+
+      const r = await reactivateSeatCapSuspended('venue_1', {
+        actorStaffId: 'st',
+        callerRole: StaffRole.MANAGER,
+        staffVenueIds: ['a', 'b', 'c', 'd', 'b'],
+      })
+
+      expect(r.restored).toEqual(['a'])
+      expect(r.notRestored).toEqual([
+        { id: 'b', reason: 'NO_ROOM' },
+        { id: 'c', reason: 'OUT_OF_REACH' },
+        { id: 'd', reason: 'NOT_SUSPENDED' },
+      ])
+      const [apagadas, alAlcance] = prismaMock.staffVenue.findMany.mock.calls.slice(1).map((c: any) => c[0].where.AND)
+      expect(apagadas.at(-1)).toEqual({ id: { in: ['b', 'c', 'd'] } })
+      expect(alAlcance[1]).toEqual(whereDeLaLectura()[1]) // el mismo alcance de quien tocó
+    })
+
+    it('🔴 no toma las fichas de la lista: se cruzaba con la reasignación del PIN de soporte (Codex c8 #3)', async () => {
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: ['b', 'a'] })
+      const sqls = prismaMock.$queryRaw.mock.calls.map((c: any) => (c[0] as string[]).join('?'))
+      expect(sqls.some((sql: string) => sql.includes('"StaffVenue"'))).toBe(false)
+    })
+
+    it('🔴 si una elegida ya no puede volver al escribir, otra vuelta llena su lugar, hasta agotar la lista (Codex c6 #2, c7 #4 y c8 #4)', async () => {
+      const ficha = (id: string) => ({ id, role: StaffRole.WAITER, endDate: null, staff: { firstName: id, lastName: 'Ruiz' } })
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([ficha('a')]) // hay un lugar: la más reciente
+        .mockResolvedValueOnce([ficha('b')]) // «a» no se prendió (soporte la ascendió): su lugar sigue libre
+        .mockResolvedValueOnce([ficha('c')]) // «b» tampoco
+        .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }]) // de las que faltan, siguen apagadas
+        .mockResolvedValueOnce([]) // y ninguna al alcance de quien tocó
+      prismaMock.staffVenue.updateManyAndReturn
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'c' }])
+      prismaMock.venue.findUniqueOrThrow.mockResolvedValue({ organizationId: 'org_1' })
+
+      const r = await reactivateSeatCapSuspended('venue_1', {
+        actorStaffId: 'st',
+        callerRole: StaffRole.MANAGER,
+        staffVenueIds: ['a', 'b', 'c'],
+      })
+
+      expect(r.restored).toEqual(['c'])
+      expect(r.notRestored).toEqual([
+        { id: 'a', reason: 'OUT_OF_REACH' },
+        { id: 'b', reason: 'OUT_OF_REACH' },
+      ])
+      expect(prismaMock.staffVenue.findMany.mock.calls[1][0].where.AND.at(-1)).toEqual({ id: { in: ['b', 'c'] } })
+      expect(prismaMock.staffVenue.findMany.mock.calls[2][0].where.AND.at(-1)).toEqual({ id: { in: ['c'] } })
+    })
+
+    it('🔴 la vista previa con lista dice por qué no volvería cada una de las que nombró (Codex c7 #5)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]) // nadie volvería; «a» ya no está apagada
+      const r = await previewSeatCapReactivation('venue_1', { callerRole: StaffRole.MANAGER, staffVenueIds: ['a'] })
+      expect(r.wouldRestore).toEqual([])
+      expect(r.wouldNotRestore).toEqual([{ id: 'a', reason: 'NOT_SUSPENDED' }])
+    })
+
+    it('🔴 la razón del puesto se lee sin exigir que siga apagada, y las dos lecturas llevan tope (Codex c6 #2 y #5)', async () => {
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
+        .mockResolvedValueOnce([{ id: 'a' }])
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.MANAGER, staffVenueIds: ['a', 'b'] })
+      const [, apagadas, alcance] = prismaMock.staffVenue.findMany.mock.calls.map((c: any) => c[0])
+      expect(apagadas.take).toBe(2)
+      expect(alcance.take).toBe(2)
+      expect(alcance.where.AND[0]).toEqual({ venueId: 'venue_1' }) // sin APAGADOS_POR_EL_TOPE: una baja entre lecturas no se lee como «puesto mayor»
+    })
+
+    it('con lugar de sobra, prende a toda la lista que vio (25), no una tanda de 20', async () => {
+      const lista = Array.from({ length: 25 }, (_, i) => `sv${i}`)
+      await reactivateSeatCapSuspended('venue_1', { actorStaffId: 'st', callerRole: StaffRole.OWNER, staffVenueIds: lista })
+      expect(prismaMock.staffVenue.findMany.mock.calls[0][0].take).toBe(25)
     })
   })
 
@@ -713,6 +860,23 @@ describe('seatReconciliation.service', () => {
     // prismaMock.venue.findUnique.
     beforeEach(() => {
       prismaMock.venueFeature.findMany.mockResolvedValue([]) // no paid base plan → Free tier
+      prismaMock.staffVenue.count.mockResolvedValue(0) // nadie apagado por el tope (hz:4f44541a:D13)
+      prismaMock.staffVenue.findMany.mockResolvedValue([])
+    })
+    const nadieEspera = { suspendedByCap: { total: 0, people: [] }, readAt: expect.any(String) }
+
+    it('🔴 dice a qué hora EMPEZÓ a leer, antes de la primera consulta: el panel se queda con la lectura más nueva (Codex c12)', async () => {
+      prismaMock.venue.findUnique.mockImplementation((async () => {
+        await new Promise(r => setTimeout(r, 30))
+        return { seatCapExempt: false }
+      }) as never)
+      activeCountMock.mockResolvedValue(1)
+      prismaMock.invitation.count.mockResolvedValue(0)
+      const antes = Date.now()
+      const status = await getVenueSeatStatus('venue_1')
+      const leida = Date.parse(status.readAt)
+      expect(leida).toBeGreaterThanOrEqual(antes)
+      expect(leida).toBeLessThan(antes + 25) // antes de esperar a la primera consulta, no al terminar
     })
 
     it('Free venue: current = active + pending; blocked when current === cap', async () => {
@@ -720,7 +884,7 @@ describe('seatReconciliation.service', () => {
       activeCountMock.mockResolvedValue(1)
       prismaMock.invitation.count.mockResolvedValue(1) // one outstanding invite
       const status = await getVenueSeatStatus('venue_1')
-      expect(status).toEqual({ cap: 2, active: 1, pending: 1, current: 2, allowed: false, exempt: false })
+      expect(status).toEqual({ cap: 2, active: 1, pending: 1, current: 2, allowed: false, exempt: false, ...nadieEspera })
     })
 
     it('Free venue under cap: 1 active + 0 pending → allowed', async () => {
@@ -728,7 +892,7 @@ describe('seatReconciliation.service', () => {
       activeCountMock.mockResolvedValue(1)
       prismaMock.invitation.count.mockResolvedValue(0)
       const status = await getVenueSeatStatus('venue_1')
-      expect(status).toEqual({ cap: 2, active: 1, pending: 0, current: 1, allowed: true, exempt: false })
+      expect(status).toEqual({ cap: 2, active: 1, pending: 0, current: 1, allowed: true, exempt: false, ...nadieEspera })
     })
 
     it('exempt (grandfathered) venue: cap null, always allowed, still reports active/pending', async () => {
@@ -736,7 +900,23 @@ describe('seatReconciliation.service', () => {
       activeCountMock.mockResolvedValue(5)
       prismaMock.invitation.count.mockResolvedValue(4)
       const status = await getVenueSeatStatus('venue_1')
-      expect(status).toEqual({ cap: null, active: 5, pending: 4, current: 9, allowed: true, exempt: true })
+      expect(status).toEqual({ cap: null, active: 5, pending: 4, current: 9, allowed: true, exempt: true, ...nadieEspera })
+    })
+
+    it('rumbo B: el estado del cupo ya no adivina por puesto: sólo cuántas y los nombres', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: true })
+      activeCountMock.mockResolvedValue(1)
+      prismaMock.invitation.count.mockResolvedValue(0)
+      prismaMock.staffVenue.count.mockResolvedValue(1)
+      const fila = { id: 'b', role: StaffRole.ADMIN, endDate: null, staff: { firstName: 'Beto', lastName: 'Paz' } }
+      prismaMock.staffVenue.findMany.mockResolvedValue([fila])
+
+      const status = await getVenueSeatStatus('venue_1')
+
+      expect(status.suspendedByCap).toEqual({
+        total: 1,
+        people: [{ id: 'b', firstName: 'Beto', lastName: 'Paz', role: StaffRole.ADMIN, since: null }],
+      })
     })
 
     it('pending invitation count filters PENDING, not-yet-expired, non-SUPERADMIN', async () => {

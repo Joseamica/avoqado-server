@@ -45,7 +45,6 @@ jest.mock('@/services/stripe.service', () => ({
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(0),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,

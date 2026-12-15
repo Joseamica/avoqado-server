@@ -55,7 +55,8 @@ const txStaffOrganizationCreate = jest.fn()
 const txStaffVenueCreateMany = jest.fn()
 const txInvitationUpdate = jest.fn()
 const transactionRuns = jest.fn()
-const txQueryRaw = jest.fn().mockResolvedValue([])
+// La fila de la invitación bajo candado: viva y vigente (hz:77148fd2:D2). Vacío = la cancelaron o venció en medio.
+const txQueryRaw = jest.fn().mockResolvedValue([{ id: 'inv-1' }])
 const txStaffVenueFindFirst = jest.fn().mockResolvedValue(null)
 
 jest.mock('../../../src/utils/prismaClient', () => ({
@@ -186,6 +187,7 @@ beforeEach(() => {
   txStaffOrganizationCreate.mockResolvedValue({})
   txStaffVenueCreateMany.mockResolvedValue({ count: 1 })
   txInvitationUpdate.mockResolvedValue({ count: 1 })
+  txQueryRaw.mockResolvedValue([{ id: 'inv-1' }])
 
   state.invitation = buildInvitation()
   state.existingStaff = null
@@ -330,6 +332,17 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(result.pendingInvitations).toHaveLength(1)
       expect(result.pendingInvitations?.[0].token).toBe('invite-token')
       expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con PIN, si la cancelaron o venció entre leerla y crear la cuenta, no crea cuenta ni membresía (hz:77148fd2:D2)', async () => {
+      state.invitation = buildInvitation({ requirePin: true })
+      txQueryRaw.mockResolvedValueOnce([])
+
+      await expect(loginWithGoogle('id-token', false)).rejects.toMatchObject({ code: 'INVITATION_NOT_PENDING' })
+      expect(txStaffCreate).not.toHaveBeenCalled()
+      expect(txStaffOrganizationCreate).not.toHaveBeenCalled()
+      // La revisión exige vigencia, no sólo PENDING.
+      expect((txQueryRaw.mock.calls[0][0] as string[]).join('?')).toContain('"expiresAt" > NOW()')
     })
 
     it('auto-accepts when no PIN is required (regression)', async () => {

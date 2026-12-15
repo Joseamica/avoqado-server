@@ -1542,8 +1542,8 @@
       "tipo": "accion",
       "nombre": "Modo",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:523",
-      "quienLaVe": "todos los que entran a Más (enabled = true, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); hoja «Modo de punto de venta» (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67).",
-      "paginas": []
+      "quienLaVe": "todos los que entran a Más (enabled = true, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); hoja «Modo de punto de venta» (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67). Cambiarlo pide tpv-terminal:settings y, sin él, el código de un encargado si el PIN de gerente está prendido (app/src/main/java/com/avoqado/pos/settings/domain/CambioDeModo.kt:13).",
+      "paginas": ["android/ayuda/cambiar-modo-del-aparato"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/cambiar-papel-del-aparato-en-vales",
@@ -3079,6 +3079,46 @@
       "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:1522",
       "quienLaVe": "Quien abre Cobrar o Mesas en una sucursal marcada como almacén (CEDIS) o con las ventas apagadas en el panel, también sin red (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:646-655; texto en app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt:1487-1490). Las líneas son del commit 59e6db2837736e3c42dc536a79c62489b6653771 de ANDROID (hz:ddfcd1d0:D5), posterior a la ref de este inventario. El extractor no la ve: es un aviso dentro de una pestaña.",
       "paginas": ["android/cobro/sucursal-que-no-vende"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/aspecto",
+      "tipo": "accion",
+      "nombre": "Aspecto",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:280",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Este aparato». Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/lado-del-carrito",
+      "tipo": "accion",
+      "nombre": "Lado del carrito",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:290",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Este aparato», sólo en tablet (app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:296). Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/sonar-si-no-se-cobra",
+      "tipo": "accion",
+      "nombre": "Sonidos",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:300",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Hardware y aparatos». Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/escaner-con-la-camara",
+      "tipo": "accion",
+      "nombre": "Escáner con la cámara",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:310",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Hardware y aparatos»; no sale en WINDOWS (app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:316). Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/actualizar-la-app",
+      "tipo": "accion",
+      "nombre": "Actualizar la app",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:320",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Este aparato»; en una Sunmi dice que se actualiza desde su tienda. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/actualizar-la-app"]
     }
   ]
 }

@@ -16,7 +16,7 @@ import Stripe from 'stripe'
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(0),
+  reactivateSeatCapSuspended: jest.fn().mockResolvedValue({ restored: [], cap: null, remaining: 0 }),
 }))
 
 // Mock the Stripe service module to avoid SDK init at import time.
@@ -68,11 +68,11 @@ jest.mock('@/config/logger', () => ({
 
 import prisma from '@/utils/prismaClient'
 import { fulfillPlanCheckout } from '@/services/stripe.service'
-import { executeSeatReconciliation, reactivateSeatCapDeactivated } from '@/services/dashboard/seatReconciliation.service'
+import { executeSeatReconciliation, reactivateSeatCapSuspended } from '@/services/dashboard/seatReconciliation.service'
 import { handleSubscriptionUpdated, handleSubscriptionDeleted, handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
 
 const execMock = executeSeatReconciliation as jest.Mock
-const reactivateMock = reactivateSeatCapDeactivated as jest.Mock
+const reactivateMock = reactivateSeatCapSuspended as jest.Mock
 const fulfillMock = fulfillPlanCheckout as jest.Mock
 
 function baseplanFeature(overrides: Record<string, unknown> = {}) {
@@ -218,19 +218,20 @@ describe('the origin of a hybrid replacement: its delivery settles the team, not
   })
 })
 
-describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', () => {
-  it('runs reactivateSeatCapDeactivated on a base-plan Free→paid transition (status=active)', async () => {
+// hz:4f44541a:D13, rumbo B (founder, 13-dic): volver a un plan de pago no prende a nadie solo; la dueña lo hace en Equipo.
+describe('stripe webhook → re-upgrade to a paid plan brings NOBODY back by itself (hz:4f44541a:D13)', () => {
+  it('a base-plan Free→paid transition (status=active) reactivates the plan, never the people the cap turned off', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
     ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
 
-    await handleSubscriptionUpdated({ id: 'sub_5', status: 'active' } as Stripe.Subscription)
+    await expect(handleSubscriptionUpdated({ id: 'sub_5', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
 
     expect(prisma.venueFeature.updateMany).toHaveBeenCalled() // feature (re)activated
-    expect(reactivateMock).toHaveBeenCalledWith('venue_1') // cap-deactivated seats reactivated
+    expect(reactivateMock).not.toHaveBeenCalled() // the owner brings them back, not the webhook
     expect(execMock).not.toHaveBeenCalled() // never deactivates on an activation
   })
 
-  it('does NOT reactivate when the activated feature is a non-base-plan add-on', async () => {
+  it('regression: a non-base-plan add-on still reactivates its feature and touches no seat', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(
       baseplanFeature({ feature: { code: 'CHATBOT', name: 'Chatbot Add-on' } }),
     )
@@ -239,19 +240,10 @@ describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', 
     await handleSubscriptionUpdated({ id: 'sub_6', status: 'active' } as Stripe.Subscription)
 
     expect(prisma.venueFeature.updateMany).toHaveBeenCalled()
-    expect(reactivateMock).not.toHaveBeenCalled() // add-ons don't trigger seat reactivation
+    expect(reactivateMock).not.toHaveBeenCalled()
   })
 
-  it('a reactivation failure never throws (webhook must not fail)', async () => {
-    ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue(baseplanFeature())
-    reactivateMock.mockRejectedValueOnce(new Error('boom'))
-    ;(require('@/services/stripe.service').estadoDeLaSuscripcion as jest.Mock).mockResolvedValue('active')
-
-    await expect(handleSubscriptionUpdated({ id: 'sub_7', status: 'active' } as Stripe.Subscription)).resolves.toBe(true)
-    expect(reactivateMock).toHaveBeenCalledWith('venue_1')
-  })
-
-  it('runs reactivateSeatCapDeactivated on fulfillPlanCheckout (base-plan checkout.session.completed)', async () => {
+  it('fulfillPlanCheckout (base-plan checkout.session.completed) grants the plan and brings nobody back', async () => {
     ;(prisma.webhookEvent.create as jest.Mock).mockResolvedValue({ id: 'whe_1' })
     ;(prisma.webhookEvent.update as jest.Mock).mockResolvedValue({})
     ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ id: 'venue_1' })
@@ -277,7 +269,7 @@ describe('stripe webhook → seat REACTIVATION hook (re-upgrade to paid plan)', 
     await handleStripeWebhookEvent(event)
 
     expect(fulfillMock).toHaveBeenCalled()
-    expect(reactivateMock).toHaveBeenCalledWith('venue_1')
+    expect(reactivateMock).not.toHaveBeenCalled()
   })
 
   /**
