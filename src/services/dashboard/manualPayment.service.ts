@@ -33,6 +33,8 @@ import { contratoDePagoManual } from '@/services/fiscal/contratoDePrecio'
 import { operationHash } from '@/utils/operationHash'
 import { withDeadlockRetry, isRetryableDbError } from '@/utils/serializableRetry'
 import { enqueuePaymentCommissionInTx } from '@/services/tpv/paymentEffects.service'
+import type { FolioCambiado } from '@/services/online-ordering/constants'
+import { publicarFolioCambiado } from '@/services/online-ordering/traySocket'
 import { esVentaYaCobrada } from '@/services/shared/ligaDeClienteEnVenta'
 import { computeOrderBalance, type OrderBalance } from '@/services/shared/orderBalance'
 
@@ -170,6 +172,8 @@ export async function createManualPayment(
       const metricsCustomerIds = new Set<string>()
       const metricsState: { orderTotal: Prisma.Decimal | null } = { orderTotal: null }
       const postingState: { id: string | null } = { id: null }
+      // hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica DESPUÉS del commit (nace en cada intento).
+      const folioCambiado: FolioCambiado = {}
       const sesionState: { cerrada: boolean } = { cerrada: false }
 
       // 🔴 R11-8: PRIMERA sentencia, la jerarquía de vales (sesión → vales → venta; `null` sin sesión), ANTES del candado de la
@@ -306,6 +310,7 @@ export async function createManualPayment(
             canal: 'manualPayment',
             idempotencyKey: input.idempotencyKey ?? null,
             staffId,
+            folioCambiado,
           })
         }
         // La cuenta con el estado con el que RECIBE este dinero: los saldos de abajo se calculan con él.
@@ -621,6 +626,7 @@ export async function createManualPayment(
         metricsState,
         postingState,
         sesionState,
+        folioCambiado,
       }
     },
     { etiqueta: 'createManualPayment', isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000, maxWait: 5_000 },
@@ -654,7 +660,9 @@ export async function createManualPayment(
     metricsState,
     postingState,
     sesionState,
+    folioCambiado,
   } = bundle
+  publicarFolioCambiado(venueId, result.orderId, folioCambiado)
 
   // Audit only the committed attempt, never an aborted Serializable retry.
   logAction({

@@ -1330,6 +1330,8 @@ export interface PublicTracking {
     note: string | null
     unitPrice?: number
     total?: number
+    /** hz:433063d4:D18: `true` sólo en el renglón de un paquete (el WIDGET pinta «Paquete»); opcional para las apps viejas. */
+    esPaquete?: boolean
     modifiers: Array<{ name: string; quantity: number }>
   }>
   total: number
@@ -1575,6 +1577,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
               notes: true,
               unitPrice: true,
               total: true,
+              creditPackId: true,
               modifiers: { take: 50, select: { name: true, quantity: true } },
             },
           },
@@ -1611,6 +1614,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
       note: i.notes ?? null,
       unitPrice: Number(new Prisma.Decimal(i.unitPrice).toFixed(2)),
       total: Number(new Prisma.Decimal(i.total).toFixed(2)),
+      ...(i.creditPackId ? { esPaquete: true } : {}),
       modifiers: i.modifiers.map(m => ({ name: m.name ?? '', quantity: m.quantity })),
     })),
     total: Number(new Prisma.Decimal(row.order.total).toFixed(2)),

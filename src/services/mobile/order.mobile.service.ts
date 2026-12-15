@@ -6,7 +6,8 @@ import { nombreDeLaClienta } from '../../utils/nombreDeLaClienta'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { inventarioDelExtra, type InventarioDelExtra } from '@/services/inventory/inventarioDelExtra'
 import type { ValesSoltados } from './areaTicketV7.mobile.service'
-import { NO_ES_FOLIO_POR_PAGAR } from '../online-ordering/constants'
+import { NO_ES_FOLIO_POR_PAGAR, type FolioCambiado } from '../online-ordering/constants'
+import { publicarFolioCambiado } from '../online-ordering/traySocket'
 import type { HttpEnvelope } from './http-operation.mobile.service'
 import { prepareExchangeInTx, finishExchangeInTx, type ExchangeTxOutcome, type ExchangeTxEarly } from '../exchanges/exchangeTx'
 import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchanges/exchangeSettle'
@@ -6121,6 +6122,8 @@ export interface AbonoEnTx {
   ventaCerrada: boolean
   /** Pedidos en línea 1c (S1): la cuenta estaba CANCELADA y este dinero capturado la reabrió ⇒ quien llama no arma la comanda. */
   reabiertaDeCancelada: boolean
+  /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado (un folio sólo de paquetes, «Entregado»): se publica tras el commit. */
+  folioCambiado?: FolioCambiado
   /**
    * hz:bdd815fd:D2: al leerla bajo el candado de este cobro, la cuenta estaba VIVA (ni anulada ni borrada) y era una cuenta propia de
    * Avoqado (no de SoftRestaurant, de una plataforma de reparto ni de Rappi): la única que puede callar el aviso de abono esperado.
@@ -6441,6 +6444,7 @@ export async function registrarAbonoEnTx(
   // 🔴 Rappi 2b (T8): el estado de un pedido de Rappi lo dicta Rappi. Si lo canceló y después llega efectivo ya capturado, el dinero
   // se registra, el pedido SIGUE cancelado y se avisa (post-commit). Antes salía de CANCELADA y quedaba COMPLETED si cubría.
   const rappiCanceladaConDinero = fresh.source === 'RAPPI' && claseDeEstado(fresh.status) === 'CANCELADA' && !cobroNuevo
+  const folioCambiado: FolioCambiado = {}
   const estado =
     !cobroNuevo && !lockedAreaCheckout && !esVentaCerrada(fresh.paymentStatus) && fresh.source !== 'RAPPI'
       ? await reabrirSiRecibeDinero(tx, {
@@ -6454,6 +6458,7 @@ export async function registrarAbonoEnTx(
           canal: canalDeReapertura,
           idempotencyKey: input.idempotencyKey ?? null,
           staffId: effectiveStaffId ?? null,
+          folioCambiado,
         })
       : fresh.status
   // 🔴 Pedidos en línea 1c, S1 (Codex plan r1 #7): una cuenta CANCELADA que se reabre por dinero ya capturado no vuelve a la
@@ -6945,6 +6950,7 @@ export async function registrarAbonoEnTx(
     isFullyPaid: efectosDeSaldar,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    ...(folioCambiado.estado ? { folioCambiado } : {}),
     cuentaPropiaVivaAlCobrar: claseDeEstado(fresh.status) === 'VIVA' && fresh.originSystem === 'AVOQADO' && fresh.source !== 'RAPPI',
     aplicadoCents,
     cambioCents,
@@ -7722,6 +7728,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   if (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada) {
     await armarComandasTrasCommit(venueId, orderId, 'PAID')
   }
+  publicarFolioCambiado(venueId, orderId, paymentResult.folioCambiado)
   // S6 (ronda 1): «¿por qué no salió la comanda?» queda en ActivityLog, sólo cuando de verdad se omitió una (había cocina y se saldó).
   // hz:ce654971:D5 (Codex r1 #2): `debeMarcarCocina` contesta `true` en duda; aquí se AFIRMA que había cocina, así que se pregunta con
   // certeza (sólo en este caso raro: venta tardía de la terminal ya saldada).
@@ -8320,6 +8327,7 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
     }
   }
   if (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada) await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  publicarFolioCambiado(venueId, orderId, abono.folioCambiado)
 
   const broadcastingService = socketManager.getBroadcastingService()
   if (broadcastingService) {

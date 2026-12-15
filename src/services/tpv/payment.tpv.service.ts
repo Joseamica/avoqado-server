@@ -388,6 +388,8 @@ import {
   entradaDelClaim,
 } from '../shared/paymentShiftClaim'
 import { avisarCobroDobleSobrePedidoConTarjeta } from '../online-ordering/card/guards'
+import type { FolioCambiado } from '../online-ordering/constants'
+import { publicarFolioCambiado } from '../online-ordering/traySocket'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import { asegurarAvisoDeVentaApartada, enqueuePaymentEffect, enqueuePaymentCommissionInTx } from './paymentEffects.service'
 import { COSTO_PENDIENTE_PLAZO_MS, asegurarCostoSincrono } from '../payments/deferredTransactionCost.service'
@@ -1446,6 +1448,8 @@ type CommittedStandaloneSettlement = {
   postingId: string | null
   ventaCerrada: boolean
   reabiertaDeCancelada: boolean
+  /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica tras el commit (`publicarFolioCambiado`). */
+  folioCambiado?: FolioCambiado
 }
 
 /** Caller holds the Order lock; money and its inventory/loyalty obligation share one commit. */
@@ -1508,10 +1512,12 @@ export async function settleStandalonePaymentInTx(
   // de quien llama), aunque esté cancelada: el dinero se registra y queda cancelada con su estado de cobro. La cancelada que DEBE se
   // reabre como siempre, y el origen de una reasignación (no entra dinero) también, como hoy.
   // `staffId` llega validado (`validateStaffVenue`) o ausente: la bitácora lo amarra por FK.
+  const folioCambiado: FolioCambiado = {}
   const status =
     entraDinero && esVentaCerrada(order.paymentStatus)
       ? order.status
       : await reabrirSiRecibeDinero(tx, {
+          folioCambiado,
           venueId,
           orderId,
           status: order.status,
@@ -1581,7 +1587,13 @@ export async function settleStandalonePaymentInTx(
   if (efectosDeCierre && saldada) {
     await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: staffId ?? null, items: order.items })
   }
-  return { firstSettlement, postingId: posting?.id ?? null, ventaCerrada: cobro.cerrada, reabiertaDeCancelada }
+  return {
+    firstSettlement,
+    postingId: posting?.id ?? null,
+    ventaCerrada: cobro.cerrada,
+    reabiertaDeCancelada,
+    ...(folioCambiado.estado ? { folioCambiado } : {}),
+  }
 }
 
 /**
@@ -2058,6 +2070,7 @@ async function updateOrderTotalsForStandalonePayment(
         async tx => {
           let tpvPostingId: string | null = options?.committedSettlement?.postingId ?? null
           let reabiertaEnEstaPasada = false
+          const folioCambiado: FolioCambiado = {}
           const updated = await (async () => {
             // Order lock first (Order → Payment → Shift), then the inputs again under it: a writer that committed after
             // the pre-read above must never be overwritten with totals computed from that stale read.
@@ -2089,6 +2102,7 @@ async function updateOrderTotalsForStandalonePayment(
             // R4-5: la venta CERRADA que recibe dinero no se reabre (decidido con el estado de cobro releído bajo el candado).
             if (!(entraDinero && esVentaCerrada(current.paymentStatus))) {
               const estadoTrasCobro = await reabrirSiRecibeDinero(tx, {
+                folioCambiado,
                 venueId: order.venueId,
                 orderId,
                 status: current.status,
@@ -2196,13 +2210,15 @@ async function updateOrderTotalsForStandalonePayment(
 
             return updated
           })()
-          return { updated, tpvPostingId, reabiertaEnEstaPasada }
+          return { updated, tpvPostingId, reabiertaEnEstaPasada, folioCambiado }
         },
         { etiqueta: 'updateOrderTotalsForStandalonePayment', ...ORDER_LOCK_WAIT_BUDGET },
       )
   if (resultado) {
     tpvPostingId = resultado.tpvPostingId
     reabiertaEnEstaPasada = resultado.reabiertaEnEstaPasada
+    // hz:433063d4:D18: un folio sólo de paquetes que esta reapertura dejó «Entregado» se publica ya con el commit hecho.
+    publicarFolioCambiado(order.venueId, orderId, resultado.folioCambiado)
   }
   const updatedOrder = sinTransaccion ? order : resultado!.updated
 
@@ -2688,6 +2704,7 @@ async function updateOrderTotalsForStandalonePayment(
       await awardLoyaltyForPaidOrder(lealtad)
     }
 
+    publicarFolioCambiado(updatedOrder.venueId, orderId, options?.committedSettlement?.folioCambiado)
     // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al saldar (después del commit; nunca tumba el cobro).
     // S1: una cancelada reabierta por dinero capturado —en el cierre transaccional o en la escritura de esta pasada— no arma.
     if (options?.marcarCocina && !options.committedSettlement?.reabiertaDeCancelada && !reabiertaEnEstaPasada) {
