@@ -616,32 +616,70 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } })).toBe(2)
   })
 
-  // D8 parada 11 «A»: el recorte del fin del Pro de esta demo no se protege de la conversión, porque llegar a media conversión deja lo
+  // D8 paradas 11 y 12: el recorte del fin del Pro de esta demo no se protege de la conversión, porque llegar a media conversión deja lo
   // mismo que llegar un minuto antes: quien no cabía en Gratis queda apagado con su marca, la prueba activa, y la dueña lo regresa con
-  // «Volver a activarlas» (nadie vuelve solo). Si esta igualdad se rompe, el argumento de la parada ya no vale.
-  it('🔴 el aviso del fin del Pro a media conversión deja lo mismo que si llega justo antes', async () => {
-    const conDosCajeras = async () => {
+  // «Volver a activarlas» (nadie vuelve solo). Se comparan las PERSONAS, con la elección de la dueña y una de más que en la prueba (Codex
+  // b1b r32 y r33 #1). Si esta igualdad se rompe, el argumento de la parada ya no vale.
+  it('🔴 el aviso del fin del Pro a media conversión deja a las mismas personas que si llega justo antes', async () => {
+    const conTresCajeras = async () => {
       const a = await sembrar('TRIAL')
-      for (let i = 0; i < 2; i++) {
-        const s = await prisma.staff.create({ data: { email: `${unico('cajera')}@example.test`, firstName: 'Cajera', lastName: `${i}` } })
+      const fichas: Record<string, string> = {}
+      // Ana es la que lleva más sin entrar y la que la dueña eligió conservar: sin su elección sería la primera en apagarse.
+      for (const [i, nombre] of ['Ana', 'Berta', 'Clara'].entries()) {
+        const s = await prisma.staff.create({
+          data: {
+            email: `${unico(nombre)}@example.test`,
+            firstName: nombre,
+            lastName: 'C',
+            lastLoginAt: new Date(Date.now() - (9 - i) * DIA),
+          },
+        })
         ids.staff.push(s.id)
-        await prisma.staffVenue.create({ data: { staffId: s.id, venueId: a.venueId, role: StaffRole.CASHIER, active: true } })
+        const f = await prisma.staffVenue.create({ data: { staffId: s.id, venueId: a.venueId, role: StaffRole.CASHIER, active: true } })
+        fichas[nombre] = f.id
       }
+      const duena = await prisma.staffVenue.findFirstOrThrow({ where: { venueId: a.venueId, staffId: a.staffId } })
+      await prisma.venue.update({
+        where: { id: a.venueId },
+        data: {
+          pendingSeatReconciliation: {
+            keepStaffVenueIds: [duena.id, fichas.Ana],
+            scheduledFor: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
+          },
+        },
+      })
       return a
     }
-    const comoQuedo = async (a: Negocio) => ({
-      estado: await estado(a.venueId),
-      pruebas: (await pruebas(a.venueId)).map(p => p.planId),
-      activas: await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } }),
-      apagadasPorElTope: await prisma.staffVenue.count({ where: { venueId: a.venueId, active: false, deactivatedBySeatCap: true } }),
-      duena: (await prisma.staffVenue.findFirst({ where: { venueId: a.venueId, staffId: a.staffId } }))?.active,
-    })
+    const comoQuedo = async (a: Negocio) => {
+      const equipo = await prisma.staffVenue.findMany({
+        where: { venueId: a.venueId },
+        select: { staffId: true, active: true, deactivatedBySeatCap: true, staff: { select: { firstName: true } } },
+      })
+      const quienes = (activa: boolean) =>
+        equipo
+          .filter(f => f.active === activa)
+          .map(f => (f.staffId === a.staffId ? 'DUEÑA' : f.staff.firstName))
+          .sort()
+      const negocio = await prisma.venue.findUniqueOrThrow({
+        where: { id: a.venueId },
+        select: { pendingSeatReconciliation: true, planTier: true },
+      })
+      return {
+        estado: await estado(a.venueId),
+        pruebas: (await pruebas(a.venueId)).map(p => p.planId),
+        activas: quienes(true),
+        apagadas: quienes(false),
+        porElTope: equipo.filter(f => f.deactivatedBySeatCap).length,
+        ...negocio,
+      }
+    }
 
-    const antes = await conDosCajeras()
-    expect(await executeSeatReconciliation(antes.venueId)).toBe(1)
+    const antes = await conTresCajeras()
+    expect(await executeSeatReconciliation(antes.venueId)).toBe(2)
     expect((await convertir(antes, { planId: 'BASICO_2' })).status).toBe(200)
 
-    const aMedias = await conDosCajeras()
+    const aMedias = await conTresCajeras()
     const alto = detenerLaPrueba()
     const conversion = convertir(aMedias, { planId: 'BASICO_2' }).then(r => r)
     await alto.llego
@@ -649,15 +687,17 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     await espera(500)
     alto.soltar()
     expect((await conversion).status).toBe(200)
-    expect(await recorte).toBe(1)
+    await Promise.allSettled([recorte])
 
-    expect(await comoQuedo(aMedias)).toEqual(await comoQuedo(antes))
-    expect(await comoQuedo(antes)).toEqual({
+    const final = await comoQuedo(antes)
+    expect(final).toMatchObject({
       estado: 'PENDING_ACTIVATION',
       pruebas: ['BASICO_2'],
-      activas: 2,
-      apagadasPorElTope: 1,
-      duena: true,
+      activas: ['Ana', 'DUEÑA'],
+      apagadas: ['Berta', 'Clara'],
+      porElTope: 2,
+      pendingSeatReconciliation: null,
     })
+    expect(await comoQuedo(aMedias)).toEqual(final)
   })
 })

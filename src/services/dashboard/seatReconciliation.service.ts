@@ -349,24 +349,22 @@ export async function executeSeatReconciliation(
  * FOR UPDATE and `lockSeatCap`, and passes the cap it just re-read. Uses ONLY the selection it receives (this change's),
  * never another change's `pendingSeatReconciliation`; without one, today's automatic rule (owner, then the most recent).
  * `cap` null = unlimited: nobody is touched. Audits inside the transaction. Returns how many were deactivated.
- * `sinEsperar` (D8 paradas 7 y 11, la conversión de la demo con prueba): quien llama NO tiene las invitaciones ni el tope; la invitación
- * que alguien esté aceptando se salta sin 409 y lo que entre en ese mismo segundo lo recorta el vigilante en su siguiente pasada.
  */
 export async function ajustarEquipoEn(
   tx: Prisma.TransactionClient,
   venueId: string,
-  o: { cap: number | null; keepStaffVenueIds?: string[]; sinEsperar?: boolean },
+  o: { cap: number | null; keepStaffVenueIds?: string[] },
 ): Promise<number> {
   if (o.cap === null) return 0
-  return (await ajustar(tx, venueId, o.cap, o.keepStaffVenueIds ?? [], o.sinEsperar ? 'saltar' : 'saltarYRepetir')).deactivated
+  return (await ajustar(tx, venueId, o.cap, o.keepStaffVenueIds ?? [], 'saltarYRepetir')).deactivated
 }
 
 /**
  * Qué hace el recorte con una invitación pendiente que otra transacción tiene tomada (alguien la está aceptando):
  * `esperar` = develop (la espera; quien la acepta no espera nada de este recorte); `saltarYRepetir` = la salta y, si ya no cabría,
- * 409 INVITACION_EN_CURSO (quien llama tiene el tope que esa aceptación espera: Astra #10); `saltar` = la salta y la deja al vigilante.
+ * 409 INVITACION_EN_CURSO (quien llama tiene el tope que esa aceptación espera: Astra #10).
  */
-type InvitacionesTomadas = 'esperar' | 'saltarYRepetir' | 'saltar'
+type InvitacionesTomadas = 'esperar' | 'saltarYRepetir'
 
 /**
  * The rule (founder, 2026-09-27 — Shopify's model): whoever doesn't fit is deactivated automatically, in a fixed order.
@@ -398,32 +396,9 @@ async function ajustar(
   const toDeactivate = [...outsideSelection, ...ranked.slice(room)].map(r => r.id)
 
   let deactivated = 0
-  // D8 parada 7 (Codex b1b r23 #2): sin esperar (la conversión de la demo, que tiene la fila del negocio), sólo las fichas que nadie
-  // más tiene tomadas: una que otro recorte o una aceptación está cambiando se salta y la termina el vigilante. Codex b1b r24 #2:
-  // tampoco quien tiene huella vigente: su baja toma la fila de huellas del negocio, que el recorte del fin del Pro puede tener
-  // mientras espera la fila del negocio; a esa persona también la recorta el vigilante.
-  let apagables = toDeactivate
-  if (tomadas === 'saltar' && apagables.length > 0) {
-    const conHuella = new Set(
-      (
-        await tx.plantillaDactilar.findMany({
-          where: { staffVenueId: { in: apagables }, quitadaAt: null },
-          select: { staffVenueId: true },
-          take: apagables.length,
-        })
-      ).map(h => h.staffVenueId),
-    )
-    const sinHuella = apagables.filter(id => !conHuella.has(id))
-    apagables = sinHuella.length
-      ? (
-          await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT "id" FROM "StaffVenue" WHERE "id" = ANY(${sinHuella}) ORDER BY "id" FOR UPDATE SKIP LOCKED`
-        ).map(r => r.id)
-      : []
-  }
-  if (apagables.length > 0) {
+  if (toDeactivate.length > 0) {
     const result = await tx.staffVenue.updateMany({
-      where: { venueId, active: true, id: { in: apagables }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
+      where: { venueId, active: true, id: { in: toDeactivate }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },
       // Mark these rows as "the seat cap turned this off" so the owner's «Volver a activarlas»
       // (reactivateSeatCapSuspended) offers EXACTLY them — never people who were fired/quit
       // (those rows keep deactivatedBySeatCap=false).
@@ -438,8 +413,7 @@ async function ajustar(
 
   // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
   const seatsLeft = room - Math.min(room, ranked.length)
-  const revoked =
-    tomadas === 'esperar' ? await revocarComoDevelop(tx, venueId, seatsLeft) : await revocarSinEsperar(tx, venueId, seatsLeft, tomadas)
+  const revoked = tomadas === 'esperar' ? await revocarComoDevelop(tx, venueId, seatsLeft) : await revocarSinEsperar(tx, venueId, seatsLeft)
 
   await antesDeLaBitacora?.()
   if (deactivated > 0 || revoked.count > 0) {
@@ -448,7 +422,7 @@ async function ajustar(
       action: 'SEAT_CAP_ENFORCED',
       entity: 'Venue',
       entityId: venueId,
-      data: { cap, deactivatedStaffVenueIds: apagables, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 },
+      data: { cap, deactivatedStaffVenueIds: toDeactivate, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 },
     })
   }
   return { deactivated, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 }
@@ -482,7 +456,7 @@ async function revocarComoDevelop(tx: Prisma.TransactionClient, venueId: string,
  * instead of waited for, so no cycle forms with an accept that waits for the seat-cap lock the caller has: its accept re-checks
  * the cap under that lock once this commits. The rows this transaction already locked are never skipped.
  */
-async function revocarSinEsperar(tx: Prisma.TransactionClient, venueId: string, seatsLeft: number, tomadas: 'saltarYRepetir' | 'saltar') {
+async function revocarSinEsperar(tx: Prisma.TransactionClient, venueId: string, seatsLeft: number) {
   // Codex b1b r13 #6: UNA hora para la lectura y el conteo (una invitación que vence entre los dos no compensa a la que se saltó).
   const vigentesDesde = new Date()
   const pendientes = (
@@ -493,20 +467,17 @@ async function revocarSinEsperar(tx: Prisma.TransactionClient, venueId: string, 
       FOR UPDATE SKIP LOCKED`
   ).map(r => r.id)
   // Codex b1b r12 #6: si se saltó alguna que ya no cabría, no se deja «Pendiente» con el tope lleno: la transacción entera se repite
-  // después (el aviso de Stripe vuelve a correr, el vigilante en su siguiente pasada, el SUPERADMIN vuelve a intentar). Con `saltar`
-  // (la conversión de la demo) se deja para el vigilante, sin 409.
-  if (tomadas === 'saltarYRepetir') {
-    const todas = await tx.invitation.count({
-      where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: vigentesDesde }, role: { not: StaffRole.SUPERADMIN } },
-    })
-    if (todas > pendientes.length && todas > Math.max(0, seatsLeft))
-      throw new AppError(
-        'Alguien está aceptando una invitación de este negocio en este momento. Intenta de nuevo en un minuto.',
-        409,
-        true,
-        'INVITACION_EN_CURSO',
-      )
-  }
+  // después (el SUPERADMIN vuelve a intentar).
+  const todas = await tx.invitation.count({
+    where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: vigentesDesde }, role: { not: StaffRole.SUPERADMIN } },
+  })
+  if (todas > pendientes.length && todas > Math.max(0, seatsLeft))
+    throw new AppError(
+      'Alguien está aceptando una invitación de este negocio en este momento. Intenta de nuevo en un minuto.',
+      409,
+      true,
+      'INVITACION_EN_CURSO',
+    )
   const fuera = pendientes.slice(Math.max(0, seatsLeft))
   return fuera.length > 0
     ? tx.invitation.updateMany({

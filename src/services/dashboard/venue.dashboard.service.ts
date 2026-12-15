@@ -85,8 +85,7 @@ import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
 import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
-import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
-import { topeDeUsuarios } from '../access/seatCap.service'
+import { executeSeatReconciliation } from './seatReconciliation.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1360,9 +1359,9 @@ export async function convertDemoVenue(
   // C1 + R3 + D8 (paradas 5 y 6 «A» del founder): con la prueba, TODO en la transacción de la limpieza. Su PRIMERA sentencia toma el
   // candado de obligaciones y revisa el plan pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de
   // plan abiertas se expiran); después la limpieza sigue con los candados de develop (posiciones → fila del negocio). Lo ÚLTIMO escribe
-  // la PRUEBA, convierte el negocio y ajusta el equipo a su tope sin esperar a nadie (parada 7 «A»). En cuanto confirma, ninguna
-  // compra de plan puede abrirse encima (B4); después sólo queda el aviso de documentos, como en la conversión de hoy. Si algo falla,
-  // nada se limpió ni se escribió, y no se convierte: la dueña reintenta.
+  // la PRUEBA y convierte el negocio. En cuanto confirma, ninguna compra de plan puede abrirse encima (B4); después sólo quedan el
+  // ajuste del equipo a su tope (parada 12) y el aviso de documentos. Si algo falla antes, nada se limpió ni se escribió, y no se
+  // convierte: la dueña reintenta.
   let pruebaDeLaLimpieza: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
   let venueConvertido: Prisma.VenueGetPayload<{ include: { features: true } }> | undefined
   const conLaPruebaEnLaLimpieza = {
@@ -1387,13 +1386,7 @@ export async function convertDemoVenue(
       // nunca queda una demo con su prueba a medias. Una conversión clásica en otra pestaña espera la fila y ve que ya no es demo.
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datosDeLaConversion() })
       if (cas.count !== 1) throw negocioYaConvertido()
-      // D8 paradas 6 y 7 «A»: el equipo al tope de la prueba, aquí mismo (C2: la demo era sin límite; el dueño se queda y quien no cabe
-      // se apaga con `deactivatedBySeatCap`), sin las filas de las invitaciones ni el tope (Codex b1b r21–r22 y r28–r29: se cruzaban con
-      // aceptar, «Activo» y borrar la demo). Lo que alguien tenga tomado en este mismo segundo lo recorta el vigilante cuando le toque
-      // a este negocio (pasa cada 5 min, 25 negocios por vuelta).
-      // Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13).
-      const tope = await topeDeUsuarios(venueId, new Date(), tx)
-      if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope, sinEsperar: true })
+      // El equipo no se toca aquí: se ajusta al tope de la prueba al confirmar, con el recorte de siempre (abajo; D8 parada 12).
       // Codex b1b r18 #2: la respuesta también se lee aquí (después de confirmar no queda otra lectura que pueda fallar).
       venueConvertido = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
       pruebaDeLaLimpieza = { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia }
@@ -1496,6 +1489,13 @@ export async function convertDemoVenue(
     if (!pruebaDeLaLimpieza || !venueConvertido) throw negocioYaConvertido()
     conLaPrueba = { updatedVenue: venueConvertido }
     pruebaLocal = pruebaDeLaLimpieza
+    // D8 parada 12: el equipo, al tope de la prueba ya confirmada (C2: la demo era sin límite; el dueño se queda y nadie vuelve solo). Es
+    // el MISMO recorte del fin del Pro, en su propia transacción corta y formado con los demás en el candado del tope: dentro de la
+    // limpieza recortaba sin turno y, junto con el aviso de Stripe, dejaba un equipo que ningún orden deja (Codex b1b r33 #1). La
+    // conversión ya está hecha: si esto falla o el servidor se reinicia aquí, no se le dice a la dueña; lo termina el vigilante.
+    await executeSeatReconciliation(venueId).catch(error =>
+      logger.error('La demo se convirtió con su prueba, pero el equipo no se ajustó a su tope; lo ajusta el vigilante', { venueId, error }),
+    )
   }
   const { updatedVenue, aceptacion } = conLaPrueba
     ? { updatedVenue: conLaPrueba.updatedVenue, aceptacion: null }

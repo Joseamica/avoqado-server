@@ -30,13 +30,12 @@ jest.mock('@/services/planesLibres/sinPlanQueStripeCobre', () => ({
   exigirQueStripeNoCobreUnPlan: jest.fn(),
   TIMEOUT_CON_STRIPE_MS: 90_000,
 }))
-jest.mock('@/services/planesLibres/contratoLocal.service', () => ({
-  ...jest.requireActual('@/services/planesLibres/contratoLocal.service'),
-  ajustarEquipoEn: jest.fn().mockResolvedValue(0),
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  ...jest.requireActual('@/services/dashboard/seatReconciliation.service'),
+  executeSeatReconciliation: jest.fn().mockResolvedValue(0),
 }))
 jest.mock('@/services/access/seatCap.service', () => ({
   ...jest.requireActual('@/services/access/seatCap.service'),
-  topeDeUsuarios: jest.fn(),
   lockSeatCap: jest.fn(),
 }))
 
@@ -46,10 +45,10 @@ import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { tomarCandado as tomarCandadoDePosiciones } from '@/services/shared/candadoDePosiciones'
-import { ajustarEquipoEn } from '@/services/planesLibres/contratoLocal.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
 import AppError, { ConflictError } from '@/errors/AppError'
-import { lockSeatCap, topeDeUsuarios } from '@/services/access/seatCap.service'
+import { lockSeatCap } from '@/services/access/seatCap.service'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { convertDemoVenueSchema } from '@/schemas/dashboard/venue.schema'
 
@@ -106,10 +105,10 @@ beforeEach(() => {
   ;(puedeEmpezarPruebaLocal as jest.Mock).mockReturnValue({ ok: true, plan: { id: 'BASICO_2' } })
   ;(tomarCandadoDePosiciones as jest.Mock).mockImplementation(async () => void orden.push('posiciones'))
   ;(lockSeatCap as jest.Mock).mockImplementation(async () => void orden.push('tope'))
+  ;(executeSeatReconciliation as jest.Mock).mockReset().mockResolvedValue(0)
   ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'NINGUNO', planId: 'FREE' })
   prismaMock.venueFeature.findFirst.mockReset().mockResolvedValue(null)
   prismaMock.hybridContract.findFirst.mockReset().mockResolvedValue(null)
-  ;(topeDeUsuarios as jest.Mock).mockResolvedValue(null)
   prismaMock.contratoLocal.findFirst.mockResolvedValue(null)
   ;(escribirPruebaLocal as jest.Mock).mockImplementation(async () => (orden.push('prueba'), { contrato, yaExistia: false }))
   ;(exigirQueStripeNoCobreUnPlan as jest.Mock).mockImplementation(async () => void orden.push('stripe'))
@@ -164,27 +163,26 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(prismaMock.venue.update).not.toHaveBeenCalled()
   })
 
-  it('C2: el plan de la prueba trae tope (la demo era sin límite) → recorta DENTRO de la limpieza con el tope nuevo, leído con tx', async () => {
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
-    ;(ajustarEquipoEn as jest.Mock).mockImplementation(async () => (orden.push('recorta'), 0))
+  // C2 + D8 parada 12 (Codex b1b r33 #1): el equipo se ajusta al confirmar, con el recorte de siempre, que se forma con los demás.
+  it('🔴 el equipo se ajusta DESPUÉS de confirmar la conversión, con el recorte de siempre y una sola vez', async () => {
+    ;(executeSeatReconciliation as jest.Mock).mockImplementation(async () => (orden.push('recorta'), 1))
     await convertir({ planId: 'BASICO_2' })
-    expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), prismaMock)
-    expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, VENUE_ID, { cap: 3, sinEsperar: true })
+    expect((executeSeatReconciliation as jest.Mock).mock.calls).toEqual([[VENUE_ID]])
     expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'recorta'])
+    expect(await mockCleanDemoData.mock.results[0].value).toBeDefined() // la limpieza ya había terminado
   })
 
-  // D8 parada 6: el ajuste es de la misma transacción; si falla, la limpieza se deshace entera y no se avisa de documentos.
-  it('🔴 el ajuste del equipo falla → el error sube, no se convierte ni se avisa de documentos', async () => {
-    ;(topeDeUsuarios as jest.Mock).mockResolvedValue(3)
-    ;(ajustarEquipoEn as jest.Mock).mockRejectedValueOnce(new Error('se cayó la base'))
-    await expect(convertir({ planId: 'BASICO_2' })).rejects.toThrow('se cayó la base')
+  it('🔴 el ajuste del equipo falla → la conversión ya está hecha: responde igual y avisa a SOPORTE (lo termina el vigilante)', async () => {
+    ;(executeSeatReconciliation as jest.Mock).mockRejectedValueOnce(new Error('se cayó la base'))
+    await expect(convertir({ planId: 'BASICO_2' })).resolves.toMatchObject({ id: VENUE_ID, pruebaLocal: { planId: 'BASICO_2' } })
     const { notifySuperadminsNewKycSubmission } = jest.requireMock('@/services/superadmin/kycReview.service')
-    expect(notifySuperadminsNewKycSubmission).not.toHaveBeenCalled()
+    expect(notifySuperadminsNewKycSubmission).toHaveBeenCalled()
   })
 
-  it('C2: el plan de la prueba es sin límite → no recorta', async () => {
-    await convertir({ planId: 'BASICO_2' })
-    expect(ajustarEquipoEn).not.toHaveBeenCalled()
+  it('🔴 si la limpieza falla (nada se convirtió), el equipo no se toca', async () => {
+    ;(escribirPruebaLocal as jest.Mock).mockRejectedValueOnce(new Error('truena'))
+    await expect(convertir({ planId: 'BASICO_2' })).rejects.toThrow()
+    expect(executeSeatReconciliation).not.toHaveBeenCalled()
   })
 
   // C1: ya manda un plan pagado → 409 ANTES de limpiar (la demo queda como estaba).
@@ -289,15 +287,14 @@ describe('convertDemoVenue con planId (prueba local)', () => {
       expect(prismaMock.contratoLocal.findFirst.mock.calls[0][0]).toMatchObject({ where: { venueId: VENUE_ID, tipo: 'PRUEBA' } })
     })
 
-    // D8 parada 6: la conversión, la prueba y el ajuste confirmaron juntos; el reintento no tiene nada que terminar.
-    it('ya convertida con PRUEBA y el equipo NO cabe → el reintento sólo contesta (el ajuste quedó con la conversión)', async () => {
+    // D8 parada 12: la conversión ya está hecha; si su ajuste del equipo no alcanzó a correr, lo termina el vigilante, no el reintento.
+    it('ya convertida con PRUEBA y el equipo NO cabe → el reintento sólo contesta (lo termina el vigilante)', async () => {
       prismaMock.venue.findFirst.mockResolvedValue({ id: VENUE_ID, status: VenueStatus.PENDING_ACTIVATION } as never)
       prismaMock.contratoLocal.findFirst.mockResolvedValue(prueba as never)
-      ;(topeDeUsuarios as jest.Mock).mockResolvedValue(1)
       prismaMock.staffVenue.count.mockResolvedValue(2 as never)
       const r = await convertir({ planId: 'BASICO_2' })
       expect(r).toMatchObject({ pruebaLocal: { yaExistia: true } })
-      expect(ajustarEquipoEn).not.toHaveBeenCalled()
+      expect(executeSeatReconciliation).not.toHaveBeenCalled()
       expect(prismaMock.$transaction).not.toHaveBeenCalled()
     })
 
