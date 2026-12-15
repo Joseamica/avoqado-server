@@ -4819,8 +4819,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt": [
       {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
+      },
+      {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4864,11 +4872,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
@@ -4910,11 +4918,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
@@ -4924,7 +4932,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4934,21 +4942,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt": [
@@ -5500,7 +5508,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -5624,7 +5632,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -5740,7 +5748,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5748,7 +5756,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt": [
@@ -5762,7 +5770,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
@@ -5774,7 +5782,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -5804,7 +5812,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -5828,7 +5836,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -5882,7 +5890,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5890,7 +5898,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -7994,7 +8002,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/android/bluetooth/BluetoothAdapter.java": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/java/android/content/pm/PackageInfo.java": [
@@ -8332,7 +8340,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/giftcards/presentation/CompartirLiga.kt": [
@@ -8360,13 +8368,13 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/SunmiInnerPrinter.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/UsbPrinterManager.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",

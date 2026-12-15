@@ -1,8 +1,8 @@
 {
   "pagina": "windows/impresoras/agregar-y-probar-impresora",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2",
+  "version": "2.25.80 + rama fix/hzd97109a2-d3-dos-impresoras-cocina (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 123,
+      "linea": 146,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 125,
+      "linea": 148,
       "cita": "titulo = \"Impresoras y cajón\","
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/AjustesScreen.kt",
-      "linea": 471,
+      "linea": 488,
       "cita": "placeholder = \"Buscar ajustes\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1197,
+      "linea": 1205,
       "cita": "PaginaDeImpresoras(c, viewModel.printerService, printConfig, nombreDelAparato, viewModel.ligaDeImpresorasDelPanel)"
     },
     {
@@ -381,6 +381,16 @@
       "ruta": "Problema: luego «Imprimir página de prueba»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
       "linea": 556
+    },
+    {
+      "ruta": "Problema: sin estaciones, la comanda sale en la primera de cocina y en las demás con el interruptor prendido",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 51
+    },
+    {
+      "ruta": "Problema: el aviso dice qué impresora falló",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 118
     }
   ],
   "aparato": {

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T12:03:40.104Z",
-  "approvedHash": "b1c6a0385cd6f305e50bfd0b148222fcf10b298c53e46e05e589beb740abb877",
+  "approvedAt": "2026-12-15T17:18:42.805Z",
+  "approvedHash": "dd0c2564160d21b43961639f401ba3f0050db77b513e71c117e9a6dd08314b22",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -154,7 +154,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "61d0babf19fe7139b28e74d1adaa67bfdb0657e06b8b957c95520934f41078ab",
+      "sha256": "3b9771578b5780ef1da1a10d0d67a32063e1375e9401948147744717aa5c511b",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -1725,7 +1725,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "aa08617ee0b5a7690f5741b14b3b98a4b218575f9fa827d62bff18eaba53a57c",
+      "sha256": "214883b97e1e7d6fab244b4c96d36cfd967a3e71fc875a25c5d58d6cd1c8dcbf",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
