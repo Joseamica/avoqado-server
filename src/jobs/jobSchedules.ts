@@ -151,4 +151,7 @@ export const DATABASE_JOB_SCHEDULES = {
   // el segundo :09 sólo lo usan altasAMedias (minutos 4, 19, 34, 49) y kdsArchiveClosedDay (7, 22, 37, 52), y el minuto 41 no es
   // ninguno de ellos. Tope de 500 negocios por corrida.
   pagadaAparte: '9 41 5 * * *',
+  // Lotes con importe, F1b: cada minuto mira si ya es hora de cargar el importe de los lotes (una lectura por llave) y se detiene sola
+  // en cuanto está prendido. Segundo :33: sólo lo usa crmDailyDigest (cada 15 min, de 8 a 11, entre semana).
+  encendidoDeLotes: '33 * * * * *',
 } as const

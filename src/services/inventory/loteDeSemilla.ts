@@ -1,8 +1,7 @@
 /**
  * El lote que siembran las semillas y los demos (E24 de «lotes con importe», hz:77bc0e80:D41, F1): un lote y su movimiento de entrada.
  *
- * `prendido` lo decide cada semilla con la marca de la base (`leerMarcaConCandadoCompartido`, dentro de SU transacción y con el
- * candado de la carga tomado): nunca con el interruptor en memoria del servidor, que una semilla de línea de comandos no tiene.
+ * `prendido` lo dice la base, leído al empezar SU transacción (`modoDeLotesEnTx`), como todo el que toca lotes.
  *  - Apagado: escribe EXACTAMENTE lo de hoy, el mismo `data` del lote y del movimiento, sin tocar las columnas nuevas.
  *  - Prendido: el lote guarda lo que le pondría la carga (`importeInicial` con los movimientos que la semilla SÍ escribe para él,
  *    o ninguno si el movimiento no lo liga), y un movimiento que es TODA la entrada del lote lleva ese mismo importe en centavos
@@ -11,10 +10,11 @@
  *
  * `prendido` es obligatorio y sin default: quien siembra lo lee de la base una vez, al empezar, y lo pasa aquí.
  */
-import type { Prisma } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
 import { importeInicial } from './importeDelLote'
+import { modoDeLotesEnTx } from './modoDeLotes'
 
 type Tx = Pick<Prisma.TransactionClient, 'stockBatch' | 'rawMaterialMovement'>
 
@@ -69,4 +69,18 @@ export async function sembrarLote(
     data: ligado ? { ...datos, ...(entrada ? { costImpact: importe } : {}), batchId: batch.id } : datos,
   })
   return batch
+}
+
+/**
+ * La ÚNICA puerta de una semilla o demo (F1b, requisito 5): abre su transacción, lee el modo y siembra. La espera de una carga en curso
+ * cuenta contra el reloj de la transacción (5 s por omisión): aquí, hasta 2 min.
+ */
+export function sembrarLoteEnSuTransaccion(
+  prisma: Pick<PrismaClient, '$transaction'>,
+  datos: { lote: LoteDeSemilla; movimiento: MovimientoDeSemilla },
+) {
+  return prisma.$transaction(async tx => sembrarLote(tx, (await modoDeLotesEnTx(tx)).prendido, datos), {
+    timeout: 120_000,
+    maxWait: 10_000,
+  })
 }

@@ -17,7 +17,7 @@ import {
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
 import { quarantineBatch } from '@/services/dashboard/fifoBatch.service'
-import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 describe('inter-venue raw-material transfer flow', () => {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -623,7 +623,7 @@ describe('inter-venue raw-material transfer flow', () => {
       'staff-dispatcher',
     )
     const vieja = (await version()) - 1
-    fijarInterruptorDeLotes(new Date())
+    await ponerModoDeLotes(new Date())
     try {
       await expect(
         receiveInterVenueTransfer(
@@ -646,7 +646,7 @@ describe('inter-venue raw-material transfer flow', () => {
         ),
       ).rejects.toMatchObject({ statusCode: 409, code: 'TRANSFER_CHANGED' })
     } finally {
-      fijarInterruptorDeLotes(null)
+      await ponerModoDeLotes(null)
     }
   })
 
