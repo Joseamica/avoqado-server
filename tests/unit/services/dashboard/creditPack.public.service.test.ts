@@ -1105,7 +1105,7 @@ describe('CreditPack Public Service', () => {
           { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
         ] as any)
 
-        expect(saldos().map(r => r[0])).toEqual(['prod-yoga', 'prod-shake'])
+        expect(saldos().map((r: unknown[]) => r[0])).toEqual(['prod-yoga', 'prod-shake'])
         expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
       })
 
