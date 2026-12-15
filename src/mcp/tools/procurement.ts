@@ -665,6 +665,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             unit: string
             presentationName?: string | null
             presentationFactor?: unknown
+            weighedAt?: Date | null
             quantityOrdered: unknown
             quantityReceived: unknown
             quantityOrderedOriginal?: unknown
@@ -715,6 +716,9 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             // "50" sin saber 50 de QUÉ, y el precio parece 360 por pieza.
             purchaseUnit: it.presentationName ?? null,
             baseUnitsPerPurchaseUnit: it.presentationFactor != null ? num(it.presentationFactor) : null,
+            // Recibido pesando (cajas que cuentan, kilos que pagan): desde esa fecha lo que entró al inventario es el peso real de
+            // báscula, no cajas × baseUnitsPerPurchaseUnit (que queda como el estimado de la orden).
+            weighedAt: it.weighedAt?.toISOString() ?? null,
             quantityOrdered: num(it.quantityOrdered),
             quantityReceived: num(it.quantityReceived),
             // «Cerrar lo que falta» (hz:5e629f81:D1): lo pedido al principio (null si nunca se cerró) y cuánto se cerró sin llegar.
