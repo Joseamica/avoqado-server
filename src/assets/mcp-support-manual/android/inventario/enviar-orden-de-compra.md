@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 6ad3f12c61f6ff179a392d5a40ef1ae96d009745
+sourceRef: 0270505544c24155d19018a0f62153275eb47e30
 versionMin: 2.25.81
 keywords:
   - enviar orden de compra
@@ -22,6 +22,7 @@ keywords:
   - no sabemos si el correo salió
   - la orden cambió desde que la abriste
   - el proveedor no tiene correo
+  - el proveedor está dado de baja
   - le llegó dos veces el correo
   - el correo rebotó
   - dos personas mandaron el correo
@@ -42,7 +43,7 @@ keywords:
 
 ## Problemas frecuentes
 
-- Si al tocar *Enviar orden* sólo sale «¡Orden enviada!», el proveedor no tiene correo. Si sale con «Para mandársela por correo, toca «Mandar por correo»», la pregunta no salió: abre la orden y sigue en el paso 5.
+- Si al tocar *Enviar orden* sólo sale «¡Orden enviada!», no se puede mandar por correo: abre la orden y ahí dice por qué (lo más común: el proveedor no tiene correo o está dado de baja). Si sale con «Para mandársela por correo, toca «Mandar por correo»», la pregunta no salió: abre la orden y sigue en el paso 5.
 - Si sale «El correo no se confirmó» con «No pudimos confirmar si el correo salió. Toca «Reintentar»: si ya le llegó, no se le manda otro.», toca *Reintentar*: no le llega dos veces.
 - Si al reintentar sale «El correo no se confirmó» con «No sabemos si salió el correo de tu primer intento, y ya no se puede repetir igual…», mientras tanto cambió lo que lleva el correo (la orden o el proveedor) o pasó mucho tiempo: ya no hay *Reintentar*. Cierra la ventana y revisa la orden (si no se ve al día, sal de la orden y vuelve a abrirla). Si el proveedor no lo recibió, toca *Mandar por correo* para mandarle la orden como está ahora.
 - Si cerraste esa ventana sin reintentar, revisa la orden: si dice «Correo enviado a (correo)» con la hora de ese intento, sí salió. Si dice «No sabemos si salió el correo a (correo)» o no aparece ese intento, toca *Mandar por correo*: si la orden y el correo del proveedor siguen iguales y la mandas tú mismo, se termina ese envío y no le llega dos veces, aunque hayas cerrado la app. Si la orden o el proveedor cambiaron, si la manda otra persona o si ya pasó casi un día, es un envío nuevo: si el primero sí había salido, al proveedor le llegan dos.
@@ -53,6 +54,7 @@ keywords:
 - Si la orden dice «Correo enviado a (correo)» y el proveedor dice que no le llegó, pídele que lo busque en su correo no deseado y revisa que su correo esté bien escrito en el panel de Avoqado. Avoqado sabe que el correo salió, no si su buzón lo aceptó: para mandárselo otra vez, toca *Mandar por correo*.
 - Si la orden dice «El correo a (correo) no salió», ese intento no le llegó: toca *Mandar por correo* para mandárselo otra vez. Si debajo dice «Ya se le había mandado a (correo)» con el día y la hora, uno anterior sí salió; si dice «No sabemos si salió el correo a (correo)», uno anterior pudo haberle llegado.
 - Si la orden dice «El proveedor no tiene correo. Agrégaselo en el panel de Avoqado para mandarle la orden.», agrégale el correo en el panel y vuelve a abrir la orden.
+- Si la orden dice «El proveedor está dado de baja.», esa orden ya no se puede mandar por correo: pásale el pedido de otra forma, o crea la orden con un proveedor activo.
 - Si sale «El correo del proveedor no es válido…», corrígelo en el panel de Avoqado y vuelve a intentarlo.
 - Las órdenes del reorden automático y las compras que se registraron con la factura del proveedor no se mandan desde la tablet: la orden dice por qué.
 

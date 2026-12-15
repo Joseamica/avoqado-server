@@ -1,7 +1,7 @@
 {
   "pagina": "windows/inventario/enviar-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "6ad3f12c61f6ff179a392d5a40ef1ae96d009745",
+  "sourceRef": "0270505544c24155d19018a0f62153275eb47e30",
   "version": "2.25.79-escritorio",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 90,
+      "linea": 91,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 949,
+      "linea": 950,
       "cita": "val ofrecido = version != null && !releida && devuelta != null && ofrecerCorreo(devuelta)"
     },
     {
@@ -49,19 +49,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 954,
+      "linea": 955,
       "cita": "\"¡Orden enviada!\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 557,
+      "linea": 554,
       "cita": "if (desenlace is DesenlaceDelCorreo.Enviado) _avisoDeExito.value = AvisoDeExito(\"¡Correo enviado!\", desenlace.correo)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 176,
+      "linea": 180,
       "cita": "\"ENVIADO\" -> \"Correo enviado a $correo · $cuando\""
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 176,
+      "linea": 180,
       "cita": "\"ENVIADO\" -> \"Correo enviado a $correo · $cuando\""
     }
   ],
@@ -98,7 +98,7 @@
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 173
+      "linea": 174
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -110,7 +110,7 @@
     {
       "afirmacion": "«Enviar orden» sin red: «Sin conexión. Revisa la orden cuando vuelva la red e inténtalo otra vez.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 126
+      "linea": 127
     },
     {
       "afirmacion": "Enviar otra vez una orden ya enviada no se repite (el SERVIDOR acepta Enviada → Enviada)",
@@ -120,39 +120,39 @@
     {
       "afirmacion": "El correo sin red: «Sin conexión: el correo no se mandó…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 117
+      "linea": 118
     },
     {
-      "afirmacion": "Respuesta perdida: «No pudimos confirmar si el correo salió…»; la misma llave no lo manda dos veces",
+      "afirmacion": "Respuesta perdida: «No pudimos confirmar si el correo salió…»; reintentar termina ese mismo envío",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/InventoryRepository.kt",
-      "linea": 118
+      "linea": 119
     }
   ],
   "rutas": [
     {
       "ruta": "«La orden cambió desde que la abriste…»",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 286
+      "linea": 157
     },
     {
       "ruta": "Proveedor sin correo",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 51
+      "linea": 58
     },
     {
       "ruta": "Correo del proveedor no válido",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 401
+      "linea": 248
     },
     {
       "ruta": "Orden del reorden automático",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 46
+      "linea": 53
     },
     {
       "ruta": "Compra registrada con la factura del proveedor",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 47
+      "linea": 54
     },
     {
       "ruta": "«Enviar orden» con la orden editada en el panel: «…Revísala y vuelve a tocar «Enviar orden».»",
@@ -162,12 +162,12 @@
     {
       "ruta": "La ficha con un correo que no salió: «El correo a … no salió»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 178
+      "linea": 182
     },
     {
       "ruta": "«El correo del proveedor cambió desde que lo viste…»",
       "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 291
+      "linea": 162
     },
     {
       "ruta": "Ventana con la duda: «El correo no se confirmó»",
@@ -177,27 +177,32 @@
     {
       "ruta": "La ficha en duda: «No sabemos si salió el correo a…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 177
+      "linea": 181
     },
     {
       "ruta": "Cerrar la ventana en duda y tocar «Mandar por correo» con el mismo pedido termina ese envío",
-      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
-      "linea": 206
+      "archivo": "avoqado-server/src/services/dashboard/envioDelCorreoDeLaOrden.ts",
+      "linea": 56
     },
     {
       "ruta": "La ficha con uno anterior que sí salió: «Ya se le había mandado a…»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/data/model/PurchaseOrderModels.kt",
-      "linea": 163
+      "linea": 167
     },
     {
       "ruta": "Sin permiso de editar el inventario no sale «Mandar por correo»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 366
+      "linea": 367
     },
     {
       "ruta": "La línea «Comisión» de la orden",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt",
       "linea": 160
+    },
+    {
+      "ruta": "Proveedor dado de baja",
+      "archivo": "avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts",
+      "linea": 59
     }
   ],
   "aparato": {
