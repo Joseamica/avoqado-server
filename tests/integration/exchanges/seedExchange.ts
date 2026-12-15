@@ -8,6 +8,13 @@ import { sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
 import cuid from 'cuid'
 import { terminalIdentityKey } from '@/utils/terminalSerial'
 
+/**
+ * Pone al día lo que Postgres cree que hay en estas tablas. Se llama tras sembrar o cargar muchas filas: si el autovacuum pasó con las
+ * tablas vacías, las cree en 0 filas y cruza todos los pagos contra todos, y la misma prueba tardaba de 0.2 a 60 s. El 15-dic eso se
+ * llevó el tope del paso de integración en el CI (hz:89bb2e77:D2). En producción no pasa: las tablas tienen filas y estadísticas.
+ */
+export const medirTablasDeVentas = () => prisma.$executeRawUnsafe('ANALYZE "Payment", "Order", "OrderItem", "ExchangeCreditLink"')
+
 export async function seedClothingSale(
   opts: { paid?: number; list?: number; payments?: number[]; card?: boolean; quantity?: number } = {},
 ) {
@@ -166,6 +173,7 @@ export async function seedClothingSale(
           completedAt: new Date(),
         },
       })
+  await medirTablasDeVentas()
   let seq = 0
   const body = (extra: Partial<CreateExchangeBody> = {}): CreateExchangeBody => ({
     idempotencyKey: `${venueId}-${++seq}`,

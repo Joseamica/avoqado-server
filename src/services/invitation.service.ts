@@ -484,15 +484,12 @@ export async function acceptInvitation(
               ? [invitation.venueId]
               : []
           if (newVenueIds.length > 0 || reactivaciones.length > 0) {
-            await assertCanAddSeatsBulk(
-              newVenueIds,
-              {
-                primaryVenueId: invitation.venueId,
-                excludeInvitationId: invitation.id,
-                ...(reactivaciones.length > 0 ? { reactivaciones } : {}),
-              },
-              tx,
-            )
+            await assertCanAddSeatsBulk(newVenueIds, {
+              primaryVenueId: invitation.venueId,
+              excludeInvitationId: invitation.id,
+              ...(reactivaciones.length > 0 ? { reactivaciones } : {}),
+              db: tx,
+            })
           }
 
           // Create / update StaffVenue for each venue (writes only — all reads/cap checks done above).
@@ -597,7 +594,7 @@ export async function acceptInvitation(
         }
 
         // Derive orgId from venue (preferred) or primary organization (fallback)
-        const orgId = venueId ? await getOrganizationIdFromVenue(venueId) : await getPrimaryOrganizationId(staff.id)
+        const orgId = venueId ? await getOrganizationIdFromVenue(venueId, tx) : await getPrimaryOrganizationId(staff.id, tx)
 
         const tokens = {
           accessToken: venueId ? generateAccessToken(staff.id, orgId, venueId, role) : null,

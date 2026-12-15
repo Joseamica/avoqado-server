@@ -303,6 +303,7 @@
   "upsells:update",
   "venue-crypto:manage",
   "venue-fiscal-profile:manage",
+  "venues:edit-info",
   "venues:manage",
   "venues:read",
   "venues:update"

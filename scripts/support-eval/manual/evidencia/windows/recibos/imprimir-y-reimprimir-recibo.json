@@ -1,8 +1,8 @@
 {
   "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c",
+  "version": "2.25.80 + rama fix/hzd97109a2-d2-ticket-final (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -31,13 +31,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 396,
+      "linea": 398,
       "cita": "Icon(Icons.Filled.MoreHoriz, contentDescription = TextosCambio.MAS_OPCIONES)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 399,
+      "linea": 401,
       "cita": "DropdownMenuItem(text = { Text(TextosCambio.IMPRIMIR) }, enabled = !isPrintingReceipt,"
     },
     {
@@ -55,26 +55,38 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1047,
+      "linea": 1069,
       "cita": "\"Imprimir ticket\""
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1049,
+      "linea": 1071,
       "cita": "\"Imprimir ticket ${i + 1} · ${cobro.methodLabel} ${\"$%,.2f\".format(cobro.amount)}\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 487,
-      "cita": "fun imprimirTicket(orderId: String, paymentId: String) {"
+      "linea": 515,
+      "cita": "fun imprimirTicket(orderId: String, paymentId: String, deLaVenta: Boolean = false) {"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
+      "linea": 515,
+      "cita": "fun imprimirTicket(orderId: String, paymentId: String, deLaVenta: Boolean = false) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 1065,
+      "cita": "PrimaryButton(text = \"Imprimir ticket de la venta\", onClick = imprimirVenta, enabled = !ticket.imprimiendo, fullWidth = true)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 487,
-      "cita": "fun imprimirTicket(orderId: String, paymentId: String) {"
+      "linea": 503,
+      "cita": "fun imprimirTicketDeLaVenta(orderId: String) {"
     }
   ],
   "permisos": [
@@ -105,7 +117,7 @@
     {
       "ruta": "Problema: sin papel (reimpresión desde Ventas y desde Cuentas)",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/ImprimirTicketDelCobro.kt",
-      "linea": 39
+      "linea": 48
     },
     {
       "ruta": "Problema: *Ventas* sólo para cajero, gerente, administrador y dueño (por puesto, no por permiso)",
@@ -115,17 +127,27 @@
     {
       "ruta": "Problema: Imprimir ticket sólo en un pedido que ya no debe y con payments:read",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 475
+      "linea": 479
     },
     {
       "ruta": "Problema: sin red, «Sin conexión: el ticket se trae del servidor…»",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 53
+      "linea": 54
     },
     {
       "ruta": "Problema: cobro movido a otra venta, «Este cobro ya es de otra venta…»",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
-      "linea": 60
+      "linea": 61
+    },
+    {
+      "ruta": "Problema: la venta cambió (devolución o cobro de más), «Esta venta cambió después de cobrarse…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/ImprimirTicketDelCobro.kt",
+      "linea": 15
+    },
+    {
+      "ruta": "Problema: «Imprimir ticket de la venta» sólo con dos cobros o más, sin devolución y que sumen la venta",
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt",
+      "linea": 490
     }
   ],
   "aparato": {

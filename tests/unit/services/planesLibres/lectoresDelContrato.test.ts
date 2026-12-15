@@ -80,7 +80,7 @@ describe('tope de usuarios', () => {
   // D8 parada 10 (a) (Codex b1b r30 #1): hoy ningún negocio tiene la marca; una consulta de más antes de mirar la hora rechazaba a alguien.
   it('🔴 sin la marca, ni el tope de un negocio ni el de un lote preguntan por contratos nuevos (las consultas de develop)', async () => {
     await getVenueSeatCap(V)
-    await assertCanAddSeatsBulk([V])
+    await assertCanAddSeatsBulk([V], { db: prismaMock })
     expect(mockNuevos.mock.calls.filter(([ids]) => (ids as string[]).length > 0)).toEqual([])
   })
 
@@ -99,7 +99,7 @@ describe('tope de usuarios', () => {
     conGanador(ganador())
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 2 } }] as never)
     prismaMock.invitation.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 1 } }] as never)
-    await expect(assertCanAddSeatsBulk([V])).rejects.toMatchObject({
+    await expect(assertCanAddSeatsBulk([V], { db: prismaMock })).rejects.toMatchObject({
       code: SEAT_CAP_REACHED_CODE,
       message: expect.stringContaining('3 usuarios de tu plan Básico'),
     })
@@ -108,13 +108,13 @@ describe('tope de usuarios', () => {
   it('en lote: con 2 activos el 3º entra', async () => {
     conGanador(ganador())
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 2 } }] as never)
-    await expect(assertCanAddSeatsBulk([V])).resolves.toBeUndefined()
+    await expect(assertCanAddSeatsBulk([V], { db: prismaMock })).resolves.toBeUndefined()
   })
 
   it('reactivar una asignación inactiva en un negocio lleno con tope de contrato nuevo → SEAT_CAP_REACHED', async () => {
     conGanador(ganador())
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 3 } }] as never)
-    await expect(assertCanAddSeatsBulk([], { reactivaciones: [V] })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    await expect(assertCanAddSeatsBulk([], { reactivaciones: [V], db: prismaMock })).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
   })
 
   it('reactivar en la sucursal PRINCIPAL: su propia invitación no se cuenta (off-by-one), otra pendiente sí', async () => {
@@ -122,7 +122,7 @@ describe('tope de usuarios', () => {
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 2 } }] as never)
     prismaMock.invitation.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 1 } }] as never) // la propia
     prismaMock.invitation.count.mockResolvedValue(0 as never)
-    const opts = { primaryVenueId: V, excludeInvitationId: 'cinv-propia', reactivaciones: [V] }
+    const opts = { primaryVenueId: V, excludeInvitationId: 'cinv-propia', reactivaciones: [V], db: prismaMock }
     await expect(assertCanAddSeatsBulk([], opts)).resolves.toBeUndefined()
     expect(prismaMock.invitation.count).toHaveBeenCalledWith({
       where: expect.objectContaining({ venueId: V, id: { not: 'cinv-propia' } }),
@@ -131,19 +131,19 @@ describe('tope de usuarios', () => {
     await expect(assertCanAddSeatsBulk([], opts)).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
   })
 
-  // M-4: fija la diferencia de HOY entre los dos lectores (no se unifica aquí). Un Pro híbrido CLÁSICO (contrato sin planId, con
-  // concesión viva), sin fila PLAN_PRO y sin contratos nuevos: el lector de un negocio lo ve Pro (sin límite) por la concesión;
-  // el de lote sólo mira filas PLAN_* y el Básico, así que le pone el tope de Gratis.
-  it('igual que antes: Pro híbrido clásico sin fila PLAN_PRO → getVenueSeatCap sin límite; assertCanAddSeatsBulk, tope de Gratis', async () => {
+  // M-4, cerrada en develop (hz:6aeee04e:D1): un Pro híbrido CLÁSICO (contrato sin planId, con concesión viva), sin fila PLAN_PRO y sin
+  // contratos nuevos, es sin límite en los dos lectores.
+  it('como develop: Pro híbrido clásico sin fila PLAN_PRO → sin límite en el lector de un negocio y en el de lote', async () => {
     prismaMock.capabilityGrant.findFirst.mockResolvedValue({ contract: { planTier: 'PRO' } } as never)
+    prismaMock.capabilityGrant.findMany.mockResolvedValueOnce([{ venueId: V }] as never)
     expect(await getVenueSeatCap(V)).toBeNull()
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: FREE_TIER_SEAT_CAP } }] as never)
-    await expect(assertCanAddSeatsBulk([V])).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    await expect(assertCanAddSeatsBulk([V], { db: prismaMock })).resolves.toBeUndefined()
   })
 
   it('igual que antes: reactivar en un negocio clásico (Gratis) lleno no se cuenta', async () => {
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: V, _count: { _all: 5 } }] as never)
-    await expect(assertCanAddSeatsBulk([], { reactivaciones: [V] })).resolves.toBeUndefined()
+    await expect(assertCanAddSeatsBulk([], { reactivaciones: [V], db: prismaMock })).resolves.toBeUndefined()
     expect(prismaMock.staffVenue.groupBy).not.toHaveBeenCalled()
   })
 })

@@ -305,7 +305,7 @@ export async function executeSeatReconciliation(
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
     // Codex b1b r25 #1: sin hora fijada, cada lectura del tope toma la suya al hacerse (como develop).
     const cap = await getVenueSeatCap(venueId, tx)
-    if (cap === null) return null
+    if (cap === null) return { deactivated: 0, revokedInvitations: 0, explicitSelection: false, cap }
 
     // The pending choice belongs to the Pro→Free downgrade: with a paid Plan Básico (final review #4) or a new contract
     // governing, a late Pro→Free webhook trims to THAT cap and the owner's selection (fewer people) no longer applies. It
@@ -584,7 +584,7 @@ async function quienesVolverian(
   venueId: string,
   opts: { callerRole: StaffRole; staffVenueIds?: string[] },
 ): Promise<{ cap: number | null; room: number | null; ids: string[]; people: SeatCapSuspendedPerson[] }> {
-  const cap = await getVenueSeatCap(venueId)
+  const cap = await getVenueSeatCap(venueId, db)
   let room: number | null = null
   if (cap !== null) {
     const [active, pending] = await Promise.all([

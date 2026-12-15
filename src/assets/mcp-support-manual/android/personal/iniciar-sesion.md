@@ -6,7 +6,7 @@ category: personal
 task: iniciar-sesion
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5
+sourceRef: 2b282aff93cea2b2bacdebbf35b232395d3823c8
 keywords:
   - iniciar sesión
   - entrar al POS
@@ -15,6 +15,7 @@ keywords:
   - me registré con Google en el panel y el POS me pide contraseña
   - no me deja entrar
   - olvidé mi contraseña
+  - no se pudo guardar tu sesión
   - huella
   - biometría
 ---
@@ -40,6 +41,7 @@ Con huella o rostro: si ya entraste antes en este aparato y lo dejaste guardado,
 - «No encontramos una cuenta de Avoqado con ese correo. Si te invitaron, acepta la invitación desde tu correo; si eres el dueño, crea tu cuenta en el panel de Avoqado.»: esa cuenta de Google no tiene cuenta en Avoqado. Revisa que sea el mismo correo con el que te invitaron o te registraste.
 - «Esta cuenta está ligada a otra cuenta de Google.»: ese correo ya entra con otra cuenta de Google. Escoge la correcta.
 - «Esta cuenta todavía no está ligada a Google. Entra con tu correo y contraseña.»: la cuenta se creó con contraseña y su correo no es de Gmail ni de Google Workspace. Entra con correo y contraseña.
+- «No se pudo guardar tu sesión. Vuelve a intentarlo. Si sigue igual, avisa a tu encargado: puede faltar espacio en este aparato.»: la tableta no pudo guardar tu entrada y por eso nadie quedó adentro. Libera espacio (borra fotos, videos o apps que no uses) y vuelve a tocar *Iniciar sesión*. Si con espacio libre sigue igual, avisa a soporte.
 - Si te registraste con Google en el panel y el POS te pide contraseña, toca *Continuar con Google* con esa misma cuenta de Google.
 
 - «Entrar con Google necesita Chrome actualizado en este aparato. Entra con tu correo y contraseña.»: actualiza Chrome en la tableta, o entra con correo y contraseña.

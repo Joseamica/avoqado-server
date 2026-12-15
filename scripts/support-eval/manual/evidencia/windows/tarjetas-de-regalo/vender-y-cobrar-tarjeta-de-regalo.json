@@ -1,8 +1,8 @@
 {
   "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "893df2a8d057c942071e6d66c12cc135cf0e807c",
-  "version": "2.25.77-escritorio",
+  "sourceRef": "1e716891f7c0be73b44f32c5342d3da59615a2c7",
+  "version": "2.25.79-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -127,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 89,
+      "linea": 85,
       "cita": "text = \"La cámara no está disponible en Windows todavía. Escribe el código o usa un lector USB.\","
     },
     {
@@ -139,13 +139,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 544,
+      "linea": 558,
       "cita": "IdentificarTarjetaSheet(venue, viewModel.ajustesDelSaldo(),"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 554,
+      "linea": 568,
       "cita": "} else MontoConSaldoSheet(tarjeta"
     },
     {
@@ -165,6 +165,48 @@
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
       "linea": 30,
       "cita": "cents in 1..oferta.montoCents),"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 969,
+      "cita": "AvoqadoFullscreenHeader(title = \"Cuenta abierta\", onNav = { salir() }, showDivider = true)"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 162,
+      "cita": "\"Ya pagó ${formatMoneyFromCents(montoCents)} con saldo\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 159,
+      "cita": "fun cobrar(totalCents: Int) = \"Cobrar ${formatMoneyFromCents(totalCents)}\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 165,
+      "cita": "La cuenta sigue abierta con saldo por cobrar. También la encuentras en Más › Cuentas."
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1456,
+      "cita": "primaryLabel = \"Ver cuenta\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 137,
+      "cita": "La venta quedó pagada. Si falta su ticket o su comanda, reimprímelos en Más › Cuentas."
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 990,
+      "cita": "text = \"Reimprimir comanda\","
     }
   ],
   "permisos": [

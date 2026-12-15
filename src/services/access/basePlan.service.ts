@@ -92,7 +92,7 @@ export const activeWindowWhere = ventanaDeAccesoWhere
  * suspended, trial (endDate) null or in the future — the same predicate used by
  * {@link venueHasActiveBasePlan}.
  */
-async function getContractBaseTier(venueId: string, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<BaseTier | null> {
+async function getContractBaseTier(venueId: string, db: Prisma.TransactionClient = prisma): Promise<BaseTier | null> {
   const now = new Date()
   const grant = await db.capabilityGrant.findFirst({
     where: {
@@ -109,16 +109,15 @@ async function getContractBaseTier(venueId: string, db: Prisma.TransactionClient
   return tier === 'PRO' || tier === 'PREMIUM' ? tier : null
 }
 
-/** `db`: la conexión de quien llama (dentro de una transacción ve lo que ella ya escribió); por default, la global. */
+/** `db`: the caller's `tx`, so a check made under a lock stays on its own connection (hz:fcd47470:D2). */
 export async function getVenueBaseTier(
   venueId: string,
-  options: { legacyOnly?: boolean; db?: Prisma.TransactionClient | typeof prisma } = {},
+  options: { legacyOnly?: boolean; db?: Prisma.TransactionClient } = {},
 ): Promise<BaseTier | null> {
-  const db = options.db ?? prisma
   // Las filas PLAN_* salen de la misma lectura que los portones (planDelNegocio): una sola lectura del plan legacy.
-  const legacy = tierMasAlto((await filasDePlanEnVentana(venueId, new Date(), db)).map(f => f.tier))
+  const legacy = tierMasAlto((await filasDePlanEnVentana(venueId, new Date(), options.db)).map(f => f.tier))
   if (legacy === 'PREMIUM' || options.legacyOnly) return legacy // top tier short-circuits
-  const commercial = await getContractBaseTier(venueId, db)
+  const commercial = await getContractBaseTier(venueId, options.db)
   return commercial === 'PREMIUM' ? 'PREMIUM' : legacy === 'PRO' || commercial === 'PRO' ? 'PRO' : null
 }
 
@@ -137,7 +136,7 @@ const contratoDePlanConConcesion = (now: Date) => ({
 })
 
 /** Las filas PLAN_* del negocio en ventana de acceso (a lo más dos: el único `venueId + featureId`). */
-async function filasDePlanEnVentana(venueId: string, now: Date, db: Prisma.TransactionClient | typeof prisma = prisma) {
+async function filasDePlanEnVentana(venueId: string, now: Date, db: Prisma.TransactionClient = prisma) {
   const rows = await db.venueFeature.findMany({
     where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: {

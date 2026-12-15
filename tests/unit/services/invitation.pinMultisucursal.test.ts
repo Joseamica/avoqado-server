@@ -170,11 +170,12 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     mockConContratosNuevos = true
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false })])
     await aceptar()
-    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(
-      [],
-      { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-1', reactivaciones: ['venue-1'] },
-      expect.anything(),
-    )
+    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith([], {
+      primaryVenueId: 'venue-1',
+      excludeInvitationId: 'inv-1',
+      reactivaciones: ['venue-1'],
+      db: expect.anything(),
+    })
   })
 
   it('hz:6aeee04e:D1: «a todas» que prende una ficha apagada en OTRA sucursal cuenta ese lugar del plan', async () => {
@@ -189,12 +190,11 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     await aceptar()
     // El candado va sobre TODAS las que toca (Codex r1 #2); sólo se cuenta la que gana un lugar.
     expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-1', 'venue-2', 'venue-3'])
-    // Planes libres (I-2): el conteo lee por la transacción de quien acepta, bajo su candado del tope.
-    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(
-      ['venue-2'],
-      { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-1' },
-      expect.anything(),
-    )
+    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-2'], {
+      primaryVenueId: 'venue-1',
+      excludeInvitationId: 'inv-1',
+      db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
+    })
   })
 
   it('hz:6aeee04e:D1: en el milisegundo EXACTO del vencimiento tampoco pasa (el conteo ya no la cuenta; Codex r2 #4)', async () => {

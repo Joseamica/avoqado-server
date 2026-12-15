@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { activeGrantWhere } from '@/services/access/capabilityGrants.service'
@@ -20,7 +20,7 @@ export function isBasicPlanDefinition(definition: unknown): boolean {
 export async function activeBasicSeatCaps(
   venueIds: string[],
   now: Date,
-  db: Prisma.TransactionClient | PrismaClient = prisma,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<Map<string, number | null>> {
   const ids = [...new Set(venueIds)]
   const caps = new Map<string, number | null>()

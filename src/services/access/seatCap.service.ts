@@ -1,4 +1,4 @@
-import { InvitationStatus, StaffRole, type Prisma, type PrismaClient } from '@prisma/client'
+import { InvitationStatus, StaffRole, type Prisma } from '@prisma/client'
 import { ventanaDeAccesoWhere } from './ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
 import { ForbiddenError } from '@/errors/AppError'
@@ -8,8 +8,6 @@ import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
-
-type Db = Prisma.TransactionClient | PrismaClient
 
 /**
  * Free-plan seat cap.
@@ -49,8 +47,11 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  *
  * Returns null (fail-open) when the venue can't be found — enforcement should never
  * block on a missing/ambiguous venue; the upstream flow will surface its own not-found.
+ *
+ * `db`: whoever asks while holding {@link lockSeatCap} passes its own `tx`. On the global client every waiter of the lock
+ * would need a SECOND connection to let go of the first, and enough of them drain the pool (hz:fcd47470:D2).
  */
-export async function getVenueSeatCap(venueId: string, db: Db = prisma, ahora?: Date): Promise<number | null> {
+export async function getVenueSeatCap(venueId: string, db: Prisma.TransactionClient = prisma, ahora?: Date): Promise<number | null> {
   return (await leerTope(venueId, db, ahora)).cap
 }
 
@@ -58,7 +59,7 @@ export async function getVenueSeatCap(venueId: string, db: Db = prisma, ahora?: 
  * {@link getVenueSeatCap} y, si el tope sale de un contrato nuevo, el nombre de su plan (para el mensaje de «llegaste al límite»).
  * Sin `ahora`, cada lectura toma la hora al hacerse, como hoy (Astra #1: un Básico que vence entre lecturas no cuenta).
  */
-async function leerTope(venueId: string, db: Db, ahora?: Date): Promise<{ cap: number | null; plan?: string }> {
+async function leerTope(venueId: string, db: Prisma.TransactionClient, ahora?: Date): Promise<{ cap: number | null; plan?: string }> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { ...GRANDFATHER_SELECT, conContratosNuevos: true },
@@ -88,7 +89,7 @@ async function leerTope(venueId: string, db: Db, ahora?: Date): Promise<{ cap: n
  * Planes libres (B3): el tope que leen restaurar, recortar e invitar. Desde B4 es {@link getVenueSeatCap}, que ya lee el contrato
  * nuevo después de las exenciones: un solo lugar, el paso no se aplica dos veces. Con el `db` de quien llama.
  */
-export function topeDeUsuarios(venueId: string, ahora: Date, db: Db = prisma): Promise<number | null> {
+export function topeDeUsuarios(venueId: string, ahora: Date, db: Prisma.TransactionClient = prisma): Promise<number | null> {
   return getVenueSeatCap(venueId, db, ahora)
 }
 
@@ -119,8 +120,8 @@ function seatCapReachedMessage(cap: number | null, plan?: string): string {
  * Count of seats that count against the cap: ACTIVE StaffVenue rows for the venue,
  * EXCLUDING StaffRole.SUPERADMIN (support is exempt and never counted).
  */
-export async function getActiveSeatCount(venueId: string): Promise<number> {
-  return prisma.staffVenue.count({
+export async function getActiveSeatCount(venueId: string, db: Prisma.TransactionClient = prisma): Promise<number> {
+  return db.staffVenue.count({
     where: {
       venueId,
       active: true,
@@ -146,8 +147,8 @@ export async function getActiveSeatCount(venueId: string): Promise<number> {
  * defense-in-depth accept-time check would count it once as a pending seat AND once as the
  * active seat it's about to become — an off-by-one that wrongly blocks a legitimate accept.
  */
-export async function getPendingInvitationCount(venueId: string, opts: { excludeInvitationId?: string } = {}): Promise<number> {
-  return prisma.invitation.count({
+export async function getPendingInvitationCount(venueId: string, opts: SeatCheckOptions = {}): Promise<number> {
+  return (opts.db ?? prisma).invitation.count({
     where: {
       venueId,
       status: InvitationStatus.PENDING,
@@ -160,6 +161,8 @@ export async function getPendingInvitationCount(venueId: string, opts: { exclude
 
 /** Options shared by {@link canAddSeat} / {@link assertCanAddSeat}. */
 export interface SeatCheckOptions {
+  /** The caller's transaction: see {@link getVenueSeatCap}. The two asserts REQUIRE it, their callers all hold the lock. */
+  db?: Prisma.TransactionClient
   /**
    * Invitation id to EXCLUDE from the pending count — used by the accept flow so the invite
    * being accepted isn't counted as both a pending seat and the active seat it becomes
@@ -180,11 +183,8 @@ export async function canAddSeat(
   venueId: string,
   opts: SeatCheckOptions = {},
 ): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number; plan?: string }> {
-  const { cap, plan } = await leerTope(venueId, prisma)
-  const [active, pending] = await Promise.all([
-    getActiveSeatCount(venueId),
-    getPendingInvitationCount(venueId, { excludeInvitationId: opts.excludeInvitationId }),
-  ])
+  const { cap, plan } = await leerTope(venueId, opts.db ?? prisma)
+  const [active, pending] = await Promise.all([getActiveSeatCount(venueId, opts.db), getPendingInvitationCount(venueId, opts)])
   const current = active + pending
   if (cap === null) {
     // Unlimited: always allowed (but still report the breakdown for callers that want it).
@@ -204,7 +204,7 @@ export async function canAddSeat(
  *
  * The message is user-facing Spanish (it surfaces raw to the dashboard).
  */
-export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions = {}): Promise<void> {
+export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions & { db: Prisma.TransactionClient }): Promise<void> {
   const { allowed, cap, plan } = await canAddSeat(venueId, opts)
   if (allowed) return
   throw new ForbiddenError(seatCapReachedMessage(cap, plan), SEAT_CAP_REACHED_CODE)
@@ -238,9 +238,9 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions =
  */
 export async function assertCanAddSeatsBulk(
   venueIds: string[],
-  opts: { primaryVenueId?: string; excludeInvitationId?: string; reactivaciones?: string[] } = {},
-  db: Db = prisma,
+  opts: { primaryVenueId?: string; excludeInvitationId?: string; reactivaciones?: string[]; db: Prisma.TransactionClient },
 ): Promise<void> {
+  const { db } = opts
   const ids = [...new Set(venueIds)]
   const reactivadas = [...new Set(opts.reactivaciones ?? [])].filter(id => !ids.includes(id))
   if (ids.length === 0 && reactivadas.length === 0) return

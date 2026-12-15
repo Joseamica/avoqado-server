@@ -153,11 +153,10 @@ describe('acceptInvitation — accept-time seat-cap off-by-one guard', () => {
 
     // The bulk cap check ran for the target venue, with the primary venue EXCLUDING the very invite
     // being accepted from its pending count (off-by-one guard).
-    // …and inside the accept transaction (I-2): its third argument is the tx, so every read sees the locked rows.
-    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(
-      ['venue-1'],
-      { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-accept-1' },
-      expect.anything(),
-    )
+    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1'], {
+      primaryVenueId: 'venue-1',
+      excludeInvitationId: 'inv-accept-1',
+      db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
+    })
   })
 })
