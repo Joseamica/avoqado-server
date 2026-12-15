@@ -126,7 +126,8 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
     // Codex b1b r25 #2: la ficha de quien convierte, con FOR KEY SHARE, ya sin Stripe.
-    const claves = prismaMock.$queryRaw.mock.calls.map(([q]) => String((q as { strings?: string[] }).strings ?? q))
+    const claves: string[] = []
+    for (const [q] of prismaMock.$queryRaw.mock.calls) claves.push(String((q as { strings?: string[] }).strings ?? q))
     expect(claves.some(q => q.includes('"Staff"') && q.includes('FOR KEY SHARE'))).toBe(true)
     // D8 parada 8 «A» (Codex b1b r28 #1): las posiciones ANTES del tope; la limpieza las vuelve a pedir (se reentran). Así, mientras la
     // conversión espera las posiciones de otra sucursal, no retiene el tope que una aceptación de invitación necesita.
