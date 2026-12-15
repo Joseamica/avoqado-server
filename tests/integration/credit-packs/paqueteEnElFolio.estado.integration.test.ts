@@ -739,20 +739,14 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
         idempotencyKey: cuid(),
         faltanteVistoCents: (await leer(f)).caso!.faltanteCents,
       })
-    const persona = async (firstName: string) =>
-      (
-        await prisma.staff.create({
-          data: { email: `${cuid()}@example.test`, firstName, lastName: 'Ruiz', venues: { create: { venueId, role: 'MANAGER' } } },
-        })
-      ).id
 
-    it('cuánto, quién y cuándo; null si nunca, o si al retirar dejó de contar; sin payments:read, no sale', async () => {
+    it('cuánto y cuándo (quién está en la bitácora); null si nunca, o si al retirar dejó de contar; sin payments:read, no sale', async () => {
       const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
       expect((await leer(f)).absorcion).toBeNull()
       await terminal(f, 60000)
       await absorbe(f, staffId)
       const fila = await prisma.folioPackAbsorption.findUniqueOrThrow({ where: { orderId: f.orderId } })
-      expect((await leer(f)).absorcion).toEqual({ cents: 50000, quien: 'Lupita Prueba', at: fila.updatedAt.toISOString() })
+      expect((await leer(f)).absorcion).toEqual({ cents: 50000, at: fila.updatedAt.toISOString() })
       expect(
         await leer(
           f,
@@ -761,49 +755,6 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       ).not.toHaveProperty('absorcion')
       await prisma.folioPackAbsorption.update({ where: { id: fila.id }, data: { absorbedCents: 0 } })
       expect((await leer(f)).absorcion).toBeNull()
-    })
-
-    it('si absorbieron varias personas, las nombra a todas, una vez y en orden; las de antes de un retiro ya no cuentan', async () => {
-      const [ana, beto] = [await persona('Ana'), await persona('Beto')]
-      const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
-      for (const [centavos, quien] of [
-        [60000, ana],
-        [10000, beto],
-        [10000, ana],
-      ] as const) {
-        await terminal(f, centavos)
-        await absorbe(f, quien)
-      }
-      expect((await leer(f)).absorcion).toMatchObject({ cents: 70000, quien: 'Ana Ruiz y Beto Ruiz' })
-      // Un retiro pone lo absorbido en cero (`retirarPaqueteEnTx`); lo que se absorba después es de quien lo absorbió después.
-      await prisma.folioPackAbsorption.update({ where: { orderId: f.orderId }, data: { absorbedCents: 0 } })
-      await absorbe(f, beto)
-      expect((await leer(f)).absorcion).toMatchObject({ cents: 70000, quien: 'Beto Ruiz' })
-    })
-
-    it('la bitácora sólo se lee si hay algo absorbido, y una vez', async () => {
-      const lecturas = async (f: Folio) => {
-        let veces = 0
-        const abrir = prisma.$transaction.bind(prisma)
-        const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: any, o: any) =>
-          abrir(async (tx: any) => {
-            const bitacora = jest.spyOn(tx.activityLog, 'findMany')
-            const r = await fn(tx)
-            veces += bitacora.mock.calls.length
-            return r
-          }, o)) as never)
-        try {
-          await leer(f)
-        } finally {
-          espia.mockRestore()
-        }
-        return veces
-      }
-      const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
-      expect(await lecturas(f)).toBe(0)
-      await terminal(f, 60000)
-      await absorbe(f, staffId)
-      expect(await lecturas(f)).toBe(1)
     })
   })
 

@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5a07a5d4b2d9a341a60a5f418df18ea0607f2744
+sourceRef: 59822cd8fdb3836ad39245a3e7d67baa4e9115fe
 keywords:
   - la clienta quiere que le devuelva el paquete
   - devolver paquete
@@ -49,7 +49,7 @@ Para ver los cobros del paquete también necesitas «Ver pagos y transacciones»
 - Al devolver se retiran las clases que le quedaban y la compra queda «Reembolsado»: nunca vuelve a tener clases. Lo que ya usó se queda usado y sus reservas ya hechas no se cancelan solas.
 - El botón dice a dónde va el dinero cuando no regresa por el mismo medio: «Devolver $… a saldo a favor y retirar N clases», «… en efectivo …» o «… por transferencia …». Si sólo dice «Devolver $… y retirar N clases», regresa como se cobró.
 - Lo que no devuelves se queda con el negocio, igual que al devolver $700 de $1,000 en cualquier venta.
-- En *Paquetes de Créditos* › *Compras*, la compra dice «Devuelto por … el …: $…, N clases». Sin el permiso «Ver pagos y transacciones» sale sin el importe. Si se quitó con *Retirar el paquete*, dice «Retirado por … el …: N clases», sin importe: ese botón no devuelve dinero.
+- En *Paquetes de Créditos* › *Compras*, la compra dice «Devuelto por … el …: $…, N clases». Sin el permiso «Ver pagos y transacciones» sale sin el importe. Si se quitó con *Retirar el paquete*, dice «Retirado por … el …: N clases»: ese botón no devuelve dinero. Si además se anotó dinero devuelto de ese paquete, agrega «· Se devolvieron $…».
 
 ## Si se pagó con dos formas de pago: «Devolver más»
 

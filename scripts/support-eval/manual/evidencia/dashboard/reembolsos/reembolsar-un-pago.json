@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5a07a5d4b2d9a341a60a5f418df18ea0607f2744",
+  "sourceRef": "59822cd8fdb3836ad39245a3e7d67baa4e9115fe",
   "version": "main",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1216,
+      "linea": 1220,
       "cita": "to: row.id,"
     },
     {
@@ -274,7 +274,7 @@
     {
       "ruta": "Problema: la liga lleva a la cuenta del pago",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 598
+      "linea": 599
     },
     {
       "ruta": "Problema: sin leer los reembolsos, Emitir reembolso queda apagado",
@@ -304,7 +304,7 @@
     {
       "ruta": "Problema: el detalle sólo existe mientras está abierto",
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1722
+      "linea": 1726
     },
     {
       "ruta": "Problema: al volver a abrirlo, las consultas se leen de nuevo (QueryClient por omisión)",
@@ -319,12 +319,12 @@
     {
       "ruta": "T11-10: tras un error de red el panel repite una vez, sólo lo que se puede repetir sin duplicar",
       "archivo": "src/api.ts",
-      "linea": 178
+      "linea": 188
     },
     {
       "ruta": "T11-10: el reintento",
       "archivo": "src/api.ts",
-      "linea": 180
+      "linea": 190
     },
     {
       "ruta": "T11-10: cualquier error tras Reembolsar puede seguir a un primer intento que sí quedó; otra ventana u otra persona lleva otra llave",
@@ -334,7 +334,7 @@
     {
       "ruta": "T11-10: al reabrir el pago se vuelven a leer sus reembolsos",
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1722
+      "linea": 1726
     },
     {
       "ruta": "T11-12: el permiso se revisa en cada petición; el reintento puede recibir 403 aunque el primer intento sí quedó",
@@ -344,7 +344,7 @@
     {
       "ruta": "T11-12: la tarjeta del reembolso muestra la hora sólo al minuto; dos reembolsos iguales no se distinguen",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 687
+      "linea": 688
     },
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",

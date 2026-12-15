@@ -8,7 +8,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5a07a5d4b2d9a341a60a5f418df18ea0607f2744
+sourceRef: 59822cd8fdb3836ad39245a3e7d67baa4e9115fe
 keywords:
   - paquete sin respaldo
   - se devolvió el paquete en la terminal
@@ -43,10 +43,10 @@ Para ver el caso y el aviso hace falta «Ver pagos y transacciones»; sin ese pe
 ## Cómo se decide
 
 - *Retirar el paquete* no mueve dinero: deja la compra «Reembolsado» y sus clases en 0, y pone en 0 lo que el negocio había absorbido. También sirve para un paquete que nunca se entregó (retenido). Lo que ya usó se queda usado y sus reservas ya hechas se quedan.
-- *El negocio absorbe $…* deja las clases que la clienta ya tiene y anota que el negocio cubre el faltante: la venta dice «El negocio absorbió $… · quién · hora» (para verlo hace falta «Ver pagos y transacciones»). Si no se le habían entregado por falta de dinero, se le entregan en ese momento (no si el renglón trae descuento). Si después sale más dinero del folio, el faltante pasa de lo absorbido y el caso se abre otra vez.
+- *El negocio absorbe $…* deja las clases que la clienta ya tiene y anota que el negocio cubre el faltante: la venta dice «El negocio absorbió $… · hora», con la fecha si fue otro día (para verlo hace falta «Ver pagos y transacciones»). Si no se le habían entregado por falta de dinero, se le entregan en ese momento (no si el renglón trae descuento). Si después sale más dinero del folio, el faltante pasa de lo absorbido y el caso se abre otra vez.
 - Con varios paquetes en el folio hay un *Retirar el paquete* por paquete.
 - *Ir al paquete* del aviso te lleva a su renglón.
-- En *Paquetes de Créditos* › *Compras*, un paquete quitado con *Retirar el paquete* dice «Retirado por … el …: N clases».
+- En *Paquetes de Créditos* › *Compras*, un paquete quitado con *Retirar el paquete* dice «Retirado por … el …: N clases» y, si también se anotó dinero devuelto de ese paquete, agrega «· Se devolvieron $…».
 
 ## Problemas frecuentes
 
