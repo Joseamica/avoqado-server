@@ -70,13 +70,21 @@ export async function horaDeLaReserva(
 
 export type ReservaParaPaquetes = { startsAt: Date; seats?: number; productId?: string }
 
-export async function getAvailablePacks(venueId: string, productId?: string, reserva?: ReservaParaPaquetes | Date) {
+/**
+ * `opts.ids` (paquete en el folio: la carta de la tienda): sólo esos paquetes, con tope = su número. Sin `opts` la lectura es la de siempre.
+ */
+export async function getAvailablePacks(
+  venueId: string,
+  productId?: string,
+  reserva?: ReservaParaPaquetes | Date,
+  opts?: { ids?: string[] },
+) {
   // D679 (Codex código r2 #3): paquete y renglones en UNA foto de la base (Prisma los lee en dos consultas). Con esta lista el POS
   // firma la foto con la que vende sin red; una lectura partida contra una edición daría un Ilimitado con la vigencia vieja.
   const leidos = await prisma.$transaction(
     tx =>
       tx.creditPack.findMany({
-        where: { venueId, active: true },
+        where: { venueId, active: true, ...(opts?.ids ? { id: { in: opts.ids } } : {}) },
         include: {
           items: {
             include: {
@@ -94,6 +102,7 @@ export async function getAvailablePacks(venueId: string, productId?: string, res
           },
         },
         orderBy: { displayOrder: 'asc' },
+        ...(opts?.ids ? { take: opts.ids.length } : {}),
       }),
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )

@@ -374,6 +374,18 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       expect(carta.paquetes?.map(p => p.id)).not.toContain(conTopeId)
     })
 
+    it('si la lectura de los paquetes truena, la carta sale completa y sin `paquetes`', async () => {
+      await ajustes(false)
+      const espia = jest.spyOn(prisma.creditPack, 'findMany').mockRejectedValue(new Error('boom'))
+      try {
+        const carta = await cartaNueva()
+        expect('paquetes' in carta).toBe(false)
+        expect(carta.categories.map(c => c.name)).toEqual(['Tacos', 'Bebidas'])
+      } finally {
+        espia.mockRestore()
+      }
+    })
+
     it('«Nadie» sin ningún paquete vendible: el campo no va', async () => {
       await ajustes(false)
       await prisma.creditPack.updateMany({ where: { venueId: venueId! }, data: { active: false } })

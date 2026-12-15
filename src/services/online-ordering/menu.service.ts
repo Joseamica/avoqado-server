@@ -576,10 +576,19 @@ function toPublicMenu(visible: VisibleMenu, now: Date): PublicMenu {
  * vendibles de `paquetesVendiblesEnTienda`, con la forma de `GET /credit-packs`. Entran al caché de 60 s; la cotización los revisa otra vez.
  */
 async function paquetesDeLaCarta(venueId: string): Promise<CreditPackPublic[]> {
-  if ((await getSettings(venueId)).requiresAcceptance !== false) return []
-  const vendibles = await paquetesVendiblesEnTienda(prisma, venueId)
-  if (vendibles.size === 0) return []
-  return (await getAvailablePacks(venueId)).filter(p => vendibles.has(p.id))
+  // Los paquetes son un extra: si su lectura falla, la carta sale como hoy (sin `paquetes`) y no se cae el negocio que sólo vende comida.
+  try {
+    if ((await getSettings(venueId)).requiresAcceptance !== false) return []
+    const vendibles = await paquetesVendiblesEnTienda(prisma, venueId)
+    if (vendibles.size === 0) return []
+    return await getAvailablePacks(venueId, undefined, undefined, { ids: [...vendibles.keys()] })
+  } catch (error) {
+    logger.error('[OnlineOrdering] la carta pública sale sin paquetes: no se pudieron leer', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return []
+  }
 }
 
 /**
