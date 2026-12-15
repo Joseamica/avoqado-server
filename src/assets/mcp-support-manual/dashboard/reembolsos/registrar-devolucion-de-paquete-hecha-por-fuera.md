@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 02502bf1a8551dfb44b837771f0d037c68e61970
+sourceRef: 21d19b6511facbebfde8761481cfb10fd29836ad
 keywords:
   - ya se devolvió por fuera
   - devolución por fuera de avoqado

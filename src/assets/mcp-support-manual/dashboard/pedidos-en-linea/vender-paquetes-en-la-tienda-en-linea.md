@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 02502bf1a8551dfb44b837771f0d037c68e61970
+sourceRef: 21d19b6511facbebfde8761481cfb10fd29836ad
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -47,7 +47,7 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 - En su pedido sale «Este pedido trae un paquete: se paga en la caja.». Toca *Pedir* y lleva su folio a la caja.
 - Un mismo paquete entra una sola vez en el pedido («Este paquete ya está en tu carrito.»).
 - La tienda le dice «Pagas en caja: tarjeta o efectivo.» y «Con tu nombre te encuentran en caja y te entregan tu pedido.».
-- Si no paga a los 30 minutos o al cierre del horario, lo que pase primero, el pedido se cancela solo y no recibe clases. Si ya pagó una parte, no se cancela solo.
+- Si no paga a los 30 minutos o al cierre del horario, lo que pase primero, el pedido se cancela solo y no recibe clases. Si ya pagó una parte (y no se la devolvieron), no se cancela solo.
 
 ## Problemas frecuentes
 
@@ -57,9 +57,15 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 - «Este paquete ya no está a la venta.»: lo desactivaron o cambió algo de su ficha; revisa el paso 2.
 - «Compré un paquete en la tienda y no me aparecen mis clases»: primero revisa que su pedido esté pagado completo en la caja; las clases entran cuando queda pagado, y con un abono parcial no entran todavía. En *Paquetes de Créditos* › *Compras* ya debe salir su compra.
 - Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Clases sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento o dinero devuelto). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:
-  - Se devolvió dinero del folio: la venta también dice «Paquete sin respaldo · folio …». Si el negocio quiere que la clienta se quede con sus clases, toca *El negocio absorbe $…*: las clases que estaban sin entregar por falta de dinero se le entregan en ese toque (no si el renglón trae descuento). Si al tocar sale «Este folio ya volvió a tener el dinero del paquete», no se hizo nada y las clases llegan en la revisión de la noche. *Retirar el paquete* se las quita para siempre.
+  - Se devolvió dinero del folio: la venta también dice «Paquete sin respaldo · folio …». Si el negocio quiere que la clienta se quede con sus clases, toca *El negocio absorbe $…*: las clases que estaban sin entregar por falta de dinero se le entregan en ese toque (no si el renglón trae descuento). Si el panel contesta «Este folio ya no tiene faltante», el dinero ya había vuelto y esas clases también se entregan en ese mismo toque. *Retirar el paquete* se las quita para siempre, pero si con eso otro paquete retenido ya alcanza, ése se entrega en el mismo toque.
   - Descuento en el renglón del paquete: no se arregla solo y *El negocio absorbe* tampoco las entrega. Devuelve el paquete y véndelo otra vez en el mostrador.
 - *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) terminan ese caso sin dar clases: úsalos sólo si la clienta ya no quiere el paquete. *Devolver paquete* no sirve si el dinero ya salió de la venta ni con una tarjeta cobrada en la terminal: ahí se devuelve en la terminal y luego se toca *Retirar el paquete*.
-- Para darle las clases de todos modos con otra venta, el negocio se las vende en *Cobrar* del POS (ANDROID o WINDOWS), donde los paquetes salen como mosaico; el POS pide ligar a la clienta a la venta. Antes, si el folio todavía tiene su dinero, devuélvelo con *Devolver paquete*; si se pagó con tarjeta en la terminal, devuélvelo allá y toca *Retirar el paquete*. Si retiras el paquete sin devolver el dinero y lo vendes otra vez, se lo cobras dos veces.
-- Si en la terminal no ves *Pedidos por pagar* o sale en gris con «Registra tu entrada» o «Abre la caja primero», registra tu entrada o abre la caja; el recuadro sólo sale mientras la tienda esté en «No, entran solos» o haya pedidos vivos. En el POS, «Pedidos en línea» pide el permiso «Ver pedidos» y *Cobrar*, «Procesar pagos».
+- Para darle las clases de todos modos con otra venta, el negocio se las vende en *Cobrar* del POS (ANDROID o WINDOWS), donde los paquetes salen como mosaico; el POS pide ligar a la clienta a la venta.
+  - Si el folio todavía tiene su dinero, antes devuélvelo con *Devolver paquete*.
+  - Si se pagó con tarjeta en la terminal, devuélvelo allá y toca *Retirar el paquete*.
+  - Si el dinero ya salió del folio, primero toca *Retirar el paquete* (cierra el renglón detenido) y luego véndelo otra vez.
+  - Si retiras el paquete sin devolver el dinero y lo vendes otra vez, se lo cobras dos veces.
+- Si en la terminal no ves el recuadro *Pedidos por pagar*, sólo sale mientras la tienda esté en «No, entran solos» o haya pedidos vivos.
+- Si en la terminal el recuadro sale en gris, dice por qué: «Registra tu entrada», «Abre la caja primero» o «Sin conexión». Resuélvelo y se prende.
+- En el POS, «Pedidos en línea» pide el permiso «Ver pedidos»; su *Cobrar* pide «Procesar pagos» y «Actualizar pedidos».
 - Para devolverle el dinero a la clienta, abre la venta en *Ventas* › *Historial de ventas* y toca *Devolver paquete* en el renglón del paquete; pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras».
