@@ -217,8 +217,13 @@ describe('tomarLlaveDeCobro (Q91)', () => {
     expect(await cerrarLlaveDeCobro(tx as any, V, K, 'staff-1')).toBe(true)
     expect(orden).toEqual(['candado', 'payment', 'cierre'])
     expect(tx.posSyncIntent.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ venueId: V, idempotencyKey: K, type: 'GIFT_PAY_CLOSED', staffId: 'staff-1' }),
+      data: expect.objectContaining({ venueId: V, type: 'GIFT_PAY_CLOSED', staffId: 'staff-1' }),
     })
+    // Codex r3 #3: nunca la llave tal cual (es la de la cola sin red: un efectivo con esa llave saldría «ya registrado»), y cabe en 64.
+    const guardada = (tx.posSyncIntent.create.mock.calls[0] as any)[0].data.idempotencyKey as string
+    expect(guardada).not.toBe(K)
+    expect(guardada.length).toBeLessThanOrEqual(64)
+    expect(tx.posSyncIntent.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: V, idempotencyKey: guardada } }))
     tx.posSyncIntent.findFirst.mockResolvedValue({ id: 'cierre-1' })
     expect(await cerrarLlaveDeCobro(tx as any, V, K, 'staff-1')).toBe(true)
     expect(tx.posSyncIntent.create).toHaveBeenCalledTimes(1)

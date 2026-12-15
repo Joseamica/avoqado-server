@@ -8946,11 +8946,11 @@ async function montoDeLaVentaNuevaEnTx(
 }
 
 /**
- * 🔴 DINERO. S5 (r6 #10, r7 #8; hz:ca384958:D3): lo que `pay-new-order` debita. Primero el ajuste de precio de siempre
- * (`montoDeLaVentaNuevaEnTx`). Con un combo, UN solo pago: lo debitado tiene que ser lo que la venta debe tras el premio (sin propina) y
- * con el importe que la cajera confirmó; otro monto (abono a mano, tarjeta que no alcanza, precio que subió) o «Se calcula al cobrar»
- * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un premio
- * de una parte y una venta sin premio siguen con el abono de hoy.
+ * 🔴 DINERO. S5 (r6 #10, r7 #8; hz:ca384958:D3): lo que `pay-new-order` debita. Sin combo, el ajuste de precio de siempre
+ * (`montoDeLaVentaNuevaEnTx`). Con un combo, UN solo pago: lo que mandó la caja tiene que ser lo que la venta debe tras el premio (sin
+ * propina); otro monto (abono a mano, tarjeta que no alcanza, precio que subió o BAJÓ, hz:a029cb6b:D26) o «Se calcula al cobrar»
+ * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un
+ * premio de una parte y una venta sin premio siguen con el abono de hoy.
  * 🔴 La caja manda el MISMO cuerpo que cotizó, con los precios vistos de los extras (`displayedModifierPrices`, hz:a029cb6b:D26): sin
  * ellos, un extra que subió hace menos de 72 h haría deber aquí más que lo cotizado y cada intento acabaría en el 409.
  */
@@ -8963,14 +8963,13 @@ export async function montoDelCobroConSaldoEnTx(
   venta: CreateOrderInput,
   premio: { reward: { parts: unknown } } | null,
 ): Promise<Prisma.Decimal> {
-  const montoACobrar = await montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
-  if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoACobrar
+  if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
   const debe = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
-  if (typeof venta.stampRewardExpectedDiscount !== 'number' || !montoACobrar.equals(debe)) {
+  if (typeof venta.stampRewardExpectedDiscount !== 'number' || !monto.equals(debe)) {
     throw new ConflictError(STAMP_COMBO_ONE_PAYMENT.message, STAMP_COMBO_ONE_PAYMENT.code)
   }
   await guardarPeticionDelComboEnTx(tx, venueId, orderId, venta, 'PAY_NEW_ORDER')
-  return montoACobrar
+  return monto
 }
 
 /**

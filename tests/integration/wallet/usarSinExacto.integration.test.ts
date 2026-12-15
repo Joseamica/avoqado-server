@@ -79,7 +79,12 @@ afterAll(async () => {
 })
 
 /** «Pan y café» PENDIENTE en su propia cartilla. */
-async function combo() {
+async function combo(
+  parts: Array<Record<string, unknown>> = [
+    { tipo: 'PRODUCTO', productId: panId, nombre: 'Pan' },
+    { tipo: 'PRODUCTO', productId: cafeId, nombre: 'Café' },
+  ],
+) {
   n += 1
   const cartilla = await prisma.stampCard.create({
     data: { customerId: clienteId, venueId, cycle: n, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
@@ -91,10 +96,7 @@ async function combo() {
       venueId,
       rewardType: 'FREE_PRODUCT',
       rewardLabel: 'Pan y café',
-      parts: [
-        { tipo: 'PRODUCTO', productId: panId, nombre: 'Pan' },
-        { tipo: 'PRODUCTO', productId: cafeId, nombre: 'Café' },
-      ],
+      parts: parts as never,
     },
   })
   return { rewardId: r.id, version: r.createdAt.toISOString() }
@@ -296,6 +298,52 @@ describe('hz:a029cb6b:D26 · combo con tarjeta de regalo y un extra que subió c
     expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
   })
 
+  it('🔴 Codex r3 #4: baja la pieza que se regalaba y otra del mismo valor toma su lugar ⇒ no cobra otro total; recalculado, sí', async () => {
+    const categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Cafés', slug: `cafes-${SUF}` } })).id
+    const cafe = async (name: string) =>
+      (await prisma.product.create({ data: { venueId, categoryId, sku: `${SUF}-${name}`, name, type: 'REGULAR', price: D(60) } })).id
+    const [latte, moka] = [await cafe('Latte'), await cafe('Moka')]
+    const c = await combo([
+      { tipo: 'CATEGORIA', categoryId, productIds: [latte, moka], nombre: 'Cafés' },
+      { tipo: 'PRODUCTO', productId: cafeId, nombre: 'Café' },
+    ])
+    const t = await tarjeta(1000)
+    const catalogAt = new Date().toISOString()
+    const renglon = (productId: string, displayedUnitPrice: number) => ({ productId, quantity: 1, displayedUnitPrice, catalogAt })
+    const cuerpo = (precioDelLatte: number) => ({
+      staffId,
+      orderType: 'TAKEOUT' as const,
+      source: 'AVOQADO_ANDROID' as const,
+      customerId: clienteId,
+      items: [renglon(latte, precioDelLatte), renglon(moka, 6000), renglon(cafeId, 4000)],
+      stampRewardId: c.rewardId,
+      stampRewardVersion: c.version,
+      stampRewardPartsAware: true,
+      stampRewardComboAware: true,
+    })
+    const cotizada = (await cotizarComboEnVentaNueva(venueId, cuerpo(6000) as never)).desglose
+    expect(cotizada).toMatchObject({ totalCents: 6000, rewardCents: 10000 })
+    const antes = await premioDe(c.rewardId)
+
+    await prisma.product.update({ where: { id: latte }, data: { price: D(50) } })
+    const llave = `${SUF}-otra-pieza`.slice(-60)
+    await expect(pagar(cuerpo(6000), t.codigo, llave, 60, 10000)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'STAMP_COMBO_ONE_PAYMENT',
+    })
+    expect(await saldoDe(t.id)).toBe('1000.00')
+    expect(await premioDe(c.rewardId)).toEqual(antes)
+    expect(await prisma.order.count({ where: { venueId, externalId: `giftpay:${llave}` } })).toBe(0)
+
+    const nueva = (await cotizarComboEnVentaNueva(venueId, cuerpo(5000) as never)).desglose
+    expect(nueva).toMatchObject({ totalCents: 5000, rewardCents: 10000 })
+    await expect(pagar(cuerpo(5000), t.codigo, `${llave}-2`.slice(-60), 50, 10000)).resolves.toMatchObject({
+      amount: 50,
+      orderRemaining: 0,
+    })
+    expect(await saldoDe(t.id)).toBe('950.00')
+  })
+
   it('sin los precios vistos (caja anterior a D26): 409 de un solo pago; ni venta, ni débito, ni premio gastado', async () => {
     const { c, cuerpo } = await ventaConExtraQueSubio('Leches viejas')
     const t = await tarjeta(1000)
@@ -445,6 +493,17 @@ describe('hz:a029cb6b:D26 · cerrar un cobro con saldo en duda (Postgres real)',
     expect(await saldoDe(t.id)).toBe('1000.00')
     expect(await premioDe(c.rewardId)).toEqual(antes)
     expect(await prisma.order.count({ where: { venueId, externalId: `giftpay:${llave}` } })).toBe(0)
+  })
+
+  it('🔴 Codex r3 #3: el cierre no ocupa la llave de la cola sin red, ni al revés', async () => {
+    const deLaCola = (idempotencyKey: string) =>
+      prisma.posSyncIntent.create({ data: { venueId, deviceId: 'caja-a', type: 'PAY_CASH', idempotencyKey, status: 'ACKED' } })
+    const antes = `${SUF}-cola-antes`.slice(-60)
+    const despues = `${SUF}-cola-despues`.slice(-60)
+    await deLaCola(antes)
+    expect(await cerrarCobroConSaldo(venueId, antes, staffId)).toBeNull()
+    expect(await cerrarCobroConSaldo(venueId, despues, staffId)).toBeNull()
+    await expect(deLaCola(despues)).resolves.toBeTruthy()
   })
 
   it('ya cobrado: contesta ese cobro y no cierra nada', async () => {

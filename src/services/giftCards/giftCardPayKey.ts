@@ -13,6 +13,7 @@
  * ponytail: el sello es un Map en memoria de UNA instancia (sin Redis, `.claude/rules/una-sola-instancia.md`, punto 10); con varias
  * instancias, una tabla (venueId, llave, respuesta, venceEn) leída y escrita bajo el mismo candado.
  */
+import { createHash } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import AppError, { DescuentoDeCuentaSinPermisoError, GerenteQueAutorizoNoActivoError } from '@/errors/AppError'
 import { GiftCardError } from './giftCardErrors'
@@ -43,11 +44,13 @@ const cobroDeLaLlave = (tx: Prisma.TransactionClient, venueId: string, llave: st
 
 /**
  * hz:a029cb6b:D26: el cierre de una llave vive en la BASE (Codex r2 #1: en memoria se perdía al reiniciar o con dos procesos durante un
- * despliegue). Una fila de `PosSyncIntent`, que ya es única por negocio y llave; sin vencimiento. No es un intent de la cola sin red.
+ * despliegue). Una fila de `PosSyncIntent`, que ya es única por negocio y llave; sin vencimiento. No es un intent de la cola sin red: guarda
+ * la HUELLA de la llave, nunca la llave (Codex r3 #3: un efectivo de la cola con esa misma llave saldría «ya registrado» sin cobrarse).
  */
 export const TIPO_CIERRE_DE_LLAVE = 'GIFT_PAY_CLOSED'
+const huellaDelCierre = (llave: string) => createHash('sha256').update(`${TIPO_CIERRE_DE_LLAVE}:${llave}`).digest('base64url')
 const cierreDeLaLlave = (tx: Prisma.TransactionClient, venueId: string, llave: string) =>
-  tx.posSyncIntent.findFirst({ where: { venueId, idempotencyKey: llave, type: TIPO_CIERRE_DE_LLAVE }, select: { id: true } })
+  tx.posSyncIntent.findFirst({ where: { venueId, idempotencyKey: huellaDelCierre(llave) }, select: { id: true } })
 const cobroCerrado = () => new GiftCardError('GIFT_CARD_PAYMENT_CLOSED', 'Este cobro se cerró sin cobrarse. Cobra otra vez.', 409)
 
 /**
@@ -103,7 +106,14 @@ export async function cerrarLlaveDeCobro(
   if (await cobroDeLaLlave(tx, venueId, llave)) return false
   if (!(await cierreDeLaLlave(tx, venueId, llave)))
     await tx.posSyncIntent.create({
-      data: { venueId, deviceId: TIPO_CIERRE_DE_LLAVE, staffId, type: TIPO_CIERRE_DE_LLAVE, idempotencyKey: llave, status: 'ACKED' },
+      data: {
+        venueId,
+        deviceId: TIPO_CIERRE_DE_LLAVE,
+        staffId,
+        type: TIPO_CIERRE_DE_LLAVE,
+        idempotencyKey: huellaDelCierre(llave),
+        status: 'ACKED',
+      },
     })
   return true
 }

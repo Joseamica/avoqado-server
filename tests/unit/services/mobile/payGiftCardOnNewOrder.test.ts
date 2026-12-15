@@ -823,10 +823,11 @@ describe('giftCard.mobile · S5 un solo pago con el combo', () => {
       [{ unitPriceCents: unit, displayedUnitPriceCents: displayed }] as unknown as Parameters<typeof montoDelCobroConSaldoEnTx>[4]
     const ventaDelCombo = { stampRewardId: 'rw-1', stampRewardExpectedDiscount: 10000 } as any
 
-    it('combo con un precio que bajó: liquida el monto nuevo', async () => {
-      // La app sumó $950 con la lista vieja; la venta debe $900 tras el premio: se cobra $900.
-      const r = await montoDelCobroConSaldoEnTx(tx, 'venue-1', 'order-1', D(950), cambio(10500, 10000), ventaDelCombo, premio)
-      expect(r).toEqual(D(900))
+    it('🔴 hz:a029cb6b:D26: combo con un precio que bajó: 409 sin débito, como en efectivo (la caja vuelve a calcular y enseña el total)', async () => {
+      // La clienta vio $950; la venta ahora debe $900 tras el premio.
+      await expect(
+        montoDelCobroConSaldoEnTx(tx, 'venue-1', 'order-1', D(950), cambio(10500, 10000), ventaDelCombo, premio),
+      ).rejects.toMatchObject({ statusCode: 409, code: 'STAMP_COMBO_ONE_PAYMENT' })
     })
 
     it('combo con un precio que subió: 409 sin débito', async () => {
