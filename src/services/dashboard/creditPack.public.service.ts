@@ -29,14 +29,21 @@ import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
-import { buildCreditPackSnapshot, CreditPackSnapshotSchema, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
+import {
+  buildCreditPackSnapshot,
+  CREDIT_PACK_LINE_HELD,
+  CreditPackSnapshotSchema,
+  type CreditPackSnapshot,
+} from '@/services/shared/creditPacksOnPaidOrder'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 
 /**
  * hz:e681e423:D1: la foto de lo que se cobra viaja en la metadata de la sesión de Stripe, en trozos ASCII de ≤ 500
  * caracteres (el tope de Stripe por valor). Si la dueña edita el paquete mientras la clienta paga, se entrega lo que vio.
- * ponytail: Stripe acepta 50 llaves; ~40 productos caben en ~10 trozos. Si un paquete llega a no caber, guardar la foto
- * en una fila propia al abrir el pago y mandar sólo su id.
+ * ponytail: Stripe acepta 50 llaves por sesión: caben ~250 productos. Un paquete más grande abre el pago SIN foto y se entrega
+ * el vigente, como antes (Codex r1 #3). Si alguno llega a eso, guardar la foto en una fila propia y mandar sólo su id.
  */
+const LLAVES_DE_STRIPE = 50
 const FOTO_EN_STRIPE = 'packFoto'
 function fotoEnMetadata(foto: CreditPackSnapshot): Record<string, string> {
   const s = Buffer.from(JSON.stringify(foto)).toString('base64url')
@@ -295,10 +302,11 @@ export async function createCheckoutSession(
     etiqueta: 'createCheckoutSession',
   })
 
-  const pack = await prisma.creditPack.findFirst({
-    where: { id: packId, venueId, active: true },
-    include: { items: true },
-  })
+  // Codex r1 #2: cabecera (precio) y renglones (la foto) en UNA foto de la base; Prisma los lee en dos consultas.
+  const pack = await prisma.$transaction(
+    tx => tx.creditPack.findFirst({ where: { id: packId, venueId, active: true }, include: { items: true } }),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  )
 
   if (!pack) {
     throw new NotFoundError('Paquete no encontrado o no disponible')
@@ -376,6 +384,21 @@ export async function createCheckoutSession(
   // connected account — this also lets us drop the platform Product/Price
   // caching entirely. `application_fee_amount` routes Avoqado's cut back to the
   // platform; the rest settles in the venue's own Stripe balance.
+  const datos: Record<string, string> = {
+    type: 'credit_pack_purchase',
+    venueId,
+    packId: pack.id,
+    ecommerceMerchantId: merchant.id,
+    ...(sessionCustomerId ? { customerId: sessionCustomerId } : {}),
+    ...(identity?.source ? { source: identity.source } : {}),
+    ...(phone ? { customerPhone: phone } : {}),
+    ...(email ? { customerEmail: email } : {}),
+  }
+  const trozos = fotoEnMetadata(fotoDelPaquete)
+  const cabe = Object.keys(datos).length + Object.keys(trozos).length <= LLAVES_DE_STRIPE
+  if (!cabe) logger.warn('[CREDIT PACK] La foto del paquete no cabe en la sesión de Stripe: se entregará el vigente', { venueId, packId })
+  const metadata = cabe ? { ...datos, ...trozos } : datos
+
   const session = await stripe.checkout.sessions.create(
     {
       mode: 'payment',
@@ -397,17 +420,7 @@ export async function createCheckoutSession(
         },
       ],
       payment_intent_data: { application_fee_amount: applicationFeeAmount },
-      metadata: {
-        type: 'credit_pack_purchase',
-        venueId,
-        packId: pack.id,
-        ecommerceMerchantId: merchant.id,
-        ...(sessionCustomerId ? { customerId: sessionCustomerId } : {}),
-        ...(identity?.source ? { source: identity.source } : {}),
-        ...(phone ? { customerPhone: phone } : {}),
-        ...(email ? { customerEmail: email } : {}),
-        ...fotoEnMetadata(fotoDelPaquete),
-      },
+      metadata,
       ...(email ? { customer_email: email } : {}),
       success_url: successUrl,
       cancel_url: cancelUrl,
@@ -853,9 +866,13 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
             })
           : []
       const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
+      // Codex r1 #4: un producto de la foto que ya no existe en este negocio (borrado de verdad) tumbaría la entrega entera y
+      // Stripe reintentaría sin fin. Se entrega lo demás y se abre un caso de dinero. Sin foto, los renglones vigentes existen.
+      const faltan = fotoCobrada ? entregar.items.filter(i => !itemNameById.has(i.productId)) : []
+      const aEntregar = faltan.length ? entregar.items.filter(i => itemNameById.has(i.productId)) : entregar.items
       const foto: FotoDelRecibo = {
         packName: entregar.name,
-        items: entregar.items.map(it => ({
+        items: aEntregar.map(it => ({
           name: it.productId ? (itemNameById.get(it.productId) ?? 'Servicio') : 'Servicio',
           qty: it.quantity,
           unlimited: !!it.unlimited,
@@ -878,9 +895,25 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         },
       })
 
+      if (faltan.length) {
+        await abrirCasos(tx, [
+          {
+            category: CREDIT_PACK_LINE_HELD,
+            key: `checkout:${checkoutSessionId}`,
+            venueId,
+            amount: amountPaid,
+            expectedState: { checkoutSessionId, creditPackId: pack.id, purchaseId: newPurchase.id },
+            observedState: {
+              motivo: 'un producto del paquete pagado en línea ya no existe en el negocio: se entregó lo demás',
+              faltan: faltan.map(i => ({ productId: i.productId, quantity: i.quantity })),
+            },
+          },
+        ])
+      }
+
       // Create item balances and transactions
-      const vivos = await renglonesVivos(tx, entregar.items)
-      for (const item of entregar.items) {
+      const vivos = await renglonesVivos(tx, aEntregar)
+      for (const item of aEntregar) {
         const balance = await tx.creditItemBalance.create({
           data: {
             creditPackPurchaseId: newPurchase.id,
