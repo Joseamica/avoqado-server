@@ -69,7 +69,7 @@ export async function paquetesVendiblesEnTienda(
   if (ids && ids.length === 0) return out
   const venue = await db.venue.findUnique({ where: { id: venueId }, select: { currency: true } })
   if (!venue) return out
-  const packs = await db.creditPack.findMany({
+  const leidos = await db.creditPack.findMany({
     where: {
       venueId,
       active: true,
@@ -81,9 +81,11 @@ export async function paquetesVendiblesEnTienda(
     },
     select: PAQUETE_DE_LA_TIENDA_SELECT,
     orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
-    take: ids ? ids.length : MAX_CANDIDATOS,
+    // Uno de más: sólo así se sabe si de verdad quedó alguno fuera.
+    take: ids ? ids.length : MAX_CANDIDATOS + 1,
   })
-  let recortada = packs.length === MAX_CANDIDATOS
+  const packs = leidos.slice(0, MAX_CANDIDATOS)
+  let recortada = leidos.length > packs.length
   for (const pack of packs) {
     if (!facturaUniforme(pack.items)) continue
     let snapshotBase: CreditPackSnapshot

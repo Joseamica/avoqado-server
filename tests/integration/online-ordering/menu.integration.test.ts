@@ -318,6 +318,17 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       clearPublicMenuCache()
       return getPublicMenu(venueId!)
     }
+    /** La carta y SÓLO sus avisos de recorte: el logger es de todos, y otro módulo puede avisar de lo suyo a media prueba. */
+    const cartaYRecortes = async () => {
+      const warn = jest.spyOn(logger, 'warn')
+      try {
+        logger.warn('otro módulo avisa de lo suyo')
+        const ids = (await cartaNueva()).paquetes?.map(p => p.id) ?? []
+        return { ids, recortes: warn.mock.calls.filter(([m]) => String(m).includes('la carta no enseña todos los paquetes')) }
+      } finally {
+        warn.mockRestore()
+      }
+    }
 
     beforeAll(async () => {
       const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId: venueId! }, select: { id: true } })
@@ -382,17 +393,23 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       expect(carta.paquetes?.map(p => p.id)).not.toContain(conTopeId)
     })
 
-    it('100 paquetes sin factura completa van antes en el orden: el vendible sale igual; sin recorte no se avisa', async () => {
+    it('499 paquetes sin factura completa van antes en el orden: el vendible sale igual y no se avisa; con uno más ya se recorta, y se avisa', async () => {
       await ajustes(false)
-      const aviso = jest.spyOn(logger, 'warn')
-      await prisma.creditPack.createMany({
-        data: Array.from({ length: 100 }, (_, i) => ({ venueId: venueId!, name: `Sin productos ${i}`, price: 500, displayOrder: -1 })),
-      })
+      const sinProductos = (cuantos: number) =>
+        prisma.creditPack.createMany({
+          data: Array.from({ length: cuantos }, (_, i) => ({
+            venueId: venueId!,
+            name: `Sin productos ${i}`,
+            price: 500,
+            displayOrder: -1,
+          })),
+        })
+      await sinProductos(499)
       try {
-        expect((await cartaNueva()).paquetes?.map(p => p.id)).toEqual([vendibleId])
-        expect(aviso).not.toHaveBeenCalled()
+        expect(await cartaYRecortes()).toEqual({ ids: [vendibleId], recortes: [] })
+        await sinProductos(1)
+        expect((await cartaYRecortes()).recortes).toEqual([[expect.any(String), { leidos: 500, enseñados: 0 }]])
       } finally {
-        aviso.mockRestore()
         await prisma.creditPack.deleteMany({ where: { venueId: venueId!, displayOrder: -1 } })
       }
     })
@@ -419,14 +436,12 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
         take: 101,
       })
       await prisma.creditPackItem.createMany({ data: extras.map(e => ({ creditPackId: e.id, productId, quantity: 5 })) })
-      const aviso = jest.spyOn(logger, 'warn')
       try {
-        expect((await cartaNueva()).paquetes?.map(p => p.id)).toEqual([vendibleId, ...extras.slice(0, 99).map(e => e.id)])
-        expect(aviso.mock.calls).toEqual([
-          [expect.stringContaining('la carta no enseña todos los paquetes'), { leidos: 102, enseñados: 100 }],
-        ])
+        expect(await cartaYRecortes()).toEqual({
+          ids: [vendibleId, ...extras.slice(0, 99).map(e => e.id)],
+          recortes: [[expect.any(String), { leidos: 102, enseñados: 100 }]],
+        })
       } finally {
-        aviso.mockRestore()
         await prisma.creditPackItem.deleteMany({ where: { creditPackId: { in: extras.map(e => e.id) } } })
         await prisma.creditPack.deleteMany({ where: { id: { in: extras.map(e => e.id) } } })
       }

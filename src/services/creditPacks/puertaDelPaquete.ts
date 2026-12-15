@@ -23,6 +23,7 @@ import {
   type DondeIr,
   type PermisoDeReembolso,
 } from '@/services/shared/destinoDelReembolso'
+import { articulosDeLaDevolucion } from '@/services/shared/devolucionQuitaLealtad'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
 import { VIGENCIA_DE_LA_LLAVE_MS } from '@/services/shared/llaveDelDescuentoDeMesa'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
@@ -334,6 +335,8 @@ export async function estadoDelPaqueteEnElFolio(p: {
       ).map(fila => leerCobro(fila, completadas, soloSaldoEfectivo(ajustes?.storeCreditOnly)))
 
       const renglones = estado.renglones.map(r => r.orderItemId)
+      const nombraUnPaquete = (processorData: Prisma.JsonValue) =>
+        (articulosDeLaDevolucion(processorData) ?? []).some(i => renglones.includes(i.orderItemId))
       const compras = new Map(
         (
           await tx.creditPackPurchase.findMany({
@@ -401,12 +404,13 @@ export async function estadoDelPaqueteEnElFolio(p: {
                 faltanteCents: estado.faltanteCents,
                 conservadoVentaCents: estado.conservadoVentaCents,
                 pideCents: estado.pideCents,
-                // Las que bajaron lo conservado sin pasar por el tope: la terminal y «Ya se devolvió por fuera» (la pura propina no lo baja).
+                // Lo que causó el faltante: la venta que devolvió la terminal o que se anotó «por fuera», sin su propina. Lo devuelto por el
+                // renglón de un paquete no lo causó: sale con su paquete.
                 evidencia: completadas
-                  .filter(d => (d.deLaTerminal || d.porFuera) && d.ventaCents > 0)
+                  .filter(d => (d.deLaTerminal || d.porFuera) && d.ventaCents > 0 && !nombraUnPaquete(d.fila.processorData))
                   .map(d => ({
                     refundPaymentId: d.fila.id,
-                    amountCents: d.amountCents,
+                    amountCents: d.ventaCents,
                     at: d.at,
                     terminal: d.fila.terminal?.name ?? null,
                     last4: ultimosCuatro(d.fila.maskedPan),

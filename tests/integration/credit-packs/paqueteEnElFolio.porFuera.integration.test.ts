@@ -702,7 +702,7 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
       expect(visto.devolucionesDelFolio.map(d => d.refundPaymentId)).toEqual([soloPropina, porFuera])
       const laDeFuera = {
         refundPaymentId: porFuera,
-        amountCents: 32000,
+        amountCents: 30000, // sin los $20 de propina: lo que bajó lo conservado
         at: expect.any(String),
         terminal: null,
         last4: null,
@@ -715,11 +715,15 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
         message: 'Ya salió dinero de este paquete: resuélvelo en el caso del folio.',
       })
 
+      // La terminal reparte sus $100 entre la venta ($600) y la propina ($40) de ese cobro: de venta son $93.75.
       const r = await terminal(f, 10000)
-      expect((await hoja(f)).caso!.evidencia).toEqual([
+      const caso = (await hoja(f)).caso!
+      expect(caso.evidencia).toEqual([
         laDeFuera,
-        { refundPaymentId: r.id, amountCents: 10000, at: expect.any(String), terminal: 'Terminal 2', last4: '4242', origen: 'TERMINAL' },
+        { refundPaymentId: r.id, amountCents: 9375, at: expect.any(String), terminal: 'Terminal 2', last4: '4242', origen: 'TERMINAL' },
       ])
+      // Lo que conserva la cuenta más la evidencia es lo que se cobró de venta: $1,100.
+      expect(caso.conservadoVentaCents + caso.evidencia.reduce((s, e) => s + e.amountCents, 0)).toBe(110000)
     })
 
     it('la captura que retira el paquete deja en 0 lo que el negocio había absorbido', async () => {
@@ -779,10 +783,10 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
         expect((caso.observedState as any).historial).toEqual([])
         const visto = (await hoja(f)).caso!
         expect(visto).toMatchObject({ faltanteCents: 20000, conservadoVentaCents: 80000, pideCents: 100000 })
-        // Los dos asientos de la captura bajaron lo conservado: el del paquete A también.
+        // Lo del propio paquete A no causó el faltante: no es evidencia. «Lo demás» sí.
         expect(visto.evidencia.map(e => [e.origen, e.amountCents])).toEqual([
           ['TERMINAL', 60000],
-          ...[comprobante.paquetes, comprobante.loDemas].flatMap(c => (c ? [['POR_FUERA', c]] : [])),
+          ...(comprobante.loDemas ? [['POR_FUERA', comprobante.loDemas]] : []),
         ])
       }
     })

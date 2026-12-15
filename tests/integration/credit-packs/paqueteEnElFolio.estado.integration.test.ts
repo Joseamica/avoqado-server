@@ -594,6 +594,15 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       expect(sinCobros).toMatchObject({ caso: null, avisos: [], devolucionesDelFolio: [] })
     })
 
+    it('la evidencia dice cuánto de la venta se devolvió, sin la propina de esa devolución', async () => {
+      const f = await folio({ cobros: [{ ...TARJETA_TPV(), tipAmount: D(50) }] })
+      const r = await devolucion(f, 1000, { processor: 'angelpay', tipAmount: D(-50) })
+      const e = await leer(f)
+      expect(e.caso!.evidencia.map(d => [d.refundPaymentId, d.amountCents])).toEqual([[r.id, 100000]])
+      // La lista de devoluciones del folio sí trae el total, como siempre.
+      expect(e.devolucionesDelFolio[0].amountCents).toBe(105000)
+    })
+
     it('la terminal devuelve $100: sin caso, con su aviso; ya quitado, no sale', async () => {
       const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
       await terminal(f, 10000)

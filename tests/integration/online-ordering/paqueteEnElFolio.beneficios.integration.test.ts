@@ -366,6 +366,33 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
     }
   })
 
+  it('el paquete cambió Y el premio elegido ya se usó en otro pedido → PACK_CHANGED con la cotización sin el premio, y lo dice (descartados)', async () => {
+    const c = await clienta({ premio: { tipo: 'PERCENTAGE', valor: 10 } })
+    const items = await visto(c, [shake, paquete])
+    expect((await pedir(c, [shake], '90.00', { premioId: c.premioId })).status).toBe(201)
+    await prisma.creditPackItem.updateMany({ where: { creditPackId: packId }, data: { quantity: 5 } })
+    try {
+      const r = await pedir(c, items, '1090.00', { premioId: c.premioId })
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({
+        code: 'PACK_CHANGED',
+        final: true,
+        details: {
+          quote: {
+            ok: true,
+            total: 1100,
+            beneficios: { calculados: true },
+            aplicados: [],
+            descartados: ['PREMIO'],
+            packs: [{ packContents: { sessions: 5 } }],
+          },
+        },
+      })
+    } finally {
+      await prisma.creditPackItem.updateMany({ where: { creditPackId: packId }, data: { quantity: 10 } })
+    }
+  })
+
   it('«Producto gratis» sin producto asignado no elige el paquete al ofrecer ni al canjear', async () => {
     const c = await clienta({ premio: { tipo: 'FREE_PRODUCT' } })
     // Al ofrecer: cae en el shake, esté donde esté en el carrito.

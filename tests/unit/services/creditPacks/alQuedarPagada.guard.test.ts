@@ -63,8 +63,9 @@ describe('alQuedarPagadaEnTx: la única puerta de «la cuenta quedó pagada»', 
    * parcial cuyos renglones dicen todos `creditPackId: null` salta la entrega, y las clases no llegan hasta la pasada de la noche.
    */
   const COMPLETA = 'lee todos los renglones de la cuenta'
+  const CON_TOPE = 'lee todos: si pasan del tope, lanza antes de llamar'
   const LISTA_REVISADA: Array<[sitio: string, porQue: string]> = [
-    ['src/services/b4bit/b4bit.service.ts#settleOrderForConfirmedCryptoPayment', COMPLETA],
+    ['src/services/b4bit/b4bit.service.ts#settleOrderForConfirmedCryptoPayment', CON_TOPE],
     ['src/services/dashboard/customer.dashboard.service.ts#settleCustomerBalance', COMPLETA],
     ['src/services/dashboard/order.dashboard.service.ts#settleOrder', COMPLETA],
     ['src/services/dashboard/manualPayment.service.ts#createManualPayment', COMPLETA],
@@ -75,7 +76,7 @@ describe('alQuedarPagadaEnTx: la única puerta de «la cuenta quedó pagada»', 
       'src/services/delivery-channels/core/deliveryOrderIngestion.service.ts#ingestDeliveryOrder',
       'PARCIAL a propósito (sin el envío): un pedido de reparto nunca trae paquete',
     ],
-    ['src/services/exchanges/exchangeSettle.ts#exchangeSalePostingInTx', 'lee todos: si pasan del tope, lanza antes de llamar'],
+    ['src/services/exchanges/exchangeSettle.ts#exchangeSalePostingInTx', CON_TOPE],
     ['src/services/mobile/order.mobile.service.ts#registrarAbonoEnTx', COMPLETA],
     [
       'src/services/mobile/order.mobile.service.ts#registrarAbonoEnTx',
