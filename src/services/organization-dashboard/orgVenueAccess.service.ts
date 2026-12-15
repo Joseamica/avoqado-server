@@ -37,8 +37,8 @@ async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, gra
   await lockSeatCap(tx, [venueId])
   // El conteo ANTES de ver quién ya está: si alguien se da de baja entre las dos lecturas, se cuenta de más, nunca de menos.
   // `canAddSeat` y no el de lote: aquí llegan VARIAS personas a UNA sucursal, y el tope se compara contra todas juntas.
-  // TODO(hz:fcd47470:D2, SERVIDOR #1140): al unirse, `canAddSeat(venueId, { db: tx })` para contar por esta transacción.
-  const { cap, current } = await canAddSeat(venueId)
+  // Por esta transacción: con el cliente global, muchas altas esperando el candado agotaban las conexiones (hz:fcd47470:D2).
+  const { cap, current } = await canAddSeat(venueId, { db: tx })
   if (cap === null) return
   const ids = grants.map(g => g.staffId)
   const yaEstan = await tx.staffVenue.findMany({
