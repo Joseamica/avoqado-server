@@ -7,7 +7,8 @@
     "src/services/master-catalog/catalogImportReviewLines.service.ts": "Invariantes internas de la importación del catálogo",
     "src/services/master-catalog/catalogExport.service.ts": "Invariantes internas de la exportación del catálogo",
     "src/jobs/playtelecomEventSimReassignment.job.ts": "Tarea interna de una sola vez; nadie del negocio la ve",
-    "src/config/swagger.ts": "Documentación técnica de la API"
+    "src/config/swagger.ts": "Documentación técnica de la API",
+    "src/jobs/venue-commission-settlement.job.ts": "Reporte de liquidación que sólo recibe Avoqado; su Excel conserva los nombres de pestaña y columnas"
   },
   "textos": [
     {
