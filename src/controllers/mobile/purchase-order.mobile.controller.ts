@@ -258,6 +258,8 @@ export const receiveStock = async (req: Request, res: Response, next: NextFuncti
         itemId: item.purchaseOrderItemId || item.itemId,
         receivedQuantity: Number(cantidad) || 0,
         quantityReceivedBefore: item.quantityReceivedBefore ?? undefined,
+        // «Pesar en báscula» (CEDIS, hz:8c61d087:D1): opcional, una por captura; el servicio las revisa contra su renglón.
+        pesadas: item.pesadas ?? undefined,
       }
     })
 

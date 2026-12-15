@@ -3,19 +3,28 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
-import { issueConfirmation, validConfirmation } from '../confirmation'
+import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
 import { mismoNombre } from '../../utils/mismoNombre'
-import { createSupplier, getSuppliersPage, updateSupplier } from '@/services/dashboard/supplier.service'
-import prisma from '@/utils/prismaClient'
-import { CreateSupplierSchema } from '@/schemas/dashboard/inventory.schema'
 import {
+  createSupplier,
+  createSupplierPricing,
+  getSuppliersPage,
+  tarifaVigente,
+  updateSupplier,
+} from '@/services/dashboard/supplier.service'
+import prisma from '@/utils/prismaClient'
+import { CreateSupplierSchema, costoQueSeGuarda } from '@/schemas/dashboard/inventory.schema'
+import {
+  cerrarLoQueFalta,
   datosDelCorreoDeLaOrden,
   getPurchaseOrders,
   getPurchaseOrder,
   incluirParaElCorreo,
+  type VistaPreviaDelCierre,
 } from '@/services/dashboard/purchaseOrder.service'
+import { pendientesDe } from '@/services/shared/cerrarLoQueFalta'
 import { pedidoEnOrdenesAbiertas } from '@/services/dashboard/purchaseOrderOnOrder.service'
 import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages } from '@/services/dashboard/autoReorderDispatch.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
@@ -24,6 +33,9 @@ import { PurchaseOrderStatus } from '@prisma/client'
 import { costosSugeridosDeCompra, MAX_ARTICULOS_POR_CONSULTA } from '@/services/shared/costoSugeridoDeCompra'
 import { correoDeLaOrden, mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
 import AppError from '@/errors/AppError'
+import { Decimal } from '@prisma/client/runtime/library'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
+import { existingId } from '@/schemas/common/existingId.schema'
 
 // Procurement (suppliers + purchase orders) is part of inventory — gate it exactly like the
 // other inventory READ tools: the PREMIUM INVENTORY_TRACKING feature. Reads, so venue-scoped
@@ -292,6 +304,82 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     },
   )
 
+  // D2 (hz:b3f543f2:D2): el precio de compra de UN proveedor para UN insumo, el que usa el reorden automático. Lo mismo
+  // que el renglón de precio del editor de insumos del panel: sólo se cambia la tarifa que se vio; la programada no se toca.
+  server.tool(
+    'set_supplier_price',
+    'Set what ONE supplier charges for ONE raw material (ingredient), per the raw material base unit. It is the price automatic reorder uses (a manual purchase order keeps the price typed on it); it does not change the raw material cost. Get exact ids with list_suppliers and list_raw_materials. Shows the current → new price, then confirm with the returned arguments and token. If someone changed that price after the preview it is not overwritten: ask for a new preview. A price scheduled for a future date is kept. Requires inventory:create, mcp:write and PREMIUM (INVENTORY_TRACKING).',
+    {
+      venueId: z.string().min(1),
+      supplierId: z.string().min(1),
+      rawMaterialId: z.string().min(1),
+      pricePerUnit: costoQueSeGuarda('El precio debe ser mayor a $0').describe('Pesos per raw material base unit'),
+      expectedPricingId: z.string().optional(),
+      confirm: z.boolean().optional(),
+    },
+    async ({ venueId, supplierId, rawMaterialId, pricePerUnit, expectedPricingId, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:create', venueId) // la misma que la ruta del panel
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      const [supplier, rawMaterial] = await Promise.all([
+        prisma.supplier.findFirst({ where: { id: supplierId, venueId, deletedAt: null }, select: { name: true } }),
+        prisma.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, deletedAt: null }, select: { name: true, unit: true } }),
+      ])
+      if (!supplier) return text({ ok: false, needsInput: true, error: 'No encontré ese proveedor en esta sucursal. Usa list_suppliers.' })
+      if (!rawMaterial)
+        return text({ ok: false, needsInput: true, error: 'No encontré ese insumo en esta sucursal. Usa list_raw_materials.' })
+      const vigente = await prisma.supplierPricing.findFirst({
+        where: { supplierId, rawMaterialId, ...tarifaVigente(new Date()) },
+        orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
+        select: { id: true, pricePerUnit: true, unit: true },
+      })
+      const version = vigente?.id ?? 'sin-precio'
+      const change = {
+        from: vigente ? { pricePerUnit: num(vigente.pricePerUnit), unit: vigente.unit } : null,
+        to: { pricePerUnit, unit: rawMaterial.unit },
+      }
+      if (!confirm)
+        return text({
+          ok: true,
+          requiresConfirmation: true,
+          expectedPricingId: version,
+          venueId,
+          supplierId,
+          rawMaterialId,
+          change,
+          message: `Cambiar lo que cobra "${supplier.name}" por "${rawMaterial.name}". Confirma los valores mostrados.`,
+        })
+      const stale = () => text({ ok: false, needsInput: true, error: 'Ese precio cambió desde la vista previa. Solicita una nueva.' })
+      // Codex r1 #6: si la confirmación anterior sí se guardó y se perdió la respuesta, ya vale lo pedido: no hay nada que repetir.
+      // Se compara como lo guarda la columna, a 8 decimales (Codex r2 #6).
+      const yaQuedo =
+        vigente?.unit === rawMaterial.unit &&
+        new Decimal(vigente.pricePerUnit).eq(new Decimal(pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD))
+      if (expectedPricingId !== version) return yaQuedo ? text({ ok: true, venueId, supplierId, rawMaterialId, change }) : stale()
+      try {
+        await createSupplierPricing(
+          venueId,
+          supplierId,
+          {
+            rawMaterialId,
+            pricePerUnit,
+            unit: rawMaterial.unit,
+            minimumQuantity: 1,
+            effectiveFrom: new Date().toISOString(),
+            // La tarifa que se vio, o null si no tenía: el SERVIDOR lo comprueba dentro de su candado (Codex r1 #8).
+            replacesPricingId: vigente?.id ?? null,
+          },
+          { staffId: scope.staffId, source: 'customer-mcp' },
+        )
+      } catch (error) {
+        if ((error as { code?: string }).code === 'SUPPLIER_PRICE_CHANGED') return stale()
+        throw error
+      }
+      return text({ ok: true, venueId, supplierId, rawMaterialId, change })
+    },
+  )
+
   server.tool(
     'identify_supplier_invoice_line',
     'Identify ONE supplier invoice line using the exact raw material OR resale product id selected by the operator. Optionally confirm the purchase unit or an existing purchase presentation. A box needs its actual presentation; never assume one box equals one base unit. The supplier code remembers the chosen item and presentation for future XMLs. Requires inventory:update, mcp:write and Premium inventory plus CFDI.',
@@ -346,19 +434,30 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       const { previewSupplierInvoiceInventory, confirmSupplierInvoiceInventory } = await import(
         '../../services/dashboard/supplierInvoiceInventory.service'
       )
+      // La huella de la revisión (review.confirmationToken) no lleva firma: el panel da la misma. El asistente confirma con un token
+      // firmado para ESTA persona, que vence y está atado a la huella que se vio; si la factura cambió, la huella es otra (hz:02084675:D1).
+      const firmado = (huella: string) => ({ venueId, invoiceId, includeIeps, huella })
       if (!confirmed || !confirmationToken) {
         const review = await previewSupplierInvoiceInventory(venueId, invoiceId, includeIeps)
         return text({
           ok: false,
           requiresConfirmation: true,
           review,
+          confirmationToken: issueConfirmation(scope, 'supplier_invoice_inventory', firmado(review.confirmationToken)),
           message:
             review.action === 'PREPARE'
               ? `Confirma los artículos, unidades y costos. ${review.supplierWillBeCreated ? `El proveedor se registrará automáticamente con el RFC ${review.supplierRfc} del XML. ` : ''}Se creará una compra pendiente de autorización; todavía no se sumará inventario.`
               : 'Confirma las cantidades base y costos mostrados. La mercancía se sumará una sola vez al inventario.',
         })
       }
-      const result = await confirmSupplierInvoiceInventory(venueId, invoiceId, confirmationToken, scope.staffId, includeIeps)
+      const vigente = await previewSupplierInvoiceInventory(venueId, invoiceId, includeIeps)
+      if (!validConfirmation(confirmationToken, scope, 'supplier_invoice_inventory', firmado(vigente.confirmationToken))) {
+        return text({
+          ok: false,
+          error: `La vista previa venció (dura ${CONFIRMATION_TTL / 60} minutos), no es de esta factura o la compra cambió desde que se vio. Pide una vista previa nueva y confírmala tal cual.`,
+        })
+      }
+      const result = await confirmSupplierInvoiceInventory(venueId, invoiceId, vigente.confirmationToken, scope.staffId, includeIeps)
       await auditMcpWrite(scope, {
         venueId,
         action: 'SUPPLIER_INVOICE_INVENTORY_CONFIRMED',
@@ -646,8 +745,10 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             unit: string
             presentationName?: string | null
             presentationFactor?: unknown
+            weighedAt?: Date | null
             quantityOrdered: unknown
             quantityReceived: unknown
+            quantityOrderedOriginal?: unknown
             receiveStatus: string
             unitPrice: unknown
             total: unknown
@@ -695,8 +796,17 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             // "50" sin saber 50 de QUÉ, y el precio parece 360 por pieza.
             purchaseUnit: it.presentationName ?? null,
             baseUnitsPerPurchaseUnit: it.presentationFactor != null ? num(it.presentationFactor) : null,
+            // Recibido pesando (cajas que cuentan, kilos que pagan): desde esa fecha lo que entró al inventario es el peso real de
+            // báscula, no cajas × baseUnitsPerPurchaseUnit (que queda como el estimado de la orden).
+            weighedAt: it.weighedAt?.toISOString() ?? null,
             quantityOrdered: num(it.quantityOrdered),
             quantityReceived: num(it.quantityReceived),
+            // «Cerrar lo que falta» (hz:5e629f81:D1): lo pedido al principio (null si nunca se cerró) y cuánto se cerró sin llegar.
+            quantityOrderedOriginal: num(it.quantityOrderedOriginal),
+            quantityClosed:
+              it.quantityOrderedOriginal == null
+                ? 0
+                : Number(new Decimal(String(it.quantityOrderedOriginal)).sub(String(it.quantityOrdered)).toFixed(3)),
             receiveStatus: it.receiveStatus, // PENDING | PARTIAL | RECEIVED …
             unitPrice: num(it.unitPrice), // pesos
             total: num(it.total), // pesos
@@ -722,6 +832,81 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const articulos = await costosSugeridosDeCompra(prisma, venueId, supplierId ?? null, ids)
       return text({ ok: true, venueId, supplierId: supplierId ?? null, articulos })
+    },
+  )
+
+  // «Cerrar lo que falta» (hz:5e629f81:D1): el proveedor ya no va a mandar lo que falta de una orden «Parcial». Dos pasos: la vista
+  // previa dice qué renglones y cómo queda el total; la confirmación cierra EXACTAMENTE eso (renglones, versión y número de operación
+  // de la vista previa, firmados en el previewToken), nunca vuelve a resolver «todos».
+  server.tool(
+    'close_purchase_order_remaining',
+    'Close what is still missing on a partially received purchase order when the supplier will not send the rest: each chosen line keeps only what arrived, the order total goes down to what arrived and the order becomes received; stock does not change and the supplier report keeps what was originally ordered. Preview first (omit itemIds to preview every pending line), then pass confirm:true with the itemIds, version, operationId and previewToken from that preview. Amounts in pesos.',
+    {
+      venueId: z.string().cuid(),
+      purchaseOrderId: z.string().cuid(),
+      itemIds: z.array(existingId()).min(1).max(1000).optional(),
+      version: z.string().datetime().optional(),
+      operationId: z.string().uuid().optional(),
+      previewToken: z.string().optional(),
+      confirm: z.boolean().optional(),
+    },
+    async ({ venueId, purchaseOrderId, itemIds, version, operationId, previewToken, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:update', venueId)
+      guard.requirePermission('mcp:write', venueId)
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const tool = 'close_purchase_order_remaining'
+      // Como `resend_purchase_order_email`: `confirm` sin la vista previa firmada vuelve a enseñar la vista previa.
+      if (confirm && previewToken) {
+        const args = { venueId, purchaseOrderId, itemIds: [...(itemIds ?? [])].sort(), version, operationId }
+        if (!itemIds || !version || !operationId || !validConfirmation(previewToken, scope, tool, args)) {
+          return text({ ok: false, error: 'Falta la vista previa de este cierre o ya venció. Pide la vista previa otra vez.' })
+        }
+        // La bitácora la escribe el servicio en la MISMA transacción del cierre, con el origen del MCP; un reintento con el mismo número
+        // devuelve lo guardado sin escribir otra (Codex r3 #6: antes la herramienta agregaba una segunda fila en cada confirmación).
+        const order = (await cerrarLoQueFalta(
+          venueId,
+          purchaseOrderId,
+          { itemIds, version, operationId },
+          scope.staffId,
+          await mcpProvenance(scope),
+        )) as { id: string; orderNumber: string; status: string; total: unknown }
+        return text({ ok: true, purchaseOrderId, orderNumber: order.orderNumber, status: order.status, total: num(order.total) })
+      }
+
+      const po = await getPurchaseOrder(venueId, purchaseOrderId)
+      if (!po) return text({ ok: false, error: `No encontré la orden de compra "${purchaseOrderId}" en este local.` })
+      const items = (po as unknown as { items: Parameters<typeof pendientesDe>[0]['items'] }).items
+      const elegidos = itemIds ?? pendientesDe({ items } as Parameters<typeof pendientesDe>[0]).map(i => i.id)
+      if (elegidos.length === 0) return text({ ok: false, error: 'Esta orden no tiene renglones pendientes por cerrar.' })
+      const { vistaPrevia } = (await cerrarLoQueFalta(venueId, purchaseOrderId, {
+        itemIds: elegidos,
+        version: po.updatedAt.toISOString(),
+        dryRun: true,
+      })) as { vistaPrevia: VistaPreviaDelCierre }
+      const key = randomUUID()
+      const args = { venueId, purchaseOrderId, itemIds: [...vistaPrevia.itemIds].sort(), version: vistaPrevia.version, operationId: key }
+      const pesos = (n: number) => `$${n.toFixed(2)}`
+      return text({
+        ok: false,
+        requiresConfirmation: true,
+        purchaseOrderId,
+        itemIds: args.itemIds,
+        version: args.version,
+        operationId: key,
+        previewToken: issueConfirmation(scope, tool, args),
+        preview: [
+          `${po.orderNumber} · Cerrar lo que falta:`,
+          ...vistaPrevia.renglones.map(r =>
+            r.tipo === 'descartado'
+              ? `${r.nombre}: ya marcado, no se paga (${pesos(r.importeAntes)} → ${pesos(r.importeDespues)})`
+              : `${r.nombre}: ${r.pedido} → ${r.recibido} ${r.unidad} (se cierra ${r.cerrado})`,
+          ),
+          `Total: ${pesos(vistaPrevia.totalAntes)} → ${pesos(vistaPrevia.totalDespues)}`,
+        ].join('\n'),
+      })
     },
   )
 }

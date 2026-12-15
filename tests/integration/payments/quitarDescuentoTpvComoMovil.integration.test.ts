@@ -109,20 +109,22 @@ const manual = (orderId: string, tipo: 'FIXED_AMOUNT' | 'PERCENTAGE', valor: num
 
 describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mismas filas, misma cabecera)', () => {
   it.each(CAMINOS)(
-    'Codex r2 #1: $100 con fijo $50 + 10 %% (nace $5 sobre lo que queda) + fijo $45; quitar el $45 ⇒ el %% vuelve a $10 y se cobran $40 (%s)',
+    'Codex r2 #1: $100 con fijo $50 + 10 %% guardado como lo guardaba la ruta vieja ($5 sobre lo que queda; hz:f0b1dac7:D3 r1) + fijo $45; quitar el $45 ⇒ el %% vuelve a $10 y se cobran $40 (%s)',
     async camino => {
       const orderId = await cuenta([['Combo', 100]])
-      for (const [tipo, valor, nombre] of [
-        ['FIXED_AMOUNT', 50, 'Cincuenta'],
-        ['PERCENTAGE', 10, 'Diez'],
-        ['FIXED_AMOUNT', 45, 'Cuarenta y cinco'],
-      ] as const)
-        expect(await manual(orderId, tipo, valor, nombre)).toMatchObject({ success: true })
+      expect(await manual(orderId, 'FIXED_AMOUNT', 50, 'Cincuenta')).toMatchObject({ success: true })
+      expect(await manual(orderId, 'PERCENTAGE', 10, 'Diez')).toMatchObject({ success: true })
+      // Antes del arreglo, la ruta vieja guardaba el % sobre lo que quedaba: $5. Una cuenta abierta así sigue existiendo.
+      await prisma.orderDiscount.update({ where: { id: (await fila(orderId, 'Diez')).id }, data: { amount: 5 } })
+      await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 55, total: 45, remainingBalance: 45 } })
+      // El fijo no toca las demás filas (como siempre): cabe en los $45 que quedan.
+      expect(await manual(orderId, 'FIXED_AMOUNT', 45, 'Cuarenta y cinco')).toMatchObject({ success: true })
       expect(await montos(orderId)).toEqual([
         ['Cincuenta', '50.00'],
         ['Diez', '5.00'],
         ['Cuarenta y cinco', '45.00'],
       ])
+      expect(await cabecera(orderId)).toEqual({ subtotal: '100.00', descuento: '100.00', total: '0.00', saldo: '0.00' })
 
       await quitar[camino](orderId, (await fila(orderId, 'Cuarenta y cinco')).id)
 

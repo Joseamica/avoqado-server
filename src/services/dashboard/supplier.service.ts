@@ -6,6 +6,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { logAction } from './activity-log.service'
 import { utcTs } from '../../utils/sqlDates'
 import { mismoNombre } from '../../utils/mismoNombre'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 /** Filters a supplier listing can be narrowed by. Shared by the screen and its export. */
 export interface SupplierFilters {
@@ -284,6 +285,9 @@ export async function deleteSupplier(venueId: string, supplierId: string, staffI
 /**
  * Add or update supplier pricing for a raw material
  */
+/** $28.00, o $0.0048 si tiene más decimales: redondear a 2 diría «$0.00» de un insumo por gramo (Codex r3 #3). */
+const precioEnTexto = (precio: Decimal) => (precio.decimalPlaces() <= 2 ? precio.toFixed(2) : precio.toString())
+
 export async function createSupplierPricing(
   venueId: string,
   supplierId: string,
@@ -295,6 +299,15 @@ export async function createSupplierPricing(
     bulkDiscount?: number
     effectiveFrom: string
     effectiveTo?: string
+    /** D3 (hz:e0204fcf:D3): sólo si el proveedor no tiene ya tarifa (vigente o programada). La manda el panel al guardar un insumo. */
+    onlyIfMissing?: boolean
+    /**
+     * D2 (hz:b3f543f2:D2): el DUEÑO cambió en el editor de insumos el precio de un proveedor ya ligado; es la tarifa que vio. Sólo se
+     * cambia si sigue siendo la vigente (si no, 409 con el precio que quedó); la programada no se toca. `null`: lo vio SIN precio
+     * vigente (lo acaba de elegir, o el MCP no encontró ninguno): si alguien le puso uno mientras tanto, también 409 (Codex r1 #2 y #8).
+     * Vale desde ahora y conserva el mínimo y el descuento por volumen de la que reemplaza: sólo cambia el precio (Codex r1 #10).
+     */
+    replacesPricingId?: string | null
   },
   actor?: { staffId?: string; source?: string },
 ): Promise<SupplierPricing> {
@@ -322,13 +335,77 @@ export async function createSupplierPricing(
     throw new AppError(`Raw material not found`, 404)
   }
 
-  const pricing = await prisma.$transaction(async tx => {
+  let precio: Prisma.Decimal | number | null = data.pricePerUnit
+  const resultado = await prisma.$transaction(async tx => {
     // Un guardado a la vez por insumo y proveedor: dos a la vez no se veían y dejaban dos tarifas vigentes (Codex r1 #5).
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tarifa:${supplierId}:${data.rawMaterialId}`}, 0))`
     const desde = new Date(data.effectiveFrom)
-    const ahora = new Date()
+    let ahora = new Date()
     const deEsteInsumo = { supplierId, rawMaterialId: data.rawMaterialId, active: true }
-    if (desde > ahora) {
+    // Con `onlyIfMissing` empieza con el reloj del SERVIDOR: un navegador adelantado la mandaría como programada y pisaría el precio.
+    let inicio = desde
+    let hasta: Date | undefined // con `onlyIfMissing`, dónde termina la nueva si hay una programada
+    let condiciones: { minimumQuantity: Decimal; bulkDiscount: Decimal | null } | undefined // D2: las de la tarifa que reemplaza
+    const cambiaPrecio = data.replacesPricingId !== undefined
+    if (data.onlyIfMissing || cambiaPrecio) {
+      // D2 (Codex r2 #7, r3 #2 y r4 #2): a un proveedor dado de baja no se le guarda precio, ni el que el DUEÑO escribió ni el costo
+      // del insumo; el reorden ya no lo usa. Se lee aquí, con su fila tomada: una baja a la vez espera a este guardado o este ve la baja.
+      const vivo = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Supplier" WHERE id = ${supplierId} AND "venueId" = ${venueId} AND "deletedAt" IS NULL FOR SHARE`
+      if (vivo.length === 0) throw new AppError('Este proveedor está dado de baja: ya no se le puede poner precio.', 400)
+      if (data.onlyIfMissing) {
+        // D2 (Codex r6 #3, r7 #3 y r8 #5): «al costo del insumo» es el YA guardado, leído aquí con su fila tomada: un cambio de costo a
+        // la vez espera a este guardado o éste ve el nuevo. Si ya no sirve (en $0 o en otra unidad), se le pide al DUEÑO su precio.
+        const [insumo] = await tx.$queryRaw<{ costPerUnit: Prisma.Decimal | null; unit: string }[]>`
+          SELECT "costPerUnit", "unit"::text AS unit FROM "RawMaterial" WHERE id = ${data.rawMaterialId} FOR SHARE`
+        precio = insumo && insumo.unit === data.unit && new Decimal(insumo.costPerUnit ?? 0).gt(0) ? insumo.costPerUnit : null
+      }
+      // Codex r9 #4: la hora con que se decide se toma DESPUÉS de esperar esos candados: una tarifa programada que empezó mientras
+      // tanto ya cuenta como la de hoy (y da 409 si no es la que el DUEÑO vio).
+      ahora = new Date()
+      inicio = ahora
+      // D3: guardar un insumo en el panel no pisa el precio propio del proveedor ni su tarifa programada. Decide con la MISMA tarifa
+      // que el reorden lee hoy (la vigente más nueva; Codex r7 y r8). D2 (founder «A», Codex r5 #1 y #2): el costo del insumo entra
+      // SÓLO si hoy no tiene ninguna, aunque la suya esté en otra unidad o en $0 (ésa se corrige escribiendo su precio); si sólo tiene
+      // una programada, el costo vale hasta que ésa empieza. Lo decide aquí, no el panel: su copia de la ficha puede venir tarde o vieja.
+      const deHoy = await tx.supplierPricing.findFirst({
+        where: { supplierId, rawMaterialId: data.rawMaterialId, ...tarifaVigente(ahora) },
+        orderBy: [{ effectiveFrom: 'desc' }, { id: 'desc' }],
+      })
+      const proxima = await tx.supplierPricing.findFirst({
+        where: { ...deEsteInsumo, effectiveFrom: { gt: ahora } },
+        orderBy: [{ effectiveFrom: 'asc' }, { id: 'asc' }],
+      })
+      if (cambiaPrecio) {
+        // D2: si otro la cambió mientras el DUEÑO editaba, no se pisa. Si la vigente ya trae justo lo que pide (su guardado anterior sí
+        // llegó y perdió la respuesta), no hay nada que cambiar; se compara como lo guarda la columna, a 8 decimales (Codex r1 #7).
+        const pedido = new Decimal(data.pricePerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD)
+        if (deHoy && deHoy.unit === data.unit && new Decimal(deHoy.pricePerUnit).eq(pedido)) return { pricing: deHoy, creada: false }
+        if ((deHoy?.id ?? null) !== data.replacesPricingId) {
+          throw new AppError(
+            deHoy
+              ? `El precio de este proveedor cambió mientras editabas: ahora es $${precioEnTexto(new Decimal(deHoy.pricePerUnit))}. Vuelve a abrir el insumo.`
+              : 'Este proveedor ya no tiene un precio vigente para este insumo. Vuelve a abrir el insumo.',
+            409,
+            true,
+            'SUPPLIER_PRICE_CHANGED',
+            deHoy ? { pricingId: deHoy.id, pricePerUnit: new Decimal(deHoy.pricePerUnit).toNumber(), unit: deHoy.unit } : null,
+          )
+        }
+        // Codex r2 #1: el mínimo se mide en la unidad de la tarifa; si se corrige la unidad, «desde 10 L» no se vuelve «desde 10 kg».
+        condiciones =
+          deHoy && deHoy.unit === data.unit ? { minimumQuantity: deHoy.minimumQuantity, bulkDiscount: deHoy.bulkDiscount } : undefined
+      } else {
+        if (deHoy) return { pricing: deHoy, creada: false }
+      }
+      // Corrige la de hoy y no toca lo programado: se va lo que vale hoy y la nueva dura hasta que empieza la siguiente programada,
+      // que es la decisión del proveedor (D46: dos activas no se pisan, valen por fecha).
+      await tx.supplierPricing.updateMany({
+        where: { ...tarifaVigente(ahora), supplierId, rawMaterialId: data.rawMaterialId },
+        data: { active: false, effectiveTo: ahora },
+      })
+      if (proxima && !(data.effectiveTo && new Date(data.effectiveTo) < proxima.effectiveFrom)) hasta = proxima.effectiveFrom
+    } else if (inicio > ahora) {
       // D46 (hz:77bc0e80:D46): una tarifa programada no apaga la de hoy (el insumo se quedaba sin precio hasta esa fecha). Reemplaza a
       // lo programado para esa fecha o después, y la que vale hoy termina cuando empieza la nueva.
       await tx.supplierPricing.updateMany({
@@ -344,23 +421,29 @@ export async function createSupplierPricing(
       await tx.supplierPricing.updateMany({ where: deEsteInsumo, data: { active: false, effectiveTo: ahora } })
     }
 
-    return tx.supplierPricing.create({
+    // Sólo con `onlyIfMissing` y sin costo guardado útil: la transacción se deshace y nada cambia (Codex r7 #3).
+    if (precio === null)
+      throw new BadRequestError('El insumo no tiene costo: escribe el precio de este proveedor.', 'SUPPLIER_PRICE_REQUIRED')
+    const creada = await tx.supplierPricing.create({
       data: {
         supplierId,
         rawMaterialId: data.rawMaterialId,
-        pricePerUnit: data.pricePerUnit,
+        pricePerUnit: precio,
         unit: data.unit as Unit,
-        minimumQuantity: data.minimumQuantity,
-        bulkDiscount: data.bulkDiscount,
-        effectiveFrom: new Date(data.effectiveFrom),
-        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
+        minimumQuantity: condiciones?.minimumQuantity ?? data.minimumQuantity,
+        bulkDiscount: condiciones ? condiciones.bulkDiscount : data.bulkDiscount,
+        effectiveFrom: inicio,
+        effectiveTo: hasta ?? (data.effectiveTo ? new Date(data.effectiveTo) : undefined),
       },
       include: {
         supplier: true,
         rawMaterial: true,
       },
     })
+    return { pricing: creada, creada: true }
   })
+  const pricing = resultado.pricing
+  if (!resultado.creada) return pricing
 
   // Un precio de compra nuevo (o programado) cambia lo que el reorden va a pedir: queda quién lo puso y desde cuándo vale.
   logAction({
@@ -372,9 +455,9 @@ export async function createSupplierPricing(
     data: {
       supplierId,
       rawMaterialId: data.rawMaterialId,
-      pricePerUnit: data.pricePerUnit,
+      pricePerUnit: Number(precio),
       unit: data.unit,
-      effectiveFrom: data.effectiveFrom,
+      effectiveFrom: pricing.effectiveFrom ?? data.effectiveFrom, // la que se guardó (con `onlyIfMissing`, el reloj del servidor)
       ...(actor?.source ? { source: actor.source } : {}),
     },
   })
@@ -681,7 +764,8 @@ export async function getSupplierPerformance(venueId: string, supplierId: string
 
   for (const po of completedOrders) {
     for (const item of po.items) {
-      const ordered = new Decimal(item.quantityOrdered)
+      // Lo pedido al principio: una orden cerrada con «Cerrar lo que falta» sigue contando lo que no llegó (hz:5e629f81:D1).
+      const ordered = new Decimal(item.quantityOrderedOriginal ?? item.quantityOrdered)
       if (ordered.lessThanOrEqualTo(0)) continue
       const received = new Decimal(item.quantityReceived ?? 0)
       const credited = Decimal.min(received, ordered) // the per-line cap
@@ -698,7 +782,9 @@ export async function getSupplierPerformance(venueId: string, supplierId: string
   // because "on time but incomplete" is no good to operate with.
   const otifOrders = ratableOrders.filter(po => {
     const onTime = new Date(po.receivedDate!) <= new Date(po.expectedDeliveryDate!)
-    const complete = po.items.every(i => new Decimal(i.quantityReceived ?? 0).greaterThanOrEqualTo(new Decimal(i.quantityOrdered)))
+    const complete = po.items.every(i =>
+      new Decimal(i.quantityReceived ?? 0).greaterThanOrEqualTo(new Decimal(i.quantityOrderedOriginal ?? i.quantityOrdered)),
+    )
     return onTime && complete
   })
   const otifRate = ratableOrders.length > 0 ? (otifOrders.length / ratableOrders.length) * 100 : null

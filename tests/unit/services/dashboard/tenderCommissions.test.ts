@@ -120,4 +120,22 @@ describe('getTenderCommissionsReport', () => {
     expect(r.rows).toEqual([])
     expect(r.totalCommission).toBe(0)
   })
+
+  it('🔴 hz:fa9494ad:D14 · «Pagado en línea» no sale como tipo de pago ni infla la venta (lo pagó la clienta al reservar)', async () => {
+    // La base contesta como Postgres: sin la marca que lo excluye, el grupo trae el anticipo aplicado al llegar.
+    const anticipo = fila({
+      tenderTypeId: 'tender-anticipo',
+      tenderLabel: 'Pagado en línea',
+      _sum: { tenderCommissionAmount: null, amount: 50, tipAmount: 0 },
+      _count: { _all: 1 },
+    })
+    prismaMock.payment.groupBy.mockImplementation(async ({ where }: { where: unknown }) =>
+      JSON.stringify(where).includes('{"not":"RESERVATION_PREPAYMENT"}') ? [fila()] : [fila(), anticipo],
+    )
+
+    const r = await getTenderCommissionsReport('venue-1', {})
+
+    expect(r.rows.map(x => x.tenderLabel)).toEqual(['Uber Eats'])
+    expect(r.totalGross).toBe(150)
+  })
 })

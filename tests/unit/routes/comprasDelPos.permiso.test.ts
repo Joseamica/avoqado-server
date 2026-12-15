@@ -51,6 +51,7 @@ describe('D44 · compras del POS: el mismo permiso que el panel', () => {
   it('recibir mercancía pide «editar inventario», como el panel', () => {
     expect(permisosDe(mobileRouter, `${POS}/:poId/receive`, 'post')).toEqual(['inventory:update'])
     expect(permisosDe(inventarioDelPanel, `${PANEL}/:poId/receive-delivery`, 'post')).toEqual(['inventory:update'])
+    expect(permisosDe(inventarioDelPanel, `${PANEL}/:poId/receive-weighed-delivery`, 'post')).toEqual(['inventory:update'])
   })
 
   it('🔴 el permiso se revisa ANTES de aprobar o recibir: nada escribe antes del candado (Codex r2-2)', () => {

@@ -1,8 +1,27 @@
 import { NextFunction, Request, Response } from 'express'
 import { enlaceParaQuienInvita } from '@/services/dashboard/enlaceDeInvitacion'
 import * as teamService from '../../services/dashboard/team.dashboard.service'
+import {
+  getVenueSeatStatus,
+  reactivateSeatCapSuspended as reactivarApagadosPorElTope,
+} from '../../services/dashboard/seatReconciliation.service'
 import { quienAutoriza, quitarPlantillaDactilar } from '../../services/mobile/dactilar/plantillaDactilar.service'
 import { StaffRole } from '@prisma/client'
+import { getRealUserId } from '@/security'
+import { esSuperadminReal } from '@/services/access/rolVigente'
+import logger from '@/config/logger'
+import { conPlazo } from '@/utils/conPlazo'
+
+/**
+ * ¿Quien pide recibe los PIN de «Equipo»? Sólo un SUPERADMIN de verdad (hz:54570a1c:D1). En su «Ver como» también: quien mira
+ * sigue siendo él, y la ficha que guardó el panel mientras tanto sirve al salir (el ojo). Sin «Ver como», checkPermission ya
+ * confirmó en la base el rol de esta sede; con «Ver como» se pregunta por la persona real.
+ */
+async function veElPin(req: Request): Promise<boolean> {
+  const ctx = (req as any).authContext
+  if (ctx?.isImpersonating) return esSuperadminReal(getRealUserId(ctx))
+  return (req as any).resolvedRole === StaffRole.SUPERADMIN
+}
 
 export async function getTeamMembers(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -13,7 +32,15 @@ export async function getTeamMembers(req: Request, res: Response, next: NextFunc
     const positionId = req.query.positionId as string | undefined
 
     // resolvedRole = rol de quien pide en ESTA sede (lo pone checkPermission('teams:read')).
-    const result = await teamService.getTeamMembers(venueId, page, pageSize, search, positionId, (req as any).resolvedRole)
+    const result = await teamService.getTeamMembers(
+      venueId,
+      page,
+      pageSize,
+      search,
+      positionId,
+      (req as any).resolvedRole,
+      await veElPin(req),
+    )
     res.status(200).json(result)
   } catch (error) {
     next(error)
@@ -25,7 +52,7 @@ export async function getTeamMember(req: Request, res: Response, next: NextFunct
     const venueId: string = req.params.venueId
     const teamMemberId: string = req.params.teamMemberId
 
-    const teamMember = await teamService.getTeamMember(venueId, teamMemberId)
+    const teamMember = await teamService.getTeamMember(venueId, teamMemberId, await veElPin(req))
     res.status(200).json(teamMember)
   } catch (error) {
     next(error)
@@ -104,6 +131,8 @@ export async function inviteTeamMember(req: Request, res: Response, next: NextFu
       // Caller's role resolved for THIS venue by checkPermission('teams:invite').
       // Used to block inviting someone at or above the inviter's level.
       callerRole: (req as any).resolvedRole,
+      // De dónde viene la sesión: Propietario o «todas», sólo desde la sesión de la persona (hz:f65dda20:D3).
+      sesion: req.authContext,
     })
 
     res.status(201).json({
@@ -154,12 +183,38 @@ export async function updateTeamMember(req: Request, res: Response, next: NextFu
   }
 }
 
+/**
+ * «Volver a activarlas» (hz:4f44541a:D13): quien pide queda en la bitácora; en «Ver como», la persona real.
+ * Contesta también cómo quedó el cupo (`seatStatus`, opcional), leído después de escribir: el panel pinta el aviso de Equipo con
+ * esa misma respuesta (parada 4, founder «a»: una sola fuente). Si esa lectura falla o tarda más de 2 s, el resultado sale igual
+ * sin ella (Codex c10 #2): las personas ya se prendieron, y un 500 o un panel que agota su plazo harían creer que no.
+ */
+export async function reactivateSeatCapSuspended(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const authContext = (req as any).authContext
+    const result = await reactivarApagadosPorElTope(req.params.venueId, {
+      actorStaffId: getRealUserId(authContext),
+      // Sin puesto resuelto no prende a nadie (VIEWER no tiene a quién).
+      callerRole: (req as any).resolvedRole ?? StaffRole.VIEWER,
+      staffVenueIds: req.body.staffVenueIds,
+    })
+    const seatStatus = await conPlazo(getVenueSeatStatus(req.params.venueId), 2_000).catch(error => {
+      logger.warn('[seat-cap] «Volver a activarlas» escribió pero no pudo leer el cupo para la respuesta', { error })
+      return undefined
+    })
+    res.status(200).json({ data: seatStatus ? { ...result, seatStatus } : result })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function removeTeamMember(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const venueId: string = req.params.venueId
     const teamMemberId: string = req.params.teamMemberId
 
-    await teamService.removeTeamMember(venueId, teamMemberId)
+    // resolvedRole = rol de quien pide en ESTA sede (lo pone checkPermission('teams:delete')).
+    await teamService.removeTeamMember(venueId, teamMemberId, (req as any).resolvedRole)
 
     res.status(200).json({
       message: 'Team member removed successfully',
@@ -193,6 +248,8 @@ export async function quitarDactilar(req: Request, res: Response, next: NextFunc
       quitadaPorStaffVenueId: await quienAutoriza({ venueId, staffId }),
       // …y la bitácora la nombra igual aunque no tenga ficha aquí (nunca `staffId: null` con el actor conocido).
       actorStaffId: staffId,
+      // Nadie le quita la huella a alguien de rango mayor (hz:4f44541a:D3); resolvedRole lo pone checkPermission('teams:update').
+      rolDeQuienQuita: (req as any).resolvedRole,
       por: 'dashboard',
     })
     res.status(200).json(r)
@@ -241,7 +298,13 @@ export async function resendInvitation(req: Request, res: Response, next: NextFu
       return
     }
 
-    await teamService.resendInvitation(venueId, invitationId, invitedById)
+    await teamService.resendInvitation(
+      venueId,
+      invitationId,
+      invitedById,
+      (req as any).resolvedRole ?? req.authContext?.role,
+      req.authContext,
+    )
 
     res.status(200).json({
       message: 'Invitation resent successfully',

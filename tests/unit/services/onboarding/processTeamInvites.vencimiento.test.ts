@@ -42,3 +42,20 @@ describe('processTeamInvites — vencimiento de la invitación', () => {
     expect(mockInvitationCreate.mock.calls[0][0].data.expiresAt.toISOString()).toBe('2026-11-06T18:00:00.000Z')
   })
 })
+
+// hz:4f44541a:D1 (Codex r2 #3): el alta antigua guardaba el puesto tal cual, y una invitación SUPERADMIN daba acceso a toda la
+// plataforma al aceptarla. Las invitaciones de «Equipo» ya lo rechazaban; ésta no.
+describe('processTeamInvites — nunca invita como SUPERADMIN', () => {
+  it('🔴 un SUPERADMIN en la lista no crea invitación', async () => {
+    mockInvitationCreate.mockReset()
+    await processTeamInvites(
+      'venue-1',
+      'org-1',
+      'staff-1',
+      [{ email: 'otro@negocio.mx', firstName: 'X', lastName: 'Y', role: 'SUPERADMIN' }],
+      'Café',
+      'Org',
+    )
+    expect(mockInvitationCreate).not.toHaveBeenCalled()
+  })
+})

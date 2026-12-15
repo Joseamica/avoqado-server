@@ -78,7 +78,7 @@ describe('la ficha del equipo: huellaDactilar', () => {
       firstName: 'Ana',
       lastName: 'López',
       role: 'CASHIER',
-      pin: '1111',
+      pin: '••••', // sin rol de quien pide, el PIN llega tapado (hz:54570a1c:D1)
       totalSales: 0,
       venue: { name: 'Sede', organization: { name: 'Org' } },
       currentAssignments: [],

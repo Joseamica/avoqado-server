@@ -34,7 +34,7 @@
  * llamador la suma aparte cuando el esquema trae `includeTips`.
  */
 import { Prisma } from '@prisma/client'
-import { splitIvaByRate } from '../../fiscal/ivaMath'
+import { repartirProporcional, splitIvaByRate } from '../../fiscal/ivaMath'
 import { aCentavos, leerReparto } from '../../shared/repartoDescuento'
 import { redondearRepartido } from './repartoPorCobro'
 
@@ -246,10 +246,64 @@ export function descuentoDeOrdenDeLaVenta(
 }
 
 /**
+ * 🔴 hz:ab1ad31d:D1 (founder «a», 14-dic): la parte de cada renglón en los descuentos de ORDEN, leída de donde la guardó la venta
+ * (`reparto.renglones` de cada fila que no es espejo), como Square: el descuento o el premio de un artículo se queda en él y el de
+ * cuenta va por lo que aportó cada renglón. Antes se juntaban y se repartían por neto: un Pan regalado por el premio de sellos y un
+ * Café con 10 % daban $45 a cada categoría en vez de $0 y $90.
+ *
+ * Lo que el reparto no dice —lo que una fila no alcanzó a colocar, o centavos sobre un renglón que ya no los puede tomar (una
+ * cortesía que nació después)— se reparte como siempre, en proporción a lo que le queda a cada renglón: así el total de la venta
+ * es el de antes. Devuelve null (la regla de siempre, `selectCommissionableLines` por neto) si las filas no explican la cabecera al
+ * centavo, alguna no se puede leer, o un reparto nombra un renglón que no está en la venta o pone más que su propia fila. El
+ * llamador sólo pasa filas cuando todas caben en la consulta y cada renglón cuadra con su total (`loadOrderCommissionLines`).
+ */
+export function partesDeOrdenDelReparto(input: {
+  lines: Array<{ id: string; gross: number; lineDiscount: number }>
+  filas: FilaDeDescuentoDeLaOrden[] | null
+  orderDiscountTotal: number
+}): number[] | null {
+  if (!input.filas || input.filas.length === 0) return null
+  const indice = new Map(input.lines.map((line, i) => [line.id, i] as const))
+  const constaCents = input.lines.map(() => 0)
+  let todasCents = 0
+  let sinConstanciaCents = 0
+  for (const fila of input.filas) {
+    const reparto = leerReparto(fila.reparto)
+    if (!reparto) return null
+    const centavos = aCentavos(fila.amount)
+    if (centavos < 0) return null
+    todasCents += centavos
+    // La fila espejo duplica un descuento que ya vive en el renglón (`lineDiscount`).
+    if (reparto.espejo) continue
+    let colocados = 0
+    for (const [id, cents] of Object.entries(reparto.renglones)) {
+      if (cents === 0) continue
+      const i = indice.get(id)
+      if (i === undefined) return null
+      constaCents[i] += cents
+      colocados += cents
+    }
+    if (colocados > centavos) return null
+    sinConstanciaCents += centavos - colocados
+  }
+  if (todasCents !== aCentavos(input.orderDiscountTotal)) return null
+
+  // En centavos enteros (Codex r1 #2): repartir medio centavo a cada renglón hacía que cada esquema redondeara para arriba y las
+  // categorías sumaran $200.00 de una venta de $199.99.
+  const netosCents = input.lines.map(line => Math.max(0, aCentavos(line.gross - line.lineDiscount)))
+  const aplicadas = constaCents.map((cents, i) => Math.min(cents, netosCents[i]))
+  const restoCents = sinConstanciaCents + constaCents.reduce((s, cents, i) => s + cents - aplicadas[i], 0)
+  const quedan = netosCents.map((neto, i) => neto - aplicadas[i])
+  const delResto = restoCents > 0 && quedan.some(q => q > 0) ? repartirProporcional(restoCents, quedan) : quedan.map(() => 0)
+  return aplicadas.map((cents, i) => (cents + delResto[i]) / 100)
+}
+
+/**
  * Devuelve las líneas que ESTE esquema comisiona, con el descuento de orden ya
  * repartido entre ellas.
  *
- * El prorrateo pesa por el **neto de línea** (bruto − descuento de renglón), no
+ * Con `partesDeOrden` (D1: el reparto guardado, `partesDeOrdenDelReparto`), cada línea toma la suya. Sin él, la regla de siempre:
+ * el prorrateo pesa por el **neto de línea** (bruto − descuento de renglón), no
  * por el bruto: una línea que ya venía descontada absorbe menos del descuento de
  * orden, que es como lo aplica el propio POS (el descuento de orden se calcula
  * sobre `grossSubtotal − itemDiscount`). El denominador es la orden COMPLETA
@@ -259,16 +313,26 @@ export function descuentoDeOrdenDeLaVenta(
 export function selectCommissionableLines(input: {
   orderLines: OrderLineForCommission[]
   orderLevelDiscount: number
+  /** Alineado con `orderLines`: la parte de cada una en los descuentos de orden. */
+  partesDeOrden?: number[] | null
   include: (line: OrderLineForCommission) => boolean
 }): CommissionableLine[] {
   const netOf = (line: OrderLineForCommission) => Math.max(0, line.gross - line.lineDiscount)
   const orderNet = input.orderLines.reduce((sum, line) => sum + netOf(line), 0)
+  const parteDe = (line: OrderLineForCommission, i: number) =>
+    input.partesDeOrden ? input.partesDeOrden[i] : orderNet > 0 ? (input.orderLevelDiscount * netOf(line)) / orderNet : 0
 
-  return input.orderLines.filter(input.include).map(line => ({
-    gross: line.gross,
-    lineDiscount: line.lineDiscount,
-    orderDiscountShare: orderNet > 0 ? (input.orderLevelDiscount * netOf(line)) / orderNet : 0,
-    tax: line.tax,
-    taxRate: line.taxRate,
-  }))
+  return input.orderLines.flatMap((line, i) =>
+    input.include(line)
+      ? [
+          {
+            gross: line.gross,
+            lineDiscount: line.lineDiscount,
+            orderDiscountShare: parteDe(line, i),
+            tax: line.tax,
+            taxRate: line.taxRate,
+          },
+        ]
+      : [],
+  )
 }

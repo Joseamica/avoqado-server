@@ -17,6 +17,7 @@ import type { CrmAccess } from './access.service'
 import { findDuplicates, lockEditableTx, touchNoEarlierTx } from './accounts.service'
 import { escribirConsentimientoDelEquipoTx } from './consent.service'
 import { cambioAlEditar, mismoTexto } from './loQueSeVio'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import { addEvent } from './timeline.service'
 
 // ── Datos del negocio ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -140,7 +141,7 @@ async function personaDelNegocioTx(
   exceptoId?: string,
 ) {
   const por: Prisma.CrmContactWhereInput[] = []
-  if (datos.email) por.push({ email: { equals: datos.email, mode: 'insensitive' } })
+  if (datos.email) por.push({ email: mismoCorreo(datos.email) })
   if (datos.phoneE164) por.push({ phoneE164: datos.phoneE164 })
   if (!por.length) return null
   return tx.crmContact.findFirst({

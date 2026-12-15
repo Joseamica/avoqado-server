@@ -277,6 +277,15 @@ describe('recordFastPayment — la orden FAST cae en el turno de caja del NEGOCI
     installFakes()
   })
 
+  it('la respuesta trae el número de la venta, para que la terminal lo imprima en el ticket del Pago rápido', async () => {
+    installDistinctTransaction({ id: 'shift-open', status: 'OPEN' })
+
+    const result = await recordFastPayment(VENUE, cobroRapido(), 'user-1')
+
+    expect(result).toHaveProperty('orderNumber', datosDeLaOrden().orderNumber)
+    expect(datosDeLaOrden().orderNumber).toMatch(/^FAST-/)
+  })
+
   it.each(['FAILED', 'PENDING'] as const)(
     'un Payment %s no es dinero capturado: Order/Payment quedan sin turno, claim ni anomalía post-cierre',
     async status => {

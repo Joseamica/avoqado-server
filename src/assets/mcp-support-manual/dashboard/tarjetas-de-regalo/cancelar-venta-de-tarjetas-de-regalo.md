@@ -9,7 +9,7 @@ requiredPermissions:
   - giftCards:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 501e37072a13f5ed8f22e3d650f2598d3d8820b6
+sourceRef: 152d895b45f752d57ebc0d25656cb698422e66aa
 browserTested: 2026-11-25
 keywords:
   - cancelar tarjeta de regalo
@@ -19,6 +19,7 @@ keywords:
   - cancelación en curso
   - ya no cancelar
   - liberar tarjeta de regalo
+  - devolver la venta de tarjetas
 ---
 
 ## Antes de empezar
@@ -28,7 +29,7 @@ Cancelar la venta pide permiso para administrar tarjetas de regalo (de fábrica,
 ## Pasos
 
 1. En *Clientes* › *Tarjetas de regalo*, abre la tarjeta. En *Acciones del gerente*, toca *Cancelar la venta*.
-2. Lee el aviso (cuántas tarjetas y cuánto) y toca *Bloquear y empezar*: sale «Tarjetas bloqueadas. Ahora devuelve el dinero desde la venta.».
+2. Lee el aviso (cuántas tarjetas y cuánto) y toca *Bloquear y empezar*: sale «Tarjetas bloqueadas. Ahora reembolsa desde la venta.».
 3. Toca *Ir a la venta* para ver sus cobros. Devuelve completo cada uno por donde se pagó; si fue con tarjeta, en la terminal.
 4. Si fue en efectivo u otro método, en *Ventas* › *Transacciones* abre ese pago, toca ⋯ › *Emitir reembolso*, márcalo todo, elige el *Motivo del reembolso* y toca *Reembolsar*.
 5. Al quedar devueltos todos sus cobros, las tarjetas se cancelan solas. Mientras tanto se quedan bloqueadas («Cancelación en curso»).
@@ -38,6 +39,6 @@ Cancelar la venta pide permiso para administrar tarjetas de regalo (de fábrica,
 
 - Si *Cancelar la venta* sale apagado, debajo dice por qué: «No se puede cancelar: sólo el mismo día de la venta.», «No se puede cancelar: una tarjeta de esta venta ya se usó.» o «Esta venta ya se canceló.».
 - Si dice «Desbloquea la tarjeta antes de cancelar la venta.», la tarjeta está bloqueada por otro motivo: desbloquéala primero.
-- Si sale «La venta de tarjetas se devuelve completa: reembolsa el cobro entero.», la devolución tiene que ser por todo lo cobrado.
+- Si sale «La venta de tarjetas se reembolsa completa: reembolsa el cobro entero.», el reembolso tiene que ser por todo lo cobrado.
 - Si no sabes si la devolución se hizo, no toques *Ya no cancelar*: deja las tarjetas bloqueadas y revisa la venta.
 - Si sale «No supimos si se guardó. Toca «Intentar otra vez»: no se aplica dos veces.», toca *Intentar otra vez*.

@@ -1,19 +1,20 @@
 /**
  * Todas las etiquetas del ticket, congeladas (spec § 6). El idioma del ticket es el del
  * venue; v1 sólo español. Cambiar una etiqueta aquí cambia los casos dorados — a propósito.
+ * Las palabras siguen el glosario de un mismo nombre (hz:abdd85a0:D2): Folio, Reembolso, Ticket.
  */
 export const LABELS = {
-  orden: 'Orden #:',
-  devolucion: 'Devolución #:',
-  devolucionTitulo: 'DEVOLUCIÓN',
+  orden: 'Folio:',
+  devolucion: 'Folio:',
+  devolucionTitulo: 'REEMBOLSO',
   cambioTitulo: 'CAMBIO',
-  ordenCambio: 'Orden:',
+  ordenCambio: 'Folio:',
   deLaVenta: 'De la venta:',
   regresa: 'Regresa',
   seLleva: 'Se lleva',
   motivo: 'Motivo:',
   diferencia: 'DIFERENCIA:',
-  devuelto: 'Devuelto:',
+  devuelto: 'Reembolsado:',
   pendienteDeSubir: 'Pendiente de subir',
   fecha: 'Fecha:',
   tipo: 'Tipo:',
@@ -42,9 +43,9 @@ export const LABELS = {
   recibido: 'Recibido:',
   cambio: 'Cambio:',
   entregaPorArea: 'ENTREGA POR ÁREA',
-  presentaComprobante: 'Presenta este comprobante en el área',
-  fiscalNotice: 'Este comprobante no es un CFDI',
-  qrSinFactura: 'Escanea para tu recibo digital',
+  presentaComprobante: 'Presenta este ticket en el área',
+  fiscalNotice: 'Este ticket no es una factura',
+  qrSinFactura: 'Escanea para tu ticket digital',
   rfc: 'RFC:',
   regimen: 'Régimen:',
   lugarExpedicion: 'Lugar de expedición: CP',

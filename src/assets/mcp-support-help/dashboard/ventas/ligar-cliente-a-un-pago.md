@@ -30,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-El cliente se liga a la venta (la orden) de ese pago. Si el pago no tiene una venta detrás, no se le puede agregar cliente: sale «Este pago no tiene orden asociada — no se puede agregar cliente».
+El cliente se liga a la venta de ese pago. Si el pago no tiene una venta detrás, no se le puede agregar cliente: sale «Este pago no tiene venta asociada — no se puede agregar cliente» (en versiones anteriores del panel decía «orden asociada»).
 
 Ligar un cliente a una venta ya cobrada lo hace un gerente, administrador o dueño con el permiso de ligar clientes a ventas. Quien hizo el último cobro de esa venta también puede ligarlo durante los 15 minutos siguientes, si conserva su permiso de cobrar. Guardarlo pide además el permiso de editar órdenes. Buscar clientes pide permiso para ver clientes; crear uno nuevo, el de crear clientes.
 
@@ -39,7 +39,7 @@ Una venta cobrada que ya tiene cliente no se le cambia ni se le quita desde aqu�
 ## Pasos
 
 1. Abre **Ventas > Transacciones** y toca el pago.
-2. Arriba del detalle, junto a **Enviar Recibo Digital**, toca el botón **⋯** y luego **Añadir cliente**.
+2. Arriba del detalle, junto a **Enviar ticket digital**, toca el botón **⋯** y luego **Añadir cliente**.
 3. En **Buscar clientes**, escribe su nombre, teléfono o correo y tócalo en la lista.
 4. Toca **Añadir cliente** para guardarlo.
 5. Si no existe, toca **Crear nuevo cliente**, llena **Nombre**, **Apellidos**, **Correo electrónico** o **Teléfono** (con código de país, de 10 a 15 dígitos) y toca **Guardar**: queda ligado al pago.

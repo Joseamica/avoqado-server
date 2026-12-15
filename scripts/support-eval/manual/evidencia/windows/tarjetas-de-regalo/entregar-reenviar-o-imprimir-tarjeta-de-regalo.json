@@ -1,19 +1,19 @@
 {
   "pagina": "windows/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
+  "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337",
   "version": "2.25.58-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
-      "linea": 48,
+      "linea": 51,
       "cita": "AvoqadoFullscreenHeader(title=TextosDeTarjetas.NOMBRE_EN_CUENTAS,onNav=onSalir,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 57,
+      "linea": 61,
       "cita": "const val NOMBRE_EN_CUENTAS = \"Tarjetas de regalo\""
     },
     {
@@ -31,13 +31,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 41,
+      "linea": 44,
       "cita": "const val IMPRIMIR = \"Imprimir\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
-      "linea": 69,
+      "linea": 72,
       "cita": "if (accion!=\"SHOW_QR\" || qr==null) PrimaryButton(text=if(aviso==null) titulo else TextosDeTarjetas.REINTENTAR,enabled=!ocupado && conectado && servidor,"
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
-      "linea": 81,
+      "linea": 84,
       "cita": "QrCode(qr)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 63,
+      "linea": 67,
       "cita": "const val COMPARTIR_LIGA = \"Compartir liga\""
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 64,
+      "linea": 68,
       "cita": "const val REENVIAR = \"Reenviar\""
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
-      "linea": 49,
+      "linea": 52,
       "cita": "primaryActionText=\"Listo\",onPrimaryAction=onSalir,showDivider=true)"
     }
   ],
@@ -93,7 +93,7 @@
     {
       "permiso": "giftCards:sell",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 273
+      "linea": 332
     }
   ],
   "plan": [],
@@ -101,24 +101,24 @@
     {
       "afirmacion": "Sin red, los botones se apagan y sale el aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
-      "linea": 52
+      "linea": 55
     },
     {
       "afirmacion": "Los botones de cada tarjeta piden red",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
-      "linea": 56
+      "linea": 59
     }
   ],
   "rutas": [
     {
-      "ruta": "Más › Pedidos: la venta de tarjetas pagada abre esta pantalla",
+      "ruta": "Más › Cuentas: la venta de tarjetas pagada abre esta pantalla",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 298
+      "linea": 299
     },
     {
-      "ruta": "En Pedidos la venta se llama Tarjetas de regalo",
+      "ruta": "En Cuentas la venta se llama Tarjetas de regalo",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 650
+      "linea": 672
     },
     {
       "ruta": "WINDOWS: Compartir liga copia la liga al portapapeles",

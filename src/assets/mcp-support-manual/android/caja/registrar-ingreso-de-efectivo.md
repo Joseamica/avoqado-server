@@ -1,6 +1,6 @@
 ---
-title: Registrar un ingreso de efectivo en el POS Android
-description: Registra en el turno de caja del POS Android el efectivo que entra al cajón sin ser una venta.
+title: Registrar una entrada de efectivo en el POS Android
+description: Registra en la caja del POS Android el efectivo que entra al cajón sin ser una venta.
 product: android
 category: caja
 task: registrar-ingreso-de-efectivo
@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c
 deviceTested: 2026-11-18
 keywords:
   - ingreso de efectivo
@@ -16,6 +16,12 @@ keywords:
   - pay in
   - fondo
   - entrada de efectivo
+  - ingreso
+  - registrar ingreso
+  - la entrada de efectivo no aparece
+  - registré la entrada y no sale en la caja
+  - la entrada salió dos veces
+  - no se pudo guardar la entrada
 ---
 
 ## Antes de empezar
@@ -24,10 +30,17 @@ Hace falta la caja abierta. *Caja* en *Más* es sólo para cajero, gerente, admi
 
 ## Pasos
 
-1. En *Más*, toca *Caja*. En el teléfono, toca luego *Turno en curso*.
-2. Toca *Ingreso*.
-3. En *Registrar ingreso*, escribe el *Monto ($)*, una *Nota (opcional)* si quieres, y toca *Confirmar*.
+1. En *Más*, toca *Caja*. En el teléfono, toca luego *Caja actual*.
+2. Toca *Entrada* (en versiones anteriores, *Ingreso*).
+3. En *Registrar entrada de efectivo*, escribe el *Monto ($)*, una *Nota (opcional)* si quieres, y toca *Confirmar*.
 
 ## Sin internet
 
-Sin conexión, el ingreso queda guardado en el aparato y se envía solo cuando vuelve la conexión.
+Sin conexión, la entrada queda guardada en el aparato y se envía sola cuando vuelve la conexión.
+
+## Si la entrada no aparece
+
+- **Internet lento:** la entrada sale en *Movimientos* en cuanto tocas *Confirmar*, con o sin internet. En una versión anterior a la 2.25.81 podía tardar más de medio minuto en salir con internet lento. No la registres otra vez: espera un minuto, vuelve a entrar a *Caja* y revisa *Movimientos*. Si la registras de nuevo, quedan dos.
+- **«No se pudo guardar la entrada en el aparato. Intenta de nuevo.»:** no quedó registrada. Regístrala otra vez. Si el aviso se repite, la tablet no está guardando: avisa a soporte.
+- **«La entrada quedó guardada para subir, pero todavía no se puede mostrar. No la registres otra vez.»:** sí quedó. Aparece sola al volver a entrar a *Caja*.
+- **«No se registró la entrada: no hay una caja abierta.»:** abre la caja y regístrala otra vez.

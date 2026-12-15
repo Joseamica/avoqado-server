@@ -180,7 +180,7 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
   },
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount': {
     clase: 'ESCRIBE',
-    marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', SYNC],
+    marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'importesDeLasFilas(', SYNC],
   },
   // W7 A1, rediseño B (founder, 12-nov): quitar en la TPV recalcula como el móvil — conserva el resto histórico (R7-1), re-deriva
   // con el tope de la cuenta y sincroniza con los importes re-derivados.
@@ -205,7 +205,9 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },
-  'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': {
+  // Rumbo A del combo (hz:ca384958:D3): la fila del premio salió de canjearPremioEnTx sin cambiarla; la escriben el canje y su
+  // simulacro de la cotización, con el candado de la cuenta ya tomado (orderFiscalWriters, «El canje del premio: la cadena»).
+  'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDirigido(', 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },
@@ -273,6 +275,8 @@ const RECALCULADORES = [
   'src/services/tpv/order.tpv.service.ts#addItemsToOrder',
   // hz:9520ac8a:D2 (aviso de hz:feb65e93:D1): el cupón por código recalcula como el motor (D5): con combos guardaba lo que la ronda no.
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
+  // hz:f0b1dac7:D3: el % manual de la ruta vieja de la TPV recalcula igual que el cupón: con combos guardaba lo que la ronda no.
+  'src/services/dashboard/discountEngine.service.ts#applyManualDiscount',
   // B2c T4b (ruling de la revisión de T4): la cortesía de la terminal re-deriva los % sin lo regalado, como la del móvil.
   'src/services/tpv/order.tpv.service.ts#compItems',
   'src/services/tpv/order.tpv.service.ts#removeOrderItem',
@@ -315,8 +319,8 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
     nota: 'D5 (founder 8-dic «A»): cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como quitar y como el POS',
   },
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount': {
-    origen: 'FILAS',
-    nota: 'cabecera += la fila manual, que trae su reparto',
+    origen: 'RECALCULO',
+    nota: 'hz:f0b1dac7:D3: cabecera = Σ filas con los % re-derivados (importesDeLasFilas), como el cupón (hz:9520ac8a:D2)',
   },
   'src/services/dashboard/discountEngine.service.ts#removeDiscountFromOrder': {
     origen: 'RECALCULO',

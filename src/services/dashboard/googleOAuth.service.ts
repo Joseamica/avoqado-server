@@ -6,7 +6,7 @@ import { AuthenticationError, ConflictError, ForbiddenError } from '../../errors
 import prisma from '../../utils/prismaClient'
 import { StaffRole, OrgRole, InvitationStatus, AuthMethod, Prisma } from '@prisma/client'
 import { esCuentaProvisional } from '../cuentaProvisional'
-import { acceptInvitation } from '../invitation.service'
+import { acceptInvitation, exigirQueQuienInvitaSigaSiendoSuperadmin } from '../invitation.service'
 import * as jwtService from '../../jwt.service'
 import logger from '@/config/logger'
 import { getPrimaryOrganizationId } from '../staffOrganization.service'
@@ -143,6 +143,14 @@ const STAFF_LOGIN_INCLUDE = {
   },
 } satisfies Prisma.StaffInclude
 
+/** La invitación que la persona abrió ya no está viva, o es de otro correo: no se acepta ninguna otra en su lugar. */
+function invitacionElegidaYaNoValida() {
+  return new ForbiddenError(
+    'Esta invitación ya no es válida (la cancelaron, venció o es para otro correo). Pide a quien te invitó que te mande una nueva.',
+    'INVITACION_NO_VALIDA',
+  )
+}
+
 /**
  * Acepta con Google la ÚNICA invitación viva de una cuenta provisional y devuelve la cuenta releída (null si no hay
  * invitación viva: no toca nada y el login la rechaza como hoy).
@@ -156,17 +164,39 @@ const STAFF_LOGIN_INCLUDE = {
  *
  * `acceptInvitation` vuelve a comprobar dentro de su transacción que la cuenta siga provisional (por eso no se le pasa
  * `sesionStaffId`): una baja que llegue a media entrada no se revive. Si otro clic ya aceptó, se entra con lo que dejó.
+ *
+ * `invitationToken`: la invitación que la persona ABRIÓ (/invite/:token). Con él sólo se acepta ESA; si ya no está viva
+ * (la cancelaron o venció), se rechaza sin aceptar otra viva de su correo: aceptar la de otro negocio sería decidir por
+ * ella (hz:77148fd2:D2). Sin él (login normal con Google), como siempre: su única invitación viva.
  */
-async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: string) {
+async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: string, invitationToken?: string) {
   const vivas = await prisma.invitation.findMany({
-    where: { email: email.toLowerCase(), status: InvitationStatus.PENDING, expiresAt: { gt: new Date() } },
+    where: {
+      email: email.toLowerCase(),
+      status: InvitationStatus.PENDING,
+      expiresAt: { gt: new Date() },
+      ...(invitationToken ? { token: invitationToken } : {}),
+    },
     select: { token: true, requirePin: true },
     take: 2,
   })
+  // Con su código, «otro clic ya aceptó» sólo vale si aceptó ESA misma invitación; una cuenta activada por otra (B) no
+  // cuenta como «entró a la que abrió» (hz:77148fd2:D2, Codex r2 #3 y r3 #2).
+  const exigirQueAceptoLaQueAbrio = async () => {
+    if (!invitationToken) return
+    const yaAceptada = await prisma.invitation.findFirst({
+      where: { token: invitationToken, email: email.toLowerCase(), status: InvitationStatus.ACCEPTED, acceptedById: staffId },
+      select: { id: true },
+    })
+    if (!yaAceptada) throw invitacionElegidaYaNoValida()
+  }
   if (vivas.length === 0) {
+    await exigirQueAceptoLaQueAbrio()
     // Sin invitación viva: o nunca la hubo, o otro clic simultáneo ya la aceptó (Codex r2). Se relee.
     const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
-    return releida?.active ? releida : null
+    if (releida?.active) return releida
+    if (invitationToken) throw invitacionElegidaYaNoValida()
+    return null
   }
   if (vivas.length > 1) {
     throw new ForbiddenError(
@@ -185,7 +215,10 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
     await acceptInvitation(invitacion.token, {})
   } catch (error) {
     const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
-    if (releida?.active) return releida // otro clic la aceptó primero
+    if (releida?.active) {
+      await exigirQueAceptoLaQueAbrio()
+      return releida // otro clic la aceptó primero
+    }
     throw error
   }
   return prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
@@ -199,6 +232,8 @@ export async function loginWithGoogle(
   isCode: boolean = true,
   signup?: GoogleSignupIntent,
   purpose?: 'support-whatsapp',
+  /** La invitación que la persona abrió en /invite/:token: si esta entrada acepta una, sólo puede ser ésa (hz:77148fd2:D2). */
+  invitationToken?: string,
 ): Promise<{
   accessToken: string
   refreshToken: string
@@ -251,6 +286,7 @@ export async function loginWithGoogle(
         expiresAt: {
           gt: new Date(),
         },
+        ...(invitationToken ? { token: invitationToken } : {}),
       },
       include: {
         venue: {
@@ -266,6 +302,9 @@ export async function loginWithGoogle(
         },
       },
     })
+
+    // Abrió UNA invitación y ya no está viva: ni otra invitación de su correo ni un negocio nuevo en su lugar.
+    if (!invitation && invitationToken) throw invitacionElegidaYaNoValida()
 
     if (!invitation && signup) {
       // 🔴 ALTA DE NEGOCIO NUEVO con Google. La MISMA función que el alta por correo: organización +
@@ -362,10 +401,20 @@ export async function loginWithGoogle(
         // very invite is still PENDING, so exclude it for its own venue (off-by-one). Counted under the venue's
         // seat-cap lock shared with restoring seats and creating invitations (final review #8), taken after this
         // invitation's row — the same order as invitation.service and the restore, so they never deadlock.
+        // Este camino no pasa por acceptInvitation: la misma revisión de la invitación SUPERADMIN vieja (hz:4f44541a:D1).
+        if (canAutoAccept) await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
+        // Se leyó viva antes de la transacción: bajo su candado tiene que SEGUIR viva y vigente, también con PIN (que crea
+        // la cuenta y su membresía sin aceptarla). Si la cancelaron o venció en medio, no se entra (hz:77148fd2:D2, Codex r2 #4).
+        const sigueViva = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "Invitation"
+          WHERE "id" = ${invitation.id} AND "status" = 'PENDING' AND "expiresAt" > NOW()
+          FOR UPDATE`
+        if (!sigueViva?.length) {
+          throw new ConflictError('La invitación ya no está disponible. Pide que te la envíen de nuevo.', 'INVITATION_NOT_PENDING')
+        }
         if (canAutoAccept) {
-          await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${invitation.id} AND "status" = 'PENDING' FOR UPDATE`
           await lockSeatCap(tx, venueIdsToAssign)
-          await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id })
+          await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id, db: tx })
         }
         const created = await tx.staff.create({
           data: {
@@ -476,7 +525,7 @@ export async function loginWithGoogle(
     // cuenta nueva de Google (`isNewUser`: la página no debe volver a /invite/:token). Una baja no es
     // provisional (ya se usó) y sigue rechazada abajo.
     if (esCuentaProvisional(staff)) {
-      const aceptada = await aceptarInvitacionDeCuentaProvisional(staff.id, staff.email)
+      const aceptada = await aceptarInvitacionDeCuentaProvisional(staff.id, staff.email, invitationToken)
       if (aceptada) {
         staff = aceptada
         isNewUser = true

@@ -134,6 +134,8 @@ beforeEach(async () => {
     if (where.id === ANA)
       return { id: ANA, staffId: 'cstana0000000000000000000', pin: '1111', role: 'CASHIER', staff: { firstName: 'Ana', lastName: 'López' } }
     if (where.staffId === 'cstcajera00000000000000000') return { id: CAJERA }
+    // El gerente que autoriza con su PIN: su rango es el que cuenta para quitar una huella (hz:4f44541a:D3).
+    if (where.id === GERENTE) return { id: GERENTE, staffId: 'cstgerente000000000000000', role: StaffRole.MANAGER }
     return null
   })
   // El texto del permiso de la sucursal (lo que la caja mostró) y su sha256, el que la caja manda al empezar.
@@ -468,8 +470,24 @@ it('quitar desde la caja: sin revisión ⇒ 400; con ella, quita a nombre de qui
     quitadaPorStaffVenueId: GERENTE,
     actorStaffId: 'cstcajera00000000000000000',
     caja: { sesionId: 'csesion00000000000000000a', secreto: SECRETO },
+    rolDeQuienQuita: StaffRole.MANAGER, // el del gerente que autorizó, no el de la cajera de la sesión
     por: 'pos',
   })
+})
+
+it('🔴 quitar desde la caja: si el gerente que autorizó ya está dado de baja, cuenta el rango de la sesión (Codex r2 #2, D3)', async () => {
+  tokens.add('tok')
+  mockQuitar.mockResolvedValue({ quitada: true })
+  const porDefecto = prismaMock.staffVenue.findFirst.getMockImplementation()!
+  // Su ficha sólo aparece si no se pide que esté activa: lo dieron de baja mientras la petición iba en camino.
+  prismaMock.staffVenue.findFirst.mockImplementation((async (a: any) =>
+    a.where.id === GERENTE && a.where.active === true ? null : porDefecto(a)) as any)
+  await correr('/venues/:venueId/dactilar/:staffVenueId', 'delete', {
+    params: { staffVenueId: ANA },
+    query: { revision: 'crevision0000000000000000' },
+    token: 'tok',
+  })
+  expect(mockQuitar).toHaveBeenCalledWith(expect.objectContaining({ rolDeQuienQuita: StaffRole.CASHIER }))
 })
 
 it('activar la caja: con la autorización del gerente, a su nombre; la respuesta trae el secreto de la caja (una vez)', async () => {

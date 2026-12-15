@@ -1,6 +1,6 @@
 ---
 title: Abrir y cerrar la caja en la terminal
-description: Abre la caja con el efectivo inicial y ciérrala con el conteo de efectivo en la terminal, cuando el negocio usa turnos de caja.
+description: Abre la caja con el efectivo inicial y ciérrala con el conteo de efectivo en la terminal, cuando el negocio usa la caja.
 product: tpv
 category: caja
 task: abrir-y-cerrar-caja
@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
-sourceRef: 18685818f1b0b1059d1f4b34e00710c451db4341
+sourceRef: 8782a59a82b19318c3d19421d70479092c41def5
 deviceTested: 2026-11-18
 keywords:
   - abrir caja
@@ -22,26 +22,34 @@ keywords:
   - no puedo abrir la caja
   - caja cerrada en otro aparato
   - pin de gerente para abrir caja
+  - turnos de caja
+  - contar efectivo
+  - cierre pendiente
+  - reembolso rechazado
+  - la caja no termina de cerrar
+  - ya lo vi liberar el cierre
 ---
 
 ## Antes de empezar
 
-El botón *Turnos de caja* sale en el inicio sólo si el negocio usa turnos de caja.
+El botón *Caja* (en versiones anteriores, *Turnos de caja*) sale en el inicio sólo si el negocio usa la caja.
 
 La caja la abren y la cierran los puestos de mesero, cajero, gerente, administrador y dueño (el negocio puede cambiarlo en los permisos de cada puesto). Cocina, hostess y consulta no la abren.
 
 ## Pasos
 
-1. En el inicio, toca *Turnos de caja*.
+1. En el inicio, toca *Caja*.
 2. Para abrir, toca *Abrir caja* (o *Abrir nueva caja*), escribe el *Efectivo Inicial* o toca un monto sugerido, y toca *Abrir caja*.
 3. Para cerrar, toca *Cerrar caja*.
-4. Si sale *Arqueo de caja*, cuenta el efectivo, escribe el *Efectivo total contado* (incluye el fondo inicial) y toca *Cerrar y conciliar*.
-5. Si no vas a contar, toca *Cerrar sin conteo* y luego *Sí, cerrar sin conteo*. Si no sale el arqueo, confirma con *Cerrar caja*.
+4. Si sale *Contar efectivo* (en versiones anteriores, *Arqueo de caja*), cuenta el efectivo, escribe el *Efectivo total contado* (incluye el fondo inicial) y toca *Cerrar y conciliar*.
+5. Si no vas a contar, toca *Cerrar sin conteo* y luego *Sí, cerrar sin conteo*. Si no sale el conteo, confirma con *Cerrar caja*.
 6. Al cerrar, la pantalla dice «Cierre pendiente» hasta que Avoqado confirma el cierre, y después «Caja cerrada». Si sale *Listo*, tócalo.
 
 ## Problemas frecuentes
 
 - «Caja pendiente de revisión»: toca *Revisar registros pendientes*.
+- «Cierre pendiente» que no termina y arriba «1 reembolso rechazado» (app 2.24.2 o más nueva): toca *Ver detalles* y *Revisar registros pendientes*, y lee el motivo. El reembolso SÍ se hizo: NO lo repitas. Toca *Ya lo vi — liberar el cierre* en cada reembolso y luego *Actualizar / enviar*. Si el motivo dice «Avoqado ya abrió un caso», Avoqado ya lo está revisando con el negocio; si dice «Un gerente debe conciliarlo a mano», que el gerente guarde el *Folio* que sale ahí.
+- Si a un reembolso con «No se pudo registrar» no le sale *Ya lo vi — liberar el cierre*, tu puesto no puede cerrar la caja: que entre alguien que sí pueda. En versiones anteriores a la 2.24.2 el botón no existe: actualiza la terminal.
 - «Cierre guardado en este aparato» con «Pendiente de confirmación. No es un corte definitivo.»: el cierre todavía no se confirma; toca *Listo*.
 - «Tu puesto no puede abrir la caja: un cajero, gerente o el dueño pondrá su PIN» (app 2.22.4 o más nueva): toca *Abrir caja* (o *Abrir nueva caja*), escribe el *Efectivo Inicial* y toca *Abrir caja*; luego alguien que sí pueda abrirla escribe su PIN en «PIN de un gerente» y toca *Autorizar*. El PIN necesita internet.
 - «Tu puesto no puede abrir la caja. Pide a un cajero, gerente o al dueño que entre y la abra»: el negocio tiene apagado el PIN de gerente. Que esa persona entre con su usuario, abra la caja y salga.

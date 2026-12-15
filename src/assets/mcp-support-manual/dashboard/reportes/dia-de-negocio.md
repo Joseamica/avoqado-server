@@ -8,7 +8,7 @@ requiredPermissions:
   - home:read
   - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: c095f4c8e6d653fcab65155d8500e29756a031eb
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 keywords:
   - ventas de la madrugada en el día anterior
   - no cuadra con el corte de caja
@@ -20,6 +20,7 @@ keywords:
   - día de negocio
   - corte del día
   - 4:00 a. m.
+  - métodos de pago
 ---
 
 ## Antes de empezar
@@ -37,7 +38,7 @@ Necesitas permiso para ver el inicio y los reportes. La hora es la misma para to
 
 ## Problemas frecuentes
 
-- Si no cuadra con el corte de caja: el corte cuenta el efectivo de su propio periodo («Periodo desde…»), no un día; el *Resumen de Ventas* cuenta todos los métodos de pago de 4:00 a. m. a 4:00 a. m.
+- Si no cuadra con el corte de caja: el corte cuenta el efectivo de su propio periodo («Periodo desde…»), no un día; el *Resumen de Ventas* cuenta todas las formas de pago de 4:00 a. m. a 4:00 a. m.
 - Si un total de la IA no cuadra con el *Resumen de Ventas* del mismo día, revisa *Sin cobrar*: una cuenta abierta o pagada a medias no cuenta como venta en el Resumen hasta que se cobra, y la IA sí puede contar lo ya abonado.
-- La misma leyenda sale en *Ventas* › *Transacciones* y *Pedidos* (también en su ventana *Exportar*, así el archivo trae los mismos días que la pantalla), en *Ventas* › *Delivery* › *Hoy*, y en *Reportes* › *Reembolsos*, *Métodos de Pago* y *Ventas por Artículo*: ahí también cada día va de 4:00 a. m. a 4:00 a. m.
+- La misma leyenda sale en *Ventas* › *Transacciones* y *Historial de ventas* (también en su ventana *Exportar*, así el archivo trae los mismos días que la pantalla), en *Ventas* › *Delivery* › *Hoy*, y en *Reportes* › *Reembolsos*, *Formas de pago* y *Ventas por producto*: ahí también cada día va de 4:00 a. m. a 4:00 a. m.
 - *Liquidación de hoy*, en *Inicio*, sigue por día de calendario: es lo que cae hoy en tu banco, no lo que vendiste.

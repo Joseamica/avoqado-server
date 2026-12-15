@@ -915,6 +915,7 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         presentaciones: presentations.map(p => ({
           nombre: p.name,
           equivaleAUnidadesBase: Number(p.factorToBase),
+          empaqueVacio: p.tareWeight == null ? null : Number(p.tareWeight),
           esUnidadDeCompra: p.isPurchase,
           esUnidadDeSalida: p.isDefaultOut,
         })),
@@ -933,6 +934,14 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
           z.object({
             name: z.string().min(1).describe('Nombre de la presentación, ej. "caja"'),
             factorToBase: z.number().positive().describe('Cuántas unidades BASE hay en 1 de esta presentación'),
+            tareWeight: z
+              .number()
+              .min(0)
+              .nullable()
+              .optional()
+              .describe(
+                'Empaque vacío: cuánto pesa el empaque solo (el cartón de la caja), en la unidad base. Sólo insumos por peso. Si no lo mandas se conserva el que ya tenía; null lo quita',
+              ),
             isPurchase: z.boolean().optional().describe('Es la unidad en que se compra'),
             isDefaultOut: z.boolean().optional().describe('Es la unidad de salida por defecto'),
           }),
@@ -950,15 +959,30 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
       if (!rm) return text({ ok: false, error: 'Insumo no encontrado en este venue.' })
 
       const actuales = await listPresentations(venueId, rawMaterialId)
-      const describe = (list: { name: string; factorToBase: unknown }[]) =>
-        list.length === 0 ? 'sin presentaciones' : list.map(p => `1 ${p.name} = ${Number(p.factorToBase)} ${rm.unit}`).join(' · ')
+      const describe = (list: { name: string; factorToBase: unknown; tareWeight?: unknown }[]) =>
+        list.length === 0
+          ? 'sin presentaciones'
+          : list
+              .map(
+                p =>
+                  `1 ${p.name} = ${Number(p.factorToBase)} ${rm.unit}${p.tareWeight != null ? ` (empaque vacío ${Number(p.tareWeight)})` : ''}`,
+              )
+              .join(' · ')
 
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
           insumo: rm.name,
-          preview: { actual: describe(actuales), nuevo: describe(presentations) },
+          preview: {
+            actual: describe(actuales),
+            // Sin `tareWeight` se conserva el empaque vacío guardado (como hace el guardado): el previo enseña ese.
+            nuevo: describe(
+              presentations.map(p =>
+                p.tareWeight === undefined ? { ...p, tareWeight: actuales.find(a => a.name === p.name.trim())?.tareWeight ?? null } : p,
+              ),
+            ),
+          },
           aviso: 'Afecta cómo se valúan y convierten las compras futuras de este insumo. Vuelve a llamar con confirm:true para aplicar.',
         })
       }
@@ -975,7 +999,11 @@ export function registerInventoryTools(server: McpServer, scope: McpScope) {
         ok: true,
         insumo: rm.name,
         unidadBase: rm.unit,
-        presentaciones: saved.map(p => ({ nombre: p.name, equivaleAUnidadesBase: Number(p.factorToBase) })),
+        presentaciones: saved.map(p => ({
+          nombre: p.name,
+          equivaleAUnidadesBase: Number(p.factorToBase),
+          empaqueVacio: p.tareWeight == null ? null : Number(p.tareWeight),
+        })),
       })
     },
   )

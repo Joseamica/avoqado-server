@@ -11,6 +11,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import logger from '@/config/logger'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import { descuentosDeLosClientes, type DescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 
 // ==========================================
@@ -337,10 +338,7 @@ export async function quickCreateCustomer(venueId: string, data: QuickCreateCust
     const existingByEmail = await prisma.customer.findFirst({
       where: {
         venueId,
-        email: {
-          equals: data.email,
-          mode: 'insensitive',
-        },
+        email: mismoCorreo(data.email),
       },
     })
 

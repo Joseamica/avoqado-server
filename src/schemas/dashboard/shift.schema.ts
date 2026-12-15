@@ -53,9 +53,9 @@ export const UpdateShiftSchema = z.object({
     staffId: z.string().min(1, 'El identificador del empleado no puede ir vacío').optional(),
 
     // ── Ciclo de vida: NO se toca desde aquí ───────────────────────────────────────────────
-    status: rechazado('No se puede cambiar el estado del turno desde aquí: ciérralo o ábrelo desde la caja'),
-    endTime: rechazado('No se puede cambiar la hora de cierre del turno desde aquí'),
-    startTime: rechazado('No se puede cambiar la hora de apertura del turno desde aquí'),
+    status: rechazado('No se puede cambiar el estado de la caja desde aquí: ábrela o ciérrala desde el POS o la terminal'),
+    endTime: rechazado('No se puede cambiar la hora de cierre de la caja desde aquí'),
+    startTime: rechazado('No se puede cambiar la hora de apertura de la caja desde aquí'),
   }),
 })
 

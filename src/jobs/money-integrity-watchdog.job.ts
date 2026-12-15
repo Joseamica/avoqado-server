@@ -15,7 +15,13 @@ import {
 } from '../services/shared/pagadaPeroAbierta'
 import { ordenDescuentaInventarioSql } from '../services/inventory/inventoryPosting.service'
 import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-integrity-watchdog-legacy'
-import { abrirCasosPorDetectores, buildAbrirCasosSql, type CandidatoDelVigilante } from '../services/moneyCases/casosDelVigilante'
+import {
+  abrirCasosPorDetectores,
+  buildAbrirCasosSql,
+  cuentaDelSobrepagoSql,
+  detalleDelSobrepagoSql,
+  type CandidatoDelVigilante,
+} from '../services/moneyCases/casosDelVigilante'
 
 /**
  * Vigilante de integridad del dinero — PERMANENTE.
@@ -37,7 +43,7 @@ import { abrirCasosPorDetectores, buildAbrirCasosSql, type CandidatoDelVigilante
  * ── Calibración (verificada contra producción 2026-08-03, NO cambiar a ciegas) ────────────────
  * Estas convenciones son la diferencia entre una alarma útil y 1,465 falsos positivos:
  *  • `Order.paidAmount` = Σ(Payment.amount) + Σ(Payment.tipAmount)  → la propina SÍ va incluida.
- *  • Las órdenes con REEMBOLSO no cuadran por diseño (el cobro original permanece) → se excluyen.
+ *  • En PROPINA, las órdenes con REEMBOLSO no cuadran por diseño (el cobro original permanece) → se excluyen. SOBREPAGO sí las mira.
  *  • Los venues demo/seed traen datos sembrados con otras convenciones → se excluyen.
  *  • `Order.total` incluye la propina en el camino TPV; los seeds la omiten. Por eso NO validamos
  *    la fórmula del total: solo que no sea NEGATIVO, que es el bug real.
@@ -256,20 +262,18 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    sumaba el IVA sin clampar (una cortesía total salía como SOBREPAGO de $300 con $0
         --    cobrados); la del 5 al 7-sep lo quitó del todo y marcó como sobrepago a 31,241 clientes
         --    de Testarudo que pagaron exactamente su cuenta. La base vive en el helper, no aquí.
+        --    🔴 hz:80ad6cb1:D2 (founder 14-dic «A», un solo dueño del «Cobro de más»): también las cuentas con devolución, con la
+        --    MISMA cuenta del SERVIDOR (summarizeRefunds): lo cobrado MENOS lo que una devolución de abono volvió a deber
+        --    (reopenedAmount, D19) y MENOS el ajuste de una app de reparto que bajó el total (restaDeUnaDevolucionSql). Otra
+        --    devolución no resta (18-ago: pudo ser un producto), pero el detalle la dice (otras_devoluciones): si era el exceso,
+        --    quien lo revisa lo cierra «Devuelto» (un caso de más, nunca uno perdido). Antes se dejaban fuera y nadie las vigilaba.
         SELECT 'SOBREPAGO', v.name, o.id,
-               'cobrado=' || ROUND(pg.cobrado::numeric, 2) || ' cuenta=' || ROUND(pg.cuenta::numeric, 2) ||
-               ' exceso=' || ROUND((pg.cobrado - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n,
-               v.id, pg.cobrado - pg.cuenta
+               ${detalleDelSobrepagoSql('pg')},
+               v.id, pg.cobrado - pg.resta - pg.cuenta
         FROM "Order" o
         JOIN "Venue" v ON v.id = o."venueId"
-        JOIN LATERAL (
-          SELECT SUM(p.amount) AS cobrado, COUNT(*) AS n,
-                 (${baseQueDebeCubrirseSql('o')}) AS cuenta
-          FROM "Payment" p
-          WHERE p."orderId" = o.id AND p.status = 'COMPLETED' AND p.type <> 'REFUND'
-        ) pg ON TRUE
-        WHERE pg.cobrado > pg.cuenta + 0.01
-          AND NOT EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND')
+        JOIN LATERAL ${cuentaDelSobrepagoSql('o')} pg ON TRUE
+        WHERE pg.cobrado - pg.resta > pg.cuenta + 0.01
           AND ${REAL_VENUES}
 
         UNION ALL

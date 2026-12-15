@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 versionMin: 2.7.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: 7810f438f2fdbe991f425903b941e67a7db20449
 keywords:
   - vender productos
   - carrito
@@ -16,6 +16,7 @@ keywords:
   - catálogo
   - cobrar
   - teclado
+  - turnos de caja
 ---
 
 ## Antes de empezar
@@ -32,5 +33,5 @@ keywords:
 
 ## Problemas frecuentes
 
-- Si aparece «Abre la caja primero» en *Cobrar*, abre la caja en *Turnos de caja*.
+- Si aparece «Abre la caja primero» en *Cobrar*, abre la caja en *Caja* (en versiones anteriores, *Turnos de caja*).
 - Si aparece «Registra tu entrada» en *Cobrar*, registra tu entrada en la tarjeta de asistencia del inicio.

@@ -1671,19 +1671,20 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
       intro: null,
       steps: [
         {
-          text: 'Entra a *Configuración > Información del local > Contacto e Imágenes*.',
+          text: 'Entra a *Configuración > Información de la sucursal > Contacto e Imágenes*.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Entra a **Configuración > Información del local > Contacto e Imágenes**.',
+          quote: 'Entra a **Configuración > Información de la sucursal > Contacto e Imágenes**.',
+        },
+        // hz:a3cf9914:D31: la guía cambió esos dos pasos (cada imagen se guarda con su propio botón); la cita sigue a la guía de hoy.
+        {
+          text: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con *Guardar*.',
+          guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
+          quote: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con **Guardar**.',
         },
         {
-          text: 'Actualiza el logo según lo que permita la pantalla.',
+          text: 'Toca *Guardar* para el teléfono, el sitio web, el correo y los colores.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Actualiza logo, imagen principal o fotos del local según lo que permita la pantalla.',
-        },
-        {
-          text: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
-          guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
+          quote: 'Toca **Guardar** para el teléfono, el sitio web, el correo y los colores (el logo y la portada ya quedaron guardados).',
         },
       ],
     },
@@ -1831,9 +1832,9 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
             'En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.',
         },
         {
-          text: 'Elige el tipo de artículo y toca *Siguiente*.',
+          text: 'Elige el tipo de producto y toca *Siguiente*.',
           guideId: 'dashboard/menu/crear-producto',
-          quote: 'Elige el tipo de artículo y toca *Siguiente*.',
+          quote: 'Elige el tipo de producto y toca *Siguiente*.',
         },
         {
           text: 'Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*.',

@@ -7,13 +7,14 @@ task: crear-cliente
 requiredPermissions:
   - customers:create
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: b451f93b277ca2080f1f9d4a706311782851974b
 keywords:
   - dar de alta un cliente
   - nuevo cliente
   - registrar cliente
   - agregar cliente
   - crear cliente
+  - no se pudo confirmar si el cliente se guardó
 ---
 
 ## Antes de empezar
@@ -29,8 +30,11 @@ keywords:
 
 ## Problemas frecuentes
 
-- Sin *Teléfono* ni *Correo electrónico* el cliente no se crea y sale «No se pudo crear el cliente»: escribe al menos uno de los dos.
+- Si *Guardar* está apagado, falta el *Teléfono* o el *Correo electrónico*: escribe al menos uno de los dos (en versiones anteriores dejaba tocarlo y salía «No se pudo crear el cliente»).
+- Si sale «Ya existe un cliente con el teléfono…», ese cliente ya está dado de alta: búscalo en la lista.
+- Desde una venta ya cobrada, una devolución a saldo a favor o un cambio, *Crear* puede salir con un candado: pide el código de un encargado que pueda dar de alta clientes.
 
 ## Sin internet
 
-- Crear un cliente necesita conexión: si falla, sale «No se pudo crear el cliente» y el alta no queda guardada para después. Búscalo antes de volver a crearlo.
+- Crear un cliente necesita conexión: sin red sale «Sin conexión: para crear al cliente necesitas internet.» y el alta no queda guardada para después. Lo que escribiste sigue ahí: toca *Guardar* cuando regrese la red.
+- Si sale «No se pudo confirmar», el internet falló justo al guardar y no se sabe si el cliente quedó. Toca *Guardar* otra vez sin cambiar los datos: no se va a duplicar. Si ya cerraste el formulario, búscalo antes de volver a crearlo. En versiones anteriores salía «No se pudo crear el cliente» aunque sí se hubiera guardado: ahí también búscalo antes.

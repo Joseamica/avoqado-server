@@ -30,6 +30,9 @@ import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '../../services/access/supervisorDeLaOrganizacion'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
+import { StaffRole } from '@prisma/client'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 
 // mergeParams: true allows access to :venueId from parent route
@@ -1046,17 +1049,38 @@ router.patch(
         nivelDelActorEnSucursal: ROLE_HIERARCHY[(req as any).resolvedRole as keyof typeof ROLE_HIERARCHY] ?? 0,
         filasDelObjetivo: currentAssignments,
         sucursalesPedidas: validVenueIds,
+        rolQueSeDa: defaultRole,
       })
       if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
-      // Add new venue assignments
+      // Add new venue assignments. Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado
+      // del tope, como invitar (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
+      // Sin sucursales que dar no se abre transacción (Codex r1 #7). ponytail: 15 s para ~40 sucursales en serie.
+      if (toAdd.length)
+        await withDeadlockRetry(
+          async tx => {
+            await lockSeatCap(tx, toAdd)
+            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+            // otra vez (Codex r1 #4).
+            const yaActivas = await tx.staffVenue.findMany({
+              where: { staffId, venueId: { in: toAdd }, active: true },
+              select: { venueId: true },
+              take: toAdd.length,
+            })
+            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
+            for (const addVenueId of toAdd) {
+              await tx.staffVenue.upsert({
+                where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                update: { active: true, role: defaultRole },
+                create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+              })
+            }
+          },
+          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+          { etiqueta: 'store-team-venues', timeout: 15_000 },
+        )
       for (const addVenueId of toAdd) {
-        await prisma.staffVenue.upsert({
-          where: { staffId_venueId: { staffId, venueId: addVenueId } },
-          update: { active: true, role: defaultRole },
-          create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-        })
-
         const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
         logAction({
           staffId: authContext?.userId || null,
@@ -1070,12 +1094,15 @@ router.patch(
       }
 
       // Remove (deactivate) venue assignments. pin: null frees the PIN for reuse —
-      // the @@unique([venueId, pin]) counts inactive rows too.
+      // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
+      // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
       for (const removeVenueId of toRemove) {
-        await prisma.staffVenue.update({
-          where: { staffId_venueId: { staffId, venueId: removeVenueId } },
-          data: { active: false, pin: null },
+        // updateMany: si mientras tanto borraron esa ficha no queda nada que quitar; `update` daba 500 con las altas ya hechas (hz:fcd47470:D2).
+        const { count } = await prisma.staffVenue.updateMany({
+          where: { staffId, venueId: removeVenueId },
+          data: { active: false, pin: null, deactivatedBySeatCap: false },
         })
+        if (count === 0) continue
 
         const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
         logAction({
@@ -1506,6 +1533,9 @@ router.delete(
 // =============================================================================
 
 const orgGoalAccess = [authenticateTokenMiddleware, verifyAccess({ requireWhiteLabel: true, permission: 'goals:org-manage' })]
+// Escribirlas, además, sólo la dueña de la organización: la dueña de UNA sucursal tiene `goals:org-manage` de fábrica
+// y cambiaba las metas de todas (hz:f65dda20:D1).
+const orgGoalWriteAccess = [...orgGoalAccess, soloElDuenoDeLaOrgCambia('ORG_GOALS')]
 
 /**
  * GET /dashboard/venues/:venueId/stores-analysis/org-goals
@@ -1525,7 +1555,7 @@ router.get('/org-goals', orgGoalAccess, async (req: Request, res: Response, next
  * POST /dashboard/venues/:venueId/stores-analysis/org-goals
  * Creates a new org-level sales goal
  */
-router.post('/org-goals', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/org-goals', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goal, goalType, period } = req.body
@@ -1544,7 +1574,7 @@ router.post('/org-goals', orgGoalAccess, async (req: Request, res: Response, nex
  * PATCH /dashboard/venues/:venueId/stores-analysis/org-goals/:goalId
  * Updates an existing org-level sales goal
  */
-router.patch('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.patch('/org-goals/:goalId', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goalId } = req.params
@@ -1565,7 +1595,7 @@ router.patch('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Resp
  * DELETE /dashboard/venues/:venueId/stores-analysis/org-goals/:goalId
  * Deletes an org-level sales goal
  */
-router.delete('/org-goals/:goalId', orgGoalAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/org-goals/:goalId', orgGoalWriteAccess, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const venueId = req.params.venueId || (req as any).authContext?.venueId
     const { goalId } = req.params

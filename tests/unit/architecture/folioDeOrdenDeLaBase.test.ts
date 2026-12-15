@@ -82,6 +82,15 @@ const POR_DEFECTO = [
   'services/mobile/areaTicketV7.mobile.service.ts#materializeAreaTicketCheckout',
 ]
 
+/**
+ * Rumbo A del combo (hz:ca384958:D3): la cotización crea la venta «de mentiras» dentro de `deshacerSiempre`, que SIEMPRE se deshace,
+ * con su folio propio `COTIZACION-<cuid>`: un `nextval` no se deshace con el rollback y quemaría folios reales. La venta real (sin
+ * simulacro) sigue sin mandar folio. Única excepción, con su forma exacta; quién la usa lo fija la prueba de abajo.
+ */
+const FOLIO_DEL_SIMULACRO: Record<string, string> = {
+  'services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx': '...(simulacro ? { orderNumber: simulacro.folio } : {})',
+}
+
 describe('D30 · el folio de la orden lo pone la base, no el reloj', () => {
   it('nadie arma un folio `ORD-<algo>` en src/ (ni con el reloj ni con un contador propio)', () => {
     const sitios: string[] = []
@@ -99,9 +108,38 @@ describe('D30 · el folio de la orden lo pone la base, no el reloj', () => {
 
   it.each(POR_DEFECTO)('%s crea su orden sin mandar folio (lo pone la base)', sitio => {
     const [rel, funcion] = sitio.split('#')
-    const llamadas = creates(cuerpoDe(rel, funcion))
+    const excepcion = FOLIO_DEL_SIMULACRO[sitio]
+    const llamadas = creates(cuerpoDe(rel, funcion)).map(c => (excepcion ? c.replace(excepcion, '') : c))
     expect(llamadas.length).toBeGreaterThan(0)
     expect(llamadas.filter(c => MANDA_FOLIO.test(c))).toEqual([])
+  })
+
+  it('el folio propio sólo lo trae la venta de la cotización, que corre dentro de una transacción que siempre se deshace', () => {
+    const rel = 'services/mobile/order.mobile.service.ts'
+    const archivo = fs.readFileSync(path.join(SRC, rel), 'utf8')
+    expect(
+      creates(cuerpoDe(rel, 'crearVentaDeMostradorEnTx')).some(c => c.includes(FOLIO_DEL_SIMULACRO[`${rel}#crearVentaDeMostradorEnTx`])),
+    ).toBe(true)
+    // Un solo llamador manda el simulacro (el único con un objeto entre sus argumentos), con un folio que no es de la secuencia.
+    const llamadas: string[] = []
+    for (const m of archivo.matchAll(/(?<!function )\bcrearVentaDeMostradorEnTx\(/g)) {
+      let prof = 0
+      let j = m.index! + m[0].length - 1
+      for (; j < archivo.length; j++) {
+        if (archivo[j] === '(') prof++
+        else if (archivo[j] === ')' && --prof === 0) break
+      }
+      llamadas.push(archivo.slice(m.index!, j + 1))
+    }
+    expect(llamadas.length).toBeGreaterThanOrEqual(4)
+    expect(llamadas.filter(c => c.includes('{'))).toEqual([
+      'crearVentaDeMostradorEnTx(tx, venueId, venta, prep, undefined, { folio: `COTIZACION-${cuid()}` })',
+    ])
+    expect(cuerpoDe(rel, 'cotizarEnTx')).toContain('{ folio: `COTIZACION-${cuid()}` }')
+    // Y ese llamador sólo corre dentro de deshacerSiempre, que lanza siempre (el resultado viaja en el error).
+    expect(archivo.match(/\bcotizarEnTx\(/g)).toHaveLength(2) // su declaración y su única llamada
+    expect(cuerpoDe(rel, 'cotizarComboEnVentaNueva')).toContain('deshacerSiempre(tx => cotizarEnTx(')
+    expect(cuerpoDe(rel, 'deshacerSiempre')).toContain('throw new SimulacroDelAlta(await fn(tx))')
   })
 
   // Auditoría de apps viejas (18-nov): la TPV nombra la foto de verificación con las últimas 8 cifras del folio SIN letras, y

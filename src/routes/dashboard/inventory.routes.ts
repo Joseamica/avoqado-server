@@ -5,7 +5,7 @@ import { validateRequest } from '../../middlewares/validation'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkFeatureAccess, requestIsSuperAdmin } from '../../middlewares/checkFeatureAccess.middleware'
 import { venueHasFeatureAccess } from '../../services/access/basePlan.service'
-import { simCustodyIdempotency, conClave } from '../../middlewares/simCustodyIdempotency.middleware'
+import { conClave } from '../../middlewares/simCustodyIdempotency.middleware'
 import { checkInterVenueTransferCancelPermission } from '../../middlewares/interVenueTransferCancelPermission.middleware'
 import * as autoReorderController from '../../controllers/dashboard/auto-reorder.controller'
 
@@ -82,6 +82,7 @@ import {
   PurchaseOrderIdParamsSchema,
   YaPedidoQuerySchema,
   UpdatePurchaseOrderFeesSchema,
+  CerrarLoQueFaltaSchema,
   UpdatePurchaseOrderItemStatusSchema,
   ReceiveAllItemsSchema,
   ReceiveNoItemsSchema,
@@ -1187,6 +1188,13 @@ router.post(
  *     summary: Cancel a purchase order
  */
 router.post('/purchase-orders/:purchaseOrderId/cancel', checkPermission('inventory:update'), purchaseOrderController.cancelPurchaseOrder)
+// «Cerrar lo que falta» (hz:5e629f81:D1): el mismo permiso que «Cancelar orden», que es lo que reemplaza en una orden con mercancía.
+router.post(
+  '/purchase-orders/:purchaseOrderId/close-remaining',
+  checkPermission('inventory:update'),
+  validateRequest(CerrarLoQueFaltaSchema),
+  purchaseOrderController.cerrarLoQueFalta,
+)
 
 /**
  * @openapi
@@ -1265,6 +1273,22 @@ const exigeNumeroDeEnvio: RequestHandler = (req, res, next) =>
     : ((res.locals.recepcionDelPanel = true), next())
 router.post(
   '/purchase-orders/:poId/receive-delivery',
+  checkPermission('inventory:update'),
+  exigeNumeroDeEnvio,
+  purchaseOrderMobileController.receiveStock,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/inventory/purchase-orders/{poId}/receive-weighed-delivery:
+ *   post:
+ *     tags: [Inventory - Purchase Orders]
+ *     summary: Same as receive-delivery, for a shipment weighed on a scale (items carry `pesadas`)
+ */
+// «Pesar en báscula» (hz:8c61d087:D1): lo mismo que `/receive-delivery`, con su propio nombre para que un SERVIDOR anterior conteste 404
+// en vez de tirar las pesadas y recibir las cajas al peso estimado con «éxito» (pasaría sólo al regresar una versión).
+router.post(
+  '/purchase-orders/:poId/receive-weighed-delivery',
   checkPermission('inventory:update'),
   exigeNumeroDeEnvio,
   purchaseOrderMobileController.receiveStock,
@@ -1921,24 +1945,25 @@ router.post(
   validateRequest(TransferDecisionSchema),
   interVenueTransferController.cancelTransfer,
 )
+// hz:35560d5d:D1: la `Idempotency-Key` de despachar, recibir y cerrar diferencia la resuelve SÓLO el servicio (candado del traslado y
+// único por traslado; el controlador exige el header). El control HTTP genérico era un segundo dueño: tras una caída dejaba la llave
+// «en curso» 24 h, guardaba por la plantilla de la ruta (la misma llave en otro traslado contestaba lo del primero) y su 409 tenía
+// otro formato. Prueba: tests/unit/routes/interVenueTransfer.unSoloDuenoDeLaLlave.test.ts.
 router.post(
   '/inter-venue-transfers/:transferId/dispatch',
   checkPermission('inventory-transfers:dispatch'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(DispatchInterVenueTransferSchema),
   interVenueTransferController.dispatchTransfer,
 )
 router.post(
   '/inter-venue-transfers/:transferId/receive',
   checkPermission('inventory-transfers:receive'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(ReceiveInterVenueTransferSchema),
   interVenueTransferController.receiveTransfer,
 )
 router.post(
   '/inter-venue-transfers/:transferId/resolve-variance',
   checkPermission('inventory-transfers:receive'),
-  simCustodyIdempotency({ required: true }),
   validateRequest(ResolveInterVenueTransferVarianceSchema),
   interVenueTransferController.resolveVariance,
 )

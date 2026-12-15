@@ -64,6 +64,8 @@ import {
   porcentajeEnCentavos,
 } from '../shared/repartoDescuento'
 import { conMarcaDeVales } from '../shared/cuentaConVales'
+import { tarjetaDeLaCuenta, type TarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
+import { origenesDeRondaTardia } from './table.tpv.service'
 import {
   conservarDescuentoHistorico,
   filasDeLaOrden,
@@ -381,7 +383,7 @@ export async function getOrder(
       // relation names, same field selection) — additive only, no existing
       // field removed or renamed.
       // D15: también el reparto, sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
-      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true } },
+      orderDiscounts: { select: { ...SELECT_DESCUENTO_DE_LA_CUENTA, reparto: true, createdAt: true } },
       serviceCharges: true,
     },
   })
@@ -447,6 +449,48 @@ export async function getOrder(
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
+    tarjeta: await conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
+  }
+}
+
+/**
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r4 #5 y #6): la tarjeta dice de qué cuentas nació esta cuenta aparte y qué aparato la abrió,
+ * aunque a la TPV todavía no le llegue el acuse de la ronda. Si buscarlas falla, la cuenta se lee igual (las apps que no usan el campo
+ * no se enteran) con `origenesIncompletos: true`: la TPV no cobra con tarjeta lo que no pudo confirmar (un campo aparte, para que
+ * una TPV nueva contra un SERVIDOR viejo, que no manda ninguno de los dos, siga cobrando). Sin tarjeta (no se pudo armar), nada.
+ */
+async function conOrigenes(
+  tarjeta: TarjetaDeLaCuenta | null,
+  venueId: string,
+  cuenta: { id: string; rondaTardiaDeId?: string | null; rondaTardiaAparato?: string | null },
+): Promise<TarjetaDeLaCuenta | null> {
+  if (!tarjeta) return null
+  try {
+    const { origenes, aparato } = await origenesDeRondaTardia(prisma, venueId, cuenta)
+    return { ...tarjeta, origenes, aparatoDeOrigen: aparato }
+  } catch (error) {
+    logger.warn(`⚠️ [GET ORDER] No se pudieron leer las cuentas de origen de ${cuenta.id}; la tarjeta va sin ellas`, { error })
+    return { ...tarjeta, origenes: null, aparatoDeOrigen: null, origenesIncompletos: true }
+  }
+}
+
+/**
+ * hz:80ad6cb1:D2 (paso B): la tarjeta de la cuenta para Mesas de la TPV (campo nuevo y opcional: las versiones viejas lo ignoran).
+ * Es sólo para pintar: si algo falla, `null` y la TPV enseña la de antes; nunca tumba la lectura con la que se cobra.
+ */
+function tarjetaParaLaTerminal(
+  order: Parameters<typeof tarjetaDeLaCuenta>[0] & {
+    id: string
+    orderDiscounts: Parameters<typeof tarjetaDeLaCuenta>[1]
+    serviceCharges: Parameters<typeof tarjetaDeLaCuenta>[2]
+    payments: Parameters<typeof tarjetaDeLaCuenta>[3]
+  },
+): TarjetaDeLaCuenta | null {
+  try {
+    return tarjetaDeLaCuenta(order, order.orderDiscounts, order.serviceCharges, order.payments)
+  } catch (error) {
+    logger.error('[GET ORDER] No se pudo armar la tarjeta de la cuenta', { orderId: order.id, error })
+    return null
   }
 }
 
@@ -3729,7 +3773,7 @@ interface VoidItemsInput {
 export const VOID_ITEM_HAS_PAYMENTS = 'ORDER_ITEM_VOID_HAS_PAYMENTS'
 export const VOID_ITEM_LAST_ITEM = 'ORDER_ITEM_VOID_LAST_ITEM'
 const MENSAJE_ANULAR_CON_PAGOS =
-  'Esta cuenta ya tiene pagos registrados y ya no se pueden anular sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.'
+  'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.'
 
 /**
  * Void (cancel) items from an order
@@ -3802,7 +3846,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // Validate order is not paid
       if (order.paymentStatus === 'PAID') {
         throw new BadRequestError(
-          'Esta cuenta ya está pagada y ya no se pueden anular artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+          'Esta cuenta ya está pagada y ya no se pueden cancelar productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
       if (input.soloSinCobros && order.paymentStatus === 'PARTIAL') {
@@ -3811,7 +3855,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       // Antes de devolver canjes (abajo, al anular TODO): aquí no se cancela nada.
       if (input.sinCancelarLaCuenta && order.items.every(item => input.itemIds.includes(item.id))) {
         throw new BadRequestError(
-          'Es el único producto de la cuenta. Para quitarlo usa «Anular cuenta», o manda primero lo que lo reemplaza y luego anúlalo.',
+          'Es el único producto de la cuenta. Para quitarlo usa «Cancelar cuenta», o manda primero lo que lo reemplaza y luego cancélalo.',
           VOID_ITEM_LAST_ITEM,
         )
       }
@@ -3909,7 +3953,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       if (isVoidingAllItems && order.paymentStatus === 'PARTIAL') {
         // D21: sin «Reembólsalos antes de…»; un reembolso no baja lo cobrado (`orderBalance.ts`).
         throw new BadRequestError(
-          'Esta cuenta ya tiene pagos registrados y ya no se pueden anular todos sus artículos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
+          'Esta cuenta ya tiene pagos registrados y ya no se pueden cancelar todos sus productos. Si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.',
         )
       }
       if (anulacionExigeOrdenSinCobroVivo({ isVoidingAllItems })) {
@@ -3918,7 +3962,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
           { venueId, orderId },
           {
             mensaje:
-              'Hay un cobro en curso en la terminal para esta orden. Cancela o espera el resultado del cobro antes de anular artículos.',
+              'Hay un cobro en curso en la terminal para esta orden. Cancela o espera el resultado del cobro antes de cancelar productos.',
           },
         )
       }
@@ -4015,7 +4059,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       const totalNuevo = new Prisma.Decimal(newTotal).toDecimalPlaces(2)
       if (totalNuevo.lessThan(pagado)) {
         throw new BadRequestError(
-          `Anular estos artículos dejaría la cuenta en $${totalNuevo.toFixed(2)} y ya se cobraron $${pagado.toFixed(2)}. Anula menos artículos; si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.`,
+          `Cancelar estos productos dejaría la cuenta en $${totalNuevo.toFixed(2)} y ya se cobraron $${pagado.toFixed(2)}. Cancela menos productos; si hay que devolver dinero, alguien con permiso lo hace con Reembolso en el POS o en el panel.`,
           'ORDER_VOID_BELOW_PAID',
           { paidAmount: pagado.toFixed(2), newTotal: totalNuevo.toFixed(2) },
         )

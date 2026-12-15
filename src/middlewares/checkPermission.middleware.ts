@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { OrgRole, StaffRole, PermissionSet, Prisma } from '@prisma/client'
 import { evaluatePermissionList } from '@/lib/permissions'
-import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
+import { SELECT_FILA_DE_ROL, filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { enrichContext, getContext } from '@/observability/executionContext'
@@ -178,7 +178,8 @@ export async function resolveUserRoleForVenue(params: {
   return resolucion
 }
 
-function roleFromMemberships(
+/** La precedencia de `resolveUserRoleForVenue` (fila OWNER/SUPERADMIN → dueño de la org → fila activa), pura: la reusa el equipo de la org. */
+export function roleFromMemberships(
   staffVenue: { active: boolean; role: StaffRole; permissionSetId: string | null; permissionSet: PermissionSet | null } | null,
   orgOwner: boolean,
 ): ResolvedUserRole {
@@ -296,16 +297,27 @@ export async function evaluateRolePermission(p: {
   permission: string | readonly string[]
   db?: Prisma.TransactionClient
 }): Promise<boolean> {
+  // La fila del rol en el venue, por el lector único (heredada o lista exacta). Con lista propia no hace falta.
+  const fila = p.permissionSet
+    ? null
+    : await (p.db ?? prisma).venueRolePermission.findUnique({
+        where: { venueId_role: { venueId: p.venueId, role: p.role } },
+        select: SELECT_FILA_DE_ROL,
+      })
+  return rolConcede({ role: p.role, permissionSet: p.permissionSet, fila, permission: p.permission })
+}
+
+/** La decisión de `evaluateRolePermission` con la fila del rol ya leída (pura): la reusa el equipo de la org, que lee todas de una vez. */
+export function rolConcede(p: {
+  role: StaffRole
+  permissionSet?: Pick<PermissionSet, 'permissions'> | null
+  fila: FilaDeRol | null | undefined
+  permission: string | readonly string[]
+}): boolean {
   const permissions = typeof p.permission === 'string' ? [p.permission] : p.permission
   const permissionSet = p.permissionSet
   if (permissionSet) return permissions.every(permission => evaluatePermissionList(permissionSet.permissions, permission))
-
-  // La fila del rol en el venue, por el lector único (heredada o lista exacta).
-  const fila = await (p.db ?? prisma).venueRolePermission.findUnique({
-    where: { venueId_role: { venueId: p.venueId, role: p.role } },
-    select: SELECT_FILA_DE_ROL,
-  })
-  return permissions.every(permission => filaConcede(p.role, fila, permission))
+  return permissions.every(permission => filaConcede(p.role, p.fila, permission))
 }
 
 /**

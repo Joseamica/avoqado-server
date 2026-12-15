@@ -718,9 +718,9 @@ describe('la ficha del equipo (DASHBOARD)', () => {
     expect(r.huellaDactilar).toEqual({ revision: p.revision, registradaAt: p.registradaAt, registradaPorNombre: 'Gerente Prueba' })
     const { include } = prismaMock.staffVenue.findFirst.mock.calls.at(-1)![0] as any
     expect(include.plantillaDactilar.select).not.toHaveProperty('plantillasCifradas')
-    // `pin` de la ficha es un campo de SIEMPRE del DASHBOARD (ya estaba antes de las huellas): fuera de él, el PIN no aparece.
-    sinSecretos('ficha del equipo (sin su campo pin de siempre)', { ...r, pin: null })
-    expect(r.pin).toBe(PIN)
+    // `pin` de la ficha llega tapado a quien no es superadmin (hz:54570a1c:D1): ni la huella ni el PIN salen de aquí.
+    sinSecretos('ficha del equipo', r)
+    expect(r.pin).toBe('••••')
   })
 })
 

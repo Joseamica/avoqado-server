@@ -90,7 +90,7 @@ it.each([
   [
     'contract in dispute',
     base({ state: 'none' }, { kind: 'CONTRACT', paymentIssue: 'DISPUTE' }),
-    'Una devolución o disputa afectó el pago de esta compra. Estamos revisando su acceso. Las funciones pagadas por otras compras se conservan.',
+    'Un reembolso o una disputa afectó el pago de esta compra. Estamos revisando su acceso. Las funciones pagadas por otras compras se conservan.',
   ],
   [
     'courtesy with a date',
@@ -194,7 +194,7 @@ it('the order of the panel: what blocks the plan is said before when it ends or 
     /antes del 16-nov-2026/,
   )
   // un contrato con un problema de pago lo dice aunque deja de renovarse
-  expect(text(base({ state: 'none' }, { kind: 'CONTRACT', paymentIssue: 'REFUND', ...ends }))).toMatch(/devolución o disputa/)
+  expect(text(base({ state: 'none' }, { kind: 'CONTRACT', paymentIssue: 'REFUND', ...ends }))).toMatch(/reembolso o una disputa/)
   // la pausa y el pago pendiente son del plan clásico: una cortesía o un contrato dicen lo suyo
   expect(text(base({ state: 'past_due', gracePeriodEndsAt: D('2026-11-16') }, { kind: 'COMP', currentPeriodEnd: D('2026-11-30') }))).toBe(
     `${PLAN_LINE} Tu plan Pro es de cortesía hasta el 30-nov-2026.`,
@@ -353,7 +353,7 @@ describe('T-F16: the Plan Básico, as the panel says it', () => {
     const ends = { state: 'trial' as const, trialModality: 'ENDS_FREE' as const, basicOffer: OFFER, trialEndsAt: D('2026-12-01') }
     expect(text(base({ ...ends, state: 'suspended' }))).toMatch(/Tu pago está pendiente/)
     expect(text(base({ ...ends, state: 'past_due' }))).toMatch(/No pudimos cobrar tu plan/)
-    expect(text(base({ ...ends, state: 'none' }, { kind: 'CONTRACT', paymentIssue: 'DISPUTE' }))).toMatch(/devolución o disputa/)
+    expect(text(base({ ...ends, state: 'none' }, { kind: 'CONTRACT', paymentIssue: 'DISPUTE' }))).toMatch(/reembolso o una disputa/)
   })
 })
 

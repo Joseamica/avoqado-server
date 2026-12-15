@@ -304,7 +304,7 @@ export async function confirmAutoReorder(venueId: string, id: string, staffId: s
         'AUTO_REORDER_RECENT_REJECTION',
       )
     }
-    if (blockers.length) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa Inventario > Pedidos.')
+    if (blockers.length) throw new ConflictError('Ya hay otra orden abierta por uno de estos insumos. Revisa Inventario > Órdenes de compra.')
 
     // Supplier prices are replaced atomically. A locking read could skip the deactivated row
     // after a concurrent commit while its replacement is still invisible to that statement.

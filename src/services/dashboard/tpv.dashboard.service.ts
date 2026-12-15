@@ -15,6 +15,7 @@ import { subirVersionDeCajas } from '../shared/versionDeCajas'
 import { olvidarCajasAbiertas } from '../shared/cajasAbiertasEnMemoria'
 import { extrasDeLaFicha, type ExtrasDeLaFicha } from './tpvDetailExtras'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
+import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { configSinLlaveReservada, sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
 
 /**
@@ -353,7 +354,12 @@ export async function updateTpv(venueId: string, tpvId: string, updateData: Upda
   // Un superadmin que pone «Activa» a una terminal que nunca se activó la ACTIVA: se sella `activatedAt`, igual que en
   // su propia ruta (terminals.superadmin.service). Sin esto la terminal decía «Activa» y seguía pidiendo código. Sólo el
   // superadmin: dueños y gerentes también entran aquí con `tpv:update`, y para ellos el código de activación es el candado.
-  if (updateData.status === TerminalStatus.ACTIVE && actor.role === 'SUPERADMIN' && !existingTerminal.activatedAt) {
+  // hz:0817eb11:D6: «superadmin» lo confirma la base, no el token (24 h): quien ya no lo es no se salta el código.
+  if (
+    updateData.status === TerminalStatus.ACTIVE &&
+    !existingTerminal.activatedAt &&
+    (await esSuperadminDeLaSesion({ userId: actor.staffId, role: actor.role }))
+  ) {
     data.activatedAt = new Date()
     data.activatedBy = actor.staffId ?? null
   }

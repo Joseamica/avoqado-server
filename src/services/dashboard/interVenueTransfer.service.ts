@@ -13,6 +13,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
+import { utcTs } from '@/utils/sqlDates'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
@@ -76,17 +77,25 @@ export interface CreateInterVenueTransferInput {
 
 export interface DispatchInterVenueTransferInput {
   idempotencyKey: string
+  /** La versión del traslado que vio la persona al capturar; sin ella no se compara (apps viejas, MCP). */
+  expectedVersion?: number
   items: Array<{ itemId: string; quantity: Prisma.Decimal.Value; shortfallReason?: string }>
 }
 
 export interface ReceiveInterVenueTransferInput {
   idempotencyKey: string
+  /** La versión del traslado que vio la persona al capturar; sin ella no se compara (apps viejas, MCP). */
+  expectedVersion?: number
+  /** «Sí, llegaron otras» tras el 409 `RECEIVE_LOOKS_REPEATED`. */
+  confirmarRepetida?: boolean
   notes?: string
   items: Array<{ itemId: string; quantity: Prisma.Decimal.Value }>
 }
 
 export interface ResolveInterVenueTransferVarianceInput {
   idempotencyKey: string
+  /** La versión del traslado que vio la persona al capturar; sin ella no se compara (apps viejas, MCP). */
+  expectedVersion?: number
   notes?: string
   items: Array<{
     itemId: string
@@ -189,6 +198,98 @@ async function loadVenuePair(sourceVenueId: string, destinationVenueId: string) 
   }
   await assertTransferFeatureAccess(sourceVenueId, destinationVenueId)
   return { organizationId: venues[0].organizationId }
+}
+
+/**
+ * hz:35560d5d:D1 — la captura se armó con una vista vieja del traslado: otra recepción, otra diferencia u otro despacho entró
+ * después. Se revisa DESPUÉS de la llave (el reintento con la misma llave devuelve lo registrado aunque la versión ya cambió) y
+ * ANTES de escribir nada. Así una entrega que ya entró no se vuelve a sumar aunque la pantalla haya perdido su llave.
+ */
+function exigirLaVersionQueVio(actual: number, vista: number | undefined, mensaje: string): void {
+  if (vista !== undefined && vista !== actual) throw new AppError(mensaje, 409, true, 'TRANSFER_CHANGED')
+}
+
+const VENTANA_DE_REPETIDA_MS = 10 * 60 * 1000
+
+/**
+ * «¿Son otras?» (hz:35560d5d:D1; la misma regla que compras, founder 8-dic «A»): por cada insumo que llega, la recepción más reciente
+ * de este traslado, de los últimos 10 min, que trajo esa MISMA cantidad de ese insumo. Si la hay, 409 `RECEIVE_LOOKS_REPEATED` con lo
+ * que se iba a recibir otra vez, cuándo entró y quién lo recibió (sólo para que la persona lo reconozca). No escribe nada.
+ * Se busca entre TODAS las de la ventana, no sólo la última (Codex r3 #1): otra recepción del mismo insumo en medio no la esconde.
+ * Cada insumo se compara sólo con las recepciones que de verdad lo trajeron (Codex r4 #1 y #2): las de otro insumo no lo esconden y
+ * una cantidad que se redondea a 0 nunca «ya se recibió». Todo en UNA consulta, no una por insumo (Codex r5 #1): un traslado grande
+ * no espera cien búsquedas con el traslado bloqueado. Devuelve a lo más una fila por insumo que llega.
+ */
+export async function recepcionRepetida(
+  tx: Prisma.TransactionClient,
+  transfer: { id: string; items: Array<{ id: string; unit: string; destinationRawMaterialId: string }> },
+  items: ReceiveInterVenueTransferInput['items'],
+): Promise<AppError | null> {
+  const desde = new Date(Date.now() - VENTANA_DE_REPETIDA_MS)
+  const llegan = items.filter(llega => new Decimal(llega.quantity).toDecimalPlaces(3).gt(0))
+  if (llegan.length === 0) return null
+  // Un insumo repetido en la captura no se pregunta: más abajo lo rechaza el 400 «No se puede repetir un insumo» (Codex r6).
+  if (new Set(llegan.map(llega => llega.itemId)).size !== llegan.length) return null
+  // Por insumo, la recepción más reciente de la ventana cuyos renglones de ESE insumo (uno por lote) suman lo que llega.
+  const filas = await tx.$queryRaw<Array<{ itemId: string; receivedAt: Date; receivedByStaffId: string }>>`
+    SELECT DISTINCT ON (a."itemId") a."itemId" AS "itemId", r."receivedAt" AS "receivedAt", r."receivedByStaffId" AS "receivedByStaffId"
+    FROM "InterVenueTransferReceipt" r
+    JOIN "InterVenueTransferReceiptLine" l ON l."receiptId" = r.id
+    JOIN "InterVenueTransferAllocation" a ON a.id = l."allocationId"
+    JOIN unnest(${llegan.map(llega => llega.itemId)}::text[], ${llegan.map(llega => new Decimal(llega.quantity).toDecimalPlaces(3).toString())}::numeric[])
+      AS llega("itemId", cantidad) ON llega."itemId" = a."itemId"
+    WHERE r."transferId" = ${transfer.id} AND r."receivedAt" >= ${utcTs(desde)}
+    GROUP BY a."itemId", r.id, r."receivedAt", r."receivedByStaffId", llega.cantidad
+    HAVING SUM(l.quantity) = llega.cantidad
+    ORDER BY a."itemId", r."receivedAt" DESC, r.id DESC
+  `
+  const repetidos = llegan.flatMap(llega => {
+    const ultima = filas.find(f => f.itemId === llega.itemId)
+    return ultima ? [{ llega, ultima }] : []
+  })
+  if (repetidos.length === 0) return null
+  const renglones = repetidos.map(r => transfer.items.find(i => i.id === r.llega.itemId)).filter(Boolean) as typeof transfer.items
+  const [insumos, personas] = await Promise.all([
+    tx.rawMaterial.findMany({
+      where: { id: { in: renglones.map(r => r.destinationRawMaterialId) } },
+      select: { id: true, name: true },
+      take: renglones.length,
+    }),
+    tx.staff.findMany({
+      where: { id: { in: [...new Set(repetidos.map(r => r.ultima.receivedByStaffId))] } },
+      select: { id: true, firstName: true, lastName: true },
+      take: repetidos.length,
+    }),
+  ])
+  const detalle = repetidos.map(({ llega, ultima }) => {
+    const renglon = transfer.items.find(i => i.id === llega.itemId)
+    const persona = personas.find(p => p.id === ultima.receivedByStaffId)
+    return {
+      itemId: llega.itemId,
+      nombre: insumos.find(m => m.id === renglon?.destinationRawMaterialId)?.name ?? 'el insumo',
+      cantidad: Number(llega.quantity),
+      unidad: renglon?.unit ?? '',
+      recibidoEn: ultima.receivedAt.toISOString(),
+      por: persona ? [persona.firstName, persona.lastName].filter(Boolean).join(' ') : undefined,
+    }
+  })
+  return new AppError(
+    detalle.length === 1
+      ? `Hace poco ya se recibió esa misma cantidad de "${detalle[0].nombre}". ¿Son otras?`
+      : 'Hace poco ya se recibieron esas mismas cantidades. ¿Son otras?',
+    409,
+    true,
+    'RECEIVE_LOOKS_REPEATED',
+    { repetidos: detalle },
+  )
+}
+
+/**
+ * hz:35560d5d:D1: el panel y el POS repiten la MISMA llave mientras la captura siga abierta. Si llega con otras cantidades, lo primero
+ * sí había entrado: se dice en llano, con el código que los dos reconocen (`IDEMPOTENCY_KEY_REUSED`, como reembolsos y pagos manuales).
+ */
+function llaveYaUsada(mensaje: string): AppError {
+  return new AppError(mensaje, 409, true, 'IDEMPOTENCY_KEY_REUSED')
 }
 
 async function lockTransfer(tx: Prisma.TransactionClient, transferId: string): Promise<void> {
@@ -490,9 +591,15 @@ export async function dispatchInterVenueTransfer(
       })
       if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de origen', 404)
       if (transfer.dispatchIdempotencyKey === input.idempotencyKey) {
-        if (transfer.dispatchRequestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra salida', 409)
+        if (transfer.dispatchRequestHash !== hash)
+          throw llaveYaUsada('Este traslado ya se había despachado con otras cantidades. Revisa cómo quedó antes de seguir.')
         return true
       }
+      exigirLaVersionQueVio(
+        transfer.version,
+        input.expectedVersion,
+        'Este traslado cambió mientras capturabas: alguien más ya lo movió. Revisa cómo quedó antes de seguir.',
+      )
       assertTransferTransition(transfer.status, 'DISPATCH')
       if (input.items.length !== transfer.items.length) throw new AppError('La salida debe indicar una cantidad para cada insumo', 400)
 
@@ -650,12 +757,16 @@ export async function receiveInterVenueTransfer(
         where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
       })
       if (prior) {
-        if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra recepción', 409)
+        if (prior.requestHash !== hash)
+          throw llaveYaUsada(
+            'Esta recepción ya se había registrado con otras cantidades. Revisa cómo quedó el traslado antes de registrar otra.',
+          )
         return null
       }
-      // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
-      // Después de buscar la constancia (Codex r1 #8): la repetición de una recepción registrada apagado contesta lo de siempre.
-      for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
+      // Sin versión (apps viejas, iOS, MCP) no hay aviso de «cambió» que anteponer: los decimales se rechazan antes de leer el
+      // traslado, como en develop (hz:77bc0e80:D41). Con versión van después de ella (Codex r3 #5).
+      if (input.expectedVersion === undefined)
+        for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
 
       const transfer = await tx.interVenueTransfer.findFirst({
         where: { id: transferId, destinationVenueId },
@@ -670,8 +781,24 @@ export async function receiveInterVenueTransfer(
         },
       })
       if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de destino', 404)
+      exigirLaVersionQueVio(
+        transfer.version,
+        input.expectedVersion,
+        'Este traslado cambió mientras capturabas: ya entró otra recepción o se cerró una diferencia. Revisa «Recibido» y captura sólo lo que falta.',
+      )
+      // T10, prendido: lo recibido con más de 3 decimales se rechaza antes de escribir nada (hoy entra redondeado: 1.0004 → 1.000).
+      // Después de buscar la constancia (Codex r1 #8): la repetición de una recepción registrada apagado contesta lo de siempre. Y
+      // después de la versión (hz:35560d5d:D1, Codex r3 #5): con el traslado cambiado, el aviso es ése y la pantalla relee.
+      if (input.expectedVersion !== undefined)
+        for (const receivedItem of input.items) rechazarSiExcedeLaPrecision(prendido, receivedItem.quantity)
       assertTransferTransition(transfer.status, 'RECEIVE')
       if (input.items.length === 0) throw new AppError('La recepción debe contener al menos un insumo', 400)
+      // «¿Son otras?»: quien no vio que su entrega entró la vuelve a capturar sobre «Recibido» ya al día y su versión pasa. Sólo con
+      // la versión: una app vieja no sabría contestar la pregunta y se porta como hoy.
+      if (input.expectedVersion !== undefined && !input.confirmarRepetida) {
+        const repetida = await recepcionRepetida(tx, transfer, input.items)
+        if (repetida) throw repetida
+      }
 
       // 🔴 Los lotes destino que ya existen se bloquean TODOS, por id, ANTES del primer insumo (hz:a66e7173:D1). Antes cada
       // renglón tomaba el insumo (`lockRawMaterial`) y después actualizaba su lote: al revés que la venta (lotes → insumo), y una
@@ -953,13 +1080,14 @@ export async function resolveInterVenueTransferVariance(
       where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
     })
     if (prior) {
-      if (prior.requestHash !== hash) throw new AppError('La Idempotency-Key ya fue usada con otra resolución', 409)
+      if (prior.requestHash !== hash)
+        throw llaveYaUsada('Esta diferencia ya se había cerrado con otras cantidades. Revisa cómo quedó el traslado antes de cerrar otra.')
       replayed = true
       return
     }
-    // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de escribir nada (su columna guarda 3 y redondearía).
-    // Después de buscar la constancia (Codex r1 #8): la repetición de una resolución registrada apagado contesta lo de siempre.
-    for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
+    // Sin versión, los decimales antes de leer el traslado (hz:77bc0e80:D41); con versión, después de ella (Codex r3 #5).
+    if (input.expectedVersion === undefined)
+      for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     const transfer = await tx.interVenueTransfer.findFirst({
       where: { id: transferId, destinationVenueId },
       include: {
@@ -972,6 +1100,15 @@ export async function resolveInterVenueTransferVariance(
       },
     })
     if (!transfer) throw new AppError('Traslado no encontrado en la sucursal de destino', 404)
+    exigirLaVersionQueVio(
+      transfer.version,
+      input.expectedVersion,
+      'Este traslado cambió mientras capturabas: ya entró otra recepción o se cerró una diferencia. Revisa «Recibido» y la diferencia que falta antes de cerrarla.',
+    )
+    // T10, prendido: la diferencia con más de 3 decimales se rechaza antes de escribir nada (su columna guarda 3 y redondearía).
+    // Después de buscar la constancia (Codex r1 #8) y de la versión (hz:35560d5d:D1, Codex r3 #5).
+    if (input.expectedVersion !== undefined)
+      for (const varianceItem of input.items) rechazarSiExcedeLaPrecision(prendido, varianceItem.quantity)
     assertTransferTransition(transfer.status, 'RESOLVE_VARIANCE')
     if (input.items.length === 0) throw new AppError('La resolución debe contener al menos una diferencia', 400)
 

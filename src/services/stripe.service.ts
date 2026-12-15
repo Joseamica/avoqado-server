@@ -24,7 +24,7 @@ import emailService from './email.service'
 import { logAction } from './dashboard/activity-log.service'
 import { daAcceso } from './access/ventanaDeAcceso'
 import { resolvePlanNotificationTarget } from './access/planNotification.service'
-import AppError, { BadRequestError, ConflictError } from '@/errors/AppError'
+import AppError, { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { ventaSueltaAbierta } from './access/ventaSuelta'
 import { CODIGOS_DE_PILOTO, PREMIUM_ONLY_SIN_CATALOGO } from './access/basePlan.service'
 import {
@@ -2599,9 +2599,19 @@ export async function listPaymentMethods(customerId: string): Promise<
 /**
  * Detach (delete) a payment method from a customer
  *
+ * hz:54570a1c:D3: sólo si la tarjeta es de ESE cliente. El id llega en la liga: sin esta revisión, quien tuviera el `pm_…` de la
+ * tarjeta de otro negocio se la quitaba. Ajena, suelta o desconocida ⇒ 404, sin tocar nada en Stripe.
+ *
+ * @param customerId - Stripe customer ID of the venue
  * @param paymentMethodId - Stripe payment method ID
  */
-export async function detachPaymentMethod(paymentMethodId: string) {
+export async function detachPaymentMethod(customerId: string, paymentMethodId: string) {
+  const tarjeta = await stripe.paymentMethods.retrieve(paymentMethodId).catch((error: any) => {
+    if (stripeAfirmaQueNoExiste(error)) return null
+    throw error
+  })
+  const cliente = typeof tarjeta?.customer === 'string' ? tarjeta.customer : tarjeta?.customer?.id
+  if (cliente !== customerId) throw new NotFoundError('Método de pago no encontrado')
   await stripe.paymentMethods.detach(paymentMethodId)
   logger.info(`✅ Payment method ${paymentMethodId} detached`)
 }
@@ -2619,30 +2629,6 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
     },
   })
   logger.info(`✅ Set default payment method ${paymentMethodId} for customer ${customerId}`)
-}
-
-/**
- * Generate billing portal URL for customer to update payment method
- * @param customerId - Stripe customer ID
- * @param returnUrl - Optional return URL after leaving Stripe portal (should include venue slug)
- * @returns Billing portal URL
- */
-export async function generateBillingPortalUrl(customerId: string, returnUrl?: string): Promise<string> {
-  try {
-    const session = await stripe.billingPortal.sessions.create({
-      customer: customerId,
-      return_url: returnUrl || billingPageUrl(),
-      ...configuracionDelPortal(),
-    })
-    return session.url
-  } catch (error) {
-    logger.error('❌ Failed to generate billing portal URL', {
-      customerId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
-    // Fallback: Return the provided URL or dashboard
-    return returnUrl || billingPageUrl()
-  }
 }
 
 /**
@@ -2915,13 +2901,9 @@ export async function handlePaymentFailure(
     suspended: updateData.suspendedAt !== undefined,
   })
 
-  // Generate billing portal URL for customer to update payment method
-  // Build venue-aware return URL
-  const returnUrl = billingPageUrl(venueFeature.venue.slug)
-
-  const billingPortalUrl = venueFeature.venue.stripeCustomerId
-    ? await generateBillingPortalUrl(venueFeature.venue.stripeCustomerId, returnUrl)
-    : returnUrl
+  // hz:025bca09:D1: los correos llevan a «Plan y facturación» (pide los permisos de facturación), como los del plan. Antes era una
+  // sesión del portal de Stripe: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+  const billingPortalUrl = billingPageUrl(venueFeature.venue.slug)
 
   // Send appropriate notification based on attempt count
   switch (attemptCount) {

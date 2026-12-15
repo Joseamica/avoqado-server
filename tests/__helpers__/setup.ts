@@ -554,6 +554,7 @@ const prismaMock: any = {
   activityLog: createMockModel(),
   // MCP tool-call audit (12h bad-experience audit cron)
   mcpToolCall: createMockModel(),
+  mcpFeedback: createMockModel(),
   // Sale verification (PlayTelecom SIM-sale documentation / back-office review)
   saleVerification: createMockModel(),
   // Live demo sessions (demo.dashboard.avoqado.io)
@@ -712,6 +713,8 @@ prismaMock.product.findFirstOrThrow.mockResolvedValue({ ivaTratamiento: 'IVA_16'
 prismaMock.venueFeature.findMany.mockResolvedValue([])
 prismaMock.capabilityGrant.groupBy.mockResolvedValue([])
 prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
+// El tope por lote busca Pro/Premium por contrato (hz:6aeee04e:D1): por default, ninguno.
+prismaMock.capabilityGrant.findMany.mockResolvedValue([])
 // Tope de usuarios (Task 3 del Plan Básico): getVenueSeatCap / assertCanAddSeatsBulk preguntan por un Básico vigente con
 // hybridContract.findMany. Por default ninguno (= tope de Gratis), igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.findMany.mockResolvedValue([])

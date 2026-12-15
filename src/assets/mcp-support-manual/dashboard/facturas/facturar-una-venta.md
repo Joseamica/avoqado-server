@@ -12,7 +12,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
 browserTested: 2026-11-12
 keywords:
   - facturar
@@ -21,6 +21,8 @@ keywords:
   - emitir factura
   - cfdi
   - timbrar
+  - no me deja facturar la cita
+  - pagado en línea
 ---
 
 ## Antes de empezar
@@ -37,9 +39,10 @@ Necesitas permiso para facturar y para ver pedidos, y que tu plan incluya factur
 ## Problemas frecuentes
 
 - Una venta que dice *Ya facturada* no se puede elegir.
-- *Nueva factura* sólo lista ventas cerradas: una venta pagada que sigue abierta se factura desde *Pedidos*.
+- *Nueva factura* sólo lista ventas cerradas: una venta pagada que sigue abierta se factura desde *Historial de ventas*.
 - Si sale «No se pudo facturar:» con una lista, corrige lo que dice y vuelve a tocar *Emitir factura*.
 - Si sale «Esta venta todavía no se puede facturar», lee la razón debajo; con permiso sale *Ir a Configuración* para arreglarla.
+- Si la razón dice «Esta venta se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no se puede facturar desde Avoqado.», no hay nada que arreglar en *Configuración*: esa venta todavía no se factura en Avoqado, ni entra a la factura global. Si el cliente necesita su factura, pide que lo revise una persona del equipo de Avoqado.
 - «Factura emitida correctamente.» no confirma que el correo haya llegado. Si no le llega, no la vuelvas a emitir: reenvíala o descárgala con el botón ⋯ de la factura en *Facturas*.
 - Si dice que la venta es de antes de que el negocio marcara el IVA por producto, alguien con permiso para configurar la facturación toca *Confirmar que el precio ya incluía IVA*, revisa la venta y toca *Sí, el precio incluía IVA*; sin ese permiso, pídeselo al dueño o a un administrador.
 - Si sale «No hubo respuesta clara del PAC», no la vuelvas a emitir: la factura quedó en espera de confirmación. Si no aparece timbrada en *Facturas*, pide que lo revise una persona del equipo de Avoqado.

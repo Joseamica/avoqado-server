@@ -1,13 +1,13 @@
 ---
-title: Imprimir y reimprimir el recibo en el POS Android
-description: Imprime el recibo al terminar un cobro, o vuelve a imprimir el de una venta anterior desde Ventas o desde Pedidos, en el POS Android.
+title: Imprimir y reimprimir el ticket en el POS Android
+description: Imprime el ticket al terminar un cobro, o vuelve a imprimir el de una venta anterior desde Ventas o desde Cuentas, en el POS Android.
 product: android
 category: recibos
 task: imprimir-y-reimprimir-recibo
 requiredPermissions: []
 versionMin: 2.25.25
 sourceRepo: avoqado-android
-sourceRef: ca8442465bc0187fcfcda897c76dcdd5021a46af
+sourceRef: f3795632d119e18f59d98d4f05b25ef31553648c
 keywords:
   - imprimir recibo
   - reimprimir ticket
@@ -17,22 +17,31 @@ keywords:
   - volver a imprimir
   - imprimir ticket
   - ticket desde pedidos
+  - ticket desde cuentas
   - pagó en partes
+  - ticket completo
+  - ticket con todas las formas de pago
+  - no sale el ticket final
+  - sólo salió una parte en el ticket
 ---
 
 ## Pasos
 
-1. Al terminar un cobro, toca *Imprimir recibo*.
+1. Al terminar un cobro, toca *Imprimir ticket* (en versiones anteriores, *Imprimir recibo*).
 2. Para una venta anterior, en *Ventas* toca la venta.
 3. Toca el botón de tres puntos (*Más opciones*) y luego *Imprimir*.
-4. Desde la 2.25.68 también puedes, en *Más*, tocar *Pedidos*, abrir el pedido ya cobrado y tocar *Imprimir ticket*.
-5. Si se pagó en partes, sale un botón por cobro («Imprimir ticket 1 · Efectivo $30.00»): toca el del cobro que quieres; cada uno imprime sólo esa parte.
+4. Desde la 2.25.68 también puedes, en *Más*, tocar *Cuentas*, abrir la cuenta ya cobrada y tocar *Imprimir ticket*.
+5. Si se pagó en partes, desde la 2.25.81 toca *Imprimir ticket de la venta*: sale uno solo con los productos y todas las formas de pago.
+6. Para imprimir sólo un cobro, toca el suyo («Imprimir ticket 1 · Efectivo $30.00»). En versiones anteriores sólo salen esos botones.
 
 ## Problemas frecuentes
 
-- Si *Imprimir recibo* dice *Sin impresora · Configurar*, esta caja no tiene impresora de recibos: tócalo y luego *Configurar impresora*.
+- Si *Imprimir ticket* dice *Sin impresora · Configurar*, esta caja no tiene impresora de tickets: tócalo y luego *Configurar impresora*.
 - Si sale «La impresora no tiene papel», pon papel y vuelve a imprimir.
-- *Ventas* les sale a cajero, gerente, administrador y dueño, y abrir una venta pide el permiso de ver pagos: si no la ves o no abre, pide que reimprima el recibo alguien que sí pueda.
-- En *Pedidos*, *Imprimir ticket* no sale si el pedido todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* o que lo haga alguien con ese permiso.
+- *Ventas* les sale a cajero, gerente, administrador y dueño, y abrir una venta pide el permiso de ver pagos: si no la ves o no abre, pide que reimprima el ticket alguien que sí pueda.
+- En *Cuentas*, *Imprimir ticket* no sale si la cuenta todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* o que lo haga alguien con ese permiso.
 - *Imprimir ticket* trae el ticket del servidor: si sale «Sin conexión: el ticket se trae del servidor. Inténtalo cuando vuelva la red.», vuelve a tocarlo cuando regrese el internet.
-- Si sale «Este cobro ya es de otra venta. Cierra y vuelve a abrir el pedido.», ese cobro se pasó a otra cuenta: cierra el pedido, ábrelo otra vez y vuelve a tocar.
+- Si sale «Este cobro ya es de otra cuenta. Cierra y vuelve a abrir la cuenta.», ese cobro se pasó a otra cuenta: cierra la cuenta, ábrela otra vez y vuelve a tocar.
+- Si una venta pagada en partes terminó de cobrarse sin internet o con internet muy lento, su ticket trae sólo el último cobro («Saldo pendiente»): cuando regrese el internet, imprime el completo con *Imprimir ticket de la venta* (paso 5).
+- *Imprimir ticket de la venta* no sale si la venta tuvo una devolución o se cobró de más. Si sale «Esta venta cambió después de cobrarse. Imprime el ticket de cada cobro.», usa los botones de cada cobro.
+- El ticket completo reimpreso no trae cuánto recibiste ni el cambio: ese dato sólo sale en el que se imprime al cobrar.

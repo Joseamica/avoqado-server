@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: adc29e59deece813637b183210db8f6f5905110f
+sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
 versionMin: 2.25.62
 deviceTested: 2026-11-27
 keywords:
@@ -19,17 +19,18 @@ keywords:
   - copia del comprobante de retiro
   - se perdió el ticket del retiro
   - ticket de retiro de efectivo
+  - egreso
 ---
 
 ## Antes de empezar
 
-Hace falta la caja abierta y una impresora de recibos (o la impresora integrada del aparato). *Caja* en *Más* es sólo para
+Hace falta la caja abierta y una impresora de tickets (o la impresora integrada del aparato). *Caja* en *Más* es sólo para
 cajero, gerente, administrador y dueño.
 
 ## Pasos
 
 1. En *Más*, toca *Caja*.
-2. En *Movimientos*, busca el retiro (dice *Egreso* o *Retiro*, con su concepto y la hora).
+2. En *Movimientos*, busca el retiro (dice *Retiro de efectivo*, con su concepto y la hora).
 3. Toca el botón de la impresora a la derecha del importe.
 4. Sale el mismo comprobante con la leyenda *REIMPRESIÓN* y aparece *¡Retiro reimpreso!*.
 

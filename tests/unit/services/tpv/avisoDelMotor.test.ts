@@ -43,7 +43,7 @@ const hace = (ms: number) => new Date(AHORA.getTime() - ms)
 const MIN = 60_000
 
 const COMO_DEVOLVERLO =
-  'Para devolverlo: hazle una devolución desde la terminal con la tarjeta del cliente; si no se puede, devuélvelo en efectivo.'
+  'Para devolverlo: hazle un reembolso desde la terminal con la tarjeta del cliente; si no se puede, devuélvelo en efectivo.'
 
 const candidato = (over: Record<string, unknown> = {}) => ({
   id: 'cm1aviso00001',

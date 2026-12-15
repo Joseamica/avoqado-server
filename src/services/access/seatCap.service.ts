@@ -46,9 +46,12 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  *
  * Returns null (fail-open) when the venue can't be found — enforcement should never
  * block on a missing/ambiguous venue; the upstream flow will surface its own not-found.
+ *
+ * `db`: whoever asks while holding {@link lockSeatCap} passes its own `tx`. On the global client every waiter of the lock
+ * would need a SECOND connection to let go of the first, and enough of them drain the pool (hz:fcd47470:D2).
  */
-export async function getVenueSeatCap(venueId: string): Promise<number | null> {
-  const venue = await prisma.venue.findUnique({
+export async function getVenueSeatCap(venueId: string, db: Prisma.TransactionClient = prisma): Promise<number | null> {
+  const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { ...GRANDFATHER_SELECT },
   })
@@ -60,9 +63,9 @@ export async function getVenueSeatCap(venueId: string): Promise<number | null> {
   if (resolveGrandfathered(venue)) return null
 
   // Otherwise the entitled base tier decides. A paid tier → unlimited; no paid tier → Free.
-  const tier = await getVenueBaseTier(venueId)
+  const tier = await getVenueBaseTier(venueId, { db })
   if (tier === 'PRO' || tier === 'PREMIUM') return null
-  const basic = (await activeBasicSeatCaps([venueId], new Date())).get(venueId)
+  const basic = (await activeBasicSeatCaps([venueId], new Date(), db)).get(venueId)
   return basic === undefined ? FREE_TIER_SEAT_CAP : basic
 }
 
@@ -89,8 +92,8 @@ function seatCapReachedMessage(cap: number | null): string {
  * Count of seats that count against the cap: ACTIVE StaffVenue rows for the venue,
  * EXCLUDING StaffRole.SUPERADMIN (support is exempt and never counted).
  */
-export async function getActiveSeatCount(venueId: string): Promise<number> {
-  return prisma.staffVenue.count({
+export async function getActiveSeatCount(venueId: string, db: Prisma.TransactionClient = prisma): Promise<number> {
+  return db.staffVenue.count({
     where: {
       venueId,
       active: true,
@@ -116,8 +119,8 @@ export async function getActiveSeatCount(venueId: string): Promise<number> {
  * defense-in-depth accept-time check would count it once as a pending seat AND once as the
  * active seat it's about to become — an off-by-one that wrongly blocks a legitimate accept.
  */
-export async function getPendingInvitationCount(venueId: string, opts: { excludeInvitationId?: string } = {}): Promise<number> {
-  return prisma.invitation.count({
+export async function getPendingInvitationCount(venueId: string, opts: SeatCheckOptions = {}): Promise<number> {
+  return (opts.db ?? prisma).invitation.count({
     where: {
       venueId,
       status: InvitationStatus.PENDING,
@@ -130,6 +133,8 @@ export async function getPendingInvitationCount(venueId: string, opts: { exclude
 
 /** Options shared by {@link canAddSeat} / {@link assertCanAddSeat}. */
 export interface SeatCheckOptions {
+  /** The caller's transaction: see {@link getVenueSeatCap}. The two asserts REQUIRE it, their callers all hold the lock. */
+  db?: Prisma.TransactionClient
   /**
    * Invitation id to EXCLUDE from the pending count — used by the accept flow so the invite
    * being accepted isn't counted as both a pending seat and the active seat it becomes
@@ -150,11 +155,8 @@ export async function canAddSeat(
   venueId: string,
   opts: SeatCheckOptions = {},
 ): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number }> {
-  const cap = await getVenueSeatCap(venueId)
-  const [active, pending] = await Promise.all([
-    getActiveSeatCount(venueId),
-    getPendingInvitationCount(venueId, { excludeInvitationId: opts.excludeInvitationId }),
-  ])
+  const cap = await getVenueSeatCap(venueId, opts.db)
+  const [active, pending] = await Promise.all([getActiveSeatCount(venueId, opts.db), getPendingInvitationCount(venueId, opts)])
   const current = active + pending
   if (cap === null) {
     // Unlimited: always allowed (but still report the breakdown for callers that want it).
@@ -174,7 +176,7 @@ export async function canAddSeat(
  *
  * The message is user-facing Spanish (it surfaces raw to the dashboard).
  */
-export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions = {}): Promise<void> {
+export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions & { db: Prisma.TransactionClient }): Promise<void> {
   const { allowed, cap } = await canAddSeat(venueId, opts)
   if (allowed) return
   throw new ForbiddenError(seatCapReachedMessage(cap), SEAT_CAP_REACHED_CODE)
@@ -201,9 +203,10 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions =
  */
 export async function assertCanAddSeatsBulk(
   venueIds: string[],
-  opts: { primaryVenueId?: string; excludeInvitationId?: string } = {},
+  opts: { primaryVenueId?: string; excludeInvitationId?: string; db: Prisma.TransactionClient },
 ): Promise<void> {
   if (venueIds.length === 0) return
+  const { db } = opts
   const ids = [...new Set(venueIds)]
   const now = new Date()
   const activeWindow = ventanaDeAccesoWhere(now) // la regla única (D4 + D6): la gracia de cobranza cuenta
@@ -211,13 +214,13 @@ export async function assertCanAddSeatsBulk(
   // 1. Exempt (grandfathered by their own flag OR their org's) → unlimited (cap null).
   //    Unknown venues → fail open (no cap),
   //    same as getVenueSeatCap. Candidates that could still be capped: known AND not exempt.
-  const venues = await prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true, ...GRANDFATHER_SELECT } })
+  const venues = await db.venue.findMany({ where: { id: { in: ids } }, select: { id: true, ...GRANDFATHER_SELECT } })
   const known = new Map(venues.map(v => [v.id, v]))
   let capped = ids.filter(id => known.has(id) && !resolveGrandfathered(known.get(id)))
   if (capped.length === 0) return // all exempt/unknown → nothing to enforce (the PlayTelecom short-circuit)
 
   // 2. Paid base plan (PLAN_PRO / PLAN_PREMIUM in the active window) → unlimited. Drop from candidates.
-  const paidRows = await prisma.venueFeature.findMany({
+  const paidRows = await db.venueFeature.findMany({
     where: { venueId: { in: capped }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } }, ...activeWindow },
     select: { venueId: true },
   })
@@ -225,8 +228,27 @@ export async function assertCanAddSeatsBulk(
   capped = capped.filter(id => !paid.has(id))
   if (capped.length === 0) return // every remaining candidate has a paid plan → unlimited
 
+  // 2b. Pro / Premium by commercial contract with a live grant → unlimited. The SAME condition as getContractBaseTier
+  //     (basePlan.service), which getVenueSeatCap reads through getVenueBaseTier; without it a contract Pro got the Free cap
+  //     here and «Llegaste al límite… del plan Gratis» (hz:6aeee04e:D1, Codex r1 #1). Keep both in step.
+  const contractRows = await db.capabilityGrant.findMany({
+    where: {
+      venueId: { in: capped },
+      revokedAt: null,
+      startsAt: { lte: now },
+      endsAt: { gt: now },
+      contract: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } },
+    },
+    select: { venueId: true },
+    distinct: ['venueId'],
+    take: capped.length, // one row per venue at most
+  })
+  const byContract = new Set(contractRows.map(r => r.venueId))
+  capped = capped.filter(id => !byContract.has(id))
+  if (capped.length === 0) return
+
   // 3. Plan Básico vigente → its own cap (null = unlimited, dropped here). Same precedence as getVenueSeatCap.
-  const basicCaps = await activeBasicSeatCaps(capped, now)
+  const basicCaps = await activeBasicSeatCaps(capped, now, db)
   capped = capped.filter(id => basicCaps.get(id) !== null)
   if (capped.length === 0) return
   const capOf = (id: string) => basicCaps.get(id) ?? FREE_TIER_SEAT_CAP
@@ -235,12 +257,12 @@ export async function assertCanAddSeatsBulk(
   //    invites per venue in two grouped queries (same predicates as getActiveSeatCount /
   //    getPendingInvitationCount), then enforce.
   const [activeRows, pendingRows] = await Promise.all([
-    prisma.staffVenue.groupBy({
+    db.staffVenue.groupBy({
       by: ['venueId'],
       where: { venueId: { in: capped }, active: true, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
     }),
-    prisma.invitation.groupBy({
+    db.invitation.groupBy({
       by: ['venueId'],
       where: { venueId: { in: capped }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
@@ -255,7 +277,7 @@ export async function assertCanAddSeatsBulk(
   if (opts.primaryVenueId && opts.excludeInvitationId && capped.includes(opts.primaryVenueId)) {
     pendingByVenue.set(
       opts.primaryVenueId,
-      await prisma.invitation.count({
+      await db.invitation.count({
         where: {
           venueId: opts.primaryVenueId,
           status: InvitationStatus.PENDING,

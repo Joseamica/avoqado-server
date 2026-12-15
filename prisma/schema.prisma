@@ -1306,6 +1306,11 @@ model VenueSettings {
   /// de plan. Switch canónico en el dashboard; el POS sólo lo lee.
   managerPinOverrideEnabled Boolean @default(false)
 
+  /// hz:80ad6cb1:D1 «Corte que cuadra con el banco»: el corte de caja del POS sale en tres partes (Efectivo, Lo deposita Avoqado,
+  /// Otras formas de pago con su nombre). Nace OFF, todos los planes. Switch canónico en el dashboard; el POS no lo lee: el SERVIDOR
+  /// decide si manda `porOrigen`. Un corte firmado conserva lo que traía al firmar, aunque después se apague.
+  corteQueCuadraEnabled Boolean @default(false)
+
   /// Redondeo del cobro en efectivo al $0.50 (spec 2026-11-27-redondeo-de-efectivo): apagado, hacia abajo, al más cercano
   /// (el empate de 25¢ sube) o hacia arriba. Nace OFF, todos los planes. Switch canónico en el dashboard; el POS sólo lo lee
   /// y decide el ajuste; la venta queda exacta y el ajuste vive aparte en `Payment.cashRoundingAmount`.
@@ -3045,6 +3050,10 @@ model RawMaterialPresentation {
 
   name         String // "cono", "caja", "kilo"… libre, no es el enum Unit
   factorToBase Decimal @db.Decimal(14, 6) // cuántas unidades BASE hay en UNA de esta presentación
+  /// «Empaque vacío» (CEDIS, hz:8c61d087:D1): lo que pesa el empaque solo (el cartón de la caja), en la unidad BASE del insumo.
+  /// Sólo insumos que se miden por peso. Con él se recibe pesando: bruto − empaques × esto = lo que entra. NULL = sin empaque.
+  /// CHECK `RawMaterialPresentation_tareWeight_no_negativo`.
+  tareWeight   Decimal? @db.Decimal(14, 6)
   isPurchase   Boolean @default(false) // unidad por defecto de COMPRA/entrada
   isDefaultOut Boolean @default(false) // unidad por defecto de SALIDA/remisión
 
@@ -3347,6 +3356,9 @@ model PurchaseOrderItem {
   // Quantities
   quantityOrdered  Decimal @db.Decimal(12, 3)
   quantityReceived Decimal @default(0) @db.Decimal(12, 3)
+  /// Lo pedido antes del primer «Cerrar lo que falta» (hz:5e629f81:D1). null = nunca se cerró.
+  /// Lo cerrado = esto − quantityOrdered. Lo lee el cumplimiento del proveedor; el resto lee quantityOrdered.
+  quantityOrderedOriginal Decimal? @db.Decimal(12, 3)
   unit             Unit
 
   // Presentación de compra (CEDIS: "compro 50 CAJAS de huevo"). SNAPSHOT, no FK:
@@ -3355,6 +3367,9 @@ model PurchaseOrderItem {
   // su factor original. Ambos null ⇒ camino legacy por `unit` + convertUnit.
   presentationName   String?
   presentationFactor Decimal? @db.Decimal(14, 6) // unidades BASE por cada 1 de la presentación
+  /// Peso variable (hz:8c61d087:D1): la primera entrega de este renglón EN CAJAS que se recibió pesando. Desde ahí sus lotes guardan el
+  /// peso real (no cajas × factor) y bajar cajas quita el promedio por caja. NULL = como siempre. Lo escribe sólo la recepción.
+  weighedAt          DateTime?
 
   // Receive status tracking
   receiveStatus PurchaseOrderItemStatus @default(PENDING)
@@ -4744,6 +4759,8 @@ model Order {
   // `Terminal` por (venueId, deviceUid). Lo escribe sola la extensión `extensionAparatoDelPos`; NO es `terminalId` (ése dice «se cobró
   // en una terminal» y lo leen el efectivo duplicado, los reembolsos y el origen de la venta). Campo nuevo y opcional en las respuestas.
   createdByDeviceUid String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): lo que pidió la caja nueva para el combo de esta venta y cómo terminó su canje (S5).
+  stampRewardRequest Json?
 
   // Relations
   tableId      String?
@@ -9389,6 +9406,9 @@ model LoyaltyConfig {
   /// Tarjeta de sellos fase 1: con "Un producto gratis", el premio puede ser UNA categoría en vez de un producto
   /// (nunca los dos). Sin FK a propósito: la categoría se puede archivar y el premio ya ganado conserva la suya congelada.
   stampRewardCategoryId String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): el premio combo. 2-5 partes `{tipo:'PRODUCTO',productId}|{tipo:'CATEGORIA',categoryId}`;
+  /// null = sin combo; excluyente con `stampRewardProductId`/`stampRewardCategoryId`. Sin FK: igual que la categoría del premio.
+  stampRewardParts Json?
   /// Lo que lee el cliente en su tarjeta.
   stampRewardLabel     String          @default("Un producto gratis")
 
@@ -9612,6 +9632,9 @@ enum TenderSystemKind {
   EXCHANGE_CREDIT
   /// Saldo a favor (spec 2026-10-30-saldo-a-favor §5.3): el destino de una devolución cuyo importe se abona al sobre del cliente.
   STORE_CREDIT
+  /// «Pagado en línea» (hz:fa9494ad:D14): el anticipo de una reserva, ya cobrado en línea, aplicado a la cuenta que abre su llegada.
+  /// No es dinero de la caja ni lo deposita Avoqado; sólo regresa a la tarjeta por la reserva.
+  RESERVATION_PREPAYMENT
 }
 
 /// El sobre (un regalo). El código nunca se guarda en claro: `codeHash` (HMAC) para buscar, `codeEnc` (AES-GCM) para
@@ -19309,6 +19332,25 @@ model McpToolCall {
   @@index([venueId, createdAt])
   @@index([staffId, createdAt])
   @@map("mcp_tool_calls")
+}
+
+// Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).
+model McpFeedback {
+  id        String   @id @default(cuid())
+  staffId   String // quien lo mandó (de la conexión OAuth)
+  orgId     String?
+  venueId   String? // sucursal de la que hablaba, si la dio
+  clientId  String? // app OAuth (ChatGPT, Claude…)
+  toolName  String? // herramienta que falló
+  errorRef  String? // la `ref` del error genérico (instrument.ts) para unirlo con McpToolCall y BetterStack
+  goal      String // qué quería lograr el usuario
+  expected  String?
+  happened  String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([staffId, createdAt])
+  @@map("mcp_feedback")
 }
 
 // ─── Facturación CFDI 4.0 ───────────────────────────────────────────────

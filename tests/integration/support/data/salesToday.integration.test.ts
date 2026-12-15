@@ -96,13 +96,13 @@ it('parity: the six figures are the ones getSalesSummary gives the panel for the
   const lines = answered(await ask(f.northId, {}, now)).envelope.text.split('\n')
   const panel = (await getSalesSummary(f.northId, filtersFor(CDMX, now))).summary
   expect(lines.slice(1, 4)).toEqual([
-    `Ventas brutas ${fmtMoney(panel.grossSales!)} · Descuentos ${fmtMoney(-panel.discounts!)} · Devoluciones ${fmtMoney(-panel.refunds)}`,
+    `Ventas brutas ${fmtMoney(panel.grossSales!)} · Descuentos ${fmtMoney(-panel.discounts!)} · Reembolsos ${fmtMoney(-panel.refunds)}`,
     `*Ventas netas ${fmtMoney(panel.netSales!)}*`,
     `Propinas (aparte) ${fmtMoney(panel.tips)} · ${fmtCount(panel.transactionCount)} transacciones`,
   ])
   // …y son las sembradas: dos ventas y una devolución, al centavo. D10.1 (21-nov-2026): la devolución no es una transacción.
   expect(lines.slice(1, 4)).toEqual([
-    'Ventas brutas $1,456.78 · Descuentos −$106.78 · Devoluciones −$120.40',
+    'Ventas brutas $1,456.78 · Descuentos −$106.78 · Reembolsos −$120.40',
     '*Ventas netas $1,229.60*',
     'Propinas (aparte) $75.50 · 2 transacciones',
   ])
@@ -122,7 +122,7 @@ it("Cancún: a sale at 09:30Z is today's there and not in Mexico City", async ()
 it('a sale of $850.00 prints «$850.00», never «$8.50» nor «$85,000.00»', async () => {
   await seedSale(f.northId, earlierToday(CDMX), { subtotal: 850 })
   const { text } = answered(await ask()).envelope
-  expect(text).toContain('Ventas brutas $850.00 · Descuentos $0.00 · Devoluciones $0.00')
+  expect(text).toContain('Ventas brutas $850.00 · Descuentos $0.00 · Reembolsos $0.00')
   expect(text).toContain('*Ventas netas $850.00*')
   expect(text).not.toContain('$8.50')
   expect(text).not.toContain('$85,000.00')
@@ -286,7 +286,7 @@ it('a day with only a $150.00 refund of an earlier sale: the final answer says �
   const panel = (await getSalesSummary(f.northId, filtersFor(CDMX, now))).summary
   expect(fmtMoney(panel.netSales!)).toBe('−$150.00')
   expect(sealed?.text.split('\n').slice(1, 4)).toEqual([
-    'Ventas brutas $0.00 · Descuentos $0.00 · Devoluciones −$150.00',
+    'Ventas brutas $0.00 · Descuentos $0.00 · Reembolsos −$150.00',
     `*Ventas netas ${fmtMoney(panel.netSales!)}*`,
     // D10.1 (21-nov-2026): un día de sólo una devolución no tiene transacciones.
     'Propinas (aparte) $0.00 · 0 transacciones',
@@ -311,7 +311,7 @@ it('zero rows: a complete sentence with $0.00 and «0 transacciones» (Review Fo
   expect(answered(await ask(f.emptyId, {}, now)).envelope.text).toBe(
     [
       `Ventas de hoy, ${fmtShortDay(businessTodayBounds({ timezone: CDMX, now }).from, CDMX)}, en Sur (corte ${fmtTime(now, CDMX)}):`,
-      'Ventas brutas $0.00 · Descuentos $0.00 · Devoluciones $0.00',
+      'Ventas brutas $0.00 · Descuentos $0.00 · Reembolsos $0.00',
       '*Ventas netas $0.00*',
       'Propinas (aparte) $0.00 · 0 transacciones',
       'Es lo mismo que Reportes › Resumen de ventas.',

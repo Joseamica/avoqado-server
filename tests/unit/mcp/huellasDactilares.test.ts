@@ -228,6 +228,7 @@ describe('remove_fingerprint (teams:update, confirmación firmada)', () => {
       quitadaPorStaffVenueId: GERENTE_SV,
       // La bitácora nombra a quien tiene la conexión aunque no tenga ficha aquí (revisión de la ola final, menor 3).
       actorStaffId: STAFF,
+      rolDeQuienQuita: 'MANAGER', // el rol de la conexión en esta sucursal (hz:4f44541a:D3)
       por: 'mcp',
     })
     expect(r).toMatchObject({ ok: true, quitada: true })

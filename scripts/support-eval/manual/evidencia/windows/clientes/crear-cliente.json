@@ -1,8 +1,8 @@
 {
   "pagina": "windows/clientes/crear-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b",
+  "version": "2.25.80 + rama fix/hz95925cb6-d3-alta-y-sellos-sin-respuesta (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 636,
+      "linea": 676,
       "cita": "label = \"Clientes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 637,
+      "linea": 677,
       "cita": "onClick = { showCustomers = true },"
     },
     {
@@ -43,87 +43,97 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 188,
+      "linea": 191,
       "cita": "text = \"Crear cliente\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 282,
+      "linea": 295,
       "cita": "label = { Text(\"Nombre\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 290,
+      "linea": 303,
       "cita": "label = { Text(\"Apellido\") },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 302,
+      "linea": 315,
       "cita": "\"Teléfono\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 315,
+      "linea": 328,
       "cita": "label = { Text(\"Correo electrónico\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 214,
+      "linea": 217,
       "cita": "enabled = canSave && !isSaving,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 234,
+      "linea": 237,
       "cita": "text = \"Guardar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 192,
-      "cita": "val result = repository.createCustomer(request)"
+      "linea": 221,
+      "cita": "terminar(numero, repository.createCustomer(request))"
     }
   ],
   "permisos": [
     {
       "permiso": "customers:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1626
+      "linea": 2014
     }
   ],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Sin red el alta no se encola: el fallo de la petición vuelve como error",
+      "afirmacion": "Sin red el alta no se encola: lo que seguro no salió dice «Sin conexión: para crear al cliente necesitas internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 171
+      "linea": 175
     },
     {
-      "afirmacion": "El error del alta llega al diálogo del formulario",
+      "afirmacion": "«No se pudo confirmar»: se mandó y no se sabe si quedó",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
+      "linea": 173
+    },
+    {
+      "afirmacion": "Guardar otra vez sin cambiar los datos no duplica: va con la misma llave",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt",
+      "linea": 64
+    },
+    {
+      "afirmacion": "El error o la duda del alta llega al diálogo del formulario, que sigue abierto con lo escrito",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
-      "linea": 200
+      "linea": 242
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Crear cliente» sólo con rol gerente, administrador, dueño o superadmin (canManageCustomers)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 149
+      "linea": 200
     },
     {
       "ruta": "Antes: «Clientes» se puede esconder en «Personalizar menú» de esta computadora",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 633
+      "linea": 673
     },
     {
-      "ruta": "Antes: la entrada «Personalizar menú» de Más",
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1989
+      "ruta": "Antes: «Personalizar menú» es una página de Ajustes de este aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 212
     },
     {
       "ruta": "Antes: lo que se esconde en «Personalizar menú» se guarda en las preferencias del equipo",
@@ -138,27 +148,32 @@
     {
       "ruta": "Problema: el servidor exige teléfono o correo",
       "archivo": "avoqado-server/src/services/dashboard/customer.dashboard.service.ts",
-      "linea": 394
+      "linea": 429
     },
     {
-      "ruta": "Problema: el formulario deja guardar con sólo un nombre (cualquiera de los 4 campos)",
+      "ruta": "Problema: «Guardar» está apagado sin teléfono ni correo",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 63
+      "linea": 64
     },
     {
-      "ruta": "Problema: un rechazo sale en el diálogo «No se pudo crear el cliente»",
+      "ruta": "Problema: el formulario dice «Escribe el teléfono o el correo»",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 327
+      "linea": 316
+    },
+    {
+      "ruta": "Problema: un rechazo sale en el diálogo «No se pudo crear el cliente», y la duda en «No se pudo confirmar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
+      "linea": 340
     },
     {
       "ruta": "Problema WINDOWS: «Importar desde Contactos» sigue en el formulario",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 270
+      "linea": 283
     },
     {
       "ruta": "Problema WINDOWS: el botón abre el selector de contactos con StartActivityForResult",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 259
+      "linea": 272
     },
     {
       "ruta": "Problema WINDOWS: en escritorio ese selector no existe: avisa y contesta «cancelado» (no llena nada)",
@@ -168,7 +183,7 @@
     {
       "ruta": "Problema WINDOWS: cancelado no llena el formulario",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CreateCustomerView.kt",
-      "linea": 105
+      "linea": 108
     },
     {
       "ruta": "Problema WINDOWS: en escritorio RESULT_OK es -1 y «cancelado» es 0",
@@ -184,12 +199,61 @@
       "ruta": "Problema WINDOWS: el aviso es un cuadro de diálogo de Windows",
       "archivo": "desktop/plataforma/src/main/kotlin/com/avoqado/escritorio/Escritorio.kt",
       "linea": 32
+    },
+    {
+      "ruta": "Problema: en el selector de una venta ya cobrada, «Crear» puede salir con candado",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
+      "linea": 1208
+    },
+    {
+      "ruta": "Problema: en la Devolución a saldo a favor, «Crear» puede salir con candado",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt",
+      "linea": 1211
+    },
+    {
+      "ruta": "Problema: en el Cambio, «Crear» puede salir con candado",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt",
+      "linea": 191
+    },
+    {
+      "ruta": "Problema: en Devolución a saldo y Cambio, «Crear» sale con candado si quien está puede ver clientes y el negocio prendió el PIN de gerente",
+      "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangePaymentViewModel.kt",
+      "linea": 75
+    },
+    {
+      "ruta": "Problema: «Crear» con candado lleva ícono de candado y pide el código de un encargado al tocarlo",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt",
+      "linea": 152
+    },
+    {
+      "ruta": "Problema: al tocar «Crear» con candado se pide el código (abrirAltaConPin) antes de abrir el formulario",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt",
+      "linea": 272
+    },
+    {
+      "ruta": "Problema: «Ya existe un cliente con el teléfono…» lo contesta el SERVIDOR",
+      "archivo": "avoqado-server/src/services/dashboard/customer.dashboard.service.ts",
+      "linea": 409
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en la PC del laboratorio del Alien",
+    "version": "código de b451f93b2 (PR #562; la app es la de f164b93d6, después sólo cambiaron pruebas), contra el SERVIDOR 313ad70b3 en una copia local de la base",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-08.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-09.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-15.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-16.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-17.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-28.png"
+    ],
+    "filasCreadas": [
+      "Customer FULLTEST-Win* (6 filas en la copia)"
+    ],
+    "nota": "Recorrido completo, con respuesta perdida, servidor colgado y red lenta: docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/report.md",
+    "apkSha256": "f9afe13eb31f5101af58151267836cefdbd2bcce389be46df59c57a049111f79"
   },
   "codex": {
     "lote": 4,

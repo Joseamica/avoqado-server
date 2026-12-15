@@ -11,7 +11,7 @@ featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
 sourceRef: c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac
-versionMin: 2.25.80
+versionMin: 2.25.81
 keywords:
   - crear orden de compra
   - nueva orden de compra

@@ -69,7 +69,7 @@ export const operationKeyOnOrderSchema = z.object({
 
 /** F6 (auditoría r1 B-5): un timeout de la terminal NO prueba que el dinero no salió. Liberar exige que el gerente lo comprobó. */
 export const MENSAJE_CONFIRMAR_NO_DEVUELTO =
-  'Para liberar confirma que comprobaste que la devolución NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.'
+  'Para liberar confirma que comprobaste que el reembolso NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.'
 
 /** Liberar la cancelación de una venta (POS y dashboard): `{ operationKey, confirmacionNoDevuelto: true }`. */
 export const liberarCancelacionSchema = z.object({

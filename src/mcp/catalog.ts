@@ -73,6 +73,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   category_mix: 'read',
   cfdi_status: 'read',
   order_invoice_status: 'read',
+  products_with_generic_sat_key: 'read', // hz:0f68e878:D1: productos que salen con la clave genérica del SAT
   change_sim_category: 'write',
   channel_mix: 'read',
   chart_of_accounts: 'read',
@@ -137,6 +138,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   create_recipe: 'write',
   create_supplier: 'write',
   update_supplier: 'write',
+  set_supplier_price: 'write',
   enable_recipe_inventory: 'write',
   update_raw_material: 'write',
   set_raw_material_purchase_iva: 'write',
@@ -240,6 +242,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   review_exchange: 'write',
   get_store_credit_settings: 'read',
   set_store_credit_only: 'write',
+  set_corte_que_cuadra: 'write',
   get_customer_store_credit: 'read',
   change_store_credit_phone: 'write',
   list_document_requests: 'read',
@@ -345,6 +348,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   publish_hybrid_campaign: 'write',
   publish_plan_offer: 'write',
   purchase_order_detail: 'read',
+  close_purchase_order_remaining: 'write',
   resend_purchase_order_email: 'write',
   send_purchase_order_email: 'write',
   quarantine_batch: 'write',
@@ -358,6 +362,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   collect_sims_from_supervisor: 'write',
   receipt_layout: 'read',
   service_courses: 'read',
+  reactivate_seat_cap_suspended_users: 'write',
   receive_inter_venue_transfer: 'write',
   recent_orders: 'read',
   record_manual_payment: 'write',
@@ -416,6 +421,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   set_customer_tags: 'write',
   set_device_menus: 'write',
   set_device_screen_lock: 'write',
+  send_avoqado_feedback: 'write', // reportes de fallas (hz:ef2024dc:D1): sólo /mcp libre
   set_device_cash_register: 'write',
   update_customer_contact: 'write',
   set_feature_list_price: 'write',
@@ -576,7 +582,15 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
     const readOnly = effect === 'read'
     const title = config.title ?? name.replace(/_/g, ' ').replace(/^./, (c: string) => c.toUpperCase())
     // Existing durable catalog/waste workflows already bind a preview in their own service.
-    const needsPreview = !readOnly && config.inputSchema?.confirm && !config.inputSchema?.previewToken && !config.inputSchema?.previewDigest
+    // Una herramienta que declara su propio `confirmationToken` ya firma y revisa su confirmación: envolverla le cambiaba el token en la
+    // vista previa y se lo quitaba al confirmar, así que nunca se ejecutaba (hz:02084675:D1: devolver a tarjeta, cancelar un guardado,
+    // factura XML al inventario).
+    const needsPreview =
+      !readOnly &&
+      config.inputSchema?.confirm &&
+      !config.inputSchema?.previewToken &&
+      !config.inputSchema?.previewDigest &&
+      !config.inputSchema?.confirmationToken
     const baseInput = profile === 'directory' ? directoryInputSchema(name, config.inputSchema) : config.inputSchema
     const inputSchema = needsPreview
       ? {
@@ -700,6 +714,11 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             // insumo que se VIO: si ya hay otra, no se suma y se pregunta «¿Es otra tanda?» (dirección A, 7-dic; Codex r5 #9).
             'idempotencyKey',
             'expectedLastProductions',
+            // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
+            'expectedPricingId',
+            // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas
+            // que la vista previa nombró, aunque después se libere más lugar. Sólo esa herramienta lo devuelve arriba.
+            'staffVenueIds',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

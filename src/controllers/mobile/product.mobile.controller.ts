@@ -8,7 +8,11 @@
 
 import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
-import { archivarProductos, computeInventoryAvailability } from '../../services/dashboard/product.dashboard.service'
+import {
+  archivarProductos,
+  computeInventoryAvailability,
+  negarSiVieneEnCompraAbierta,
+} from '../../services/dashboard/product.dashboard.service'
 import { Prisma, Unit } from '@prisma/client'
 import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
@@ -484,12 +488,15 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
     // Verify the product belongs to this venue and is not already deleted
     const existing = await prisma.product.findFirst({
       where: { id: productId, venueId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, name: true },
     })
 
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Producto no encontrado' })
     }
+
+    // hz:78d02b29:D1: con una compra abierta que lo trae, no se archiva (dice el folio y la salida).
+    await negarSiVieneEnCompraAbierta(venueId, productId, existing.name)
 
     // Plan 5 (D1): la misma función de archivado que el dashboard y «Reemplazar menú». En transacción: si era la última
     // variante viva, el padre se archiva con ella (decisión 3c).

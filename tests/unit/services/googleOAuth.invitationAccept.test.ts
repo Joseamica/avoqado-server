@@ -55,7 +55,9 @@ const txStaffOrganizationCreate = jest.fn()
 const txStaffVenueCreateMany = jest.fn()
 const txInvitationUpdate = jest.fn()
 const transactionRuns = jest.fn()
-const txQueryRaw = jest.fn().mockResolvedValue([])
+// La fila de la invitación bajo candado: viva y vigente (hz:77148fd2:D2). Vacío = la cancelaron o venció en medio.
+const txQueryRaw = jest.fn().mockResolvedValue([{ id: 'inv-1' }])
+const txStaffVenueFindFirst = jest.fn().mockResolvedValue(null)
 
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
@@ -78,7 +80,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       const tx = {
         staff: { create: txStaffCreate },
         staffOrganization: { create: txStaffOrganizationCreate },
-        staffVenue: { createMany: txStaffVenueCreateMany },
+        staffVenue: { createMany: txStaffVenueCreateMany, findFirst: txStaffVenueFindFirst },
         invitation: { updateMany: txInvitationUpdate },
         $queryRaw: txQueryRaw,
       }
@@ -185,6 +187,7 @@ beforeEach(() => {
   txStaffOrganizationCreate.mockResolvedValue({})
   txStaffVenueCreateMany.mockResolvedValue({ count: 1 })
   txInvitationUpdate.mockResolvedValue({ count: 1 })
+  txQueryRaw.mockResolvedValue([{ id: 'inv-1' }])
 
   state.invitation = buildInvitation()
   state.existingStaff = null
@@ -194,6 +197,43 @@ beforeEach(() => {
 })
 
 describe('loginWithGoogle — invitation acceptance parity with the password path', () => {
+  // hz:4f44541a:D1 (y hz:d37ead4e:D1): una invitación SUPERADMIN vieja de quien ya no es superadmin no da acceso de plataforma,
+  // tampoco al entrar por primera vez con Google (este camino no pasa por acceptInvitation).
+  describe('invitación SUPERADMIN', () => {
+    it('no crea la cuenta si quien invitó ya no es superadmin de verdad', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.SUPERADMIN })
+      txStaffVenueFindFirst.mockResolvedValue(null)
+
+      await expect(loginWithGoogle('id-token', false)).rejects.toMatchObject({
+        statusCode: 403,
+        message: 'Esta invitación ya no es válida. Pide una nueva a quien te invitó.',
+      })
+      expect(txStaffVenueFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { staffId: 'inviter-1', role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
+        }),
+      )
+      expect(txStaffCreate).not.toHaveBeenCalled()
+      expect(txStaffVenueCreateMany).not.toHaveBeenCalled()
+    })
+
+    it('sí la crea si quien invitó sigue siendo superadmin', async () => {
+      state.invitation = buildInvitation({ role: StaffRole.SUPERADMIN })
+      state.staffAfterCreate = buildStaffAfterCreate(['venue-1'], StaffRole.SUPERADMIN)
+      txStaffVenueFindFirst.mockResolvedValue({ id: 'sv-inviter' })
+
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffVenueCreateMany.mock.calls[0][0].data[0]).toEqual(expect.objectContaining({ role: StaffRole.SUPERADMIN }))
+    })
+
+    it('a una invitación normal no le busca a quien invitó', async () => {
+      await loginWithGoogle('id-token', false)
+
+      expect(txStaffVenueFindFirst).not.toHaveBeenCalled()
+    })
+  })
+
   describe('organization role', () => {
     it('makes an OWNER invitation an OWNER at the organization level', async () => {
       state.invitation = buildInvitation({ role: StaffRole.OWNER })
@@ -237,6 +277,7 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1', 'venue-2', 'venue-3'], {
         primaryVenueId: 'venue-1',
         excludeInvitationId: 'inv-1',
+        db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
       })
     })
 
@@ -291,6 +332,17 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(result.pendingInvitations).toHaveLength(1)
       expect(result.pendingInvitations?.[0].token).toBe('invite-token')
       expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('🔴 con PIN, si la cancelaron o venció entre leerla y crear la cuenta, no crea cuenta ni membresía (hz:77148fd2:D2)', async () => {
+      state.invitation = buildInvitation({ requirePin: true })
+      txQueryRaw.mockResolvedValueOnce([])
+
+      await expect(loginWithGoogle('id-token', false)).rejects.toMatchObject({ code: 'INVITATION_NOT_PENDING' })
+      expect(txStaffCreate).not.toHaveBeenCalled()
+      expect(txStaffOrganizationCreate).not.toHaveBeenCalled()
+      // La revisión exige vigencia, no sólo PENDING.
+      expect((txQueryRaw.mock.calls[0][0] as string[]).join('?')).toContain('"expiresAt" > NOW()')
     })
 
     it('auto-accepts when no PIN is required (regression)', async () => {

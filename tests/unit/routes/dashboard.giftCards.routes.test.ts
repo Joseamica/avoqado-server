@@ -177,7 +177,7 @@ describe('rutas del dashboard de tarjetas de regalo', () => {
       /Con el motivo «Otro» escribe una nota/,
     ],
     ['post', `${B}/gc1/operations`, { operationKey: 'corta', tipo: 'BLOQUEAR', reason: 'CHARGEBACK' }, /al menos 8 caracteres/],
-    ['post', `${B}/orders/o1/release-cancel`, { operationKey: 'libera-0003-abc' }, /comprobaste que la devolución NO se hizo/],
+    ['post', `${B}/orders/o1/release-cancel`, { operationKey: 'libera-0003-abc' }, /comprobaste que el reembolso NO se hizo/],
     ['post', `${B}/gc1/operations`, { operationKey: 'regala-0001-abc', tipo: 'REGALAR', reason: 'OTHER' }, /Operación no reconocida/],
     [
       'post',

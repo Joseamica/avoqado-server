@@ -18,6 +18,7 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
+import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -170,6 +171,28 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // cookie del alta (sucursal `pending`) recibe aquí su sesión con la sucursal real, como si hubiera tocado «Entrar».
     // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
+
+    // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
+    // dueño de un token SUPERADMIN, ya no es superadmin en la base: no se entrega el perfil (ni el de la persona suplantada) y
+    // se contesta «no autenticado», igual que el 401 de la API (si no, el panel iría del login al inicio, en ciclo).
+    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
+    const superadmin = superadminPorConfirmar(decoded)
+    let sigueSiendoSuperadmin = true
+    if (superadmin) {
+      try {
+        sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
+      } catch (error) {
+        logger.error('[AUTH] 📊 No se pudo confirmar al superadmin del token', { staffId: superadmin, error })
+        return res
+          .status(503)
+          .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+      }
+    }
+    if (!sigueSiendoSuperadmin) {
+      res.clearCookie('accessToken')
+      return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
+    }
+
     if (!esSucursalReal(sesion.venueId) && !sesion.isImpersonating) {
       const sucursal = await sucursalDelAltaTerminada(sesion.userId, sesion.orgId).catch(error => {
         logger.warn('[AUTH] 📊 No se pudo revisar si el alta ya terminó', { error })
@@ -179,8 +202,10 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     }
 
     // Buscar staff con venues y organization (World-Class Pattern: Need org to detect OWNER during onboarding)
+    // hz:89b928ef:D1 (Codex r1 #2): sólo una persona ACTIVA. Dada de baja, su token de otro puesto ya no recibe el perfil (que,
+    // con una fila SUPERADMIN activa, traería la lista de todas las sucursales) mientras se guardan los cortes de su sesión.
     const staff = await prisma.staff.findUnique({
-      where: { id: decoded.sub },
+      where: { id: decoded.sub, active: true },
       select: {
         id: true,
         firstName: true,
@@ -465,7 +490,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       organizationId: sv.venue.organizationId,
       organization: sv.venue.organization,
       settings: sv.venue.settings,
-      pin: sv.pin,
+      // hz:c2c36bfb:D3: en «Ver como» no sale el PIN de la persona suplantada (la identifica en la terminal); el campo se queda.
+      pin: sesion.isImpersonating ? null : sv.pin,
     }))
 
     // Create a map of venue IDs that user already has a direct relationship with
