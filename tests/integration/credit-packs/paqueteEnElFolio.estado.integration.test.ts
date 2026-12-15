@@ -16,7 +16,7 @@ import prisma from '@/utils/prismaClient'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { ensureGiftCardTender } from '@/services/giftCards/giftCardTender'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
-import { estadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
+import { absorberFaltante, estadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.mock('@/communication/sockets', () => ({
@@ -424,6 +424,83 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       ).toBeNull()
     })
 
+    describe('lo que devolvió la terminal después del retiro también baja lo que falta', () => {
+      /** Shake $100 + paquete de $1,000 sin usar, ya retirado con $600 devueltos: faltan $400. */
+      const conSeiscientos = async (devolucionesAlRetirar: string[] = []) => {
+        const f = await folio({
+          shake: true,
+          compra: { status: 'REFUNDED', refundDecision: decision('PUERTA', devolucionesAlRetirar, 10) },
+          saldos: [{ total: 10, restantes: 0 }],
+        })
+        await devolucion(f, 600, { dePaquete: 'PUERTA' })
+        return f
+      }
+      const falta = async (f: Folio) => (await leer(f)).paquetes.map(p => p.sugeridoCents)
+
+      it('$150 por importe → faltan $250; con propina, sólo cuenta su venta; nunca menos de $0', async () => {
+        const f = await conSeiscientos()
+        expect(await falta(f)).toEqual([40000])
+        await devolucion(f, 150, { processor: 'angelpay' })
+        expect(await falta(f)).toEqual([25000])
+        await devolucion(f, 50, { processor: 'angelpay', tipAmount: D(-20) })
+        expect(await falta(f)).toEqual([20000])
+        // El panel de siempre guarda la lista vacía o sin ella: las dos son por importe.
+        await devolucion(f, 100, { processorData: { originalPaymentId: f.pagos[0].id, refundedItems: [] } })
+        expect(await falta(f)).toEqual([10000])
+        await devolucion(f, 200, { processor: 'angelpay' })
+        expect(await falta(f)).toEqual([0])
+      })
+
+      it('el shake devuelto por productos no es dinero del paquete: siguen faltando $400', async () => {
+        const f = await conSeiscientos()
+        const { id } = await prisma.orderItem.findFirstOrThrow({ where: { orderId: f.orderId, creditPackId: null }, select: { id: true } })
+        await devolucion(f, 100, {
+          processorData: { originalPaymentId: f.pagos[0].id, refundedItems: [{ orderItemId: id, quantity: 1, amountCents: 10000 }] },
+        })
+        expect(await falta(f)).toEqual([40000])
+      })
+
+      it('lo que la terminal devolvió ANTES del retiro no baja nada: quien retiró ya lo vio', async () => {
+        const f = await conSeiscientos()
+        const antes = await devolucion(f, 100, { processor: 'angelpay' })
+        await prisma.creditPackPurchase.update({
+          where: { id: f.compraId! },
+          data: { refundDecision: decision('PUERTA', [antes.id], 10) },
+        })
+        expect(await falta(f)).toEqual([40000])
+      })
+
+      it('dos paquetes retirados: no se sabe de cuál salió, así que baja en los dos', async () => {
+        const f = await conSeiscientos()
+        const otro = await prisma.orderItem.create({
+          data: {
+            orderId: f.orderId,
+            productName: 'Otro',
+            quantity: 1,
+            unitPrice: D(1000),
+            taxAmount: D(0),
+            total: D(1000),
+            creditPackId: packId,
+          },
+        })
+        await prisma.creditPackPurchase.create({
+          data: {
+            venueId,
+            customerId: titular,
+            creditPackId: packId,
+            amountPaid: D(1000),
+            orderItemId: otro.id,
+            status: 'REFUNDED',
+            refundDecision: decision('PUERTA', [], 5),
+            itemBalances: { create: { productId: yoga, originalQuantity: 10, remainingQuantity: 0 } },
+          },
+        })
+        expect((await falta(f)).sort()).toEqual([40000, 50000])
+        await devolucion(f, 150, { processor: 'angelpay' })
+        expect((await falta(f)).sort()).toEqual([25000, 35000])
+      })
+    })
+
     it('vencido DESPUÉS de retirarse: lo sugerido al retirar no cambia', async () => {
       const f = await folio({
         compra: {
@@ -580,12 +657,10 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       ])
     })
 
-    it('un cobro hecho sin internet dice la hora en que se cobró, no la de su llegada', async () => {
-      const enElAparato = new Date('2026-12-15T16:05:00.000Z')
-      const f = await folio({
-        cobros: [{ ...TARJETA_TPV(), clientCreatedAt: enElAparato, createdAt: new Date('2026-12-15T18:30:00.000Z') }],
-      })
-      expect((await leer(f)).paquetes[0].cobros[0].at).toBe(enElAparato.toISOString())
+    it('la hora de un cobro es la misma que enseña «Pagos» en esa venta (`createdAt`), también si se hizo sin internet', async () => {
+      const llegada = new Date('2026-12-15T18:30:00.000Z')
+      const f = await folio({ cobros: [{ ...TARJETA_TPV(), clientCreatedAt: new Date('2026-12-15T16:05:00.000Z'), createdAt: llegada }] })
+      expect((await leer(f)).paquetes[0].cobros[0].at).toBe(llegada.toISOString())
     })
 
     it('lo que le queda a cada cobro va por componente: la propina devuelta no baja la venta', async () => {
@@ -654,13 +729,29 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
   })
 
   describe('lo que absorbió el negocio', () => {
+    /** «El negocio absorbe» por su escritor real, con el faltante de ahora. */
+    const absorbe = async (f: Folio, quien: string) =>
+      absorberFaltante({
+        venueId,
+        orderId: f.orderId,
+        staffId: quien,
+        puede: () => true,
+        idempotencyKey: cuid(),
+        faltanteVistoCents: (await leer(f)).caso!.faltanteCents,
+      })
+    const persona = async (firstName: string) =>
+      (
+        await prisma.staff.create({
+          data: { email: `${cuid()}@example.test`, firstName, lastName: 'Ruiz', venues: { create: { venueId, role: 'MANAGER' } } },
+        })
+      ).id
+
     it('cuánto, quién y cuándo; null si nunca, o si al retirar dejó de contar; sin payments:read, no sale', async () => {
       const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
       expect((await leer(f)).absorcion).toBeNull()
       await terminal(f, 60000)
-      const fila = await prisma.folioPackAbsorption.create({
-        data: { venueId, orderId: f.orderId, absorbedCents: 50000, faltanteVistoCents: 50000, staffId },
-      })
+      await absorbe(f, staffId)
+      const fila = await prisma.folioPackAbsorption.findUniqueOrThrow({ where: { orderId: f.orderId } })
       expect((await leer(f)).absorcion).toEqual({ cents: 50000, quien: 'Lupita Prueba', at: fila.updatedAt.toISOString() })
       expect(
         await leer(
@@ -670,6 +761,49 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       ).not.toHaveProperty('absorcion')
       await prisma.folioPackAbsorption.update({ where: { id: fila.id }, data: { absorbedCents: 0 } })
       expect((await leer(f)).absorcion).toBeNull()
+    })
+
+    it('si absorbieron varias personas, las nombra a todas, una vez y en orden; las de antes de un retiro ya no cuentan', async () => {
+      const [ana, beto] = [await persona('Ana'), await persona('Beto')]
+      const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
+      for (const [centavos, quien] of [
+        [60000, ana],
+        [10000, beto],
+        [10000, ana],
+      ] as const) {
+        await terminal(f, centavos)
+        await absorbe(f, quien)
+      }
+      expect((await leer(f)).absorcion).toMatchObject({ cents: 70000, quien: 'Ana Ruiz y Beto Ruiz' })
+      // Un retiro pone lo absorbido en cero (`retirarPaqueteEnTx`); lo que se absorba después es de quien lo absorbió después.
+      await prisma.folioPackAbsorption.update({ where: { orderId: f.orderId }, data: { absorbedCents: 0 } })
+      await absorbe(f, beto)
+      expect((await leer(f)).absorcion).toMatchObject({ cents: 70000, quien: 'Beto Ruiz' })
+    })
+
+    it('la bitácora sólo se lee si hay algo absorbido, y una vez', async () => {
+      const lecturas = async (f: Folio) => {
+        let veces = 0
+        const abrir = prisma.$transaction.bind(prisma)
+        const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: any, o: any) =>
+          abrir(async (tx: any) => {
+            const bitacora = jest.spyOn(tx.activityLog, 'findMany')
+            const r = await fn(tx)
+            veces += bitacora.mock.calls.length
+            return r
+          }, o)) as never)
+        try {
+          await leer(f)
+        } finally {
+          espia.mockRestore()
+        }
+        return veces
+      }
+      const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
+      expect(await lecturas(f)).toBe(0)
+      await terminal(f, 60000)
+      await absorbe(f, staffId)
+      expect(await lecturas(f)).toBe(1)
     })
   })
 

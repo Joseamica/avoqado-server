@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "82c66528067f2a85abde2afd6379c7a2f125d2cb",
+  "sourceRef": "5a07a5d4b2d9a341a60a5f418df18ea0607f2744",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -105,17 +105,17 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 336
+      "linea": 364
     },
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 337
+      "linea": 365
     },
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 335
+      "linea": 363
     }
   ],
   "plan": [],
@@ -124,17 +124,17 @@
     {
       "ruta": "El botón «Devolver paquete» sale con puede.devolver = payments:refund y creditPacks:delete (el SERVIDOR lo calcula)",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 339
+      "linea": 367
     },
     {
       "ruta": "«Devolver más» sólo si la puerta retiró el paquete y queda dinero por devolver",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 423
+      "linea": 453
     },
     {
       "ruta": "Sugerido = total × clases sin usar ÷ clases, centavos hacia abajo",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 299
+      "linea": 301
     },
     {
       "ruta": "Textos de rechazo (tabla de errores del paquete)",

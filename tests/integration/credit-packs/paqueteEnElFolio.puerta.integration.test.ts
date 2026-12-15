@@ -681,6 +681,14 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       ])
     })
 
+    it('shake $100 + paquete $1,000, $600 en efectivo y $500 con tarjeta: «Devolver paquete» $600, la terminal devuelve $400 por importe → «Devolver más» ya no sugiere nada', async () => {
+      const f = await t.folio({ shake: true, cobros: [{ pesos: 600 }, { ...t.TARJETA_TPV, pesos: 500 }] })
+      bien(await devolver(f, { centavos: 60000 }))
+      expect((await hoja(f)).paquete).toMatchObject({ devolverMas: true, sugeridoCents: 40000 })
+      await terminal(f, 40000, 1)
+      expect((await hoja(f)).paquete).toMatchObject({ devolverMas: true, sugeridoCents: 0, devueltoFueraDespuesDelRetiroCents: 40000 })
+    })
+
     it('«Devolver más» que pasa de lo que le queda al renglón → PACK_OVER_LINE con lo que cabe; al renglón ya no le queda nada → PACK_ALREADY_REFUNDED', async () => {
       const f = await t.folio({ shake: true })
       bien(await devolver(f, { centavos: 60000 }))

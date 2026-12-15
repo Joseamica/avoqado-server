@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 82c66528067f2a85abde2afd6379c7a2f125d2cb
+sourceRef: 5a07a5d4b2d9a341a60a5f418df18ea0607f2744
 keywords:
   - la clienta quiere que le devuelva el paquete
   - devolver paquete
@@ -55,7 +55,7 @@ Para ver los cobros del paquete también necesitas «Ver pagos y transacciones»
 
 Se devuelve un cobro por vez. La hoja siempre dice el sugerido completo («sugerido: $… · N de N clases sin usar»), aunque el importe que trae escrito sea menor porque a ese cobro no le alcanza. Si el importe pasa de lo que le queda al cobro elegido, la hoja lo baja y dice «De este cobro salen hasta $400. Lo demás lo puedes devolver después con «Devolver más» desde otro cobro».
 
-Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolver más*: elige el otro cobro, revisa el importe y toca *Devolver $…*. Ya no retira clases otra vez. Viene lo que falta de lo sugerido («sugerido: $…, lo que falta»), no todo lo que le queda al paquete; si ya devolviste todo lo sugerido, viene vacío: escribe un importe sólo si el negocio quiere devolver también lo de clases ya usadas.
+Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolver más*: elige el otro cobro, revisa el importe y toca *Devolver $…*. Ya no retira clases otra vez. Viene lo que falta de lo sugerido («sugerido: $…, lo que falta»), no todo lo que le queda al paquete, y ya descontado lo que la terminal haya devuelto por importe después de retirarlo; si ya se devolvió todo lo sugerido, viene vacío: escribe un importe sólo si el negocio quiere devolver también lo de clases ya usadas.
 
 *Devolver más* sólo sale si el paquete lo retiró *Devolver paquete* y todavía le queda algo por devolver. Si se retiró con *Retirar el paquete* (que no mueve dinero) o con *Ya se devolvió por fuera*, no sale *Devolver más*: el dinero ya había salido por otro lado. Si dice «Después de retirar el paquete se devolvieron $… de este folio: si eran de este paquete, no los devuelvas otra vez», no repitas esa devolución.
 

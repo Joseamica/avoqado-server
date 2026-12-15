@@ -8,7 +8,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 82c66528067f2a85abde2afd6379c7a2f125d2cb
+sourceRef: 5a07a5d4b2d9a341a60a5f418df18ea0607f2744
 keywords:
   - paquete sin respaldo
   - se devolvió el paquete en la terminal

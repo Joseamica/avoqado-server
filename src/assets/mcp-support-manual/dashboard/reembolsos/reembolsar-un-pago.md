@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
+sourceRef: 5a07a5d4b2d9a341a60a5f418df18ea0607f2744
 browserTested: 2026-11-12
 keywords:
   - reembolso

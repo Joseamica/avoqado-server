@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "82c66528067f2a85abde2afd6379c7a2f125d2cb",
+  "sourceRef": "5a07a5d4b2d9a341a60a5f418df18ea0607f2744",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -151,6 +151,21 @@
       "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, en la moneda del negocio, sin máximo por clienta, con todo lo que trae aceptando paquetes de créditos y sin archivar, sus clases, servicios y eventos disponibles, y con factura uniforme",
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
       "linea": 81
+    },
+    {
+      "ruta": "Qué ve la clienta: la tienda dice «Tus sesiones ya están en «Mi cuenta»» sólo con el folio pagado y TODOS sus paquetes entregados; uno retenido o devuelto no",
+      "archivo": "avoqado-booking-widget/src/order/components/TrackingScreen.tsx",
+      "linea": 523
+    },
+    {
+      "ruta": "Qué ve la clienta: el texto «Tus sesiones ya están en «Mi cuenta».»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 300
+    },
+    {
+      "ruta": "Qué ve la clienta: el SERVIDOR dice que un paquete está entregado si su compra existe y no está devuelta (creditPackDelivered)",
+      "archivo": "avoqado-server/src/services/online-ordering/order.service.ts",
+      "linea": 1641
     }
   ],
   "aparato": {

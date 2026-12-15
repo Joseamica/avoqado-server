@@ -36,7 +36,7 @@ router.post(
 // «Ya se devolvió por fuera»: no mueve dinero, pero también retira clases. Los mismos dos permisos.
 router.post(
   '/external-refund',
-  checkTodosLosPermisos(['payments:refund', 'creditPacks:delete'], SIN_PERMISO),
+  checkTodosLosPermisos(['payments:refund', 'creditPacks:delete'], SIN_PERMISO, PERMISOS_DEL_FOLIO),
   validateRequest(externalRefundInFolioSchema),
   controller.recordExternalRefundInFolio,
 )

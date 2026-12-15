@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 82c66528067f2a85abde2afd6379c7a2f125d2cb
+sourceRef: 5a07a5d4b2d9a341a60a5f418df18ea0607f2744
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -47,7 +47,7 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 
 - Toca el paquete para agregarlo: sale «En tu pedido». Si no ha entrado a su cuenta, la tienda la lleva a «Entrar» y vuelve a su pedido con el paquete adentro.
 - En su pedido sale «Este pedido trae un paquete: se paga en la caja.». Toca *Pedir* y lleva su folio a la caja.
-- Ya pagado, su pedido dice «Tus sesiones ya están en «Mi cuenta».».
+- Cuando ya se le entregaron sus clases, su pedido dice «Tus sesiones ya están en «Mi cuenta».». Si ya está pagado y no lo dice, es que siguen sin entregarse (lo de «Clases sin entregar», abajo) o que el paquete ya se devolvió.
 - Un mismo paquete entra una sola vez en el pedido («Este paquete ya está en tu carrito.»).
 - La tienda le dice «Pagas en caja: tarjeta o efectivo.» y «Con tu nombre te encuentran en caja y te entregan tu pedido.».
 - Si no paga a los 30 minutos o al cierre del horario, lo que pase primero, el pedido se cancela solo y no recibe clases. Si ya pagó una parte (y no se la devolvieron), no se cancela solo.

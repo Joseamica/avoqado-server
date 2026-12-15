@@ -33,6 +33,8 @@ import { PaymentEffectsJob } from '@/jobs/payment-effects.job'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { llaveDelCasoDelPaquete, recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
 import { retirarPaqueteEnTx, type DecisionDelPaquete, type EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
+import { PERMISOS_DEL_FOLIO } from '@/services/creditPacks/puertaDelPaquete'
+import rutasDelFolio from '@/routes/dashboard/creditPackFolio.routes'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
@@ -879,6 +881,23 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
 })
 
 describe('hz:433063d4:D18 · las acciones que piden dos permisos los deciden con UNA lectura del puesto', () => {
+  it.each(['/:orderItemId/refund', '/external-refund', '/absorb'])(
+    '%s lee de una vez TODOS los permisos de la puerta: nadie que pregunte después encuentra uno sin leer',
+    async ruta => {
+      const capa = rutasDelFolio.stack.find((c: any) => c.route?.path === ruta) as any
+      const req: any = {
+        params: { venueId: t.venueId },
+        headers: {},
+        method: 'POST',
+        authContext: { userId: t.gerente.id, venueId: t.venueId, role: 'MANAGER' },
+      }
+      const seguir = jest.fn()
+      await capa.route.stack[0].handle(req, {}, seguir)
+      expect(seguir).toHaveBeenCalledWith()
+      expect(Object.keys(req.permisosLeidos).sort()).toEqual([...PERMISOS_DEL_FOLIO].sort())
+    },
+  )
+
   const enviarAbsorber = (f: Folio, vista: EstadoDelPaqueteEnElFolio, token: string) =>
     request(server)
       .post(`${ruta(f)}/absorb`)

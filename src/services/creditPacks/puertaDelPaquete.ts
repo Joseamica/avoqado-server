@@ -94,7 +94,7 @@ export type EstadoDelPaqueteEnElFolio = {
    * que le quede al cobro. Sólo con `payments:read`.
    */
   topeSinPaqueteCents?: number
-  /** Lo que el negocio lleva absorbido en esta cuenta, y quién y cuándo lo absorbió por última vez. `null` = nada. Sólo con `payments:read`. */
+  /** Lo que el negocio lleva absorbido en esta cuenta, quiénes («Ana y Beto») y cuándo fue la última vez. `null` = nada. Sólo con `payments:read`. */
   absorcion?: { cents: number; quien: string | null; at: string } | null
   paquetes: Array<{
     orderItemId: string
@@ -124,8 +124,8 @@ export type EstadoDelPaqueteEnElFolio = {
       quedanVentaCents: number
       quedanPropinaCents: number
       /**
-       * La hora del cobro (la del aparato, si lo hizo sin internet) y lo que se cobró (venta + propina): distinguen dos cobros con la misma
-       * tarjeta. Opcionales para el panel.
+       * La hora del cobro (`createdAt`, la misma que enseña «Pagos» en esa venta) y lo que se cobró (venta + propina): distinguen dos cobros
+       * con la misma tarjeta. Opcionales para el panel.
        */
       at?: string
       totalCents?: number
@@ -157,7 +157,6 @@ const SELECT_DEVOLUCION = {
 const SELECT_COBRO = {
   id: true,
   createdAt: true,
-  clientCreatedAt: true,
   amount: true,
   tipAmount: true,
   processorData: true,
@@ -278,7 +277,7 @@ function leerCobro(
     last4: ultimosCuatro(fila.maskedPan),
     quedanVentaCents: sinClasificar ? queda : Math.min(queda, Math.max(0, ventaCents - devuelto.salesCents)),
     quedanPropinaCents: Math.min(queda, Math.max(0, propinaCents - devuelto.tipCents)),
-    at: (fila.clientCreatedAt ?? fila.createdAt).toISOString(),
+    at: fila.createdAt.toISOString(),
     totalCents: ventaCents + propinaCents,
     destinos: destinosDelCobro(cobroParaDevolver(fila), storeCreditOnly),
     porFuera: esCobroConTarjeta(fila),
@@ -293,6 +292,9 @@ function leerCobro(
   }
 }
 
+/** El renglón que deja en la bitácora cada «El negocio absorbe». */
+const ABSORBIO = 'CREDIT_PACK_SHORTFALL_ABSORBED'
+
 const estaVencida = (c: Compra) => c.status === 'EXPIRED' || (c.expiresAt !== null && c.expiresAt <= new Date())
 
 /** `total × clases sin usar ÷ clases del paquete`, centavos hacia abajo. `null` = el gerente escribe el importe. */
@@ -306,8 +308,8 @@ function sugeridoDe(totalCents: number, c: Compra): number | null {
 
 /**
  * Lo que falta devolver de un paquete que ya retiró la puerta: lo sugerido AL RETIRAR (`sugeridoDe` con las clases que se retiraron) menos lo
- * ya devuelto de su renglón. Un renglón retenido no tenía clases (su decisión no trae ninguna): se sugirió el total. `null` = ilimitado, o
- * vencido cuando se retiró.
+ * ya devuelto (`devueltoCents`: lo de su renglón y lo que salió después del retiro sin decir de qué). Un renglón retenido no tenía clases (su
+ * decisión no trae ninguna): se sugirió el total. `null` = ilimitado, o vencido cuando se retiró.
  */
 function sugeridoQueFalta(totalCents: number, c: Compra, decision: DecisionDelPaquete, devueltoCents: number): number | null {
   if (c.itemBalances.some(b => b.unlimited)) return null
@@ -317,6 +319,32 @@ function sugeridoQueFalta(totalCents: number, c: Compra, decision: DecisionDelPa
   const sinUsar = c.itemBalances.reduce((s, b) => s + Math.min(b.originalQuantity, retiradas.get(b.productId) ?? 0), 0)
   const alRetirar = retiradas.size === 0 ? totalCents : Math.floor((totalCents * sinUsar) / clases)
   return Math.max(0, alRetirar - devueltoCents)
+}
+
+/**
+ * Quiénes absorbieron lo que la cuenta lleva absorbido, en orden y sin repetir. La fila de la absorción sólo guarda al último; cada toque deja
+ * su renglón en la bitácora en la misma transacción (`absorberFaltante`). Se toman del más nuevo hacia atrás hasta completar `absorbidoCents`:
+ * los de antes de un retiro, que puso la cuenta en cero, ya no cuentan.
+ */
+async function quienesAbsorbieronEnTx(
+  tx: Prisma.TransactionClient,
+  cuenta: { venueId: string; orderId: string },
+  absorbidoCents: number,
+): Promise<string[]> {
+  const toques = await tx.activityLog.findMany({
+    where: { venueId: cuenta.venueId, entity: 'Order', entityId: cuenta.orderId, action: ABSORBIO },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: TOPES_POR_ORDEN.movimientos,
+    select: { data: true, staff: { select: { firstName: true, lastName: true } } },
+  })
+  const nombres: string[] = []
+  let faltan = absorbidoCents
+  for (const toque of toques) {
+    if (faltan <= 0) break
+    faltan -= pesosACentavos((toque.data as { absorbed?: number } | null)?.absorbed ?? 0)
+    nombres.unshift([toque.staff?.firstName, toque.staff?.lastName].filter(Boolean).join(' '))
+  }
+  return [...new Set(nombres.filter(Boolean))]
 }
 
 /**
@@ -390,22 +418,30 @@ export async function estadoDelPaqueteEnElFolio(p: {
 
       const absorcion =
         leeCobros && estado.absorbidoCents > 0
-          ? await tx.folioPackAbsorption.findFirst({ where: cuenta, select: { absorbedCents: true, staffId: true, updatedAt: true } })
+          ? await tx.folioPackAbsorption.findFirst({ where: cuenta, select: { absorbedCents: true, updatedAt: true } })
           : null
-      const quienAbsorbio = absorcion
-        ? await tx.staff.findUnique({ where: { id: absorcion.staffId }, select: { firstName: true, lastName: true } })
-        : null
+      const quienesAbsorbieron = absorcion ? await quienesAbsorbieronEnTx(tx, cuenta, absorcion.absorbedCents) : []
 
       const paquetes = estado.renglones.map((r): PaqueteEnElFolio => {
         const compra = compras.get(r.orderItemId) ?? null
         const devuelta = compra?.status === 'REFUNDED'
         const decision = devuelta ? (compra.refundDecision as unknown as DecisionDelPaquete | null) : null
         const devueltoCents = r.devueltoPorLaPuertaCents
+        // Lo que salió después del retiro sin pasar por la puerta. La pura propina no es dinero del paquete.
+        const fueraDespues = decision
+          ? completadas.filter(d => !d.deLaPuerta && d.ventaCents > 0 && !decision.devolucionesAlRetirar.includes(d.fila.id))
+          : []
         const sugerido = () => {
           if (!compra) return r.retenido ? r.totalCents : null
           if (decision?.origen !== 'PUERTA') return sugeridoDe(r.totalCents, compra)
           // Sale de lo ya devuelto: sólo para quien ve los pagos.
-          return leeCobros ? sugeridoQueFalta(r.totalCents, compra, decision, devueltoCents) : null
+          if (!leeCobros) return null
+          // Por importe no se sabe si fue de este paquete: se toma que sí (en dos paquetes, en los dos), porque sugerir de menos es lo seguro. La
+          // que nombra sus artículos no baja nada: un paquete sólo se nombra por la puerta, y eso ya está en `devueltoCents`.
+          const porImporteCents = fueraDespues
+            .filter(d => !articulosDeLaDevolucion(d.fila.processorData)?.length)
+            .reduce((s, d) => s + d.ventaCents, 0)
+          return sugeridoQueFalta(r.totalCents, compra, decision, devueltoCents + porImporteCents)
         }
         return {
           orderItemId: r.orderItemId,
@@ -413,13 +449,7 @@ export async function estadoDelPaqueteEnElFolio(p: {
           totalCents: r.totalCents,
           devueltoCents: leeCobros ? devueltoCents : 0,
           estado: compra ? (devuelta ? 'DEVUELTO' : 'ENTREGADO') : r.retenido ? 'RETENIDO' : 'SIN_PAGAR',
-          devueltoFueraDespuesDelRetiroCents:
-            decision && leeCobros
-              ? completadas
-                  // La pura propina no es dinero del paquete.
-                  .filter(d => !d.deLaPuerta && d.ventaCents > 0 && !decision.devolucionesAlRetirar.includes(d.fila.id))
-                  .reduce((s, d) => s + d.amountCents, 0)
-              : 0,
+          devueltoFueraDespuesDelRetiroCents: leeCobros ? fueraDespues.reduce((s, d) => s + d.amountCents, 0) : 0,
           devolverMas: decision?.origen === 'PUERTA' && devueltoCents < r.totalCents && cobros.some(c => c.quedanVentaCents > 0),
           compra:
             compra && leePaquetes
@@ -474,7 +504,7 @@ export async function estadoDelPaqueteEnElFolio(p: {
           topeSinPaqueteCents: Math.max(0, estado.topeCents),
           absorcion: absorcion && {
             cents: absorcion.absorbedCents,
-            quien: [quienAbsorbio?.firstName, quienAbsorbio?.lastName].filter(Boolean).join(' ') || null,
+            quien: quienesAbsorbieron.join(' y ') || null,
             at: absorcion.updatedAt.toISOString(),
           },
         }),
@@ -1007,7 +1037,7 @@ export function absorberFaltante(p: DecisionEnElFolio & { faltanteVistoCents: nu
         data: {
           venueId,
           staffId,
-          action: 'CREDIT_PACK_SHORTFALL_ABSORBED',
+          action: ABSORBIO,
           entity: 'Order',
           entityId: orderId,
           // En pesos: lo de este toque, el faltante que vio y lo absorbido en total.
