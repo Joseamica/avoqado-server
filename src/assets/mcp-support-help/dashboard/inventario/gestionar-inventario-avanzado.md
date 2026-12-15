@@ -211,7 +211,7 @@ presentaciones.
 2. Toca **Pesar en báscula**. Si la orden va en cajas, escribe **Cuántas llegaron (Caja)**.
 3. Escribe lo que marca la báscula. Si pesas en partes, toca **Otra pesada**: se suman. Una que se quede en blanco se escribe o se
    quita con la ✕.
-4. Revisa **Cartón total**, lo que pesa TODO el cartón. En cajas sale ya calculado («50 × 2 kilogramos por Caja, del ingrediente»);
+4. Revisa **Cartón total**, lo que pesa TODO el cartón. En cajas sale ya calculado («50 × 2 kgs por Caja, del ingrediente»);
    corrígelo si hace falta. En un renglón en kilos escríbelo, o pon 0 si vino sin empaque.
 5. Escribe **Lo que dice la nota del proveedor**. En cajas es obligatoria; en kilos, opcional.
 6. La ventana dice cuántos kilos entran. Toca **Usar** (o **No pesar** para cerrar la báscula) y luego **Guardar**.
