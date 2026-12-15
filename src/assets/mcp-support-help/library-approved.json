@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T04:19:24.797Z",
-  "approvedHash": "9f930c7e22325be03f038926d3a1035d98e025b8ba0081dd5ecb0b8fa86150fc",
+  "approvedAt": "2026-12-15T06:17:52.924Z",
+  "approvedHash": "92ce3d213d0937ccf2b0839558e64842bb6c654f6a049782bf5f1e3d614a0103",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -413,7 +413,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "8035503838d217a2e877975ba75ea8d90bd3e83916730120465df9325979fd3d",
+      "sha256": "9dbf763c1c9e26efdad8bba282f4407c42fcbce6eeae316eef9f5b7019c4086e",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1971,7 +1971,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "9abe5d0e16d34a010aa16dab2bf05a3e34c38e476d2803941816336b68a79dd7",
+      "sha256": "35248279cbe09aee8c1cd028cad59b8516f479b018fef742579565de5372e915",
       "requiredPermissions": [
         "reservations:update"
       ],
