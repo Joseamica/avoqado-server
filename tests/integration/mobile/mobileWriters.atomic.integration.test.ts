@@ -358,7 +358,7 @@ const NOT_FOUND_MESSAGE: Record<Name, string> = {
   removeDiscount: 'Order not found',
   split: 'Order not found',
   splitBySeat: 'Order not found',
-  applyPromotion: 'No encontramos esa cuenta en este establecimiento.',
+  applyPromotion: 'No encontramos esa cuenta en esta sucursal.',
   removePromotion: 'No encontramos esa promoción en la cuenta.',
   redeemPoints: 'Orden no encontrada',
   redeemStamp: 'Orden no encontrada',
@@ -949,7 +949,7 @@ describe('fresh decisions after waiting', () => {
       },
       () => splitOrderItems(venueId, o.id, [o.items[1]], staffId),
     )
-    expect(writer.error?.message).toBe('Debe quedar al menos un artículo en la cuenta original')
+    expect(writer.error?.message).toBe('Debe quedar al menos un producto en la cuenta original')
     const after = await state(o)
     expect(after.venueOrders).toBe(before.venueOrders)
     expect(after.order.items.map(i => i.id)).toEqual([o.items[1]])
@@ -1008,7 +1008,7 @@ describe('fresh decisions after waiting', () => {
       tx => tx.orderItem.update({ where: { id: o.items[1] }, data: { seat: 1 } }),
       () => splitOrderBySeat(venueId, o.id, staffId),
     )
-    expect(writer.error?.message).toBe('Se necesitan al menos dos asientos con artículos para dividir por puesto')
+    expect(writer.error?.message).toBe('Se necesitan al menos dos asientos con productos para dividir por puesto')
     expect((await state(o)).venueOrders).toBe(before.venueOrders)
   })
 

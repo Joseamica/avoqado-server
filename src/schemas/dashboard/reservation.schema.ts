@@ -740,7 +740,7 @@ export const venueParamsSchema = z.object({
 })
 
 const staffConfigVenueIdSchema = z
-  .string({ required_error: 'El ID del establecimiento es requerido', invalid_type_error: 'El ID del establecimiento debe ser texto' })
+  .string({ required_error: 'El ID de la sucursal es requerido', invalid_type_error: 'El ID de la sucursal debe ser texto' })
   .min(1, 'El ID de la sucursal es requerido')
 
 const staffConfigProductIdSchema = z

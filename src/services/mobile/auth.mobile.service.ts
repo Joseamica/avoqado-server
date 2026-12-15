@@ -832,7 +832,7 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
   throw new ForbiddenError(
     venues.length === 1
       ? venueStatusMessage(venues[0].venue.status)
-      : 'Ninguno de tus establecimientos está disponible en este momento. Contacta a soporte.',
+      : 'Ninguna de tus sucursales está disponible en este momento. Contacta a soporte.',
     'VENUE_NOT_OPERATIONAL',
   )
 }

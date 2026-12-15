@@ -68,7 +68,7 @@ export async function revisarCambioDeSucursales(p: {
   }
 
   if (membresiaDelObjetivo.role === 'OWNER' && !actorEsDuenoDeLaOrg) {
-    return rechazo(403, 'owner_required', 'Sólo el dueño de la organización puede cambiar las sucursales de un dueño de la organización.')
+    return rechazo(403, 'owner_required', 'Sólo el dueño del negocio puede cambiar las sucursales de un dueño del negocio.')
   }
 
   const nivelDelActor = Math.max(p.nivelDelActorEnSucursal, nivelEnLaOrg(membresiaDelActor?.role))
@@ -115,7 +115,7 @@ export async function revisarCambioDeSucursales(p: {
       return rechazo(409, 'last_access', 'No puedes quitarte tu último acceso a la organización.')
     }
     if (agrega && !actorEsDuenoDeLaOrg) {
-      return rechazo(403, 'self_assignment', 'No puedes darte acceso a otras sucursales: pídeselo al dueño de la organización.')
+      return rechazo(403, 'self_assignment', 'No puedes darte acceso a otras sucursales: pídeselo al dueño del negocio.')
     }
   }
 

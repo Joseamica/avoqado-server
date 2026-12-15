@@ -31,7 +31,7 @@ import { tienePermisoEnElVenue } from './permissionFlag.middleware'
 /** El permiso de la ruta del negocio que cambia con qué comercios cobran sus terminales (`payment-config`). */
 export const PERMISO_COMERCIOS_DEL_NEGOCIO = 'system:config'
 export const MENSAJE_COMERCIOS_SOLO_EL_DUENO =
-  'Sólo el dueño de la organización puede cambiar con qué comercios cobra una terminal. Pídeselo al dueño.'
+  'Sólo el dueño del negocio puede cambiar con qué comercios cobra una terminal. Pídeselo al dueño.'
 
 /** La regla, en un solo lugar: el dueño de la org (o un superadmin real), o `system:config` EN ESE venue. */
 export async function puedeCambiarComerciosEnElVenue(req: Request, orgId: string, venueId: string): Promise<boolean> {

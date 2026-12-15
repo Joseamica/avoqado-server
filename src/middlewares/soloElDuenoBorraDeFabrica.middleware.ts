@@ -103,8 +103,8 @@ export const soloElDuenoBorraDeFabrica =
  * dinero (UPDATE_MERCHANT) y el borrado de la terminal (FACTORY_RESET).
  */
 const MENSAJES_SOLO_DUENO_DE_LA_ORG: Record<string, string> = {
-  FACTORY_RESET: 'Sólo el dueño de la organización puede borrar de fábrica una terminal desde aquí. Pídeselo al dueño.',
-  UPDATE_MERCHANT: 'Sólo el dueño de la organización puede cambiar el comercio con el que cobra una terminal. Pídeselo al dueño.',
+  FACTORY_RESET: 'Sólo el dueño del negocio puede borrar de fábrica una terminal desde aquí. Pídeselo al dueño.',
+  UPDATE_MERCHANT: 'Sólo el dueño del negocio puede cambiar el comercio con el que cobra una terminal. Pídeselo al dueño.',
 }
 export const COMANDOS_SOLO_DUENO_DE_LA_ORG = Object.keys(MENSAJES_SOLO_DUENO_DE_LA_ORG)
 export const CODIGO_SOLO_DUENO_DE_LA_ORG = 'ORG_OWNER_REQUIRED'

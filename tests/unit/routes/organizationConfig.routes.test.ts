@@ -391,7 +391,7 @@ describe('Organization Config Routes', () => {
 
         expect(res.status).toBe(200)
         expect(res.body.success).toBe(true)
-        expect(res.body.data.message).toBe('Meta de la organización eliminada')
+        expect(res.body.data.message).toBe('Meta del negocio eliminada')
         expect(goalResolutionService.deleteOrgGoal).toHaveBeenCalledWith(VENUE_ID, GOAL_ID)
       })
     })

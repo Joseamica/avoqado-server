@@ -479,7 +479,7 @@ export function urlDeEntradaAlCrm(): string {
 
 /** hz:f65dda20:D3 · el texto que ve quien no es dueña de la organización al invitar o reenviar como Propietario. */
 export const SOLO_EL_DUENO_DE_LA_ORG =
-  'Sólo el dueño de la organización puede invitar a otro Propietario o dar acceso a todas las sucursales. Pídeselo al dueño.'
+  'Sólo el dueño del negocio puede invitar a otro Propietario o dar acceso a todas las sucursales. Pídeselo al dueño.'
 
 /**
  * hz:f65dda20:D3 · Dar «Propietario» o «a todas las sucursales»: un superadmin de verdad, o la dueña de ESTA organización desde

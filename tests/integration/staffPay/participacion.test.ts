@@ -72,13 +72,13 @@ describe('activar la organización abre una ventana por cada sede con plan (B9)'
     await expect(p.activar()).rejects.toMatchObject({
       statusCode: 409,
       code: 'SEDE_EN_OTRA_ORGANIZACION',
-      message: `La sede ${m.key}-ajena ya no pertenece a esta organización`,
+      message: `La sede ${m.key}-ajena ya no pertenece a este negocio`,
     })
     ;(global as any).__sedes = [m.venueId, `${m.key}-borrada`]
     await expect(p.activar()).rejects.toMatchObject({
       statusCode: 409,
       code: 'SEDE_EN_OTRA_ORGANIZACION',
-      message: `La sede ${m.key}-borrada ya no pertenece a esta organización`,
+      message: `La sede ${m.key}-borrada ya no pertenece a este negocio`,
     })
     expect(await prisma.organization.findUniqueOrThrow({ where: { id: m.orgId }, select: { staffPayStartDate: true } })).toEqual({
       staffPayStartDate: null,
@@ -216,7 +216,7 @@ describe('activar y trasladar la misma sede a la vez: sin bloqueo mutuo, una gan
     expect(a.error).toMatchObject({
       statusCode: 409,
       code: 'SEDE_EN_OTRA_ORGANIZACION',
-      message: `La sede ${m.key}-b ya no pertenece a esta organización`,
+      message: `La sede ${m.key}-b ya no pertenece a este negocio`,
     })
     expect(await p.sedeDe(b.venueId)).toMatchObject({ organizationId: z })
     expect(await prisma.staffPayVenueWindow.count({ where: { venueId: b.venueId } })).toBe(0)

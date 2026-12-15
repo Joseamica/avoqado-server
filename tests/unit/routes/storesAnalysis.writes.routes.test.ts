@@ -993,7 +993,7 @@ describe('regresar a pendiente es un CAS sobre la validación que se leyó', () 
  */
 describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos puertas)', () => {
   const AJUSTES = { enableCardPayments: false, requireAvoqadoServerForCardPayment: false }
-  const MENSAJE = 'Sólo el dueño de la organización puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.'
+  const MENSAJE = 'Sólo el dueño del negocio puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.'
   const PUERTAS = [
     ['la puerta de la sucursal', `${BASE}/org-tpv-defaults`],
     ['la puerta de la organización', `/dashboard/organizations/${ORG}/org-tpv-defaults`],
@@ -1088,7 +1088,7 @@ describe('PUT org-tpv-defaults — sólo el dueño de la organización (las dos 
 describe('PUT/DELETE org-attendance-config — sólo el dueño de la organización (las dos puertas)', () => {
   const CUERPO = { attendanceTracking: true, enableCardPayments: false }
   const MENSAJE =
-    'Sólo el dueño de la organización puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.'
+    'Sólo el dueño del negocio puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.'
   const ORG_BASE = `/dashboard/organizations/${ORG}`
   const ESCRITURAS = [
     ['PUT por la sucursal', 'put', `${BASE}/org-attendance-config`],

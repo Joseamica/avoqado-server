@@ -14,7 +14,7 @@ describe('Metas de la organización · mensajes en español', () => {
     prismaMock.organizationSalesGoalConfig.findUnique.mockResolvedValue({ id: 'meta-1' })
 
     await expect(createOrgGoal('venue-1', { goal: 1000, goalType: 'AMOUNT', period: 'MONTHLY' })).rejects.toThrow(
-      'Ya hay una meta de la organización con ese periodo y tipo. Edita la que ya existe.',
+      'Ya hay una meta del negocio con ese periodo y tipo. Edita la que ya existe.',
     )
     expect(prismaMock.organizationSalesGoalConfig.create).not.toHaveBeenCalled()
   })
