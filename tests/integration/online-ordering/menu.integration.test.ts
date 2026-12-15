@@ -408,6 +408,17 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       }
     })
 
+    it('si lo que trae es un producto común y hoy está agotado (apagado), el paquete sigue en la carta', async () => {
+      await ajustes(false)
+      const producto = { venueId: venueId!, sku: `CLASE-${RUN}` }
+      await prisma.product.updateMany({ where: producto, data: { type: 'FOOD_AND_BEV', active: false } })
+      try {
+        expect((await cartaNueva()).paquetes?.map(p => p.id)).toEqual([vendibleId])
+      } finally {
+        await prisma.product.updateMany({ where: producto, data: { type: 'CLASS', active: true } })
+      }
+    })
+
     it('499 paquetes sin factura completa van antes en el orden: el vendible sale igual y no se avisa; con uno más ya se recorta, y se avisa', async () => {
       await ajustes(false)
       const sinProductos = (cuantos: number) =>

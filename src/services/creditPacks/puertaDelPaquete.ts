@@ -404,8 +404,9 @@ export async function estadoDelPaqueteEnElFolio(p: {
                 faltanteCents: estado.faltanteCents,
                 conservadoVentaCents: estado.conservadoVentaCents,
                 pideCents: estado.pideCents,
-                // Lo que causó el faltante: la venta que devolvió la terminal o que se anotó «por fuera», sin su propina. Lo devuelto por el
-                // renglón de un paquete no lo causó: sale con su paquete.
+                // De dónde sale el faltante: la venta que devolvió la terminal o que se anotó «por fuera», sin su propina. Lo devuelto por el
+                // renglón de un paquete se enseña en ese paquete, no aquí (aceptado, extremadamente raro: un comprobante a nombre de uno YA
+                // retirado también puede causarlo).
                 evidencia: completadas
                   .filter(d => (d.deLaTerminal || d.porFuera) && d.ventaCents > 0 && !nombraUnPaquete(d.fila.processorData))
                   .map(d => ({

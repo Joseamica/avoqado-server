@@ -8,7 +8,7 @@
 import express from 'express'
 import request from 'supertest'
 import { randomUUID } from 'node:crypto'
-import { Prisma, type IvaTratamiento } from '@prisma/client'
+import { Prisma, type IvaTratamiento, type ProductType } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { generateCustomerSession } from '@/jwt.service'
 import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.routes'
@@ -57,6 +57,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
   let shakeId: string
   let customerId: string
   let packId: string
+  let conCafeAgotado: string
   const noVendibles: Record<string, string> = {}
   let sesion: string
 
@@ -99,6 +100,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
         allowCreditRedemption?: boolean
         deletedAt?: Date
         active?: boolean
+        type?: ProductType
       } = {},
     ) =>
       prisma.product
@@ -128,6 +130,8 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     const sinCreditos = await clase('sin-creditos', { allowCreditRedemption: false })
     const archivada = await clase('archivada', { deletedAt: new Date() })
     const desactivada = await clase('desactivada', { active: false })
+    const servicioDesactivado = await clase('servicio-desactivado', { type: 'APPOINTMENTS_SERVICE', active: false })
+    const cafeAgotado = await clase('cafe-agotado', { type: 'FOOD_AND_BEV', active: false })
     const paquete = (data: Partial<Prisma.CreditPackUncheckedCreateInput> & { productos?: string[] } = {}, venue: string = venueId!) => {
       const { productos = [yoga], ...resto } = data
       return prisma.creditPack
@@ -159,6 +163,8 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     noVendibles['una de sus clases no acepta paquetes de créditos'] = await paquete({ productos: [yoga, sinCreditos] })
     noVendibles['una de sus clases está archivada'] = await paquete({ productos: [yoga, archivada] })
     noVendibles['una de sus clases está desactivada'] = await paquete({ productos: [yoga, desactivada] })
+    noVendibles['uno de sus servicios está desactivado'] = await paquete({ productos: [yoga, servicioDesactivado] })
+    conCafeAgotado = await paquete({ productos: [yoga, cafeAgotado] })
 
     customerId = (await prisma.customer.create({ data: { venueId, phone: TELEFONO, firstName: 'Ana' }, select: { id: true } })).id
     // La sesión que deja «Entrar» con el teléfono probado por WhatsApp.
@@ -285,6 +291,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     'una de sus clases no acepta paquetes de créditos',
     'una de sus clases está archivada',
     'una de sus clases está desactivada',
+    'uno de sus servicios está desactivado',
   ])('paquete %s → PACK_UNAVAILABLE en su renglón', async caso => {
     const q = await quoteCart(
       venueId!,
@@ -297,6 +304,11 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     expect(q.ok).toBe(false)
     expect(q.issues).toEqual([{ code: 'PACK_UNAVAILABLE', lineIndex: 1, message: 'Este paquete ya no está a la venta.' }])
     expect(q.packs).toEqual([])
+  })
+
+  it('un producto agotado hoy (apagado en la lista de productos) no saca su paquete: se cotiza como siempre', async () => {
+    const q = await quoteCart(venueId!, [{ creditPackId: conCafeAgotado, quantity: 1 }], { customerId })
+    expect(q).toMatchObject({ ok: true, issues: [], packs: [{ creditPackId: conCafeAgotado }] })
   })
 
   it('el mismo paquete dos veces → PACK_DUPLICATE en el segundo renglón (lineIndex 2)', async () => {
