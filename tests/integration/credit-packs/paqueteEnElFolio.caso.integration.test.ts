@@ -31,13 +31,16 @@ jest.mock('@/services/access/basePlan.service', () => ({
 
 import app from '@/app'
 import { defaults as nocheReal, GiftCardReconciliationJob } from '@/jobs/giftCardReconciliation.job'
+import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { entregarPaquetesSiProcedeEnTx, MOTIVO_CON_DESCUENTO, MOTIVO_SIN_DINERO } from '@/services/creditPacks/entregaDelFolio'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { llaveDelCasoDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete, EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
+import { abrirCasosDelVigilante, revisarCasosVencidosDelPaquete, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
@@ -724,6 +727,75 @@ describe('hz:433063d4:D18 · quién puede', () => {
     } finally {
       await otra.limpiar()
     }
+  })
+})
+
+// hz:80ad6cb1:D2 (develop): el vigilante es el único dueño del «Cobro de más» (`WATCHDOG_OVERPAYMENT`). En un folio con paquete los dos
+// casos conviven: cada uno con su llave, su monto y quién lo cierra.
+describe('hz:433063d4:D18 · la clienta pagó dos veces: el «Cobro de más» y el paquete, cada uno por su lado', () => {
+  /** Los casos que la consulta de producción propone para este folio. */
+  const delVigilante = async (f: Folio) =>
+    (await prisma.$queryRawUnsafe<CandidatoDelVigilante[]>(buildWatchdogSql().casos)).filter(c => c.order_id === f.orderId)
+  const cobroDeMas = (f: Folio) =>
+    prisma.moneyAnomaly.findFirstOrThrow({
+      where: { category: 'WATCHDOG_OVERPAYMENT', expectedState: { path: ['orderId'], equals: f.orderId } },
+    })
+  const devolver = (f: Folio, cobro: number, amount: number) =>
+    post(`/api/v1/dashboard/venues/${t.venueId}/payments/${f.pagos[cobro].id}/refund`, { amount, reason: 'ACCIDENTAL_CHARGE' })
+  /** El folio de $1,000 cobrado dos veces, con su «Cobro de más» de $1,000 ya abierto por el vigilante. */
+  async function pagadoDosVeces(cobros: DatosDelCobro[]) {
+    const f = await t.folio({ cobros })
+    const candidatos = await delVigilante(f)
+    expect(candidatos).toEqual([expect.objectContaining({ category: 'WATCHDOG_OVERPAYMENT', monto: D(1000) })])
+    expect(await abrirCasosDelVigilante(candidatos)).toEqual({ abiertos: 1, actualizados: 0 })
+    return f
+  }
+
+  it('devolver sólo el sobrante no toca el paquete ni abre su caso; un peso más ya es del paquete', async () => {
+    const f = await pagadoDosVeces([{}, {}])
+    expect((await devolver(f, 1, 100000)).status).toBe(201)
+    expect(await casoDe(f)).toBeNull()
+    expect(await compraDe(f.linea)).toMatchObject({ status: 'ACTIVE', itemBalances: [{ remainingQuantity: 10 }] })
+    expect((await abrir(f)).caso).toBeNull()
+    rechazo(await sinTocar(f, () => devolver(f, 0, 100)), 400, 'PACK_MONEY_RESERVED')
+
+    // El «Cobro de más» sigue abierto con su monto: la corrida siguiente le agrega lo devuelto y una persona lo cierra «Devuelto».
+    expect(await cobroDeMas(f)).toMatchObject({ resolvedAt: null, amount: D(1000) })
+    await abrirCasosDelVigilante(await delVigilante(f))
+    expect(await cobroDeMas(f)).toMatchObject({ resolvedAt: null, amount: D(1000) })
+    expect(JSON.stringify((await cobroDeMas(f)).observedState)).toContain('otras_devoluciones=1000.00')
+  })
+
+  it('si la terminal devuelve de más, nace el del paquete: ninguno cierra al otro', async () => {
+    const f = await pagadoDosVeces([tarjeta(1000), tarjeta(1000)])
+    await terminal(f, 100000, 1) // el sobrante
+    expect(await casoDe(f)).toBeNull()
+    await terminal(f, 30000, 0) // y $300 que eran del paquete
+    expect(await casoDe(f)).toMatchObject({ resolvedAt: null, amount: D(300) })
+    expect(await cobroDeMas(f)).toMatchObject({ resolvedAt: null, amount: D(1000) })
+
+    // Cerrar el «Cobro de más» desde la bandeja no cierra el del paquete, tampoco cuando el vigilante lo revisa vencido.
+    const deMas = await cobroDeMas(f)
+    await closeMoneyCase({ id: deMas.id, tipo: 'DEVUELTO', texto: 'Devuelto en la terminal', montoVisto: '1000.00', staffId: t.staffId })
+    await prisma.moneyAnomaly.update({ where: { id: (await casoDe(f))!.id }, data: { dueAt: new Date('2026-01-02T00:00:00Z') } })
+    await revisarCasosVencidosDelPaquete()
+    expect(await casoDe(f)).toMatchObject({ resolvedAt: null, amount: D(300) })
+    expect(await delVigilante(f)).toEqual([]) // lo ya atendido no vuelve
+
+    // Y al revés: absorber cierra el del paquete y no reabre ni toca el otro.
+    const cerrado = await cobroDeMas(f)
+    contesta(await absorber(f), 'ABSORBIDO')
+    expect((await casoDe(f))!.resolvedAt).not.toBeNull()
+    expect(await cobroDeMas(f)).toEqual(cerrado)
+  })
+
+  it('absorber con el «Cobro de más» abierto lo deja abierto', async () => {
+    const f = await pagadoDosVeces([tarjeta(1000), tarjeta(1000)])
+    await terminal(f, 100000, 1)
+    await terminal(f, 30000, 0)
+    const abierto = await cobroDeMas(f)
+    contesta(await absorber(f), 'ABSORBIDO')
+    expect(await cobroDeMas(f)).toEqual(abierto)
   })
 })
 

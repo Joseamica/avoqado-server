@@ -15,6 +15,7 @@ import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { ensureGiftCardTender } from '@/services/giftCards/giftCardTender'
+import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { estadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
 import { limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
@@ -497,6 +498,22 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       )
       expect(destinos(e, 0)).toEqual([{ destino: 'SALDO_A_FAVOR', permisoRequerido: 'payments:refund' }])
       expect(destinos(e, 1)).toEqual([{ destino: 'MISMO_MEDIO', permisoRequerido: 'payments:refund' }])
+    })
+
+    // hz:fa9494ad:D14: hoy ese medio no llega a un folio (lo escribe sólo la llegada de una reserva); si llegara, la puerta no lo toca.
+    it('«Pagado en línea» no es dinero de la caja ni tarjeta de la terminal: ningún destino y sin «Ya se devolvió por fuera»', async () => {
+      const { id: tenderTypeId } = await ensureReservationPrepaymentTender(prisma, venueId)
+      const enLinea = {
+        pesos: 400,
+        method: 'OTHER',
+        source: 'OTHER',
+        fundsFlow: 'EXTERNAL_RECORDED',
+        tenderTypeId,
+        tenderRevision: 1,
+      } as const
+      const e = await leer(await folio({ cobros: [{ pesos: 600 }, enLinea] }))
+      expect(destinos(e, 0).length).toBeGreaterThan(0)
+      expect(e.paquetes[0].cobros[1]).toMatchObject({ destinos: [], porFuera: false, seDevuelveEnLaTerminal: false })
     })
 
     it('guardado pero sin las llaves del saldo a favor → ofrece efectivo y ninguno SALDO_A_FAVOR', async () => {

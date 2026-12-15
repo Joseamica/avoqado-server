@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T12:44:14.432Z",
-  "approvedHash": "527284e61d8dc66c0bfafb724c7e8fbe0517d7ae109b826358f91a3752517a71",
+  "approvedAt": "2026-12-15T13:11:35.370Z",
+  "approvedHash": "aa5c071ec83644ac74b1b8d75afa0c8595e2353545cbaf3bfda72c5f78ae4229",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1039,7 +1039,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "79c3d748443eed162dc296080ad26e850a5bf49748e51a2e7a64b6402cbe886d",
+      "sha256": "4628f8cab8fa604d651c7de3da3955bb9e10e283dd30028838ebd6a11812971e",
       "requiredPermissions": [
         "creditPacks:update"
       ],

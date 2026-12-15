@@ -1348,7 +1348,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
       input.tipRefundCents !== undefined ||
       (input.amount !== undefined && input.amount !== p.amountCents)
     ) {
-      throw new BadRequestError('«Devolver paquete» va por su importe, sin artículos ni propina.')
+      throw new BadRequestError('«Devolver paquete» va por su importe, sin productos ni propina.')
     }
   }
   // Saldo a favor (spec §5.5, Codex r2 h1): la huella NO lleva a la cajera. Si la app muere tras el commit y reenvía OTRA cajera con la

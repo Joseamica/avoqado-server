@@ -49,7 +49,7 @@ Para ver el caso y el aviso hace falta «Ver pagos y transacciones»; sin ese pe
 ## Problemas frecuentes
 
 - «El faltante cambió: revisa los números.»: otra persona o una devolución tardía cambió el caso. Mira los números nuevos antes de tocar otra vez.
-- «Este folio ya no tiene faltante»: al tocar desde el caso, no se retiró ni se absorbió nada, porque el folio ya recuperó el dinero y el caso se cerró. Si había clases sin entregar por falta de dinero, se entregan en ese mismo toque. Lo mismo pasa con otro paquete retenido si al retirar éste ya alcanza el dinero.
+- «Este folio ya no tiene faltante»: al tocar desde el caso, no se retiró ni se absorbió nada, porque el folio ya recuperó el dinero u otra persona ya lo resolvió. Si había clases sin entregar por falta de dinero, se entregan en ese mismo toque. Lo mismo pasa con otro paquete retenido si al retirar éste ya alcanza el dinero.
 - «La clienta acaba de usar una clase: revisa el importe.»: sus clases cambiaron; revisa cuántas le quedan y vuelve a intentar.
 - Si Soporte de Avoqado te dice «Este caso se resuelve en el folio del negocio», es aquí: el caso no se cierra desde otro lado, lo resuelve el negocio en esta venta.
 - Si la terminal ya no deja devolver (pasó el corte), devuélvelo a saldo a favor desde *Devolver paquete* o pide la devolución a Soporte del procesador y anótala con la guía de registrar una devolución hecha por fuera.

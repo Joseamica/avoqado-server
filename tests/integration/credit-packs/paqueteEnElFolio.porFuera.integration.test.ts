@@ -39,6 +39,7 @@ import { redeemCreditsForReservation } from '@/services/reservation/creditRedemp
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { enqueuePaymentCommissionInTx, type PaymentEffectClaim } from '@/services/tpv/paymentEffects.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
+import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import prisma from '@/utils/prismaClient'
 import { asentar, enFila, laCuenta, sinReintentoPorInterbloqueo } from './enFila'
 import { ILIMITADO, sembrarTienda, type DatosDelCobro, type Folio, type Tienda } from './sembrarFolioConPaquete'
@@ -387,10 +388,14 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
   describe('qué cobros', () => {
     it('efectivo → PACK_EXTERNAL_CARD_ONLY', async () => {
       const deRegalo = await t.tarjeta(1500)
+      const enLinea = await ensureReservationPrepaymentTender(prisma, t.venueId) // hz:fa9494ad:D14
       for (const f of [
         await t.folio(),
         await t.folio({ cobros: [{ method: 'BANK_TRANSFER', fundsFlow: 'EXTERNAL_RECORDED' }] }),
         await t.folio({ tarjeta: deRegalo }),
+        await t.folio({
+          cobros: [{ method: 'OTHER', source: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', tenderTypeId: enLinea.id, tenderRevision: 1 }],
+        }),
       ])
         rechazo(await sinTocar(f, () => capturar(f, { paquetes: 100000 })), 400, 'PACK_EXTERNAL_CARD_ONLY', {
           message: textoDePaquete('PACK_EXTERNAL_CARD_ONLY'),
