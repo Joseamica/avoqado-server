@@ -507,7 +507,9 @@ describe('15 · Cambio de producto (`exchangeSalePostingInTx`)', () => {
     expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
   })
 
-  // El caso de la cuenta («Paquete sin respaldo», su plazo y su escalado) nace en la Task 13 (`recalcularCasoDelPaqueteEnTx`).
+  // El caso de la cuenta («Paquete sin respaldo», su plazo y su escalado) ya existe (Task 13, `recalcularCasoDelPaqueteEnTx`), pero
+  // «recalculado una vez» necesita que `writeRefundInTx` recalcule (Task 14) y que el Cambio lo apague con `sinRecalcularPaquete` y
+  // recalcule al final (Task 17). La Task 17 convierte este `it.todo` en prueba real.
   it.todo(
     'Cambio de dos piezas en una cuenta con paquete y caso abierto → el caso queda con su estado final, su plazo y su escalado, recalculado una vez',
   )

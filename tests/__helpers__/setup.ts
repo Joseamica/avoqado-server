@@ -478,6 +478,9 @@ const prismaMock: any = {
   creditPackItem: createMockModel(),
   creditPackPurchase: createMockModel(),
   creditPackLineTitular: createMockModel(),
+  folioPackAbsorption: createMockModel(),
+  folioPackNotice: createMockModel(),
+  externalRefundCapture: createMockModel(),
   creditItemBalance: createMockModel(),
   creditTransaction: createMockModel(),
   // Catálogo central. 🔴 Faltaban, y el mock tiene LISTA FIJA: en cuanto la limpieza de demos

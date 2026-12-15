@@ -604,6 +604,9 @@ model Venue {
   creditPackPurchases    CreditPackPurchase[]
   creditTransactions     CreditTransaction[]
   creditPackLineTitulars CreditPackLineTitular[]
+  folioPackAbsorptions   FolioPackAbsorption[]
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // ==========================================
   // PAYMENT LINKS
@@ -4873,7 +4876,11 @@ model Order {
   commissionCalculations CommissionCalculation[]
 
   // Credit Packs (for future TPV integration)
-  creditTransactions CreditTransaction[]
+  creditTransactions     CreditTransaction[]
+  // Paquete en el folio (hz:433063d4:D18): lo que el negocio absorbió, los avisos de la terminal y lo devuelto por fuera.
+  folioPackAbsorption    FolioPackAbsorption?
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // Originating reservation — set by check-in auto-conversion so the cashier
   // sees the booked services + picked modifiers pre-populated. Idempotency
@@ -17148,6 +17155,58 @@ model CreditPackLineTitular {
   createdAt   DateTime  @default(now())
 }
 
+/// Paquete en el folio (hz:433063d4:D18): lo que el negocio decidió absorber del faltante del paquete de una cuenta («El negocio
+/// absorbe»). Una fila por cuenta; lo absorbido baja lo que el paquete todavía pide (`reglaDelPaquete`).
+model FolioPackAbsorption {
+  id                 String   @id @default(cuid())
+  venueId            String
+  venue              Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String   @unique
+  order              Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  absorbedCents      Int
+  /// El faltante que vio quien absorbió, en centavos.
+  faltanteVistoCents Int
+  staffId            String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Paquete en el folio (hz:433063d4:D18): el aviso «se devolvió en la terminal en un folio con paquete», que no es caso. Uno por
+/// devolución; se quita con «Entendido».
+model FolioPackNotice {
+  id                 String    @id @default(cuid())
+  venueId            String
+  venue              Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refundPaymentId    String    @unique
+  amountCents        Int
+  createdAt          DateTime  @default(now())
+  dismissedAt        DateTime?
+  dismissedByStaffId String?
+
+  @@index([orderId, dismissedAt])
+}
+
+/// Paquete en el folio (hz:433063d4:D18): «Ya se devolvió por fuera» sobre un cobro con tarjeta, con sus uno o dos asientos
+/// (`refundPaymentIds`). El mismo folio de la terminal no se registra dos veces en un cobro.
+model ExternalRefundCapture {
+  id                String   @id @default(cuid())
+  venueId           String
+  venue             Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  originalPaymentId String
+  receiptNumber     String?
+  description       String?
+  staffId           String
+  refundPaymentIds  String[]
+  createdAt         DateTime @default(now())
+
+  @@unique([originalPaymentId, receiptNumber])
+  @@index([orderId])
+}
+
 model CreditPackPurchase {
   id      String @id @default(cuid())
   venueId String
@@ -17189,6 +17248,11 @@ model CreditPackPurchase {
   // Llave de la entrega que manda el POS (D4, 5-nov): el aparato la guarda antes de cobrar. Una misma llave nunca crea dos
   // compras: el reintento tras perder la respuesta contesta la misma. Null = app vieja o MCP, como hoy.
   deliveryKey String?
+
+  // Paquete en el folio (hz:433063d4:D18): la decisión que devolvió o retiró el paquete, guardada donde se tomó.
+  // `{ origen: 'PUERTA' | 'RETIRAR' | 'POR_FUERA'; staffId; at; importeCents; clasesRetiradas: [{ productId; cantidad | null }];
+  //    faltanteVistoCents | null; devolucionesAlRetirar: string[] }`. null = ni devuelto ni retirado por la puerta (o compra de antes).
+  refundDecision Json?
 
   // Relations
   itemBalances CreditItemBalance[]
