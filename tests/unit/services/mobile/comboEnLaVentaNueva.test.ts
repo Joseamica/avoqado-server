@@ -188,6 +188,17 @@ describe('S4 · efectivo del combo', () => {
     })
   })
 
+  it('🔴 Codex rumbo A código r3 #6: con el total de D7, la marca por fuera NO apaga el efectivo (sólo vale sin el total)', async () => {
+    saldos(195, 60, 60)
+    const revision = { rewardId: 'rw1', esperadoCents: 6000 }
+    const cash = { receivedCents: 5999, tipCents: 0, roundingMode: 'OFF' as const }
+    const input = entrada({ metodoDePago: 'CASH', stampRewardPaidOutside: true, stampRewardCash: cash })
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision, input, VENTA)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'STAMP_COMBO_CASH_SHORT',
+    })
+  })
+
   it('con lo justo, la venta nace', async () => {
     saldos(50)
     const input = entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 5000, tipCents: 0, roundingMode: 'OFF' } })

@@ -39,6 +39,16 @@ export function filaDeComboVivaSql(orderAlias: string): Prisma.Sql {
     WHERE d."orderId" = ${o}.id AND ${premioEsComboSql('sr')})`
 }
 
+/** ¿La venta trae la fila viva de un premio combo? (Codex rumbo A código r3 #5: el cobro con saldo sobre una venta que YA existe). */
+export async function ventaTraeComboEnTx(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  input: { venueId: string; orderId: string },
+): Promise<boolean> {
+  const filas = await tx.$queryRaw<Array<{ conCombo: boolean }>>`
+    SELECT ${filaDeComboVivaSql('o')} AS "conCombo" FROM "Order" o WHERE o.id = ${input.orderId} AND o."venueId" = ${input.venueId}`
+  return filas[0]?.conCombo === true
+}
+
 /** Venta viva con la fila de un combo y sin ningún pago que cuente (un cierre de $0 también cuenta). */
 export async function ventaConComboSinPagarEnTx(
   tx: Pick<Prisma.TransactionClient, '$queryRaw' | 'payment'>,

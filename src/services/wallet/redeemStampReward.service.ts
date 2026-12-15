@@ -290,7 +290,7 @@ export interface OpcionesDelCanje {
   generacionEsperada?: Date
   /**
    * Codex rumbo A código r1 #2: el dinero entró POR FUERA de la caja: no se revisa que las partes dejadas («Usar sin …») de verdad falten
-   * (S4). Sólo lo pasa el alta de mostrador sin el total de D7, con combo, fuera de la cola y con `stampRewardPaidOutside`.
+   * (S4) ni que el importe sea el confirmado (r3 #4). Sólo lo pasa el alta de mostrador sin el total de D7, con combo, fuera de la cola y con `stampRewardPaidOutside`.
    */
   sinRevisarFaltantes?: boolean
 }
@@ -456,7 +456,13 @@ async function calcularElCanjeEnTx(tx: TxConReintento, venueId: string, orderId:
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
   // NO se quema por otro número: la caja confirmaría un saldo que ya no cuadra y la cuenta quedaría debiendo la diferencia. Va antes
   // de escribir nada; la caja relee `discount` y vuelve a pedir el cobro.
-  if (opciones.descuentoEsperado !== undefined && Math.abs(discountAmount - opciones.descuentoEsperado) > 0.005) {
+  // Codex rumbo A código r3 #4: cobrado por fuera el dinero ya entró: el premio se canjea por lo que vale HOY y la diferencia queda como
+  // saldo de esa venta (rechazarlo la dejaría a precio lleno, con la clienta sin su premio).
+  if (
+    opciones.descuentoEsperado !== undefined &&
+    !opciones.sinRevisarFaltantes &&
+    Math.abs(discountAmount - opciones.descuentoEsperado) > 0.005
+  ) {
     throw new ConflictError(`El premio ahora descuenta $${discountAmount.toFixed(2)}: revisa el cobro`, 'STAMP_REWARD_AMOUNT_CHANGED', {
       discount: discountAmount,
     })

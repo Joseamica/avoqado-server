@@ -212,6 +212,13 @@ describe('S5 · «Usar sin …» en el canje', () => {
     noQuemo()
   })
 
+  it('🔴 Codex rumbo A código r3 #4: cobrado por fuera (`sinRevisarFaltantes`), otro importe que el confirmado no tumba el premio', async () => {
+    // El dinero ya entró: la venta nace CON el premio, por lo que vale hoy (la diferencia queda como saldo de esa venta).
+    const r = await sinLimonada({}, { descuentoEsperado: 160, sinRevisarFaltantes: true })
+    expect(r.discountAmount).toBe(120)
+    expect(prismaMock.stampReward.updateMany).toHaveBeenCalledTimes(1)
+  })
+
   it('el combo completo (sin sinPartes) regala las dos partes como en S4', async () => {
     prismaMock.orderItem.findMany.mockResolvedValue(GEL_Y_LIMONADA as any)
     const r = await canjearPremioEnTx(tx, 'v1', 'o1', 'rw1', {

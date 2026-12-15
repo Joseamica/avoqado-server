@@ -256,7 +256,7 @@ import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
 import type { CalculoDelPremio, OpcionesDelCanje, OrigenDelCanje, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
 import { textoDeFaltantes, tieneVariasPartes, type ParteDelPremio, type ParteSinUsar } from '../wallet/partesDelPremio'
-import { COMBO_CON_TARJETA_DE_REGALO, STAMP_COMBO_NO_GIFT_CARD, STAMP_COMBO_ONE_PAYMENT } from '../wallet/ventaConCombo'
+import { COMBO_CON_TARJETA_DE_REGALO, STAMP_COMBO_NO_GIFT_CARD, STAMP_COMBO_ONE_PAYMENT, ventaTraeComboEnTx } from '../wallet/ventaConCombo'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -4017,16 +4017,18 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
     })),
-    payments: (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)).map((p: any) => ({
-      id: p.id,
-      amount: Number(p.amount),
-      tipAmount: Number(p.tipAmount),
-      method: p.method,
-      status: p.status,
-      createdAt: p.createdAt,
-      processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
-      esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
-    })),
+    payments: (flattenedOrder.payments || [])
+      .filter((p: any) => !esAnticipoEnLinea(p))
+      .map((p: any) => ({
+        id: p.id,
+        amount: Number(p.amount),
+        tipAmount: Number(p.tipAmount),
+        method: p.method,
+        status: p.status,
+        createdAt: p.createdAt,
+        processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
+        esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+      })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
       return {
@@ -8575,6 +8577,11 @@ export async function prepararAbonoConSaldoEnTx(
         rechazarCobroNuevoSobreCancelada(cuenta.fresh.status)
         // Rappi 2b (T7): releído bajo el candado (la lectura de arriba fue sin él).
         rechazarAccionDeCobroSobreRappiEnEfectivo(cuenta.fresh)
+        // Codex rumbo A código r3 #5 (dirección A): también la venta que YA existe (reabierta desde «Pedidos», o una mesa). El 409 del
+        // alta con saldo no la cubría. Bajo el candado de la Order: el canje del combo lo toma igual.
+        if (!COMBO_CON_TARJETA_DE_REGALO.encendido && (await ventaTraeComboEnTx(txCandado, { venueId, orderId }))) {
+          throw new ConflictError(STAMP_COMBO_NO_GIFT_CARD.message, STAMP_COMBO_NO_GIFT_CARD.code)
+        }
         // Codex #1 (cierre): el candado de la Order serializa escrituras, no el desenlace del banco. Con un cobro de terminal
         // cuyo resultado no está acreditado, el banco todavía puede aprobar ese dinero: descontar el saldo cobraría la venta
         // dos veces. Las salidas de repetición (la llave que ya cobró, la ganadora de una carrera) siguen antes y en el catch.
@@ -9134,7 +9141,8 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
   const generacionEsperada = generacionDelPremio(input)
   // Dirección A (founder, 14-dic): cobrado por fuera («Ya pagó de otra forma» o un tipo de pago del catálogo), el dinero YA entró: la
   // venta nace siempre. Ni S4 (abajo) ni el importe la rechazan; si debe más que lo recibido, queda con su saldo a la vista.
-  const porFuera = combo && !origen.replica && input.stampRewardPaidOutside === true
+  // Codex rumbo A código r3 #6: sólo SIN el total de D7. Con el total la caja todavía no cobra (efectivo o terminal): sus guardas siguen.
+  const porFuera = combo && !origen.replica && !revision && input.stampRewardPaidOutside === true
   const comboEnEfectivo = async () => {
     if (combo && conEfectivo && input.stampRewardCash && !porFuera) {
       await revisarEfectivoDelComboEnTx(tx, venueId, orderId, input.stampRewardCash)
