@@ -42,7 +42,7 @@ En cuanto la terminal devuelve dinero de un folio con paquete, ese folio puede q
 ## Cómo se decide
 
 - *Retirar el paquete* no mueve dinero: deja la compra «Reembolsado» y sus clases en 0. Lo que ya usó se queda usado y sus reservas ya hechas se quedan.
-- *El negocio absorbe $…* deja las clases vivas y anota que el negocio cubre el faltante, con quién lo hizo y cuándo. Si después sale más dinero del folio, el faltante pasa de lo absorbido y el caso se abre otra vez.
+- *El negocio absorbe $…* deja las clases que la clienta ya tiene y anota que el negocio cubre el faltante, con quién lo hizo y cuándo. Si no se le habían entregado por falta de dinero, se le entregan en ese momento (no si el renglón trae descuento). Si después sale más dinero del folio, el faltante pasa de lo absorbido y el caso se abre otra vez.
 - Con varios paquetes en el folio hay un *Retirar el paquete* por paquete.
 - *Ir al paquete* del aviso te lleva a su renglón.
 
