@@ -317,16 +317,18 @@ export async function executeSeatReconciliation(
       where: { id: venueId },
       select: { pendingSeatReconciliation: true, conContratosNuevos: true },
     })
-    const anotherPlanGoverns =
-      hayBasico || (venue?.conContratosNuevos === true && (await contratosNuevosQueMandan([venueId], new Date(), tx)).has(venueId))
+    const nuevo = venue?.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], new Date(), tx)).get(venueId) : undefined
+    const anotherPlanGoverns = hayBasico || !!nuevo
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
     if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
-    // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given".
-    const keep = options.keepStaffVenueIds?.length
-      ? options.keepStaffVenueIds
-      : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
-        ? pending.keepStaffVenueIds
-        : []
+    // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given". Codex b1b r31 #5: not
+    // under a LOCAL contract: it was made for what that purchase left (Free), and would turn off someone who fits in the prueba.
+    const keep =
+      options.keepStaffVenueIds?.length && nuevo?.fuente !== 'LOCAL'
+        ? options.keepStaffVenueIds
+        : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
+          ? pending.keepStaffVenueIds
+          : []
     // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a
     // selection the owner saves meanwhile waits for this row and is kept (Codex b1b r27 #1).

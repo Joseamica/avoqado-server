@@ -486,9 +486,10 @@ export async function getPlanStateYSuscripcion(
   venueId: string,
   options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conTarjeta?: boolean; conVersionDelEditor?: boolean } = {},
 ): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
-  const deHoy = await estadoClasico(venueId, options)
-  // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos). Sin contrato nuevo, UNA consulta.
-  if (deHoy.planState.grandfathered) return deHoy
+  const { conContratosNuevos, ...deHoy } = await estadoClasico(venueId, options)
+  // B4: un negocio grandfathered se queda como hoy (la exención va antes de leer contratos nuevos). D8 parada 10 (a): sin la marca del
+  // negocio, ni una consulta más: si fallara, «Tu plan» no cargaría con el plan clásico ya calculado (Codex b1b r31 #1).
+  if (deHoy.planState.grandfathered || !conContratosNuevos) return deHoy
   const nuevo = (await contratosNuevosQueMandan([venueId], new Date())).get(venueId)
   if (!nuevo) return deHoy
   return { ...deHoy, planState: { ...deHoy.planState, ...(await delContratoNuevo(nuevo)) } }
@@ -521,7 +522,7 @@ async function delContratoNuevo(
   }
 }
 
-/** El estado de hoy (sin contratos nuevos): lo que `getPlanStateYSuscripcion` devolvía antes de B4. */
+/** El estado de hoy (sin contratos nuevos): lo que `getPlanStateYSuscripcion` devolvía antes de B4, y la marca del negocio. */
 async function estadoClasico(
   venueId: string,
   /**
@@ -532,12 +533,13 @@ async function estadoClasico(
    * `conVersionDelEditor` (B4): `true` → sin oferta del Básico, sin leer nada; `false` → la de hoy; sin ella, la calcula el servicio.
    */
   options: { skipPauseOffer?: boolean; stripeTimeoutMs?: number; conTarjeta?: boolean; conVersionDelEditor?: boolean } = {},
-): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null }> {
+): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null; conContratosNuevos: boolean }> {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
-    select: { id: true, stripeCustomerId: true, ...GRANDFATHER_SELECT },
+    select: { id: true, stripeCustomerId: true, conContratosNuevos: true, ...GRANDFATHER_SELECT },
   })
   if (!venue) throw new NotFoundError(`Venue ${venueId} no encontrado`)
+  const conContratosNuevos = venue.conContratosNuevos === true
 
   // Grandfather flag — exempt from BOTH the seat cap AND feature paywalls (see schema.prisma).
   // Resolved from the venue's own flag OR its organization's, so a venue under a grandfathered
@@ -571,7 +573,7 @@ async function estadoClasico(
       basicPlan,
       basicOffer: await basicOfferOf(basicPlan, grandfathered, origin, null, new Date(), options.conVersionDelEditor),
     }
-    return { planState, suscripcion: null }
+    return { planState, suscripcion: null, conContratosNuevos }
   }
 
   // Read Stripe only when a subscription exists; tolerate failures.
@@ -676,7 +678,7 @@ async function estadoClasico(
     basicPlan,
     basicOffer,
   }
-  return { planState, suscripcion: stripeSub }
+  return { planState, suscripcion: stripeSub, conContratosNuevos }
 }
 
 /** What cancelling carries: the owner's reason (optional) and who asked. */

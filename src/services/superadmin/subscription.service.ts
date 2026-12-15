@@ -217,10 +217,11 @@ export async function getSubscriptionOverview(): Promise<SubscriptionOverview> {
   return { counts, mrr: { total, currency: 'MXN' }, trialsEndingSoon }
 }
 
-type PlanFeatureRow = Prisma.FeatureGetPayload<{ select: { id: true; monthlyPrice: true } }>
+/** `conContratosNuevos`: la marca del negocio, leída en la misma consulta (D8 parada 10 (a): sin ella, ni una consulta de contratos). */
+type PlanFeatureRow = Prisma.FeatureGetPayload<{ select: { id: true; monthlyPrice: true } }> & { conContratosNuevos: boolean }
 
 async function requirePlanFeatureTx(tx: Prisma.TransactionClient, venueId: string): Promise<PlanFeatureRow> {
-  const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { id: true } })
+  const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { id: true, conContratosNuevos: true } })
   if (!venue) throw new NotFoundError('Venue no encontrado')
 
   const feature = await tx.feature.findUnique({
@@ -228,7 +229,7 @@ async function requirePlanFeatureTx(tx: Prisma.TransactionClient, venueId: strin
     select: { id: true, monthlyPrice: true },
   })
   if (!feature) throw new NotFoundError('Feature PLAN_PRO no encontrado')
-  return feature
+  return { ...feature, conContratosNuevos: venue.conContratosNuevos === true }
 }
 
 type PlanMutationResult = { auditData: Prisma.InputJsonObject }
@@ -251,8 +252,8 @@ async function runAuditedPlanMutation(
     // uno que la entrega acababa de retirar. El CAS no protege una fila AUSENTE.
     await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
-    if (DAN_COBERTURA.has(action)) await exigirSinObligacionLocal(tx, venueId)
     const feature = await requirePlanFeatureTx(tx, venueId)
+    if (feature.conContratosNuevos && DAN_COBERTURA.has(action)) await exigirSinObligacionLocal(tx, venueId)
     const { auditData } = await mutate(tx, feature)
 
     await writeLegacyActivityAuditTx(tx, {
@@ -331,6 +332,7 @@ export async function deactivateVenuePlan(venueId: string, actorId: string): Pro
     await escribirPlanSiVinculoIgual(tx, venueId, feature.id, vinculo, { active: false, endDate: new Date() })
     // C10 (Codex b1b r1 #10): con un plan local vivo, `Venue.planTier` (lo que leen las apps viejas) sale del plan que manda ahora.
     // Antes de planes libres nada lo refrescaba en este camino (la lista del SUPERADMIN lo deriva de la fila); sin contrato local, igual.
+    if (!feature.conContratosNuevos) return { auditData: {} }
     const ahora = new Date()
     const local = await tx.contratoLocal.findFirst({
       where: { venueId, endedAt: null, startsAt: { lte: ahora }, endsAt: { gt: new Date(ahora.getTime() - GRACIA_DIAS * 86_400_000) } },
@@ -438,9 +440,9 @@ export async function adjustVenuePlanEndDate(venueId: string, deltaDays: number,
   // esa fecha. Sólo se ajustan planes sin suscripción viva (trials locales).
   const vinculo = await vinculoDelPlan(venueId)
   await exigirSinObligacionViva(vinculo, 'ajustar la vigencia del plan')
-  return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_ENDDATE_ADJUSTED', async tx => {
+  return runAuditedPlanMutation(venueId, actorId, 'SUPERADMIN_PLAN_ENDDATE_ADJUSTED', async (tx, feature) => {
     // B4 (M-1): alargar da cobertura clásica; encima de un plan local, no (bajo el candado de obligaciones). Acortar sí pasa.
-    if (deltaDays > 0) await exigirSinObligacionLocal(tx, venueId)
+    if (feature.conContratosNuevos && deltaDays > 0) await exigirSinObligacionLocal(tx, venueId)
     const vf = await tx.venueFeature.findFirst({
       where: { venueId, feature: { code: PLAN_PRO_FEATURE_CODE } },
       select: { id: true, endDate: true, stripeSubscriptionId: true },

@@ -257,6 +257,13 @@ describe('«Tu plan» (getPlanState + conElPlanDeLaV2)', () => {
     for (const k of ['planId', 'pagadoHasta', 'finDeGracia', 'planLocal']) expect(estado).not.toHaveProperty(k)
   })
 
+  // Codex b1b r31 #1: la consulta de más, aunque fuera la última, podía tumbar la pantalla con el plan clásico ya calculado.
+  it('🔴 sin la marca, ni se pregunta: aunque la consulta de contratos fallara, «Tu plan» carga', async () => {
+    mockNuevos.mockRejectedValue(new Error('P2024'))
+    await expect(getPlanState(V, { skipPauseOffer: true })).resolves.not.toHaveProperty('planId')
+    expect(mockNuevos).not.toHaveBeenCalled()
+  })
+
   it('grandfathered: el de hoy, sin leer contratos nuevos', async () => {
     conGanador(ganador())
     prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, seatCapExempt: true, conContratosNuevos: true } as never)

@@ -38,12 +38,17 @@ const PREMIUM = { id: 'feature-premium', code: 'PLAN_PREMIUM', monthlyPrice: 231
 const DIA = 86_400_000
 const obligacion = (tipo: string) => ({ tipo, endsAt: new Date(Date.now() + 20 * DIA), endedAt: null })
 
+/** D8 parada 10 (a): la marca del negocio viaja en la lectura que cada puerta ya hace (o en su `FOR UPDATE`). */
+const marcado = (conContratosNuevos: boolean) => {
+  prismaMock.$queryRaw.mockReset().mockResolvedValue([{ id: 'cven1', conContratosNuevos }] as never)
+  prismaMock.venue.findUnique.mockResolvedValue({ id: 'cven1', conContratosNuevos } as never)
+}
+
 beforeEach(() => {
   mockExigir.mockReset().mockResolvedValue(undefined)
-  prismaMock.$queryRaw.mockReset().mockResolvedValue([{ id: 'cven1' }] as never)
+  marcado(true)
   prismaMock.$executeRaw.mockReset().mockResolvedValue(0 as never)
   prismaMock.$transaction.mockImplementation(async (cb: (tx: never) => Promise<unknown>) => cb(prismaMock as never))
-  prismaMock.venue.findUnique.mockResolvedValue({ id: 'cven1' } as never)
   prismaMock.venue.findFirst.mockResolvedValue({ id: 'cven1', name: 'N', slug: 'n', planTier: null, features: [], staff: [] } as never)
   prismaMock.feature.findUnique.mockResolvedValue(PRO as never)
   prismaMock.feature.findMany.mockResolvedValue([PRO, PREMIUM] as never)
@@ -149,5 +154,20 @@ describe('igual que antes: sin contratos locales', () => {
     await grantTrialForVenue('cven1', 'PLAN_PRO', 30, 'sa-1')
     await assignCompPlan('cven1', 'PRO', 'sa-1')
     expect(prismaMock.venueFeature.create).toHaveBeenCalledTimes(3)
+  })
+
+  // Codex b1b r31 #1: hoy ningún negocio tiene la marca; si la consulta de contratos fallara, fallaría lo que ya funciona.
+  it('🔴 sin la marca, ninguna puerta consulta contratos: aunque esa consulta fallara, todo concede y quita como hoy', async () => {
+    marcado(false)
+    prismaMock.contratoLocal.findMany.mockRejectedValue(new Error('P2024') as never)
+    prismaMock.contratoLocal.findFirst.mockRejectedValue(new Error('P2024') as never)
+    await activateVenuePlan('cven1', 'sa-1')
+    await grantTrialForVenue('cven1', 'PLAN_PRO', 30, 'sa-1')
+    await assignCompPlan('cven1', 'PRO', 'sa-1')
+    await deactivateVenuePlan('cven1', 'sa-1')
+    prismaMock.venueFeature.findFirst.mockResolvedValue({ id: 'vf-pro', endDate: null, stripeSubscriptionId: null } as never)
+    await adjustVenuePlanEndDate('cven1', 15, 'sa-1')
+    expect(prismaMock.venueFeature.create).toHaveBeenCalledTimes(3)
+    prismaMock.contratoLocal.findFirst.mockReset().mockResolvedValue(null as never)
   })
 })

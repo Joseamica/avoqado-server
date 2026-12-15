@@ -740,6 +740,21 @@ describe('seatReconciliation.service', () => {
       expect(deactivatedIds()).toEqual(['b'])
     })
 
+    // Codex b1b r31 #5: la lista venía de «me quedo en Gratis» (2); si ya manda una PRUEBA local (3), no apaga a quien cabe en ella.
+    it('🔴 with a LOCAL contract governing, the choice carried by a checkout no longer applies; nobody who fits is turned off', async () => {
+      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+      capMock.mockResolvedValue(3)
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.MANAGER, null),
+        seat('b', StaffRole.CASHIER, null),
+      ])
+      prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
+      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', { fuente: 'LOCAL' }]]))
+      expect(await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['o', 'a'] })).toBe(0)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    })
+
     // The checkout choice is validated only at quote time and stored as sent: by the time the invoice is paid it may name
     // someone who left, repeat an id, or miss an owner who took over. None of that may fail or cost the owner the business.
     it('🔴 an explicit selection with a departed member, a repeated id and no owner → never fails, the owner stays', async () => {

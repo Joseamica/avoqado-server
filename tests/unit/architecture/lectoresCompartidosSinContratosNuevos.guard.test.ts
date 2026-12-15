@@ -13,19 +13,18 @@ const RAIZ = path.resolve(__dirname, '../../../src')
 const LECTORES =
   /\b(contratosNuevosQueMandan|hayObligacionLocal|exigirSinObligacionLocal|planQueManda|contratoLocal\.(?:findFirst|findMany|findUnique|count|groupBy))\(/g
 
-/** `marca`: sólo con `conContratosNuevos`. `sinHora`: después no queda ninguna decisión que dependa de la hora. */
-const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'sinHora' }> = {
+/** `marca`: sólo con `conContratosNuevos`. `soloPlanesLibres`: el camino entero es nuevo. */
+const REVISADOS: Record<string, { veces: number; porque: 'marca' | 'soloPlanesLibres' }> = {
   'services/access/basePlan.service.ts': { veces: 1, porque: 'marca' },
   'services/access/seatCap.service.ts': { veces: 2, porque: 'marca' },
   'services/access/autorizarObligacionNueva.ts': { veces: 1, porque: 'marca' },
   'services/dashboard/seatReconciliation.service.ts': { veces: 1, porque: 'marca' },
-  // «Tu plan»: la última lectura, con todo lo clásico ya decidido (y el detalle del contrato que ganó).
-  'services/dashboard/planState.service.ts': { veces: 2, porque: 'sinHora' },
-  // SUPERADMIN, bajo el candado de obligaciones: lo que sigue compara filas (CAS), no vigencias.
-  'services/dashboard/superadmin.service.ts': { veces: 2, porque: 'sinHora' },
-  'services/superadmin/subscription.service.ts': { veces: 3, porque: 'sinHora' },
+  // «Tu plan» (la segunda es el detalle del contrato que ya ganó) y el SUPERADMIN: si la consulta de más fallara, fallaría lo de hoy (r31 #1).
+  'services/dashboard/planState.service.ts': { veces: 2, porque: 'marca' },
+  'services/dashboard/superadmin.service.ts': { veces: 2, porque: 'marca' },
+  'services/superadmin/subscription.service.ts': { veces: 3, porque: 'marca' },
   // El reintento de una conversión que ya terminó: sólo con `planId` y fuera del camino clásico.
-  'services/dashboard/venue.dashboard.service.ts': { veces: 1, porque: 'sinHora' },
+  'services/dashboard/venue.dashboard.service.ts': { veces: 1, porque: 'soloPlanesLibres' },
 }
 
 const archivos = (dir: string): string[] =>
@@ -50,6 +49,6 @@ describe('🔴 los lectores compartidos no preguntan por contratos nuevos sin la
   })
 
   it.each(Object.entries(REVISADOS).filter(([, r]) => r.porque === 'marca'))('%s lee la marca en la consulta del negocio', p => {
-    expect(sinComentarios(fs.readFileSync(path.join(RAIZ, p), 'utf8'))).toMatch(/conContratosNuevos: true/)
+    expect(sinComentarios(fs.readFileSync(path.join(RAIZ, p), 'utf8'))).toMatch(/conContratosNuevos/)
   })
 })

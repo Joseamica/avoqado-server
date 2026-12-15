@@ -10,6 +10,7 @@ import { exigirQueSePuedaConceder } from '@/services/access/concederPlan'
 import { utcTs } from '@/utils/sqlDates'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
 import { exigirSinObligacionLocal } from '@/services/planesLibres/planQueManda'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 
 // ===== PRODUCTION VENUE FILTER =====
 // Excludes demo/trial venues (LIVE_DEMO, TRIAL) from analytics to prevent skewed metrics
@@ -843,8 +844,9 @@ export async function grantTrialForVenue(
       if (esPlan) {
         await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
-        // B4 (E10): una prueba de plan clásica no se da encima de una obligación local.
-        await exigirSinObligacionLocal(tx, venueId)
+        // B4 (E10): una prueba de plan clásica no se da encima de una obligación local. D8 parada 10 (a): la marca de arriba se leyó antes
+        // del candado, pero con el interruptor apagado nadie crea una obligación nueva; con él prendido se pregunta siempre.
+        if (PLANES_LIBRES_LISTOS || venue.conContratosNuevos) await exigirSinObligacionLocal(tx, venueId)
         const filasDePlan = await tx.venueFeature.findMany({
           where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
           select: { featureId: true, active: true, stripeSubscriptionId: true },
@@ -1064,9 +1066,10 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
     // no serializa con ellas: una entrega podía crear el otro tier mientras la cortesía creaba el suyo).
     await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+    const [negocio] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
+      SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId} FOR UPDATE`
     // B4 (E10): una cortesía clásica (Pro o Premium) no se da encima de una obligación local; pasar a Gratis la quita y sí pasa.
-    if (destino) await exigirSinObligacionLocal(tx, venueId)
-    await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR UPDATE`
+    if (destino && negocio?.conContratosNuevos) await exigirSinObligacionLocal(tx, venueId)
     const vigentes = await leerFilas(tx)
     const huella = (xs: typeof filas) => JSON.stringify(xs.map(x => [x.id, x.featureId, x.active, x.stripeSubscriptionId]))
     if (huella(vigentes) !== huella(filas)) throw cambio()
