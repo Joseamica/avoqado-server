@@ -75,17 +75,17 @@
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 304
+      "linea": 310
     },
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 302
+      "linea": 308
     },
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 303
+      "linea": 309
     }
   ],
   "plan": [],
@@ -94,12 +94,12 @@
     {
       "ruta": "puede.retirar = creditPacks:delete; puede.absorber = creditPacks:delete y payments:read; puede.quitarAviso = payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 306
+      "linea": 312
     },
     {
       "ruta": "«Absorber» guarda el faltante visto, con quién y cuándo",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 937
+      "linea": 943
     }
   ],
   "aparato": {

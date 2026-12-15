@@ -48,7 +48,7 @@ Pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar com
 
 ## Problemas frecuentes
 
-- «Esta devolución ya se registró · <quién> · <hora>»: ese mismo comprobante (el número se compara sin espacios ni signos y en mayúsculas) ya lo anotó esa persona a esa hora; no lo repitas.
+- «Esta devolución ya se registró · <quién> · <hora>»: ese mismo comprobante (el número se compara sin espacios ni signos y en mayúsculas) ya lo anotó esa persona a esa hora en este folio, aunque haya sido en otro de sus cobros; no lo repitas.
 - «Con lo de los paquetes, de este cobro sólo quedan $… para «Lo demás».» o «De la propina quedan $….»: baja el importe a lo que el cobro todavía admite.
 - «A este paquete sólo le quedan $… por devolver.»: el importe del paquete pasa de lo que le queda.
 - «Mientras capturabas se registró otra devolución: revísala.»: cambió la lista de devoluciones del folio; léela y vuelve a intentar.
