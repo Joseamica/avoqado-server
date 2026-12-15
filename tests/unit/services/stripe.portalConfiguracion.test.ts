@@ -1,15 +1,16 @@
 /**
- * R0 (Codex, 21-sep-2026): los dos emisores del Billing Portal de Stripe no fijaban configuración, así que
+ * R0 (Codex, 21-sep-2026): los emisores del Billing Portal de Stripe no fijaban configuración, así que
  * mandaba la de la cuenta — y si ésa deja cambiar de plan o de precio, el cliente se saltaría toda la
  * coordinación de la compra. Con `STRIPE_BILLING_PORTAL_CONFIGURATION_ID` puesta, las sesiones nuevas usan
  * la configuración restringida. (Crear esa configuración en la cuenta de producción es un paso humano.)
+ * Desde hz:025bca09:D1 queda un solo emisor: los correos de cobro ya no abren sesiones del portal (llevan al panel).
  */
 const mockPortal = jest.fn()
 jest.mock('stripe', () => jest.fn().mockImplementation(() => ({ billingPortal: { sessions: { create: mockPortal } } })))
 jest.mock('../../../src/utils/prismaClient', () => ({ __esModule: true, default: {} }))
 jest.mock('../../../src/config/logger', () => ({ __esModule: true, default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }))
 
-import { createCustomerPortalSession, generateBillingPortalUrl } from '../../../src/services/stripe.service'
+import { createCustomerPortalSession } from '../../../src/services/stripe.service'
 
 const ORIGINAL = process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID
 beforeEach(() => {
@@ -22,16 +23,16 @@ afterAll(() => {
 })
 
 describe('el Billing Portal usa la configuración restringida', () => {
-  it.each([
-    ['createCustomerPortalSession', () => createCustomerPortalSession('cus_1', 'https://dash/x')],
-    ['generateBillingPortalUrl', () => generateBillingPortalUrl('cus_1', 'https://dash/x')],
-  ])('🔴 %s manda `configuration` cuando está definida', async (_n, abrir) => {
-    process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = 'bpc_restringida'
+  it.each([['createCustomerPortalSession', () => createCustomerPortalSession('cus_1', 'https://dash/x')]])(
+    '🔴 %s manda `configuration` cuando está definida',
+    async (_n, abrir) => {
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = 'bpc_restringida'
 
-    await abrir()
+      await abrir()
 
-    expect(mockPortal).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_1', configuration: 'bpc_restringida' }))
-  })
+      expect(mockPortal).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_1', configuration: 'bpc_restringida' }))
+    },
+  )
 
   it('sin la variable, se comporta como antes (no manda `configuration`)', async () => {
     delete process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID

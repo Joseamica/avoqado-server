@@ -51,6 +51,9 @@ beforeAll(async () => {
   for (const [table, columns] of Object.entries(tables)) {
     await client.query(`CREATE TEMP TABLE "${table}" (${columns}) ON COMMIT DROP`)
   }
+  // hz:d9cc7052:D1: la base de un pedido de plataforma lee lo que la plataforma liquidó (`source`, `processorData` de `Payment`).
+  // Al final y con IF NOT EXISTS para no mover las columnas que los INSERT de arriba llenan por posición.
+  await client.query('ALTER TABLE pg_temp."Payment" ADD COLUMN IF NOT EXISTS "processorData" jsonb, ADD COLUMN IF NOT EXISTS source text')
 })
 
 afterAll(async () => {

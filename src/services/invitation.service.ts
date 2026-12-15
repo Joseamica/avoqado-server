@@ -450,8 +450,10 @@ export async function acceptInvitation(
           })
           const existingByVenue = new Map(existingAssignments.map(a => [a.venueId, a]))
 
-          // Free-tier seat cap: enforce ONLY for venues that would get a BRAND-NEW seat (re-activating
-          // an existing assignment is intentionally not blocked). Exempt/paid venues are unlimited
+          // Free-tier seat cap: enforce for every venue where this accept takes a seat — a BRAND-NEW row, or an inactive row
+          // that comes back ON in ANOTHER venue (an «a todas las sucursales» invitation turned on an old row there without
+          // counting it, hz:6aeee04e:D1). On the invitation's own venue an existing row coming back takes the seat the
+          // invitation already reserved, so it is not counted again. Exempt/paid venues are unlimited
           // (no-op). One BULK check (≤4 queries for the whole set) replaces ~4 queries per venue.
           //
           // Defense in depth on top of the send-time check. Cap usage = active seats + pending
@@ -460,15 +462,26 @@ export async function acceptInvitation(
           // twice (a pending seat AND the active seat it's about to become) and wrongly block the
           // legitimate accept (off-by-one). For an inviteToAllVenues fan-out only the invitation's
           // own venue carries that pending row, so the exclusion applies there only.
-          const newVenueIds = venueIds.filter(id => !existingByVenue.has(id))
-          // Planes libres (B4, r5 #2): volver activa una asignación inactiva también ocupa un lugar donde el tope sale de un contrato
-          // nuevo; en lo clásico sigue sin contarse NI tomar el candado del tope, como hoy (D8, Codex b1b r5 #2). Un contrato que llega
-          // después de esta lectura puede dejar a una persona de más: la recorta el vigilante de planes libres.
-          const inactivas = venueIds.filter(id => existingByVenue.get(id)?.active === false)
+          const newVenueIds = venueIds.filter(id => {
+            const fila = existingByVenue.get(id)
+            return !fila || (!fila.active && id !== invitation.venueId)
+          })
+          // The seat-cap lock shared with restoring seats, creating invitations and turning someone on by hand (final review
+          // #8), before counting. On EVERY venue it touches, also where an existing row comes back on: that turns this
+          // invitation's reserved seat into an active one, and a count at that same moment could see neither (hz:4f44541a:D15,
+          // hz:6aeee04e:D1 Codex r1 #2). Under the lock the invitation must still be in force: one that expired meanwhile
+          // stopped reserving its seat, and someone else may have taken it (Codex r1 #3).
+          await lockSeatCap(tx, venueIds)
+          // `>=`: en el milisegundo exacto del vencimiento el conteo ya no la cuenta (`expiresAt > now`; Codex r2 #4).
+          if (new Date() >= invitation.expiresAt) {
+            throw new AppError('La invitación ha expirado', 410)
+          }
+          // Planes libres (B4, r5 #2): en la sucursal de la invitación, volver activa una asignación inactiva también ocupa un lugar
+          // donde el tope sale de un contrato nuevo; en lo clásico no se cuenta (la invitación ya apartó su lugar), como develop. Se
+          // lee ya con el candado del tope tomado.
+          const inactivas = venueIds.filter(id => existingByVenue.get(id)?.active === false && !newVenueIds.includes(id))
           const reactivaciones = inactivas.length > 0 ? [...(await contratosNuevosQueMandan(inactivas, new Date(), tx)).keys()] : []
           if (newVenueIds.length > 0 || reactivaciones.length > 0) {
-            // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
-            await lockSeatCap(tx, [...newVenueIds, ...reactivaciones])
             await assertCanAddSeatsBulk(
               newVenueIds,
               {

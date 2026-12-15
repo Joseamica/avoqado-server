@@ -129,6 +129,34 @@ describe('generatePoliciesForVenue · tarjetas de regalo', () => {
     expect(r).toMatchObject({ posted: 0, pendientesDeRevision: 1 })
   })
 
+  it('🔴 hz:fa9494ad:D14 · «Pagado en línea» y su reverso no se postean ni cuentan como pendientes: se omiten, como el depósito', async () => {
+    const anticipo = { method: PaymentMethod.OTHER, tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } }
+    p.payment.findMany
+      .mockResolvedValueOnce([
+        cobro({ id: 'p-anticipo', amount: 50, ...anticipo }),
+        cobro({ id: 'r-anticipo', amount: -50, type: PaymentType.REFUND, ...anticipo }),
+      ])
+      .mockResolvedValue([])
+    const r = await generatePoliciesForVenue('v1')
+    // La lista del contador (`WHERE_PAGO_PENDIENTE_DE_REVISION_CONTABLE`) no los trae: el contador no puede decir otra cosa.
+    expect(r).toMatchObject({ candidates: 2, posted: 0, skipped: 2, pendientesDeRevision: 0 })
+    expect(postJournalEntry).not.toHaveBeenCalled()
+  })
+
+  it('hz:fa9494ad:D14 · en una cuenta de tarjetas de regalo sí es pendiente, porque la lista la enseña por su cuenta', async () => {
+    p.payment.findMany.mockResolvedValueOnce([
+      cobro({
+        id: 'p-anticipo-gc',
+        amount: 500,
+        method: PaymentMethod.OTHER,
+        tenderType: { systemKind: 'RESERVATION_PREPAYMENT' },
+        order: { status: OrderStatus.COMPLETED, orderNumber: 'GC', items: [renglonDeTarjeta] },
+      }),
+    ])
+    const r = await generatePoliciesForVenue('v1')
+    expect(r).toMatchObject({ posted: 0, skipped: 0, pendientesDeRevision: 1 })
+  })
+
   it('regresión: una venta normal con tarjeta se postea igual y no hay pendientes', async () => {
     p.payment.findMany.mockResolvedValueOnce([cobro({})])
     const r = await generatePoliciesForVenue('v1')

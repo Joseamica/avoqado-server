@@ -277,6 +277,25 @@ export async function assertCanAddSeatsBulk(
     capped = capped.filter(id => !paid.has(id))
   }
   if (capped.length > 0) {
+    // 2b. Pro / Premium by commercial contract with a live grant → unlimited. The SAME condition as getContractBaseTier
+    //     (basePlan.service), which getVenueSeatCap reads through getVenueBaseTier; without it a contract Pro got the Free cap
+    //     here and «Llegaste al límite… del plan Gratis» (hz:6aeee04e:D1, Codex r1 #1). Keep both in step.
+    const contractRows = await db.capabilityGrant.findMany({
+      where: {
+        venueId: { in: capped },
+        revokedAt: null,
+        startsAt: { lte: now },
+        endsAt: { gt: now },
+        contract: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } },
+      },
+      select: { venueId: true },
+      distinct: ['venueId'],
+      take: capped.length, // one row per venue at most
+    })
+    const byContract = new Set(contractRows.map(r => r.venueId))
+    capped = capped.filter(id => !byContract.has(id))
+  }
+  if (capped.length > 0) {
     // 3. Plan Básico vigente → its own cap (null = unlimited, dropped here). Same precedence as getVenueSeatCap.
     const basicCaps = await activeBasicSeatCaps(capped, now, db)
     for (const id of capped) {

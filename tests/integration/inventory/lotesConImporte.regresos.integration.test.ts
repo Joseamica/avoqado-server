@@ -713,6 +713,34 @@ describe('lotes con importe · regresos de un reembolso (T8b, t7)', () => {
       expect(await creditosNuevos(rm)).toEqual(['50.00'])
       expect(await costo()).toBe(0)
     })
+
+    // Codex c2 #3 (hz:fa9494ad:D14): la receta cambió entre la venta (salió un insumo) y la devolución con «Reabastecer» (repuso
+    // otro, el de la receta de hoy). Con el renglón real de la cuenta, la cancelación regresa completo el insumo de la venta, que
+    // nunca regresó, y no vuelve a tocar el que ya entró con la devolución.
+    it('🔴 c2 #3: la receta cambió antes de la devolución; al cancelar regresa completo el insumo que salió con la venta', async () => {
+      const deLaVenta = await insumo()
+      const deHoy = await insumo()
+      const { orderId } = await venta({ A: [{ rm: deLaVenta, kg: 1, costo: '100' }] })
+      await prisma.orderItem.create({
+        data: {
+          id: renglonDe(orderId, 'A'),
+          orderId,
+          productId: platilloId,
+          quantity: 1,
+          unitPrice: N(120),
+          taxAmount: N(0),
+          total: N(120),
+        },
+      })
+      await conRenglon(orderId, await reembolso(orderId), 'A', deHoy, 1)
+      const existencia = async (rm: string) =>
+        txt((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rm }, select: { currentStock: true } })).currentStock)
+      expect([await existencia(deLaVenta), await existencia(deHoy)]).toEqual(['100', '101'])
+
+      expect((await reverseSalePosting({ venueId, orderId, reason: 'cancelada' })).outcome).toBe('REVERSED')
+
+      expect([await existencia(deLaVenta), await existencia(deHoy)]).toEqual(['101', '101'])
+    })
   })
 
   // ── ventas de antes de la carga ───────────────────────────────────────────

@@ -209,6 +209,8 @@ describe('invitaciones — vencimiento a 7 días exactos (D32)', () => {
 
   it('resendInvitation extiende expiresAt a ahora + 7 días, también cruzando el cambio de horario', async () => {
     prismaMock.invitation.findFirst.mockResolvedValue({ id: 'inv-1', venueId: VENUE_ID, attemptCount: 0 } as any)
+    // La fila que «Reenviar» aparta (hz:6aeee04e:D1): vigente, así que no cuenta el tope.
+    ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValueOnce([{ expiresAt: new Date('2099-01-01'), role: StaffRole.WAITER }])
     prismaMock.invitation.update.mockRejectedValueOnce(ALTO)
 
     await expect(resendInvitation(VENUE_ID, 'inv-1', 'inviter')).rejects.toBe(ALTO)
