@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T19:59:38.495Z",
-  "approvedHash": "e0dd62d482845b2ff26d56080e37204f3d221c775244501eb28daaef0a2febed",
+  "approvedAt": "2026-12-15T21:27:08.604Z",
+  "approvedHash": "490b0a4e6cb4602317ac0be6a448b6632ed9dea456461f444fc6be488e244dc8",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -27,13 +27,13 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "f9a9688732ba42991934625a357e598fe2398df4c87f747c8614a8e18c9e2b82",
+      "sha256": "ae1518a3ada5dca90053e6d558f2717decfa3ab166f7f03cf01609337a6a2244",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "b8a4087319a14553e19ba7774a14cc9c9ae4dd3435ccbfab3c5757075be195b6",
+      "sha256": "211624aae460ab4840fe016e3d793f8bbee8a29e14edbfaecddf445db30e28f5",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -500,6 +500,12 @@
         "shifts:update"
       ]
     },
+    "dashboard/caja/corte-que-cuadra-con-el-banco": {
+      "sha256": "d5e12f2130c4d1a6e69f358e288150165d07de98bfd9a3938f9f3eb8d15b0fd0",
+      "requiredPermissions": [
+        "venues:update"
+      ]
+    },
     "dashboard/caja/efectivo-sin-corte": {
       "sha256": "1ceba5a2cf1eddbcbec3a8f479728c60da3b251c0d3fa76d3f5da8d942976d2d",
       "requiredPermissions": [
@@ -514,7 +520,7 @@
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
-      "sha256": "f5e00b0a225ab2205f4564f2b389ef93215fbc2b12719345d5c44cc6b47e922b",
+      "sha256": "5f2213f83bbd53d13c8b01f68d776c8e603e6d56bb1990c7dc51b60f928b9e93",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -1604,13 +1610,13 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "6d6f7f0fde9e47e43ce4a3d9e40afab3c2076a2dabf8bd342582c1d4504a73e9",
+      "sha256": "58a42ddf310c318c76d2976a1698252eb95da2950262bc13ba458b743276d3a5",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "8d822be72de8a1dbd03bfeaa9b3ce7b52c1209ce466ab23b4e656f034e7e93e8",
+      "sha256": "4d17dccf2eeca21ffe12dcef43f7ad2a17b0295e7552c7811f5cdbcf8506c70d",
       "requiredPermissions": [
         "payments:read"
       ]
