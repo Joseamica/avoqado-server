@@ -43,6 +43,8 @@ import { cashRefundDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { issuePosRefund } from '@/services/storeCredit/storeCreditRefund.service'
 import { marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
+import { resolveScope } from '@/mcp/scope'
+import { registerPaymentTools } from '@/mcp/tools/payments'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { DestinoEfectivo } from '@/services/shared/destinoDelReembolso'
 import { retirarPaqueteEnTx, type DecisionDelPaquete, type EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
@@ -807,6 +809,67 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
     } finally {
       espia.mockRestore()
     }
+  })
+})
+
+describe('hz:433063d4:D18 · «issue_refund» del MCP en una cuenta con paquete', () => {
+  /** La herramienta real, con la conexión de la gerente. */
+  const herramienta = async () => {
+    let correr!: (a: object, e: unknown) => Promise<{ content: Array<{ text: string }> }>
+    const registrar = (...a: any[]) => {
+      if (a[0] === 'issue_refund') correr = a[a.length - 1]
+    }
+    const scope = await resolveScope(t.gerente.id, t.orgId)
+    registerPaymentTools({ tool: registrar } as never, { ...scope, scopes: ['mcp:read', 'mcp:write'] })
+    return async (f: Folio, amount: number, o: { confirm?: true; llave?: string } = {}) =>
+      JSON.parse(
+        (
+          await correr(
+            {
+              venueId: t.venueId,
+              paymentId: f.pagos[0].id,
+              amount,
+              reason: 'accidental_charge',
+              idempotencyKey: o.llave ?? randomUUID(),
+              confirm: o.confirm,
+            },
+            {},
+          )
+        ).content[0].text,
+      )
+  }
+
+  it('la vista previa contesta lo mismo que el confirmar: hasta lo que no es del paquete (con la propina que queda), y más → PACK_MONEY_RESERVED', async () => {
+    const reembolsar = await herramienta()
+    const conPropina = () => t.folio({ shake: true, cobros: [{ pesos: 1100, tipAmount: D(50) }] })
+    const reservado = { ok: false, code: 'PACK_MONEY_RESERVED', error: textoDePaquete('PACK_MONEY_RESERVED') }
+
+    // $100 del shake + $50 de propina: nada del paquete.
+    const f = await conPropina()
+    expect(await reembolsar(f, 150)).toMatchObject({ requiresConfirmation: true, preview: { refundAmount: 150 } })
+    const llave = randomUUID()
+    const hecho = await reembolsar(f, 150, { confirm: true, llave })
+    expect(hecho).toMatchObject({ ok: true, refund: { amount: 150 } })
+    // La repetición con la misma llave contesta lo ya escrito, aunque ya no quepa nada.
+    expect(await reembolsar(f, 150, { confirm: true, llave })).toMatchObject({ ok: true, refund: { refundId: hecho.refund.refundId } })
+    // Y otra devolución ya no cabe: la propina y lo del shake ya salieron.
+    expect(await reembolsar(f, 1)).toEqual(reservado)
+
+    const g = await conPropina()
+    for (const importe of [150.01, 1100]) {
+      expect(await reembolsar(g, importe)).toEqual(reservado)
+      expect(await reembolsar(g, importe, { confirm: true })).toEqual(reservado)
+    }
+    expect(await devoluciones(g)).toHaveLength(0)
+  })
+
+  it('una cuenta sin paquete: la vista previa de siempre', async () => {
+    const reembolsar = await herramienta()
+    const f = await t.folio({ paquetes: 0, shake: true })
+    expect(await reembolsar(f, 100)).toMatchObject({
+      requiresConfirmation: true,
+      preview: { refundAmount: 100, saleDeCajonDeEfectivo: true },
+    })
   })
 })
 

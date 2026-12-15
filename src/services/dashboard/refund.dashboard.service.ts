@@ -77,7 +77,7 @@ import { prepararSobreDeSaldoAFavorEnTx, type AbonoDeSaldoAFavor, type SobrePrep
 import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '../storeCredit/primerSobreLock'
 import { resolveStoreCreditTenderInTx } from '../storeCredit/storeCreditTender'
 import { raizYaDevuelta, respaldoVigenteDeLaRaiz } from '../storeCredit/respaldoDeLaRaiz'
-import { estadoDelPaqueteEnTx, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
+import { estadoDelPaqueteEnTx, pasaDelTope, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
 import { errorDePaquete, pesosSinSigno } from '../creditPacks/erroresDelPaquete'
 
 export type RefundReason =
@@ -956,12 +956,7 @@ export async function writeRefundInTx(
   if (input.paquete && !renglonesDePaquete.has(input.paquete.orderItemId))
     throw new NotFoundError('Este cobro no es de la cuenta del paquete')
   // Con `paquete` el tope lo mide su gancho; con `dePuerta`, quien llama (lo que le queda al renglón).
-  if (
-    paqueteDeLaCuenta &&
-    !input.paquete &&
-    !input.dePuerta &&
-    (input.salesRefundCents > Math.max(0, paqueteDeLaCuenta.topeCents) || nombraPaquete)
-  ) {
+  if (paqueteDeLaCuenta && !input.paquete && !input.dePuerta && (pasaDelTope(paqueteDeLaCuenta, input.salesRefundCents) || nombraPaquete)) {
     throw errorDePaquete('PACK_MONEY_RESERVED')
   }
   // La regla de la unidad: un asiento de la puerta que nombra un renglón de paquete por importe lleva cantidad 1 si ese renglón todavía

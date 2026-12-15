@@ -1,7 +1,9 @@
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { cuentaPagadaYViva } from '@/services/creditPacks/entregaDelFolio'
+import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
 import { dineroDeLaCuenta } from '@/services/giftCards/giftCardLedger'
+import { centavosDevueltosPorComponente } from '@/services/shared/devueltoDeUnCobro'
 import { FULL_PAYMENT_TOLERANCE } from '@/services/shared/orderBalance'
 
 /**
@@ -150,13 +152,34 @@ export async function estadoDelPaqueteEnTx(tx: Prisma.TransactionClient, p: Cuen
   return { ...numeros, ...reglaDelPaquete(numeros), renglones, folio }
 }
 
-/**
- * ¿`ventaCents` de venta pasan del tope de la cuenta? La misma comparación del escritor común (`writeRefundInTx`), para quien debe
- * saberlo ANTES de escribir: el Cambio con su diferencia en la terminal. Sin renglón de paquete, nunca.
- */
+/** ¿`ventaCents` de venta pasan del tope de la cuenta? La ÚNICA comparación: la usan el escritor común (`writeRefundInTx`) y quien avisa antes. */
+export const pasaDelTope = (estado: Pick<EstadoDelPaquete, 'topeCents'>, ventaCents: number): boolean =>
+  ventaCents > Math.max(0, estado.topeCents)
+
+/** `pasaDelTope` para quien debe saberlo ANTES de escribir: el Cambio con su diferencia en la terminal. Sin renglón de paquete, nunca. */
 export async function pasaDelTopeDelPaqueteEnTx(tx: Prisma.TransactionClient, p: Cuenta & { ventaCents: number }): Promise<boolean> {
   const estado = await estadoDelPaqueteEnTx(tx, p)
-  return estado !== null && p.ventaCents > Math.max(0, estado.topeCents)
+  return estado !== null && pasaDelTope(estado, p.ventaCents)
+}
+
+/**
+ * ¿Un reembolso por importe de ese cobro tocaría el dinero del paquete? Lo que contestará `issueRefund` al confirmar (sin propina pedida a
+ * mano: la venta se topa y lo demás sale de la propina que le queda al cobro), para la vista previa: sin candados y sin escribir. Sin
+ * renglón de paquete, nunca, con una sola lectura.
+ */
+export async function reembolsoTocaElPaquete(
+  db: Prisma.TransactionClient,
+  p: Cuenta & { paymentId: string; propinaCents: number; refundCents: number },
+): Promise<boolean> {
+  const estado = await estadoDelPaqueteEnTx(db, p)
+  if (!estado) return false
+  const devoluciones = await db.payment.findMany({
+    where: { venueId: p.venueId, type: 'REFUND', processorData: { path: ['originalPaymentId'], equals: p.paymentId } },
+    select: { amount: true, tipAmount: true, status: true },
+    take: TOPES_POR_ORDEN.movimientos,
+  })
+  const propinaQueQueda = Math.max(0, p.propinaCents - centavosDevueltosPorComponente(devoluciones).tipCents)
+  return pasaDelTope(estado, p.refundCents - Math.min(p.refundCents, propinaQueQueda))
 }
 
 /**
