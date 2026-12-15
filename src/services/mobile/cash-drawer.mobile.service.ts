@@ -43,9 +43,15 @@ import {
 import { getContext } from '@/observability/executionContext'
 import { Decimal } from '@prisma/client/runtime/library'
 import { CashDrawerEventType, PaymentMethod, Prisma } from '@prisma/client'
-import { MAX_GRUPOS_DEL_CORTE, desgloseDeLaFoto, guardarFotoDelDesglose, leerFotoConPorOrigen } from '../shared/desgloseAlFirmar'
+import {
+  MAX_GRUPOS_DEL_CORTE,
+  desgloseDeLaFoto,
+  guardarFotoDelDesglose,
+  leerFotoConPorOrigen,
+  type FotoDelDesglose,
+} from '../shared/desgloseAlFirmar'
 import { enUnaFoto } from '../dashboard/staffPay/foto'
-import { porOrigenDe, type FilaConDinero } from '../shared/seccionDelCobro'
+import { porOrigenDe, type FilaConDinero, type RenglonPorOrigen } from '../shared/seccionDelCobro'
 
 /**
  * Largo máximo de la llave de idempotencia que un cliente puede mandar.
@@ -1541,7 +1547,20 @@ async function corteQueCuadraPrendido(venueId: string) {
   }
 }
 
-export async function getTenderBreakdown(venueId: string, from: Date, to: Date, sesionId?: string) {
+interface DesgloseDelCorte {
+  tenderBreakdown: RenglonDelDesglose[]
+  totalTips: number
+  from: string
+  to: string
+  /** Sólo un corte firmado con su foto. */
+  desgloseAlFirmar?: FotoDelDesglose
+  /** hz:80ad6cb1:D1: las tres partes, sólo para el POS. */
+  porOrigen?: RenglonPorOrigen[]
+  /** hz:80ad6cb1:D1: el switch está prendido aunque el corte salga por método (el conteo ciego sigue ocultando). */
+  corteQueCuadra?: boolean
+}
+
+export async function getTenderBreakdown(venueId: string, from: Date, to: Date, sesionId?: string): Promise<DesgloseDelCorte> {
   // hz:80ad6cb1:D1: el corte en tres partes nunca va a una terminal (sus «Reportes» usan este mismo endpoint).
   const paraElPos = !getContext()?.terminalSerial
   // Con `sesionId` la ventana es la de la sesión (`from`/`to` del llamador no cuentan).
