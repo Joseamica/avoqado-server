@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { esTratamientoGlobal } from '@/services/fiscal/globalPorTratamiento'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 
 /** Quien lee: el cliente raíz o una transacción (la cotización la abre en REPEATABLE READ: paquete y renglones de una sola foto). */
@@ -100,4 +101,15 @@ export async function paquetesVendiblesEnTienda(
     out.set(pack.id, { pack, snapshotBase })
   }
   return out
+}
+
+/** ¿El carrito (o los paquetes de una cotización guardada) trae un paquete? */
+export const traePaquete = (items: ReadonlyArray<{ creditPackId?: string | null }>): boolean => items.some(i => !!i.creditPackId)
+
+/**
+ * Un pedido con paquete se paga en la caja: el borrador de tarjeta («Mi equipo» y «Pagar en línea» de «Nadie») y su confirmación lo
+ * rechazan con `PACK_PAY_AT_COUNTER`.
+ */
+export function rechazarSiTraePaquete(items: ReadonlyArray<{ creditPackId?: string | null }>): void {
+  if (traePaquete(items)) throw errorDePaquete('PACK_PAY_AT_COUNTER')
 }

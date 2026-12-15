@@ -347,7 +347,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     expect(order).toEqual({ customerId, venueId })
   })
 
-  it('POST /orders sin sesión y con un paquete → CART_INVALID con PACK_NEEDS_SESSION, sin folio', async () => {
+  it('POST /orders sin sesión y con un paquete → 400 PACK_NEEDS_SESSION (Task 7: antes de cotizar), sin folio', async () => {
     await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { lastToPayPollAt: new Date() } })
     const antes = await prisma.order.count({ where: { venueId: venueId! } })
     const r = await request(app)
@@ -360,7 +360,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
         customer: { name: 'Ana' },
       })
     expect(r.status).toBe(400)
-    expect(r.body).toMatchObject({ code: 'CART_INVALID', details: { issues: [{ code: 'PACK_NEEDS_SESSION', lineIndex: 0 }] } })
+    expect(r.body).toMatchObject({ code: 'PACK_NEEDS_SESSION' })
     expect(await prisma.order.count({ where: { venueId: venueId! } })).toBe(antes)
   })
 })

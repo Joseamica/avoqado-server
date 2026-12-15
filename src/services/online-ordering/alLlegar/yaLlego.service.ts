@@ -31,6 +31,8 @@ import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
 import { prepararCierreEnCero, trasCerrarFolioEnCero, type CierreEnCero } from '../folios.service'
 import { crearCuentaEnTx, eleccionNormalizada, prepararPedido, toQuoteSnapshot } from '../order.service'
 import type { QuoteResult } from '../quote.service'
+import { traePaquete } from '../paqueteDeLaTienda'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { PedidoGuardadoRequest } from './guardado.service'
 import { tomarGuardado } from './tomarGuardado'
 import { guardadoVivo } from './vivo'
@@ -83,6 +85,8 @@ export async function yaLlego(p: {
   // Se cotiza con esta lectura; bajo candado la cuenta se arma con la fila tomada, cuya huella debe ser la de lo cotizado.
   const pedido = leido.request as unknown as PedidoGuardadoRequest
   const { items } = pedido
+  // Paquete en el folio (hz:433063d4:D18): un pedido con paquete nunca se guarda (la tienda lo rechaza); si uno lo trajera, no se convierte.
+  if (traePaquete(items)) throw errorDePaquete('PACK_NOT_FOR_LATER')
 
   // Fuera de candados, como la tienda: negocio operativo y plan (la ruta de la caja no los pide), la cotización en modo caja y el cierre
   // en $0. El modo caja no exige caja viva, horario, pedido mínimo ni horario del día de una categoría; la vigencia de un menú, sí.

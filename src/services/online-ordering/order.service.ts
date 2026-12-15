@@ -58,6 +58,8 @@ import { getAcceptingStatus } from './presence.service'
 import { buildVenueContact, getSettings, type VenueContact } from './settings.service'
 import { quoteCart, toPublicQuote, type CartItemInput, type PricedLine, type PricedPackLine, type QuoteResult } from './quote.service'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
+import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { traePaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
 import { chargeMerchant, cardOnlineAvailable } from './card/merchant'
@@ -546,10 +548,15 @@ export async function writeOnlineOrderInTx(
  * S10 (P2-4): sólo la cuenta (`Order` con renglones y extras), en la transacción de quien llama. La usan el folio de verdad
  * (`writeOnlineOrderInTx`) y la simulación de la cotización con beneficios, que la deshace entera (`beneficios.service.ts`). Con
  * `customerId`, crearla toma el `FOR KEY SHARE` implícito de esa `Customer` (R6).
+ * Paquete en el folio (hz:433063d4:D18): cada renglón toma su lugar del carrito (`lineIndex`; una cotización guardada antes de
+ * publicar no lo trae y toma su lugar en `lines`, como antes: sin paquetes es lo mismo). El renglón del paquete nace con su foto y,
+ * en la misma escritura, su titular (la clienta de la sesión): sin clienta no hay renglón de paquete (`PACK_NEEDS_SESSION`).
  */
 export async function crearCuentaDelPedidoEnTx(tx: TxConReintento, i: CuentaDelPedido): Promise<{ orderId: string }> {
   const quote = fromQuoteSnapshot(i.quote)
   const zero = new Prisma.Decimal(0)
+  const packs = quote.packs ?? []
+  if (packs.length > 0 && !i.customerId) throw errorDePaquete('PACK_NEEDS_SESSION')
   // 🔴 NO se estampa `shiftId`, y es DELIBERADO — no lo "arregles": el pedido nace desde el teléfono del comensal, no en el
   // mostrador con el cajero enfrente (criterio de `tests/unit/services/shared/ordenLlevaElTurno.guard.test.ts`, donde la
   // tarea 15b lo clasifica). El dinero SÍ cae en el turno: `payCashOrder` estampa `Payment.shiftId` al cobrar (tarea 15).
@@ -581,35 +588,54 @@ export async function crearCuentaDelPedidoEnTx(tx: TxConReintento, i: CuentaDelP
       // la TPV le ligue un cliente después. Pagar al recoger queda como hoy («no se sabe»).
       ...(i.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE ? { payLater: false } : {}),
       items: {
-        create: quote.lines.map((line, idx) => ({
-          productId: line.productId,
-          productName: line.productName,
-          productSku: line.productSku,
-          // R3: la foto de la categoría, como TPV y móvil (los reportes la leen del renglón).
-          categoryName: line.categoryName,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          discountAmount: zero,
-          taxAmount: zero,
-          total: line.lineTotal,
-          notes: line.note,
-          originSystem: OriginSystem.AVOQADO,
-          externalId: `${i.externalId}-${idx}`,
-          sequence: idx,
-          modifiers: line.modifiers.length
-            ? {
-                create: line.modifiers.map(m => ({
-                  modifierId: m.modifierId,
-                  name: m.name,
-                  // 🔴 F2 (founder, 15-oct): como la terminal y el POS móvil. `price` = precio POR UNIDAD del extra y
-                  // `quantity` = cuántos por unidad del platillo. La factura reconstruye Σ(price × quantity) × cantidad
-                  // (`examinarRenglon`); con el precio ya multiplicado el renglón no cuadraría.
-                  quantity: m.quantity,
-                  price: m.unitPrice,
-                })),
-              }
-            : undefined,
-        })),
+        create: [
+          ...quote.lines.map((line, idx) => ({
+            productId: line.productId,
+            productName: line.productName,
+            productSku: line.productSku,
+            // R3: la foto de la categoría, como TPV y móvil (los reportes la leen del renglón).
+            categoryName: line.categoryName,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            discountAmount: zero,
+            taxAmount: zero,
+            total: line.lineTotal,
+            notes: line.note,
+            originSystem: OriginSystem.AVOQADO,
+            externalId: `${i.externalId}-${line.lineIndex ?? idx}`,
+            sequence: line.lineIndex ?? idx,
+            modifiers: line.modifiers.length
+              ? {
+                  create: line.modifiers.map(m => ({
+                    modifierId: m.modifierId,
+                    name: m.name,
+                    // 🔴 F2 (founder, 15-oct): como la terminal y el POS móvil. `price` = precio POR UNIDAD del extra y
+                    // `quantity` = cuántos por unidad del platillo. La factura reconstruye Σ(price × quantity) × cantidad
+                    // (`examinarRenglon`); con el precio ya multiplicado el renglón no cuadraría.
+                    quantity: m.quantity,
+                    price: m.unitPrice,
+                  })),
+                }
+              : undefined,
+          })),
+          // El paquete: su precio sin descuento ni IVA aparte (va incluido), el IVA de su foto (el mismo en todos sus productos) y la
+          // titular en su propia fila, nunca en la foto (la foto la leen todos los lectores de renglones).
+          ...packs.map(p => ({
+            productName: p.name,
+            quantity: 1,
+            unitPrice: p.unitPrice,
+            discountAmount: zero,
+            taxAmount: zero,
+            total: p.lineTotal,
+            ivaTratamiento: p.snapshot.items[0]?.ivaTratamiento ?? null,
+            creditPackId: p.creditPackId,
+            creditPackSnapshot: p.snapshot as unknown as Prisma.InputJsonValue,
+            originSystem: OriginSystem.AVOQADO,
+            externalId: `${i.externalId}-${p.lineIndex}`,
+            sequence: p.lineIndex,
+            creditPackLineTitular: { create: { venueId: i.venueId, customerId: i.customerId! } }, // exigida arriba
+          })),
+        ],
       },
     },
   })
@@ -879,6 +905,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
    * último es la escritura del guardado (nada definitivo la sigue). Sin cuenta, sin cargo y sin canje: los beneficios se aplican al llegar.
    */
   const guardarEnTx = async (tx: Prisma.TransactionClient): Promise<GuardadoCreado> => {
+    // Paquete en el folio (hz:433063d4:D18): un pedido con paquete nunca se guarda para después (su escritor también lo exige).
+    if (traePaquete(input.items)) throw errorDePaquete('PACK_NOT_FOR_LATER')
     const alEscribir = reloj()
     await tx.$queryRaw`SELECT 1 FROM "OnlineOrderingSettings" WHERE "venueId" = ${input.venueId} FOR SHARE`
     const config = await getSettings(input.venueId, tx)
@@ -960,6 +988,17 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
 
     // 3. ¿La tienda está recibiendo pedidos?
     const state = await getAcceptingStatus(input.venueId, now, ajustesSinSesion)
+    // «Nadie» sólo con `=== false` (como `getAcceptingStatus`): un ajuste sin el campo es «Mi equipo». R6/R47: un anónimo sólo
+    // llega aquí en «Nadie» (la tienda se leyó con los mismos ajustes del paso 1).
+    requiresAcceptance = state.config.requiresAcceptance !== false
+    // Paquete en el folio (hz:433063d4:D18): la puerta de verdad (la cotización lo avisa antes, con otra lectura). «Nadie» se decide
+    // con el MISMO valor que nace en el folio; un pedido con paquete se pide ahora y con la clienta de la sesión (su titular).
+    // Rechazos definitivos: se guardan bajo la llave (paso 5).
+    if (traePaquete(input.items)) {
+      if (requiresAcceptance) throw errorDePaquete('PACK_NADIE_ONLY')
+      if (alLlegar) throw errorDePaquete('PACK_NOT_FOR_LATER')
+      if (!customerId) throw errorDePaquete('PACK_NEEDS_SESSION')
+    }
     // Pedir sin caja prendida (§3.3): con `modalidad` la tienda dice qué vio. AL_LLEGAR entra con la MISMA ventana (si no, o si ya no se
     // admite, MODALIDAD_CAMBIO) y salta la exigencia de OPEN; AHORA sin caja viva y con «al llegar» admitido, también MODALIDAD_CAMBIO.
     if (alLlegar || (input.modalidad === 'AHORA' && state.status !== 'OPEN')) {
@@ -975,9 +1014,6 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
         reason: state.reason,
       })
     }
-    // «Nadie» sólo con `=== false` (como `getAcceptingStatus`): un ajuste sin el campo es «Mi equipo». R6/R47: un anónimo sólo
-    // llega aquí en «Nadie» (la tienda se leyó con los mismos ajustes del paso 1).
-    requiresAcceptance = state.config.requiresAcceptance !== false
     if (!state.config.acceptsPayAtPickup) {
       // S8: la tienda vieja abierta en una pestaña muestra este texto ante un código que no conoce. Si la tarjeta SÍ está disponible
       // (misma regla que `paymentModes.cardOnline` de GET /info), le dice qué hacer. El código no cambia.
