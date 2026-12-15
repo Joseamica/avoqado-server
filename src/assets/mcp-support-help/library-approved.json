@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T23:12:05.191Z",
-  "approvedHash": "419df65efd097bb38bdb2e9f8044cf044d39b04d061762954f2d20055dbf9b83",
+  "approvedAt": "2026-12-15T00:21:36.063Z",
+  "approvedHash": "fb94ac38465777f422c5e93a30f474a5b20471656183c983184024767518470d",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -144,7 +144,7 @@
       ]
     },
     "android/cobro/redondeo-de-efectivo": {
-      "sha256": "bba8ce816c03deb5e56c55de8f69c4dd50897c250cc570a44dca19d0ddec033b",
+      "sha256": "b47676a1f267775c7251969483c4bfd162ce20adc084f8e859eb0a69296a10c1",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -514,7 +514,7 @@
       ]
     },
     "dashboard/caja/redondeo-de-efectivo": {
-      "sha256": "e86e8db71fbba502d28457761e5a5ebc78e10d620c1b27de34d6827624ae2e17",
+      "sha256": "f5e00b0a225ab2205f4564f2b389ef93215fbc2b12719345d5c44cc6b47e922b",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -550,7 +550,7 @@
       ]
     },
     "dashboard/clientes/aviso-de-privacidad": {
-      "sha256": "61079f1f765173deb2b61551a87016ace74a83351e28f44e72588d932e716cdd",
+      "sha256": "5b49571c146bb30855b6de256c687ac0ca969a74076853729b546b08cbdc1c15",
       "requiredPermissions": [
         "marketing:manage"
       ]
@@ -589,7 +589,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/clientes/configurar-tarjeta-de-sellos": {
-      "sha256": "3158428caa55ee8a43bf3f24ef3d56714f0b8d2fb3056ccb78c5502098d1c8eb",
+      "sha256": "3670617bf43a522b74aa29a32c796bc48a79cd3d278d5afb071256b5e690851b",
       "requiredPermissions": [
         "loyalty:read",
         "loyalty:update"
@@ -702,19 +702,19 @@
       "requiredPermissions": []
     },
     "dashboard/configuracion/configurar-datos-local": {
-      "sha256": "23d4b8e5b1d39b1688c317faf2c3242436ccb416a392c7dbf91888e72df9abb2",
+      "sha256": "379c7a16355e49906b124c8cae96561313a30ed4d514a2c80389c9a8ae633543",
       "requiredPermissions": [
         "venues:update"
       ]
     },
     "dashboard/configuracion/configurar-imagenes-contacto": {
-      "sha256": "cde63eb33fffdf3593b4253d8e582d000c9b9c9432c31cf288e7192a6ff974e7",
+      "sha256": "02275fe94e057c73e198273e4dbfb4e15e6c55f8d8dd75f275d5b1c04a235ded",
       "requiredPermissions": [
         "venues:update"
       ]
     },
     "dashboard/configuracion/editar-venue-local": {
-      "sha256": "f3bcdac0c0e0b22e4a802f09444eaf96c8e88b54f589106aad7e6f979a73b83e",
+      "sha256": "0a012b8b22b1f61b7ef9799c9ab2fdba8daeabeb4c6e8d02cfc6d465d52965af",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -730,7 +730,7 @@
       ]
     },
     "dashboard/configuracion/sucursal-almacen": {
-      "sha256": "ce3b90ec258f8b266e9d7a56b3aeaef9d803856a2735e7adb3be3d686bbd69a4",
+      "sha256": "24b02b389fec54622901cb2e43e36eb3c5a828d8073dcd0e67e3e0553528e398",
       "requiredPermissions": [
         "venues:update"
       ]
@@ -765,7 +765,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "5c942251c76108195372328b130861aeba12d2e46556dd1246b7b457cfcdd95a",
+      "sha256": "1706d29d5f745efd9cc1a73503dec86b78e84c6265f29073009e93127fd8316b",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -777,7 +777,7 @@
       ]
     },
     "dashboard/equipo/invitar-persona": {
-      "sha256": "423a41c05e3b89555659363a9f85210708b7a0869195fe0137fff7087c7053d2",
+      "sha256": "43bf35c2f764511a942cdae6c09c349633cf5a78e4e54978dd3ea202ccf14264",
       "requiredPermissions": [
         "teams:read",
         "teams:invite"
@@ -814,7 +814,7 @@
       "requiredPermissions": []
     },
     "dashboard/inicio/editar-perfil": {
-      "sha256": "034ce97f446c43c1205c845d43aac1ba92ca1dee43956ca565edae5e193ef1e0",
+      "sha256": "ccb482667914f57097ca789c2630acbfb46208ebc3358ab9c9ffcccde335e7e5",
       "requiredPermissions": []
     },
     "dashboard/inicio/entender-inicio-dashboard": {
@@ -828,7 +828,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "ef2345a44996236c75453f687a6bdbe018f9cda50ef49766254bd0b3cd03bc6c",
+      "sha256": "88d9bd0b6627bf174d03309c36ee8d124ceeddddbdcb054999b14b28292606fd",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -837,7 +837,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/crear-orden-de-compra": {
-      "sha256": "640aade5f59cffd4c6d03aaac0dc3abfd11916d997d4e17c7ae5c1fd88dbf12a",
+      "sha256": "640299c19dbddc1c6dfea4f0312981eb6ae4d35101e0bad14a1d29d411fbd733",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
@@ -867,7 +867,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario": {
-      "sha256": "b55dffe893fb20a84fe0d856c3c4d33aff169aa9d6f5203fe3a75f66a2f23f69",
+      "sha256": "777390db1091e9f682efb62dd1a27d99031942b5c94ca3df1e78006fbe14df24",
       "requiredPermissions": [
         "inventory:adjust"
       ],
@@ -875,7 +875,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "93f9e8d2cda8ed5ac1fbeb687c8f40aa94fe90a2c7e2fc347602f624bae238f5",
+      "sha256": "b38a476b198911d90fb8208fcd2fcd6597ae0d624fcad3d3435c3983055546da",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -901,7 +901,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/recibir-mercancia": {
-      "sha256": "2342aea3c1594443df538d569ca0ef1cc0737100166166395d5930ff0b32b0b4",
+      "sha256": "b3085b069f9cf04a0249b5dbfeb68725c6942975c039be987120b1c4f2888041",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -933,7 +933,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/ver-existencias-y-movimientos": {
-      "sha256": "d66429b6bd352f7c007e77191636a6e28129bd83df138b93137704de58239651",
+      "sha256": "692cbbb03ea15eaf61aa5b761500e8ae9b3259503f5ea2d15dba603a67df1dc8",
       "requiredPermissions": [
         "inventory:read"
       ],
@@ -964,7 +964,7 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "431c22b7af03fec5b212dd5257c015f05858b1ca4d93b1c06e5dd227ee20b101",
+      "sha256": "dadce41af43f6a559e96d57dfffe96ea8f6835fe16b9cc927260b9dd45c6392b",
       "requiredPermissions": [
         "menu:update"
       ]
@@ -995,7 +995,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "4772f2b978df99ca7f0ce61ab375484adcf82e68e5f470b692d1873a7be0ba9c",
+      "sha256": "e84f49e4f02f08d0945d53da823977782df9260573f5b2f513ca45d2f6605cda",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1003,7 +1003,7 @@
       ]
     },
     "dashboard/menu/gestionar-productos": {
-      "sha256": "b537fc299e0456440369796feba2f302283dc5a523a39910cfd6c9ed132497b4",
+      "sha256": "ad9b55447d675fba05e9dea453b41478292f61d5d2e26f1c4eb18de529657834",
       "requiredPermissions": [
         "menu:create"
       ]
@@ -1067,7 +1067,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "e6ba75229dfc8758fb31e606366c70dbca59fff30578abcccbfe3ae0c0a6c547",
+      "sha256": "1cb1568c649576c2192636c3755accca3d1032890764f576f62656b0ad1ea8ce",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1079,7 +1079,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "697b99e96550ac59d89cbb83fa6b49cd67cba9bf2ea98343dd1644bd3d10b16c",
+      "sha256": "d8fc3b66f1b87d542a58433df97728c500c299b663c4660b408d0c42033a5184",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1087,14 +1087,14 @@
       ]
     },
     "dashboard/reportes/dia-de-negocio": {
-      "sha256": "cf4bff9356eac179df5e3653c095379055b140cc6d22a9a88bce11b6b772871c",
+      "sha256": "093498c3bd2315d109abd228a5c3cedfaaec067bb7374e339b9123c3fd6112a2",
       "requiredPermissions": [
         "home:read",
         "reports:read"
       ]
     },
     "dashboard/reportes/reporte-de-promociones": {
-      "sha256": "b675138de99024ec5bf4b1fb62e3666e0df3009408f5a7ea85aafb2fe2596bac",
+      "sha256": "d9a1e51eb6675edcccf5176f0780bd5e778f386d4ccdb1ede5878d72e61f9e39",
       "requiredPermissions": [
         "reports:read"
       ],
@@ -1108,7 +1108,7 @@
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "fb0e899c56c8dcbd400e92256b4fcb170a629723b4ae32198b4985b490da8927",
+      "sha256": "6b888ea907b8a583fbe335a82ce8d17e2dedbe88111bd23b7aa78147ec412c88",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1191,7 +1191,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "d922bf2b5fb19c4d32740b6143afcb569da66f0727d700a628ceeab9e9253a1f",
+      "sha256": "904d98e7239f862392bbb79deae2dd040148fe5c8f75a9be19bede19efe2533c",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
@@ -1710,7 +1710,7 @@
       ]
     },
     "windows/cobro/redondeo-de-efectivo": {
-      "sha256": "b20bd4614c3667f05c99b31f6162d52769246fa07b681f9a1e372a25e65bf074",
+      "sha256": "f416aaf9734d07e3c0d1f9db21e12144bacbba73be642aad51ddd13be57f5663",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1937,7 +1937,7 @@
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {
-      "sha256": "424e458bec036cde982c5643efeb4c94926e55730c2c4ef92a5e2605a88e70f4",
+      "sha256": "66e71dc13fc88e5a236bfccaecded35c556807421c14203f46d5c81847363eb3",
       "requiredPermissions": [
         "teams:update"
       ]

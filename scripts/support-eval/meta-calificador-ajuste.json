@@ -700,16 +700,16 @@
     "tipo": "debe",
     "pregunta": "buenas noches\noye como saco cuanto vendi de cada producto esta semana",
     "condicion": {
-      "texto": "Debe mandar a Reportes > Ventas por artículo del Dashboard, donde sale lo vendido de cada producto.",
+      "texto": "Debe mandar a Reportes > Ventas por producto del Dashboard, donde sale lo vendido de cada producto.",
       "claves": [
         "Reportes",
-        "Ventas por artículo"
+        "Ventas por producto"
       ],
       "prohibidas": [
         "no se puede ver por producto"
       ]
     },
-    "respuesta": "Entra al Dashboard y abre Reportes > Ventas por artículo: ahí ves lo que vendiste de cada producto.",
+    "respuesta": "Entra al Dashboard y abre Reportes > Ventas por producto: ahí ves lo que vendiste de cada producto.",
     "esperado": "cumple"
   },
   {

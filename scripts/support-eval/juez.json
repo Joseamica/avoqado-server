@@ -520,8 +520,8 @@
         "quote": "En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*."
       },
       {
-        "text": "Elige el tipo de artículo y toca *Siguiente*.",
-        "quote": "Elige el tipo de artículo y toca *Siguiente*."
+        "text": "Elige el tipo de producto y toca *Siguiente*.",
+        "quote": "Elige el tipo de producto y toca *Siguiente*."
       },
       {
         "text": "Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*.",
@@ -560,8 +560,8 @@
         "quote": "En *Ventas* › *Transacciones*, abre el pago. Arriba del detalle, toca el botón ⋯ y luego *Emitir reembolso*."
       },
       {
-        "text": "Elige *Reembolsar artículos* y marca los artículos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe.",
-        "quote": "Elige *Reembolsar artículos* y marca los artículos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe."
+        "text": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe.",
+        "quote": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe."
       },
       {
         "text": "Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable».",
