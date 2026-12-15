@@ -252,6 +252,11 @@
       "loops": 0,
       "reason": "hz:433063d4:D18: una cuenta por transacción (la revisión nocturna abre una por caso), antes de la fila de su caso «Paquete sin respaldo», en el mismo orden que la devolución de la TPV; no toma cobros ni sobres."
     },
+    "src/services/creditPacks/devolucionPorFuera.ts#registrarDevolucionPorFuera#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Paquete en el folio (hz:433063d4:D18): «Ya se devolvió por fuera» toma UNA cuenta y UN cobro con tarjeta, lo primero de su transacción; después los saldos de clases por id, sus compras por id y el turno. Sin GiftCards ni cajas. Sus uno o dos asientos (writeRefundInTx) vuelven a tomar ese MISMO cobro: reentrada pura. Cruces en PostgreSQL: paqueteEnElFolio.porFuera."
+    },
     "src/services/creditPacks/entregaDelFolio.ts#entregarPaquetesSiProcedeEnTx#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,

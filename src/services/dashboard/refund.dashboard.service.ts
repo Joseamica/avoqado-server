@@ -426,6 +426,19 @@ export async function devolucionesDeLaCuentaEnTx(tx: Prisma.TransactionClient, v
   return filas.map(f => f.id)
 }
 
+/**
+ * hz:433063d4:D18: quien confirma en la puerta tiene que haber visto las devoluciones de la cuenta tal como están. Si otro gerente, la TPV o
+ * el POS devolvió algo mientras la hoja estaba abierta, se revisa antes de seguir.
+ */
+export async function exigirDevolucionesVistasEnTx(
+  tx: Prisma.TransactionClient,
+  p: { venueId: string; orderId: string; devolucionesDelFolioVistas: string[] },
+): Promise<void> {
+  const actuales = await devolucionesDeLaCuentaEnTx(tx, p.venueId, p.orderId)
+  const vistas = new Set(p.devolucionesDelFolioVistas)
+  if (actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
+}
+
 export interface RefundableLine {
   id: string
   orderPromotionId: string | null
@@ -1440,14 +1453,13 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
         // Same original-payment lock as every refund channel: the second caller sees the first commit.
         const replayResult = await existingAttempt(tx)
         if (replayResult) return { replayResult }
-        // hz:433063d4:D18: antes que cualquier otra regla, la puerta exige ver las devoluciones de la cuenta tal como están: si otro
-        // gerente, la TPV o el POS devolvió algo mientras la hoja estaba abierta, se revisa (y una segunda confirmación nunca entra
-        // como «Devolver más»).
-        if (input.paquete) {
-          const actuales = await devolucionesDeLaCuentaEnTx(tx, input.venueId, cobro.original.orderId)
-          const vistas = new Set(input.paquete.devolucionesDelFolioVistas)
-          if (actuales.length !== vistas.size || actuales.some(id => !vistas.has(id))) throw errorDePaquete('PACK_NEW_REFUND')
-        }
+        // hz:433063d4:D18: antes que cualquier otra regla (así una segunda confirmación nunca entra como «Devolver más»).
+        if (input.paquete)
+          await exigirDevolucionesVistasEnTx(tx, {
+            venueId: input.venueId,
+            orderId: cobro.original.orderId,
+            devolucionesDelFolioVistas: input.paquete.devolucionesDelFolioVistas,
+          })
         // S10 (I1): lo que cambia entre el envío y el reenvío, ya con el cobro bloqueado y la llave reconocida.
         await input.reglasBajoCandado?.(tx, cobro)
         // Pedidos en línea fase 2: bajo el candado del cobro, el de Stripe de un pedido con tarjeta sólo sale por Pedidos en línea.

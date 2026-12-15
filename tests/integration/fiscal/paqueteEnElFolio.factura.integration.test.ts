@@ -17,6 +17,7 @@ jest.mock('@/communication/sockets', () => ({
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn(async () => undefined) }))
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
+import { registrarDevolucionPorFuera } from '@/services/creditPacks/devolucionPorFuera'
 import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
 import { devolverPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { cancelCfdi, issueCfdiForOrder } from '@/services/fiscal/cfdi.service'
@@ -392,6 +393,52 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     // «Devolver más» (cantidad 0 en su renglón) acredita lo suyo por el mismo renglón.
     expect((await nota(await devolver(o, renglonDelPaquete(o).id, 30000))).status).toBe('STAMPED')
     expect(conceptosDeLaNota(1)).toEqual([expect.objectContaining({ unitPriceCents: 30000, taxes: EXENTO })])
+  })
+
+  it('«Ya se devolvió por fuera» de paquete $1,000 + lo demás $50 + propina $20 → dos asientos, uno por renglones y otro por importe, y la nota y la factura los leen', async () => {
+    const folioConPropina = async () => {
+      const o = await folio([shake, paqueteExento])
+      const pago = await prisma.payment.findFirstOrThrow({ where: { orderId: o.id, type: 'REGULAR' } })
+      await prisma.payment.update({ where: { id: pago.id }, data: { tipAmount: 20 } })
+      const porFuera = () =>
+        registrarDevolucionPorFuera({
+          venueId: venueId!,
+          orderId: o.id,
+          staffId,
+          idempotencyKey: randomUUID(),
+          paymentId: pago.id,
+          devolucionesDelFolioVistas: [],
+          receiptNumber: 'BANCO-17',
+          description: null,
+          paquetes: [{ orderItemId: renglonDelPaquete(o).id, amountCents: 100000, clasesVistas: [], movimientosVistos: 0 }],
+          loDemasCents: 5000,
+          propinaCents: 2000,
+        })
+      return { o, porFuera }
+    }
+    /** El paquete, exento y por su renglón; lo demás, al 16 % que le queda a la venta; la propina nunca estuvo en la factura. */
+    const exigirSusNotas = () => {
+      expect(provider.createCreditNote).toHaveBeenCalledTimes(2)
+      expect(conceptosDeLaNota(0)).toEqual([expect.objectContaining({ unitPriceCents: 100000, taxes: EXENTO })])
+      expect(conceptosDeLaNota(1)).toEqual([expect.objectContaining({ unitPriceCents: 5000, taxes: IVA_16 })])
+    }
+
+    // Ya facturada: la nota de cada asiento.
+    const facturada = await folioConPropina()
+    expect((await facturar(facturada.o.id)).status).toBe('STAMPED')
+    const { refundPaymentIds } = await facturada.porFuera()
+    expect(refundPaymentIds).toHaveLength(2)
+    for (const id of refundPaymentIds) expect((await nota(id)).status).toBe('STAMPED')
+    exigirSusNotas()
+
+    // Se factura después: los dos asientos se leen y cada uno sale con su nota, sola.
+    provider.createCreditNote.mockClear()
+    provider.createInvoice.mockClear()
+    const sinFactura = await folioConPropina()
+    await sinFactura.porFuera()
+    expect((await facturar(sinFactura.o.id)).status).toBe('STAMPED')
+    expect((await prisma.cfdi.findFirstOrThrow({ where: { orderId: sinFactura.o.id, type: 'INGRESO' } })).totalCents).toBe(110000)
+    exigirSusNotas()
   })
 
   it('en cadena: la TPV devuelve $700 por importe (shake $100 + dos paquetes de $1,000 con IVA distinto) y se timbra su nota → «El negocio absorbe» → «Devolver paquete» de $1,000 → la topan sólo el cobro, el renglón y lo que conserva la cuenta; su nota sale por el renglón del paquete, o detenida con su motivo si no cabe, como hoy', async () => {

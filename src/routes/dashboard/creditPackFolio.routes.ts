@@ -6,7 +6,7 @@ import { Router } from 'express'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { validateRequest } from '../../middlewares/validation'
 import * as controller from '../../controllers/dashboard/creditPackFolio.controller'
-import { refundPackInFolioSchema } from '../../schemas/dashboard/creditPack.schema'
+import { externalRefundInFolioSchema, refundPackInFolioSchema } from '../../schemas/dashboard/creditPack.schema'
 
 const router = Router({ mergeParams: true })
 
@@ -20,6 +20,15 @@ router.post(
   checkPermission('creditPacks:delete'),
   validateRequest(refundPackInFolioSchema),
   controller.refundPackInFolio,
+)
+
+// «Ya se devolvió por fuera»: no mueve dinero, pero también retira clases. Los mismos dos permisos.
+router.post(
+  '/external-refund',
+  checkPermission('payments:refund'),
+  checkPermission('creditPacks:delete'),
+  validateRequest(externalRefundInFolioSchema),
+  controller.recordExternalRefundInFolio,
 )
 
 export default router

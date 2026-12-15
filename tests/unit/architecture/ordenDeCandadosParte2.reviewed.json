@@ -637,6 +637,10 @@
       "etiqueta": "recalcularCasoDelPaqueteEnDb",
       "cantidad": 1
     },
+    "src/services/creditPacks/devolucionPorFuera.ts#registrarDevolucionPorFuera": {
+      "etiqueta": "registrarDevolucionPorFuera",
+      "cantidad": 1
+    },
     "src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete": {
       "etiqueta": "revisarCasosVencidosDelPaquete",
       "cantidad": 1
