@@ -294,6 +294,24 @@ describe('seatReconciliation.service', () => {
       expect(contratosNuevosQueMandan.mock.invocationCallOrder.at(-1)).toBeLessThan(lecturaDeLaEleccion)
     })
 
+    // Codex b1b r27 #1: como develop, «Quién se queda» se limpia ANTES de la bitácora (un guardado de la dueña en ese momento espera la
+    // fila y queda).
+    it('🔴 limpia «Quién se queda» antes de escribir la bitácora del recorte', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'a']))
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.MANAGER, null),
+        seat('b', StaffRole.WAITER, null),
+      ])
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+      await executeSeatReconciliation('venue_1')
+      const limpia = prismaMock.venue.update.mock.invocationCallOrder[0]
+      const bitacora = prismaMock.activityLog.create.mock.invocationCallOrder[0]
+      expect(limpia).toBeDefined()
+      expect(bitacora).toBeDefined()
+      expect(limpia).toBeLessThan(bitacora)
+    })
+
     it('explicit selection: deactivates exactly the non-kept seats (flagged for re-upgrade), never an OWNER, then clears the field', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'a']))
       prismaMock.staffVenue.findMany.mockResolvedValue([

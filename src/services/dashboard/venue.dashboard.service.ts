@@ -85,7 +85,7 @@ import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaL
 import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
-import { topeDeUsuarios } from '../access/seatCap.service'
+import { lockSeatCap, topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1310,6 +1310,9 @@ export async function convertDemoVenue(
       // Codex b1b r25 #2: ya sin Stripe y antes de borrar nada, la ficha de quien convierte (la llave de la bitácora y de la PRUEBA la
       // pide al final): un «Eliminar usuario» de esa persona espera esta conversión en vez de cruzarse con su borrado de la demo.
       await tx.$queryRaw`SELECT 1 FROM "Staff" WHERE "id" = ${staffId} FOR KEY SHARE`
+      // Codex b1b r27 #2: y el tope de usuarios ANTES de posiciones y de la fila del negocio (sin las filas de las invitaciones): el
+      // recorte del fin del Pro de esta misma demo espera a la conversión y lee el tope de la prueba ya confirmada.
+      await lockSeatCap(tx, [venueId])
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)
@@ -1318,8 +1321,8 @@ export async function convertDemoVenue(
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datosDeLaConversion() })
       if (cas.count !== 1) throw negocioYaConvertido()
       // D8 paradas 6 y 7 «A»: el equipo al tope de la prueba, aquí mismo (C2: la demo era sin límite; el dueño se queda y quien no cabe
-      // se apaga con `deactivatedBySeatCap`), sin el tope ni las invitaciones (Codex b1b r21–r22: se cruzaban con invitar, aceptar y
-      // borrar la demo). La invitación que alguien acepte en este mismo segundo la recorta el vigilante en su siguiente pasada (≤5 min).
+      // se apaga con `deactivatedBySeatCap`), sin las filas de las invitaciones (Codex b1b r21–r22: se cruzaban con aceptar y borrar la
+      // demo). Lo que alguien tenga tomado en este mismo segundo lo recorta el vigilante en su siguiente pasada (≤5 min).
       // Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13).
       const tope = await topeDeUsuarios(venueId, new Date(), tx)
       if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope, sinEsperar: true })

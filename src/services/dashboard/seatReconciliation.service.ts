@@ -320,10 +320,11 @@ export async function executeSeatReconciliation(
         ? pending.keepStaffVenueIds
         : []
     // D8 parada 7: las invitaciones que alguien esté aceptando se esperan, como develop.
-    const result = await ajustar(tx, venueId, cap, keep, 'esperar')
-
-    // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op.
-    if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
+    // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op. Before the audit row, as develop: a
+    // selection the owner saves meanwhile waits for this row and is kept (Codex b1b r27 #1).
+    const result = await ajustar(tx, venueId, cap, keep, 'esperar', async () => {
+      if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
+    })
     return { cap, ...result }
   })
 
@@ -339,7 +340,7 @@ export async function executeSeatReconciliation(
  * FOR UPDATE and `lockSeatCap`, and passes the cap it just re-read. Uses ONLY the selection it receives (this change's),
  * never another change's `pendingSeatReconciliation`; without one, today's automatic rule (owner, then the most recent).
  * `cap` null = unlimited: nobody is touched. Audits inside the transaction. Returns how many were deactivated.
- * `sinEsperar` (D8 parada 7, la conversión de la demo con prueba): quien llama NO tiene ni las invitaciones ni el tope; la invitación
+ * `sinEsperar` (D8 parada 7, la conversión de la demo con prueba): quien llama NO tiene las invitaciones (sí el tope); la invitación
  * que alguien esté aceptando se salta sin 409 y la recorta el vigilante en su siguiente pasada.
  */
 export async function ajustarEquipoEn(
@@ -367,7 +368,15 @@ type InvitacionesTomadas = 'esperar' | 'saltarYRepetir' | 'saltar'
  *      (never logged in first).
  * Deactivated = active:false + deactivatedBySeatCap, so a re-upgrade brings exactly them back. Nothing is deleted.
  */
-async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: number, keep: string[], tomadas: InvitacionesTomadas) {
+async function ajustar(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  cap: number,
+  keep: string[],
+  tomadas: InvitacionesTomadas,
+  /** Codex b1b r27 #1: lo que develop escribe ANTES de la bitácora (limpiar «Quién se queda»). */
+  antesDeLaBitacora?: () => Promise<void>,
+) {
   const rows = await getCapCountingStaffVenues(venueId, tx)
   const owners = rows.filter(r => r.role === StaffRole.OWNER)
   const others = rows.filter(r => r.role !== StaffRole.OWNER)
@@ -423,6 +432,7 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
   const revoked =
     tomadas === 'esperar' ? await revocarComoDevelop(tx, venueId, seatsLeft) : await revocarSinEsperar(tx, venueId, seatsLeft, tomadas)
 
+  await antesDeLaBitacora?.()
   if (deactivated > 0 || revoked.count > 0) {
     await writeLegacyActivityAuditTx(tx, {
       venueId,
