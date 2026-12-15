@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T18:12:02.802Z",
-  "approvedHash": "867e80f2ece045bc4163f84106f4b897a8686f6c1db198a2d12e249b11e0324a",
+  "approvedAt": "2026-12-15T18:19:10.885Z",
+  "approvedHash": "e3d690f45ba06b8d8467609bb573c7ac7b18534f416de2556beb45c9e11c8384",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -802,7 +802,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/facturas/productos-con-clave-generica-del-sat": {
-      "sha256": "385ea5a44f2918ae81967c810af9e601ef78978e149780972cbc3c0ea48dd638",
+      "sha256": "49f1bfe7f94a7606b4e485cdc8de9f8f3858468cd1bea067dc49efeca8ae5fbd",
       "requiredPermissions": [
         "cfdi:view",
         "menu:read",

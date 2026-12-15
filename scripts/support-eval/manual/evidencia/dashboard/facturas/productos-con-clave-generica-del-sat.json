@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "fdd5c7cb4530f369cc5ff4e71040f1807c355bb4",
+  "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4",
   "version": "develop (rama feat/aviso-productos-sin-clave-sat)",
   "pasos": [
     {
@@ -116,7 +116,7 @@
       "paso": 5,
       "archivo": "src/locales/es/cfdi.json",
       "linea": 29,
-      "cita": "\"enSuFicha\": \"{{count}} la tienen escrita en su propia ficha y ésa gana a la de la categoría; en la ficha de cada uno toca «Configurar Inventario» y cámbiala en «Datos fiscales (CFDI)» (si es una variante, como una talla, en la ficha de su familia):\","
+      "cita": "\"enSuFicha\": \"{{count}} la tienen escrita en su propia ficha y ésa gana a la de la categoría; cámbiala en «Configurar Inventario» › «Datos fiscales (CFDI)» de cada uno o, si es una variante (una talla, un color), con «Abrir» y el nombre de su familia:\","
     },
     {
       "paso": 5,
@@ -159,6 +159,48 @@
       "archivo": "src/locales/es/common.json",
       "linea": 45,
       "cita": "\"save\": \"Guardar\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Menu/Products/productId.tsx",
+      "linea": 623,
+      "cita": "<VariantNotice"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 15,
+      "cita": "\"aviso\": \"«{{name}}» es una variante de «{{familia}}». El nombre, la categoría, la foto, los extras, la impresora y las claves SAT se cambian en «{{familia}}». Aquí cambias su precio, SKU, código de barras y existencias.\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/features/product-variants/components/VariantNotice.tsx",
+      "linea": 28,
+      "cita": "{t('variante.abrir', { familia })}"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 16,
+      "cita": "\"abrir\": \"Abrir «{{familia}}»\","
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Menu/Products/components/GroupParentForm.tsx",
+      "linea": 349,
+      "cita": "<p className=\"text-sm font-medium\">{tCfdi('satKeys.sectionTitle')}</p>"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Menu/Products/components/GroupParentForm.tsx",
+      "linea": 405,
+      "cita": "{t('padre.guardar')}"
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/variants.json",
+      "linea": 145,
+      "cita": "\"guardar\": \"Guardar cambios\","
     }
   ],
   "permisos": [
@@ -206,6 +248,21 @@
       "ruta": "La factura global siempre usa la clave genérica",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 23
+    },
+    {
+      "ruta": "En la ficha de una variante la clave del SAT sale en gris: se cambia en su familia",
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2744
+    },
+    {
+      "ruta": "En la familia la clave sale en gris sin el plan de variantes resuelto (la lectura del plan pide «Ver panel de inicio») o sin editar el menú",
+      "archivo": "src/pages/Menu/Products/components/ProductGroupDialog.tsx",
+      "linea": 46
+    },
+    {
+      "ruta": "«Ver panel de inicio»",
+      "archivo": "src/locales/es/settings.json",
+      "linea": 453
     }
   ],
   "aparato": {

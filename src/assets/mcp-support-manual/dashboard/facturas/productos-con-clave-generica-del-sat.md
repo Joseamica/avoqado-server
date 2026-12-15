@@ -12,7 +12,7 @@ featureCode: CFDI
 gateKind: FEATURE
 money: false
 sourceRepo: avoqado-web-dashboard
-sourceRef: fdd5c7cb4530f369cc5ff4e71040f1807c355bb4
+sourceRef: d0a5b477285a60b0a7ff248486f82a340bce8fa4
 browserTested: 2026-12-15
 keywords:
   - 01010101
@@ -37,6 +37,7 @@ El aviso sale en *Facturación* › *Facturas* sólo si el plan incluye facturac
 3. En *Datos fiscales (CFDI)*, en *Clave de producto SAT por defecto*, busca la clave de lo que vende esa categoría y elígela.
 4. Toca *Guardar*. Sale «Categoría guardada»; al volver a *Facturas*, el aviso baja o se quita.
 5. Si el aviso nombra productos que «la tienen escrita en su propia ficha», toca cada uno, toca *Configurar Inventario*, cámbiala en *Datos fiscales (CFDI)* y toca *Guardar*.
+6. Si la ficha dice que es una variante (una talla, un color), toca *Abrir* con el nombre de su familia, cámbiala en *Datos fiscales (CFDI)* y toca *Guardar cambios*.
 
 ## Problemas frecuentes
 
@@ -44,6 +45,6 @@ El aviso sale en *Facturación* › *Facturas* sólo si el plan incluye facturac
 - Las facturas ya emitidas no cambian: la clave nueva sale en las siguientes.
 - Nada se pone solo. Si el aviso sugiere una clave (por ejemplo, «Servicios de cafetería»), es sólo una sugerencia según el giro: lo que se vende como mercancía lleva su propia clave.
 - Si el aviso no trae ligas y dice «Pídele a quien administra el menú que la ponga.», a tu usuario le falta permiso para editar el menú.
-- Si el producto es una variante (una talla, un color), su ficha dice «se cambian en» su familia: toca *Abrir* con el nombre de la familia y cambia ahí la clave. Si sale en gris, el plan no incluye variantes o a tu usuario le falta permiso; pídeselo a quien administra el panel.
+- Si en la familia la clave sale en gris, recarga la página. Si sigue en gris, puede ser que el plan no incluya variantes o que a tu usuario le falte el permiso «Ver panel de inicio»; pídeselo a quien administra el panel.
 - Si regresas a *Facturas* mientras todavía dice «Guardando...», el aviso puede enseñar unos segundos el número de antes; se corrige solo cuando termina de guardar.
 - Si no ves el aviso, puede que no haya productos con la clave genérica, que el plan no incluya facturación o que no se haya podido revisar en ese momento: recarga la página para que vuelva a contar.
