@@ -7,7 +7,7 @@ task: bloqueo-de-pantalla
 requiredPermissions: []
 versionMin: 2.25.67
 sourceRepo: avoqado-android
-sourceRef: 8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b
+sourceRef: 7606ebf9a17f1083348e296f5a7103f8f4588dfa
 keywords:
   - bloqueo de pantalla
   - se bloquea la pantalla
@@ -25,6 +25,8 @@ keywords:
   - cerrar sesión
   - desbloquear con la huella
   - pon tu dedo o escribe tu PIN
+  - el teclado no escribe el PIN
+  - no puedo escribir el PIN con el teclado
 ---
 
 ## Antes de empezar
@@ -36,13 +38,13 @@ Viene apagado y está en todos los planes. Sólo un administrador o propietario 
 1. Para prenderlo: en *Más*, abre *Ajustes* y, en *Este aparato*, *Bloqueo de pantalla*. Prende *Bloquear la pantalla con PIN* y elige en *Se bloquea después de* 1, 2, 5 o 10 min.
 2. Si arriba sale «El bloqueo de pantalla está prendido: escribe tu PIN para activarlo en este aparato», da clic en *Escribir PIN*, escribe tu PIN y da clic en *Activar*. Desde ahí el aparato ya se tapa.
 3. Si nadie la toca ese tiempo, la caja se tapa con «Pantalla bloqueada» y «Escribe tu PIN». No se tapa con un cobro abierto, una ventana abierta, una cuenta con abono o la máquina de efectivo cobrando.
-4. Quien tiene la sesión (la pantalla dice «Ahora está a nombre de …») escribe su PIN y da clic en *Entrar*, o pone su dedo si arriba dice «Pon tu dedo o escribe tu PIN»: sigue donde estaba.
-5. Otra persona puede escribir su propio PIN y dar clic en *Entrar*, o poner su dedo: el aparato queda a su nombre y con sus permisos, igual que con *Cambiar usuario*.
+4. Quien tiene la sesión (la pantalla dice «Ahora está a nombre de …») escribe su PIN, con el teclado de la pantalla o con el de la computadora, y da clic en *Entrar* (o Enter), o pone su dedo si arriba dice «Pon tu dedo o escribe tu PIN»: sigue donde estaba.
+5. Otra persona puede escribir su propio PIN y dar clic en *Entrar* (o Enter), o poner su dedo: el aparato queda a su nombre y con sus permisos, igual que con *Cambiar usuario*.
 6. Para salir del todo, da clic en *Cerrar sesión*, abajo; siempre está a la vista.
 
 ## Problemas frecuentes
 
-- Con la caja tapada, el teclado de la computadora y la pistola no hacen nada (tampoco Esc ni los atajos): el PIN se escribe en el teclado de la pantalla.
+- Con la caja tapada, la pistola, Esc y los atajos de la caja no hacen nada: lo que lea la pistola no llega al PIN ni al carrito. Si el teclado de la computadora tampoco escribe el PIN, la caja tiene una versión anterior: escríbelo con clic en el teclado de la pantalla y actualiza la caja.
 - Si aparece «PIN incorrecto», vuelve a escribirlo.
 - Si con el dedo sale «Hola, {nombre}. Primera vez con tu huella en esta caja: escribe tu PIN», escribe tu PIN y da clic en *Entrar*: desde ahí tu dedo entra solo en esta computadora.
 - Si aparece «No pude usar tu huella: escribe tu PIN», cambiaron tu PIN o quitaron tu huella: escribe tu PIN de ahora.

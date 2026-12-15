@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T19:59:38.495Z",
-  "approvedHash": "e0dd62d482845b2ff26d56080e37204f3d221c775244501eb28daaef0a2febed",
+  "approvedAt": "2026-12-15T22:16:50.726Z",
+  "approvedHash": "d883b296e27e40010fd7b151401a1b9b5cb03cfafd67a3164bb0f1de7a2d463d",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1918,7 +1918,7 @@
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
-      "sha256": "cb04734f6910e8436d7f05d6d6b1a2236cc9c6530b5b7c49e0916676b8b09124",
+      "sha256": "7382ea79fbcb97afe57af9a149c3ff29506ff7639b134152448f22621dc0249e",
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
