@@ -1569,14 +1569,23 @@ export async function resendInvitation(
   const newExpirationDate = new Date()
   newExpirationDate.setUTCDate(newExpirationDate.getUTCDate() + 7)
 
-  // Update invitation with new expiration date and attempt count
-  await prisma.invitation.update({
-    where: { id: invitationId },
-    data: {
-      expiresAt: newExpirationDate,
-      attemptCount: invitation.attemptCount + 1,
-      lastAttemptAt: new Date(),
-    },
+  // Update invitation with new expiration date and attempt count. Una invitación VENCIDA no ocupa lugar del plan y reenviarla
+  // se lo vuelve a ocupar: se cuenta bajo el candado del tope, como invitar (hz:6aeee04e:D1). Se vuelve a leer con el candado
+  // (otro «Reenviar» pudo revivirla mientras tanto) y no se cuenta a sí misma. Una vigente ya tenía su lugar: pasa sin contar.
+  await prisma.$transaction(async tx => {
+    await lockSeatCap(tx, [venueId])
+    const ahora = await tx.invitation.findFirst({ where: { id: invitationId, venueId }, select: { expiresAt: true, role: true } })
+    if (ahora && ahora.expiresAt <= new Date() && ahora.role !== StaffRole.SUPERADMIN) {
+      await assertCanAddSeat(venueId, { excludeInvitationId: invitationId })
+    }
+    await tx.invitation.update({
+      where: { id: invitationId },
+      data: {
+        expiresAt: newExpirationDate,
+        attemptCount: invitation.attemptCount + 1,
+        lastAttemptAt: new Date(),
+      },
+    })
   })
 
   // Send email again

@@ -500,6 +500,39 @@ function nadaEscritoEnSucursales() {
   expect(prismaMock.staffVenue.update).not.toHaveBeenCalled()
 }
 
+describe('PATCH .../team/:staffId/venues — el tope de usuarios del plan (hz:6aeee04e:D1)', () => {
+  const tiendaBLlena = () => {
+    // assertCanAddSeatsBulk lee las sucursales por id: B no exenta, sin plan de pago, 2 de 2.
+    const deFabrica = prismaMock.venue.findMany.getMockImplementation()
+    prismaMock.venue.findMany.mockImplementation(((args: any) =>
+      args?.where?.id?.in
+        ? Promise.resolve([{ id: VB, seatCapExempt: false, organization: { seatCapExempt: false } }])
+        : deFabrica?.(args)) as any)
+    prismaMock.venueFeature.findMany.mockResolvedValue([])
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 2 } }] as any)
+    prismaMock.invitation.groupBy.mockResolvedValue([] as any)
+  }
+
+  it('darle a un cajero la tienda B llena → 403 SEAT_CAP_REACHED y no se le da', async () => {
+    tiendaBLlena()
+    const res = await cambiarSucursales('gerente', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('SEAT_CAP_REACHED')
+    expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
+    expect(bitacora('VENUE_ASSIGNED')).toEqual([])
+  })
+
+  it('regresión: con lugar en B, se le da', async () => {
+    tiendaBLlena()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)
+    const res = await cambiarSucursales('gerente', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalled()
+  })
+})
+
 describe('PATCH .../team/:staffId/venues — el piso', () => {
   it.each(EL_PISO)('🔴 %s no le cambia las sucursales a nadie: 403 y nada escrito', async (_l, userId) => {
     const res = await cambiarSucursales(userId, 'promotor', [])

@@ -358,9 +358,10 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1', staffId: STAFF_ID } as any)
       // La persona sigue activa: desde la ronda 7 la ruta no le devuelve sucursales a alguien dado de baja.
       prismaMock.staff.findUnique.mockResolvedValue({ id: STAFF_ID, active: true } as any)
+      // Exentas del tope de usuarios (desde hz:6aeee04e:D1 darle sucursales lo cuenta; el tope se prueba en equipoDeLaOrg).
       prismaMock.venue.findMany.mockResolvedValue([
-        { id: VENUE_A, name: 'BAE CANDILES' },
-        { id: VENUE_B, name: 'BAE QUINTANA' },
+        { id: VENUE_A, name: 'BAE CANDILES', seatCapExempt: true },
+        { id: VENUE_B, name: 'BAE QUINTANA', seatCapExempt: true },
       ] as any)
       prismaMock.timeEntry.findMany.mockResolvedValue([] as any)
       prismaMock.shift.findMany.mockResolvedValue([] as any)

@@ -22,6 +22,7 @@ import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 
 const router = Router({ mergeParams: true })
 
@@ -756,8 +757,8 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
           SELECT "isActive" FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
           FOR SHARE`
         if (!miembro?.isActive) return 'YA_NO_ES_MIEMBRO' as const
-        const tomarFichas = () => tx.$queryRaw<Array<{ id: string; role: StaffRole }>>`
-          SELECT sv.id, sv.role FROM "StaffVenue" sv
+        const tomarFichas = () => tx.$queryRaw<Array<{ id: string; role: StaffRole; active: boolean; venueId: string }>>`
+          SELECT sv.id, sv.role, sv.active, sv."venueId" FROM "StaffVenue" sv
           JOIN "Venue" v ON v.id = sv."venueId"
           WHERE sv."staffId" = ${staffId} AND v."organizationId" = ${orgId}
           ORDER BY sv.id
@@ -772,6 +773,16 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
         }
         // Fuera del SUPERADMIN, nunca una ficha SUPERADMIN, prendida o apagada (D4 y D1, Codex r4).
         if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
+        // Prender ocupa un lugar del plan en cada sucursal donde estaba apagada: se cuenta bajo el candado del tope, como invitar y
+        // «Activo» de la ficha (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se prende ninguna.
+        // ponytail: el candado del tope se toma después de las fichas (los demás lo toman antes); un cruce sale 40P01 y se repite.
+        if (active) {
+          const ganan = fichas.filter(f => !f.active && f.role !== StaffRole.SUPERADMIN).map(f => f.venueId)
+          if (ganan.length) {
+            await lockSeatCap(tx, ganan)
+            await assertCanAddSeatsBulk(ganan)
+          }
+        }
         // Prender o apagar a mano quita la marca de «suspendida por cupo» (como «Equipo» de la sucursal): si no, al volver a un plan
         // de pago esa sucursal le devolvía el acceso a quien la dueña dio de baja (Codex r5 de D9).
         const { count } = await tx.staffVenue.updateMany({
@@ -938,14 +949,26 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // upsert no lo repone (no puede: no sabe cuál era, y adivinar uno sería peor). El PIN
     // no se inventa aquí — se REPORTA, para que la pantalla lo pida en el momento en vez de
     // dejar una membresía muda con la que nadie puede entrar a la terminal.
+    // Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado del tope, como invitar
+    // (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
+    const filas = await prisma.$transaction(async tx => {
+      await lockSeatCap(tx, toAdd)
+      if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(toAdd)
+      const escritas = []
+      for (const addVenueId of toAdd) {
+        escritas.push(
+          await tx.staffVenue.upsert({
+            where: { staffId_venueId: { staffId, venueId: addVenueId } },
+            update: { active: true, role: defaultRole },
+            create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+          }),
+        )
+      }
+      return escritas
+    })
     const addedWithoutPin: Array<{ venueId: string; venueName: string }> = []
-    for (const addVenueId of toAdd) {
-      const fila = await prisma.staffVenue.upsert({
-        where: { staffId_venueId: { staffId, venueId: addVenueId } },
-        update: { active: true, role: defaultRole },
-        create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-      })
-
+    for (const [i, addVenueId] of toAdd.entries()) {
+      const fila = filas[i]
       const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
       if (!fila?.pin) {
         addedWithoutPin.push({ venueId: addVenueId, venueName })

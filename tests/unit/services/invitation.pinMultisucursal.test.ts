@@ -150,6 +150,31 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     expect(pinEscrito('venue-2')).toBeNull()
   })
 
+  it('hz:6aeee04e:D1: «a todas» que prende una ficha apagada en OTRA sucursal cuenta ese lugar del plan', async () => {
+    const { lockSeatCap, assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    mockInvitationPermissions = { inviteToAllVenues: true }
+    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }, { id: 'venue-3' }])
+    mockStaffVenueFindMany.mockResolvedValue([
+      fila('venue-1', { active: false }), // la principal: su invitación ya reservaba el lugar
+      fila('venue-2', { active: false }), // otra sucursal: vuelve a ocupar uno
+      fila('venue-3'), // ya activa: no cambia nada
+    ])
+    await aceptar()
+    expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-2'])
+    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-2'], { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-1' })
+  })
+
+  it('hz:6aeee04e:D1: con esa otra sucursal llena, no se acepta nada (403 del tope, ninguna ficha escrita)', async () => {
+    const { assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    const { ForbiddenError } = jest.requireActual('../../../src/errors/AppError')
+    assertCanAddSeatsBulk.mockRejectedValueOnce(new ForbiddenError('Llegaste al límite', 'SEAT_CAP_REACHED'))
+    mockInvitationPermissions = { inviteToAllVenues: true }
+    mockVenueFindMany.mockResolvedValue([{ id: 'venue-1' }, { id: 'venue-2' }])
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1'), fila('venue-2', { active: false })])
+    await expect(aceptar()).rejects.toMatchObject({ code: 'SEAT_CAP_REACHED' })
+    expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()
+  })
+
   it('(e) principal con PIN nuevo: se escribe', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
     await aceptar('9090')

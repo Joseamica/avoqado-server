@@ -30,6 +30,8 @@ import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCambiaAjustesDeLaOrg.middleware'
 import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from '../../services/access/supervisorDeLaOrganizacion'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
+import { StaffRole } from '@prisma/client'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 
 // mergeParams: true allows access to :venueId from parent route
@@ -1050,14 +1052,20 @@ router.patch(
       })
       if (rechazo) return res.status(rechazo.status).json(rechazo.body)
 
-      // Add new venue assignments
+      // Add new venue assignments. Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado
+      // del tope, como invitar (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
+      await prisma.$transaction(async tx => {
+        await lockSeatCap(tx, toAdd)
+        if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(toAdd)
+        for (const addVenueId of toAdd) {
+          await tx.staffVenue.upsert({
+            where: { staffId_venueId: { staffId, venueId: addVenueId } },
+            update: { active: true, role: defaultRole },
+            create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+          })
+        }
+      })
       for (const addVenueId of toAdd) {
-        await prisma.staffVenue.upsert({
-          where: { staffId_venueId: { staffId, venueId: addVenueId } },
-          update: { active: true, role: defaultRole },
-          create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-        })
-
         const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
         logAction({
           staffId: authContext?.userId || null,

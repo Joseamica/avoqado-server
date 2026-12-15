@@ -449,8 +449,10 @@ export async function acceptInvitation(
           })
           const existingByVenue = new Map(existingAssignments.map(a => [a.venueId, a]))
 
-          // Free-tier seat cap: enforce ONLY for venues that would get a BRAND-NEW seat (re-activating
-          // an existing assignment is intentionally not blocked). Exempt/paid venues are unlimited
+          // Free-tier seat cap: enforce for every venue where this accept takes a seat — a BRAND-NEW row, or an inactive row
+          // that comes back ON in ANOTHER venue (an «a todas las sucursales» invitation turned on an old row there without
+          // counting it, hz:6aeee04e:D1). On the invitation's own venue an existing row coming back takes the seat the
+          // invitation already reserved, so it is not counted again. Exempt/paid venues are unlimited
           // (no-op). One BULK check (≤4 queries for the whole set) replaces ~4 queries per venue.
           //
           // Defense in depth on top of the send-time check. Cap usage = active seats + pending
@@ -459,7 +461,10 @@ export async function acceptInvitation(
           // twice (a pending seat AND the active seat it's about to become) and wrongly block the
           // legitimate accept (off-by-one). For an inviteToAllVenues fan-out only the invitation's
           // own venue carries that pending row, so the exclusion applies there only.
-          const newVenueIds = venueIds.filter(id => !existingByVenue.has(id))
+          const newVenueIds = venueIds.filter(id => {
+            const fila = existingByVenue.get(id)
+            return !fila || (!fila.active && id !== invitation.venueId)
+          })
           if (newVenueIds.length > 0) {
             // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
             await lockSeatCap(tx, newVenueIds)
