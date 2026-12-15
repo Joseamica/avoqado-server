@@ -245,6 +245,25 @@ describe('issueCfdiForOrder', () => {
     expect(deps.resolveProvider).not.toHaveBeenCalled()
   })
 
+  // hz:0f68e878:D2: un producto al 8 % (frontera) con la clave genérica no se manda al PAC (el SAT lo rechaza con CFDI40999).
+  it('IVA 8 % con la clave genérica 01010101: NO llama al PAC y persiste VALIDATION_FAILED diciendo qué producto', async () => {
+    const deps = makeDeps()
+    const base = await (makeDeps().loadOrderForCfdi as jest.Mock)('o1')
+    const item = { ...base.order.items[0], productName: 'Café americano' }
+    item.product = { ...item.product, satProductKey: '01010101', satUnitKey: 'H87', taxRate: D(0.08) }
+    deps.loadOrderForCfdi = jest.fn().mockResolvedValue({
+      ...base,
+      taxCents: 800,
+      totalCents: 10800,
+      paidCents: 10800,
+      order: { ...base.order, clasificacion: 'MIXTA', items: [item] },
+    })
+    const res = await issueCfdiForOrder({ orderId: 'o1', receptor, sandbox: true }, deps)
+    expect(res.status).toBe('VALIDATION_FAILED')
+    expect(res.reasons?.join(' ')).toMatch(/"Café americano"\) lleva IVA 8 % \(frontera\) con la clave genérica del SAT \(01010101\)/)
+    expect(deps.resolveProvider).not.toHaveBeenCalled()
+  })
+
   // Testarudo 21-sep-2026: se timbraron facturas por MENOS de lo cobrado (extras ignorados). El motor
   // ya carga los extras; esta barrera es la red de seguridad para cualquier otra deriva de datos.
   it('BARRERA de dinero: si el total de la factura ≠ lo pagado, NO llama al PAC y persiste VALIDATION_FAILED con la razón', async () => {
