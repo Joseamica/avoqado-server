@@ -35,6 +35,7 @@ import { encryptGiftCardCode, generateGiftCardCode, generateOpaqueToken, hashGif
 import { ensureGiftCardTender } from '@/services/giftCards/giftCardTender'
 import { reiniciarSellosParaPruebas } from '@/services/giftCards/giftCardPayKey'
 import { createOrderWithItems, payGiftCardOnNewOrder } from '@/services/mobile/order.mobile.service'
+import { COMBO_CON_TARJETA_DE_REGALO } from '@/services/wallet/ventaConCombo'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.setTimeout(90_000)
@@ -64,6 +65,11 @@ beforeAll(async () => {
 })
 
 beforeEach(() => reiniciarSellosParaPruebas())
+// Dirección A: «Tarjeta de regalo» con combo sale apagada; las pruebas del mecanismo guardado la prenden y aquí vuelve a como sale.
+const COMBO_CON_REGALO_DE_FABRICA = COMBO_CON_TARJETA_DE_REGALO.encendido
+afterEach(() => {
+  COMBO_CON_TARJETA_DE_REGALO.encendido = COMBO_CON_REGALO_DE_FABRICA
+})
 
 afterAll(async () => {
   if (!venueId) return
@@ -169,6 +175,7 @@ describe('S4 · «Usar sin …» exacto (Postgres real)', () => {
   })
 
   it('🔴 pay-new-order: el Café SÍ está y la caja manda «sin Café» ⇒ 409 STAMP_REWARD_AMOUNT_CHANGED, sin cuenta ni débito', async () => {
+    COMBO_CON_TARJETA_DE_REGALO.encendido = true
     const c = await combo()
     const t = await tarjeta(1000)
     const antes = await premioDe(c.rewardId)
@@ -192,7 +199,33 @@ describe('S4 · «Usar sin …» exacto (Postgres real)', () => {
     expect(await prisma.payment.count({ where: { venueId, idempotencyKey: llave } })).toBe(0)
   })
 
-  it('pay-new-order: falta exactamente el Café ⇒ pasa como hoy (cobra $100 del saldo y regala el Pan)', async () => {
+  it('🔴 dirección A: de fábrica, pay-new-order con un combo ⇒ 409 STAMP_COMBO_NO_GIFT_CARD, sin cuenta ni débito; el premio intacto', async () => {
+    expect(COMBO_CON_REGALO_DE_FABRICA).toBe(false)
+    const c = await combo()
+    const t = await tarjeta(1000)
+    const antes = await premioDe(c.rewardId)
+    const llave = `${SUF}-pno-apagado`.slice(-60)
+
+    await expect(
+      payGiftCardOnNewOrder(venueId, {
+        ...usarSinCafe(c, [panId, jugoId]),
+        idempotencyKey: llave,
+        proof: { kind: 'CODE', code: t.codigo },
+        amount: D(100),
+        tip: D(0),
+        deviceId: null,
+        procesadoPor: staffId,
+      } as never),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'STAMP_COMBO_NO_GIFT_CARD' })
+
+    expect(await prisma.order.count({ where: { venueId, externalId: `giftpay:${llave}` } })).toBe(0)
+    expect(await premioDe(c.rewardId)).toEqual(antes)
+    expect(await saldoDe(t.id)).toBe('1000.00')
+    expect(await prisma.payment.count({ where: { venueId, idempotencyKey: llave } })).toBe(0)
+  })
+
+  it('pay-new-order (mecanismo guardado, prendido): falta exactamente el Café ⇒ cobra $100 del saldo y regala el Pan', async () => {
+    COMBO_CON_TARJETA_DE_REGALO.encendido = true
     const c = await combo()
     const t = await tarjeta(1000)
     const llave = `${SUF}-pno-pasa`.slice(-60)
@@ -239,6 +272,29 @@ describe('Codex rumbo A código r1 #2 · «Usar sin …» con el dinero cobrado 
     expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
     const filas = await filaDelPremio(r.id)
     expect(filas.map(f => ({ name: f.name, amount: f.amount.toFixed(2) }))).toEqual([{ name: 'Pan y café (sin Café)', amount: '60.00' }])
+  })
+
+  it('🔴 dirección A (e): con la marca y lo declarado MENOR que lo que debe, la venta nace igual (el dinero ya entró); sin la marca, 409', async () => {
+    // Combo completo: Pan + Café + Jugo = $200, regala $100 ⇒ debe $100; la caja declaró $90.
+    const completo = (c: { rewardId: string; version: string }, llave: string, extra: Record<string, unknown> = {}) =>
+      porFuera(c, llave, {
+        stampRewardSkipParts: undefined,
+        stampRewardExpectedDiscount: 10000,
+        stampRewardCash: { receivedCents: 9000, tipCents: 0, roundingMode: 'OFF' },
+        ...extra,
+      })
+    const c = await combo()
+    const r: any = await createOrderWithItems(venueId, completo(c, `${SUF}-fuera-e`) as never)
+    expect(r.stampReward).toMatchObject({ applied: true, amountDueCents: 10000 })
+    expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
+
+    const otro = await combo()
+    const antes = await premioDe(otro.rewardId)
+    const llave = `${SUF}-fuera-e2`
+    const error = await createOrderWithItems(venueId, completo(otro, llave, { stampRewardPaidOutside: undefined }) as never).catch(e => e)
+    expect(error).toMatchObject({ statusCode: 409, code: 'STAMP_COMBO_CASH_SHORT' })
+    expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
+    expect(await premioDe(otro.rewardId)).toEqual(antes)
   })
 
   it('(b) el mismo cuerpo SIN la marca: como hoy, la venta nace sin el combo y con su motivo; el premio intacto', async () => {

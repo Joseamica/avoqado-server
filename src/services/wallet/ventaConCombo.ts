@@ -10,6 +10,17 @@ import { cobradoQueCubreEnTx } from '../shared/saldoReabiertoAlReembolsar'
 
 export const STAMP_COMBO_ONE_PAYMENT = { code: 'STAMP_COMBO_ONE_PAYMENT', message: 'El premio combo se cobra en un solo pago' } as const
 
+/**
+ * Dirección A (founder, 14-dic; hz:ca384958:D3): «Tarjeta de regalo» con un premio combo está APAGADA. Va por otra ruta (`pay-new-order`)
+ * y otra pantalla, y vuelve como bloque propio; hasta entonces el SERVIDOR la rechaza (la caja ya no la ofrece). El mecanismo de un
+ * solo pago con saldo se queda guardado detrás de este interruptor, con sus pruebas.
+ */
+export const COMBO_CON_TARJETA_DE_REGALO = { encendido: false }
+export const STAMP_COMBO_NO_GIFT_CARD = {
+  code: 'STAMP_COMBO_NO_GIFT_CARD',
+  message: 'El premio combo todavía no se puede pagar con tarjeta de regalo. Cobra de otra forma o quita el premio.',
+} as const
+
 const ALIAS = /^[a-z_][a-z0-9_]*$/
 
 /** ¿El premio del alias `sr` (StampReward) es un combo? Condición SQL. */

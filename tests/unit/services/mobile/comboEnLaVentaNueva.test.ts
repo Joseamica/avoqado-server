@@ -174,6 +174,20 @@ describe('S4 · efectivo del combo', () => {
     })
   })
 
+  it('🔴 dirección A: cobrado por fuera (`stampRewardPaidOutside`), la venta nace aunque lo declarado no cubra: el dinero ya entró', async () => {
+    saldos(50)
+    const cash = { receivedCents: 4999, tipCents: 0, roundingMode: 'OFF' as const }
+    const input = entrada({ metodoDePago: 'CASH', stampRewardPaidOutside: true, stampRewardCash: cash })
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input, VENTA)).resolves.toMatchObject({ revisadoSinTotal: true })
+
+    // La marca sólo vale en línea: la réplica de la cola sigue con su revisión.
+    saldos(50)
+    const replica = entrada({ metodoDePago: 'CASH', stampRewardPaidOutside: true, stampRewardCash: cash, isOfflineReplay: true })
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, replica, VENTA)).rejects.toMatchObject({
+      code: 'STAMP_COMBO_CASH_SHORT',
+    })
+  })
+
   it('con lo justo, la venta nace', async () => {
     saldos(50)
     const input = entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 5000, tipCents: 0, roundingMode: 'OFF' } })

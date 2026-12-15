@@ -249,7 +249,7 @@ import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import type { SaleStampOutcome } from '../shared/loyaltyOnLateCustomer'
 import type { CalculoDelPremio, OpcionesDelCanje, OrigenDelCanje, StampRewardCanjeado } from '../wallet/redeemStampReward.service'
 import { textoDeFaltantes, tieneVariasPartes, type ParteDelPremio, type ParteSinUsar } from '../wallet/partesDelPremio'
-import { STAMP_COMBO_ONE_PAYMENT } from '../wallet/ventaConCombo'
+import { COMBO_CON_TARJETA_DE_REGALO, STAMP_COMBO_NO_GIFT_CARD, STAMP_COMBO_ONE_PAYMENT } from '../wallet/ventaConCombo'
 import {
   CobroYaRegistrado,
   MesaAjenaSoloRecuperacion,
@@ -539,7 +539,9 @@ export interface CreateOrderInput {
   stampRewardSkipParts?: ParteSinUsar[] | 'INVALIDA'
   /**
    * Codex rumbo A código r1 #2: el dinero ya entró POR FUERA de la caja («Ya pagó de otra forma», tipo de pago sin cajón). Sólo el alta de
-   * mostrador lo lee (`leerVentaDeMostrador`, sólo el `true`); en el canje sin el total de D7 apaga S4 (`sinRevisarFaltantes`).
+   * mostrador lo lee (`leerVentaDeMostrador`, sólo el `true`); en el canje sin el total de D7 apaga S4 (`sinRevisarFaltantes`) y la
+   * revisión del importe (`STAMP_COMBO_CASH_SHORT`): la venta nace siempre (dirección A). Es la DECLARACIÓN de la cajera, como «Ya pagó
+   * de otra forma» en cualquier venta: el SERVIDOR no puede comprobar dinero que entró por fuera.
    */
   stampRewardPaidOutside?: boolean
   /** Cola sin red / reserva del efectivo: «la venta ya ocurrió». Nunca recibe el 409 de precio cambiado. */
@@ -8875,6 +8877,8 @@ async function montoDeLaVentaNuevaEnTx(
  * con el importe que la cajera confirmó; otro monto (abono a mano, tarjeta que no alcanza, precio que subió) o «Se calcula al cobrar»
  * ⇒ 409 `STAMP_COMBO_ONE_PAYMENT` y la transacción se deshace: ni débito ni canje. La venta guarda su petición (`PAY_NEW_ORDER`). Un premio
  * de una parte y una venta sin premio siguen con el abono de hoy.
+ * 🔴 Dirección A (14-dic): todo esto del combo está guardado detrás de `COMBO_CON_TARJETA_DE_REGALO`; apagado (como sale), un combo
+ * aquí ⇒ 409 `STAMP_COMBO_NO_GIFT_CARD`.
  */
 export async function montoDelCobroConSaldoEnTx(
   tx: Prisma.TransactionClient,
@@ -8887,6 +8891,9 @@ export async function montoDelCobroConSaldoEnTx(
 ): Promise<Prisma.Decimal> {
   const montoACobrar = await montoDeLaVentaNuevaEnTx(tx, venueId, orderId, monto, cambiosDePrecio)
   if (!premio || !tieneVariasPartes(premio.reward.parts)) return montoACobrar
+  // Dirección A (founder, 14-dic): «Tarjeta de regalo» con combo está apagada. Aquí el canje ya corrió en esta transacción: el 409 la
+  // deshace entera (ni débito ni canje ni venta).
+  if (!COMBO_CON_TARJETA_DE_REGALO.encendido) throw new ConflictError(STAMP_COMBO_NO_GIFT_CARD.message, STAMP_COMBO_NO_GIFT_CARD.code)
   const debe = await saldoDeLaCuentaNuevaEnTx(tx, venueId, orderId)
   if (typeof venta.stampRewardExpectedDiscount !== 'number' || !montoACobrar.equals(debe)) {
     throw new ConflictError(STAMP_COMBO_ONE_PAYMENT.message, STAMP_COMBO_ONE_PAYMENT.code)
@@ -9066,7 +9073,8 @@ async function revisarEfectivoDelComboEnTx(
  * después del commit: no existe una venta con combo sin canjear que otra caja pueda cobrar):
  * - con el total de D7, por `canjearYRevisarTotalEnTx` (un «no» deshace la venta entera con 409 `ORDER_TOTAL_CHANGED`);
  * - sin él, bajo un SAVEPOINT: un «no» 4xx deshace sólo el canje y la venta nace sin el combo, con el porqué.
- * Con efectivo, después del canje, lo recibido tiene que alcanzar (`STAMP_COMBO_CASH_SHORT`, que deshace todo).
+ * Con efectivo, después del canje, lo recibido tiene que alcanzar (`STAMP_COMBO_CASH_SHORT`, que deshace todo); cobrado por fuera
+ * (`stampRewardPaidOutside`), no: el dinero ya entró y la venta nace siempre (dirección A).
  * Un premio de una parte sin el total de D7 ni versión sigue su canje de hoy, después del commit (`null`).
  */
 export async function canjearPremioDeLaVentaNuevaEnTx(
@@ -9085,8 +9093,13 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
   const conEfectivo = input.metodoDePago === 'CASH'
   const origen = origenDeLaCaja(input, input.metodoDePago === 'CASH' || input.metodoDePago === 'CARD')
   const generacionEsperada = generacionDelPremio(input)
+  // Dirección A (founder, 14-dic): cobrado por fuera («Ya pagó de otra forma» o un tipo de pago del catálogo), el dinero YA entró: la
+  // venta nace siempre. Ni S4 (abajo) ni el importe la rechazan; si debe más que lo recibido, queda con su saldo a la vista.
+  const porFuera = combo && !origen.replica && input.stampRewardPaidOutside === true
   const comboEnEfectivo = async () => {
-    if (combo && conEfectivo && input.stampRewardCash) await revisarEfectivoDelComboEnTx(tx, venueId, orderId, input.stampRewardCash)
+    if (combo && conEfectivo && input.stampRewardCash && !porFuera) {
+      await revisarEfectivoDelComboEnTx(tx, venueId, orderId, input.stampRewardCash)
+    }
   }
 
   // La réplica de la cola nunca recibe el 409 de D7: su combo va por el savepoint y se rechaza ahí (`STAMP_REWARD_NEEDS_NETWORK`).
@@ -9113,7 +9126,7 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
       ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
       ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
       // Codex rumbo A código r1 #2: cobrado por fuera, la clienta ya pagó lo que vio: «Usar sin …» se respeta aunque la parte esté.
-      ...(combo && !origen.replica && input.stampRewardPaidOutside === true ? { sinRevisarFaltantes: true } : {}),
+      ...(porFuera ? { sinRevisarFaltantes: true } : {}),
     })
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error
