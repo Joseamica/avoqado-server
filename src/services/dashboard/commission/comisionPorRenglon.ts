@@ -14,13 +14,13 @@
  * Un cobro sin ella (de antes de publicar, o sin esquemas por categoría) sigue SIEMPRE con la regla de antes: su parte proporcional.
  */
 import { Prisma } from '@prisma/client'
+import { leerCobradoDeLaOrden } from '../../fiscal/cobradoDeLaOrden'
 import { repartirProporcional } from '../../fiscal/ivaMath'
 import { sqlOrigenEconomico, sqlPaymentIsNotExchangeCredit } from '../../exchanges/exchangeMarks'
 import {
   alreadyCommissionedItemBase,
   baseDelCobro,
   baseDeRenglones,
-  loadOrderCommissionLines,
   type OpcionesDeBase,
   type OrdenDeComision,
   otrosCobros,
@@ -30,10 +30,10 @@ import { COMISION_POR_RENGLON, type CobroDeLaOrden, type OtroCobro } from './rep
 
 /**
  * De un renglón, en un cobro: los centavos que comisionó; y cómo estaba el renglón entonces: los centavos que valía para ese esquema, sus
- * piezas y los centavos que pagaba el cliente por él.
+ * piezas y los centavos que cobraba la cuenta por él.
  */
 type Parte = [base: number, valia: number, piezas: number, precio: number]
-/** Lo que paga el cliente: con IVA y con sus descuentos. */
+/** Los términos de lo que paga el cliente: con IVA y con sus descuentos. */
 const LO_QUE_PAGA: OpcionesDeBase = { includeTax: true, includeDiscount: false }
 /** Lo que un cobro le comisionó a un esquema, con sus opciones de ese día. `configId: null` = renglones que ningún esquema cobra. */
 export type ParteDeEsquema = OpcionesDeBase & { configId: string | null; renglones: Record<string, Parte> }
@@ -91,7 +91,10 @@ export async function comisionarPorRenglon(
       )
     return valuada.get(clave)!
   }
-  const precios = valeParaTerminos(LO_QUE_PAGA)
+  // Con la misma lectura que decide cuánto se devuelve por cada artículo (`issueRefund`). Si la venta no se puede repartir por artículo, tampoco se
+  // devolverá por artículo: basta lo que dice la comisión.
+  const { atribuible, cobradoCents } = await leerCobradoDeLaOrden(db, payment.orderId)
+  const precios = atribuible ? cobradoCents : valeParaTerminos(LO_QUE_PAGA)
   /** ¿La cuenta es la misma que vio ese cobro? Los mismos renglones, piezas e importes. */
   const sinCambios = (suyas: ParteDeEsquema[]) => {
     const renglones = suyas.flatMap(e => Object.entries(e.renglones))
@@ -240,7 +243,7 @@ async function devueltoPorArticulo(db: Prisma.TransactionClient, cobro: Cobro) {
 
 /**
  * Qué fracción de SU comisión de este cobro pierde cada esquema cuando las devoluciones dicen sus artículos: la de los renglones que regresaron,
- * por piezas y hasta donde ESTE cobro los pagó. Lo demás que se devolvió —un importe suelto, la parte de un artículo que pagó otro cobro, algo
+ * por el dinero que regresó y hasta donde ESTE cobro los pagó. Lo demás que se devolvió —un importe suelto, la parte de un artículo que pagó otro cobro, algo
  * que no es de esta venta— se reparte, como siempre, en proporción a lo que queda del cobro. `null` = la fracción de siempre para todos: el
  * cobro no guardó sus renglones o ninguna devolución dice artículos. Con el candado de la orden tomado (`createRefundCommission`).
  */
@@ -256,26 +259,23 @@ export async function fraccionesPorArticulos(
   if (!esquemas) return null
   const devuelto = await devueltoPorArticulo(db, { id, venueId, orderId })
   if (devuelto.size === 0) return null
-  const orden = await loadOrderCommissionLines(orderId, db)
-  const precios = centavosPorRenglon(orden, () => true, LO_QUE_PAGA)
-  const piezasHoy = new Map(orden.lines.map(l => [l.id, l.piezas]))
-  const precioPorPieza = (id: string) => (precios.has(id) ? dec(precios.get(id)).div(Math.max(1, piezasHoy.get(id)!)) : null)
-
   let enArticulos = dec(0)
   const porEsquema = esquemas.map(({ configId, renglones }) => {
     let [total, regreso] = [dec(0), dec(0)]
     for (const [renglon, [base, valia, piezas, precio]] of Object.entries(renglones)) {
       total = total.plus(base)
       const d = devuelto.get(renglon)
-      if (!d || base === 0 || d.piezas.lte(0)) continue
-      // Este cobro pagó `piezas × base / valia` piezas del renglón; si regresaron más, las demás las pagó otro cobro.
-      const pagadas = dec(piezas).mul(base).div(valia)
-      regreso = regreso.plus(Exacto.min(base, d.piezas.mul(valia).div(piezas)))
-      // Del dinero que regresó por ellas, lo que puso este cobro: por las que pagó, y al precio que tenían si después subieron (se quitó un
-      // descuento). Lo demás es importe.
-      const hoy = precioPorPieza(renglon)
-      const alPrecioDeEntonces = hoy?.gt(0) ? Exacto.min(1, dec(precio).div(piezas).div(hoy)) : dec(1)
-      enArticulos = enArticulos.plus(d.cents.mul(Exacto.min(1, pagadas.div(d.piezas))).mul(alPrecioDeEntonces))
+      if (!d || base === 0) continue
+      if (precio === 0) {
+        // Un regalo que comisiona en «precio de lista»: no regresa dinero por él, se cuentan sus piezas.
+        regreso = regreso.plus(Exacto.min(base, d.piezas.mul(valia).div(piezas)))
+        continue
+      }
+      // Al artículo se le carga lo que ESTE cobro puso por él (`base × precio / valia`), y nunca más de lo que regresó. Lo demás es importe. Así
+      // la comisión que queda corresponde siempre al dinero que queda del cobro.
+      const suyo = Exacto.min(d.cents, dec(base).mul(precio).div(valia))
+      regreso = regreso.plus(suyo.mul(valia).div(precio))
+      enArticulos = enArticulos.plus(suyo)
     }
     return { configId, total, regreso }
   })

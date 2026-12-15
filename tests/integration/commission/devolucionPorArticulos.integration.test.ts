@@ -361,18 +361,10 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect(await deCadaUna()).toEqual(['0.00', '0.00'])
   })
 
-  it('🔴 una de tres piezas que no se parten exactas: el medio centavo se quita hacia arriba ($1.005 ⇒ $1.01)', async () => {
-    await mundoCafeYPostre('d1-tercio')
-    const orderId = await orden(m, {
-      subtotal: 60.28,
-      discountAmount: 0.02,
-      renglones: [
-        { categoryId: cafe, precio: 10.05, cantidad: 3 },
-        { categoryId: cafe, precio: 30.13 },
-      ],
-      dirigidos: [{ monto: 0.02, renglon: 0 }], // $30.13 entre tres
-    })
-    const pago = await cobrar(orderId, 60.26)
+  it('🔴 sin IVA, una de seis piezas: el medio centavo se quita hacia arriba ($1.005 ⇒ $1.01)', async () => {
+    await mundoCafeYPostre('d1-sexto', { includeTax: false })
+    const orderId = await orden(m, { subtotal: 69.9, renglones: [{ categoryId: cafe, precio: 11.65, cantidad: 6 }] })
+    const pago = await cobrar(orderId, 69.9)
     expect(await queda(orderId, m.configId)).toEqual(['6.03'])
     const [idCafe] = await idsDe(orderId)
     await devolverArticulos(pago, [{ orderItemId: idCafe, quantity: 1 }])
@@ -460,7 +452,7 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect(await queda(orderId, m.configId, delPostre)).toEqual(['0.00', '0.00'])
   })
 
-  it('🔴 el centavo que sobra al partir un renglón no le quita comisión a otra pieza (Codex r2 #5)', async () => {
+  it('🔴 el centavo que sobra al partir un renglón no le quita comisión a otro artículo, y se empareja con las demás piezas (Codex r2 #5)', async () => {
     await mundoCafeYPostre('d1-centavo', { includeDiscount: true, defaultRate: 0.5 })
     const orderId = await orden(m, {
       subtotal: 600,
@@ -477,7 +469,9 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     const pago = await cobrar(orderId, 200)
     const [idCafe] = await idsDe(orderId)
     await devolverArticulos(pago, [{ orderItemId: idCafe, quantity: 1 }]) // $33.34 de los $100 que cobró el renglón
-    expect(await queda(orderId, m.configId, delPostre)).toEqual(['100.00', '150.00'])
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['99.99', '150.00'])
+    await devolverArticulos(pago, [{ orderItemId: idCafe, quantity: 2 }])
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['0.00', '150.00'])
   })
 
   it.each([
@@ -625,8 +619,8 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
             _sum: { baseAmount: true },
           })
         )._sum.baseAmount?.toFixed(2)
-      // Todas las bolsas que pagó ese cobro, y los $10 (más el centavo de bolsa que pagó el otro) sobre lo demás.
-      expect([await quitado(m.configId), await quitado(delPostre)]).toEqual(['-49.74', '-9.96'])
+      // Los $49.50 de bolsas, y los $10 sobre lo que queda (24 centavos de bolsas y lo otro). En total, los $59.50 que regresaron.
+      expect([await quitado(m.configId), await quitado(delPostre)]).toEqual(['-49.55', '-9.95'])
     })
 
     it('🔴 si subieron después del cobro, lo que no puso es importe, aunque sean las últimas 50', async () => {
@@ -641,6 +635,40 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
       const devolucion = await devolverArticulos(p1, [{ orderItemId: idBolsas, quantity: 50 }]) // $50.00
       expect([await baseDe(devolucion, m.configId), await baseDe(devolucion, delPostre)]).toEqual(['-49.75', '-0.25'])
     })
+
+    it('🔴 51 bolsas desde un cobro que puso $49.75: lo demás es importe, aunque a ésas les toque el centavo que sobra (Codex r9 #1)', async () => {
+      await mundoCafeYPostre('d1-bolsas-51')
+      const orderId = await bolsas()
+      const p1 = await cobrar(orderId, 100)
+      await cobrar(orderId, 100)
+      const [idBolsas] = await idsDe(orderId)
+      const devolucion = await devolverArticulos(p1, [{ orderItemId: idBolsas, quantity: 51 }]) // $50.99
+      expect([await baseDe(devolucion, m.configId), await baseDe(devolucion, delPostre)]).toEqual(['-49.75', '-1.24'])
+    })
+  })
+
+  it('🔴 quitar un descuento después de devolver no cambia cómo contó esa devolución (Codex r9 #2)', async () => {
+    await mundoCafeYPostre('d1-quitar-despues')
+    const orderId = await orden(m, {
+      subtotal: 240,
+      discountAmount: 120,
+      renglones: [
+        { categoryId: cafe, precio: 80, cantidad: 2 },
+        { categoryId: postre, precio: 80 },
+      ],
+      dirigidos: [
+        { monto: 80, renglon: 0 },
+        { monto: 40, renglon: 1 },
+      ],
+    })
+    const p1 = await cobrar(orderId, 90) // $60 de los dos cafés y $30 del postre
+    const [idCafe] = await idsDe(orderId)
+    await devolverArticulos(p1, [{ orderItemId: idCafe, quantity: 1 }]) // $40
+    await prisma.orderDiscount.deleteMany({ where: { orderId } })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 0, total: 240 } })
+    await devolverImporte(p1, 10)
+    // Los $40 del café, y los $10 entre los $20 de café y $30 de postre que quedaban: $4.40 y $0.60 de los $6.00 y $3.00.
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['1.60', '2.40'])
   })
 
   it('🔴 devolver desde un cobro un artículo que ese cobro no pagó cuenta como importe', async () => {
