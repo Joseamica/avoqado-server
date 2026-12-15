@@ -16,7 +16,7 @@ jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
   provisionHybridPurchase: (...args: unknown[]) => provision(...args),
 }))
 jest.mock('@/services/launchCampaigns/hybridLifecycle.service', () => ({
-  reconcileHybridPurchase: (...args: unknown[]) => recover(...args),
+  comprobarHybridPurchase: (...args: unknown[]) => recover(...args),
   cancelHybridPurchase: (...args: unknown[]) => cancel(...args),
 }))
 jest.mock('@/middlewares/checkPermission.middleware', () => ({

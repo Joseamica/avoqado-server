@@ -20,6 +20,7 @@ jest.mock('@/services/planesLibres/pruebaLocal.service', () => ({
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   tomarCandadoDeObligaciones: jest.fn(),
+  reservarLaConversion: jest.fn(),
   planQueManda: jest.fn(),
 }))
 jest.mock('@/services/shared/candadoDePosiciones', () => ({
@@ -44,7 +45,7 @@ import { VenueStatus } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { convertDemoVenue } from '@/services/dashboard/venue.dashboard.service'
 import { escribirPruebaLocal, puedeEmpezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
-import { planQueManda } from '@/services/planesLibres/planQueManda'
+import { planQueManda, reservarLaConversion, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
 import { tomarCandado as tomarCandadoDePosiciones } from '@/services/shared/candadoDePosiciones'
 import { ajustarEquipoEn } from '@/services/planesLibres/contratoLocal.service'
 import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQueStripeCobre'
@@ -129,9 +130,14 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     const claves: string[] = []
     for (const [q] of prismaMock.$queryRaw.mock.calls) claves.push(String((q as { strings?: string[] }).strings ?? q))
     expect(claves.some(q => q.includes('"Staff"') && q.includes('FOR KEY SHARE'))).toBe(true)
-    // D8 parada 9 «A» (Codex b1b r28 #1, r29 #2–#4): ni las posiciones antes de la limpieza (la limpieza toma las suyas, aquí simulada)
-    // ni el tope de usuarios: aceptar, «Activo», «Reenviar» y «Dar sucursales» no esperan a la conversión. El recorte del fin del Pro
-    // la espera con las obligaciones (seatReconciliation.service.test.ts).
+    // D8 parada 10 «A»: aparta su reserva después de las obligaciones y antes de Stripe; el recorte del fin del Pro la ve y se repite
+    // después (seatReconciliation.service.test.ts).
+    const turno = (f: unknown) => (f as jest.Mock).mock.invocationCallOrder[0]
+    expect(reservarLaConversion).toHaveBeenCalledWith(prismaMock, VENUE_ID)
+    expect(turno(tomarCandadoDeObligaciones)).toBeLessThan(turno(reservarLaConversion))
+    expect(turno(reservarLaConversion)).toBeLessThan(turno(exigirQueStripeNoCobreUnPlan))
+    // Codex b1b r28 #1, r29 #2–#4: ni las posiciones antes de la limpieza (la limpieza toma las suyas, aquí simulada) ni el tope de
+    // usuarios: aceptar, «Activo», «Reenviar» y «Dar sucursales» no esperan a la conversión.
     expect(tomarCandadoDePosiciones).not.toHaveBeenCalled()
     expect(lockSeatCap).not.toHaveBeenCalled()
     // Codex b1b r21: ni una fila de las invitaciones (el borrado de la demo las toma después de la fila del negocio).

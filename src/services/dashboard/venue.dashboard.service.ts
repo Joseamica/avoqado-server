@@ -82,7 +82,7 @@ import {
 } from '../billing/planOffer'
 import { planDeLaOferta } from '../billing/planOfferV2'
 import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
-import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
+import { cobroEnCursoSiVencio, reservarLaConversion, tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { topeDeUsuarios } from '../access/seatCap.service'
@@ -1308,6 +1308,9 @@ export async function convertDemoVenue(
   const conLaPruebaEnLaLimpieza = {
     antesDeLimpiar: async (tx: Prisma.TransactionClient) => {
       await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      // D8 parada 10 «A»: desde aquí y hasta confirmar, un recorte del equipo de esta demo (el fin de su Pro) no lee el tope de Gratis
+      // ni apaga a quien cabe en la prueba: ve la reserva y se repite después (`exigirSinConversionEnCurso`; Codex b1b r27 #2).
+      await reservarLaConversion(tx, venueId)
       // Codex b1b r16 #6: si otra pestaña ya lo convirtió, no se le cierra su liga (la limpieza de abajo tampoco borra nada).
       const ahora = await tx.venue.findUnique({ where: { id: venueId }, select: { status: true } })
       if (ahora?.status !== VenueStatus.TRIAL) return
@@ -1316,9 +1319,8 @@ export async function convertDemoVenue(
       // Codex b1b r25 #2: ya sin Stripe y antes de borrar nada, la ficha de quien convierte (la llave de la bitácora y de la PRUEBA la
       // pide al final): un «Eliminar usuario» de esa persona espera esta conversión en vez de cruzarse con su borrado de la demo.
       await tx.$queryRaw`SELECT 1 FROM "Staff" WHERE "id" = ${staffId} FOR KEY SHARE`
-      // D8 parada 9 «A»: la conversión NO toma el tope de usuarios (ni antes ni durante la limpieza): aceptar, «Activo», «Reenviar» y
-      // «Dar sucursales» no la esperan. El recorte del fin del Pro de esta misma demo la espera con las obligaciones de arriba
-      // (`executeSeatReconciliation`, con el interruptor prendido) y lee el tope de la prueba ya confirmada (Codex b1b r27 #2).
+      // D8 paradas 9 y 10: la conversión NO toma el tope de usuarios (ni antes ni durante la limpieza): aceptar, «Activo», «Reenviar» y
+      // «Dar sucursales» no lo esperan de ella (Codex b1b r28 #1, r29 #3 y #4).
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)

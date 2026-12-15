@@ -6,10 +6,34 @@ import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { provisionHybridPurchase } from './hybridProvision.service'
 import { reconcileHybridInvoice } from './hybridDelivery.service'
 import { endLapsedHybridContracts } from './hybridSeats'
+import { CONVERSION_EN_CURSO } from '@/services/planesLibres/planQueManda'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const unknown = () =>
   new ConflictError('Aún estamos verificando el resultado del pago. Conservamos el mismo intento y tu lugar.', 'HYBRID_PROVIDER_UNKNOWN')
+
+/**
+ * D8 parada 10 «A» (Codex b1b r30 #3): lo que la dueña ESPERA en pantalla no enseña el aviso del recorte del equipo. Si la demo se está
+ * convirtiendo, la entrega ya confirmó y sólo falta el recorte: se contesta el estado guardado de la compra. Sólo cuando
+ * `reconcileHybridBatch` la va a volver a revisar (completa y con un contrato vivo), que repite el recorte; si no, el error sube.
+ */
+async function sinElAvisoDelRecorte<T>(venueId: string, purchaseId: string, entregar: () => Promise<T>): Promise<T | { status: string }> {
+  try {
+    return await entregar()
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== CONVERSION_EN_CURSO) throw error
+    const entregada = await prisma.hybridPurchase.findFirst({
+      where: { id: purchaseId, venueId, status: 'COMPLETED', contracts: { some: { endedAt: null } } },
+      select: { status: true },
+    })
+    if (!entregada) throw error
+    return entregada
+  }
+}
+
+/** {@link reconcileHybridPurchase} para quien la espera en pantalla («Volver a comprobar» y el MCP). El barrido y los avisos, la otra. */
+export const comprobarHybridPurchase = (venueId: string, purchaseId: string): Promise<{ status: string }> =>
+  sinElAvisoDelRecorte(venueId, purchaseId, () => reconcileHybridPurchase(venueId, purchaseId))
 
 export async function cancelHybridPurchase(venueId: string, purchaseId: string, staffId: string, expired = false) {
   const purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
@@ -39,7 +63,7 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     }
     const invoice = await readInvoice()
     if (invoice.status === 'paid') {
-      await reconcileHybridInvoice(venueId, purchaseId, invoiceId)
+      await sinElAvisoDelRecorte(venueId, purchaseId, () => reconcileHybridInvoice(venueId, purchaseId, invoiceId))
       throw new ConflictError('El pago ya fue confirmado. Estamos entregando tus accesos.', 'HYBRID_ALREADY_PAID')
     }
     await recordedStripeWrite(

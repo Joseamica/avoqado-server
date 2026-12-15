@@ -17,7 +17,7 @@ import {
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { getBasicPlanRow, saveBasicPlan } from '@/services/launchCampaigns/hybridListPrice.service'
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
-import { cancelHybridPurchase, reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
+import { cancelHybridPurchase, comprobarHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { listHybridContracts, scheduleHybridSelection, cancelHybridContract } from '@/services/launchCampaigns/hybridManagement.service'
 import {
   listHybridRedemptions,
@@ -49,7 +49,7 @@ export const status = asyncHandler(async (req, res) =>
   res.json({ success: true, data: await getHybridPurchaseStatus(req.params.venueId, req.params.id) }),
 )
 export const resume = asyncHandler(async (req, res) => {
-  const result = await reconcileHybridPurchase(req.params.venueId, req.params.id)
+  const result = await comprobarHybridPurchase(req.params.venueId, req.params.id)
   const data =
     result.status === 'PAYMENT_PENDING'
       ? await provisionHybridPurchase(req.params.venueId, req.params.id)
