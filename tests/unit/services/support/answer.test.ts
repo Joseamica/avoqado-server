@@ -231,3 +231,15 @@ it('warns when the already-resolved permission list lacks the permission, withou
   expect(supportWarnings({ requiredPermissions: ['payments:read'] }, access)).toContain('pide acceso a tu administrador')
   expect(supportWarnings({ requiredPermissions: ['commissions:read'] }, access)).toBe('')
 })
+
+// hz:a3cf9914:D31 (Codex r14 #6 y r15 #5): una guía mixta (una parte la hace un permiso y otra parte otro) pide «cualquiera de»: sólo avisa
+// a quien no tiene NINGUNO. Con «todos», un ADMIN al que le quitaron una casilla recibía «pide acceso» por la parte que sí puede.
+it('anyPermissions: avisa sólo si no tiene ninguno de los permisos', () => {
+  const access = (permissions: string[]): HelpAccess => ({ permissions, features: {}, activations: {}, fingerprint: 'x', role: 'ADMIN' })
+  const guia = { requiredPermissions: [], anyPermissions: ['venues:edit-info', 'venues:manage'] }
+  expect(supportWarnings(guia, access(['venues:manage']))).toBe('')
+  expect(supportWarnings(guia, access(['venues:edit-info']))).toBe('')
+  expect(supportWarnings(guia, access(['venues:read']))).toContain('pide acceso a tu administrador')
+  // Junto con requiredPermissions, se piden las dos cosas.
+  expect(supportWarnings({ ...guia, requiredPermissions: ['venues:read'] }, access(['venues:manage']))).toContain('pide acceso')
+})

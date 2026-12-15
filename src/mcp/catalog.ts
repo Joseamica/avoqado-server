@@ -345,6 +345,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   publish_hybrid_campaign: 'write',
   publish_plan_offer: 'write',
   purchase_order_detail: 'read',
+  close_purchase_order_remaining: 'write',
   resend_purchase_order_email: 'write',
   quarantine_batch: 'write',
   quote_hybrid_purchase: 'write',

@@ -1675,15 +1675,16 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
           quote: 'Entra a **Configuración > Información de la sucursal > Contacto e Imágenes**.',
         },
+        // hz:a3cf9914:D31: la guía cambió esos dos pasos (cada imagen se guarda con su propio botón); la cita sigue a la guía de hoy.
         {
-          text: 'Actualiza el logo según lo que permita la pantalla.',
+          text: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con *Guardar*.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Actualiza logo, imagen principal o fotos del local según lo que permita la pantalla.',
+          quote: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con **Guardar**.',
         },
         {
-          text: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
+          text: 'Toca *Guardar* para el teléfono, el sitio web, el correo y los colores.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
+          quote: 'Toca **Guardar** para el teléfono, el sitio web, el correo y los colores (el logo y la portada ya quedaron guardados).',
         },
       ],
     },

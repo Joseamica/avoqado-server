@@ -23,6 +23,8 @@ import { SELECT_FILA_DE_ROL, filaConcede } from '../lib/permisosDelRol'
 import prisma from '../utils/prismaClient'
 import { resolveRequestVenueId, resolveUserRoleForVenue } from './checkPermission.middleware'
 import { esSuperadminReal } from '@/services/access/rolVigente'
+import { ForbiddenError } from '@/errors/AppError'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 /** El permiso que gobierna ver el efectivo esperado del cajón (MANAGER+). */
 export const PERMISO_VER_ESPERADO = 'cash-drawer:view-expected'
@@ -51,13 +53,23 @@ export async function tienePermisoEnVenue(req: Request, permiso: string): Promis
  * mismas piezas, mismo orden; también falla CERRADO.
  */
 export async function tienePermisoEnElVenue(req: Request, venueId: string, permiso: string): Promise<boolean> {
+  return (await permisosEnElVenue(req, venueId, [permiso]))[permiso] === true
+}
+
+/**
+ * Varios permisos con UNA sola lectura del puesto (hz:a3cf9914:D31, Codex r2 #1): quien pide «los dos» no puede pasar con un
+ * permiso leído antes de que el dueño cambiara el puesto y el otro leído después. Misma regla y mismo orden que
+ * `tienePermisoEnElVenue` (que la usa); falla CERRADO.
+ */
+export async function permisosEnElVenue(req: Request, venueId: string, permisos: readonly string[]): Promise<Record<string, boolean>> {
+  const todos = (valor: boolean) => Object.fromEntries(permisos.map(p => [p, valor]))
   const authContext = (req as any).authContext
-  if (!authContext?.userId || !venueId) return false
+  if (!authContext?.userId || !venueId) return todos(false)
 
   // SUPERADMIN lo ve todo, salvo mientras impersona: ahí manda el rol efectivo, igual
   // que en `checkPermission`.
   // Superadmin de verdad: fila activa de una persona activa (Codex H6, 24-sep).
-  if (!authContext.isImpersonating && (await esSuperadminReal(authContext.userId))) return true
+  if (!authContext.isImpersonating && (await esSuperadminReal(authContext.userId))) return todos(true)
 
   const { role: userRole, permissionSet } = await resolveUserRoleForVenue({
     userId: authContext.userId,
@@ -66,16 +78,50 @@ export async function tienePermisoEnElVenue(req: Request, venueId: string, permi
     tokenRole: authContext.role,
     req,
   })
-  if (!userRole) return false
+  if (!userRole) return todos(false)
 
   // Un conjunto de permisos asignado se evalúa tal cual, sin mezclar con los defaults.
-  if (permissionSet) return evaluatePermissionList(permissionSet.permissions, permiso)
+  if (permissionSet) return Object.fromEntries(permisos.map(p => [p, evaluatePermissionList(permissionSet.permissions, p)]))
 
   const fila = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role: userRole } },
     select: SELECT_FILA_DE_ROL,
   })
-  return filaConcede(userRole, fila, permiso)
+  return Object.fromEntries(permisos.map(p => [p, filaConcede(userRole, fila, p)]))
+}
+
+/**
+ * Exige TODOS los permisos, leídos juntos (`permisosEnElVenue`), y si falta alguno contesta el 403 en español de `mensaje`
+ * (hz:a3cf9914:D31: el portal de Stripe pide «Gestionar Suscripciones» y «Gestionar Métodos de Pago»). No honra el PIN de gerente:
+ * con dos `checkPermission` encadenados, cada uno podía gastar el PIN de una persona distinta (Codex r2 #1). Deja su rechazo en la
+ * bitácora, como `checkPermission`.
+ */
+export const checkTodosLosPermisos = (permisos: readonly string[], mensaje: string) => {
+  const middleware = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    let rechazo: unknown
+    try {
+      const venueId = resolveRequestVenueId(req, (req as any).authContext ?? {})
+      const tiene = venueId ? await permisosEnElVenue(req, venueId, permisos) : {}
+      const faltan = permisos.filter(p => !tiene[p])
+      if (faltan.length > 0) {
+        rechazo = new ForbiddenError(mensaje, 'PERMISSION_DENIED')
+        void logAction({
+          staffId: (req as any).authContext?.userId ?? null,
+          venueId: venueId ?? null,
+          action: 'PERMISSION_DENIED',
+          entity: 'permission',
+          entityId: faltan.join(','),
+          data: { permission: faltan.join(','), method: req.method, path: req.originalUrl?.split('?')[0] },
+        })
+      }
+    } catch (error) {
+      rechazo = error ?? new Error('No se pudo revisar el permiso')
+    }
+    return rechazo ? next(rechazo) : next()
+  }
+  // Para las pruebas de auditoría de rutas, como `checkPermission.requiredPermission`.
+  ;(middleware as any).requiredPermissions = [...permisos]
+  return middleware
 }
 
 /**
