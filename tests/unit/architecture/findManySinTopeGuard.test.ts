@@ -428,7 +428,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/staffOrganization.service.ts': 1,
   'src/services/stock-dashboard/stockDashboard.service.ts': 9,
   'src/services/stripe.service.ts': 3,
-  'src/services/stripe.webhook.service.ts': 1,
+  'src/services/stripe.webhook.service.ts': 3,
   'src/services/superadmin/aggregator.service.ts': 1,
   'src/services/superadmin/angelpayUserAccount.service.ts': 1,
   'src/services/superadmin/balanceProvider.service.ts': 1,

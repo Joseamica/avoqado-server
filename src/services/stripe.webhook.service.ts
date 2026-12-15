@@ -810,9 +810,6 @@ async function sendPaymentFailedNotifications(
           },
         },
       },
-      // Tope de la regla de consultas acotadas, holgado para no dejar fuera a nadie (dueños primero).
-      orderBy: [{ role: 'asc' }, { id: 'asc' }],
-      take: 200,
     })
 
     if (staffMembers.length === 0) {
@@ -1032,13 +1029,23 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           },
         },
       },
-      // Tope de la regla de consultas acotadas, holgado para no dejar fuera a nadie (dueños primero).
-      orderBy: [{ role: 'asc' }, { id: 'asc' }],
-      take: 200,
     })
 
     if (staffMembers.length === 0) {
+      // Sin OWNER/ADMIN activos no hay campana que avisar, pero el negocio sí recibe su correo (Codex r3 #1): antes le llegaba
+      // por la ficha de quien se dio de baja.
       logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
+      const soloNegocio = await resolvePlanNotificationTarget(venueId)
+      if (soloNegocio.email) {
+        const venueSinEquipo = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
+        await emailService.sendTrialEndingEmail(soloNegocio.email, {
+          venueName,
+          featureName,
+          trialEndDate,
+          billingPortalUrl: billingPageUrl(venueSinEquipo?.slug),
+          locale: soloNegocio.locale,
+        })
+      }
       return
     }
 

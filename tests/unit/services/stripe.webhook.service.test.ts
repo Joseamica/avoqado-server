@@ -718,13 +718,12 @@ describe('Stripe Webhook Service - Critical Tests', () => {
     })
 
     // hz:e67a0fbc:D1: a un OWNER/ADMIN dado de baja (en la sucursal o su cuenta) no le llega el aviso de pago rechazado.
-    it('sólo busca a OWNER/ADMIN activos con la cuenta activa, con tope', async () => {
+    it('sólo busca a OWNER/ADMIN activos con la cuenta activa', async () => {
       ;(prisma.staffVenue.findMany as jest.Mock).mockClear()
       await pagoRechazado('CHATBOT', 'Chatbot')
       expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
-          take: expect.any(Number),
         }),
       )
     })
@@ -1381,7 +1380,22 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(new Set(buzones).size).toBe(2)
     })
 
-    it('el aviso sólo busca a OWNER/ADMIN activos con la cuenta activa, con tope', async () => {
+    // Codex r3 #1: si todos los OWNER/ADMIN se dieron de baja, el negocio igual recibe su correo (antes le llegaba por esas fichas).
+    it('sin OWNER/ADMIN activos: no hay campana, pero el correo del negocio sale una vez', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValue([])
+
+      await trialWillEnd(buildSub())
+
+      expect(createNotification).not.toHaveBeenCalled()
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(1)
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledWith(
+        'negocio@test.com',
+        expect.objectContaining({ featureName: 'Analytics', billingPortalUrl: expect.stringContaining('/settings/billing/subscriptions') }),
+      )
+    })
+
+    it('el aviso sólo busca a OWNER/ADMIN activos con la cuenta activa', async () => {
       givenFeature('ANALYTICS', 'Analytics')
 
       await trialWillEnd(buildSub())
@@ -1389,7 +1403,6 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
-          take: expect.any(Number),
         }),
       )
     })
