@@ -238,7 +238,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -254,7 +254,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -364,7 +364,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -380,7 +380,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -406,7 +406,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -426,7 +426,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -552,11 +552,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt": [
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -888,7 +888,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -1000,7 +1000,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -2764,7 +2764,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -2896,7 +2896,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -3426,7 +3426,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/cobro/cobrar-en-efectivo",
@@ -3446,7 +3446,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/cobro/cobrar-en-efectivo",
@@ -5476,7 +5476,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -5604,7 +5604,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -7062,7 +7062,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -7246,7 +7246,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8126,7 +8126,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8182,7 +8182,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8248,7 +8248,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
