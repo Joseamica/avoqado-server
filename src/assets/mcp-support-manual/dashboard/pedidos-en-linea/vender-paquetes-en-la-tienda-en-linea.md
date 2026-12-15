@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 6f76985e245602fee091ff1280b445da8d7f1e65
+sourceRef: ed2f63ddda503fc4c7759204fdc9b5534cfb86ee
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -39,8 +39,9 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 1. En *Ventas* › *Pedidos en línea* › *Configuración*, elige *No, entran solos* y toca *Guardar*: sólo en ese modo se venden paquetes.
 2. En *Paquetes de Créditos*, deja el paquete activo, con precio mayor a $0 y sin *Máximo por Cliente*; si trae un producto *Ilimitado*, ponle *Días de Validez*.
 3. Revisa que todos los productos del paquete tengan la misma clave del SAT, la misma unidad y el mismo IVA (16 %, 0 %, exento o no objeto; el 8 % no sirve).
-4. Abre la tienda: al final de la carta sale «Paquetes» con tu paquete, su precio y, si aplica, «$… por sesión».
-5. La clienta paga en la caja con su nombre. Terminal: *Pedidos por pagar* en el inicio, su folio, *Cobrar $…*. POS: *Más* › *Pedidos en línea* › «Por pagar» › *Cobrar*. Al quedar pagado, entran sus clases.
+4. Revisa que todo lo que trae tenga prendido *Acepta paquetes de créditos*, y sus clases y servicios, también *Disponible*. Los dos interruptores están en la ficha de cada uno.
+5. Abre la tienda: al final de la carta sale «Paquetes» con tu paquete, su precio y, si aplica, «$… por sesión».
+6. La clienta paga en la caja con su nombre. Terminal: *Pedidos por pagar* en el inicio, su folio, *Cobrar $…*. POS: *Más* › *Pedidos en línea* › «Por pagar» › *Cobrar*. Al quedar pagado, entran sus clases.
 
 ## Qué ve la clienta
 
@@ -52,10 +53,10 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 
 ## Problemas frecuentes
 
-- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 3. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinta clave del SAT, unidad o IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta. Tampoco sale si una de sus clases tiene apagado *Disponible* o *Acepta paquetes de créditos* (los dos están en la ficha de esa clase) o fue eliminada: la clienta pagaría clases que no puede reservar. Prende el que esté apagado, o quita la clase del paquete. Lo que ya se pidió se entrega igual.
+- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 4. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinta clave del SAT, unidad o IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta. Tampoco sale si algo de lo que trae tiene apagado *Acepta paquetes de créditos* o fue eliminado, ni si una de sus clases o servicios tiene apagado *Disponible*: la clienta pagaría algo que después no puede usar. Prende el que esté apagado, o quítalo del paquete. Un producto común que hoy está agotado no saca su paquete. Lo que ya se pidió se entrega igual.
 - «Para comprar un paquete, entra a tu cuenta.»: la clienta tiene que entrar a su cuenta antes de pedirlo.
 - «Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.»: con la tienda en «Pedir y pagar al llegar» el paquete no se agrega. Que lo pida con la tienda abierta o lo compre en la caja.
-- «Este paquete ya no está a la venta.»: lo desactivaron, cambió algo de su ficha o una de sus clases se apagó o ya no acepta paquetes de créditos; revisa los pasos 2 y 3 y la viñeta «Mi paquete no sale en la tienda».
+- «Este paquete ya no está a la venta.»: lo desactivaron, o cambió algo de su ficha o de lo que trae; revisa los pasos 2 a 4.
 - «El paquete de tu pedido cambió. Revísalo antes de confirmar.»: mientras pedía, alguien del negocio cambió el precio, las clases o la vigencia del paquete. No se creó ningún pedido: la tienda le enseña cómo quedó y la clienta toca *Confirmar* si lo quiere así.
 - «Compré un paquete en la tienda y no me aparecen mis clases»: primero revisa que su pedido esté pagado completo en la caja; las clases entran cuando queda pagado, y con un abono parcial no entran todavía. En *Paquetes de Créditos* › *Compras* ya debe salir su compra.
 - Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Clases sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento o dinero devuelto). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:
@@ -70,4 +71,5 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 - Si en la terminal no ves el recuadro *Pedidos por pagar*, sólo sale mientras la tienda esté en «No, entran solos» o haya pedidos vivos.
 - Si en la terminal el recuadro sale en gris, dice por qué: «Registra tu entrada», «Abre la caja primero» o «Sin conexión». Resuélvelo y se prende.
 - En el POS, «Pedidos en línea» pide el permiso «Ver pedidos»; su *Cobrar* pide «Procesar pagos» y «Actualizar pedidos».
+- «Compré un paquete y no me dio puntos ni sello»: así es. Lo que se paga por el paquete no da puntos ni sello; en ese pedido sólo cuenta lo demás que sí se pagó (un shake que salió gratis tampoco cuenta).
 - Para devolverle el dinero a la clienta, abre la venta en *Ventas* › *Historial de ventas* y toca *Devolver paquete* en el renglón del paquete; pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras».

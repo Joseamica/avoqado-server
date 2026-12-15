@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6f76985e245602fee091ff1280b445da8d7f1e65",
+  "sourceRef": "ed2f63ddda503fc4c7759204fdc9b5534cfb86ee",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Order/components/sections/ItemsSection.tsx",
-      "linea": 134,
+      "linea": 145,
       "cita": "{t('pack.actions.refund')}"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Order/components/PackRefundSheet.tsx",
-      "linea": 259,
+      "linea": 258,
       "cita": "const excede = !!cobro && montoCents !== null && montoCents > Math.min(cobro.quedanVentaCents, queda)"
     },
     {

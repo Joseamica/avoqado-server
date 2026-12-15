@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6f76985e245602fee091ff1280b445da8d7f1e65",
+  "sourceRef": "ed2f63ddda503fc4c7759204fdc9b5534cfb86ee",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -37,59 +37,89 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 45,
+      "linea": 53,
       "cita": "function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {"
     },
     {
       "paso": 4,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 630,
+      "cita": "\"allowCreditRedemption\": \"Acepta paquetes de créditos\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
+      "linea": 591,
+      "cita": "{t('products.detail.allowCreditRedemption')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Products/productId.tsx",
+      "linea": 1110,
+      "cita": "{t('products.detail.allowCreditRedemption')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 896,
+      "cita": "\"activeLabel\": \"Disponible\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
+      "linea": 694,
+      "cita": "{t('services.form.activeLabel')}"
+    },
+    {
+      "paso": 5,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
       "linea": 85,
       "cita": "\"packs\": \"Paquetes\","
     },
     {
-      "paso": 4,
+      "paso": 5,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
       "linea": 86,
       "cita": "\"packPerSession\": \"{{precio}} por sesión\","
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "avoqado-server/src/services/creditPacks/entregaDelFolio.ts",
       "linea": 25,
       "cita": "export async function alQuedarPagadaEnTx("
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
       "linea": 213,
       "cita": "\"payAtCounter\": \"Pagas en caja: tarjeta o efectivo.\","
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
       "linea": 208,
       "cita": "\"helperNadie\": \"Con tu nombre te encuentran en caja y te entregan tu pedido.\","
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt (origin/main d13a442f)",
       "linea": 925,
       "cita": "label = \"Pedidos por pagar\","
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt (origin/main d13a442f)",
       "linea": 105,
       "cita": "fun cobrar(monto: String) = \"Cobrar $monto\""
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt (origin/develop 5bb2ff5d1)",
       "linea": 123,
       "cita": "const val SECCION_POR_PAGAR = \"Por pagar\""
     },
     {
-      "paso": 5,
+      "paso": 6,
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt (origin/develop 5bb2ff5d1)",
       "linea": 17,
       "cita": "const val COBRAR = \"Cobrar\""
@@ -112,9 +142,9 @@
   "sinInternet": [],
   "rutas": [
     {
-      "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, sin máximo por clienta y con factura uniforme",
+      "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, en la moneda del negocio, sin máximo por clienta, con todo lo que trae aceptando paquetes de créditos y sin archivar, sus clases y servicios disponibles, y con factura uniforme",
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 63
+      "linea": 70
     }
   ],
   "aparato": {
