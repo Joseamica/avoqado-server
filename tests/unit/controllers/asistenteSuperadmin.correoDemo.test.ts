@@ -7,7 +7,11 @@
 import cuid from 'cuid'
 jest.mock('@/services/access/basePlan.service', () => ({ PAID_PLAN_TIER_CODES: [] }))
 const mockTope = jest.fn()
-jest.mock('@/services/access/seatCap.service', () => ({ canAddSeat: (...a: unknown[]) => mockTope(...a) }))
+const mockCandado = jest.fn()
+jest.mock('@/services/access/seatCap.service', () => ({
+  canAddSeat: (...a: unknown[]) => mockTope(...a),
+  lockSeatCap: (...a: unknown[]) => mockCandado(...a),
+}))
 jest.mock('@/services/access/concederPlan', () => ({ exigirQueSePuedaConceder: jest.fn() }))
 jest.mock('@/services/access/concederPlanDecision', () => ({ planesPedidos: jest.fn() }))
 jest.mock('@/services/superadmin/settlementConfiguration.service', () => ({ bulkCreateSettlementConfigurations: jest.fn() }))
@@ -42,6 +46,8 @@ beforeEach(() => {
     organization: { create: jest.fn().mockResolvedValue({ id: organizationId }) },
     venue: { create: jest.fn().mockResolvedValue({ id: venueId, slug: 'negocio-real' }) },
     venueSettings: { create: jest.fn() },
+    staff: p.staff,
+    invitation: p.invitation,
   }
   p.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx))
   p.venue.findUnique.mockResolvedValue(null)
@@ -170,6 +176,29 @@ describe('el tope de usuarios del plan', () => {
     expect(p.staff.create).toHaveBeenCalledTimes(2) // a quien no se invitó tampoco se le crea cuenta
     expect(paso()).toMatchObject({ status: 'error', data: { count: 2, notInvited: ['beto@negocio.mx'] } })
     expect(paso().message).toMatch(/^Sin invitar: beto@negocio\.mx\. El plan sólo permite 2 usuarios/)
+  })
+
+  it('un correo repetido o un renglón vacío no le quitan el lugar a nadie (Codex r1 #2)', async () => {
+    const body = conTres()
+    body.team.additionalStaff = [
+      { email: ' ', firstName: '', lastName: '', role: 'CASHIER' },
+
+      { email: 'Duena@negocio.mx', firstName: 'Dueña', lastName: 'X', role: 'CASHIER' },
+      ...payload('x').team.additionalStaff,
+    ]
+    await createVenueWizard({ body, authContext: { userId: cuid() } } as any, res, jest.fn())
+
+    expect(invitados()).toEqual(['duena@negocio.mx', 'ana@negocio.mx'])
+    expect(p.invitation.create.mock.calls[0][0].data.role).toBe('OWNER')
+    expect(paso()).toMatchObject({ status: 'success', data: { count: 2 } })
+  })
+
+  it('🔴 cuenta y guarda con el candado del tope tomado, por la misma conexión (Codex r1 #1)', async () => {
+    await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+    expect(mockCandado).toHaveBeenCalledWith(tx, [venueId])
+    expect(mockTope).toHaveBeenCalledWith(venueId, { db: tx })
+    expect(mockCandado.mock.invocationCallOrder[0]).toBeLessThan(mockTope.mock.invocationCallOrder[0])
   })
 
   it('sin tope (plan de pago o exenta): invita a todas', async () => {
