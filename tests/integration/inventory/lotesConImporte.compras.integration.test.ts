@@ -380,6 +380,19 @@ describe('lotes con importe · compras con la tarifa del renglón (T6, T6a)', ()
       await cuadraI1(e)
     })
 
+    it('apagado, las mismas tres entregas de 600 mg entran como hoy: 1 g cada una', async () => {
+      const e = await escena({
+        insumo: Unit.KILOGRAM,
+        renglones: [{ unidad: Unit.MILLIGRAM, pedido: '1800', precio: '0.01', total: '18' }],
+      })
+
+      for (let i = 0; i < 3; i++) await post(e, 600)
+
+      expect((await lotes(e.renglon)).map(l => [cant(l.initialQuantity), l.remainingValue])).toEqual(Array(3).fill(['0.001', null]))
+      expect(await saldo(e.mpId)).toBe('0.003')
+      expect(cant(await recibido(e.renglon))).toBe('1800.000')
+    })
+
     it('prendido, Δ negativo (los lotes traen más que la meta): 409 sin tocar la existencia ni lo recibido', async () => {
       await prender()
       const e = await escena({ insumo: Unit.KILOGRAM, renglones: [{ unidad: Unit.KILOGRAM, pedido: '2', precio: '10', total: '20' }] })
