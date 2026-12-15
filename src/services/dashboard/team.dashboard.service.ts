@@ -1295,6 +1295,8 @@ export async function removeTeamMember(venueId: string, teamMemberId: string, ca
         active: false,
         endDate: new Date(),
         pin: null,
+        // Una baja a mano: ya no sale en «Volver a activarlas» (hz:4f44541a:D13, Codex p2 #1).
+        deactivatedBySeatCap: false,
       },
     })
     .catch(error => {

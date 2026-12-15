@@ -55,7 +55,6 @@ jest.mock('@/services/stripe.service', () => ({
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   __esModule: true,
   executeSeatReconciliation: jest.fn().mockResolvedValue(0),
-  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(0),
 }))
 jest.mock('@/services/dashboard/creditPack.public.service', () => ({ __esModule: true, fulfillPurchase: jest.fn() }))
 jest.mock('@/services/access/planNotification.service', () => ({ __esModule: true, resolvePlanNotificationTarget: jest.fn() }))

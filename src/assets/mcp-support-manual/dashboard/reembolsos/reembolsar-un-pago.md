@@ -1,6 +1,6 @@
 ---
 title: Reembolsar un pago en el panel
-description: Registra el reembolso de un pago desde Ventas › Transacciones en el panel, por artículos o por importe.
+description: Registra el reembolso de un pago desde Ventas › Transacciones en el panel, por productos o por importe.
 product: dashboard
 category: reembolsos
 task: reembolsar-un-pago
@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 browserTested: 2026-11-12
 keywords:
   - reembolso
@@ -26,8 +26,8 @@ Necesitas permiso para reembolsar. Si el pago fue con tarjeta bancaria, el reemb
 ## Pasos
 
 1. En *Ventas* › *Transacciones*, abre el pago. Arriba del detalle, toca el botón ⋯ y luego *Emitir reembolso*.
-2. Elige *Reembolsar artículos* y marca los artículos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe.
-3. Por artículos, toca *Reembolsar artículos*. Si sale *Reabastecer existencias*, deja marcados sólo los que regresan al inventario y toca *Reabastecer existencias*, o toca *Omitir*.
+2. Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe.
+3. Por productos, toca *Reembolsar productos*. Si sale *Reabastecer existencias*, deja marcados sólo los que regresan al inventario y toca *Reabastecer existencias*, o toca *Omitir*.
 4. En *Motivo del reembolso*, elige el motivo. Si sale *Incluir propina en el reembolso*, revísala: marcada, el reembolso también toca la propina, y puede venir ya marcada.
 5. Toca *Reembolsar*. Si sale «Reembolso emitido», ya quedó.
 

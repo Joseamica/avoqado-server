@@ -36,7 +36,7 @@ Haz cambios desde la sucursal correcta. Si administras varias ubicaciones, evita
 
 ## Pasos
 
-1. Abre **Configuración** y, en **Este local**, entra a **Información del local**.
+1. Abre **Configuración** y, en **Esta sucursal**, entra a **Información de la sucursal**.
 2. En **Información Básica** revisa nombre, dirección y datos visibles.
 3. Entra a **Contacto e Imágenes** o **Documentación** si necesitas actualizar contacto, identidad o archivos del local.
 4. Abre **Configuración > Integraciones** para revisar conexiones como **Pagos online**, **Google Business Profile** u otros servicios.

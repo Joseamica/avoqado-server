@@ -962,11 +962,12 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     }
 
     // Remove (deactivate) venue assignments. pin: null frees the PIN for reuse —
-    // the @@unique([venueId, pin]) counts inactive rows too.
+    // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
+    // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
     for (const removeVenueId of toRemove) {
       await prisma.staffVenue.update({
         where: { staffId_venueId: { staffId, venueId: removeVenueId } },
-        data: { active: false, pin: null },
+        data: { active: false, pin: null, deactivatedBySeatCap: false },
       })
 
       const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
