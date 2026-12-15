@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T06:12:15.311Z",
-  "approvedHash": "ec9fed14a3b020eefc36df07707a8537bb29dd0918782e3e1629ee8c3a64f5a0",
+  "approvedAt": "2026-12-15T06:13:27.161Z",
+  "approvedHash": "f669d37931e1a762fe7bc45cb6c5b2c68b0e5b4a5ac478802267437dd28126e5",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -704,19 +704,23 @@
     "dashboard/configuracion/configurar-datos-local": {
       "sha256": "68e6a254dc6e4c2a8a2e50e7ea1667e6e36650f9b3c6bd5ba8b109e4dc259d98",
       "requiredPermissions": [
-        "venues:update"
+        "venues:edit-info"
       ]
     },
     "dashboard/configuracion/configurar-imagenes-contacto": {
       "sha256": "37241703b3bc86682f332ce2ed6eb4e2e39d3701c477efe4344665b25903147f",
-      "requiredPermissions": [
-        "venues:update"
+      "requiredPermissions": [],
+      "anyPermissions": [
+        "venues:edit-info",
+        "venues:manage"
       ]
     },
     "dashboard/configuracion/editar-venue-local": {
       "sha256": "baad0c0080c17aad286a75c87e5a667a984ae11884b340b92806d629834cffe9",
-      "requiredPermissions": [
-        "venues:update"
+      "requiredPermissions": [],
+      "anyPermissions": [
+        "venues:edit-info",
+        "venues:manage"
       ]
     },
     "dashboard/configuracion/gestionar-notificaciones": {
@@ -732,7 +736,7 @@
     "dashboard/configuracion/sucursal-almacen": {
       "sha256": "5c185ca5e34d6aef25cb467a8f2fa51eab6bae840daad4cc8f540509c46b7d32",
       "requiredPermissions": [
-        "venues:update"
+        "venues:manage"
       ]
     },
     "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar": {
