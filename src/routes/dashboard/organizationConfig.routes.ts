@@ -808,7 +808,7 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
         const cuenta = active ? await tx.staff.findUnique({ where: { id: staffId }, select: { active: true } }) : null
         return { count, accountActive: active ? (cuenta?.active ?? null) : null }
       },
-      { etiqueta: 'org-team-status' },
+      { etiqueta: 'org-team' },
     )
     if (result === 'YA_NO_ES_MIEMBRO') {
       return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
@@ -994,7 +994,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
             return escritas
           },
           // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
-          { etiqueta: 'org-team-venues', timeout: 15_000 },
+          { etiqueta: 'org-team', timeout: 15_000 },
         )
     const addedWithoutPin: Array<{ venueId: string; venueName: string }> = []
     for (const [i, addVenueId] of toAdd.entries()) {
