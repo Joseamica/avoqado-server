@@ -270,9 +270,14 @@ describe('seatReconciliation.service', () => {
         }) as never)
         prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
         prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
-        const { topeDeUsuarios } = jest.requireMock('@/services/access/seatCap.service')
+        // Codex b1b r25 #1: sin hora fijada; el tope lee la suya al hacerse, ya después de la espera (como develop).
+        const horas: number[] = []
+        capMock.mockImplementation(
+          (async (_v: string, _db: unknown, ahora?: Date) => (horas.push((ahora ?? new Date()).getTime()), 2)) as never,
+        )
         await executeSeatReconciliation('venue_1')
-        expect(topeDeUsuarios.mock.calls.at(-1)[1]).toEqual(despues)
+        expect(capMock.mock.calls.at(-1)).toHaveLength(2) // (venueId, tx): sin `ahora`
+        expect(horas.at(-1)).toBe(despues.getTime())
       } finally {
         jest.useRealTimers()
         prismaMock.$queryRaw.mockReset()

@@ -36,7 +36,6 @@ import {
   getActiveSeatCount,
   getPendingInvitationCount,
   lockSeatCap,
-  topeDeUsuarios,
 } from '@/services/access/seatCap.service'
 import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
@@ -283,7 +282,7 @@ export async function executeSeatReconciliation(
   // trim and the pending selection stays, without opening the transaction: an accept holding its invitation can't make the end of a
   // plan wait or fail. A number goes in and is re-read under the locks below (still unlimited there → leaves, B3 / r5 #4).
   // ponytail: an unlimited plan that ends at this very instant is missed here, same as develop; its own change trims the team.
-  if ((await topeDeUsuarios(venueId, new Date())) === null) return 0
+  if ((await getVenueSeatCap(venueId)) === null) return 0
   // All or nothing, audit row included: separate writes used to leave people deactivated with no audit row, and the
   // retry then had nothing left to record. A failure propagates, so the webhook event stays FAILED and the cron replays it.
   const outcome = await prisma.$transaction(async tx => {
@@ -300,7 +299,8 @@ export async function executeSeatReconciliation(
     // like develop: a Básico that ends between two reads is read as ended by the second one.
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
-    const cap = await topeDeUsuarios(venueId, new Date(), tx)
+    // Codex b1b r25 #1: sin hora fijada, cada lectura del tope toma la suya al hacerse (como develop).
+    const cap = await getVenueSeatCap(venueId, tx)
     if (cap === null) return null
 
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })

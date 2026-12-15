@@ -125,6 +125,9 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas'])
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
+    // Codex b1b r25 #2: la ficha de quien convierte, con FOR KEY SHARE, ya sin Stripe.
+    const claves = prismaMock.$queryRaw.mock.calls.map(([q]) => String((q as { strings?: string[] }).strings ?? q))
+    expect(claves.some(q => q.includes('"Staff"') && q.includes('FOR KEY SHARE'))).toBe(true)
     expect(tomarCandadoDePosiciones).not.toHaveBeenCalled() // la limpieza toma las suyas (aquí simulada)
     expect(lockSeatCap).not.toHaveBeenCalled()
     // Codex b1b r21: ni una fila de las invitaciones (el borrado de la demo las toma después de la fila del negocio).

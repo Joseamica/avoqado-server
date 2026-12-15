@@ -1307,6 +1307,9 @@ export async function convertDemoVenue(
       if (ahora?.status !== VenueStatus.TRIAL) return
       await exigirSinPlanPagado(tx, venueId, new Date())
       await exigirQueStripeNoCobreUnPlan(tx, venueId)
+      // Codex b1b r25 #2: ya sin Stripe y antes de borrar nada, la ficha de quien convierte (la llave de la bitácora y de la PRUEBA la
+      // pide al final): un «Eliminar usuario» de esa persona espera esta conversión en vez de cruzarse con su borrado de la demo.
+      await tx.$queryRaw`SELECT 1 FROM "Staff" WHERE "id" = ${staffId} FOR KEY SHARE`
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)
