@@ -684,6 +684,9 @@ prismaMock.shopifyLocationLink.findUnique.mockResolvedValue(null)
 prismaMock.shopifyVariantLink.findMany.mockResolvedValue([])
 prismaMock.shopifyVariantLink.findUnique.mockResolvedValue(null)
 prismaMock.orderItem.findMany.mockResolvedValue([])
+// hz:433063d4:D18: como Prisma, «no hay renglón» es `null` (no `undefined`). Sin esto, `estadoDelPaqueteEnTx` (el escritor común de
+// devoluciones lo lee en cada reembolso) vería un renglón de paquete en toda cuenta de las unitarias que no lo mockean.
+prismaMock.orderItem.findFirst.mockResolvedValue(null)
 // Tarjetas de regalo: la activación, la cancelación de una cuenta sin cobrar y la revisión de la libreta consultan
 // sobres en caminos que muchas pruebas recorren sin saberlo. Sin sobres por default, igual que antes de la función.
 prismaMock.giftCard.findMany.mockResolvedValue([])

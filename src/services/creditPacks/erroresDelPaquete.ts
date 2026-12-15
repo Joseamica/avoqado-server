@@ -42,8 +42,15 @@ export function textoDePaquete(code: PackErrorCode, vars?: Record<string, string
   return TABLA[code][1].replace(/\{([^}]+)\}/g, (marca, llave: string) => vars?.[llave] ?? marca)
 }
 
-/** El rechazo con su código y su HTTP de la tabla. Un código `issue` (aviso de la cotización) sale como 400. */
+/**
+ * El rechazo con su código y su HTTP de la tabla. Un código `issue` (aviso de la cotización) sale como 400. R15: con `vars`, también
+ * van en `details` (el panel arma su propio texto con ellas); sin `vars`, `details` queda vacío como siempre.
+ */
 export function errorDePaquete(code: PackErrorCode, vars?: Record<string, string>): AppError {
   const texto = textoDePaquete(code, vars)
-  return TABLA[code][0] === 409 ? new ConflictError(texto, code) : new BadRequestError(texto, code)
+  return TABLA[code][0] === 409 ? new ConflictError(texto, code, vars) : new BadRequestError(texto, code, vars)
 }
+
+const SIN_SIGNO = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** R15: el `n` de PACK_OVER_LINE, en pesos SIN «$» (el texto ya lo trae): `100000` → `'1,000.00'`. */
+export const pesosSinSigno = (centavos: number): string => SIN_SIGNO.format(centavos / 100)

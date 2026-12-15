@@ -1,0 +1,41 @@
+/**
+ * hz:433063d4:D18 (R15): un rechazo con variables las lleva también en `details` (el panel arma su texto con ellas), y el `n` de
+ * PACK_OVER_LINE va como importe SIN «$» (el texto ya lo trae): dos decimales con separador de miles.
+ */
+import { errorDePaquete, pesosSinSigno } from '@/services/creditPacks/erroresDelPaquete'
+
+describe('errorDePaquete', () => {
+  it('PACK_OVER_LINE: el texto con el importe y las variables en details', () => {
+    const e = errorDePaquete('PACK_OVER_LINE', { n: pesosSinSigno(100000) })
+    expect(e).toMatchObject({
+      statusCode: 400,
+      code: 'PACK_OVER_LINE',
+      message: 'A este paquete sólo le quedan $1,000.00 por devolver.',
+      details: { n: '1,000.00' },
+    })
+  })
+
+  it('un 409 con variables también las lleva en details', () => {
+    expect(errorDePaquete('PACK_EXTERNAL_DUPLICATE', { quién: 'Ana', 'hh:mm': '10:05' })).toMatchObject({
+      statusCode: 409,
+      details: { quién: 'Ana', 'hh:mm': '10:05' },
+    })
+  })
+
+  it('sin variables, details queda vacío (como hasta hoy)', () => {
+    const e = errorDePaquete('PACK_MONEY_RESERVED')
+    expect(e.statusCode).toBe(400)
+    expect(e.details).toBeUndefined()
+  })
+})
+
+describe('pesosSinSigno', () => {
+  it.each([
+    [60000, '600.00'],
+    [100000, '1,000.00'],
+    [99999, '999.99'],
+    [5, '0.05'],
+    [123456789, '1,234,567.89'],
+    [0, '0.00'],
+  ])('%i centavos → %s', (centavos, texto) => expect(pesosSinSigno(centavos)).toBe(texto))
+})
