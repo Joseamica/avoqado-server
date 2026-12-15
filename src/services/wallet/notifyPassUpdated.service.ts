@@ -206,7 +206,12 @@ export async function notifyCustomerPassUpdated(venueId: string, customerId: str
         // (sin objeto) lanzaba antes de avisarle a Apple y el iPhone de la misma clienta nunca se enteraba de su premio. El que
         // falla conserva la obligación (se lanza al final y la cola reintenta); repetirle el aviso a los que sí salieron no cambia nada.
         let fallo: string | null = null
-        for (const pass of passes) {
+        // Apple primero (Codex código r5): su aviso es un empujón corto; un Google lento (25 s por pase) ya no puede gastarse el
+        // presupuesto de 60 s antes de llegar al iPhone, ni aunque la clienta tenga varios pases de Google.
+        const appleAntes = [...passes].sort(
+          (a, b) => Number(a.platform !== WalletPlatform.APPLE) - Number(b.platform !== WalletPlatform.APPLE),
+        )
+        for (const pass of appleAntes) {
           if (Date.now() > limite) throw new Error('Se agotó el presupuesto del aviso de Wallet')
           if (pass.platform === WalletPlatform.APPLE) {
             const r = await notifyPassUpdated(pass.id)

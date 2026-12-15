@@ -146,4 +146,27 @@ describe('🔴 un pase que falla no detiene a los demás (hz:797e1cc9:D1, Astra)
     expect(r).toEqual({ notified: 1, failed: true })
     expect(prismaMock.$executeRaw.mock.calls.some(c => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(false)
   })
+
+  it('tres Google que no contestan van primero en la base: el iPhone recibe su aviso antes de que se agote el tiempo (Codex r5)', async () => {
+    jest.useFakeTimers()
+    ;(walletClient as jest.Mock).mockReset().mockImplementation(() => new Promise(() => undefined))
+    const google = (id: string) => ({
+      id,
+      venueId: 'v',
+      customerId: 'c',
+      platform: 'GOOGLE',
+      serialNumber: id,
+      qrToken: id,
+      googleObjectId: `338.${id}`,
+    })
+    prismaMock.walletPass.findMany.mockResolvedValue([google('g1'), google('g2'), google('g3'), apple] as any)
+    try {
+      const envio = notifyCustomerPassUpdated('v', 'c')
+      await jest.advanceTimersByTimeAsync(80_000)
+      expect(await envio).toMatchObject({ failed: true })
+      expect(sendSilentPush).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })
