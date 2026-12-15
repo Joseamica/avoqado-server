@@ -65,8 +65,6 @@ async function revisarLimites(tx: Tx): Promise<void> {
  * negativos; el producto es exacto en `numeric`.
  */
 async function cargarImporteDeLotes(tx: Tx): Promise<void> {
-  // Las otras dos que lee, también sin esperar: un mantenimiento que las tuviera cerradas la dejaría formada con las suyas tomadas.
-  await tx.$executeRaw`LOCK TABLE "PurchaseOrderItem", "RawMaterialMovement" IN ACCESS SHARE MODE NOWAIT`
   await revisarLimites(tx)
   await tx.$executeRaw`
     UPDATE "StockBatch" sb
@@ -115,9 +113,10 @@ export async function fijarModoAlArrancar(prisma: Base, interruptores = INTERRUP
 }
 
 /**
- * READ COMMITTED explícito. Los tres topes de 1 s son por quien llega mientras carga y la espera: un reembolso que repone tiene 5 s para
- * TODA su transacción. Lo peor: la última sentencia sale justo antes de vencer la transacción (1 s), tarda su máximo (1 s) y ahí se pierde
- * la conexión, que Postgres corta al segundo (1 s). Suelta las tablas antes de 3 s; normalmente tarda ~50 ms.
+ * READ COMMITTED explícito. Los topes (éste y los de `cargar`) son por quien llega mientras carga y la espera: un reembolso que repone
+ * tiene 5 s para TODA su transacción. Lo peor: la última sentencia sale justo antes de vencer la transacción (1 s), sus dos viajes
+ * (prepararla y ejecutarla) llegan casi a los 0.3 s de inactividad, tarda su máximo (1 s) y ahí se pierde la conexión, que Postgres corta
+ * a los 0.3 s: 2.9 s. Normalmente tarda ~50 ms.
  */
 const TRANSACCION_DE_LA_CARGA = {
   timeout: 1_000,
@@ -129,11 +128,13 @@ const TRANSACCION_DE_LA_CARGA = {
 const INTENTOS = 200
 const PAUSA_MS = 250
 
-/** La fila de un interruptor y si ya es hora, con el reloj de la BASE: los 10 minutos antes de que venza su boleto (`<id>:hora`). */
+/** Si ya es hora, con el reloj de la BASE: los 10 minutos antes de que venza el boleto. `h` es la fila `<id>:hora`. */
+const ES_HORA = Prisma.sql`(clock_timestamp() >= h."boletoHasta" - interval '10 minutes' AND clock_timestamp() < h."boletoHasta")`
+
+/** La fila de un interruptor y si ya es su hora. */
 async function leerFila(db: Pick<Tx, '$queryRaw'>, id: string) {
   const [fila] = await db.$queryRaw<Array<{ loadedAt: Date | null; esHora: boolean | null }>>`
-    SELECT i."loadedAt",
-           clock_timestamp() >= h."boletoHasta" - interval '10 minutes' AND clock_timestamp() < h."boletoHasta" AS "esHora"
+    SELECT i."loadedAt", ${ES_HORA} AS "esHora"
       FROM "ValuationSwitch" i LEFT JOIN "ValuationSwitch" h ON h.id = i.id || ':hora'
      WHERE i.id = ${id}`
   return fila
@@ -144,7 +145,9 @@ async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (
   return prisma.$transaction(async tx => {
     await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
     // Si este proceso desaparece con las tablas tomadas, las suelta Postgres y no el aviso de red, que puede tardar horas.
-    await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '1s'`
+    await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '300ms'`
+    // Con las dos tablas tomadas tampoco espera nada más: si un mantenimiento tiene cerrada otra tabla o un índice que lee, se quita.
+    await tx.$executeRaw`SET LOCAL lock_timeout = '10ms'`
     // 🔴 NOWAIT: las dos tablas o ninguna, sin esperar. Una carga que esperaba la segunda con la primera tomada cerraba un círculo y
     // Postgres podía matar a la caja (Codex r4 #1). Ya con las dos, no hay a quién esperar: EXCLUSIVE deja leer, y frena a quien lee el
     // modo o toma un lote lo que dura la carga.
@@ -161,8 +164,8 @@ async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (
     const marcadas = await tx.$executeRaw`
       UPDATE "ValuationSwitch" i SET "loadedAt" = CAST(${loadedAt} AS timestamptz)
         FROM "ValuationSwitch" h
-       WHERE i.id = ${i.id} AND h.id = i.id || ':hora' AND clock_timestamp() < h."boletoHasta"`
-    if (!marcadas) throw new Error(`Lotes con importe: el boleto de «${i.id}» venció mientras cargaba: se deshizo`)
+       WHERE i.id = ${i.id} AND h.id = i.id || ':hora' AND ${ES_HORA}`
+    if (!marcadas) throw new Error(`Lotes con importe: «${i.id}» dejó de ser hora mientras cargaba: se deshizo`)
     return loadedAt
   }, TRANSACCION_DE_LA_CARGA)
 }

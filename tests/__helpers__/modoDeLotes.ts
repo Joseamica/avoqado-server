@@ -65,18 +65,23 @@ export async function alguienEspera(): Promise<boolean> {
 }
 
 /**
- * La base con la que corre una carga de prueba: cuenta las veces que se quitó porque alguien iba a medias. Sólo cuenta el rechazo
- * inmediato de `NOWAIT` (una espera vencida trae el mismo 55P03 con otro texto). `veces(n)` espera a la n-ésima y comprueba que mientras
- * tanto nadie espera un candado: la carga se quita, no se forma. `conTope: false` es para cuando la prueba la
- * detiene a propósito ya cargada (le quita sus topes de tiempo a la CARGA, nunca a la operación que se cruza con ella).
+ * La base con la que corre una carga de prueba: cuenta las veces que se quitó porque alguien iba a medias. Cuenta sólo los errores con
+ * `texto`: de fábrica, el rechazo inmediato de `NOWAIT` sobre sus dos tablas (una espera vencida trae el mismo 55P03 con otro texto).
+ * `veces(n)` espera a la n-ésima y comprueba que mientras tanto nadie espera un candado: la carga se quita, no se forma.
+ * `conTope: false` es para cuando la prueba la detiene a propósito ya cargada (le quita sus topes de tiempo a la CARGA, nunca a la
+ * operación que se cruza con ella).
  */
-export function baseQueCuenta({ conTope = true }: { conTope?: boolean } = {}) {
+export function baseQueCuenta({
+  conTope = true,
+  texto = /could not obtain lock on relation "(ValuationSwitch|StockBatch)"/,
+  cliente = prisma,
+}: { conTope?: boolean; texto?: RegExp; cliente?: Pick<PrismaClient, '$transaction' | '$queryRaw'> } = {}) {
   let quitadas = 0
   const base = {
-    $queryRaw: prisma.$queryRaw.bind(prisma),
+    $queryRaw: cliente.$queryRaw.bind(cliente),
     $transaction: (cuerpo: (tx: Prisma.TransactionClient) => Promise<unknown>, opciones: object) =>
-      prisma.$transaction(cuerpo, conTope ? opciones : { ...opciones, timeout: 60_000 }).catch((error: unknown) => {
-        if (/could not obtain lock on relation/.test(String(error))) quitadas++
+      cliente.$transaction(cuerpo, conTope ? opciones : { ...opciones, timeout: 60_000 }).catch((error: unknown) => {
+        if (texto.test(String(error))) quitadas++
         throw error
       }),
   } as unknown as Pick<PrismaClient, '$transaction' | '$queryRaw'>

@@ -296,6 +296,19 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     })
   })
 
+  it('🔴 si a media carga deja de ser hora porque el reloj o el boleto se movieron, tampoco confirma antes de tiempo', async () => {
+    const id = await lote({ rq: '2', cpu: '3' })
+    await ponerBoleto()
+    const alCargar = cargarSiYaEsHora(prisma, {
+      // Faltan más de 10 minutos para el boleto: todavía no abre la ventana.
+      antesDeConfirmar: async tx =>
+        void (await tx.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = "boletoHasta" + interval '1 hour' WHERE id = 'lotes:hora'`),
+    })
+    await expect(alCargar).rejects.toThrow(/dejó de ser hora mientras cargaba/)
+    expect(await importe(id)).toBeNull()
+    expect((await filaLotes()).loadedAt).toBeNull()
+  })
+
   it('un boleto que vence a media carga no confirma y se deshace', async () => {
     const id = await lote({ rq: '2', cpu: '3' })
     await boletoEn('1 second')
@@ -315,7 +328,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
           expect(await hasta(vencio, 15_000)).toBe(true)
         },
       }),
-    ).rejects.toThrow(/venció mientras cargaba/)
+    ).rejects.toThrow(/dejó de ser hora mientras cargaba/)
 
     expect(cargar).toHaveBeenCalledTimes(1)
     expect(await importe(id)).toBeNull()
@@ -410,19 +423,34 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(await importe(id)).toBe('6.00')
   })
 
-  it('🔴 si a media carga se pierde la conexión con la base, las tablas quedan libres antes de 3 s aunque la última sentencia tarde', async () => {
+  it.each([
+    ['con la última sentencia ya corriendo en Postgres', 100, true],
+    ['con la última sentencia atorada 0.8 s en el camino', 800, false],
+  ])('🔴 si a media carga se pierde la conexión con la base, %s, las tablas quedan libres antes de 3 s', async (_caso, demora, llega) => {
     const id = await lote({ rq: '2', cpu: '3' })
     await ponerBoleto()
-    // Entre la carga y Postgres, un intermediario que de pronto deja de pasar datos en los dos sentidos sin cerrar nada.
+    // Entre la carga y Postgres, un intermediario. Prisma manda la última sentencia en dos viajes (prepararla y ejecutarla): el segundo
+    // llega con `demora`, y desde ahí ya no pasa nada en ningún sentido ni nadie cierra la conexión.
     const url = new URL(process.env.DATABASE_URL!)
     const postgres = { host: url.hostname, port: Number(url.port || 5432) }
     const enchufes: Socket[] = []
+    const ultima = compuerta()
+    let preparada = false
     let cortado = false
     const intermediario = createServer(cliente => {
       const base = connect(postgres)
       enchufes.push(cliente, base)
       for (const s of [cliente, base]) s.on('error', () => undefined)
-      cliente.on('data', d => cortado || base.write(d))
+      cliente.on('data', d => {
+        if (cortado) return
+        if (!preparada) {
+          preparada = d.includes('SELECT 2 FROM pg_sleep')
+          return void base.write(d)
+        }
+        cortado = true
+        setTimeout(() => base.write(d), demora)
+        ultima.abrir()
+      })
       base.on('data', d => cortado || cliente.write(d))
     })
     await new Promise<void>(r => intermediario.listen(0, '127.0.0.1', r))
@@ -435,16 +463,28 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
         cargarSiYaEsHora(otroProceso, {
           antesDeConfirmar: async tx => {
             parada.abrir()
-            await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.9)`
-            setTimeout(() => (cortado = true), 50) // con la segunda ya en camino
-            await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.9)`
+            await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.5)`
+            await tx.$queryRaw`SELECT 2 FROM pg_sleep(0.9)`
           },
         }),
       )
       await aTiempo(parada.promesa, 20_000, 'la carga no llegó a confirmar')
       const inicio = Date.now()
-      const modo = await prisma.$transaction(tx => modoDeLotesEnTx(tx), { timeout: 5_000 })
+      let esperando = true
+      const entra = prisma.$transaction(tx => modoDeLotesEnTx(tx), { timeout: 5_000 }).finally(() => (esperando = false))
+      await aTiempo(ultima.promesa, 5_000, 'la última sentencia nunca salió')
+      // Si Postgres la llegó a correr se OBSERVA; con la demora larga, ya la había cortado por inactiva.
+      let corrio = false
+      while (esperando) {
+        const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND state = 'active' AND query LIKE 'SELECT 2 FROM pg_sleep%'`
+        corrio ||= n > 0
+        await new Promise(r => setTimeout(r, 25))
+      }
+      const modo = await entra
       expect(Date.now() - inicio).toBeLessThan(3_000)
+      expect(corrio).toBe(llega)
       expect(modo.prendido).toBe(false)
       expect(await importe(id)).toBeNull()
     } finally {
@@ -456,35 +496,41 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(await importe(id)).toBe('6.00')
   })
 
-  it.each(['PurchaseOrderItem', 'RawMaterialMovement'])(
-    '🔴 con un mantenimiento que tiene cerrada "%s", la carga se quita al instante en vez de esperarlo con las suyas tomadas',
-    async tabla => {
-      const id = await lote({ rq: '2', cpu: '3' })
-      await ponerBoleto()
-      const tomada = compuerta()
-      const soltar = compuerta()
-      const mantenimiento = prisma.$transaction(
-        async tx => {
-          await tx.$executeRawUnsafe(`LOCK TABLE "${tabla}" IN ACCESS EXCLUSIVE MODE`)
-          tomada.abrir()
-          await soltar.promesa
-        },
-        { timeout: 30_000 },
-      )
-      const cuenta = baseQueCuenta()
-      let carga: Promise<boolean> = Promise.resolve(false)
-      try {
-        await aTiempo(tomada.promesa, 20_000, 'el mantenimiento no tomó la tabla')
-        carga = enEspera(cargarSiYaEsHora(cuenta.base))
-        await cuenta.veces(2)
-      } finally {
-        soltar.abrir()
-      }
-      await mantenimiento
-      expect(await carga).toBe(true)
-      expect(await importe(id)).toBe('6.00')
-    },
-  )
+  it.each([
+    ['tiene cerrada la tabla de compras', 'LOCK TABLE "PurchaseOrderItem" IN ACCESS EXCLUSIVE MODE'],
+    ['tiene cerrada la tabla de movimientos', 'LOCK TABLE "RawMaterialMovement" IN ACCESS EXCLUSIVE MODE'],
+    ['reconstruye un índice de compras', 'REINDEX INDEX "PurchaseOrderItem_pkey"'],
+    ['reconstruye un índice de movimientos', 'REINDEX INDEX "RawMaterialMovement_pkey"'],
+  ])('🔴 con un mantenimiento que %s, la carga se quita al instante en vez de esperarlo con las suyas tomadas', async (_caso, sql) => {
+    const id = await lote({ rq: '2', cpu: '3' })
+    await ponerBoleto()
+    const tomada = compuerta()
+    const soltar = compuerta()
+    const mantenimiento = prisma.$transaction(
+      async tx => {
+        await tx.$executeRawUnsafe(sql)
+        tomada.abrir()
+        await soltar.promesa
+      },
+      { timeout: 30_000 },
+    )
+    // Sólo cuenta quitarse por ESE mantenimiento, ya con sus dos tablas tomadas. Conexión nueva, como en producción esa madrugada: una que
+    // ya corrió la carga trae su plan guardado, no vuelve a abrir el índice y pasa de largo.
+    const nueva = new PrismaClient()
+    const cuenta = baseQueCuenta({ texto: /canceling statement due to lock timeout/, cliente: nueva })
+    let carga: Promise<boolean> = Promise.resolve(false)
+    try {
+      await aTiempo(tomada.promesa, 20_000, 'el mantenimiento no tomó lo suyo')
+      carga = enEspera(cargarSiYaEsHora(cuenta.base))
+      await cuenta.veces(2)
+    } finally {
+      soltar.abrir()
+    }
+    await mantenimiento
+    expect(await carga).toBe(true)
+    await nueva.$disconnect()
+    expect(await importe(id)).toBe('6.00')
+  })
 
   it('la carga de la fila `deuda` no cambia ningún lote: el de 1,000 g por $4.00 con 500 g que salieron de 1 en 1 sigue en $2.50', async () => {
     // El lote, como lo dejaron 500 salidas de 1 g con R1 (prendido): $2.50. Recalcularlo daría $2.00.
