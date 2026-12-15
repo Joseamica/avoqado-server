@@ -46,16 +46,16 @@ const ganador = (o: Partial<PlanQueManda> = {}): PlanQueManda =>
     ...o,
   }) as PlanQueManda
 const noExento = { id: V, seatCapExempt: false, organization: { seatCapExempt: false }, status: 'ACTIVE' }
-// D8 parada 6 «A»: getVenuePlanInfo sólo pide el ganador si el negocio dice `conContratosNuevos`.
+// D8 paradas 6 «A» y 10 (a): los lectores compartidos sólo piden el ganador si el negocio dice `conContratosNuevos`.
 const conGanador = (p: PlanQueManda | null) => {
   mockNuevos.mockImplementation(async (ids: string[]) => new Map(p ? ids.filter(id => id === V).map(id => [id, p]) : []))
   prismaMock.venue.findUnique.mockResolvedValue({ ...noExento, conContratosNuevos: !!p } as never)
+  prismaMock.venue.findMany.mockResolvedValue([{ ...noExento, conContratosNuevos: !!p }] as never)
 }
 
 beforeEach(() => {
   mockNuevos.mockReset()
   conGanador(null)
-  prismaMock.venue.findMany.mockResolvedValue([noExento] as never)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
   prismaMock.hybridContract.findMany.mockResolvedValue([])
   prismaMock.staffVenue.groupBy.mockResolvedValue([] as never)
@@ -75,6 +75,13 @@ describe('tope de usuarios', () => {
     conGanador(ganador({ seatCap: null, planId: 'PRO', planName: 'Pro' }))
     expect(await getVenueSeatCap(V)).toBeNull()
     expect(prismaMock.venueFeature.findMany).not.toHaveBeenCalled()
+  })
+
+  // D8 parada 10 (a) (Codex b1b r30 #1): hoy ningún negocio tiene la marca; una consulta de más antes de mirar la hora rechazaba a alguien.
+  it('🔴 sin la marca, ni el tope de un negocio ni el de un lote preguntan por contratos nuevos (las consultas de develop)', async () => {
+    await getVenueSeatCap(V)
+    await assertCanAddSeatsBulk([V])
+    expect(mockNuevos.mock.calls.filter(([ids]) => (ids as string[]).length > 0)).toEqual([])
   })
 
   it('negocio exento con una prueba local: sigue sin límite y no pregunta por contratos nuevos', async () => {

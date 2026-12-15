@@ -64,7 +64,7 @@ export async function exigirQueStripeNoCobreUnPlan(
     if (Date.now() > limite) throw sinVerificar()
   }
   try {
-    const enCurso = await barreraDeCobrosEnCurso(tx, venueId, false)
+    const { rechazo: enCurso } = await barreraDeCobrosEnCurso(tx, venueId, false)
     if (enCurso)
       throw o.desdeElAlta && enCurso.code === 'HYBRID_PURCHASE_IN_PROGRESS'
         ? new ConflictError('Tienes una compra sin confirmar. Retoma el mismo intento antes de terminar.', 'HYBRID_ACTIVATION_PENDING')

@@ -293,13 +293,34 @@ describe('seatReconciliation.service', () => {
     })
 
     // Codex b1b r26: como develop, «Quién se queda» se lee DESPUÉS de las consultas del plan (una elección guardada mientras tanto cuenta).
-    it('🔴 lee «Quién se queda» después de consultar qué otro plan manda', async () => {
-      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+    it('🔴 lee «Quién se queda» después de consultar si manda un Básico', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
       await executeSeatReconciliation('venue_1')
       const lecturaDeLaEleccion = prismaMock.venue.findUnique.mock.invocationCallOrder.at(-1)!
-      expect(contratosNuevosQueMandan.mock.invocationCallOrder.at(-1)).toBeLessThan(lecturaDeLaEleccion)
+      expect(prismaMock.hybridContract.findMany.mock.invocationCallOrder.at(-1)).toBeLessThan(lecturaDeLaEleccion)
+    })
+
+    // D8 parada 10 (a): la marca del negocio viaja en esa misma lectura; sólo con «sí» se pregunta si manda un contrato nuevo.
+    it('🔴 sin la marca no pregunta por contratos nuevos (como develop); con ella, el contrato que manda ignora la selección', async () => {
+      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+      const equipo = [
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.MANAGER, '2026-09-01T12:00:00Z'),
+        seat('b', StaffRole.WAITER, null),
+      ]
+      prismaMock.staffVenue.findMany.mockResolvedValue(equipo)
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'b']))
+      await executeSeatReconciliation('venue_1')
+      expect(contratosNuevosQueMandan).not.toHaveBeenCalled()
+      expect(deactivatedIds()).toEqual(['a']) // la selección de la dueña
+
+      prismaMock.staffVenue.updateMany.mockClear()
+      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', {}]]))
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith(['o', 'b']), conContratosNuevos: true })
+      await executeSeatReconciliation('venue_1')
+      expect(deactivatedIds()).toEqual(['b']) // la regla automática: manda otro plan
     })
 
     // Codex b1b r27 #1: como develop, «Quién se queda» se limpia ANTES de la bitácora (un guardado de la dueña en ese momento espera la

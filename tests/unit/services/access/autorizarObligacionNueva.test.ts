@@ -459,7 +459,38 @@ describe('hybrid durable admission alongside legacy checkout', () => {
 describe('Planes libres B4 (E10): nada clásico se vende encima de una obligación local', () => {
   const DIA = 86_400_000
   const prueba = { tipo: 'PRUEBA', endsAt: new Date(Date.now() + 20 * DIA), endedAt: null }
+  const yaTerminoSuAlta = { onboardingCompletedAt: new Date(), onboardingProgress: null }
+  // D8 parada 10 (a): la marca del negocio (la pone quien crea un contrato nuevo) viaja en la lectura del alta, que ya se hacía.
+  const marcado = (conContratosNuevos: boolean, organization: object = yaTerminoSuAlta) =>
+    prismaMock.venue.findUnique.mockResolvedValue({ conContratosNuevos, organization } as never)
+  beforeEach(() => marcado(true))
   afterEach(() => prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([] as never))
+
+  it('🔴 sin la marca (hoy, todos): ni una consulta de contratos, como develop', async () => {
+    marcado(false)
+    await expect(correr()).resolves.toBe('https://checkout.stripe.com/c/pay/cs_nueva')
+    await expect(correr({ tipo: 'HYBRID', proyecciones: [{ tipo: 'PLAN', tier: 'PRO', featureCodes: [] }], reemplaza: [] })).resolves.toBe(
+      'https://checkout.stripe.com/c/pay/cs_nueva',
+    )
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r30 #2: la consulta de contratos iba ANTES de mirar el plazo del alta; si vencía en ese instante, se cerraba la liga.
+  it('🔴 con el alta confirmando su pago → su 409 de siempre, antes de preguntar por contratos y sin cerrar la liga', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)
+    marcado(true, {
+      onboardingCompletedAt: null,
+      onboardingProgress: {
+        completedAt: null,
+        planActivationStatus: 'IN_PROGRESS',
+        planActivationLeaseUntil: new Date(Date.now() + 60_000),
+      },
+    })
+    await expect(correr()).rejects.toMatchObject({ statusCode: 409, code: 'ONBOARDING_BILLING_IN_PROGRESS' })
+    expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+    expect(mockListSessions).not.toHaveBeenCalled()
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
 
   it('Checkout clásico de plan con una PRUEBA local → 409 PLAN_LOCAL_VIGENTE, sin tocar Stripe', async () => {
     prismaMock.contratoLocal.findMany.mockResolvedValue([prueba] as never)

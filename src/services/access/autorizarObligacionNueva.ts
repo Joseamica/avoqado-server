@@ -66,30 +66,34 @@ export const esDePlan = (metadata: Record<string, string> | null | undefined) =>
 /**
  * Lo que puede estar cobrando EN ESTE MOMENTO sin verse todavía en Stripe: una compra híbrida pendiente, o el alta económica en
  * curso (el lease de `activatePlan` o una marca temprana reciente del carril viejo). Dentro de la transacción del candado
- * `stripe-obligaciones`. Devuelve el rechazo, o `null`.
+ * `stripe-obligaciones`. Devuelve el rechazo, o `null`, y la marca del negocio leída en la misma consulta (D8 parada 10 (a)).
  */
 export async function barreraDeCobrosEnCurso(
   tx: Prisma.TransactionClient,
   venueId: string,
   desdeElAlta: boolean,
-): Promise<AppError | null> {
+): Promise<{ rechazo: AppError | null; conContratosNuevos: boolean }> {
   const pendingHybrid = await tx.hybridPurchase.findFirst({
     where: { venueId, status: { notIn: ['QUOTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'] } },
     select: { id: true },
   })
   if (pendingHybrid)
-    return new AppError(
-      'Ya hay una compra pendiente. Retoma ese intento para confirmar su resultado.',
-      409,
-      true,
-      'HYBRID_PURCHASE_IN_PROGRESS',
-      { purchaseId: pendingHybrid.id },
-    )
+    return {
+      rechazo: new AppError(
+        'Ya hay una compra pendiente. Retoma ese intento para confirmar su resultado.',
+        409,
+        true,
+        'HYBRID_PURCHASE_IN_PROGRESS',
+        { purchaseId: pendingHybrid.id },
+      ),
+      conContratosNuevos: false, // no se leyó: con rechazo no hace falta
+    }
 
   // 0. El alta económica en curso (su cobro todavía puede aparecer) no convive con otra compra.
   const venue = await tx.venue.findUnique({
     where: { id: venueId },
     select: {
+      conContratosNuevos: true,
       organization: {
         select: {
           onboardingCompletedAt: true,
@@ -98,6 +102,7 @@ export async function barreraDeCobrosEnCurso(
       },
     },
   })
+  const conContratosNuevos = venue?.conContratosNuevos === true
   const org = venue?.organization
   const progreso = org?.onboardingProgress
   // La barrera cubre SÓLO el cobro que puede estar en vuelo (su suscripción quizá aún no se ve en Stripe): el lease de
@@ -108,14 +113,15 @@ export async function barreraDeCobrosEnCurso(
     progreso?.planActivationStatus === 'IN_PROGRESS' && (progreso.planActivationLeaseUntil?.getTime() ?? 0) > ahora
   const altaViejaEnVuelo = Boolean(progreso?.completedAt && progreso.completedAt.getTime() > ahora - VENTANA_DEL_ALTA_MS)
   if (!desdeElAlta && progreso && !org?.onboardingCompletedAt && (activatePlanEnVuelo || altaViejaEnVuelo)) {
-    return new AppError(
+    const rechazo = new AppError(
       'El alta de este negocio todavía está confirmando su pago. Inténtalo cuando termine.',
       409,
       true,
       'ONBOARDING_BILLING_IN_PROGRESS',
     )
+    return { rechazo, conContratosNuevos }
   }
-  return null
+  return { rechazo: null, conContratosNuevos }
 }
 
 /**
@@ -219,27 +225,24 @@ export async function autorizarObligacionNueva<T>(
 
       // Completion claims and hybrid acceptance must observe each other atomically during onboarding.
       // Completed organizations keep the existing per-venue concurrency.
-      if (intencion.tipo === 'HYBRID') {
+      if (intencion.tipo === 'HYBRID')
         await tx.$queryRaw`
           SELECT o.id FROM "Organization" o JOIN "Venue" v ON v."organizationId" = o.id
           WHERE v.id = ${venueId} AND o."onboardingCompletedAt" IS NULL FOR UPDATE OF o`
-        // D8 (Astra #9, el sentido inverso): una línea de PLAN por tier (las de la v2 por `planId` siguen cerradas hasta E2) no se
-        // vende encima de una obligación local. Sin planes libres no hay obligaciones locales: hoy no cambia nada.
-        if (intencion.proyecciones.some(p => p.tipo === 'PLAN') && (await hayObligacionLocal(venueId, new Date(), tx)))
-          return { rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE), auditar: [] }
-      }
-      // Planes libres (B4, E10 · r4 #6): un Checkout o un cambio clásico no vende encima de una obligación local (prueba, prepago o
-      // cortesía, vigente o futura), aunque una fila clásica de mayor rango gane hoy. La compra híbrida sí pasa: decide el camino nuevo.
-      // Todo lo que no es HYBRID se niega (por defecto): hoy las funciones sueltas se compran como HYBRID, así que esto no las frena;
-      // una intención nueva tiene que decidirlo aquí.
-      else if (await hayObligacionLocal(venueId, new Date(), tx))
-        return {
-          rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE),
-          auditar: [],
-        }
 
       const enCurso = await barreraDeCobrosEnCurso(tx, venueId, Boolean(opciones.desdeElAlta))
-      if (enCurso) return { rechazo: enCurso, auditar: [] }
+      if (enCurso.rechazo) return { rechazo: enCurso.rechazo, auditar: [] }
+
+      // Planes libres (B4, E10 · r4 #6): un Checkout o un cambio clásico no vende encima de una obligación local (prueba, prepago o
+      // cortesía, vigente o futura), aunque una fila clásica de mayor rango gane hoy. Todo lo que no es HYBRID se niega (por defecto):
+      // hoy las funciones sueltas se compran como HYBRID, así que esto no las frena; una intención nueva tiene que decidirlo aquí.
+      // D8 (Astra #9, el sentido inverso): en la compra híbrida, sólo una línea de PLAN (las de la v2 por `planId` siguen cerradas
+      // hasta E2); lo demás pasa y decide el camino nuevo.
+      // D8 parada 10 (a): se pregunta con la marca que la barrera ya leyó (bajo este mismo candado, que toma quien crea una), después
+      // de comprobar el alta en curso y antes de tocar Stripe. Con «no», las consultas de develop.
+      const chocaConUnPlanLocal = intencion.tipo !== 'HYBRID' || intencion.proyecciones.some(p => p.tipo === 'PLAN')
+      if (enCurso.conContratosNuevos && chocaConUnPlanLocal && (await hayObligacionLocal(venueId, new Date(), tx)))
+        return { rechazo: new AppError(MENSAJE_PLAN_LOCAL_PARA_EL_DUENO, 409, true, PLAN_LOCAL_VIGENTE), auditar: [] }
 
       // 1. A lo sumo una confirmación nuestra abierta: se expiran las que hay (completar y expirar son excluyentes).
       const yaPagada = await expirarConfirmacionesAbiertas(customerId, aTiempo, esNuestra)

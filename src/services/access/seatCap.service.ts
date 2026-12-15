@@ -61,7 +61,7 @@ export async function getVenueSeatCap(venueId: string, db: Db = prisma, ahora?: 
 async function leerTope(venueId: string, db: Db, ahora?: Date): Promise<{ cap: number | null; plan?: string }> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },
-    select: { ...GRANDFATHER_SELECT },
+    select: { ...GRANDFATHER_SELECT, conContratosNuevos: true },
   })
 
   // Unknown venue: don't manufacture a cap. Fail open.
@@ -71,8 +71,9 @@ async function leerTope(venueId: string, db: Db, ahora?: Date): Promise<{ cap: n
   if (resolveGrandfathered(venue)) return { cap: null }
 
   // Planes libres (B4): si manda un contrato nuevo (local o híbrido v2), SU tope (null = sin límite) y lo clásico no se consulta.
-  // Sin contratos nuevos, una consulta y la regla de hoy.
-  const nuevo = (await contratosNuevosQueMandan([venueId], ahora ?? new Date(), db)).get(venueId)
+  // D8 parada 10 (a): sólo si la marca del negocio (leída arriba, en la misma consulta) dice que alguna vez tuvo uno. Con «no»,
+  // exactamente las consultas de develop: una de más antes de leer la hora cambia el resultado de un plan que vence en ese instante.
+  const nuevo = venue.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], ahora ?? new Date(), db)).get(venueId) : undefined
   if (nuevo) return { cap: nuevo.seatCap, plan: nuevo.planName }
 
   // Otherwise the entitled base tier decides. A paid tier → unlimited; no paid tier → Free.
@@ -216,9 +217,8 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions =
  * and paid (PLAN_PRO / PLAN_PREMIUM) venues, and for Free venues still under the cap.
  *
  * Mirrors {@link getVenueSeatCap} + {@link canAddSeat} semantics EXACTLY, but resolves the whole
- * set in a CONSTANT number of queries regardless of N, instead of ~4 per venue: the exemption read, then — only for venues with
- * new contracts — `contratosNuevosQueMandan` (one per table, the vigente and one per distinct version they name; one query when
- * there are none), then the paid rows, the Básico read, two grouped counts and, at most, the primary venue's count. This is
+ * set in a CONSTANT number of queries regardless of N, instead of ~4 per venue: the exemption read, then — only for venues marked
+ * `conContratosNuevos` — `contratosNuevosQueMandan` (one per table, the vigente and one per distinct version they name), then the paid rows, the Básico read, two grouped counts and, at most, the primary venue's count. This is
  * what lets an OWNER `inviteToAllVenues` fan-out across a large org (PlayTelecom, 40 venues) run
  * its accept transaction in O(1) round-trips instead of ~4N — the per-venue sequential reads blew
  * Prisma's interactive-transaction timeout and threw P2028 (prod incident 2026-06-30).
@@ -252,7 +252,7 @@ export async function assertCanAddSeatsBulk(
   //    same as getVenueSeatCap. Candidates that could still be capped: known AND not exempt.
   const venues = await db.venue.findMany({
     where: { id: { in: [...ids, ...reactivadas] } },
-    select: { id: true, ...GRANDFATHER_SELECT },
+    select: { id: true, conContratosNuevos: true, ...GRANDFATHER_SELECT },
   })
   const known = new Map(venues.map(v => [v.id, v]))
   const noExentas = (xs: string[]) => xs.filter(id => known.has(id) && !resolveGrandfathered(known.get(id)))
@@ -260,10 +260,11 @@ export async function assertCanAddSeatsBulk(
   const reactivables = noExentas(reactivadas)
   if (capped.length === 0 && reactivables.length === 0) return // all exempt/unknown → nothing to enforce (the PlayTelecom short-circuit)
 
-  // 1b. Planes libres (B4): donde manda un contrato nuevo, su tope (null = sin límite) y nada clásico. Sin contratos nuevos, UNA
-  //     consulta y el mapa vacío. Una reactivación sólo cuenta aquí.
+  // 1b. Planes libres (B4): donde manda un contrato nuevo, su tope (null = sin límite) y nada clásico. Sólo se pregunta por las
+  //     sucursales marcadas (D8 parada 10 (a), como getVenueSeatCap); sin ninguna, ni una consulta más. Una reactivación sólo cuenta aquí.
   const conTope = new Map<string, { cap: number; plan?: string }>()
-  const nuevos = await contratosNuevosQueMandan([...capped, ...reactivables], now, db)
+  const marcadas = [...capped, ...reactivables].filter(id => known.get(id)?.conContratosNuevos)
+  const nuevos = await contratosNuevosQueMandan(marcadas, now, db)
   for (const [id, p] of nuevos) if (p.seatCap !== null) conTope.set(id, { cap: p.seatCap, plan: p.planName })
   capped = capped.filter(id => !nuevos.has(id))
 
