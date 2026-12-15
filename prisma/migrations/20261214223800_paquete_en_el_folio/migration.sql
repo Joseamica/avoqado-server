@@ -3,7 +3,7 @@
 --   (la decisión de la puerta). Sin valores por defecto que reescriban tablas.
 -- · ADD CONSTRAINT toma un candado sobre "Order" y "Venue" hasta el COMMIT; con lock_timeout (molde 20261028100000) la migración falla
 --   a los 5 s en vez de dejar las ventas formadas detrás.
--- · Al final, los renglones retenidos que ya existan (`CREDIT_PACK_LINE_HELD`) reciben su negocio en la columna y su folio.
+-- · El relleno de los renglones retenidos va en la siguiente (`20261214223900_folio_de_los_retenidos`), ya sin estos candados.
 SET LOCAL lock_timeout = '5s';
 
 -- AlterTable
@@ -84,16 +84,3 @@ ALTER TABLE "ExternalRefundCapture" ADD CONSTRAINT "ExternalRefundCapture_venueI
 
 -- AddForeignKey
 ALTER TABLE "ExternalRefundCapture" ADD CONSTRAINT "ExternalRefundCapture_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
-
--- Los retenidos de antes: el negocio en su columna (sin él la bandeja dice «Sin negocio») y el folio de su cuenta.
-UPDATE "MoneyAnomaly"
-SET "venueId" = "expectedState"->>'venueId'
-WHERE category = 'CREDIT_PACK_LINE_HELD' AND "venueId" IS NULL AND NULLIF("expectedState"->>'venueId', '') IS NOT NULL;
-
-UPDATE "MoneyAnomaly" m
-SET "expectedState" = m."expectedState" || jsonb_build_object('folio', o."orderNumber")
-FROM "Order" o
-WHERE m.category = 'CREDIT_PACK_LINE_HELD'
-  AND NOT (m."expectedState" ? 'folio')
-  AND o.id = m."expectedState"->>'orderId';

@@ -55,10 +55,13 @@ export const createCreditPackSchema = z.object({
     .superRefine(iconoSinTexto),
 })
 
-/** Lo que vio la hoja del DASHBOARD viaja de vuelta y se compara bajo el candado (hz:433063d4:D18). */
+/**
+ * Lo que vio la hoja del DASHBOARD viaja de vuelta y se compara bajo el candado (hz:433063d4:D18). Un renglón por servicio del paquete, y
+ * el alta no tiene tope de servicios: este tope sólo frena un cuerpo absurdo (el tamaño lo limita la petición).
+ */
 const clasesVistas = z
   .array(z.object({ productId: z.string().min(1), restantes: z.number().int().nullable() }), { required_error: 'Faltan las clases' })
-  .max(500, 'Demasiadas clases')
+  .max(10_000, 'Demasiadas clases')
 const movimientosVistos = z.number({ required_error: 'Faltan los movimientos' }).int().min(0)
 const devolucionesDelFolioVistas = z
   .array(z.string().min(1), { required_error: 'Faltan las devoluciones del folio' })
