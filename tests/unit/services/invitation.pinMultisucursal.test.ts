@@ -165,6 +165,32 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-2'], { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-1' })
   })
 
+  it('hz:6aeee04e:D1: en el milisegundo EXACTO del vencimiento tampoco pasa (el conteo ya no la cuenta; Codex r2 #4)', async () => {
+    const { lockSeatCap } = jest.requireMock('../../../src/services/access/seatCap.service')
+    const prisma = jest.requireMock('../../../src/utils/prismaClient').default
+    const vence = new Date(Date.now() + 60_000)
+    // La invitación vence en 1 min; al tomar el candado el reloj marca justo ese instante.
+    const original = prisma.$transaction.getMockImplementation()
+    prisma.$transaction.mockImplementationOnce(async (cb: any) =>
+      original(async (tx: any) => {
+        const findFirst = tx.invitation.findFirst
+        tx.invitation.findFirst = async (...a: any[]) => ({ ...(await findFirst(...a)), expiresAt: vence })
+        return cb(tx)
+      }),
+    )
+    lockSeatCap.mockImplementationOnce(async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] })
+      jest.setSystemTime(vence)
+    })
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false })])
+    try {
+      await expect(aceptar()).rejects.toMatchObject({ statusCode: 410 })
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()
+  })
+
   it('hz:6aeee04e:D1: la invitación que vence mientras se esperaba el candado ya no reservaba lugar: 410 y nada escrito', async () => {
     const { lockSeatCap } = jest.requireMock('../../../src/services/access/seatCap.service')
     // Al tomar el candado, el reloj ya pasó el vencimiento (la invitación vence mañana: se adelanta dos días). Sólo el reloj:

@@ -542,6 +542,17 @@ describe('PATCH .../team/:staffId/venues — el tope de usuarios del plan (hz:6a
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
+  it('un bloqueo mutuo con «Desactivar» (otro orden de fichas) se repite y la tienda se da (Codex r2 #2)', async () => {
+    tiendaBLlena()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('deadlock detected'), { code: '40P01' }))
+    const res = await cambiarSucursales('gerente', 'cajero', [VA, VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(2)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalled()
+  })
+
   it('regresión: con lugar en B, se le da', async () => {
     tiendaBLlena()
     prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)

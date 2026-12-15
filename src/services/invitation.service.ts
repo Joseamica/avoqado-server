@@ -471,7 +471,8 @@ export async function acceptInvitation(
           // hz:6aeee04e:D1 Codex r1 #2). Under the lock the invitation must still be in force: one that expired meanwhile
           // stopped reserving its seat, and someone else may have taken it (Codex r1 #3).
           await lockSeatCap(tx, venueIds)
-          if (new Date() > invitation.expiresAt) {
+          // `>=`: en el milisegundo exacto del vencimiento el conteo ya no la cuenta (`expiresAt > now`; Codex r2 #4).
+          if (new Date() >= invitation.expiresAt) {
             throw new AppError('La invitación ha expirado', 410)
           }
           if (newVenueIds.length > 0) {

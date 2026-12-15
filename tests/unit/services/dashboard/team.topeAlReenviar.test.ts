@@ -104,6 +104,8 @@ describe('resendInvitation — reenviar una vencida respeta el tope del plan', (
     await resendInvitation(VENUE_ID, 'inv-1', 'duena')
     expect(prismaMock.staffVenue.count).not.toHaveBeenCalled()
     expect(prismaMock.invitation.update).toHaveBeenCalled()
+    // …pero toma el candado igual: si vence mientras lo espera, «¿venció?» se decide ya con él (Codex r2 #1).
+    expect((prismaMock.$queryRaw as jest.Mock).mock.calls.some(([sql]) => esCandadoDelTope(sql))).toBe(true)
   })
 
   it('regresión: soporte (SUPERADMIN) nunca cuenta ni se frena', async () => {

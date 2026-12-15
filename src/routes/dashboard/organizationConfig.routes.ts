@@ -969,7 +969,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // ponytail: 15 s para ~40 sucursales en serie (PlayTelecom); si una org pasa de cien, escribirlas en lote.
     const filas = !toAdd.length
       ? []
-      : await prisma.$transaction(
+      : await withDeadlockRetry(
           async tx => {
             await lockSeatCap(tx, toAdd)
             // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
@@ -993,7 +993,8 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
             }
             return escritas
           },
-          { timeout: 15_000 },
+          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+          { etiqueta: 'org-team-venues', timeout: 15_000 },
         )
     const addedWithoutPin: Array<{ venueId: string; venueName: string }> = []
     for (const [i, addVenueId] of toAdd.entries()) {

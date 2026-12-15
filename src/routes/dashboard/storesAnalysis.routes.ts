@@ -32,6 +32,7 @@ import { esSupervisorOMasDeLaOrganizacion, MENSAJE_SE_REQUIERE_SUPERVISOR } from
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
 import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 import { StaffRole } from '@prisma/client'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
 
 // mergeParams: true allows access to :venueId from parent route
@@ -1056,7 +1057,7 @@ router.patch(
       // del tope, como invitar (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
       // Sin sucursales que dar no se abre transacción (Codex r1 #7). ponytail: 15 s para ~40 sucursales en serie.
       if (toAdd.length)
-        await prisma.$transaction(
+        await withDeadlockRetry(
           async tx => {
             await lockSeatCap(tx, toAdd)
             // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
@@ -1076,7 +1077,8 @@ router.patch(
               })
             }
           },
-          { timeout: 15_000 },
+          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+          { etiqueta: 'store-team-venues', timeout: 15_000 },
         )
       for (const addVenueId of toAdd) {
         const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId

@@ -1579,9 +1579,11 @@ export async function resendInvitation(
       SELECT "expiresAt", "role" FROM "Invitation" WHERE "id" = ${invitationId} AND "venueId" = ${venueId} AND "status" = 'PENDING'
       FOR UPDATE`
     if (!ahora) throw new NotFoundError('La invitación ya no está pendiente')
-    if (ahora.expiresAt <= new Date() && ahora.role !== StaffRole.SUPERADMIN) {
+    if (ahora.role !== StaffRole.SUPERADMIN) {
+      // Siempre el candado, y «¿venció?» se decide YA con él: una que vence mientras se espera también soltó su lugar, y otra
+      // alta pudo tomarlo (Codex r2 #1).
       await lockSeatCap(tx, [venueId])
-      await assertCanAddSeat(venueId, { excludeInvitationId: invitationId })
+      if (ahora.expiresAt <= new Date()) await assertCanAddSeat(venueId, { excludeInvitationId: invitationId })
     }
     await tx.invitation.update({
       where: { id: invitationId },
