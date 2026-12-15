@@ -277,6 +277,7 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1', 'venue-2', 'venue-3'], {
         primaryVenueId: 'venue-1',
         excludeInvitationId: 'inv-1',
+        db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
       })
     })
 

@@ -414,7 +414,7 @@ export async function loginWithGoogle(
         }
         if (canAutoAccept) {
           await lockSeatCap(tx, venueIdsToAssign)
-          await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id })
+          await assertCanAddSeatsBulk(venueIdsToAssign, { primaryVenueId, excludeInvitationId: invitation.id, db: tx })
         }
         const created = await tx.staff.create({
           data: {

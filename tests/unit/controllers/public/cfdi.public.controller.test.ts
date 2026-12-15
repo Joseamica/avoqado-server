@@ -361,6 +361,34 @@ describe('autofacturaController (POST /receipt/:accessKey/cfdi)', () => {
     }
   })
 
+  // hz:0f68e878:D2 (Codex r2): el descuadre se reconoce por el PRINCIPIO de su texto; un motivo de concepto lleva el nombre del producto,
+  // que podría decir esa frase.
+  it('🔴 D2: un motivo de concepto cuyo producto dice «no coincide con lo cobrado» sale como motivo del comercio (409), no como descuadre', async () => {
+    const motivo =
+      'Concepto 1 ("Té que no coincide con lo cobrado") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en el menú y vuelve a facturar.'
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockIssueCfdi.mockResolvedValue({ status: 'VALIDATION_FAILED', cfdi: { id: 'cfdi-draft' }, reasons: [motivo] })
+    mockLoadOrder.mockResolvedValue({ ...makeBundle(), unsupportedReasons: [] })
+    const res = makeRes()
+    await autofacturaController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.status).toHaveBeenCalledWith(409)
+    expect(res.json).toHaveBeenCalledWith({ error: 'Esta cuenta no se puede facturar en línea. Pide tu factura directamente al negocio.' })
+  })
+
+  it('control — D2: el descuadre de verdad («El total de la factura … no coincide con lo cobrado …») sigue siendo bloqueo fiscal (422)', async () => {
+    const motivo =
+      'El total de la factura ($116.00) no coincide con lo cobrado ($121.80). No se timbró; revisa la cuenta o repórtala a soporte.'
+    mockFindReceipt.mockResolvedValue(makeReceipt())
+    mockFindCfdi.mockResolvedValue(null)
+    mockIssueCfdi.mockResolvedValue({ status: 'VALIDATION_FAILED', cfdi: { id: 'cfdi-draft' }, reasons: [motivo] })
+    mockLoadOrder.mockResolvedValue({ ...makeBundle(), unsupportedReasons: [] })
+    const res = makeRes()
+    await autofacturaController(makeReq({ accessKey: 'key-abc' }) as any, res as any)
+    expect(res.status).toHaveBeenCalledWith(422)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'FISCAL_BLOCK' }))
+  })
+
   it('🔴 I-1: bloqueo fiscal (2 × NET $1.04, IVA $0.17 c/u, cobro $2.42): el 422 público NO lleva los motivos del comercio, que van al log', async () => {
     const motivo = motivoNoCuadra(241, 242)
     mockFindReceipt.mockResolvedValue(makeReceipt())

@@ -1,8 +1,8 @@
 {
   "pagina": "windows/lealtad/ajustar-sellos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
-  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
+  "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b",
+  "version": "2.25.80 + rama fix/hz95925cb6-d3-alta-y-sellos-sin-respuesta (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -49,7 +49,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 192,
+      "linea": 193,
       "cita": "Text(\"¿Cuántos sellos tiene?\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 216,
+      "linea": 217,
       "cita": "Text(\"Motivo\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)"
     },
     {
@@ -73,31 +73,37 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 175,
-      "cita": "enabled = validoTotal && validoMotivo && !guardando,"
+      "linea": 176,
+      "cita": "isLoading = guardando,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
       "linea": 137,
       "cita": "AvoqadoSuccessToast(message = \"¡Sellos ajustados!\", onDismiss = { toast = false })"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 175,
+      "cita": "fun descartarAjuste() {"
     }
   ],
   "permisos": [
     {
       "permiso": "customers:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1588
+      "linea": 1969
     },
     {
       "permiso": "customers:read",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 81
+      "linea": 88
     },
     {
       "permiso": "loyalty:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3489
+      "linea": 3980
     },
     {
       "permiso": "loyalty:adjust",
@@ -107,29 +113,29 @@
     {
       "permiso": "loyalty:adjust",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3501
+      "linea": 3994
     },
     {
       "permiso": "loyalty:adjust",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/SellosRepository.kt",
-      "linea": 161
+      "linea": 166
     }
   ],
   "plan": [
     {
       "featureCode": "LOYALTY_PROGRAM",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3488
+      "linea": 3979
     },
     {
       "featureCode": "LOYALTY_PROGRAM",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3500
+      "linea": 3993
     },
     {
       "featureCode": "LOYALTY_PROGRAM",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/SellosRepository.kt",
-      "linea": 86
+      "linea": 89
     }
   ],
   "sinInternet": [
@@ -151,17 +157,27 @@
     {
       "afirmacion": "Si aparece dentro de Ajustar sellos: el aviso del diálogo",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 219
+      "linea": 228
     },
     {
-      "afirmacion": "Si aparece dentro de Ajustar sellos: no se pudo confirmar; cualquier IOException del POST es SinRed, también si el servidor ya guardó y sólo se perdió la respuesta (T11-6: sin autocomprobación)",
+      "afirmacion": "Si aparece dentro de Ajustar sellos: el ajuste seguro no salió",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/SellosRepository.kt",
-      "linea": 151
+      "linea": 134
+    },
+    {
+      "afirmacion": "«No se pudo confirmar si se guardó»: su texto, con «no se suma dos veces»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
+      "linea": 222
+    },
+    {
+      "afirmacion": "Guardar otra vez con el mismo total y motivo va con la misma llave: no se suma dos veces",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt",
+      "linea": 64
     },
     {
       "afirmacion": "Si aparece dentro de Ajustar sellos: SinRed no es terminal, no recarga la tarjeta",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
-      "linea": 188
+      "linea": 198
     },
     {
       "afirmacion": "Si aparece dentro de Ajustar sellos: la sección no muestra los premios ganados, así que la ficha no distingue un ajuste completado de uno que no llegó",
@@ -208,7 +224,7 @@
     {
       "ruta": "Problema: llegar al máximo completa la tarjeta",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 209
+      "linea": 210
     },
     {
       "ruta": "Problema: los sellos cambiaron mientras tanto",
@@ -253,12 +269,12 @@
     {
       "ruta": "Problema: «Se necesita autorización» en gris bajo «Guardar» si cancelan el teclado o el código renovado no sirvió",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 180
+      "linea": 181
     },
     {
       "ruta": "Problema: «Guardar» con candado pasa por guardarConCandado (renueva el código si venció)",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
-      "linea": 212
+      "linea": 222
     },
     {
       "ruta": "Problema: «Ese código no autoriza «ajustar los puntos o sellos de un cliente»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
@@ -292,9 +308,23 @@
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en la PC del laboratorio del Alien",
+    "version": "código de b451f93b2 (PR #562; la app es la de f164b93d6, después sólo cambiaron pruebas), contra el SERVIDOR 313ad70b3 en una copia local de la base",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-12.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-13.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-14.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-19.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-22.png",
+      "docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/capturas/win-39.png"
+    ],
+    "filasCreadas": [
+      "StampCard y ActivityLog STAMPS_ADJUSTED de FULLTEST-Win* (en la copia)"
+    ],
+    "nota": "Recorrido completo, con respuesta perdida, servidor colgado y red lenta: docs/audit/2026-12-15-d3-alta-y-sellos-sin-respuesta/full-testing/report.md",
+    "apkSha256": "f9afe13eb31f5101af58151267836cefdbd2bcce389be46df59c57a049111f79"
   },
   "codex": {
     "lote": 4,
