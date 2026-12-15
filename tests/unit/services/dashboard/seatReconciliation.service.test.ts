@@ -309,7 +309,7 @@ describe('seatReconciliation.service', () => {
       expect(deactivatedIds()).toEqual(['a']) // la selección de la dueña
 
       prismaMock.staffVenue.updateMany.mockClear()
-      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', {}]]))
+      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', { fuente: 'LOCAL', seatCap: 2 }]]))
       prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith(['o', 'b']), conContratosNuevos: true })
       await executeSeatReconciliation('venue_1')
       expect(deactivatedIds()).toEqual(['b']) // la regla automática: manda otro plan
@@ -742,10 +742,38 @@ describe('seatReconciliation.service', () => {
         seat('b', StaffRole.CASHIER, null),
       ])
       prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
-      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', { fuente: 'LOCAL' }]]))
+      contratosNuevosQueMandan.mockResolvedValueOnce(new Map([['venue_1', { fuente: 'LOCAL', seatCap: 3 }]]))
       expect(await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['o', 'a'] })).toBe(0)
       expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     })
+
+    // Codex b1b r32: la conversión confirma su prueba (3) entre la lectura del tope (Gratis, 2) y la de qué plan manda. Se aplica entero el
+    // orden «recorte → conversión»: el tope viejo CON la elección de la dueña, la guardada y la que trae una compra.
+    it.each([3, null])(
+      '🔴 a contract that lands between the two reads (its cap: %s) does not drop the choice of the owner',
+      async seatCap => {
+        const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+        prismaMock.staffVenue.findMany.mockResolvedValue([
+          seat('o', StaffRole.OWNER, null),
+          seat('ana', StaffRole.CASHIER, null), // la que lleva más sin entrar, y la que eligió
+          seat('berta', StaffRole.CASHIER, '2026-09-25T12:00:00Z'),
+        ])
+        prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+        contratosNuevosQueMandan.mockResolvedValue(new Map([['venue_1', { fuente: 'LOCAL', seatCap }]]))
+        try {
+          prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith(['o', 'ana']), conContratosNuevos: true })
+          await executeSeatReconciliation('venue_1')
+          expect(deactivatedIds()).toEqual(['berta'])
+
+          prismaMock.staffVenue.updateMany.mockClear()
+          prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null, conContratosNuevos: true })
+          await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['o', 'ana'] })
+          expect(deactivatedIds()).toEqual(['berta'])
+        } finally {
+          contratosNuevosQueMandan.mockResolvedValue(new Map())
+        }
+      },
+    )
 
     // The checkout choice is validated only at quote time and stored as sent: by the time the invoice is paid it may name
     // someone who left, repeat an id, or miss an owner who took over. None of that may fail or cost the owner the business.

@@ -1389,7 +1389,8 @@ export async function convertDemoVenue(
       if (cas.count !== 1) throw negocioYaConvertido()
       // D8 paradas 6 y 7 «A»: el equipo al tope de la prueba, aquí mismo (C2: la demo era sin límite; el dueño se queda y quien no cabe
       // se apaga con `deactivatedBySeatCap`), sin las filas de las invitaciones ni el tope (Codex b1b r21–r22 y r28–r29: se cruzaban con
-      // aceptar, «Activo» y borrar la demo). Lo que alguien tenga tomado en este mismo segundo lo recorta el vigilante en su siguiente pasada (≤5 min).
+      // aceptar, «Activo» y borrar la demo). Lo que alguien tenga tomado en este mismo segundo lo recorta el vigilante cuando le toque
+      // a este negocio (pasa cada 5 min, 25 negocios por vuelta).
       // Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13).
       const tope = await topeDeUsuarios(venueId, new Date(), tx)
       if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope, sinEsperar: true })

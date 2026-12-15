@@ -41,7 +41,7 @@ export const DATABASE_JOB_SCHEDULES = {
   // Reconciliador del acceso al plan: «pagó y se quedó sin plan». Cada 10 min en el segundo :05,
   // hueco libre entre el watchdog de pagos (:08) y el de expiración (:04).
   planAccessReconciliation: '5 */10 * * * *',
-  // D8 (planes libres): el vigilante que recorta al equipo y detiene una renovación clásica encima de un plan local. Cada 5 min en
+  // D8 (planes libres): el vigilante que recorta al equipo que no cabe en su tope. Cada 5 min en
   // los minutos 4, 9, 14… y el segundo :39, libre en esos minutos (sólo lo usa el job de */15, que cae en 0, 15, 30 y 45).
   planesLibresVigilante: '39 4-59/5 * * * *',
   // Fase 3 de la unificación de caja: repone ventas en efectivo sin evento en el cajón.

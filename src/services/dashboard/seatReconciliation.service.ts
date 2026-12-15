@@ -313,7 +313,10 @@ export async function executeSeatReconciliation(
       where: { id: venueId },
       select: { pendingSeatReconciliation: true, conContratosNuevos: true },
     })
-    const nuevo = venue?.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], new Date(), tx)).get(venueId) : undefined
+    const elDeAhora = venue?.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], new Date(), tx)).get(venueId) : undefined
+    // Codex b1b r32: manda sólo si el tope que se aplica (leído arriba) es el SUYO. Un contrato que confirmó entre las dos lecturas no cuenta
+    // todavía: mezclar el tope de Gratis con su «la elección ya no aplica» apagaba justo a quien la dueña eligió conservar.
+    const nuevo = elDeAhora?.seatCap === cap ? elDeAhora : undefined
     const anotherPlanGoverns = hayBasico || !!nuevo
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
     if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
