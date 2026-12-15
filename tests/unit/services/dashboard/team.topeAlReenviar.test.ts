@@ -104,8 +104,29 @@ describe('resendInvitation — reenviar una vencida respeta el tope del plan', (
     await resendInvitation(VENUE_ID, 'inv-1', 'duena')
     expect(prismaMock.staffVenue.count).not.toHaveBeenCalled()
     expect(prismaMock.invitation.update).toHaveBeenCalled()
-    // …pero toma el candado igual: si vence mientras lo espera, «¿venció?» se decide ya con él (Codex r2 #1).
-    expect((prismaMock.$queryRaw as jest.Mock).mock.calls.some(([sql]) => esCandadoDelTope(sql))).toBe(true)
+    // …y no espera el candado del tope: ya tiene su lugar (Codex r3 #1).
+    expect((prismaMock.$queryRaw as jest.Mock).mock.calls.some(([sql]) => esCandadoDelTope(sql))).toBe(false)
+  })
+
+  it('a punto de vencer (menos de un minuto): toma el candado y, si venció en la espera, cuenta (Codex r2 #1)', async () => {
+    const enUnRato = new Date(Date.now() + 1_000)
+    conLaInvitacion(enUnRato)
+    prismaMock.staffVenue.count.mockResolvedValue(2)
+    // Mientras espera el candado, el reloj pasa el vencimiento.
+    const deFabrica = (prismaMock.$queryRaw as jest.Mock).getMockImplementation()
+    ;(prismaMock.$queryRaw as jest.Mock).mockImplementation((sql: any, ...v: any[]) => {
+      if (esCandadoDelTope(sql)) {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] })
+        jest.setSystemTime(enUnRato.getTime() + 1)
+      }
+      return deFabrica?.(sql, ...v)
+    })
+    try {
+      await expect(resendInvitation(VENUE_ID, 'inv-1', 'duena')).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(prismaMock.invitation.update).not.toHaveBeenCalled()
   })
 
   it('regresión: soporte (SUPERADMIN) nunca cuenta ni se frena', async () => {

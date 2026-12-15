@@ -1523,6 +1523,9 @@ export async function getPendingInvitations(venueId: string) {
   })
 }
 
+/** Más que lo que puede durar una transacción (5 s): una invitación que vence antes podría vencer mientras espera el candado. */
+const MARGEN_DE_VENCIMIENTO_MS = 60_000
+
 /**
  * Resend an invitation (extends expiration and sends new email)
  */
@@ -1579,9 +1582,10 @@ export async function resendInvitation(
       SELECT "expiresAt", "role" FROM "Invitation" WHERE "id" = ${invitationId} AND "venueId" = ${venueId} AND "status" = 'PENDING'
       FOR UPDATE`
     if (!ahora) throw new NotFoundError('La invitación ya no está pendiente')
-    if (ahora.role !== StaffRole.SUPERADMIN) {
-      // Siempre el candado, y «¿venció?» se decide YA con él: una que vence mientras se espera también soltó su lugar, y otra
-      // alta pudo tomarlo (Codex r2 #1).
+    // Vencida, o a punto de vencer mientras se espera el candado: «¿venció?» se decide YA con él, porque una que vence en la
+    // espera también soltó su lugar y otra alta pudo tomarlo (Codex r2 #1). Una que vence más tarde que el plazo de la
+    // transacción no lo espera: ya tiene su lugar (Codex r3 #1).
+    if (ahora.role !== StaffRole.SUPERADMIN && ahora.expiresAt.getTime() <= Date.now() + MARGEN_DE_VENCIMIENTO_MS) {
       await lockSeatCap(tx, [venueId])
       if (ahora.expiresAt <= new Date()) await assertCanAddSeat(venueId, { excludeInvitationId: invitationId })
     }
