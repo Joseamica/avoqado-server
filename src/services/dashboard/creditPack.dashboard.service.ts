@@ -719,27 +719,30 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
  * Refund a purchase (marks as REFUNDED, does not issue Stripe refund)
  */
 export async function refundPurchase(venueId: string, purchaseId: string, staffId: string, reason: string) {
-  const purchase = await prisma.creditPackPurchase.findFirst({
-    where: { id: purchaseId, venueId },
-    include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
-  })
+  const leerReembolsable = async (db: Prisma.TransactionClient) => {
+    const purchase = await db.creditPackPurchase.findFirst({
+      where: { id: purchaseId, venueId },
+      include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
+    })
 
-  if (!purchase) throw new NotFoundError('Compra no encontrada')
-  if (purchase.status === CreditPurchaseStatus.REFUNDED) {
-    throw new BadRequestError('Esta compra ya fue reembolsada')
+    if (!purchase) throw new NotFoundError('Compra no encontrada')
+    if (purchase.status === CreditPurchaseStatus.REFUNDED) {
+      throw new BadRequestError('Esta compra ya fue reembolsada')
+    }
+    // hz:433063d4:D18: lo pagado en un folio se devuelve con su dinero, en el folio: aquí quedaría sin clases y con el dinero adentro.
+    if (purchase.orderItem) throw errorDePaquete('PACK_PURCHASE_IN_FOLIO', { folio: purchase.orderItem.order.orderNumber })
+    return purchase
   }
-  // hz:433063d4:D18: lo pagado en un folio se devuelve con su dinero, en el folio: aquí quedaría sin clases y con el dinero adentro.
-  if (purchase.orderItem) throw errorDePaquete('PACK_PURCHASE_IN_FOLIO', { folio: purchase.orderItem.order.orderNumber })
+  const { itemBalances } = await leerReembolsable(prisma)
 
-  // D679 (N5): la bitácora suma sólo los saldos normales; un Ilimitado anulado se cuenta aparte, nunca como 99,999 créditos.
-  const creditsVoided = purchase.itemBalances.filter(b => !b.unlimited).reduce((sum, b) => sum + Math.max(b.remainingQuantity, 0), 0)
-  const ilimitadosAnulados = purchase.itemBalances.filter(b => b.unlimited && b.remainingQuantity > 0).length
-
-  const result = await prisma.$transaction(async tx => {
+  const { result, purchase } = await prisma.$transaction(async tx => {
     await bloquearSaldosYComprasPorId(
       tx,
-      purchase.itemBalances.map(b => b.id),
+      itemBalances.map(b => b.id),
     )
+    // hz:433063d4:D18: se relee ya con los candados: mientras los esperaba, otra persona pudo reembolsarla o una cancelación, regresarle una
+    // clase. Con lo leído antes quedaban dos asientos, o una clase viva en una compra reembolsada.
+    const purchase = await leerReembolsable(tx)
     // Zero out all balances
     for (const balance of purchase.itemBalances) {
       if (balance.remainingQuantity > 0) {
@@ -769,8 +772,11 @@ export async function refundPurchase(venueId: string, purchaseId: string, staffI
       data: { status: CreditPurchaseStatus.REFUNDED },
     })
 
-    return { refunded: true, purchaseId }
+    return { result: { refunded: true, purchaseId }, purchase }
   })
+  // D679 (N5): la bitácora suma sólo los saldos normales; un Ilimitado anulado se cuenta aparte, nunca como 99,999 créditos.
+  const creditsVoided = purchase.itemBalances.filter(b => !b.unlimited).reduce((sum, b) => sum + Math.max(b.remainingQuantity, 0), 0)
+  const ilimitadosAnulados = purchase.itemBalances.filter(b => b.unlimited && b.remainingQuantity > 0).length
 
   // Dual-write: CreditTransaction is a siloed table the owner audit screen can't
   // see — this voids the customer's remaining credits, so it must also land in

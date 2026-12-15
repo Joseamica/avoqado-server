@@ -2,7 +2,7 @@
  * Integración (base REAL desechable) — hz:433063d4:D18, Task 17: los candados alrededor del paquete (diseño §3.3). Cada escritor que
  * puede mover su dinero, su cobro o sus clases por otro camino tiene aquí su rechazo y su «sin paquete: como hoy»:
  * Cambio, verificación de venta, «Reasignar cobro», devolución sin venta, cancelar una reserva, «Ajustar saldo», «Canjear», el canje de
- * varios saldos y «Reembolsar compra». Los cruces con «Retirar el paquete» y «Ya se devolvió por fuera» van en sus suites.
+ * varios saldos, «Sí llegó» y «Reembolsar compra». Los cruces con «Retirar el paquete» y «Ya se devolvió por fuera» van en sus suites.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -35,12 +35,14 @@ import { createRefund } from '@/services/mobile/refund.mobile.service'
 import { adjustItemBalance, redeemItemManually, refundPurchase } from '@/services/dashboard/creditPack.dashboard.service'
 import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
-import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { NO_SHOW_REFUND_REASON_PREFIX, rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { llaveDelCasoDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 import { seedCardSale } from '../exchanges/seedExchange'
+import { elSaldo, enFila as todasEnFila } from './enFila'
 
 jest.setTimeout(120_000)
 
@@ -428,11 +430,12 @@ describe('los demás candados', () => {
         }),
       { timeout: 20_000 },
     )
-  const cancelar = (r: { id: string; startsAt: Date }) =>
+  const cancelar = (r: { id: string; startsAt: Date }, reasonPrefix?: string) =>
     refundCreditsForReservation({
       venueId,
       reservationId: r.id,
       startsAt: r.startsAt,
+      reasonPrefix,
       policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
     })
 
@@ -826,6 +829,39 @@ describe('los demás candados', () => {
       expect([await restan(primera.saldoDe(yoga)), await restan(segunda.saldoDe(yoga))]).toEqual([2, 2])
       expect([await restan(primera.saldoDe(pilates)), await restan(segunda.saldoDe(pilates))]).toEqual([3, 3])
     })
+
+    it('«Sí llegó» de una cita pagada con dos paquetes mientras se cancela otra reserva de los mismos dos: pasan los dos', async () => {
+      const idMenor = cuid()
+      const { primera, segunda } = await dosCompras()
+      // Los saldos van al revés que sus compras: descontarlos por su id tomaba primero la compra de id mayor.
+      await prisma.creditItemBalance.update({ where: { id: segunda.saldoDe(pilates) }, data: { id: idMenor } })
+      const noLlego = await reserva()
+      await canjear(noLlego, [primera.saldoDe(pilates), idMenor])
+      await prisma.reservation.update({ where: { id: noLlego.id }, data: { status: 'NO_SHOW' } })
+      await cancelar(noLlego, NO_SHOW_REFUND_REASON_PREFIX)
+      const otra = await reserva()
+      await canjear(otra, [primera.saldoDe(yoga), segunda.saldoDe(yoga)])
+
+      const r = await enFila(
+        tomarCompra(primera.id),
+        () => cancelar(otra),
+        () =>
+          prisma.$transaction(tx =>
+            undoNoShow(tx, {
+              reservationId: noLlego.id,
+              venueId,
+              actor: { type: 'HUMAN', staffId },
+              source: 'DASHBOARD',
+              now: new Date(),
+            }),
+          ),
+      )
+
+      expect(r.map(x => x.error)).toEqual([null, null])
+      expect(r[1].valor).toMatchObject({ outcome: 'UNDONE', plan: { creditToReconsume: 2 } })
+      expect([await restan(primera.saldoDe(yoga)), await restan(segunda.saldoDe(yoga))]).toEqual([3, 3])
+      expect([await restan(primera.saldoDe(pilates)), await restan(idMenor)]).toEqual([2, 2])
+    })
   })
 
   it('cambiar de clase una reserva de un paquete ya devuelto: dice que ya no está activo, no «Disponibles: 0», y no cambia nada', async () => {
@@ -868,6 +904,33 @@ describe('los demás candados', () => {
       const p = await compra()
       await refundPurchase(venueId, p.id, staffVenueId, 'ya no la quiere')
       expect([await restan(p.saldos[0]), await estado(p.id)]).toEqual([0, 'REFUNDED'])
+    })
+
+    // Lo que decide se relee ya con sus candados: lo leído antes de esperarlos puede ser viejo.
+    const anulados = (purchaseId: string) =>
+      prisma.creditTransaction.findMany({
+        where: { creditPackPurchaseId: purchaseId, type: 'REFUND', reason: 'ya no la quiere' },
+        select: { quantity: true },
+        take: 5,
+      })
+    const reembolsar = (purchaseId: string) => () => asentar(refundPurchase(venueId, purchaseId, staffVenueId, 'ya no la quiere'))
+
+    it('dos a la vez de la misma compra: pasa una; la otra dice que ya fue reembolsada y no asienta nada', async () => {
+      const p = await compra()
+      const [primera, segunda] = await todasEnFila(elSaldo(p.saldos[0]), [reembolsar(p.id), reembolsar(p.id)])
+      expect(primera.valor).toEqual({ refunded: true, purchaseId: p.id })
+      expect(segunda.error).toMatchObject({ statusCode: 400, message: 'Esta compra ya fue reembolsada' })
+      expect([await restan(p.saldos[0]), await estado(p.id), await anulados(p.id)]).toEqual([0, 'REFUNDED', [{ quantity: -3 }]])
+    })
+
+    it('se cancela una reserva suya mientras espera: anula también la clase que regresó', async () => {
+      const p = await compra({ clases: 1 })
+      const r = await reserva()
+      await canjear(r, p.saldos)
+      const [cancelada, reembolso] = await todasEnFila(elSaldo(p.saldos[0]), [() => cancelar(r), reembolsar(p.id)])
+      expect(cancelada).toMatchObject({ creditsRefunded: 1 })
+      expect(reembolso.error).toBeNull()
+      expect([await restan(p.saldos[0]), await estado(p.id), await anulados(p.id)]).toEqual([0, 'REFUNDED', [{ quantity: -1 }]])
     })
   })
 })

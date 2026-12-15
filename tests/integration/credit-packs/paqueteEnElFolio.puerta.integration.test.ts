@@ -33,9 +33,12 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import * as paqueteEnElFolio from '@/services/creditPacks/paqueteEnElFolio'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
+import { NO_SHOW_REFUND_REASON_PREFIX } from '@/services/dashboard/reservation.dashboard.service'
 import { closeSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { payGiftCardBalanceOnOrder } from '@/services/mobile/order.mobile.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { cashRefundDrawerLocalId } from '@/services/shared/cashDrawerPosting'
 import { issuePosRefund } from '@/services/storeCredit/storeCreditRefund.service'
 import { marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefundMarker'
@@ -892,10 +895,10 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
   })
 
   /** Una reserva de la titular y su canje de verdad, en su propia transacción. */
-  async function canje(f: Folio, titular: string) {
+  async function reservar(titular: string) {
     const startsAt = new Date(Date.now() + 48 * 3_600_000)
     const endsAt = new Date(startsAt.getTime() + 3_600_000)
-    const r = await prisma.reservation.create({
+    return prisma.reservation.create({
       data: {
         venueId: t.venueId,
         confirmationCode: cuid(),
@@ -908,22 +911,23 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
         productId: t.yoga,
       },
     })
-    return () =>
-      asentar(
-        withDeadlockRetry(
-          tx =>
-            redeemCreditsForReservation(tx, {
-              venueId: t.venueId,
-              reservationId: r.id,
-              confirmationCode: r.confirmationCode,
-              balanceIds: [f.saldoId!],
-              creditsPerBalance: 1,
-              customerId: titular,
-            }),
-          { etiqueta: 'prueba-canje', timeout: 20_000 },
-        ),
-      )
   }
+  const canjeDe = (f: Folio, titular: string, r: { id: string; confirmationCode: string }) => () =>
+    asentar(
+      withDeadlockRetry(
+        tx =>
+          redeemCreditsForReservation(tx, {
+            venueId: t.venueId,
+            reservationId: r.id,
+            confirmationCode: r.confirmationCode,
+            balanceIds: [f.saldoId!],
+            creditsPerBalance: 1,
+            customerId: titular,
+          }),
+        { etiqueta: 'prueba-canje', timeout: 20_000 },
+      ),
+    )
+  const canje = async (f: Folio, titular: string) => canjeDe(f, titular, await reservar(titular))
   /** Gana una y la otra ve el cambio; nunca las dos. */
   async function ganaUna(f: Folio, puerta: { status: number; body: any }, uso: Awaited<ReturnType<typeof asentar>>) {
     const compra = (await compraDe(f.linea))!
@@ -957,6 +961,50 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       const [puerta, uso] = primeroLaPuerta ? r : [r[1], r[0]]
       expect(puerta.status).toBe(primeroLaPuerta ? 201 : 409)
       await ganaUna(f, puerta, uso)
+    }
+  })
+
+  it('«Sí llegó» de una cita pagada con ese paquete mientras la puerta lo devuelve → no se trancan; gana una y la otra ve el cambio', async () => {
+    for (const primeroLaPuerta of [true, false]) {
+      const titular = await t.clienta()
+      const f = await t.folio({ titular })
+      const cita = await reservar(titular)
+      expect(await canjeDe(f, titular, cita)()).toEqual({ ok: true, error: null })
+      await prisma.reservation.update({ where: { id: cita.id }, data: { status: 'NO_SHOW' } })
+      await refundCreditsForReservation({
+        venueId: t.venueId,
+        reservationId: cita.id,
+        startsAt: cita.startsAt,
+        policy: { creditRefundMode: 'ALWAYS', creditFreeRefundHoursBefore: 0, creditLateRefundPercent: 100 },
+        reasonPrefix: NO_SHOW_REFUND_REASON_PREFIX,
+      })
+      const vista = await hoja(f)
+      const laPuerta = () => devolver(f, { centavos: 70000, vista })
+      const siLlego = () =>
+        prisma.$transaction(
+          tx =>
+            undoNoShow(tx, {
+              reservationId: cita.id,
+              venueId: t.venueId,
+              actor: { type: 'HUMAN', staffId: t.staffId },
+              source: 'DASHBOARD',
+              now: new Date(),
+            }),
+          { timeout: 20_000 },
+        )
+      const r = await enFila(elSaldo(f.saldoId), primeroLaPuerta ? [laPuerta, siLlego] : [siLlego, laPuerta])
+      const [puerta, correccion] = primeroLaPuerta ? r : [r[1], r[0]]
+      expect(correccion.outcome).toBe('UNDONE')
+      if (primeroLaPuerta) {
+        expect(puerta.status).toBe(201)
+        expect(correccion.plan).toMatchObject({ creditToReconsume: 0, pending: ['CREDIT_NOT_RECONSUMED'] })
+        expect(await compraDe(f.linea)).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
+      } else {
+        rechazo(puerta, 409, 'PACK_CLASSES_CHANGED')
+        expect(correccion.plan).toMatchObject({ creditToReconsume: 1, pending: [] })
+        expect(await compraDe(f.linea)).toMatchObject({ status: 'ACTIVE', itemBalances: [{ remainingQuantity: 9 }] })
+        expect(await devoluciones(f)).toHaveLength(0)
+      }
     }
   })
 
