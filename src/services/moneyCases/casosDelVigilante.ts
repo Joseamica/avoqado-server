@@ -73,13 +73,18 @@ export interface CandidatoDelVigilante {
   monto_abierto: Prisma.Decimal | string | null
   /** Sobrepago: la suma de los casos YA cerrados de la orden (texto con 2 decimales), que el monto ya descuenta. */
   ya_atendido: string | null
+  /** Lo que las devoluciones de abonos de la orden volvieron a deber (`reopenedAmount`, texto con 2 decimales) al tomar la foto. */
+  reabierto: string
 }
 
 /** La única regla cuyo monto es acumulado: el caso que sigue a uno cerrado lleva sólo lo que falta atender. */
 const CATEGORIA_SOBREPAGO = 'WATCHDOG_OVERPAYMENT'
 
-/** Las reglas que el vigilante apaga cuando la orden tiene una devolución (REFUND): SOBREPAGO y PROPINA NO CUADRA. */
-const EXCLUYEN_DEVOLUCIONES = new Set([CATEGORIA_SOBREPAGO, 'WATCHDOG_TIP_MISMATCH'])
+/**
+ * Las reglas que el vigilante apaga cuando la orden tiene una devolución (REFUND): sólo PROPINA NO CUADRA (la propina de un reembolso
+ * descuadra por diseño). SOBREPAGO ya las mira y les resta lo reabierto (hz:80ad6cb1:D2, founder 14-dic «A»).
+ */
+const EXCLUYEN_DEVOLUCIONES = new Set(['WATCHDOG_TIP_MISMATCH'])
 
 const literal = (s: string) => `'${s.replace(/'/g, "''")}'`
 
@@ -92,6 +97,15 @@ const ultimoCobroSql = (orden: string) =>
   `COALESCE((SELECT p.id FROM "Payment" p
              WHERE p."orderId" = ${orden} AND p.status = 'COMPLETED' AND p.type <> 'REFUND'
              ORDER BY p."createdAt" DESC, p.id DESC LIMIT 1), 'sin-cobro')`
+
+/**
+ * Lo que las devoluciones de abonos de una orden volvieron a deber (D19), como texto con 2 decimales. SOBREPAGO lo resta de lo cobrado:
+ * una devolución que reabre entre la foto y la escritura baja el exceso sin cambiar el último cobro, así que la relectura bajo el
+ * candado también lo compara (hz:80ad6cb1:D2). Una devolución que no reabre no cambia nada y no vuelve vieja la foto.
+ */
+const reabiertoSql = (orden: string) =>
+  `(SELECT ROUND(COALESCE(SUM(ABS(r."reopenedAmount")), 0), 2)::text FROM "Payment" r
+    WHERE r."orderId" = ${orden} AND r.status = 'COMPLETED' AND r.type = 'REFUND')`
 
 /**
  * La consulta de casos sobre el CTE del vigilante (`v` + `w`, de `buildWatchdogSql`). Las órdenes triadas se pasan desde el
@@ -111,7 +125,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
     c AS (
       SELECT w."check", ${categoria} AS category, w.venue, w.venue_id, w.order_id, w.detalle,
              ROUND(w.monto::numeric, 2) AS monto, o."orderNumber" AS order_number,
-             ${ultimoCobroSql('w.order_id')} AS ultimo_cobro
+             ${ultimoCobroSql('w.order_id')} AS ultimo_cobro, ${reabiertoSql('w.order_id')} AS reabierto
       FROM w LEFT JOIN "Order" o ON o.id = w.order_id
       WHERE w."check" IN (${reglas.map(([check]) => literal(check)).join(', ')}) ${sinTriadas}
     ),
@@ -130,7 +144,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
       GROUP BY 1
     ),
     k AS (
-      SELECT c."check", c.category, c.venue, c.venue_id, c.order_id, c.order_number, c.detalle, c.ultimo_cobro,
+      SELECT c."check", c.category, c.venue, c.venue_id, c.order_id, c.order_number, c.detalle, c.ultimo_cobro, c.reabierto,
              c.monto - COALESCE(t.ya_atendido, 0) AS monto,
              CASE WHEN t.ya_atendido > 0 THEN ROUND(t.ya_atendido, 2)::text END AS ya_atendido,
              'vigilante:' || c.order_id || ':' || c.ultimo_cobro AS llave, a.id AS caso_abierto, a.llave AS llave_abierta,
@@ -140,7 +154,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
       LEFT JOIN atendidos t ON c.category = ${literal(CATEGORIA_SOBREPAGO)} AND t.order_id = c.order_id
     )
     SELECT "check", category, venue, venue_id, order_id, order_number, detalle, monto, ultimo_cobro, llave, caso_abierto,
-           llave_abierta, monto_abierto, ya_atendido
+           llave_abierta, monto_abierto, ya_atendido, reabierto
     FROM k
     WHERE (caso_abierto IS NULL
            AND (ya_atendido IS NULL OR monto > 0)
@@ -219,18 +233,22 @@ export async function abrirCasosDelVigilante(
   if (nuevos.length > 0) {
     // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
     // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
-    // Codex r5 #3 / r6: en SOBREPAGO y PROPINA, también si la orden ya tiene una devolución (REFUND): el vigilante las deja fuera
-    // en esas dos reglas. Las demás reglas siguen valiendo con una devolución parcial.
-    const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean }>>(
+    // Codex r5 #3 / r6: en PROPINA, también si la orden ya tiene una devolución (REFUND): el vigilante la deja fuera en esa regla.
+    // Y si cambió lo reabierto (una devolución de abono entró después de la foto), el exceso de SOBREPAGO ya no es el de la foto
+    // (hz:80ad6cb1:D2). Las demás reglas siguen valiendo con una devolución parcial.
+    const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean; reabierto: string }>>(
       `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
-              EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada
+              EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada,
+              ${reabiertoSql('o.id')} AS reabierto
        FROM unnest($1::text[]) AS o(id)`,
       [...new Set(nuevos.map(c => c.order_id))],
     )
     const vigente = new Map(vigentes.map(v => [v.order_id, v]))
     nuevos = nuevos.filter(c => {
       const v = vigente.get(c.order_id)
-      return !!v && v.ultimo_cobro === c.ultimo_cobro && !(v.reembolsada && EXCLUYEN_DEVOLUCIONES.has(c.category))
+      return (
+        !!v && v.ultimo_cobro === c.ultimo_cobro && v.reabierto === c.reabierto && !(v.reembolsada && EXCLUYEN_DEVOLUCIONES.has(c.category))
+      )
     })
   }
 

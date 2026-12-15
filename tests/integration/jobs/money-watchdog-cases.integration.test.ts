@@ -153,6 +153,60 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
     expect(filas[0].detalle).toContain('exceso=50.00')
   })
 
+  // hz:80ad6cb1:D2 (founder 14-dic «A»): un solo dueño del «Cobro de más». La regla mira también las cuentas con devolución, con la
+  // MISMA cuenta del SERVIDOR (`summarizeRefunds`): lo cobrado menos lo que una devolución de abono volvió a deber (`reopenedAmount`).
+  describe('con devoluciones (la misma regla del SERVIDOR)', () => {
+    async function devolucion(id: string, amount: number, reabierto: number | null, creado = HOY) {
+      await client.query(
+        `INSERT INTO pg_temp."Payment" VALUES ($1, 'order', 'venue', $2, 0, 'COMPLETED', 'REFUND', 'AVOQADO', $3::timestamp, $4)`,
+        [id, -Math.abs(amount), creado, reabierto],
+      )
+    }
+
+    it('abono de $50 devuelto (vuelve a deberse) y la cuenta cobrada completa: no es cobro de más', async () => {
+      await cuenta()
+      await cobro('p1', 50, '2026-12-09 10:00:00')
+      await devolucion('r1', 50, 50, '2026-12-09 10:30:00')
+      await cobro('p2', 100, '2026-12-09 11:00:00')
+      expect(await casos()).toEqual([])
+    })
+
+    it('el mismo, con un cobro de $50 que la cola sube tarde: abre «Cobro de más» por $50 con lo reabierto en el detalle', async () => {
+      await cuenta()
+      await cobro('p1', 50, '2026-12-09 10:00:00')
+      await devolucion('r1', 50, 50, '2026-12-09 10:30:00')
+      await cobro('p2', 100, '2026-12-09 11:00:00')
+      await cobro('p3', 50, '2026-12-09 11:05:00')
+      const filas = await casos()
+      expect(filas).toEqual([
+        expect.objectContaining({
+          check: 'SOBREPAGO',
+          monto: '50.00',
+          ultimo_cobro: 'p3',
+          llave: 'vigilante:order:p3',
+          reabierto: '50.00',
+        }),
+      ])
+      expect(filas[0].detalle).toBe('cobrado=200.00 reabierto=50.00 cuenta=100.00 exceso=50.00 cobros=3')
+    })
+
+    it('cuenta pagada y devuelta completa sin reabrir: no es cobro de más', async () => {
+      await cuenta()
+      await cobro('p1', 100)
+      await devolucion('r1', 100, null, '2026-12-09 13:00:00')
+      expect(await casos()).toEqual([])
+    })
+
+    // Costo aceptado (direccion.md, parada 4): el exceso devuelto con una devolución normal sigue saliendo; quien lo revisa lo
+    // cierra «Devuelto». Es un caso de más, nunca uno perdido.
+    it('$30 de más devueltos con una devolución normal (no reabre): el caso sí sale, por $30', async () => {
+      await cuenta()
+      await cobro('p1', 130)
+      await devolucion('r1', 30, null, '2026-12-09 13:00:00')
+      expect(await casos()).toEqual([expect.objectContaining({ check: 'SOBREPAGO', monto: '30.00', reabierto: '0.00' })])
+    })
+  })
+
   it('existing key excluded: an open case with the same evidence is not touched again', async () => {
     await cuenta()
     await cobro('p1', 150)

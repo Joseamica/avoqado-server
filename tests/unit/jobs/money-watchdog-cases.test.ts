@@ -74,6 +74,7 @@ const candidato = (n: string, extra: Partial<casos.CandidatoDelVigilante> = {}):
   llave_abierta: null,
   monto_abierto: null,
   ya_atendido: null,
+  reabierto: '0.00',
   ...extra,
 })
 
@@ -145,7 +146,9 @@ function responder(r: {
     if (sql.includes('= ANY($2::text[])')) return valor(r.abiertos)
     // El último cobro vigente de cada orden, releído bajo el candado. Por omisión, el mismo que vio la foto ('p1').
     if (sql.includes('unnest($1::text[])'))
-      return valor(r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1', reembolsada: false })))
+      return valor(
+        r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1', reembolsada: false, reabierto: '0.00' })),
+      )
     return Promise.reject(new Error(`consulta inesperada: ${sql.slice(0, 60)}`))
   })
 }
@@ -236,8 +239,8 @@ describe('abrirCasosPorDetectores', () => {
   it('a new finding whose order has a newer payment than the snapshot is not inserted (stale evidence)', async () => {
     responder({
       cobros: [
-        { order_id: 'orden-viejo', ultimo_cobro: 'p2' },
-        { order_id: 'orden-vigente', ultimo_cobro: 'p1' },
+        { order_id: 'orden-viejo', ultimo_cobro: 'p2', reabierto: '0.00' },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reabierto: '0.00' },
       ],
     })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
@@ -252,30 +255,41 @@ describe('abrirCasosPorDetectores', () => {
     expect(relectura).toContain(`p.status = 'COMPLETED' AND p.type <> 'REFUND'`)
   })
 
-  it('a new finding whose order now has a REFUND is not inserted (the watchdog excludes refunded orders)', async () => {
+  // hz:80ad6cb1:D2 (founder 14-dic «A»): SOBREPAGO ya mira las cuentas con devolución (resta lo reabierto). Una devolución después
+  // de la foto sólo la vuelve vieja si cambió lo REABIERTO (una devolución normal no cambia el exceso): la siguiente corrida decide.
+  it('a finding whose reopened amount changed since the snapshot is not inserted; a REFUND that reopens nothing does not stop it', async () => {
     responder({
       cobros: [
-        { order_id: 'orden-reembolsada', ultimo_cobro: 'p1', reembolsada: true },
-        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reembolsada: false },
+        { order_id: 'orden-reabierta', ultimo_cobro: 'p1', reembolsada: true, reabierto: '50.00' },
+        { order_id: 'orden-devuelta', ultimo_cobro: 'p1', reembolsada: true, reabierto: '0.00' },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reembolsada: false, reabierto: '0.00' },
       ],
     })
-    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
 
-    await casos.abrirCasosPorDetectores([candidato('reembolsada'), candidato('vigente')])
+    await casos.abrirCasosPorDetectores([candidato('reabierta'), candidato('devuelta'), candidato('vigente')])
 
     expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-devuelta:p1',
       'vigilante:orden-vigente:p1',
     ])
-    expect(consultas().find(sql => sql.includes('unnest($1::text[])'))).toContain(`r.type = 'REFUND'`)
+    const relectura = consultas().find(sql => sql.includes('unnest($1::text[])'))!
+    expect(relectura).toContain(`r.type = 'REFUND'`)
+    expect(relectura).toContain(`"reopenedAmount"`)
   })
 
-  // Codex r6: el vigilante sólo deja fuera las órdenes con devolución en SOBREPAGO y PROPINA NO CUADRA. Las demás reglas siguen
-  // valiendo con una devolución parcial (p. ej. la venta sin vale de inventario): su caso SÍ se abre.
-  it('a REFUND only makes the snapshot stale for SOBREPAGO and PROPINA NO CUADRA; other rules still open', async () => {
+  // Codex r6: con una devolución, sólo PROPINA NO CUADRA queda fuera (su propina descuadra por diseño). SOBREPAGO (desde «A») y las
+  // demás reglas siguen valiendo con una devolución parcial: su caso SÍ se abre.
+  it('a REFUND only makes the snapshot stale for PROPINA NO CUADRA; SOBREPAGO and other rules still open', async () => {
     responder({
-      cobros: ['sobrepago', 'propina', 'sin-vale'].map(n => ({ order_id: `orden-${n}`, ultimo_cobro: 'p1', reembolsada: true })),
+      cobros: ['sobrepago', 'propina', 'sin-vale'].map(n => ({
+        order_id: `orden-${n}`,
+        ultimo_cobro: 'p1',
+        reembolsada: true,
+        reabierto: '0.00',
+      })),
     })
-    db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
 
     await casos.abrirCasosPorDetectores([
       candidato('sobrepago'),
@@ -284,6 +298,7 @@ describe('abrirCasosPorDetectores', () => {
     ])
 
     expect(db.moneyAnomaly.createMany.mock.calls[0][0].data.map((d: { stripeEventId: string }) => d.stripeEventId)).toEqual([
+      'vigilante:orden-sobrepago:p1',
       'vigilante:orden-sin-vale:p1',
     ])
   })

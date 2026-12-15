@@ -109,6 +109,17 @@ describe('money-integrity-watchdog · la forma de las consultas', () => {
     expect(r).not.toMatch(/o\.subtotal - o\."discountAmount"/)
   })
 
+  // hz:80ad6cb1:D2 (founder 14-dic «A»): un solo dueño del «Cobro de más». Ya no deja fuera las cuentas con devolución: resta lo
+  // que una devolución de abono volvió a deber (`reopenedAmount`, D19), igual que `summarizeRefunds` del SERVIDOR.
+  it('🔴 «sobrepago» mira también las cuentas con devolución y les resta lo reabierto', () => {
+    const r = regla('SOBREPAGO')
+    expect(r).not.toContain(`NOT EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND')`)
+    expect(r).toContain(`SUM(ABS(p."reopenedAmount")) FILTER (WHERE p.type = 'REFUND')`)
+    expect(r).toContain(`SUM(p.amount) FILTER (WHERE p.type <> 'REFUND')`)
+    // PROPINA NO CUADRA sigue dejándolas fuera: la propina de un reembolso descuadra por diseño.
+    expect(regla('PROPINA NO CUADRA')).toContain(`NOT EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND')`)
+  })
+
   it('🔴 «orden pagada sin cobro» existe, exige dinero y sólo mira lo creado después de la limpieza', () => {
     const huerfanas = regla('ORDEN PAGADA SIN COBRO')
     expect(huerfanas).toContain(`o."createdAt" >= '${HUERFANAS_DESDE}'`)

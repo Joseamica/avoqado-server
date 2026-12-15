@@ -256,20 +256,27 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    sumaba el IVA sin clampar (una cortesía total salía como SOBREPAGO de $300 con $0
         --    cobrados); la del 5 al 7-sep lo quitó del todo y marcó como sobrepago a 31,241 clientes
         --    de Testarudo que pagaron exactamente su cuenta. La base vive en el helper, no aquí.
+        --    🔴 hz:80ad6cb1:D2 (founder 14-dic «A», un solo dueño del «Cobro de más»): también las cuentas con devolución, con la
+        --    MISMA cuenta del SERVIDOR (summarizeRefunds): lo cobrado MENOS lo que una devolución de abono volvió a deber
+        --    (reopenedAmount, D19). Una devolución sin esa marca no resta (18-ago): el exceso devuelto así sigue saliendo y quien
+        --    lo revisa lo cierra «Devuelto» (un caso de más, nunca uno perdido). Antes se dejaban fuera y nadie las vigilaba.
         SELECT 'SOBREPAGO', v.name, o.id,
-               'cobrado=' || ROUND(pg.cobrado::numeric, 2) || ' cuenta=' || ROUND(pg.cuenta::numeric, 2) ||
-               ' exceso=' || ROUND((pg.cobrado - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n,
-               v.id, pg.cobrado - pg.cuenta
+               'cobrado=' || ROUND(pg.cobrado::numeric, 2) ||
+               CASE WHEN pg.reabierto > 0 THEN ' reabierto=' || ROUND(pg.reabierto::numeric, 2) ELSE '' END ||
+               ' cuenta=' || ROUND(pg.cuenta::numeric, 2) ||
+               ' exceso=' || ROUND((pg.cobrado - pg.reabierto - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n,
+               v.id, pg.cobrado - pg.reabierto - pg.cuenta
         FROM "Order" o
         JOIN "Venue" v ON v.id = o."venueId"
         JOIN LATERAL (
-          SELECT SUM(p.amount) AS cobrado, COUNT(*) AS n,
+          SELECT SUM(p.amount) FILTER (WHERE p.type <> 'REFUND') AS cobrado,
+                 COUNT(*) FILTER (WHERE p.type <> 'REFUND') AS n,
+                 COALESCE(SUM(ABS(p."reopenedAmount")) FILTER (WHERE p.type = 'REFUND'), 0) AS reabierto,
                  (${baseQueDebeCubrirseSql('o')}) AS cuenta
           FROM "Payment" p
-          WHERE p."orderId" = o.id AND p.status = 'COMPLETED' AND p.type <> 'REFUND'
+          WHERE p."orderId" = o.id AND p.status = 'COMPLETED'
         ) pg ON TRUE
-        WHERE pg.cobrado > pg.cuenta + 0.01
-          AND NOT EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND')
+        WHERE pg.cobrado - pg.reabierto > pg.cuenta + 0.01
           AND ${REAL_VENUES}
 
         UNION ALL

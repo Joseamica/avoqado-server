@@ -54,6 +54,7 @@ const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): Candi
   llave_abierta: null,
   monto_abierto: null,
   ya_atendido: null,
+  reabierto: '0.00',
   ...extra,
 })
 
@@ -315,27 +316,48 @@ describe('De punta a punta: un sobrepago real', () => {
     await expect(abrirCasosDelVigilante(await leer(orderId))).resolves.toEqual({ abiertos: 1, actualizados: 0 })
   })
 
-  // Codex r5 #3: el vigilante deja fuera las órdenes con una devolución (REFUND); si entró una después de la foto, la foto ya no vale.
-  it('🔴 a REFUND recorded after the snapshot makes it stale: no case is inserted', async () => {
-    const orderId = await sobrepago()
-    const foto = await leer(orderId)
-    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null })])
-    await prisma.payment.create({
+  const devolver = (orderId: string, monto: number, reabierto: number | null) =>
+    prisma.payment.create({
       data: {
         venueId: sucursal,
         orderId,
-        amount: -50,
+        amount: -monto,
+        reopenedAmount: reabierto,
         method: 'CASH',
         status: 'COMPLETED',
         type: 'REFUND',
         feePercentage: 0,
         feeAmount: 0,
-        netAmount: -50,
+        netAmount: -monto,
       },
     })
 
+  // Codex r5 #3, con «A» (hz:80ad6cb1:D2, founder 14-dic): una devolución que entra después de la foto la vuelve vieja SÓLO si cambió
+  // lo reabierto (bajó el exceso). Aquí la devolución reabre los $50: no se inserta nada y la corrida siguiente ya no lo ve.
+  it('🔴 a REFUND that reopens money after the snapshot makes it stale: no case is inserted', async () => {
+    const orderId = await sobrepago()
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null, reabierto: '0.00' })])
+    await devolver(orderId, 50, 50)
+
     await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
     expect(await abiertosDe(orderId)).toBe(0)
+    expect(await leer(orderId)).toEqual([])
+  })
+
+  // Una devolución normal (no reabre) no cambia el exceso: la foto sigue valiendo y el caso se abre por los mismos $50. Si ese dinero
+  // ya volvió al cliente, quien lo revisa lo cierra «Devuelto» (costo aceptado, direccion.md parada 4).
+  it('🔴 a REFUND that reopens nothing keeps the snapshot valid: the case opens with the same amount', async () => {
+    const orderId = await sobrepago()
+    const foto = await leer(orderId)
+    await devolver(orderId, 50, null)
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 1, actualizados: 0 })
+    const [caso] = await prisma.moneyAnomaly.findMany({
+      where: { venueId: sucursal, resolvedAt: null, expectedState: { path: ['orderId'], equals: orderId } },
+      take: 2,
+    })
+    expect(caso.amount?.toFixed(2)).toBe('50.00')
     expect(await leer(orderId)).toEqual([])
   })
 
@@ -372,6 +394,7 @@ describe('De punta a punta: un sobrepago real', () => {
       llave_abierta: null,
       monto_abierto: null,
       ya_atendido: null,
+      reabierto: '0.00',
     }
     await expect(abrirCasosDelVigilante([sinVale])).resolves.toEqual({ abiertos: 1, actualizados: 0 })
     expect(await abiertosDe(orderId)).toBe(1)
