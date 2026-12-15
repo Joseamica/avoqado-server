@@ -128,7 +128,7 @@ export function registerOrganizationTools(server: McpServer, scope: McpScope) {
         message:
           `Tienda «${hecha.name}» creada.` +
           (hecha.seatCapSuspended
-            ? ` Personas copiadas sin acceso porque no cabían en el plan: ${hecha.seatCapSuspended}. Se activan en Equipo cuando haya lugar.`
+            ? ` Personas que quedaron apagadas porque no cabían en el plan: ${hecha.seatCapSuspended}. Se activan en Equipo cuando haya lugar.`
             : ''),
       })
     },
