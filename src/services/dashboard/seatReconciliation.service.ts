@@ -303,15 +303,16 @@ export async function executeSeatReconciliation(
     const cap = await getVenueSeatCap(venueId, tx)
     if (cap === null) return null
 
-    const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
-    const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
-    if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
     // The pending choice belongs to the Pro→Free downgrade: with a paid Plan Básico (final review #4) or a new contract
     // governing, a late Pro→Free webhook trims to THAT cap and the owner's selection (fewer people) no longer applies. It
     // is still cleared below. Read in the same transaction, after the cap: an unlimited venue never gets here.
     const anotherPlanGoverns =
       (await activeBasicSeatCaps([venueId], new Date(), tx)).has(venueId) ||
       (await contratosNuevosQueMandan([venueId], new Date(), tx)).has(venueId)
+    // Codex b1b r26: «Quién se queda» se lee DESPUÉS de esas consultas, como develop: una elección que se guarda mientras tanto cuenta.
+    const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
+    const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
+    if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given".
     const keep = options.keepStaffVenueIds?.length
       ? options.keepStaffVenueIds

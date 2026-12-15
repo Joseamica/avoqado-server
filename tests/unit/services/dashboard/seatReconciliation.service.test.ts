@@ -284,6 +284,16 @@ describe('seatReconciliation.service', () => {
       }
     })
 
+    // Codex b1b r26: como develop, «Quién se queda» se lee DESPUÉS de las consultas del plan (una elección guardada mientras tanto cuenta).
+    it('🔴 lee «Quién se queda» después de consultar qué otro plan manda', async () => {
+      const { contratosNuevosQueMandan } = jest.requireMock('@/services/planesLibres/planQueManda')
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+      await executeSeatReconciliation('venue_1')
+      const lecturaDeLaEleccion = prismaMock.venue.findUnique.mock.invocationCallOrder.at(-1)!
+      expect(contratosNuevosQueMandan.mock.invocationCallOrder.at(-1)).toBeLessThan(lecturaDeLaEleccion)
+    })
+
     it('explicit selection: deactivates exactly the non-kept seats (flagged for re-upgrade), never an OWNER, then clears the field', async () => {
       prismaMock.venue.findUnique.mockResolvedValue(pendingWith(['o', 'a']))
       prismaMock.staffVenue.findMany.mockResolvedValue([
