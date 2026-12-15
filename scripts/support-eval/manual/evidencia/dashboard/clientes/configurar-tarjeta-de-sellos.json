@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "00d34218848b80d4bb0a3f4751a02c88b67fd761",
+  "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76",
   "version": "develop (rama feat/sellos-combo, sin publicar; hz:ca384958:D3)",
   "pasos": [
     {
@@ -31,55 +31,55 @@
     {
       "paso": 1,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 454,
+      "linea": 455,
       "cita": "<SectionHeader icon={Gift} title={t('card.program.title')} description={t('card.program.description')} />"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 212,
+      "linea": 213,
       "cita": "\"title\": \"Tu programa de sellos\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 473,
+      "linea": 474,
       "cita": "aria-label={t('card.program.enabled')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 214,
+      "linea": 215,
       "cita": "\"enabled\": \"Tarjeta de sellos activa\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 479,
+      "linea": 480,
       "cita": "<Label className=\"text-sm\">{t('card.program.required')}</Label>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 216,
+      "linea": 217,
       "cita": "\"required\": \"Sellos para llenar la cartilla\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 495,
+      "linea": 496,
       "cita": "<Label className=\"text-sm\">{t('card.program.rewardLabel')}</Label>"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 221,
+      "linea": 222,
       "cita": "\"rewardLabel\": \"Cómo se lee el premio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 542,
+      "linea": 543,
       "cita": "<QueDaSello"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 236,
+      "linea": 237,
       "cita": "\"earnTitle\": \"¿Qué da sello?\","
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 241,
+      "linea": 242,
       "cita": "\"earnProducts\": \"Productos, servicios o clases\","
     },
     {
@@ -115,61 +115,61 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 243,
+      "linea": 244,
       "cita": "\"earnCategories\": \"Categorías\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 338,
+      "linea": 339,
       "cita": "// Vacías = todas las compras con cliente dan sello."
     },
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 554,
+      "linea": 555,
       "cita": "<Label className=\"text-sm\">{t('card.program.rewardType')}</Label>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 224,
+      "linea": 225,
       "cita": "\"rewardType\": \"Qué se gana\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 226,
+      "linea": 227,
       "cita": "\"FREE_PRODUCT\": \"Un producto gratis\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 228,
+      "linea": 229,
       "cita": "\"PERCENTAGE\": \"Un porcentaje\""
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 227,
+      "linea": 228,
       "cita": "\"FIXED_AMOUNT\": \"Un monto fijo\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 572,
+      "linea": 573,
       "cita": "{programa.stampRewardType === 'FREE_PRODUCT' ? ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 614,
+      "linea": 615,
       "cita": "max={programa.stampRewardType === 'PERCENTAGE' ? 100 : undefined}"
     },
     {
       "paso": 5,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 575,
+      "linea": 576,
       "cita": "<QueSeRegala"
     },
     {
@@ -181,7 +181,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 248,
+      "linea": 249,
       "cita": "\"rewardWhat\": \"¿Qué se regala?\","
     },
     {
@@ -193,13 +193,13 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 250,
+      "linea": 251,
       "cita": "\"PRODUCT\": \"Un producto\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 251,
+      "linea": 252,
       "cita": "\"CATEGORY\": \"1 de una categoría\""
     },
     {
@@ -211,7 +211,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 254,
+      "linea": 255,
       "cita": "\"rewardProductPlaceholder\": \"Busca el producto que se regala\","
     },
     {
@@ -223,37 +223,37 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 255,
+      "linea": 256,
       "cita": "\"rewardCategoryPlaceholder\": \"Elige la categoría\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 646,
+      "linea": 648,
       "cita": "void conCandado(() => guardarPrograma.mutateAsync().catch(() => undefined))"
     },
     {
       "paso": 6,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 651,
+      "linea": 653,
       "cita": "{t('card.program.save')}"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 233,
+      "linea": 234,
       "cita": "\"save\": \"Guardar programa\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 351,
+      "linea": 352,
       "cita": "toast({ title: t('card.program.saved') })"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 234,
+      "linea": 235,
       "cita": "\"saved\": \"Programa de sellos guardado\","
     }
   ],
@@ -266,7 +266,7 @@
     {
       "permiso": "loyalty:update",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 636
+      "linea": 638
     },
     {
       "permiso": "loyalty:update",
@@ -278,7 +278,7 @@
     {
       "featureCode": "LOYALTY_PROGRAM",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 421
+      "linea": 422
     },
     {
       "featureCode": "LOYALTY_PROGRAM",
@@ -291,12 +291,12 @@
     {
       "ruta": "Paso 6: el programa se guarda en la configuración de lealtad",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 319
+      "linea": 320
     },
     {
       "ruta": "Problema: el botón de arriba guarda el diseño",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 432
+      "linea": 433
     },
     {
       "ruta": "Problema: su texto",
@@ -321,12 +321,12 @@
     {
       "ruta": "Problema: «Todas las compras dan sello»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 237
+      "linea": 238
     },
     {
       "ruta": "Problema: «Sólo dan sello las compras que traen…»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 238
+      "linea": 239
     },
     {
       "ruta": "Problema: premio sin elegir, el aviso",
@@ -336,12 +336,12 @@
     {
       "ruta": "Problema: su texto",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 258
+      "linea": 259
     },
     {
       "ruta": "Problema: con la tarjeta prendida no guarda sin elegirlo",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 641
+      "linea": 643
     },
     {
       "ruta": "Problema: el SERVIDOR tampoco lo acepta",
@@ -351,7 +351,7 @@
     {
       "ruta": "Problema: 1 de una categoría regala la pieza más cara",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 256
+      "linea": 257
     },
     {
       "ruta": "Problema: lo que se vende por peso no se elige como premio",
@@ -376,37 +376,37 @@
     {
       "ruta": "Problema: su texto (producto)",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 274
+      "linea": 275
     },
     {
       "ruta": "Problema: su texto (categoría)",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 275
+      "linea": 276
     },
     {
       "ruta": "Problema: el aviso de cajas sale con la tarjeta prendida y una regla nueva",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 629
+      "linea": 631
     },
     {
       "ruta": "Problema: qué cuenta como regla nueva",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 300
+      "linea": 301
     },
     {
       "ruta": "Problema: la lista de cajas (nombre, app y versión)",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 459
+      "linea": 464
     },
     {
       "ruta": "Problema: «N cajas todavía no aplican esta regla»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 282
+      "linea": 283
     },
     {
       "ruta": "Problema: qué hacen esas cajas",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 283
+      "linea": 284
     },
     {
       "ruta": "Problema: la versión que lo aplica",
@@ -416,32 +416,32 @@
     {
       "ruta": "Problema: qué hacer en Android y Windows",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 288
+      "linea": 289
     },
     {
       "ruta": "Problema: iPad o iPhone",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 289
+      "linea": 290
     },
     {
       "ruta": "Problema: sin lista del SERVIDOR, el aviso general",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 436
+      "linea": 439
     },
     {
       "ruta": "Problema: su texto",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 290
+      "linea": 291
     },
     {
       "ruta": "Problema: con todas al día no sale nada",
       "archivo": "src/pages/Loyalty/components/ReglasDeSellos.tsx",
-      "linea": 443
+      "linea": 446
     },
     {
       "ruta": "Problema: la línea de llegadas sólo sale si el negocio vende paquetes y la tarjeta está prendida",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 550
+      "linea": 551
     },
     {
       "ruta": "Problema: el SERVIDOR dice si el negocio vende paquetes (un paquete activo)",
@@ -456,12 +456,12 @@
     {
       "ruta": "Problema: «Las clases con paquete no suman al llegar…»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 239
+      "linea": 240
     },
     {
       "ruta": "Problema: «Si una clase o servicio de esta lista lo pagó uno de sus paquetes…»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 240
+      "linea": 241
     },
     {
       "ruta": "Problema: la llegada con paquete sella si su clase o servicio está en la lista",
@@ -491,7 +491,7 @@
     {
       "ruta": "Problema: error con la razón del SERVIDOR",
       "archivo": "src/pages/Loyalty/WalletCardDesigner.tsx",
-      "linea": 364
+      "linea": 365
     },
     {
       "ruta": "Problema: texto",
@@ -501,22 +501,22 @@
     {
       "ruta": "Problema: «Combo (varias partes)» regala de 2 a 5 partes",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 252
+      "linea": 253
     },
     {
       "ruta": "Problema: «Un combo lleva de 2 a 5 partes»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 305
+      "linea": 306
     },
     {
       "ruta": "Problema: «Los combos todavía no están disponibles»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 306
+      "linea": 307
     },
     {
       "ruta": "Problema: «Actualiza estas cajas antes de guardar un combo:»",
       "archivo": "src/locales/es/loyalty.json",
-      "linea": 307
+      "linea": 308
     },
     {
       "ruta": "Problema: el combo se canjea sólo en la caja al cobrar («Este premio se canjea en la caja al cobrar»)",

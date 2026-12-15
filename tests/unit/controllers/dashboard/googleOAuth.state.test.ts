@@ -19,7 +19,12 @@ jest.mock('@/services/dashboard/googleOAuth.service', () => ({
   getGoogleAuthUrl: jest.fn((state: string) => `https://accounts.google.test/auth?state=${encodeURIComponent(state)}`),
 }))
 
-import { getGoogleAuthUrl, googleOAuthCallback, GOOGLE_OAUTH_STATE_COOKIE } from '@/controllers/dashboard/googleOAuth.controller'
+import {
+  getGoogleAuthUrl,
+  googleOAuthCallback,
+  GOOGLE_OAUTH_STATE_COOKIE,
+  GOOGLE_OAUTH_INVITE_COOKIE,
+} from '@/controllers/dashboard/googleOAuth.controller'
 import { loginWithGoogle } from '@/services/dashboard/googleOAuth.service'
 
 const login = loginWithGoogle as jest.Mock
@@ -39,10 +44,10 @@ function navegador() {
     return res
   }
 
-  async function pedirUrl() {
+  async function pedirUrl(query: Record<string, unknown> = {}) {
     const res = respuesta()
     const next = jest.fn()
-    await getGoogleAuthUrl({ cookies: { ...jar } } as never, res as never, next)
+    await getGoogleAuthUrl({ cookies: { ...jar }, query } as never, res as never, next)
     const authUrl: string = res.json.mock.calls[0][0].authUrl
     return { res, next, state: new URL(authUrl).searchParams.get('state') }
   }
@@ -167,5 +172,59 @@ describe('POST /auth/google/callback — sólo canjea el state de ESTE navegador
     const { next } = await b.volverDeGoogle({ code: 'c-1', state: [state] })
     rechazoPorState(next)
     expect(login).not.toHaveBeenCalled()
+  })
+})
+
+// hz:77148fd2:D2 (rumbo B): la invitación que la persona abrió viaja ATADA al intento de Google, no en el cuerpo.
+describe('la invitación abierta viaja con su intento de Google', () => {
+  it('🔴 pedir la URL desde la invitación la guarda junto al state, y la vuelta se la pasa al servicio y la gasta', async () => {
+    const b = navegador()
+    const { state } = await b.pedirUrl({ invitationToken: 'ckinvitaciona0000000000000' })
+    expect(b.jar[GOOGLE_OAUTH_INVITE_COOKIE]).toBe('ckinvitaciona0000000000000')
+
+    await b.volverDeGoogle({ code: 'c-1', state })
+
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined, undefined, 'ckinvitaciona0000000000000')
+    expect(b.jar[GOOGLE_OAUTH_INVITE_COOKIE]).toBeUndefined()
+  })
+
+  it('🔴 un intento sin invitación borra la de un intento anterior: el login normal nunca lleva una vieja', async () => {
+    const b = navegador()
+    await b.pedirUrl({ invitationToken: 'ckinvitaciona0000000000000' })
+    const { state } = await b.pedirUrl()
+    expect(b.jar[GOOGLE_OAUTH_INVITE_COOKIE]).toBeUndefined()
+
+    await b.volverDeGoogle({ code: 'c-1', state })
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+  })
+
+  it('🔴 dos intentos cruzados: el que pasa la revisión del state lleva SU invitación, nunca la del otro', async () => {
+    const b = navegador()
+    const viejo = await b.pedirUrl({ invitationToken: 'ckinvitaciona0000000000000' })
+    const nuevo = await b.pedirUrl({ invitationToken: 'ckinvitacionb0000000000000' })
+
+    const v = await b.volverDeGoogle({ code: 'c-viejo', state: viejo.state })
+    rechazoPorState(v.next)
+    expect(login).not.toHaveBeenCalled()
+
+    // La vuelta vieja gastó las cookies; el nuevo intento también queda sin state y no entra con otra invitación.
+    const n = await b.volverDeGoogle({ code: 'c-nuevo', state: nuevo.state })
+    rechazoPorState(n.next)
+    expect(login).not.toHaveBeenCalled()
+  })
+
+  it('el código de la invitación ya no se acepta en el cuerpo (cualquier página podría mandar uno)', async () => {
+    const b = navegador()
+    const { state } = await b.pedirUrl()
+    await b.volverDeGoogle({ code: 'c-1', state, invitationToken: 'ckinvitaciona0000000000000' })
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined)
+  })
+
+  it('un código con forma rara se ignora: login normal', async () => {
+    const b = navegador()
+    const { state } = await b.pedirUrl({ invitationToken: ['a', 'b'] })
+    expect(b.jar[GOOGLE_OAUTH_INVITE_COOKIE]).toBeUndefined()
+    await b.volverDeGoogle({ code: 'c-1', state })
+    expect(login).toHaveBeenCalledWith('c-1', true, undefined)
   })
 })

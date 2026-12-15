@@ -48,14 +48,13 @@ export async function grantPackInTx(
     customerId: string
     staffId?: string | null
     amountPaid: Prisma.Decimal
-    paymentId?: string | null
     orderItemId?: string | null
     deliveryKey?: string | null
     note?: string
     countSpend?: boolean
   },
 ) {
-  const { pack, venueId, customerId, staffId, amountPaid, paymentId, orderItemId, deliveryKey, note, countSpend = true } = args
+  const { pack, venueId, customerId, staffId, amountPaid, orderItemId, deliveryKey, note, countSpend = true } = args
 
   if (pack.maxPerCustomer != null) {
     const priorCount = await tx.creditPackPurchase.count({
@@ -83,7 +82,6 @@ export async function grantPackInTx(
       amountPaid,
       expiresAt,
       status: CreditPurchaseStatus.ACTIVE,
-      ...(paymentId ? { paymentId } : {}),
       ...(orderItemId ? { orderItemId } : {}),
       ...(deliveryKey ? { deliveryKey } : {}),
     },
@@ -215,9 +213,9 @@ export async function sellPackInPerson(
   // 🔴 El monto lo pone el SERVIDOR, nunca quien llama. Antes venía en el body
   // (`opts.amountPaid`), así que un cliente podía acreditarse un paquete de $1,500
   // declarando que pagó $1 — y `Customer.totalSpent` y los reportes se lo creían.
-  // Para una venta con descuento real existe el otro carril: el cobro se registra
-  // como Payment y se acredita con `fulfillCreditPackPurchaseFromPayment`, que toma
-  // el monto del cobro. La foto también es del servidor: sólo llega aquí si él la firmó.
+  // Para una venta con descuento real existe el otro carril: el paquete va como renglón de la
+  // cuenta y se entrega al cobrarla (`creditPacksOnPaidOrder`), con el importe de ese renglón.
+  // La foto también es del servidor: sólo llega aquí si él la firmó.
   const amountPaid = new Prisma.Decimal(foto?.price ?? pack.price)
   const vendido: PackWithItems = foto
     ? {
@@ -257,79 +255,6 @@ export async function sellPackInPerson(
   }
 
   logger.info('✅ [CREDIT PACK] In-person sale', { purchaseId: purchase.id, venueId, packId, customerId, staffId })
-
-  const enriched = await prisma.creditPackPurchase.findUnique({
-    where: { id: purchase.id },
-    include: PURCHASE_INCLUDE,
-  })
-  return enriched ?? purchase
-}
-
-/**
- * Acredita un paquete DESPUES de un cobro real (POS / terminal PAX / kiosco).
- *
- * Es el gemelo en persona de `fulfillPurchase` (Stripe): allí la idempotencia la da
- * `stripeCheckoutSessionId @unique`; aquí la da `paymentId @unique`. Importa porque el
- * kiosco conserva el mismo `requestId` del PAX tras un timeout y vuelve a preguntar: sin
- * esta llave, el mismo cobro acreditaba el paquete dos veces.
- *
- * El monto sale del COBRO, no de quien llama — así un descuento aplicado en el POS queda
- * reflejado tal cual, sin abrir la puerta a que el body decida cuánto se pagó.
- */
-export async function fulfillCreditPackPurchaseFromPayment(args: {
-  paymentId: string
-  venueId: string
-  packId: string
-  customerId: string
-  staffId?: string | null
-  note?: string
-}) {
-  const { paymentId, venueId, packId, customerId, staffId, note } = args
-
-  // Idempotencia: este cobro ya acreditó su paquete.
-  const already = await prisma.creditPackPurchase.findUnique({ where: { paymentId } })
-  if (already) {
-    logger.info('⏭️ [CREDIT PACK] Cobro ya acreditado', { paymentId, purchaseId: already.id })
-    return already
-  }
-
-  const payment = await prisma.payment.findUnique({
-    where: { id: paymentId },
-    select: { id: true, venueId: true, status: true, amount: true },
-  })
-  if (!payment) throw new NotFoundError('Cobro no encontrado')
-  if (payment.venueId !== venueId) throw new NotFoundError('Cobro no encontrado')
-  if (payment.status !== 'COMPLETED') {
-    throw new BadRequestError('El cobro todavía no está completado')
-  }
-
-  const pack = await prisma.creditPack.findFirst({ where: { id: packId, venueId }, include: { items: true } })
-  if (!pack) throw new NotFoundError('Paquete no encontrado')
-  if (!pack.active) throw new BadRequestError('El paquete no está activo')
-  if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye artículos')
-
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, venueId }, select: { id: true } })
-  if (!customer) throw new NotFoundError('Cliente no encontrado')
-
-  const amountPaid = new Prisma.Decimal(payment.amount)
-
-  let purchase
-  try {
-    purchase = await withDeadlockRetry(
-      async tx => grantPackInTx(tx, { pack: pack as PackWithItems, venueId, customerId, staffId, amountPaid, paymentId, note }),
-      { etiqueta: 'fulfillCreditPackPurchaseFromPayment', isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    )
-  } catch (err) {
-    // Dos llamadas a la vez con el mismo cobro: la unicidad de `paymentId` deja pasar
-    // una sola. La perdedora devuelve la compra que sí quedó, no un error.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const winner = await prisma.creditPackPurchase.findUnique({ where: { paymentId } })
-      if (winner) return winner
-    }
-    throw err
-  }
-
-  logger.info('✅ [CREDIT PACK] Acreditado desde cobro', { purchaseId: purchase.id, paymentId, venueId, packId, customerId })
 
   const enriched = await prisma.creditPackPurchase.findUnique({
     where: { id: purchase.id },

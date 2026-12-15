@@ -33,6 +33,8 @@ import { WHERE_ORDEN_SIN_TARJETAS } from '../giftCards/giftCardMarks'
 import { esCorreoDemo } from '../demo/candadoDemo'
 import { esDuenoDeLaOrgEnSuSesion, esSesionDelPanel, type SesionDelPanel } from '../access/duenoDeEstaOrganizacion'
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
+// Las mismas reglas que la lista del equipo de la org usa para enseñar los botones (hz:720bed89:D4): no pueden divergir.
+import { PUESTOS_DE_ADMINISTRADOR, dejariaSinAdministrador, esDuenoProtegido, puedeAsignarPuesto } from '../access/accionesSobreMiembro'
 
 // El PIN autoriza descuentos, cortesías y retiros en la caja: sólo un SUPERADMIN lo recibe de «Equipo» (el ojo de la ficha).
 // A los demás (un MESERO tiene `teams:read` de fábrica) les llega tapado: el panel sólo pregunta si hay PIN (hz:54570a1c:D1).
@@ -977,7 +979,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   // MANAGER promoting themselves (or anyone) to OWNER/ADMIN. Absent only for
   // internal/system callers.
   if (updates.callerRole && updates.role && updates.role !== existingStaffVenue.role) {
-    if (!canAssignRole(updates.callerRole, updates.role)) {
+    if (!puedeAsignarPuesto(updates.callerRole, updates.role)) {
       throw new ForbiddenError(`No puedes asignar el rol ${updates.role}`)
     }
   }
@@ -998,7 +1000,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
         },
         select: { role: true, isActive: true },
       })
-      if (orgMembership?.role === OrgRole.OWNER && orgMembership.isActive) {
+      if (esDuenoProtegido(orgMembership)) {
         if (updates.role && updates.role !== StaffRole.OWNER) {
           throw new BadRequestError(
             'No se puede cambiar el rol de un propietario de la organización. Debe modificarse a nivel organización.',
@@ -1012,12 +1014,12 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   }
 
   // Prevent deactivating yourself if you're the only OWNER/ADMIN
-  if (updates.active === false && ['OWNER', 'ADMIN'].includes(existingStaffVenue.role)) {
+  if (updates.active === false && PUESTOS_DE_ADMINISTRADOR.includes(existingStaffVenue.role)) {
     const adminCount = await prisma.staffVenue.count({
       where: {
         venueId,
         role: {
-          in: [StaffRole.OWNER, StaffRole.ADMIN],
+          in: PUESTOS_DE_ADMINISTRADOR,
         },
         active: true,
         id: {
@@ -1026,7 +1028,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       },
     })
 
-    if (adminCount === 0) {
+    if (dejariaSinAdministrador(existingStaffVenue.role, adminCount)) {
       throw new BadRequestError('No se puede desactivar al último administrador del negocio')
     }
   }

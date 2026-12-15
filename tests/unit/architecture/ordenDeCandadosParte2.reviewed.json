@@ -981,10 +981,6 @@
       "etiqueta": "revisarCortesiaPendiente",
       "cantidad": 1
     },
-    "src/services/mobile/creditPack.mobile.service.ts#fulfillCreditPackPurchaseFromPayment": {
-      "etiqueta": "fulfillCreditPackPurchaseFromPayment",
-      "cantidad": 1
-    },
     "src/services/mobile/creditPack.mobile.service.ts#sellPackInPerson": {
       "etiqueta": "sellPackInPerson",
       "cantidad": 1
