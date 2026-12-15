@@ -25,6 +25,13 @@ jest.mock('@/services/fiscal/facturaConDevolucion', () => ({
   facturasConNotasPendientes: jest.fn(async () => []),
   contarFacturasConNotasPendientes: jest.fn(async () => 0),
 }))
+// hz:0f68e878:D1 (cambia A PROPÓSITO): `cfdi_status` también cuenta los productos que se facturan con la clave genérica (import perezoso).
+const mockConteoSinClave = jest.fn(async () => new Map<string, number>())
+const mockProductosSinClave = jest.fn(async () => ({ total: 0, enSuFicha: { total: 0, productos: [] }, categorias: [], sugerencia: null }))
+jest.mock('@/services/fiscal/productosSinClaveSat', () => ({
+  conteoSinClaveSatPorSucursal: (...a: unknown[]) => mockConteoSinClave(...(a as [])),
+  productosSinClaveSat: (...a: unknown[]) => mockProductosSinClave(...(a as [])),
+}))
 jest.mock('@/services/fiscal/confirmarContratoDePrecio.service', () => ({
   vistaPreviaContrato: jest.fn(),
   confirmarContratoIvaIncluido: jest.fn(),
@@ -199,6 +206,17 @@ describe('cfdi_status', () => {
     expect(out.recentStamped[0]).toMatchObject({ id: 'c1', venueId: 'v1' })
   })
 
+  it('hz:0f68e878:D1: `cfdi_status` NO cuenta los productos con la clave genérica (va en su propia herramienta, Codex r7 #2)', async () => {
+    mockCfdiFindMany.mockResolvedValue([])
+
+    const out = parse(await handlers.get('cfdi_status')!({ venueId: 'v1', limit: 5 }, {}))
+
+    // Si el conteo se quedara sin plazo dentro de `cfdi_status`, el freno de la petición tiraría también el estado de las facturas.
+    expect(mockProductosSinClave).not.toHaveBeenCalled()
+    expect(mockConteoSinClave).not.toHaveBeenCalled()
+    expect(out.productosConClaveGenerica).toBeUndefined()
+  })
+
   // C2 · Tarea 2: una cancelación enviada sin respuesta clara queda EN DUDA (estado derivado). El operador tiene que leerlo, y que no
   // la pida otra vez: pulsar «Cancelar» sobre un intento abierto sólo consulta.
   it('🔴 C2: una cancelación enviada hace 2 min y sin acuse dice «Cancelación en duda…»; una acusada dice EN_TRAMITE', async () => {
@@ -255,6 +273,60 @@ describe('cfdi_status', () => {
 })
 
 // ─── C2 · T9 ronda 1 (los hermanos de I-2): POR EL CATÁLOGO, con los confirmationArgs de la herramienta tal cual ───
+describe('products_with_generic_sat_key (hz:0f68e878:D1)', () => {
+  it('con venueId, el detalle de esa sucursal en UNA foto (total, en su ficha, categorías y sugerencia)', async () => {
+    mockProductosSinClave.mockResolvedValueOnce({
+      total: 12,
+      enSuFicha: { total: 2, productos: [{ id: 'p1', nombre: 'Agua' }] },
+      categorias: [{ id: 'c1', nombre: 'Tés', productos: 10 }],
+      sugerencia: { clave: '90101700', descripcion: 'Servicios de cafetería' },
+    } as never)
+
+    const out = parse(await handlers.get('products_with_generic_sat_key')!({ venueId: 'v1' }, {}))
+
+    // El total sale del MISMO detalle (Codex r5 #2): no se mezcla con otra lectura.
+    expect(mockRequirePermission).toHaveBeenCalledWith('cfdi:view', 'v1')
+    expect(mockConteoSinClave).not.toHaveBeenCalled()
+    expect(out).toMatchObject({
+      total: 12,
+      porSucursal: [{ venueId: 'v1', total: 12 }],
+      enSuFicha: { total: 2 },
+      categorias: [{ nombre: 'Tés', productos: 10 }],
+      sugerencia: { clave: '90101700' },
+    })
+    // La nota dice la verdad sobre lo que no cuenta (Codex r5 #4) y que la global siempre usa la genérica (Codex r6 #4).
+    expect(out.nota).toMatch(/Pago rápido.*01010101/)
+    expect(out.nota).toMatch(/Otro importe.*clave de fábrica del giro/)
+    expect(out.nota).toMatch(/factura global siempre usa 01010101/)
+  })
+
+  it('sin venueId, UNA consulta agrupada sólo de las sucursales donde la conexión puede ver facturas', async () => {
+    mockConteoSinClave.mockResolvedValueOnce(new Map([['v1', 12]]))
+    scope.perVenueAccess.set('v1', {} as never)
+
+    let out: any
+    try {
+      out = parse(await handlers.get('products_with_generic_sat_key')!({}, {}))
+    } finally {
+      scope.perVenueAccess.delete('v1')
+    }
+
+    expect(mockConteoSinClave).toHaveBeenCalledTimes(1)
+    expect(mockConteoSinClave).toHaveBeenCalledWith(['v1'])
+    expect(mockProductosSinClave).not.toHaveBeenCalled()
+    expect(out).toMatchObject({ total: 12, porSucursal: [{ venueId: 'v1', total: 12 }] })
+  })
+
+  it('sin facturación activa en la sucursal, contesta qué falta y no lee el menú', async () => {
+    mockVenuesWithFeatureAccess.mockResolvedValue(new Set())
+
+    const out = parse(await handlers.get('products_with_generic_sat_key')!({ venueId: 'v1' }, {}))
+
+    expect(out).toMatchObject({ ok: false, planRequired: true, feature: 'CFDI' })
+    expect(mockProductosSinClave).not.toHaveBeenCalled()
+  })
+})
+
 describe('send_cfdi_email — por el catálogo (token de confirmación)', () => {
   it.each([{}, { email: 'otro@cliente.mx' }])(
     'control — paso 1 y paso 2 con los confirmationArgs de la herramienta y el token ⇒ envía UNA vez (%o); alterados ⇒ no',
