@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T22:24:12.968Z",
-  "approvedHash": "29b23c850eb5add5a256e8a01abb17d84e4ff0b78b1983cf91c115e87b85bdea",
+  "approvedAt": "2026-12-15T22:48:56.849Z",
+  "approvedHash": "c45537dcedf4c08aafce2aae601078f40b508c6988e8a26be99a0c0c93b4012d",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1968,7 +1968,7 @@
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
-      "sha256": "b398d895c895e73d4827c81bc532f3f0142aa34e26c9e067cb747257889d93e4",
+      "sha256": "c2c6daf3f43997c9d2a69a171ac660360027b32b2e8afabba12017f8fea89654",
       "requiredPermissions": [
         "payments:refund"
       ]

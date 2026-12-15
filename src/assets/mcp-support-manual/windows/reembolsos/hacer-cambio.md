@@ -29,7 +29,7 @@ keywords:
 ## Pasos
 
 1. En *Ventas*, toca la venta y luego *Cambio*.
-2. En la lista de productos, toca lo que se lleva la clienta. Para encontrarlo, escribe en *Buscar productos* o dispara la pistola a su etiqueta (sin el cursor dentro de un campo): sale en la lista y lo tocas. Si la ventana está angosta, luego abre el resumen con el botón de abajo.
+2. Busca lo que se lleva la clienta: escribe en *Buscar productos* o dispara la pistola a su etiqueta (sin el cursor en un campo), y tócalo en la lista. Si la ventana está angosta, abre el resumen con el botón de abajo.
 3. En el resumen, en *REGRESA*, marca lo que regresa (se marca una pieza, o la promoción completa; agrega piezas con *Aumentar cantidad*) y elige su *Motivo*.
 4. Si sale *Vuelve al inventario*, déjala marcada sólo si la pieza se puede volver a vender (con *Defecto* se desmarca sola). Lo que se lleva sale en *SE LLEVA*; para quitarlo, toca su X.
 5. Abajo del resumen dice la diferencia: toca *Cobrar …*, *Reembolsar …* (antes decía *Devolver …*) o *Hacer cambio parejo*.
