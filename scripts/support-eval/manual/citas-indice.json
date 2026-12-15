@@ -12733,6 +12733,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ed2f63ddda503fc4c7759204fdc9b5534cfb86ee"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [

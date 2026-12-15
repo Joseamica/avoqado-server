@@ -71,6 +71,12 @@
       "cita": "{t('services.form.activeLabel')}"
     },
     {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Products/Products.tsx",
+      "linea": 926,
+      "cita": "header: t('products.columns.available'),"
+    },
+    {
       "paso": 5,
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
       "linea": 85,
@@ -142,7 +148,7 @@
   "sinInternet": [],
   "rutas": [
     {
-      "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, en la moneda del negocio, sin máximo por clienta, con todo lo que trae aceptando paquetes de créditos y sin archivar, sus clases y servicios disponibles, y con factura uniforme",
+      "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, en la moneda del negocio, sin máximo por clienta, con todo lo que trae aceptando paquetes de créditos y sin archivar, sus clases, servicios y eventos disponibles, y con factura uniforme",
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
       "linea": 70
     }
