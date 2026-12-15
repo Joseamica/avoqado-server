@@ -2933,7 +2933,7 @@ export async function applyItemReceiveStatusInTx(
   // by recipes/sales — that history is locked in.
   if (newQtyInRmUnit.lessThan(consumedTotal)) {
     throw new AppError(
-      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este producto en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
+      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este insumo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
       400,
     )
   }

@@ -11,11 +11,6 @@
   },
   "textos": [
     {
-      "archivo": "src/controllers/public/reservation.public.controller.ts",
-      "texto": "[PAY-AT-VENUE] Cliente debe $${} al llegar (venue sin Stripe configurado)",
-      "porque": "Nombra el valor exacto que espera la API"
-    },
-    {
       "archivo": "src/controllers/superadmin/merchantAccount.controller.ts",
       "texto": "target es requerido con type (\"venue\" o \"organization\") e id",
       "porque": "Nombra el valor exacto que espera la API"

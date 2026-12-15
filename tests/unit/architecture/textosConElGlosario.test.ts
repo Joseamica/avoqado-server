@@ -27,13 +27,15 @@ const sinAcentosHtml = (t: string) =>
 // Con la palabra suelta: ni llaves (`venueId`, `items:`), ni rutas (`/venues/`), ni `interpolaciones`.
 const VIEJA = /(?<![\w.$/`«-])(venues?|articulos?|platillos?|establecimientos?)(?![\w/`=-])/i
 const LOCAL = /\b(este|ese|del|el|al|un|otro|tu|su|sin) local\b(?! y )/i
+const ITEM_CON_ACENTO = /(?<![\p{L}\w])ítems?(?![\p{L}\w])/iu
 const ITEM = /\b(un|el|cada|por|de|del|los|algun|ningun) items?\b(?! of\b)/i
 const ORGANIZACION = /\borganizacion(es)?\b/i
 // El SUPERADMIN sí administra «organizaciones» (glosario): ahí la palabra se queda.
 const ES_DEL_SUPERADMIN =
   /superadmin|\/crm|launchCampaigns|masterCatalogControl|demo\/|normalizarIvaDeProducto|document-requests|platform|terminal-migration/i
 const SQL = /\b(SELECT|UPDATE|DELETE)\b[\s\S]*\b(FROM|SET)\b/
-const UNA_PALABRA = /^(articulos?|platillos?)$/i
+// «Venue» suelto no: es el nombre de la entidad en la bitácora (`entity: 'Venue'`).
+const UNA_PALABRA = /^(articulos?|platillos?|establecimientos?|organizacion(es)?)$/i
 const ESPANOL = /[áéíóúñ¿¡]|&[a-z]acute;|\b(el|la|los|las|de|del|un|una|que|para|con|por|este|esta|tu|ya|al|se|sin|su|es|en)\b/i
 
 /** El texto que leería una persona: sin etiquetas HTML ni sus atributos, y `${}` en lugar de cada valor. */
@@ -46,7 +48,15 @@ const visible = (t: string) =>
 export function palabraVieja(texto: string, archivo = ''): string | null {
   if (SQL.test(texto)) return null
   const v = visible(texto)
-  if (UNA_PALABRA.test(sinAcentosHtml(v)) && /^[A-Z][a-zí]/.test(v)) return v
+  if (
+    UNA_PALABRA.test(sinAcentosHtml(v)) &&
+    /^[A-Z][a-zí]/.test(v) &&
+    !(ES_DEL_SUPERADMIN.test(archivo) && ORGANIZACION.test(sinAcentosHtml(v)))
+  ) {
+    return v
+  }
+  const conAcento = ITEM_CON_ACENTO.exec(v)
+  if (conAcento) return conAcento[0]
   if (!/\s/.test(v) && !/>[^<]+</.test(texto)) return null
   if (!ESPANOL.test(texto)) return null
   const plano = sinAcentosHtml(v)
@@ -58,7 +68,16 @@ export function palabraVieja(texto: string, archivo = ''): string | null {
   return null
 }
 
-const textoDe = (n: ts.Node): string | null =>
+const esSuma = (n: ts.Node): n is ts.BinaryExpression => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken
+
+/** El texto de un literal, una plantilla o una suma de ellos (`'El ' + 'venue'` es una sola frase). */
+const textoDe = (n: ts.Node): string | null => {
+  if (!esSuma(n)) return literal(n)
+  const [a, b] = [textoDe(n.left), textoDe(n.right)]
+  return a === null && b === null ? null : (a ?? '${}') + (b ?? '${}')
+}
+
+const literal = (n: ts.Node): string | null =>
   ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)
     ? n.text
     : ts.isTemplateExpression(n)
@@ -83,7 +102,16 @@ export function textosViejos(codigo: string, archivo: string): { texto: string; 
     if (palabra && !dentroDeUnLog(n)) {
       hallados.push({ texto: visible(t!).slice(0, 160), linea: sf.getLineAndCharacterOfPosition(n.getStart()).line + 1, palabra })
     }
+    if (esSuma(n)) return dentroDeLaSuma(n)
     ts.forEachChild(n, ve)
+  }
+  // La suma ya se leyó entera: de sus partes sólo interesa lo que va adentro (los `${…}` de una plantilla, una llamada).
+  const dentroDeLaSuma = (n: ts.Node): void => {
+    for (const parte of esSuma(n) ? [n.left, n.right] : []) {
+      if (esSuma(parte)) dentroDeLaSuma(parte)
+      else if (literal(parte) === null) ve(parte)
+      else ts.forEachChild(parte, ve)
+    }
   }
   ve(sf)
   return hallados
@@ -125,6 +153,8 @@ describe('los textos en español del SERVIDOR usan las palabras del glosario', (
     expect(de("const m = 'Este local no tiene RFC'")).toEqual(['este local'])
     expect(de("const m = 'Se requiere al menos un item'")).toEqual(['un item'])
     expect(de("const m = 'Pertenece a otra organización'")).toEqual(['organizacion'])
+    expect(de("const m = 'El ' + 'venue' + ' no existe'")).toEqual(['venue'])
+    expect(de("const m = 'Ítem inválido'; const r = 'Organización'")).toEqual(['ítem', 'organización'])
     expect(de("const columna = 'Artículo'; const enumerado = 'ARTICULO'")).toEqual(['artículo'])
     expect(de("logger.warn('El venue no existe')")).toEqual([])
     expect(de("const m = 'Venue not found'; const k = 'venueId'; const r = 'la ruta /venues/:venueId'")).toEqual([])

@@ -1849,7 +1849,7 @@ export async function getPaymentSetupSummary(req: Request, res: Response, next: 
 // como en el asistente de AngelPay. Antes se intentaba crear con la principal vacía y tronaba con un error genérico.
 const primeroLaPrincipal = (tipo: 'venue' | 'organization') =>
   new BadRequestError(
-    `${tipo === 'sucursal' ? 'Este negocio' : 'Esta organización'} todavía no tiene cuentas de cobro propias: la primera cuenta tiene que ir en la posición «Principal».`,
+    `${tipo === 'venue' ? 'Este negocio' : 'Esta organización'} todavía no tiene cuentas de cobro propias: la primera cuenta tiene que ir en la posición «Principal».`,
   )
 
 /**

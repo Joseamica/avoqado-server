@@ -144,7 +144,7 @@ export function motivoCentavosDeRedondeo(
   deQue: 'ARTICULO' | 'TASA',
   componente: ComponenteQueSePasa = 'TOTAL',
 ): string {
-  const de = nombre ? ` de ${nombre}` : deQue === 'Producto' ? ' de un producto' : ''
+  const de = nombre ? ` de ${nombre}` : deQue === 'ARTICULO' ? ' de un producto' : ''
   // C2 · OF-2 (T7 N2): de una TASA, dice qué se pasa —su base o su IVA— en vez de «la devolución excede» (con el total cabiendo).
   const [sujeto, contra] =
     deQue === 'ARTICULO'

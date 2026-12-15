@@ -2803,7 +2803,7 @@ export async function createClassReservation(
       const effectiveStatus: ReservationStatus = requiresUpfrontCash ? 'PENDING' : initialStatus
       const upfrontAmount = requiresUpfrontCash || owesAtVenue ? cashPrice * requestedPartySize : null
       const ownerAtVenueNote = owesAtVenue
-        ? `[PAY-AT-VENUE] Cliente debe $${cashPrice * requestedPartySize} al llegar (venue sin Stripe configurado)`
+        ? `[PAY-AT-VENUE] Cliente debe $${cashPrice * requestedPartySize} al llegar (la sucursal no tiene Stripe configurado)`
         : null
 
       const reservation = await tx.reservation.create({
