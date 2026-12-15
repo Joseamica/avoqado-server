@@ -1,8 +1,8 @@
 {
   "pagina": "windows/ayuda/cambiar-modo-del-aparato",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b07edf2fad599fe127d2444a1a269634f48ee32e",
-  "version": "2.25.80",
+  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
+  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -55,13 +55,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 51,
+      "linea": 52,
       "cita": "title: String = \"Se necesita autorización\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 153,
+      "linea": 145,
       "cita": "text = \"Autorizar\","
     },
     {
@@ -123,7 +123,7 @@
     {
       "afirmacion": "El código de un encargado necesita internet: «Necesitas conexión para pedir autorización» y el modo no cambia",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/PermissionOverrideRepository.kt",
-      "linea": 171
+      "linea": 174
     },
     {
       "afirmacion": "Cambiar usuario no funciona sin internet",
@@ -131,7 +131,18 @@
       "linea": 283
     }
   ],
-  "rutas": [],
+  "rutas": [
+    {
+      "ruta": "Problema: «Ese código no autoriza «cambiar los ajustes de esta terminal»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: «cambiar los ajustes de esta terminal» es la etiqueta de ese permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 49
+    }
+  ],
   "aparato": {
     "estado": "PROBADO",
     "aparato": "Escritorio de Windows del Alien",

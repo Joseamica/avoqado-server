@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T04:19:24.797Z",
-  "approvedHash": "9f930c7e22325be03f038926d3a1035d98e025b8ba0081dd5ecb0b8fa86150fc",
+  "approvedAt": "2026-12-15T06:17:43.800Z",
+  "approvedHash": "04d0f3c9e175ff942a8e0b24562e6f8a7d19f9925ce307bb4e69db0770e2d747",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -17,7 +17,7 @@
       "requiredPermissions": []
     },
     "android/ayuda/cambiar-modo-del-aparato": {
-      "sha256": "c35576aae7346f260d99b413dc9f31fdc8b9d354163214b26627c5b4475b8045",
+      "sha256": "b83c11e95a930d35f78cb66afcbb5a4c7a5a4489f34f935f4aec9de3159b296b",
       "requiredPermissions": [
         "tpv-terminal:settings"
       ]
@@ -63,7 +63,7 @@
       ]
     },
     "android/clientes/agregar-cliente-a-una-venta-cobrada": {
-      "sha256": "3ce5c04ceed239ef673b5ec32061315ed707712f7ff4df6b29c96cabf40db0dc",
+      "sha256": "a0e9aa8d0f0b41d8fa52ba45f80e41faed7687780fcc056843d041407d6037f5",
       "requiredPermissions": [
         "customers:read",
         "orders:attach-customer"
@@ -78,7 +78,7 @@
       "gateKind": "FEATURE"
     },
     "android/clientes/crear-cliente": {
-      "sha256": "9ef36472172594513658cdb06d9db0e763687e2cdc7ee0738d295995f3eb3b03",
+      "sha256": "2beb6795868ad023302ca71e5b4de2edaeb44b167c112aa90c038391368a9373",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -230,7 +230,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/ajustar-sellos": {
-      "sha256": "33a087ff060d7bdd3b5cc749ff188b9495f3a1a9104fc0b9caf352712dea614c",
+      "sha256": "9e4c91899b15daa07f8e1d39c01d606328f8b0eb87483c5a3c333dba72a05b2c",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -1585,7 +1585,7 @@
       "requiredPermissions": []
     },
     "windows/ayuda/cambiar-modo-del-aparato": {
-      "sha256": "361e85c60db7ec79b62ed1b5669806c4061125148a0fe2fe96c72f9c9e95afea",
+      "sha256": "61bd2cc7e64ad32c2e42ff463588372a5018d7e5521a91ab1e4c4dcd2b01133b",
       "requiredPermissions": [
         "tpv-terminal:settings"
       ]
@@ -1629,7 +1629,7 @@
       ]
     },
     "windows/clientes/agregar-cliente-a-una-venta-cobrada": {
-      "sha256": "799c6765d0260ad5c810616f4d19666cf571f950303e4ddb738266ed554a80ea",
+      "sha256": "856d8c0abba285405d276b4bcdef3760675bedc9eee7612e8a341cf2062a7724",
       "requiredPermissions": [
         "customers:read",
         "orders:attach-customer"
@@ -1644,7 +1644,7 @@
       "gateKind": "FEATURE"
     },
     "windows/clientes/crear-cliente": {
-      "sha256": "b557684892a42703a6b84ab944180bdb08457cc3c71f659df67c4d92ce2ed125",
+      "sha256": "d196e30ce38bc0a4d43475c8f7339bf4b15956338d7f6c24ffaf000dc73057c1",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -1796,7 +1796,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/ajustar-sellos": {
-      "sha256": "96fc1afb70a25ca52f4747e6e9b671fe5ea6474aaf89ebcadc415890327efc30",
+      "sha256": "2c58b55ca4f51f853f931a33ba55c4a5f516a0d3a2797ffa80bc8778ed3bd574",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -1929,7 +1929,7 @@
       "requiredPermissions": []
     },
     "windows/personal/entrar-con-la-huella": {
-      "sha256": "17490f30a16ccc7ef4b281f15415c3119e81fb1e57511729f8738287ab457cb9",
+      "sha256": "1b343331f90772449ec65560dc35be74fcc1d2fe04d51426f927c15e91931a11",
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {

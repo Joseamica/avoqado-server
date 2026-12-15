@@ -7,7 +7,7 @@ task: crear-cliente
 requiredPermissions:
   - customers:create
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: 1a36b66083d7d69e2942bf0cb1d0202f13253f9e
 keywords:
   - dar de alta un cliente
   - nuevo cliente
@@ -31,6 +31,7 @@ keywords:
 
 - Sin *Teléfono* ni *Correo electrónico* el cliente no se crea y sale «No se pudo crear el cliente»: escribe al menos uno de los dos.
 - *Importar desde Contactos* no funciona en Windows: sale «No disponible en Windows todavía…»; escribe los datos a mano.
+- Desde una venta ya cobrada, una devolución a saldo a favor o un cambio, *Crear* puede salir con un candado: pide el código de un encargado que pueda dar de alta clientes.
 
 ## Sin internet
 
