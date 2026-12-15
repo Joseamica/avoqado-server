@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T06:26:53.000Z",
-  "approvedHash": "64e7bc3cf6c14f821cb1806bef747fd9739965ba0374b4db2ee5706b1e199427",
+  "approvedAt": "2026-12-15T07:18:52.097Z",
+  "approvedHash": "1dcbcc77c9097280e22a772a7a2746ad693912540782856702a63bbd847a42b9",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -483,7 +483,7 @@
       ]
     },
     "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "d6737a41fcfe8744eb09d122c54e0c149c1c3fbbc0d054e3b453be65fcaced61",
+      "sha256": "10297dda3d8f995f0154ec67a76fdea6130f81a9fec6b2e6be0e29c86c993c1a",
       "requiredPermissions": [
         "giftCards:read"
       ]
@@ -2039,7 +2039,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "5280196ec36a6b77dd52ea9cd67a49cb5467b74d9a40f2298a864fc6e8863ea5",
+      "sha256": "5c12d00d5b54a0b873de56418935635e8ba18c501b9347199fcaedefac019076",
       "requiredPermissions": [
         "giftCards:read"
       ]
