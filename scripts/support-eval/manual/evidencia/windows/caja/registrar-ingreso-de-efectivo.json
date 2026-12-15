@@ -1,8 +1,8 @@
 {
   "pagina": "windows/caja/registrar-ingreso-de-efectivo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c",
+  "version": "2.25.80 + PR #560 de avoqado-android (sin publicar; sale en la siguiente)",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1074,
+      "linea": 1076,
       "cita": "text = \"Entrada\","
     },
     {
@@ -74,14 +74,14 @@
       "linea": 46
     },
     {
-      "afirmacion": "El ingreso se guarda en Room y en la cola del cajón antes de la red",
+      "afirmacion": "La entrada se guarda en la cola del cajón y en Room antes de la red",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2618
+      "linea": 2685
     },
     {
       "afirmacion": "Sólo se quita de la cola cuando el servidor lo confirma",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 2623
+      "linea": 2675
     },
     {
       "afirmacion": "Al volver la red, el sincronizador manda primero la cola del cajón",
@@ -92,6 +92,26 @@
       "afirmacion": "El sincronizador empieza por el cajón (sincronizarCajonPrimero)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/PaymentSyncService.kt",
       "linea": 836
+    },
+    {
+      "afirmacion": "Sale en Movimientos sin esperar al servidor",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 547
+    },
+    {
+      "afirmacion": "Aviso «No se pudo guardar la entrada en el aparato»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2684
+    },
+    {
+      "afirmacion": "Aviso «La entrada quedó guardada para subir…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2694
+    },
+    {
+      "afirmacion": "Aviso «No se registró la entrada: no hay una caja abierta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
+      "linea": 2649
     }
   ],
   "rutas": [
@@ -103,7 +123,7 @@
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 80
+      "linea": 87
     },
     {
       "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
@@ -118,7 +138,7 @@
     {
       "ruta": "Antes: «Ingreso» sólo con la caja abierta (OpenDrawerContent)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 837
+      "linea": 839
     }
   ],
   "aparato": {
