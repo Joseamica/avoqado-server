@@ -1689,8 +1689,10 @@ function modifierCost(
  * `Modifier.cost` es Decimal(10,4): una cantidad que sí cabe por un insumo caro (o un platillo ligado de $1,000,000) no cabía y la base
  * contestaba un 500 (hz:090f52b0:D2). Se revisa lo que de verdad se va a GUARDAR, justo antes de escribir (Codex D2 r2 #4).
  */
-function assertCostoDelExtraCabe(cost: Prisma.Decimal | number | null | undefined): void {
-  if (cost == null || fitsRecipeCostColumnV1(cost)) return
+function assertCostoDelExtraCabe(cost: Prisma.ModifierUpdateInput['cost']): void {
+  // Aquí sólo se le asigna un Decimal o null; las formas `{ set }` de Prisma no las escribe este archivo.
+  const guardable = Prisma.Decimal.isDecimal(cost) || typeof cost === 'number' || typeof cost === 'string'
+  if (!guardable || fitsRecipeCostColumnV1(cost)) return
   throw new BadRequestError(
     'El costo del extra (cantidad × costo del insumo, o el del platillo ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
     'MODIFIER_COST_TOO_LARGE',
