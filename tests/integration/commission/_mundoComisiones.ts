@@ -286,6 +286,8 @@ export async function devolver(
   createdAt: Date = despues(),
   /** Los artículos que guarda la devolución (`processorData.refundedItems`); sin ellos, es por importe. */
   refundedItems?: Array<{ orderItemId: string; quantity: number; amountCents: number }>,
+  /** Lo demás de `processorData` (p. ej. la marca de un cambio). */
+  marcas: Prisma.InputJsonObject = {},
 ): Promise<string> {
   const original = await prisma.payment.findUniqueOrThrow({ where: { id: originalPaymentId } })
   return prisma.$transaction(async tx => {
@@ -307,7 +309,7 @@ export async function devolver(
         feePercentage: 0,
         feeAmount: D(0),
         netAmount: D(-(venta + propina)),
-        processorData: { originalPaymentId, ...(refundedItems ? { refundedItems } : {}) },
+        processorData: { originalPaymentId, ...marcas, ...(refundedItems ? { refundedItems } : {}) },
         createdAt,
       },
     })

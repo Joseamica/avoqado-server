@@ -28,7 +28,8 @@ const TOPE_DE_ESQUEMAS = 200
 const Exacto = Prisma.Decimal.clone({ precision: 100 })
 const dec = (v: unknown) => new Exacto(v == null ? 0 : String(v))
 
-type Devuelto = { cents: number; piezas: number }
+/** `cents`: todo lo que regresó por el artículo. `piezas`: las de una devolución. `centsDeCambio`: el dinero de la diferencia de un cambio. */
+type Devuelto = { cents: number; piezas: number; centsDeCambio: number }
 /**
  * Centavos y piezas devueltos de cada artículo de la orden por TODAS las devoluciones completadas del cobro (las de `devolucionesDe`, sin
  * el crédito de un cambio; lo devuelto en la orden de un cambio posterior son artículos de ESA orden y aquí cuenta como importe). Sólo
@@ -39,9 +40,12 @@ async function devueltoPorArticulo(
   db: Prisma.TransactionClient,
   cobro: { id: string; venueId: string; orderId: string },
 ): Promise<Map<string, Devuelto>> {
-  const filas = await db.$queryRaw<Array<{ orderItemId: string; cents: Prisma.Decimal; piezas: Prisma.Decimal }>>(Prisma.sql`
+  const filas = await db.$queryRaw<
+    Array<{ orderItemId: string; cents: Prisma.Decimal; piezas: Prisma.Decimal; centsDeCambio: Prisma.Decimal }>
+  >(Prisma.sql`
     WITH articulos AS (
       SELECT p.id, ROUND(-p.amount * 100) AS venta, a->>'orderItemId' AS "orderItemId",
+             p."processorData"->'exchange'->>'role' IS NOT NULL AS "esCambio",
              CASE WHEN jsonb_typeof(a->'amountCents') = 'number' THEN (a->>'amountCents')::numeric ELSE 0 END AS cents,
              CASE WHEN jsonb_typeof(a->'quantity') = 'number' THEN (a->>'quantity')::numeric ELSE 0 END AS piezas
       FROM "Payment" p
@@ -55,11 +59,15 @@ async function devueltoPorArticulo(
         AND ${sqlOrigenEconomico('p')} = ${cobro.id}
         AND ${sqlPaymentIsNotExchangeCredit('p')}
     )
-    SELECT "orderItemId", SUM(cents) AS cents, SUM(piezas) AS piezas
+    SELECT "orderItemId", SUM(cents) AS cents,
+           COALESCE(SUM(piezas) FILTER (WHERE NOT "esCambio"), 0) AS piezas,
+           COALESCE(SUM(cents) FILTER (WHERE "esCambio"), 0) AS "centsDeCambio"
     FROM articulos
     WHERE "orderItemId" IS NOT NULL AND id IN (SELECT id FROM articulos GROUP BY id, venta HAVING SUM(cents) = venta)
     GROUP BY "orderItemId"`)
-  return new Map(filas.map(f => [f.orderItemId, { cents: Number(f.cents), piezas: Number(f.piezas) }]))
+  return new Map(
+    filas.map(f => [f.orderItemId, { cents: Number(f.cents), piezas: Number(f.piezas), centsDeCambio: Number(f.centsDeCambio) }]),
+  )
 }
 
 export async function fraccionesPorArticulos(
@@ -74,8 +82,7 @@ export async function fraccionesPorArticulos(
 ): Promise<Map<string, Fraccion> | null> {
   const { cobro, filas } = input
   const { orderId } = cobro
-  // Un cobro de $0 de venta (sólo propina) no tiene venta que revertir: la fracción de siempre ya es 0.
-  if (!orderId || filas.length === 0 || dec(cobro.amount).lte(0)) return null
+  if (!orderId || filas.length === 0) return null
   const devuelto = await devueltoPorArticulo(db, { id: cobro.id, venueId: cobro.venueId, orderId })
   if (devuelto.size === 0) return null
 
@@ -115,9 +122,14 @@ export async function fraccionesPorArticulos(
   const cobrado = (id: string) => cobradoCents.get(id) ?? 0
   const devueltoDe = (id: string) => Math.min(devuelto.get(id)?.cents ?? 0, cobrado(id))
   const cantidad = new Map(renglones.map(r => [r.id, r.quantity]))
-  // Por dinero; un renglón que no cobró nada (regalo o 100 % de descuento) comisiona en «precio de lista»: ése, por piezas.
-  const parteDevuelta = ({ id }: { id: string }) =>
-    cobrado(id) > 0 ? devueltoDe(id) / cobrado(id) : Math.min(1, (devuelto.get(id)?.piezas ?? 0) / Math.max(1, cantidad.get(id) ?? 1))
+  // Por PIEZAS: el centavo que sobra al partir un renglón ($33.34 de $100 entre tres) no es parte de otra pieza, y un artículo gratis también
+  // comisiona en «precio de lista». La diferencia de un cambio, por dinero: lo demás de esa pieza se fue a la venta nueva, no regresó.
+  const parteDevuelta = ({ id }: { id: string }) => {
+    const d = devuelto.get(id)
+    if (!d) return 0
+    const deCambio = cobrado(id) > 0 ? d.centsDeCambio / cobrado(id) : 0
+    return Math.min(1, d.piezas / Math.max(1, cantidad.get(id) ?? 1) + deCambio)
+  }
 
   // Lo devuelto que no dice artículo se reparte sobre lo que queda del cobro: t = suelto / (cobrado − artículos).
   const enArticulos = dec(orden.lines.reduce((s, l) => s + devueltoDe(l.id), 0)).div(100)
@@ -137,11 +149,12 @@ export async function fraccionesPorArticulos(
     if (!total.eq(comisionado)) return null
     if (total.lte(0)) continue // sólo propina: la venta no le quita nada
     const suya = Exacto.min(dec(baseDeRenglones(orden, suyos, esquema, parteDevuelta)), total)
-    // (suya + t × (total − suya)) / total, con una sola división al final. Sin nada por devolver, todo regresó (también lo de $0).
-    fracciones.set(
-      configId,
-      queda.eq(0) ? { num: dec(1), den: dec(1) } : { num: suya.mul(queda).plus(suelto.mul(total.minus(suya))), den: total.mul(queda) },
-    )
+    // (suya + t × (total − suya)) / total, con una sola división al final. Con toda la venta cobrada ya devuelta, todo se revierte; una
+    // venta de $0 (sólo propina) no tiene dinero que repartir y cuenta nada más sus artículos.
+    const fraccion = queda.gt(0)
+      ? { num: suya.mul(queda).plus(suelto.mul(total.minus(suya))), den: total.mul(queda) }
+      : { num: dec(cobro.amount).gt(0) ? total : suya, den: total }
+    fracciones.set(configId, fraccion)
   }
   return fracciones
 }

@@ -14,7 +14,8 @@ export async function listPaymentEffects(input: PaymentEffectListInput) {
   const where: Prisma.PaymentEffectWhereInput = {
     venueId: input.venueId,
     status: input.status ?? 'PENDING',
-    ...(input.kind ? { kind: input.kind } : {}),
+    // La constancia de «a este esquema le tocó $0» es un dato del reparto de comisiones, no un trabajo (hz:4df666f1:D2).
+    kind: input.kind ?? { not: COMISION_BASE_CERO },
     ...(input.paymentId ? { paymentId: input.paymentId } : {}),
   }
   let after: Prisma.PaymentEffectWhereInput = {}
@@ -87,3 +88,4 @@ export async function listPaymentEffects(input: PaymentEffectListInput) {
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
+import { COMISION_BASE_CERO } from '../dashboard/commission/repartoPorCobro'

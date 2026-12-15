@@ -33,7 +33,7 @@ import {
 import { computeStoredOrderTotal } from '../../shared/orderBalance'
 import { splitPaymentIvaByOrderRates } from '../../fiscal/ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, tasaDelRenglon, type OrdenParaIva } from '../../fiscal/ivaDeOrden'
-import { type CobroDeLaOrden, type OtroCobro, repartir } from './repartoPorCobro'
+import { COMISION_BASE_CERO, type CobroDeLaOrden, type OtroCobro, repartir } from './repartoPorCobro'
 import { validarTasa } from './tasasDelEsquema'
 import { importePorPesoCents, importePorPesoViejoCents } from '../../shared/importePorPeso'
 
@@ -670,7 +670,6 @@ export async function otrosCobros(
  * después ni dos operaciones a la vez lo cambian (Codex r1 #4 y #5). Nace terminado: el worker nunca lo reclama, y no es una comisión
  * de $0 (no sale en la pantalla ni en sus promedios).
  */
-export const COMISION_BASE_CERO = 'COMMISSION_BASE_CERO'
 export async function anotarBaseCero(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
