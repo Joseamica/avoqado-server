@@ -33,7 +33,7 @@ import {
 import { computeStoredOrderTotal } from '../../shared/orderBalance'
 import { splitPaymentIvaByOrderRates } from '../../fiscal/ivaMath'
 import { grossByRateFromOrder, ordenParaIvaSelect, tasaDelRenglon, type OrdenParaIva } from '../../fiscal/ivaDeOrden'
-import { COMISION_BASE_CERO, type CobroDeLaOrden, type OtroCobro, repartir } from './repartoPorCobro'
+import { type CobroDeLaOrden, type OtroCobro, repartir } from './repartoPorCobro'
 import { validarTasa } from './tasasDelEsquema'
 import { importePorPesoCents, importePorPesoViejoCents } from '../../shared/importePorPeso'
 
@@ -618,10 +618,10 @@ export async function otrosCobros(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
   configId: string,
-): Promise<OtroCobro[]> {
+): Promise<Array<OtroCobro & { id: string }>> {
   if (!payment.orderId) return []
   const filas = await db.$queryRaw<
-    Array<{ monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
+    Array<{ id: string; monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
   >(Prisma.sql`
     WITH otros_de_la_orden AS (
       SELECT p.id, p.amount AS monto FROM "Payment" p
@@ -641,70 +641,18 @@ export async function otrosCobros(
       FROM "PaymentEffect" e
       WHERE e."venueId" = ${payment.venueId} AND e.kind = 'COMMISSION' AND e.status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
         AND e.payload->>'configId' = ${configId} AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
-      UNION ALL
-      -- hz:4df666f1:D2: se calculó y a este esquema le tocó $0 (ver anotarBaseCero).
-      -- Vale mientras el reparto sea el mismo: si después cambió un esquema o la categoría de un producto de la cuenta, lo que hoy es de este
-      -- esquema pudo ser de OTRO en aquel cobro, y darlo por $0 pagaría dos veces. Ahí, la parte proporcional de siempre (Codex r2 #1).
-      SELECT e."paymentId", 0, 0
-      FROM "PaymentEffect" e
-      WHERE e."venueId" = ${payment.venueId} AND e.kind = ${COMISION_BASE_CERO}
-        AND e.payload->'configIds' @> to_jsonb(${configId}::text) AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
-        AND NOT EXISTS (
-          SELECT 1 FROM "CommissionConfig" c
-          WHERE c."updatedAt" > e."createdAt"
-            AND (c."venueId" = ${payment.venueId}
-              OR (c."venueId" IS NULL AND c."orgId" = (SELECT v."organizationId" FROM "Venue" v WHERE v.id = ${payment.venueId})))
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM "OrderItem" oi
-          JOIN "Product" pr ON pr.id = oi."productId"
-          JOIN "MenuCategory" mc ON mc.id = pr."categoryId"
-          WHERE oi."orderId" = ${payment.orderId} AND oi."categoryName" <> mc.name
-        )
     )
-    SELECT o.monto, COUNT(r.id) > 0 AS registrado,
+    SELECT o.id, o.monto, COUNT(r.id) > 0 AS registrado,
            COALESCE(SUM(r.base), 0) AS base, COALESCE(SUM(r.descuento), 0) AS descuento
     FROM otros_de_la_orden o LEFT JOIN registrado r ON r.id = o.id
     GROUP BY o.id, o.monto
   `)
   return filas.map(f => ({
+    id: f.id,
     monto: dec(f.monto),
     base: f.registrado ? dec(f.base) : null,
     descuento: f.registrado ? dec(f.descuento) : null,
   }))
-}
-
-/**
- * Deja constancia de que ESTE cobro se calculó y a esos esquemas les tocó $0 de la orden.
- *
- * 🔴 MONEY (hz:4df666f1:D2): un cobro sin fila de un esquema cuenta en `otrosCobros` con su parte proporcional (la persona estaba
- * excluida, el esquema no existía). Pero un esquema por categorías tampoco deja fila cuando a ese cobro no le tocó nada: café $100,
- * abono de $50, se agrega un pan de $100 y se cobran $150 ⇒ el pan comisionaba $75, como si el abono se hubiera llevado $25 de un pan
- * que no estaba en la cuenta. Se escribe bajo el candado de la orden, con lo que la cuenta tenía en ese momento: ni quitar un descuento
- * después ni dos operaciones a la vez lo cambian (Codex r1 #4 y #5). Nace terminado: el worker nunca lo reclama, y no es una comisión
- * de $0 (no sale en la pantalla ni en sus promedios).
- */
-export async function anotarBaseCero(
-  db: Prisma.TransactionClient,
-  payment: { id: string; venueId: string; orderId: string | null },
-  configIds: string[],
-): Promise<void> {
-  if (!payment.orderId || configIds.length === 0) return
-  await db.paymentEffect.createMany({
-    data: [
-      {
-        venueId: payment.venueId,
-        paymentId: payment.id,
-        orderId: payment.orderId,
-        kind: COMISION_BASE_CERO,
-        dedupeKey: `commission-base-cero:${payment.id}:v1`,
-        payload: { configIds },
-        status: 'DONE',
-        completedAt: new Date(),
-      },
-    ],
-    skipDuplicates: true,
-  })
 }
 
 /**
@@ -908,15 +856,6 @@ export async function commissionExistsForOrder(orderId: string): Promise<boolean
 // Category-Filtered Amount Calculation
 // ============================================
 
-/** Un esquema activo en una fecha. Lleva `OR`. */
-export const esquemaVigenteEl = (fecha: Date) =>
-  ({
-    active: true,
-    deletedAt: null,
-    effectiveFrom: { lte: fecha },
-    OR: [{ effectiveTo: null }, { effectiveTo: { gte: fecha } }],
-  }) satisfies Prisma.CommissionConfigWhereInput
-
 /**
  * Find ALL active commission configs for a venue at a given date.
  * Venue-level configs take precedence: if any exist, org-level configs are
@@ -929,7 +868,12 @@ export async function findActiveCommissionConfigs(
   db: Prisma.TransactionClient = prisma,
 ): Promise<CommissionConfigWithRelations[]> {
   const includeTiers = { tiers: { where: { active: true }, orderBy: { tierLevel: 'asc' as const } } }
-  const dateFilter = esquemaVigenteEl(effectiveDate)
+  const dateFilter = {
+    active: true,
+    deletedAt: null,
+    effectiveFrom: { lte: effectiveDate },
+    OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveDate } }],
+  }
 
   const venueConfigs = await db.commissionConfig.findMany({
     where: { venueId, ...dateFilter },
@@ -970,8 +914,17 @@ function renglonCuadraConSuTotal(it: Parameters<typeof importeDelRenglon>[0] & {
   return [bruto, bruto - extras, bruto - descuento, bruto - extras - descuento].some(v => Math.abs(v - total) <= 1)
 }
 
-/** Una línea de la orden con su id y si su producto ya NO está en la categoría con que se vendió (`OrderItem.categoryName`). */
-export type RenglonDeComision = OrderLineForCommission & { id: string; cambioDeCategoria: boolean }
+/** Un renglón de la orden con su id y sus piezas. */
+export type RenglonDeComision = OrderLineForCommission & { id: string; piezas: number }
+/** La orden ya leída, con su descuento de ORDEN separado del de renglón. */
+export type OrdenDeComision = {
+  lines: RenglonDeComision[]
+  orderLevelDiscount: number
+  partesDeOrden: number[] | null
+  ivaIncluidoEnPrecio: boolean
+}
+/** Las dos opciones de un esquema que cambian cuánto vale un renglón. */
+export type OpcionesDeBase = { includeTax: boolean; includeDiscount: boolean }
 /** Qué renglones de la orden cobra un esquema. */
 export type SeleccionDeRenglones = (linea: { categoryId: string | null }) => boolean
 
@@ -1005,15 +958,7 @@ const TOPE_DE_FILAS = 500
  *    configuración por categoría. La selección ahora se hace en memoria, donde
  *    "sin categoría" es un caso explícito y no un accidente del filtro.
  */
-export async function loadOrderCommissionLines(
-  orderId: string,
-  db: Prisma.TransactionClient = prisma,
-): Promise<{
-  lines: RenglonDeComision[]
-  orderLevelDiscount: number
-  partesDeOrden: number[] | null
-  ivaIncluidoEnPrecio: boolean
-}> {
+export async function loadOrderCommissionLines(orderId: string, db: Prisma.TransactionClient = prisma): Promise<OrdenDeComision> {
   const [filas, orderItems, order] = await Promise.all([
     // Encargo 04edc5: las filas de descuento de UNA orden (unas cuantas). Una de más que el tope para saber si se cortó.
     // Va PRIMERO: el `take` de esta consulta no debe caer en la ventana del guardia de `orderItem.findMany` (que no lo lleva).
@@ -1041,8 +986,7 @@ export async function loadOrderCommissionLines(
         // Final-fix I1: la tasa del renglón es la de la póliza (sello > tratamiento del producto > 16 %).
         ivaTratamiento: true,
         modifiers: { select: { price: true, quantity: true } },
-        categoryName: true,
-        product: { select: { categoryId: true, category: { select: { name: true } }, taxRate: true, ivaTratamiento: true } },
+        product: { select: { categoryId: true, taxRate: true, ivaTratamiento: true } },
       },
     }),
     db.order.findUnique({ where: { id: orderId }, select: { discountAmount: true, contratoDePrecio: true, taxAmount: true } }),
@@ -1053,7 +997,7 @@ export async function loadOrderCommissionLines(
     const gross = importeDelRenglon(item)
     return {
       id: item.id,
-      cambioDeCategoria: !!item.categoryName && !!item.product?.category && item.categoryName !== item.product.category.name,
+      piezas: item.quantity,
       gross,
       // 🔴 hz:nube0000:na741eab (founder «C» 16-nov y «a» 17-nov: lo cobrado, cortesía en $0): una cortesía comisiona lo que COBRÓ.
       // Sus escritores guardan su regalo como `total` del renglón, que en un combo ya venía NETO de su promoción: precio × cantidad
@@ -1095,22 +1039,24 @@ export async function loadOrderCommissionLines(
 }
 
 /**
- * La base de los renglones que cobra un esquema, sobre la orden YA leída: la única aritmética de la base por categoría, la del
- * sobrante y lo que de ellas se devolvió (`reversoPorArticulos.ts`). `cuanto`: qué fracción de cada renglón cuenta (default, todo).
+ * La base de los renglones que cobra un esquema, sobre la orden YA leída, y la de cada uno por separado: la única aritmética de la base por
+ * categoría, la del sobrante y lo que cada cobro guarda (`comisionPorRenglon.ts`). Las de cada renglón están al centavo por su lado: su suma
+ * puede diferir del total.
  */
 export function baseDeRenglones(
-  orden: Awaited<ReturnType<typeof loadOrderCommissionLines>>,
+  orden: OrdenDeComision,
   suyos: SeleccionDeRenglones,
-  config: { includeTax: boolean; includeDiscount: boolean },
-  cuanto?: (linea: RenglonDeComision) => number,
-): number {
+  config: OpcionesDeBase,
+): { total: number; porRenglon: Array<{ id: string; base: number }> } {
   const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = orden
-  const selected = selectCommissionableLines({ orderLines: lines, orderLevelDiscount, partesDeOrden, include: suyos, cuanto })
+  const selected = selectCommissionableLines({ orderLines: lines, orderLevelDiscount, partesDeOrden, include: suyos })
   const base = resolveCommissionBase(config)
   // A1e: «sin IVA» con los renglones trayendo el IVA ⇒ la regla de tasas de la póliza; lo demás, la aritmética de A1c.
-  return ivaIncluidoEnPrecio && !config.includeTax
-    ? baseSinIvaPorTasa(selected, base)
-    : commissionableAmount(selected, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+  const de = (cuales: typeof selected) =>
+    ivaIncluidoEnPrecio && !config.includeTax
+      ? baseSinIvaPorTasa(cuales, base)
+      : commissionableAmount(cuales, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+  return { total: de(selected), porRenglon: lines.filter(suyos).map((l, i) => ({ id: l.id, base: de([selected[i]]) })) }
 }
 
 /**
@@ -1132,7 +1078,7 @@ export async function calculateCategoryFilteredAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), deCategorias(categoryIds), config)
+  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), deCategorias(categoryIds), config).total
 }
 
 /**
@@ -1148,7 +1094,7 @@ export async function calculateLeftoverAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), sobranteDe(claimedCategoryIds), config)
+  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), sobranteDe(claimedCategoryIds), config).total
 }
 
 /**

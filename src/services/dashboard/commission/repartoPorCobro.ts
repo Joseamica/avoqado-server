@@ -12,8 +12,8 @@
 import { Prisma } from '@prisma/client'
 import { FULL_PAYMENT_TOLERANCE } from '@/services/shared/orderBalance'
 
-/** El `kind` de la constancia «se calculó y a este esquema le tocó $0» en `PaymentEffect` (`anotarBaseCero`, hz:4df666f1:D2). */
-export const COMISION_BASE_CERO = 'COMMISSION_BASE_CERO'
+/** El `kind` de `PaymentEffect` donde cada cobro guarda lo que comisionó de cada renglón (`comisionPorRenglon.ts`, hz:4df666f1). */
+export const COMISION_POR_RENGLON = 'COMMISSION_BY_ITEM'
 
 const CERO = new Prisma.Decimal(0)
 /** Precisión de sobra para multiplicar y dividir UNA vez al final, como el reverso de A3 (`commission-calculation.service`). */
@@ -45,7 +45,7 @@ export interface CobroDeLaOrden {
 
 /**
  * OTRO cobro confirmado de la misma orden, visible bajo el candado de la orden, y lo que YA recibió de un esquema
- * (materializado, en cola o con constancia de $0). `null` = ese cobro no tiene registro de este esquema (persona excluida, esquema distinto).
+ * (materializado o en cola). `null` = ese cobro no tiene registro de este esquema (persona excluida, esquema distinto).
  */
 export interface OtroCobro {
   monto: Prisma.Decimal // lo que pagó, sin propina
