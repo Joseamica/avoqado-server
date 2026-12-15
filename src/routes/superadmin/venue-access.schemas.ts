@@ -27,6 +27,8 @@ export const grantVenueAccessSchema = z.object({
         }),
       )
       .min(1, 'Selecciona al menos una persona'),
+    // De qué sucursal viene la terminal que se mueve: de ahí sale el PIN que conserva quien no lleva uno escrito (hz:c2c36bfb:D1).
+    sourceVenueId: z.string().min(1).optional(),
   }),
 })
 

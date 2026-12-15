@@ -42,7 +42,7 @@ describe('grantVenueAccessForOrg', () => {
     m.venue.findFirst.mockResolvedValue({ id: 'venue-1' })
     grantBatch.mockResolvedValue([{ staffId: 's1', role: 'MANAGER', pin: null }])
     await grantVenueAccessForOrg('org-1', 'venue-1', [{ staffId: 's1', role: 'MANAGER' as any }], { staffId: 'o' } as any)
-    expect(grantBatch).toHaveBeenCalledWith('venue-1', [{ staffId: 's1', role: 'MANAGER' }], expect.anything())
+    expect(grantBatch).toHaveBeenCalledWith('venue-1', [{ staffId: 's1', role: 'MANAGER' }], expect.anything(), expect.any(Function))
   })
 })
 
@@ -78,7 +78,7 @@ describe('grantVenueAccessForOrg · nadie da un puesto mayor al suyo', () => {
       { staffId: 's2', role: 'WAITER' as any },
     ]
     await grantVenueAccessForOrg('org-1', 'venue-1', grants, { staffId: 'o' } as any, 'OWNER' as any)
-    expect(grantBatch).toHaveBeenCalledWith('venue-1', grants, expect.anything())
+    expect(grantBatch).toHaveBeenCalledWith('venue-1', grants, expect.anything(), expect.any(Function))
   })
 
   it('un SUPERADMIN de verdad sí puede dar SUPERADMIN', async () => {
