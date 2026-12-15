@@ -166,6 +166,7 @@ export async function pasaDelTopeDelPaqueteEnTx(tx: Prisma.TransactionClient, p:
  * ¿Un reembolso por importe de ese cobro tocaría el dinero del paquete? Lo que contestará `issueRefund` al confirmar (sin propina pedida a
  * mano: la venta se topa y lo demás sale de la propina que le queda al cobro), para la vista previa: sin candados y sin escribir. Sin
  * renglón de paquete, nunca, con una sola lectura.
+ * No promete lo mismo que `issueRefund` en un cobro con devoluciones viejas sin clasificar (su venta y su propina no se saben por separado).
  */
 export async function reembolsoTocaElPaquete(
   db: Prisma.TransactionClient,

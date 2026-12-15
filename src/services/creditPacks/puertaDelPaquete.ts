@@ -92,6 +92,7 @@ export type EstadoDelPaqueteEnElFolio = {
     orderItemId: string
     name: string
     totalCents: number
+    /** 0 si no se ha devuelto nada y también si quien pregunta no puede ver los pagos (`payments:read`). */
     devueltoCents: number
     estado: 'SIN_PAGAR' | 'RETENIDO' | 'ENTREGADO' | 'DEVUELTO'
     devueltoFueraDespuesDelRetiroCents: number

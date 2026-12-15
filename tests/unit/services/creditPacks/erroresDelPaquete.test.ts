@@ -22,14 +22,17 @@ describe('errorDePaquete', () => {
     })
   })
 
-  it('PACK_OTHER_PACK_SHORT: el texto exacto, 409, con lo más que sí se puede devolver', () => {
+  it('PACK_OTHER_PACK_SHORT: el texto exacto, 409, con lo más que sí se puede devolver; se lee bien también con 0', () => {
     expect(errorDePaquete('PACK_OTHER_PACK_SHORT', { n: pesosSinSigno(40000) })).toMatchObject({
       statusCode: 409,
       code: 'PACK_OTHER_PACK_SHORT',
       message:
-        'Esta devolución le quitaría su dinero a otro paquete de este folio. Devuelve hasta $400.00, o retira antes el otro paquete.',
+        'Esta devolución le quitaría su dinero a otro paquete de este folio. Ahora puedes devolver hasta $400.00; para devolver más, retira antes el otro paquete.',
       details: { n: '400.00' },
     })
+    expect(errorDePaquete('PACK_OTHER_PACK_SHORT', { n: pesosSinSigno(0) }).message).toBe(
+      'Esta devolución le quitaría su dinero a otro paquete de este folio. Ahora puedes devolver hasta $0.00; para devolver más, retira antes el otro paquete.',
+    )
   })
 
   it('PACK_RULE_BROKEN: el texto exacto, sin culpar a la terminal (el dinero pudo salir por fuera)', () => {

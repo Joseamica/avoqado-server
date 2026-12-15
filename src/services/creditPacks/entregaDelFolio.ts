@@ -17,6 +17,10 @@ import type { TxConReintento } from '@/utils/serializableRetry'
  * renglón de tarjeta, los paquetes sin renglón de paquete. Una cuenta sin paquete da lo mismo que antes y `paquetes: null`: con los
  * renglones que quien llama ya leyó (`items`) no se consulta nada. Sólo si los trae TODOS con su `creditPackId`: una lista vacía o sin ese
  * campo (la que sólo lleva el renglón de tarjeta) no dice que no hay paquete, y se pregunta.
+ *
+ * 🔴 `items` es la lista COMPLETA de renglones de la cuenta: sin `take`, sin `where` y sin escoger. Una parcial cuyos renglones dicen todos
+ * `creditPackId: null` salta la entrega, y las clases no llegan hasta la pasada de la noche. Quien no la tenga completa, no la pasa. Cada
+ * llamador que la pasa está revisado en `alQuedarPagada.guard.test.ts`.
  */
 export async function alQuedarPagadaEnTx(
   tx: TxConReintento,

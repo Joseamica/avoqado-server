@@ -28,7 +28,7 @@ const TABLA = {
   PACK_RULE_BROKEN: [409, 'Ya salió dinero de este paquete: resuélvelo en el caso del folio.'],
   PACK_OTHER_PACK_SHORT: [
     409,
-    'Esta devolución le quitaría su dinero a otro paquete de este folio. Devuelve hasta ${n}, o retira antes el otro paquete.',
+    'Esta devolución le quitaría su dinero a otro paquete de este folio. Ahora puedes devolver hasta ${n}; para devolver más, retira antes el otro paquete.',
   ],
   PACK_CASE_CHANGED: [409, 'El faltante cambió: revisa los números.'],
   PACK_NEW_REFUND: [409, 'Mientras capturabas se registró otra devolución: revísala.'],

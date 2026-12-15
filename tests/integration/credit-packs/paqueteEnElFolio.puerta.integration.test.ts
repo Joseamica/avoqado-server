@@ -535,6 +535,16 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       ).toMatchObject({ staffId: t.staffId, data: { amount: 200, absorbedCleared: 800 } })
       expect((await hoja(f)).estado.caso).toBeNull()
     })
+
+    it('dos paquetes de $1,000, $1,000 devueltos en la terminal y absorbidos → devolver $700 de uno dice que ahora no cabe nada ($0.00)', async () => {
+      const f = await t.folio({ paquetes: 2, cobros: [t.TARJETA_TPV, {}] })
+      await terminal(f, 100000)
+      await absorber(f, 100000)
+      rechazo(await sinTocar(f, () => devolver(f, { centavos: 70000, cobro: 1 })), 409, 'PACK_OTHER_PACK_SHORT', {
+        message: textoDePaquete('PACK_OTHER_PACK_SHORT', { n: '0.00' }),
+        details: { n: '0.00' },
+      })
+    })
   })
 
   describe('lo que no se devuelve aquí', () => {
