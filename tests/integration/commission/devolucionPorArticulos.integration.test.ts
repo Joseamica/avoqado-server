@@ -591,6 +591,58 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect([await baseDe(devolucion, m.configId), await baseDe(devolucion, delPostre)]).toEqual(['-99.30', '-0.70'])
   })
 
+  describe('100 bolsas de $1 con 50 centavos menos entre todas, en dos cobros y devueltas desde los dos (Codex r8)', () => {
+    /** Las primeras 50 regresan en $50.00 y las otras 50 en $49.50: el centavo que sobra por bolsa se va con las primeras. */
+    const bolsas = () =>
+      orden(m, {
+        subtotal: 200.5,
+        discountAmount: 0.5,
+        renglones: [
+          { categoryId: cafe, precio: 1, cantidad: 100 },
+          { categoryId: postre, precio: 100.5 },
+        ],
+        dirigidos: [{ monto: 0.5, renglon: 0 }],
+      })
+
+    it('🔴 el importe suelto de $10 cuenta completo', async () => {
+      await mundoCafeYPostre('d1-bolsas')
+      const orderId = await bolsas()
+      const p1 = await cobrar(orderId, 99.98) // $49.74 de bolsas y $50.24 de lo otro
+      const p2 = await cobrar(orderId, 100.02)
+      const [idBolsas] = await idsDe(orderId)
+      await devolverArticulos(p2, [{ orderItemId: idBolsas, quantity: 50 }])
+      await devolverArticulos(p1, [{ orderItemId: idBolsas, quantity: 50 }]) // $49.50
+      await devolverImporte(p1, 10)
+      const devoluciones = await prisma.payment.findMany({
+        where: { orderId, type: 'REFUND', processorData: { path: ['originalPaymentId'], equals: p1 } },
+        select: { id: true },
+        take: 5,
+      })
+      const quitado = async (configId: string) =>
+        (
+          await prisma.commissionCalculation.aggregate({
+            where: { configId, paymentId: { in: devoluciones.map(d => d.id) } },
+            _sum: { baseAmount: true },
+          })
+        )._sum.baseAmount?.toFixed(2)
+      // Todas las bolsas que pagó ese cobro, y los $10 (más el centavo de bolsa que pagó el otro) sobre lo demás.
+      expect([await quitado(m.configId), await quitado(delPostre)]).toEqual(['-49.74', '-9.96'])
+    })
+
+    it('🔴 si subieron después del cobro, lo que no puso es importe, aunque sean las últimas 50', async () => {
+      await mundoCafeYPostre('d1-bolsas-suben')
+      const orderId = await bolsas()
+      const p1 = await cobrar(orderId, 100) // $49.75 de bolsas y $50.25 de lo otro
+      await prisma.orderDiscount.deleteMany({ where: { orderId } })
+      await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 0, total: 200.5 } })
+      const p2 = await cobrar(orderId, 100.5)
+      const [idBolsas] = await idsDe(orderId)
+      await devolverArticulos(p2, [{ orderItemId: idBolsas, quantity: 50 }])
+      const devolucion = await devolverArticulos(p1, [{ orderItemId: idBolsas, quantity: 50 }]) // $50.00
+      expect([await baseDe(devolucion, m.configId), await baseDe(devolucion, delPostre)]).toEqual(['-49.75', '-0.25'])
+    })
+  })
+
   it('🔴 devolver desde un cobro un artículo que ese cobro no pagó cuenta como importe', async () => {
     await mundoCafeYPostre('d1-otro-cobro')
     const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: cafe, precio: 100 }] })

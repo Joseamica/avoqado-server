@@ -15,12 +15,12 @@
  */
 import { Prisma } from '@prisma/client'
 import { repartirProporcional } from '../../fiscal/ivaMath'
-import { parteDeUnidades } from '../../shared/parteDeUnidades'
 import { sqlOrigenEconomico, sqlPaymentIsNotExchangeCredit } from '../../exchanges/exchangeMarks'
 import {
   alreadyCommissionedItemBase,
   baseDelCobro,
   baseDeRenglones,
+  loadOrderCommissionLines,
   type OpcionesDeBase,
   type OrdenDeComision,
   otrosCobros,
@@ -256,6 +256,10 @@ export async function fraccionesPorArticulos(
   if (!esquemas) return null
   const devuelto = await devueltoPorArticulo(db, { id, venueId, orderId })
   if (devuelto.size === 0) return null
+  const orden = await loadOrderCommissionLines(orderId, db)
+  const precios = centavosPorRenglon(orden, () => true, LO_QUE_PAGA)
+  const piezasHoy = new Map(orden.lines.map(l => [l.id, l.piezas]))
+  const precioPorPieza = (id: string) => (precios.has(id) ? dec(precios.get(id)).div(Math.max(1, piezasHoy.get(id)!)) : null)
 
   let enArticulos = dec(0)
   const porEsquema = esquemas.map(({ configId, renglones }) => {
@@ -265,13 +269,13 @@ export async function fraccionesPorArticulos(
       const d = devuelto.get(renglon)
       if (!d || base === 0 || d.piezas.lte(0)) continue
       // Este cobro pagó `piezas × base / valia` piezas del renglón; si regresaron más, las demás las pagó otro cobro.
-      const suyo = Exacto.min(base, d.piezas.mul(valia).div(piezas))
-      regreso = regreso.plus(suyo)
-      // Por ellas puso `precio × suyo / valia`. Si las pagó todas y no regresó más de lo que costaban, ese dinero es de ellas tal cual, con el
-      // centavo que sobra al partir el renglón entre sus piezas. Si no (las pagó entre varios, o el renglón subió después), lo demás es importe.
-      const lasPago = d.piezas.mul(valia).lte(dec(base).mul(piezas))
-      const costaban = parteDeUnidades(precio, piezas, 0, d.piezas.toNumber())
-      enArticulos = enArticulos.plus(lasPago && d.cents.lte(costaban) ? d.cents : suyo.mul(precio).div(valia))
+      const pagadas = dec(piezas).mul(base).div(valia)
+      regreso = regreso.plus(Exacto.min(base, d.piezas.mul(valia).div(piezas)))
+      // Del dinero que regresó por ellas, lo que puso este cobro: por las que pagó, y al precio que tenían si después subieron (se quitó un
+      // descuento). Lo demás es importe.
+      const hoy = precioPorPieza(renglon)
+      const alPrecioDeEntonces = hoy?.gt(0) ? Exacto.min(1, dec(precio).div(piezas).div(hoy)) : dec(1)
+      enArticulos = enArticulos.plus(d.cents.mul(Exacto.min(1, pagadas.div(d.piezas))).mul(alPrecioDeEntonces))
     }
     return { configId, total, regreso }
   })
