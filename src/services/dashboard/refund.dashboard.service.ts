@@ -598,7 +598,8 @@ export async function bloquearCobroParaReembolso(
 /**
  * hz:3a184f5b:D4: lo que le queda por devolver a un cobro, con la MISMA cuenta que `bloquearCobroParaReembolso` (venta + propina,
  * menos lo devuelto y lo apartado para la tarjeta) pero SIN candado: es para las vistas previas, que sólo leen. La decisión que
- * escribe sigue siendo la del candado. `null` si el cobro no es del negocio.
+ * escribe sigue siendo la del candado. `null` si el cobro no es del negocio o no tiene orden. Las devoluciones se buscan también por
+ * la orden del cobro (Codex r2 #2): así usa el índice de `orderId` y no recorre los pagos de la sucursal en cada vista previa.
  */
 export async function centavosQueLeQuedanAlCobro(
   db: Prisma.TransactionClient,
@@ -606,15 +607,17 @@ export async function centavosQueLeQuedanAlCobro(
 ): Promise<number | null> {
   const original = await db.payment.findFirst({
     where: { id: i.paymentId, venueId: i.venueId },
-    select: { amount: true, tipAmount: true, processorData: true, processorId: true },
+    select: { amount: true, tipAmount: true, processorData: true, processorId: true, orderId: true },
   })
-  if (!original) return null
+  // Sin orden la confirmación lo rechaza (`bloquearCobroParaReembolso`): aquí no hay saldo que anunciar.
+  if (!original?.orderId) return null
   const filas = await db.$queryRaw<RefundPaymentRow[]>(Prisma.sql`
     SELECT id, amount, "tipAmount", "processorData", "createdAt", status
     FROM "Payment"
     WHERE "venueId" = ${i.venueId}
       AND type = CAST(${PaymentType.REFUND} AS "PaymentType")
       AND "processorData"->>'originalPaymentId' = ${i.paymentId}
+      AND "orderId" = ${original.orderId}
   `)
   const apartado = original.processorId
     ? await centavosApartadosPorDevolucionesATarjeta(db, { venueId: i.venueId, paymentIntentId: original.processorId })

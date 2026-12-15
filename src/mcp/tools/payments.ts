@@ -17,6 +17,7 @@ import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { centavosQueLeQuedanAlCobro, issueRefund, type RefundReason } from '@/services/dashboard/refund.dashboard.service'
 import { exigirSoloSaldoFueraDelPos } from '@/services/storeCredit/storeCreditRefund.service'
+import { exigirCancelacionParaDevolverEnTerminal } from '@/services/giftCards/giftCardCancel.service'
 import { createManualPayment, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { paymentCountsAsDrawerCash, TENDER_SEMANTICS_SELECT } from '@/services/shared/tenderSemantics'
 import { devolverConEfectivo, sePuedeEscogerComoDevolver } from '@/services/tpv/terminalRefundTarget'
@@ -851,18 +852,42 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
         // 🔴 hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro (lo ya devuelto y lo apartado para la tarjeta), con la misma
         // cuenta y el mismo texto que la confirmación, y lo dice. Sin esto decía «Esto DEVOLVERÁ $100» de un cobro al que sólo le
         // quedaban $50, y con efectivo alguien podía entregar los billetes antes del rechazo. Sólo lee (sin candado): al confirmar lo
-        // vuelve a medir el servicio bajo su candado. La llave se mira DESPUÉS de medir y sólo para rechazar: si su confirmación ya se
-        // escribió (también mientras medíamos), el saldo ya la descuenta y la repetición debe contestar lo escrito, no un rechazo.
+        // vuelve a medir el servicio bajo su candado. La llave se mira DESPUÉS de medir: si su confirmación se escribe mientras medíamos,
+        // la encontramos; si se escribe después, lo medido era cierto en su momento.
         const quedanCents = confirm ? null : await centavosQueLeQuedanAlCobro(prisma, { venueId, paymentId })
+        // Codex r2 #1: si la llave ya tiene su movimiento (la confirmación ya se escribió, también mientras medíamos), la vista previa
+        // NUNCA vuelve a anunciar la devolución: alguien podría entregar el efectivo otra vez.
         if (
-          quedanCents !== null &&
-          Math.round(amount * 100) > quedanCents &&
-          !(await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
+          !confirm &&
+          (await prisma.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } }, select: { id: true } }))
         ) {
+          return text({
+            ok: false,
+            alreadyRecorded: true,
+            error:
+              'Con esta llave ya quedó registrado un movimiento. Si era esta devolución, ya está hecha: no entregues el dinero otra vez; llama con confirm:true y la misma llave para ver su registro. Si es otra devolución, usa una llave nueva.',
+          })
+        }
+        if (quedanCents !== null && Math.round(amount * 100) > quedanCents) {
           return text({
             ok: false,
             error: `No se puede devolver $${amount.toFixed(2)}: de este cobro sólo quedan $${(quedanCents / 100).toFixed(2)} por devolver.`,
           })
+        }
+
+        // 🔴 hz:eb3cbbf7:D2: devolver la venta de una tarjeta de regalo PAGADA exige su cancelación iniciada, y ya iniciada, el cobro
+        // completo. La confirmación lo rechaza; la vista previa lo dice antes, con el mismo texto, para que nadie entregue el efectivo de
+        // algo que no se va a registrar. La misma regla que la terminal (`exigirCancelacionParaDevolverEnTerminal`, sin candados). Lo
+        // pagado CON saldo no pasa por aquí: regresa al saldo, no sale efectivo.
+        if (!confirm && payment.orderId && !esSaldoDeRegalo) {
+          const cancelacion = await exigirCancelacionParaDevolverEnTerminal(venueId, payment.orderId)
+          if (cancelacion === 'IN_PROGRESS' && quedanCents !== null && Math.round(amount * 100) < quedanCents) {
+            return text({
+              ok: false,
+              code: 'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
+              error: 'La venta de tarjetas se devuelve completa: reembolsa el cobro entero.',
+            })
+          }
         }
 
         // 🔴 Desde 2026-08-16 el reembolso en efectivo RESTA del cajón del local

@@ -19,7 +19,7 @@ const devolucion = (amount: number, tipAmount: number) => ({
 
 describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
   beforeEach(() => {
-    prismaMock.payment.findFirst.mockResolvedValue({ amount: 400, tipAmount: 50, processorData: {}, processorId: null } as any)
+    prismaMock.payment.findFirst.mockResolvedValue({ amount: 400, tipAmount: 50, processorData: {}, processorId: null, orderId: 'o1' } as any)
     prismaMock.$queryRaw.mockResolvedValue([])
   })
 
@@ -34,10 +34,16 @@ describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
   })
 
   it('resta lo apartado para devolver a la tarjeta que todavía no tiene su renglón', async () => {
-    prismaMock.payment.findFirst.mockResolvedValueOnce({ amount: 400, tipAmount: 50, processorData: {}, processorId: 'pi_1' } as any)
+    prismaMock.payment.findFirst.mockResolvedValueOnce({ amount: 400, tipAmount: 50, processorData: {}, processorId: 'pi_1', orderId: 'o1' } as any)
     prismaMock.onlineOrderCardRefund.findMany.mockResolvedValueOnce([{ id: 'c1', amountCents: 10000 }] as any)
     prismaMock.payment.findMany.mockResolvedValueOnce([])
     expect(await centavosQueLeQuedanAlCobro(prismaMock as any, { venueId: VENUE, paymentId: 'pay-1' })).toBe(35000)
+  })
+
+  it('un cobro sin orden da null (la confirmación lo rechaza)', async () => {
+    prismaMock.payment.findFirst.mockResolvedValueOnce({ amount: 400, tipAmount: 50, processorData: {}, processorId: null, orderId: null } as any)
+    expect(await centavosQueLeQuedanAlCobro(prismaMock as any, { venueId: VENUE, paymentId: 'pay-1' })).toBeNull()
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
 
   it('nunca baja de cero y un cobro ajeno da null', async () => {
@@ -51,6 +57,6 @@ describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
     await centavosQueLeQuedanAlCobro(prismaMock as any, { venueId: VENUE, paymentId: 'pay-1' })
     expect(prismaMock.payment.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'pay-1', venueId: VENUE } }))
     const sql = (prismaMock.$queryRaw.mock.calls[0][0] as any).values
-    expect(sql).toEqual(expect.arrayContaining([VENUE, PaymentType.REFUND, 'pay-1']))
+    expect(sql).toEqual(expect.arrayContaining([VENUE, PaymentType.REFUND, 'pay-1', 'o1']))
   })
 })

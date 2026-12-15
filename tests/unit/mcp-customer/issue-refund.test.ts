@@ -16,6 +16,8 @@ const mockLinkFindFirst = jest.fn()
 /** hz:3a184f5b:D4: lo que le queda al cobro, con la misma cuenta que la confirmación (`centavosQueLeQuedanAlCobro`). */
 const mockQuedan = jest.fn()
 const mockPaymentFindUnique = jest.fn()
+/** hz:eb3cbbf7:D2: la regla de la venta de tarjetas de regalo (la misma que la terminal). */
+const mockExigirCancelacion = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -29,6 +31,10 @@ jest.mock('@/mcp/guard', () => ({
       if (v === 'sin-efectivo' && perm === 'payments:refund-to-cash') throw new Error('Forbidden: missing payments:refund-to-cash')
     },
   }),
+}))
+jest.mock('@/services/giftCards/giftCardCancel.service', () => ({
+  ...jest.requireActual('@/services/giftCards/giftCardCancel.service'),
+  exigirCancelacionParaDevolverEnTerminal: (...a: unknown[]) => mockExigirCancelacion(...(a as [])),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
@@ -88,6 +94,7 @@ beforeEach(() => {
   // Por defecto el cobro está entero ($450) y la llave es nueva.
   mockQuedan.mockResolvedValue(45000)
   mockPaymentFindUnique.mockResolvedValue(null)
+  mockExigirCancelacion.mockResolvedValue(undefined)
 })
 
 describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su total original', () => {
@@ -109,8 +116,6 @@ describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su t
     const body = parse(await call(base))
     expect(body).toMatchObject({ ok: false, requiresConfirmation: true, preview: { payment: { remainingRefundable: 100 } } })
     expect(body.message).toContain('De este cobro quedan $100.00 por devolver.')
-    // Sólo se mira la llave para rechazar.
-    expect(mockPaymentFindUnique).not.toHaveBeenCalled()
   })
 
   it('un cobro entero no agrega la línea de lo que queda', async () => {
@@ -120,15 +125,25 @@ describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su t
     expect(body.message).not.toContain('quedan')
   })
 
-  it('Codex r1 #2: si la llave ya se escribió (su confirmación terminó mientras medíamos), no se rechaza: la confirmación contesta lo escrito', async () => {
+  it('Codex r1 #2 y r2 #1: si la llave ya tiene su movimiento, no rechaza ni vuelve a anunciar la devolución: dice que ya quedó', async () => {
     mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o1' })
     mockQuedan.mockResolvedValueOnce(0)
     mockPaymentFindUnique.mockResolvedValueOnce({ id: 'r-ya' })
-    expect(parse(await call(base))).toMatchObject({ requiresConfirmation: true })
+    const body = parse(await call(base))
+    expect(body).toMatchObject({ ok: false, alreadyRecorded: true })
+    expect(body.error).toContain('no entregues el dinero otra vez')
+    expect(body.requiresConfirmation).toBeUndefined()
+    expect(body.message).toBeUndefined()
     expect(mockPaymentFindUnique).toHaveBeenCalledWith({
       where: { venueId_idempotencyKey: { venueId: 'v1', idempotencyKey: 'mcp-test-payment-001' } },
       select: { id: true },
     })
+  })
+
+  it('la llave se mira DESPUÉS de medir (si la confirmación se escribe mientras se mide, se encuentra)', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o1' })
+    await call(base)
+    expect(mockQuedan.mock.invocationCallOrder[0]).toBeLessThan(mockPaymentFindUnique.mock.invocationCallOrder[0])
   })
 
   it('al confirmar no se mide aquí: lo mide el servicio bajo su candado, después de reconocer la llave', async () => {
@@ -137,6 +152,42 @@ describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su t
     await call({ ...base, confirm: true })
     expect(mockQuedan).not.toHaveBeenCalled()
     expect(mockIssue).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('hz:eb3cbbf7:D2: la venta de una tarjeta de regalo se dice desde la vista previa', () => {
+  beforeEach(() => mockVenueSettingsFindUnique.mockResolvedValue({ storeCreditOnly: false }))
+
+  it('sin la cancelación iniciada: la vista previa contesta el rechazo de la confirmación y no anuncia efectivo', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o-tarjetas' })
+    mockExigirCancelacion.mockRejectedValueOnce(
+      new GiftCardError(
+        'GIFT_CARD_CANCEL_NOT_STARTED',
+        'Para devolver la venta de una tarjeta de regalo primero inicia su cancelación en Tarjetas de regalo › Cancelar venta.',
+        409,
+      ),
+    )
+    const body = parse(await call(base))
+    expect(body).toMatchObject({ ok: false, code: 'GIFT_CARD_CANCEL_NOT_STARTED' })
+    expect(body.requiresConfirmation).toBeUndefined()
+    expect(mockExigirCancelacion).toHaveBeenCalledWith('v1', 'o-tarjetas')
+  })
+
+  it('con la cancelación en curso, una parte se rechaza y el cobro completo sí da la vista previa', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o-tarjetas' })
+    mockExigirCancelacion.mockResolvedValueOnce('IN_PROGRESS')
+    expect(parse(await call(base))).toMatchObject({ ok: false, code: 'GIFT_CARD_SALE_REFUND_MUST_BE_FULL' })
+
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o-tarjetas' })
+    mockExigirCancelacion.mockResolvedValueOnce('IN_PROGRESS')
+    expect(parse(await call({ ...base, amount: 450 }))).toMatchObject({ requiresConfirmation: true })
+  })
+
+  it('al confirmar no se pregunta aquí: lo decide el servicio bajo su candado', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o-tarjetas' })
+    mockIssue.mockResolvedValueOnce({ refundId: 'r1', amount: 100, remainingRefundable: 350, status: 'COMPLETED' })
+    await call({ ...base, confirm: true })
+    expect(mockExigirCancelacion).not.toHaveBeenCalled()
   })
 })
 
