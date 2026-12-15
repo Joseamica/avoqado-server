@@ -163,7 +163,16 @@ describe('Credit Pack Dashboard Service', () => {
           items: {
             include: {
               product: {
-                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+                select: {
+                  id: true,
+                  name: true,
+                  type: true,
+                  price: true,
+                  imageUrl: true,
+                  allowCreditRedemption: true,
+                  deletedAt: true,
+                  active: true,
+                },
               },
             },
           },

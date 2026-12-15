@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: d883562edd583becbc3b9e0b4d800e6717d0a0d2
+sourceRef: 1cbd1b368daba63780a1cfc24ceb5a89752f9322
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -23,18 +23,24 @@ keywords:
   - más popular
   - etiqueta del paquete
   - paquete recomendado
+  - no se vende
+  - el paquete no aparece en la caja
+  - el paquete no sale en reservas
+  - acepta paquetes de créditos
 ---
 
 ## Antes de empezar
 
 *Paquetes de Créditos* sale en el menú de tu catálogo si tienes permiso para ver paquetes. Para crear uno necesitas permiso para crear paquetes, y para cambiarlo, permiso para editar paquetes.
 
+Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes de créditos* en su ficha: si uno no lo tiene, el paquete no se vende. Para venderse en tu página de reservas y en el kiosco, además deben estar disponibles.
+
 ## Pasos
 
 1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Paquetes de Créditos* y toca *Crear Paquete*.
 2. Escribe el *Nombre del Paquete* y el *Precio*; si quieres, también *Días de Validez* y *Máximo por Cliente*.
 3. Si quieres destacarlo, en *Destacar este paquete (opcional)* escribe la *Etiqueta (opcional)*, de hasta 40 caracteres (por ejemplo, «Más popular»), y elige un ícono; la *Vista previa* enseña cómo saldrá.
-4. En *Items del Paquete*, elige el *Producto* y escribe la *Cantidad*. Con *Agregar Item* sumas otro.
+4. En *Productos del paquete*, elige el *Producto* y escribe la *Cantidad*. Con *Agregar producto* sumas otro.
 5. Toca *Guardar Cambios*: sale «Paquete de créditos creado exitosamente».
 6. Para cambiar uno, en la lista toca ⋯ › *Editar*, haz el cambio y toca *Guardar Cambios*.
 
@@ -56,6 +62,8 @@ keywords:
 
 ## Problemas frecuentes
 
+- En la lista sale «No se vende» junto al paquete: uno de sus productos, servicios o clases no acepta paquetes. Pasa el mouse sobre «No se vende» para ver cuál. En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo, pero no lo puede usar en esa clase mientras siga apagado.
+- En la lista sale «Sólo en caja» junto al paquete: uno de sus servicios o clases no está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Pasa el mouse para ver cuál y, para venderlo en línea, prende *Disponible* en su ficha.
 - Los íconos del destacado salen apagados y abajo dice «Escribe primero la etiqueta»: escribe la *Etiqueta (opcional)* y se prenden.
 - Debajo del campo sale lo que falta: «El nombre es requerido», «El precio es requerido» o «El producto es requerido».
 - «Un paquete Ilimitado necesita días de vigencia»: sale debajo de *Días de Validez*; escríbelos antes de guardar.

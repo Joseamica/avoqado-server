@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2",
+  "sourceRef": "1cbd1b368daba63780a1cfc24ceb5a89752f9322",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1182,
+      "linea": 1178,
       "cita": "title: term('menu'),"
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 318,
+      "linea": 347,
       "cita": "{t('actions.create')}"
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 3,
       "archivo": "src/types/creditPack.ts",
-      "linea": 13,
+      "linea": 14,
       "cita": "export const CREDIT_PACK_BADGE_ICONS = ['star', 'tag', 'flame', 'heart', 'sparkles', 'trophy'] as const"
     },
     {
@@ -158,7 +158,7 @@
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 38,
-      "cita": "\"items\": \"Items del Paquete\","
+      "cita": "\"items\": \"Productos del paquete\","
     },
     {
       "paso": 4,
@@ -194,7 +194,7 @@
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 39,
-      "cita": "\"addItem\": \"Agregar Item\","
+      "cita": "\"addItem\": \"Agregar producto\","
     },
     {
       "paso": 4,
@@ -259,13 +259,13 @@
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 275,
+      "linea": 304,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 280,
+      "linea": 309,
       "cita": "<DropdownMenuItem onClick={() => openEdit(row.original.id)} className=\"cursor-pointer\">"
     },
     {
@@ -279,7 +279,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 210
+      "linea": 211
     },
     {
       "permiso": "creditPacks:read",
@@ -289,7 +289,7 @@
     {
       "permiso": "creditPacks:create",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 315
+      "linea": 344
     },
     {
       "permiso": "creditPacks:create",
@@ -299,7 +299,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 279
+      "linea": 308
     },
     {
       "permiso": "creditPacks:update",
@@ -313,7 +313,7 @@
     {
       "ruta": "Antes: la ruta cuelga de menumaker (menu:read)",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 230
+      "linea": 231
     },
     {
       "ruta": "Problema: regla del nombre",
@@ -358,12 +358,12 @@
     {
       "ruta": "Problema: título del error",
       "archivo": "src/locales/es/common.json",
-      "linea": 516
+      "linea": 552
     },
     {
       "ruta": "D6: un error de red no dice si llegó; el panel repite solo lo que no crea (crear un paquete no se repite)",
       "archivo": "src/api.ts",
-      "linea": 168
+      "linea": 179
     },
     {
       "ruta": "Ilimitado: con un renglón Ilimitado, Días de Validez es obligatorio (regla)",
@@ -479,6 +479,86 @@
       "ruta": "Problema: texto «Escribe primero la etiqueta»",
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 67
+    },
+    {
+      "ruta": "D5: cada producto del paquete debe aceptar paquetes y no estar borrado (caja)",
+      "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
+      "linea": 10
+    },
+    {
+      "ruta": "D5: en línea (reservas, kiosco, Stripe) además deben estar disponibles",
+      "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
+      "linea": 18
+    },
+    {
+      "ruta": "D5: la página de reservas y el kiosco usan la regla en línea",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 80
+    },
+    {
+      "ruta": "D5: el pago en línea no se crea si no cumple",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 274
+    },
+    {
+      "ruta": "D5: la lista del panel manda qué clases lo frenan",
+      "archivo": "avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts",
+      "linea": 34
+    },
+    {
+      "ruta": "D5: la caja de ANDROID no lo ofrece",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt",
+      "linea": 190
+    },
+    {
+      "ruta": "Problema: «No se vende» en la lista, sólo si está a la venta",
+      "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
+      "linea": 266
+    },
+    {
+      "ruta": "Problema: texto «No se vende»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 193
+    },
+    {
+      "ruta": "Problema: al pasar el mouse dice cuál y cómo arreglarlo",
+      "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
+      "linea": 275
+    },
+    {
+      "ruta": "Problema: texto del detalle (incluye la clase borrada)",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 194
+    },
+    {
+      "ruta": "Problema: quien ya lo compró no puede usar ese saldo en esa clase (reservas filtra los saldos)",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 173
+    },
+    {
+      "ruta": "Antes de empezar: nombre del ajuste en la ficha",
+      "archivo": "src/locales/es/menu.json",
+      "linea": 630
+    },
+    {
+      "ruta": "Antes de empezar: «Disponible» de los servicios",
+      "archivo": "src/locales/es/menu.json",
+      "linea": 863
+    },
+    {
+      "ruta": "Problema: «Sólo en caja» si una clase no está disponible",
+      "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
+      "linea": 280
+    },
+    {
+      "ruta": "Problema: texto «Sólo en caja»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 197
+    },
+    {
+      "ruta": "Problema: texto del detalle de «Sólo en caja»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 198
     }
   ],
   "aparato": {

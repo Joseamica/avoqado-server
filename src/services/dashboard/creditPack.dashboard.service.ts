@@ -71,7 +71,16 @@ export async function getCreditPacks(venueId: string) {
           items: {
             include: {
               product: {
-                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+                select: {
+                  id: true,
+                  name: true,
+                  type: true,
+                  price: true,
+                  imageUrl: true,
+                  allowCreditRedemption: true,
+                  active: true,
+                  deletedAt: true,
+                },
               },
             },
           },
