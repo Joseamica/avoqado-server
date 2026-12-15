@@ -26,7 +26,7 @@ import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { comoJson, nuevoRepartoDeCuenta } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico } from '../shared/repartoDescuentoTx'
-import { baseDelCanjeDePuntos } from '../shared/baseSinPaqueteTx'
+import { CON_PAQUETE, baseDelCanjeDePuntos } from '../shared/baseSinPaqueteTx'
 import {
   CUENTA_CON_ABONO,
   CUENTA_CON_ABONO_SIN_PUNTOS,
@@ -290,7 +290,7 @@ export async function getCustomerLoyalty(venueId: string, customerId: string, or
   if (orderId) {
     const order = await prisma.order.findFirst({
       where: { id: orderId, venueId },
-      select: { subtotal: true, discountAmount: true, status: true, paymentStatus: true, customerId: true },
+      select: { subtotal: true, discountAmount: true, status: true, paymentStatus: true, customerId: true, _count: CON_PAQUETE },
     })
     // Codex r4: una cuenta con abono, pagada o anulada no admite canjes (el canje la rechaza): no hay nada que ofrecer en ella.
     // D1 (Codex r7 #3): el abono con la misma lectura que el canje (`tieneAbonoEnTx`), no con la cabecera.
@@ -389,6 +389,7 @@ export async function redeemPointsToOrderInTransaction(
       status: true,
       customerId: true,
       version: true,
+      _count: CON_PAQUETE,
     },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')

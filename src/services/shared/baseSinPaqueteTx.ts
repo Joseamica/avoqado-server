@@ -46,14 +46,29 @@ export const libreSinPaquete = (hoyPesos: number, sinPaqueteCents: number | null
   sinPaqueteCents === null ? hoyPesos : Math.min(hoyPesos, sinPaqueteCents / 100)
 
 /**
+ * `baseSinPaqueteDeLaCuentaEnTx` para quien ya leyó la cuenta con `_count: CON_PAQUETE`: sin paquete, ninguna consulta. Sólo un 0 leído dice
+ * «sin paquete»; si el conteo falta, se pregunta.
+ */
+export const baseSinPaqueteDeLaCuentaLeidaEnTx = async (
+  tx: Prisma.TransactionClient,
+  order: { id: string; _count: { items: number } },
+): Promise<number | null> => (order._count?.items === 0 ? null : baseSinPaqueteDeLaCuentaEnTx(tx, order.id))
+
+/**
  * Lo que los puntos pueden descontar de una cuenta, en pesos: subtotal − descuentos, NUNCA `order.total` (trae cargos por servicio y el
- * IVA que va aparte). Con paquete en el folio, a lo más lo que no es paquete. La leen el canje, lo que la caja ofrece y la tienda.
+ * IVA que va aparte). Con paquete en el folio, a lo más lo que no es paquete. La leen el canje, lo que la caja ofrece y la tienda, con la
+ * cuenta leída con `_count: CON_PAQUETE`.
  */
 export async function baseDelCanjeDePuntos(
   db: Prisma.TransactionClient,
-  order: { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null },
+  order: {
+    id: string
+    subtotal: Prisma.Decimal | number
+    discountAmount: Prisma.Decimal | number | null
+    _count: { items: number }
+  },
 ): Promise<number> {
   const hoy = Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0))
-  const sinPaquete = await baseSinPaqueteDeLaCuentaEnTx(db, order.id)
+  const sinPaquete = await baseSinPaqueteDeLaCuentaLeidaEnTx(db, order)
   return sinPaquete === null ? hoy : Math.min(hoy, sinPaquete / 100)
 }

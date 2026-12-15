@@ -816,6 +816,40 @@ describe('✗ · lo que NO entrega', () => {
   })
 })
 
+describe('los renglones que pasa quien cobra deciden si hay que preguntar por el paquete', () => {
+  const gancho = (orderId: string, items?: Parameters<typeof alQuedarPagadaEnTx>[1]['items']) =>
+    prisma.$transaction(
+      tx => alQuedarPagadaEnTx(tx as unknown as TxConReintento, { venueId, orderId, staffId, items }),
+      ORDER_LOCK_WAIT_BUDGET,
+    )
+
+  it('una lista vacía o sin `creditPackId` no dice que no haya: se pregunta y se entrega', async () => {
+    for (const items of [undefined, [], [{ giftCardId: null }], [{ giftCardId: null, creditPackId: null }, { giftCardId: null }]]) {
+      const f = await folio()
+      await pagadoSinEntrega(f.orderId, 1000)
+      expect((await gancho(f.orderId, items)).paquetes).toEqual({ delivered: 1, held: 0 })
+      expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
+    }
+  })
+
+  it('con un renglón de paquete entre los que pasa, se entrega', async () => {
+    const f = await folio({ shake: true })
+    await pagadoSinEntrega(f.orderId, 1100)
+    const items = await prisma.orderItem.findMany({ where: { orderId: f.orderId }, take: 5 })
+    expect((await gancho(f.orderId, items)).paquetes).toEqual({ delivered: 1, held: 0 })
+  })
+
+  it('dinero que llega a una venta ya pagada (el cobro sólo pasa el renglón de tarjeta de regalo, aquí ninguno) → entrega lo retenido', async () => {
+    const f = await folio()
+    await pagadoSinEntrega(f.orderId, 900)
+    await noche()
+    expect(await retenido(f.lineas[0])).toMatchObject({ resolvedAt: null })
+    await efectivoDelPos(f.orderId, 10_000, { isOfflineReplay: true })
+    expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
+    expect((await retenido(f.lineas[0]))?.resolvedAt).not.toBeNull()
+  })
+})
+
 describe('una cuenta sin paquete se porta como hoy', () => {
   it('una cuenta sin paquete: alQuedarPagadaEnTx da lo mismo que activarSobres… y paquetes = null', async () => {
     const f = await folio({ paquetes: [], shake: true })

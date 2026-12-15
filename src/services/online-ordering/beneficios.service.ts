@@ -424,7 +424,10 @@ export async function aplicarBeneficiosEnTx(
   // puntos ofrecidos usaría el canje y cuánto bajarían, con su misma regla y la misma base que él lee.
   let puntosUsables: { puntos: number; monto: number } | undefined
   if (simulacion && opciones.puntosOfrecidos && config?.active) {
-    const cuenta = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, subtotal: true, discountAmount: true } })
+    const cuenta = await tx.order.findFirst({
+      where: { id: orderId, venueId },
+      select: { id: true, subtotal: true, discountAmount: true, _count: CON_PAQUETE },
+    })
     if (cuenta) {
       // hz:433063d4:D18: la misma base que el canje (con paquete en el folio, lo que no es paquete).
       const base = await baseDelCanjeDePuntos(tx, cuenta)

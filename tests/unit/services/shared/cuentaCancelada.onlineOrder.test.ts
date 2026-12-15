@@ -181,6 +181,8 @@ function txSobre(b: Base) {
           orderNumber: b.order.orderNumber,
           contratoDePrecio: b.order.contratoDePrecio,
           taxAmount: new Decimal(b.order.taxAmount),
+          // hz:433063d4:D18: estas cuentas no traen paquete: la conciliación no lee sus renglones.
+          _count: { items: 0 },
           onlineOrder: b.online
             ? ({ id: b.online.id, status: b.online.status, requiresAcceptance: b.online.requiresAcceptance } as {
                 id: string
@@ -458,6 +460,7 @@ describe('S1 — la regla dentro de `reabrirSiRecibeDinero` (transacción simula
         orderNumber: 'WK7QX',
         contratoDePrecio: 'IVA_INCLUIDO',
         taxAmount: new Decimal(0),
+        _count: { items: 0 },
         onlineOrder: { id: ONLINE, status: 'ACCEPTED' },
       }
     })
@@ -552,7 +555,7 @@ describe('S1 — la regla dentro de `reabrirSiRecibeDinero` (transacción simula
       b.order.status = data.status
       const leido = { id: ONLINE, status: 'ACCEPTED' }
       b.online!.status = 'CANCELLED_BY_STAFF'
-      return { orderNumber: 'WK7QX', contratoDePrecio: 'IVA_INCLUIDO', taxAmount: new Decimal(0), onlineOrder: leido }
+      return { orderNumber: 'WK7QX', contratoDePrecio: 'IVA_INCLUIDO', taxAmount: new Decimal(0), _count: { items: 0 }, onlineOrder: leido }
     })
 
     await reabrir(tx)
@@ -625,7 +628,7 @@ describe('Tienda híbrida T9 (decisión 18) y S9: el dinero tardío que SALDA un
       b.order.status = data.status
       const leido = { id: ONLINE, status: 'PENDING_ACCEPTANCE', requiresAcceptance: false }
       b.online!.status = 'CANCELLED_BY_STAFF'
-      return { orderNumber: 'WK7QX', contratoDePrecio: 'IVA_INCLUIDO', taxAmount: new Decimal(0), onlineOrder: leido }
+      return { orderNumber: 'WK7QX', contratoDePrecio: 'IVA_INCLUIDO', taxAmount: new Decimal(0), _count: { items: 0 }, onlineOrder: leido }
     })
 
     await reabrir(tx)

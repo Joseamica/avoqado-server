@@ -13,6 +13,7 @@ import { venueStartOfDay, venueEndOfDay } from '../../utils/datetime'
 import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { CON_PAQUETE } from '../shared/baseSinPaqueteTx'
 import { renglonesDePaqueteDeLaCuenta } from '../shared/devolucionQuitaLealtad'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
@@ -370,6 +371,8 @@ export async function ventaCalificaParaSello(
   venueId: string,
   orderId: string,
   config: Pick<StampConfigView, 'stampEarnProductIds' | 'stampEarnCategoryIds' | 'stampEarnCategoryProductIds'>,
+  /** Cuántos renglones de paquete trae la venta, si quien llama ya la leyó (`CON_PAQUETE`). Sin él, se pregunta. */
+  renglonesDePaquete?: number,
 ): Promise<boolean> {
   const listas = {
     productIds: config.stampEarnProductIds ?? [],
@@ -378,8 +381,8 @@ export async function ventaCalificaParaSello(
     categoryNames: [],
   }
   // hz:433063d4:D18: una venta sólo de paquetes no da sello (las clases se premian al llegar). En las métricas del cliente sí cuenta como
-  // visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja. Sin renglón de paquete, una lectura y lo de siempre.
-  if (await soloDePaquetes(db, orderId)) return false
+  // visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja. Sin renglón de paquete, lo de siempre.
+  if (renglonesDePaquete !== 0 && (await soloDePaquetes(db, orderId))) return false
   if (listas.productIds.length === 0 && listas.categoryIds.length === 0) return true
   return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
 }
@@ -738,7 +741,7 @@ export async function grantStamp(
 
         const venta = await tx.order.findFirst({
           where: { id: orderId, venueId },
-          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true },
+          select: { loyaltySaleAt: true, loyaltyEligibleAt: true, total: true, tipAmount: true, _count: CON_PAQUETE },
         })
         const soldAt = venta?.loyaltySaleAt ?? venta?.loyaltyEligibleAt ?? new Date()
 
@@ -757,7 +760,8 @@ export async function grantStamp(
         // Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): sólo sella la venta que trae algo de la lista de «qué da sello». Antes del
         // tope del día: la precedencia es una sola en el otorgamiento, la vista previa y el resultado tardío (sellos apagados → no
         // califica → tope). Sin lista no lee nada.
-        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config))) return { otorgado: false, reason: 'NOT_QUALIFYING' }
+        if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items)))
+          return { otorgado: false, reason: 'NOT_QUALIFYING' }
 
         // 🔴 El tope se cuenta en el día del VENUE, y DENTRO del candado. Cuenta VISITAS (la parte 0 de cada venta y cada llegada
         // con sello, una vez), no sellos: una venta ×2 que cruzó de cartilla es una visita (spec §4.3 regla 9, ruling 8).

@@ -106,6 +106,7 @@ function txSobre(o: { status: 'CANCELLED' | 'DELETED'; folio: boolean }) {
               orderNumber: orden.orderNumber,
               contratoDePrecio: orden.contratoDePrecio,
               taxAmount: orden.taxAmount,
+              _count: { items: 0 }, // sin paquete (hz:433063d4:D18)
               onlineOrder: o.folio ? { id: 'conline00000000000000001a', status: 'EXPIRED', requiresAcceptance: false } : null,
             }
           : orden

@@ -14,13 +14,21 @@ import type { TxConReintento } from '@/utils/serializableRetry'
  * Tienda en línea (hz:433063d4:D18, diseño §3.2): lo que pasa cuando una cuenta queda PAGADA. Los 15 escritores que la dejan pagada
  * llaman ESTA función (antes `activarSobresDeCuentaPagadaEnTx`), en la misma transacción del cobro: activa los sobres de tarjeta de
  * regalo como hoy y entrega las clases de los paquetes del folio. Cada efecto decide por su lado: los sobres salen temprano sin
- * renglón de tarjeta, los paquetes sin renglón de paquete. Una cuenta sin paquete da lo mismo que antes y `paquetes: null`.
+ * renglón de tarjeta, los paquetes sin renglón de paquete. Una cuenta sin paquete da lo mismo que antes y `paquetes: null`: con los
+ * renglones que quien llama ya leyó (`items`) no se consulta nada. Sólo si los trae TODOS con su `creditPackId`: una lista vacía o sin ese
+ * campo (la que sólo lleva el renglón de tarjeta) no dice que no hay paquete, y se pregunta.
  */
 export async function alQuedarPagadaEnTx(
   tx: TxConReintento,
-  p: { venueId: string; orderId: string; staffId?: string | null; items?: ReadonlyArray<{ giftCardId?: string | null }> },
+  p: {
+    venueId: string
+    orderId: string
+    staffId?: string | null
+    items?: ReadonlyArray<{ giftCardId?: string | null; creditPackId?: string | null }>
+  },
 ): Promise<{ activated: string[]; paquetes: { delivered: number; held: number } | null }> {
   const sobres = await activarSobresDeCuentaPagadaEnTx(tx, p)
+  if (p.items?.length && p.items.every(item => item.creditPackId === null)) return { ...sobres, paquetes: null }
   const paquetes = await entregarPaquetesSiProcedeEnTx(tx, { venueId: p.venueId, orderId: p.orderId })
   return { ...sobres, paquetes }
 }

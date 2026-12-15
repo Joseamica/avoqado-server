@@ -24,7 +24,7 @@ import {
 } from '../shared/repartoDescuento'
 import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrden } from '../shared/repartoDescuentoTx'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
-import { baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
+import { CON_PAQUETE, baseSinPaqueteDeLaCuentaLeidaEnTx } from '../shared/baseSinPaqueteTx'
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
 import { elegirPiezas, leerPartes, textoDeFaltantes } from './partesDelPremio'
@@ -79,11 +79,17 @@ async function calcularDescuento(
   calculo: CalculoDelPremio,
 ): Promise<{ descuento: Descuento; base: number }> {
   const cuenta = reward.rewardType === StampRewardType.FREE_PRODUCT ? await leerCuentaDelPremio(db, order.id) : null
-  const base = baseDelCanje(order, reward, cuenta, await baseSinPaqueteDeLaCuentaEnTx(db, order.id))
+  const base = baseDelCanje(order, reward, cuenta, await baseSinPaqueteDeLaCuentaLeidaEnTx(db, order))
   return { descuento: descuentoDelPremio(base, reward, calculo, cuenta), base }
 }
 
-type CuentaParaLaBase = { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null }
+type CuentaParaLaBase = {
+  id: string
+  subtotal: Prisma.Decimal | number
+  discountAmount: Prisma.Decimal | number | null
+  /** `CON_PAQUETE` */
+  _count: { items: number }
+}
 
 /**
  * El tope del canje: `subtotal − descuentos ya aplicados`. D1 (hz:6d7988af, Codex r1 #1): para el producto gratis, sin lo que ocupan
@@ -95,7 +101,7 @@ function baseDelCanje(
   order: CuentaParaLaBase,
   reward: { rewardType: StampRewardType },
   cuenta: CuentaDelPremio | null,
-  /** hz:433063d4:D18: lo que no es paquete (`baseSinPaqueteDeLaCuentaEnTx`), o `null` si la cuenta no trae paquete (lo de siempre). */
+  /** hz:433063d4:D18: lo que no es paquete (`baseSinPaqueteDeLaCuentaLeidaEnTx`), o `null` si la cuenta no trae paquete (lo de siempre). */
   sinPaqueteCents: number | null,
 ): number {
   const libres = reward.rewardType === StampRewardType.FREE_PRODUCT && cuenta ? cuenta.rederivables : 0
@@ -293,6 +299,7 @@ export async function canjearPremioEnTx(
       paidAmount: true,
       originSystem: true,
       status: true,
+      _count: CON_PAQUETE,
     },
   })
 
@@ -508,6 +515,7 @@ export async function vistaPreviaDelCanjeEnTx(
         paymentStatus: true,
         originSystem: true,
         status: true,
+        _count: CON_PAQUETE,
       },
     })
     if (!order) throw new NotFoundError('Orden no encontrada')
@@ -606,10 +614,13 @@ export async function premiosEnLaCuentaEnTx(
     select: { id: true, rewardType: true, rewardValue: true, parts: true },
     take: rewardIds.length,
   })
-  const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, subtotal: true, discountAmount: true } })
+  const order = await tx.order.findFirst({
+    where: { id: orderId, venueId },
+    select: { id: true, subtotal: true, discountAmount: true, _count: CON_PAQUETE },
+  })
   if (!order) return vistos
   const cuenta = premios.some(p => p.rewardType === StampRewardType.FREE_PRODUCT) ? await leerCuentaDelPremio(tx, order.id) : null
-  const sinPaquete = await baseSinPaqueteDeLaCuentaEnTx(tx, order.id)
+  const sinPaquete = await baseSinPaqueteDeLaCuentaLeidaEnTx(tx, order)
   for (const premio of premios) {
     const base = baseDelCanje(order, premio, cuenta, sinPaquete)
     const calculo = descuentoDelPremio(base, premio, 'PARTES', cuenta)

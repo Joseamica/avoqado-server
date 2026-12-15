@@ -18,6 +18,7 @@ import {
   tienePreparables,
   type FolioCambiado,
 } from '@/services/online-ordering/constants'
+import { CON_PAQUETE } from './baseSinPaqueteTx'
 import { FOLIO_PAID_STATUSES, claseDeEstado, estadoAlRecibirDinero, impuestoQueSeCobraAparte } from './orderBalance'
 import { lockExistingOrderForPayment } from './paymentShiftClaim'
 import { bloquearVentaParaLiga } from './ligaDeClienteEnVenta'
@@ -219,8 +220,8 @@ const LO_QUE_LEE_LA_CONCILIACION = {
   taxAmount: true,
   // Tienda híbrida (T9): un folio (`requiresAcceptance:false`) saldado tarde va a «Por entregar», no a «Entregado».
   onlineOrder: { select: { id: true, status: true, requiresAcceptance: true } },
-  // hz:433063d4:D18: un folio sólo de paquetes saldado tarde queda «Entregado» (no hay nada que preparar).
-  items: { take: 2 * MAX_CART_LINES, select: { creditPackId: true } },
+  // hz:433063d4:D18: ¿trae paquete? En esta misma consulta; sus renglones sólo los lee `conciliarPedidoEnLinea` si trae.
+  _count: CON_PAQUETE,
   // S9 (P2-5): la cortesía que dejó la anulación de un folio (su beneficio ya regresó a la clienta), para el aviso al gerente. Son las
   // filas de UNA cuenta con ese motivo exacto: una o dos en una venta real.
   orderDiscounts: { where: { isComp: true, compReason: MOTIVO_BENEFICIO_REGRESADO }, select: { amount: true } },
@@ -234,7 +235,7 @@ const LO_QUE_LEE_LA_CONCILIACION = {
  * La firma y el retorno no cambian (Codex plan r1 #13: la TPV usa el retorno como estado).
  */
 export async function reabrirSiRecibeDinero(
-  tx: Pick<Prisma.TransactionClient, 'order' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification'>,
+  tx: Pick<Prisma.TransactionClient, 'order' | 'orderItem' | 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification'>,
   a: {
     venueId: string
     orderId: string
@@ -305,7 +306,7 @@ export async function reabrirSiRecibeDinero(
  * llega uno con IVA aparte, «cubre como cancelada» no prueba que cubra viva y el pedido no se completa (se reporta igual).
  */
 async function conciliarPedidoEnLinea(
-  tx: Pick<Prisma.TransactionClient, 'activityLog' | 'onlineOrder' | 'staffVenue' | 'notification'>,
+  tx: Pick<Prisma.TransactionClient, 'activityLog' | 'onlineOrder' | 'orderItem' | 'staffVenue' | 'notification'>,
   a: Parameters<typeof reabrirSiRecibeDinero>[1],
   estado: OrderStatus,
   cuenta: {
@@ -314,7 +315,7 @@ async function conciliarPedidoEnLinea(
     taxAmount: Prisma.Decimal | null
     onlineOrder: { id: string; status: OnlineOrderStatus; requiresAcceptance?: boolean } | null
     orderDiscounts?: Array<{ amount: Prisma.Decimal }>
-    items?: Array<{ creditPackId: string | null }>
+    _count: { items: number }
   },
 ): Promise<void> {
   const pedido = cuenta.onlineOrder
@@ -335,8 +336,13 @@ async function conciliarPedidoEnLinea(
   // cobrable ni imprimible en la cocina (`printClaim.service.ts`). Si ya estaba cancelado, no se toca. Un folio que sólo abona sigue
   // cerrado: cuando otro cobro salde la cuenta, `syncPaidClosedFolios` lo pasa a «Por entregar».
   const esFolio = pedido.requiresAcceptance === false
-  // hz:433063d4:D18: «Por entregar» o, si nada se prepara (sólo paquetes), «Entregado». Sin renglón de paquete: `ACCEPTED`, como siempre.
-  const estadoDelFolio = estadoDeFolioPagado(cuenta.items ?? [])
+  // hz:433063d4:D18: «Por entregar» o, si nada se prepara (sólo paquetes), «Entregado». Sin renglón de paquete: `ACCEPTED`, como siempre, y
+  // sin leer sus renglones.
+  const items =
+    esFolio && saldada && cuenta._count?.items !== 0
+      ? await tx.orderItem.findMany({ where: { orderId: a.orderId }, select: { creditPackId: true }, take: 2 * MAX_CART_LINES })
+      : []
+  const estadoDelFolio = estadoDeFolioPagado(items)
   const NO_LO_MUEVE_EL_DINERO: OnlineOrderStatus[] = [
     OnlineOrderStatus.ACCEPTED,
     OnlineOrderStatus.READY,
@@ -357,7 +363,7 @@ async function conciliarPedidoEnLinea(
       ? {
           puedeSalirDe: s => !NO_LO_MUEVE_EL_DINERO.includes(s),
           donde: { requiresAcceptance: false },
-          data: { status: estadoDelFolio, acceptedAt: ahora, ...(tienePreparables(cuenta.items ?? []) ? {} : { completedAt: ahora }) },
+          data: { status: estadoDelFolio, acceptedAt: ahora, ...(tienePreparables(items) ? {} : { completedAt: ahora }) },
         }
       : {
           puedeSalirDe: s => s !== OnlineOrderStatus.COMPLETED,
@@ -373,7 +379,7 @@ async function conciliarPedidoEnLinea(
     const cas = await tx.onlineOrder.updateMany({ where: { id: pedido.id, status: pedido.status, ...destino.donde }, data: destino.data })
     if (cas.count === 1) {
       estadoFinal = destino.data.status
-      if (esFolio && saldada && a.folioCambiado && !tienePreparables(cuenta.items ?? [])) {
+      if (esFolio && saldada && a.folioCambiado && !tienePreparables(items)) {
         a.folioCambiado.estado = estadoFinal
         a.folioCambiado.orderNumber = cuenta.orderNumber
       }
@@ -389,7 +395,7 @@ async function conciliarPedidoEnLinea(
           })
           if (otraVez.count === 1) {
             estadoFinal = destino.data.status
-            if (esFolio && saldada && a.folioCambiado && !tienePreparables(cuenta.items ?? [])) {
+            if (esFolio && saldada && a.folioCambiado && !tienePreparables(items)) {
               a.folioCambiado.estado = estadoFinal
               a.folioCambiado.orderNumber = cuenta.orderNumber
             }
