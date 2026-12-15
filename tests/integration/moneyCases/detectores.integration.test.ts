@@ -38,16 +38,18 @@ afterAll(async () => {
 
 beforeEach(() => error.mockClear())
 
+// Órdenes inventadas, sin fila de orden: van con una regla que no vuelve a sacar la cuenta. SOBREPAGO sí la saca (hz:80ad6cb1:D2) y se
+// prueba abajo con cuentas de verdad.
 const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): CandidatoDelVigilante => ({
-  check: 'SOBREPAGO',
-  category: 'WATCHDOG_OVERPAYMENT',
+  check: 'TOTAL NEGATIVO',
+  category: 'WATCHDOG_NEGATIVE_TOTAL',
   venue: 'Sucursal de prueba',
   venue_id: venueId,
   order_id: `${fixture}-orden-${n}`,
   order_number: 'ORD-9',
-  detalle: 'cobrado=150.00 cuenta=100.00 exceso=50.00 cobros=1',
+  detalle: 'total=-50.00',
   monto: new Prisma.Decimal('50.00'),
-  // Órdenes inventadas, sin cobros: su evidencia vigente es «sin-cobro» (bajo el candado se relee; Codex r4 R4-1).
+  // Sin cobros: su evidencia vigente es «sin-cobro» (bajo el candado se relee; Codex r4 R4-1).
   ultimo_cobro: 'sin-cobro',
   llave: `vigilante:${fixture}-orden-${n}:sin-cobro`,
   caso_abierto: null,
@@ -57,13 +59,12 @@ const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): Candi
   ...extra,
 })
 
-const porLlave = (llave: string) =>
-  prisma.moneyAnomaly.findUnique({ where: { stripeEventId_category: { stripeEventId: llave, category: 'WATCHDOG_OVERPAYMENT' } } })
+const porLlave = (llave: string) => prisma.moneyAnomaly.findFirst({ where: { stripeEventId: llave } })
 
 async function casoGuardado(n: string, data: Partial<Prisma.MoneyAnomalyUncheckedCreateInput> = {}) {
   return prisma.moneyAnomaly.create({
     data: {
-      category: 'WATCHDOG_OVERPAYMENT',
+      category: 'WATCHDOG_NEGATIVE_TOTAL',
       stripeEventId: `vigilante:${fixture}-orden-${n}:p1`,
       venueId,
       amount: '50.00',
@@ -359,6 +360,7 @@ describe('De punta a punta: un sobrepago real', () => {
         source: 'TPV',
         status: 'PENDING',
         subtotal: 40,
+        taxAmount: 0,
         total: 40,
       },
     })
