@@ -89,7 +89,6 @@ jest.mock('@/services/launchCampaigns/hybridCampaign.service', () => ({
 // La baja de la seat-cap no es lo que se prueba aquí.
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: jest.fn().mockResolvedValue(undefined),
-  reactivateSeatCapDeactivated: jest.fn().mockResolvedValue(undefined),
 }))
 
 // Mock dependencies

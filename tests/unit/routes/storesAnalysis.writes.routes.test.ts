@@ -543,7 +543,7 @@ describe('PATCH .../team/:staffId/venues — quién sí, y a quién', () => {
     expect(res.status).toBe(200)
     expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
       where: { staffId_venueId: { staffId: 'cajero', venueId: VA } },
-      data: { active: false, pin: null },
+      data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
     expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-org', venueId: VA, organizationId: ORG })])
   })
@@ -590,7 +590,9 @@ describe('PATCH .../team/:staffId/venues — quién sí, y a quién', () => {
     const res = await cambiarSucursales('dueno-org', 'baja', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(expect.objectContaining({ data: { active: false, pin: null } }))
+    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { active: false, pin: null, deactivatedBySeatCap: false } }),
+    )
     expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
   })
 
@@ -694,7 +696,7 @@ describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la pet
     expect(res.status).toBe(200)
     expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
       where: { staffId_venueId: { staffId: 'admin-b', venueId: VB } },
-      data: { active: false, pin: null },
+      data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
   })
 
@@ -906,7 +908,7 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — sólo la dueña d
     expect(res.status).toBe(200)
     expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
       where: { staffId_venueId: { staffId: 'cajero', venueId: VA } },
-      data: { active: false, pin: null },
+      data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
     expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-org', venueId: VA, organizationId: ORG })])
   })
