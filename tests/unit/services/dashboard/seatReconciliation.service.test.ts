@@ -364,7 +364,7 @@ describe('seatReconciliation.service', () => {
       expect(prismaMock.invitation.findMany).not.toHaveBeenCalled()
       const { where } = prismaMock.invitation.updateMany.mock.calls[0][0]
       expect(where).toMatchObject({ venueId: 'venue_1', status: InvitationStatus.PENDING })
-      expect(where.id).toEqual({ notIn: [] })
+      expect(where.id).toBeUndefined()
     })
 
     // 🔴 Codex (3rd audit): a late webhook of an OLD subscription must not wipe the selection of a LATER downgrade

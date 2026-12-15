@@ -15,7 +15,6 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     staffVenue: { count: jest.fn() },
     invitation: { count: jest.fn() },
     // Plan Básico (Task 3): ningún Básico vigente por default → el tope de Gratis.
-    $queryRaw: jest.fn().mockResolvedValue([]), // invitaciones a quien ya está activo aquí: ninguna
     hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }))
@@ -132,12 +131,6 @@ describe('getPendingInvitationCount', () => {
     const where = inviteCount.mock.calls[0][0].where
     expect(where.id).toEqual({ not: 'inv-being-accepted' })
   })
-})
-
-it('la invitación «a todas» de quien ya está activo aquí no ocupa un segundo lugar (hz:fcd47470:D2)', async () => {
-  setup({ exempt: false, tier: null, seats: 1, pending: 2 })
-  ;(prisma as any).$queryRaw.mockResolvedValueOnce([{ id: 'inv-suya', venueId: 'v' }])
-  expect(await canAddSeat('v')).toMatchObject({ active: 1, pending: 1, current: 2 })
 })
 
 describe('canAddSeat', () => {

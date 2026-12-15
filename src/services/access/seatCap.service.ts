@@ -1,7 +1,6 @@
-import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
+import { InvitationStatus, StaffRole, type Prisma } from '@prisma/client'
 import { ventanaDeAccesoWhere } from './ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
-import { utcTs } from '@/utils/sqlDates'
 import { ForbiddenError } from '@/errors/AppError'
 import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 // Imported from the dependency-free module, NOT from basePlan.service: several suites mock
@@ -121,44 +120,15 @@ export async function getActiveSeatCount(venueId: string, db: Prisma.Transaction
  * active seat it's about to become — an off-by-one that wrongly blocks a legitimate accept.
  */
 export async function getPendingInvitationCount(venueId: string, opts: SeatCheckOptions = {}): Promise<number> {
-  const db = opts.db ?? prisma
-  const now = new Date()
-  const pending = await db.invitation.count({
+  return (opts.db ?? prisma).invitation.count({
     where: {
       venueId,
       status: InvitationStatus.PENDING,
-      expiresAt: { gt: now }, // expired-but-pending reserves nothing — never counts
+      expiresAt: { gt: new Date() }, // expired-but-pending reserves nothing — never counts
       role: { not: StaffRole.SUPERADMIN },
       ...(opts.excludeInvitationId ? { id: { not: opts.excludeInvitationId } } : {}),
     },
   })
-  if (pending === 0) return 0
-  return pending - (await invitationsOfActiveMembers(db, [venueId], now, opts.excludeInvitationId)).length
-}
-
-/**
- * Outstanding invitations whose invitee ALREADY holds an active seat at that same venue, per venue: an «a todas las
- * sucursales» invitation to someone who works here reserves nothing here, and counting both charged the same person twice
- * («2 active + 1 pending» of 2, hz:fcd47470:D2). Turn that person off and their invitation counts again, so the total never
- * drops below the people who can end up active.
- *
- * Read AFTER the pending count: what can change in between without the seat-cap lock (a revocation, someone turned off) only
- * makes the total higher. New invitations are written under the lock (inviteTeamMember), so none is subtracted uncounted.
- */
-export async function invitationsOfActiveMembers(
-  db: Prisma.TransactionClient,
-  venueIds: string[],
-  now: Date,
-  excludeInvitationId?: string,
-): Promise<Array<{ id: string; venueId: string }>> {
-  return db.$queryRaw<Array<{ id: string; venueId: string }>>`
-    SELECT i."id", i."venueId" FROM "Invitation" i
-    WHERE i."venueId" = ANY(${venueIds}::text[]) AND i."status" = 'PENDING' AND i."role" <> 'SUPERADMIN'
-      AND i."expiresAt" > ${utcTs(now)}
-      ${excludeInvitationId ? Prisma.sql`AND i."id" <> ${excludeInvitationId}` : Prisma.empty}
-      AND EXISTS (
-        SELECT 1 FROM "StaffVenue" sv JOIN "Staff" s ON s."id" = sv."staffId"
-        WHERE sv."venueId" = i."venueId" AND sv."active" AND sv."role" <> 'SUPERADMIN' AND LOWER(s."email") = LOWER(i."email"))`
 }
 
 /** Options shared by {@link canAddSeat} / {@link assertCanAddSeat}. */
@@ -186,9 +156,7 @@ export async function canAddSeat(
   opts: SeatCheckOptions = {},
 ): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number }> {
   const cap = await getVenueSeatCap(venueId, opts.db)
-  // In this order: someone turned off in between (no lock) is still counted, as active or through their invitation.
-  const active = await getActiveSeatCount(venueId, opts.db)
-  const pending = await getPendingInvitationCount(venueId, opts)
+  const [active, pending] = await Promise.all([getActiveSeatCount(venueId, opts.db), getPendingInvitationCount(venueId, opts)])
   const current = active + pending
   if (cap === null) {
     // Unlimited: always allowed (but still report the breakdown for callers that want it).
@@ -288,17 +256,18 @@ export async function assertCanAddSeatsBulk(
   // 4. Remaining candidates have a finite cap (the Básico's, or FREE_TIER_SEAT_CAP). Count active seats + pending
   //    invites per venue in two grouped queries (same predicates as getActiveSeatCount /
   //    getPendingInvitationCount), then enforce.
-  //    Active first, like canAddSeat.
-  const activeRows = await db.staffVenue.groupBy({
-    by: ['venueId'],
-    where: { venueId: { in: capped }, active: true, role: { not: StaffRole.SUPERADMIN } },
-    _count: { _all: true },
-  })
-  const pendingRows = await db.invitation.groupBy({
-    by: ['venueId'],
-    where: { venueId: { in: capped }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
-    _count: { _all: true },
-  })
+  const [activeRows, pendingRows] = await Promise.all([
+    db.staffVenue.groupBy({
+      by: ['venueId'],
+      where: { venueId: { in: capped }, active: true, role: { not: StaffRole.SUPERADMIN } },
+      _count: { _all: true },
+    }),
+    db.invitation.groupBy({
+      by: ['venueId'],
+      where: { venueId: { in: capped }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
+      _count: { _all: true },
+    }),
+  ])
   const activeByVenue = new Map(activeRows.map(r => [r.venueId, r._count._all]))
   const pendingByVenue = new Map(pendingRows.map(r => [r.venueId, r._count._all]))
 
@@ -318,14 +287,6 @@ export async function assertCanAddSeatsBulk(
         },
       }),
     )
-  }
-
-  // Same rule as getPendingInvitationCount: an invitation to someone already active at that venue reserves nothing there.
-  const withPending = capped.filter(id => pendingByVenue.get(id))
-  if (withPending.length) {
-    for (const { venueId } of await invitationsOfActiveMembers(db, withPending, now, opts.excludeInvitationId)) {
-      pendingByVenue.set(venueId, pendingByVenue.get(venueId)! - 1)
-    }
   }
 
   for (const id of capped) {

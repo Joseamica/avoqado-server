@@ -14,7 +14,6 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     staffVenue: { groupBy: jest.fn() },
     invitation: { groupBy: jest.fn(), count: jest.fn() },
     // Plan Básico (Task 3): ningún Básico vigente por default → el tope de Gratis.
-    $queryRaw: jest.fn().mockResolvedValue([]), // invitaciones a quien ya está activo aquí: ninguna
     hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
     capabilityGrant: { findMany: jest.fn().mockResolvedValue([]) },
   },
