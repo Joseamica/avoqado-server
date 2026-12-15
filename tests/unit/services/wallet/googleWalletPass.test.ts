@@ -29,10 +29,14 @@ jest.mock('@/services/wallet/googleWalletClient', () => ({
   })),
 }))
 jest.mock('jsonwebtoken', () => ({ sign: jest.fn(() => 'JWT-FALSO') }))
+jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({
+  notifyCustomerPassUpdated: jest.fn().mockResolvedValue({ notified: 1 }),
+}))
 
 import { ensureLoyaltyClass, issueGooglePass, buildSaveJwt } from '@/services/wallet/googleWalletPass.service'
 import { prismaMock } from '../../../__helpers__/setup'
 import jwt from 'jsonwebtoken'
+import { notifyCustomerPassUpdated } from '@/services/wallet/notifyPassUpdated.service'
 
 const VENUE = { id: 'v1', name: 'Testarudo Café', logo: null, primaryColor: null, secondaryColor: null }
 
@@ -46,7 +50,6 @@ describe('googleWalletPass', () => {
     prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ stampsRequired: 7, stampRewardLabel: 'Un café gratis' })
     prismaMock.stampCard.findFirst.mockResolvedValue({ stampsEarned: 3, stampsRequired: 7 })
     prismaMock.stampReward.count.mockResolvedValue(0)
-    prismaMock.stampReward.findMany.mockResolvedValue([])
   })
 
   it('crea la clase del negocio si no existe', async () => {
@@ -152,6 +155,8 @@ describe('googleWalletPass', () => {
     expect(prismaMock.walletPassOutbox.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ venueId: 'v1', customerId: 'c1', motivo: 'RELECTURA' }),
     })
+    // Y la cola se despierta ya, como tras un sello (sin esto el barrido tardaba de 1 a 6 minutos).
+    expect(notifyCustomerPassUpdated).toHaveBeenCalledWith('v1', 'c1')
   })
 
   it('409 y el aviso no se guarda: tampoco se da por guardado el id (el siguiente «Guardar» lo vuelve a intentar)', async () => {
@@ -173,6 +178,7 @@ describe('googleWalletPass', () => {
     await issueGooglePass('v1', 'c1')
 
     expect(prismaMock.walletPassOutbox.create).not.toHaveBeenCalled()
+    expect(notifyCustomerPassUpdated).not.toHaveBeenCalled()
   })
 
   it('🔴 idempotente: un pase que ya existe se devuelve, no se crea otro', async () => {

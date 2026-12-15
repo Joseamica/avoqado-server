@@ -878,24 +878,22 @@ export async function getStampCardStatusParaElPase(
   venueId: string,
   customerId: string,
 ): Promise<StampCardStatus & { nextRewardLabel: string }> {
-  const [estado, pendientes] = await Promise.all([
+  const donde = { venueId, customerId, status: StampRewardStatus.PENDING }
+  const [estado, [pendientes, masViejo]] = await Promise.all([
     getStampCardStatus(venueId, customerId),
-    // hz:797e1cc9:D1 · Codex plan r1 · 3 y código r1 · 1: cuántos premios y cuál es el más viejo salen de ESTA lectura, no del
-    // conteo de arriba: si canjean uno entre dos lecturas, el pase diría «2 premios» o un premio que la clienta nunca ganó.
-    // Tope de 50 filas; con 50 o más, el número sale del conteo (Codex código r2 · 3): ahí ya no importa la carrera de un canje.
-    prisma.stampReward.findMany({
-      where: { venueId, customerId, status: StampRewardStatus.PENDING },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { rewardLabel: true },
-      take: 50,
-    }),
+    // hz:797e1cc9:D1 · Codex plan r1 · 3 y código r1-r3: cuántos premios y cuál es el más viejo salen de la MISMA foto de la base
+    // (REPEATABLE READ): si canjean uno entre dos lecturas sueltas, el pase diría un premio de más o uno que nunca ganó.
+    prisma.$transaction(
+      async tx =>
+        Promise.all([
+          tx.stampReward.count({ where: donde }),
+          tx.stampReward.findFirst({ where: donde, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { rewardLabel: true } }),
+        ]),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    ),
   ])
-  const conSiguiente = {
-    ...estado,
-    nextRewardLabel: estado.rewardLabel,
-    pendingRewards: pendientes.length < 50 ? pendientes.length : Math.max(pendientes.length, estado.pendingRewards),
-  }
-  return pendientes.length > 0 ? { ...conSiguiente, rewardLabel: pendientes[0].rewardLabel } : conSiguiente
+  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel, pendingRewards: masViejo ? pendientes : 0 }
+  return masViejo ? { ...conSiguiente, rewardLabel: masViejo.rewardLabel } : conSiguiente
 }
 
 export interface ReverseStampResult {

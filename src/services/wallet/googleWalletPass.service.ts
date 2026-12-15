@@ -10,6 +10,7 @@ import { buildLoyaltyClass, googleClassId } from './googleClassBuilder.service'
 import { buildLoyaltyObject, googleObjectId } from './googleObjectBuilder.service'
 import { googleWalletAvailable, googleWalletCredentials, issuerId, walletBaseUrl, walletClient } from './googleWalletClient'
 import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
+import { notifyCustomerPassUpdated } from './notifyPassUpdated.service'
 
 /**
  * Emisión de la tarjeta de Google — espejo de `walletPass.service.ts` + `issuePass.service.ts`
@@ -168,6 +169,8 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     await tx.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })
     if (yaExistia) await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'RELECTURA' })
   })
+  // Y se despierta la cola ya, como tras un sello (Codex código r3 · 1): sin esto el barrido tardaba de 1 a 6 minutos.
+  if (yaExistia) void notifyCustomerPassUpdated(venueId, customerId)
 
   return { id: pass.id, serialNumber: pass.serialNumber, qrToken: pass.qrToken, googleObjectId: objectId }
 }

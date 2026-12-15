@@ -49,8 +49,6 @@ describe('downloadApplePass', () => {
       qrToken: 'q1',
       authToken: 'a1',
     } as any)
-    // El pase lee los premios pendientes de la clienta (hz:797e1cc9:D1).
-    prismaMock.stampReward.findMany.mockResolvedValue([])
   })
 
   it('responde con el MIME que hace que el iPhone abra Wallet', async () => {
