@@ -136,7 +136,7 @@ describe('getPendingInvitationCount', () => {
 
 it('la invitación «a todas» de quien ya está activo aquí no ocupa un segundo lugar (hz:fcd47470:D2)', async () => {
   setup({ exempt: false, tier: null, seats: 1, pending: 2 })
-  ;(prisma as any).$queryRaw.mockResolvedValueOnce([{ venueId: 'v', n: 1 }])
+  ;(prisma as any).$queryRaw.mockResolvedValueOnce([{ id: 'inv-suya', venueId: 'v' }])
   expect(await canAddSeat('v')).toMatchObject({ active: 1, pending: 1, current: 2 })
 })
 

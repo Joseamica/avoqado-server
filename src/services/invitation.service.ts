@@ -581,7 +581,7 @@ export async function acceptInvitation(
         }
 
         // Derive orgId from venue (preferred) or primary organization (fallback)
-        const orgId = venueId ? await getOrganizationIdFromVenue(venueId) : await getPrimaryOrganizationId(staff.id)
+        const orgId = venueId ? await getOrganizationIdFromVenue(venueId, tx) : await getPrimaryOrganizationId(staff.id, tx)
 
         const tokens = {
           accessToken: venueId ? generateAccessToken(staff.id, orgId, venueId, role) : null,

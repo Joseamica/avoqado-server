@@ -133,7 +133,7 @@ export async function getPendingInvitationCount(venueId: string, opts: SeatCheck
     },
   })
   if (pending === 0) return 0
-  return pending - ((await invitationsOfActiveMembers(db, [venueId], now, opts.excludeInvitationId)).get(venueId) ?? 0)
+  return pending - (await invitationsOfActiveMembers(db, [venueId], now, opts.excludeInvitationId)).length
 }
 
 /**
@@ -141,23 +141,24 @@ export async function getPendingInvitationCount(venueId: string, opts: SeatCheck
  * sucursales» invitation to someone who works here reserves nothing here, and counting both charged the same person twice
  * («2 active + 1 pending» of 2, hz:fcd47470:D2). Turn that person off and their invitation counts again, so the total never
  * drops below the people who can end up active.
+ *
+ * Read AFTER the pending count: what can change in between without the seat-cap lock (a revocation, someone turned off) only
+ * makes the total higher. New invitations are written under the lock (inviteTeamMember), so none is subtracted uncounted.
  */
-async function invitationsOfActiveMembers(
+export async function invitationsOfActiveMembers(
   db: Prisma.TransactionClient,
   venueIds: string[],
   now: Date,
   excludeInvitationId?: string,
-): Promise<Map<string, number>> {
-  const rows = await db.$queryRaw<Array<{ venueId: string; n: number }>>`
-    SELECT i."venueId", COUNT(*)::int AS n FROM "Invitation" i
+): Promise<Array<{ id: string; venueId: string }>> {
+  return db.$queryRaw<Array<{ id: string; venueId: string }>>`
+    SELECT i."id", i."venueId" FROM "Invitation" i
     WHERE i."venueId" = ANY(${venueIds}::text[]) AND i."status" = 'PENDING' AND i."role" <> 'SUPERADMIN'
       AND i."expiresAt" > ${utcTs(now)}
       ${excludeInvitationId ? Prisma.sql`AND i."id" <> ${excludeInvitationId}` : Prisma.empty}
       AND EXISTS (
         SELECT 1 FROM "StaffVenue" sv JOIN "Staff" s ON s."id" = sv."staffId"
-        WHERE sv."venueId" = i."venueId" AND sv."active" AND sv."role" <> 'SUPERADMIN' AND LOWER(s."email") = LOWER(i."email"))
-    GROUP BY i."venueId"`
-  return new Map(rows.map(r => [r.venueId, r.n]))
+        WHERE sv."venueId" = i."venueId" AND sv."active" AND sv."role" <> 'SUPERADMIN' AND LOWER(s."email") = LOWER(i."email"))`
 }
 
 /** Options shared by {@link canAddSeat} / {@link assertCanAddSeat}. */
@@ -185,7 +186,9 @@ export async function canAddSeat(
   opts: SeatCheckOptions = {},
 ): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number }> {
   const cap = await getVenueSeatCap(venueId, opts.db)
-  const [active, pending] = await Promise.all([getActiveSeatCount(venueId, opts.db), getPendingInvitationCount(venueId, opts)])
+  // In this order: someone turned off in between (no lock) is still counted, as active or through their invitation.
+  const active = await getActiveSeatCount(venueId, opts.db)
+  const pending = await getPendingInvitationCount(venueId, opts)
   const current = active + pending
   if (cap === null) {
     // Unlimited: always allowed (but still report the breakdown for callers that want it).
@@ -285,18 +288,17 @@ export async function assertCanAddSeatsBulk(
   // 4. Remaining candidates have a finite cap (the Básico's, or FREE_TIER_SEAT_CAP). Count active seats + pending
   //    invites per venue in two grouped queries (same predicates as getActiveSeatCount /
   //    getPendingInvitationCount), then enforce.
-  const [activeRows, pendingRows] = await Promise.all([
-    db.staffVenue.groupBy({
-      by: ['venueId'],
-      where: { venueId: { in: capped }, active: true, role: { not: StaffRole.SUPERADMIN } },
-      _count: { _all: true },
-    }),
-    db.invitation.groupBy({
-      by: ['venueId'],
-      where: { venueId: { in: capped }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
-      _count: { _all: true },
-    }),
-  ])
+  //    Active first, like canAddSeat.
+  const activeRows = await db.staffVenue.groupBy({
+    by: ['venueId'],
+    where: { venueId: { in: capped }, active: true, role: { not: StaffRole.SUPERADMIN } },
+    _count: { _all: true },
+  })
+  const pendingRows = await db.invitation.groupBy({
+    by: ['venueId'],
+    where: { venueId: { in: capped }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
+    _count: { _all: true },
+  })
   const activeByVenue = new Map(activeRows.map(r => [r.venueId, r._count._all]))
   const pendingByVenue = new Map(pendingRows.map(r => [r.venueId, r._count._all]))
 
@@ -321,8 +323,8 @@ export async function assertCanAddSeatsBulk(
   // Same rule as getPendingInvitationCount: an invitation to someone already active at that venue reserves nothing there.
   const withPending = capped.filter(id => pendingByVenue.get(id))
   if (withPending.length) {
-    for (const [id, n] of await invitationsOfActiveMembers(db, withPending, now, opts.excludeInvitationId)) {
-      pendingByVenue.set(id, pendingByVenue.get(id)! - n)
+    for (const { venueId } of await invitationsOfActiveMembers(db, withPending, now, opts.excludeInvitationId)) {
+      pendingByVenue.set(venueId, pendingByVenue.get(venueId)! - 1)
     }
   }
 

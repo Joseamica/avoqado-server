@@ -6,6 +6,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import { assertCanAddSeatsBulk, canAddSeat, lockSeatCap } from '@/services/access/seatCap.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
 import { asegurarBaseDePrueba, borrarMundoComisiones, crearMundoComisiones, MundoComisiones } from '../commission/_mundoComisiones'
 
@@ -85,4 +86,15 @@ it('una invitación «a todas» a quien ya está activo aquí no ocupa un segund
   // Apagada la persona, su invitación la puede traer de vuelta: el total no baja y no se regala un lugar.
   await apagar(m.owner)
   expect(await canAddSeat(m.venueId)).toMatchObject({ active: 0, pending: 2, current: 2, allowed: false })
+})
+
+it('al quedar en Gratis, la invitación de quien ya está activo ni ocupa el lugar ni se revoca: la de Bea cabe (Codex r1b #3)', async () => {
+  await apagar(m.ana)
+  await apagar(m.bea)
+  const suya = await invitar(await correoDe(m.owner)) // más vieja
+  const deBea = await invitar(await correoDe(m.bea))
+  const deAna = await invitar(await correoDe(m.ana)) // ya no cabe
+  expect(await executeSeatReconciliation(m.venueId)).toBe(0)
+  const estado = async (id: string) => (await prisma.invitation.findUniqueOrThrow({ where: { id }, select: { status: true } })).status
+  expect([await estado(suya.id), await estado(deBea.id), await estado(deAna.id)]).toEqual(['PENDING', 'PENDING', 'REVOKED'])
 })

@@ -35,6 +35,7 @@ import {
   getVenueSeatCap,
   getActiveSeatCount,
   getPendingInvitationCount,
+  invitationsOfActiveMembers,
   lockSeatCap,
 } from '@/services/access/seatCap.service'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
@@ -319,11 +320,15 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
 
     // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
     const seatsLeft = room - Math.min(room, ranked.length)
+    // An «a todas» invitation to someone who stays active here reserves nothing: it neither takes the seat nor is revoked.
+    const ahora = new Date()
+    const deActivos = (await invitationsOfActiveMembers(tx, [venueId], ahora)).map(i => i.id)
     const pendingInvites = {
       venueId,
       status: InvitationStatus.PENDING,
-      expiresAt: { gt: new Date() },
+      expiresAt: { gt: ahora },
       role: { not: StaffRole.SUPERADMIN },
+      id: { notIn: deActivos },
     }
     const stillFit =
       seatsLeft > 0
@@ -335,7 +340,7 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
           })
         : []
     const revoked = await tx.invitation.updateMany({
-      where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: stillFit.map(i => i.id) } } : pendingInvites,
+      where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: [...deActivos, ...stillFit.map(i => i.id)] } } : pendingInvites,
       data: { status: InvitationStatus.REVOKED },
     })
 
@@ -433,7 +438,8 @@ async function quienesVolverian(
   const cap = await getVenueSeatCap(venueId, db)
   let room: number | null = null
   if (cap !== null) {
-    const [active, pending] = await Promise.all([getActiveSeatCount(venueId, db), getPendingInvitationCount(venueId, { db })])
+    const active = await getActiveSeatCount(venueId, db)
+    const pending = await getPendingInvitationCount(venueId, { db })
     room = Math.max(0, cap - active - pending)
   }
   if (room === 0) return { cap, room, ids: [], people: [] }

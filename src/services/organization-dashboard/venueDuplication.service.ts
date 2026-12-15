@@ -129,14 +129,14 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
           data: { path: ['idempotencyKey'], equals: idempotencyKey },
         },
         orderBy: { createdAt: 'desc' },
-        select: { entityId: true },
+        select: { entityId: true, data: true },
       })
       if (previa?.entityId) {
         const hecha = await tx.venue.findFirst({
           where: { id: previa.entityId, organizationId: orgId },
           select: { id: true, slug: true, name: true },
         })
-        if (hecha) return { venue: hecha, modelo: null, apagadas: await contarApagadas(tx, hecha.id) }
+        if (hecha) return { venue: hecha, modelo: null, apagadas: (previa.data as { seatCapSuspended?: number }).seatCapSuspended ?? 0 }
       }
 
       if (!(await new ModuleService(tx as unknown as PrismaClient).isModuleEnabledForOrganization(orgId, MODULE_CODES.VENUE_DUPLICATION))) {
@@ -246,8 +246,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       })
 
       await copiarConfiguracion(tx, modelo.id, venue.id)
-      await copiarGente(tx, orgId, modelo.id, venue.id, supervisor.id, actorStaffId)
-      const apagadas = await contarApagadas(tx, venue.id)
+      const apagadas = await copiarGente(tx, orgId, modelo.id, venue.id, supervisor.id, actorStaffId)
 
       // Esperada y sin try/catch: es la llave del reintento; si falla, la tienda no queda.
       await tx.activityLog.create({
@@ -274,9 +273,6 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
     seatCapSuspended: resultado.apagadas,
   }
 }
-
-const contarApagadas = (tx: Prisma.TransactionClient, venueId: string) =>
-  tx.staffVenue.count({ where: { venueId, active: false, deactivatedBySeatCap: true } })
 
 const slugTomado = (e: unknown) =>
   (e as { code?: string }).code === 'P2002' && String((e as { meta?: { target?: unknown } }).meta?.target ?? '').includes('slug')
@@ -362,7 +358,7 @@ async function copiarConfiguracion(tx: Prisma.TransactionClient, desde: string, 
     })
 }
 
-/** OWNER/ADMIN activos de la modelo que siguen activos en la organización, con su PermissionSet clonado; más el supervisor. */
+/** OWNER/ADMIN activos de la modelo que siguen activos en la organización, con su PermissionSet clonado; más el supervisor. Devuelve a cuántos apagó el tope. */
 async function copiarGente(
   tx: Prisma.TransactionClient,
   orgId: string,
@@ -370,7 +366,7 @@ async function copiarGente(
   hacia: string,
   supervisorId: string,
   actorId: string,
-): Promise<void> {
+): Promise<number> {
   const filas = await tx.staffVenue.findMany({
     where: {
       venueId: desde,
@@ -415,20 +411,23 @@ async function copiarGente(
   }
   // Si el supervisor ya entra como OWNER/ADMIN, se queda con ese rol.
   if (!data.some(f => f.staffId === supervisorId)) data.push({ staffId: supervisorId, venueId: hacia, role: StaffRole.MANAGER })
-  await tx.staffVenue.createMany({ data: await apagarAQuienNoCabe(tx, hacia, data, supervisorId) })
+  const filasNuevas = await apagarAQuienNoCabe(tx, hacia, data, { supervisorId, actorId })
+  await tx.staffVenue.createMany({ data: filasNuevas })
+  return filasNuevas.filter(f => f.active === false).length
 }
 
 /**
- * El tope de usuarios de la tienda nueva (hz:fcd47470:D1). La regla de siempre al quedar en Gratis (`executeSeatReconciliation`,
- * founder 27-sep): nadie se pierde; quien no cabe queda apagado con la marca del tope y la dueña lo prende en Equipo cuando haya
- * lugar. OWNER siempre se queda; luego lo elegido a mano (el supervisor de la ventana); luego quien entró más recientemente.
+ * El tope de usuarios de la tienda nueva (hz:fcd47470:D1), con la regla de `executeSeatReconciliation` (founder, 27-sep): nadie se
+ * pierde; quien no cabe queda apagado con la marca del tope y la dueña lo prende en Equipo cuando haya lugar. Orden: la dueña que la
+ * crea, el supervisor que eligió, las demás OWNER, y luego quien entró más recientemente. Aquí sí se corta a una OWNER que no
+ * cabe: la tienda es nueva (no pierde nada que tuviera) y quien la crea, o el supervisor y una OWNER, siempre entran.
  * Sin `lockSeatCap`: la tienda nace en esta transacción y nadie más la ve. El tope se lee con `tx` por lo mismo.
  */
 async function apagarAQuienNoCabe(
   tx: Prisma.TransactionClient,
   venueId: string,
   data: Prisma.StaffVenueCreateManyInput[],
-  supervisorId: string,
+  quien: { supervisorId: string; actorId: string },
 ): Promise<Prisma.StaffVenueCreateManyInput[]> {
   const tope = await getVenueSeatCap(venueId, tx)
   if (tope === null || data.length <= tope) return data
@@ -437,20 +436,20 @@ async function apagarAQuienNoCabe(
     select: { id: true, lastLoginAt: true },
     take: data.length,
   })
-  const entro = new Map(entradas.map(p => [p.id, p.lastLoginAt?.getTime() ?? -Infinity]))
-  const duenas = data.filter(f => f.role === StaffRole.OWNER)
-  const demas = data
-    .filter(f => f.role !== StaffRole.OWNER)
-    .sort(
-      (a, b) =>
-        Number(b.staffId === supervisorId) - Number(a.staffId === supervisorId) ||
-        // Dos que nunca entraron: -Infinity - -Infinity es NaN (falso) y decide el id.
-        entro.get(b.staffId)! - entro.get(a.staffId)! ||
-        a.staffId.localeCompare(b.staffId),
-    )
-  const lugares = Math.max(0, tope - duenas.length)
+  const entro = new Map(entradas.map(p => [p.id, p.lastLoginAt?.getTime() ?? 0]))
+  const lugar = (f: Prisma.StaffVenueCreateManyInput) =>
+    f.role === StaffRole.OWNER && f.staffId === quien.actorId
+      ? 0
+      : f.staffId === quien.supervisorId
+        ? 1
+        : f.role === StaffRole.OWNER
+          ? 2
+          : 3
+  const enOrden = [...data].sort(
+    (a, b) => lugar(a) - lugar(b) || entro.get(b.staffId)! - entro.get(a.staffId)! || a.staffId.localeCompare(b.staffId),
+  )
   const ahora = new Date()
-  return [...duenas, ...demas.map((f, i) => (i < lugares ? f : { ...f, active: false, endDate: ahora, deactivatedBySeatCap: true }))]
+  return enOrden.map((f, i) => (i < tope ? f : { ...f, active: false, endDate: ahora, deactivatedBySeatCap: true }))
 }
 
 /** Después del commit; nunca lanza (patrón de `notifySuperadminsNewKycSubmission`). */

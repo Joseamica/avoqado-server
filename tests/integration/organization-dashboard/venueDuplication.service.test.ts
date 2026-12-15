@@ -542,11 +542,29 @@ describe('duplicateVenue — tope de usuarios del plan (hz:fcd47470:D1)', () => 
     expect(e[modelo.nunca]).toMatchObject({ role: 'ADMIN', active: false, deactivatedBySeatCap: true, pin: '7001' })
     expect(e[modelo.nunca].endDate).toBeInstanceOf(Date)
     expect(hecha.seatCapSuspended).toBe(2)
-    // El reintento de la misma ventana dice lo mismo, y la dueña los ve en «Volver a activarlas».
-    expect(await duplicateVenue(input)).toEqual(hecha)
+    // La dueña los ve en «Volver a activarlas».
     expect((await getVenueSeatStatus(hecha.venueId)).suspendedByCap.total).toBe(2)
     const bitacora = await prisma.activityLog.findFirstOrThrow({ where: { action: 'VENUE_DUPLICATED', entityId: hecha.venueId } })
     expect(bitacora.data).toMatchObject({ seatCapSuspended: 2 })
+    // La misma llave dice lo mismo, aunque mientras tanto ya haya vuelto alguien (Codex r1a #2).
+    await prisma.staffVenue.updateMany({
+      where: { venueId: hecha.venueId, staffId: modelo.nunca },
+      data: { active: true, deactivatedBySeatCap: false },
+    })
+    expect(await duplicateVenue(input)).toEqual(hecha)
+  })
+
+  it('🔴 tres dueñas: quien la crea y el supervisor entran; nunca más activos que el tope (Codex r1a #1)', async () => {
+    const modelo = await modeloGratis()
+    for (const k of ['duenaB', 'duenaC']) {
+      const clave = `${k}${n}`
+      await staff(clave, ORG_A, 'ADMIN')
+      await prisma.staffVenue.create({ data: { staffId: s[clave], venueId: modelo.id, role: 'OWNER' } })
+    }
+    const { venueId, seatCapSuspended } = await duplicateVenue(entrada({ templateVenueId: modelo.id }))
+    const activos = Object.values(await equipo(venueId)).filter(f => f.active)
+    expect(activos.map(f => f.staffId).sort()).toEqual([s.owner, s.supervisor].sort())
+    expect(seatCapSuspended).toBe(4)
   })
 
   it('sin dueña en la tienda nueva (la crea un superadmin): el supervisor y el administrador que entró más recientemente', async () => {

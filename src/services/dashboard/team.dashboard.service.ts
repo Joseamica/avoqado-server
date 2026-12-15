@@ -619,11 +619,6 @@ export async function inviteTeamMember(
     where: { email },
   })
 
-  // Whether this email invite, on accept, would ADD a brand-new active seat at THIS venue.
-  // False when the staff is already an ACTIVE member here (re-invite to add OTHER venues via
-  // inviteToAllVenues) — those don't consume a new seat, so the seat cap must not block them.
-  let addsNewSeatAtThisVenue = !isTPVOnly
-
   if (staff && !isTPVOnly) {
     // Check if already assigned to this venue
     const existingStaffVenue = await prisma.staffVenue.findUnique({
@@ -634,11 +629,6 @@ export async function inviteTeamMember(
         },
       },
     })
-
-    // Already an active member here → re-invite (only valid with inviteToAllVenues) adds no seat.
-    if (existingStaffVenue && existingStaffVenue.active) {
-      addsNewSeatAtThisVenue = false
-    }
 
     // Allow if inviteToAllVenues is true - we'll update their role and add to other venues
     // Otherwise block if they're already an active member
@@ -679,10 +669,14 @@ export async function inviteTeamMember(
     // seats and accepting invitations (final review #8): neither can take the seat this one counted.
     // A TPV-only add is a brand-new person here too: its (PENDING) invitation row reserves the seat, so it is counted
     // and inserted under the same lock (r2 #8); a full venue is refused before any row is left behind.
-    if (addsNewSeatAtThisVenue || isTPVOnly) {
-      await lockSeatCap(tx, [venueId])
-      await assertCanAddSeat(venueId, { db: tx })
-    }
+    // ALWAYS under the lock, also the re-invite that adds no seat: whoever is counting must not see it appear halfway, and
+    // «already active here» is decided under it (hz:fcd47470:D2, Codex r1).
+    await lockSeatCap(tx, [venueId])
+    const yaActivaAqui =
+      !!staff &&
+      !isTPVOnly &&
+      (await tx.staffVenue.findUnique({ where: { staffId_venueId: { staffId: staff.id, venueId } }, select: { active: true } }))?.active
+    if (!yaActivaAqui) await assertCanAddSeat(venueId, { db: tx })
     return tx.invitation.create({
       data: {
         email,
