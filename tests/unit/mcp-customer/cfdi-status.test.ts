@@ -37,11 +37,6 @@ jest.mock('@/services/fiscal/confirmarContratoDePrecio.service', () => ({
 jest.mock('@/services/access/access.service', () => ({ hasPermission: jest.fn(() => true) }))
 jest.mock('@/services/access/basePlan.service', () => ({ venuesWithFeatureAccess: jest.fn(async () => new Set(['v1'])) }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
-// hz:0f68e878:D1: el conteo de productos con la clave genérica es accesorio y tiene sus pruebas en send-cfdi-email.test.ts.
-jest.mock('@/services/fiscal/productosSinClaveSat', () => ({
-  conteoSinClaveSatPorSucursal: jest.fn(async () => new Map()),
-  productosSinClaveSat: jest.fn(async () => ({ total: 0, enSuFicha: { total: 0, productos: [] }, categorias: [], sugerencia: null })),
-}))
 jest.mock('@/mcp/guard', () => ({ createGuard: () => ({ venueFilter: jest.fn(), requirePermission: jest.fn() }) }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
