@@ -1084,7 +1084,7 @@ router.post('/team/:staffId/venues/:venueId/pin/mostrar', orgTeamMemberAccess, a
     if (!ficha) {
       return res
         .status(404)
-        .json({ success: false, error: 'not_found', message: 'Esta persona no tiene ficha en esa sucursal de tu organización.' })
+        .json({ success: false, error: 'not_found', message: 'Esta persona no tiene ficha en esa sucursal de tu negocio.' })
     }
     if (!ficha.pin) return res.json({ success: true, data: { pin: null } })
 

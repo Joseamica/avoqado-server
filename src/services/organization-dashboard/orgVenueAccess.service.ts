@@ -38,7 +38,7 @@ const conservarSuPin =
     const sedes = [...new Set([venueId, ...(sourceVenueId ? [sourceVenueId] : [])])]
     const suyas = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "Venue" WHERE id IN (${Prisma.join(sedes)}) AND "organizationId" = ${orgId} ORDER BY id FOR KEY SHARE`
-    if (suyas.length !== sedes.length) throw new ForbiddenError('La sucursal no pertenece a esta organización')
+    if (suyas.length !== sedes.length) throw new ForbiddenError('La sucursal no pertenece a este negocio')
 
     const ids = grants.filter(g => !g.pin).map(g => g.staffId)
     if (ids.length === 0) return grants
