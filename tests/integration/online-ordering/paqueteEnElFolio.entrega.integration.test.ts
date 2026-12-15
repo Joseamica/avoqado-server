@@ -696,6 +696,22 @@ describe('16 · barrido nocturno (`giftCardReconciliation.job.ts`, pasada de paq
   })
 })
 
+it('entregar cierra sólo el caso retenido de ese negocio', async () => {
+  const f = await folio()
+  await prisma.moneyAnomaly.create({
+    data: {
+      category: CREDIT_PACK_LINE_HELD,
+      stripeEventId: `order-item:${f.lineas[0]}`,
+      venueId: otroVenueId,
+      expectedState: {},
+      observedState: {},
+    },
+  })
+  await efectivoDelPos(f.orderId, 100_000)
+  expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
+  expect(await retenido(f.lineas[0])).toMatchObject({ venueId: otroVenueId, resolvedAt: null })
+})
+
 describe('17 · efectivo tardío a un folio de «Nadie» vencido', () => {
   it('entrega en la tx del cobro; revivirlo no entrega dos veces', async () => {
     const f = await folio({ vencido: true })

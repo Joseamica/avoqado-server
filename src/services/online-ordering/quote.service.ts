@@ -164,8 +164,9 @@ export async function quoteCart(
   const [products, settings, vendibles] = await Promise.all([
     loadQuotableProducts(venueId, [...new Set(productIds)], now, opts.modoCaja === true),
     getSettings(venueId),
-    // Sin paquetes no se lee nada más. Con paquetes, paquete y renglones de una sola foto de la base (Prisma los lee en dos consultas).
-    packIds.length > 0
+    // Sin paquetes, o sin sesión (ningún paquete se cotiza), no se lee nada más. Si no, paquete y renglones de una sola foto de la base
+    // (Prisma los lee en dos consultas).
+    packIds.length > 0 && opts.customerId
       ? prisma.$transaction(tx => paquetesVendiblesEnTienda(tx, venueId, packIds), {
           isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
         })

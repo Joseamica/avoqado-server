@@ -11,7 +11,13 @@ import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { compItems, applyDiscount, removeOrderItem } from '@/services/tpv/order.tpv.service'
-import { applyCouponCode, applyManualDiscount, applyPredefinedDiscount, getAvailableDiscounts } from '@/services/tpv/discount.tpv.service'
+import {
+  applyAutomaticDiscounts,
+  applyCouponCode,
+  applyManualDiscount,
+  applyPredefinedDiscount,
+  getAvailableDiscounts,
+} from '@/services/tpv/discount.tpv.service'
 import { compOrderItem, compWholeOrder, recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { applyOrderDiscount } from '@/services/mobile/order.mobile.service'
 import { leerReparto } from '@/services/shared/repartoDescuento'
@@ -267,6 +273,39 @@ describe('Paquete en el folio: los descuentos y las cortesías de la caja no toc
     expect(Number(cc.total)).toBe(1000)
     await nadaAlPaquete(c.orderId, c.paqueteId)
     await paqueteIntacto(c.paqueteId)
+  })
+
+  it('lo automático no guarda una fila de $0 ni gasta un uso si lo que no es paquete ya está en $0, igual que una cuenta sin paquete', async () => {
+    const shakeGratis = await descuento('Shake gratis', {
+      type: 'PERCENTAGE',
+      value: 100,
+      scope: 'ITEM',
+      targetItemIds: [shakeProductId],
+      isAutomatic: true,
+      priority: 10,
+    })
+    const diez = await descuento('Diez automático', { type: 'PERCENTAGE', value: 10, isAutomatic: true })
+    const usos = async (id: string) => (await prisma.discount.findUniqueOrThrow({ where: { id } })).currentUses
+    try {
+      for (const conPaquete of [false, true]) {
+        // El primero del lote deja el shake en $0: al segundo ya no le queda nada que rebajar.
+        const enElLote = await folio(conPaquete)
+        const antes = [await usos(shakeGratis.id), await usos(diez.id)]
+        expect((await applyAutomaticDiscounts(venueId, enElLote.orderId, staffVenueId)).applied).toBe(1)
+        expect((await filas(enElLote.orderId)).map(f => [f.name, Number(f.amount)])).toEqual([['Shake gratis', 100]])
+
+        // Y con el shake ya regalado a mano antes del lote: ninguna fila nueva.
+        const yaRegalado = await folio(conPaquete)
+        await compOrderItem({ venueId, orderId: yaRegalado.orderId, itemId: yaRegalado.shakeId, reason: 'Amigos y familia', staffId })
+        expect((await applyAutomaticDiscounts(venueId, yaRegalado.orderId, staffVenueId)).applied).toBe(0)
+        expect(await filas(yaRegalado.orderId)).toEqual([])
+
+        expect([await usos(shakeGratis.id), await usos(diez.id)]).toEqual([antes[0] + 1, antes[1]])
+        for (const f of [enElLote, yaRegalado]) expect(Number((await cuenta(f.orderId)).total)).toBe(conPaquete ? 1000 : 0)
+      }
+    } finally {
+      await prisma.discount.updateMany({ where: { id: { in: [shakeGratis.id, diez.id] } }, data: { active: false } })
+    }
   })
 
   it('compra mínima de $500 del catálogo no se alcanza con el paquete (POS, también tras el recálculo)', async () => {

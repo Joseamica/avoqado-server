@@ -161,7 +161,7 @@ export async function registrarDevolucionPorFuera(p: DevolucionPorFuera): Promis
       const note = `Ya se devolvió por fuera · ${receiptNumber ? `comprobante ${receiptNumber}` : description}`
       /** Sin `bloqueado` a propósito: el escritor vuelve a bloquear y leer el cobro, así el segundo asiento ya cuenta el primero. */
       const asentar = async (a: Pick<WriteRefundInput, 'salesRefundCents' | 'tipRefundCents' | 'refundedItems'>) => {
-        const { refundPaymentId } = await writeRefundInTx(tx, {
+        const { refundPaymentId, saldoReabierto } = await writeRefundInTx(tx, {
           ...a,
           originalPaymentId: paymentId,
           venueId,
@@ -191,6 +191,24 @@ export async function registrarDevolucionPorFuera(p: DevolucionPorFuera): Promis
             },
           },
         })
+        // D19, como `issueRefund`: la cuenta todavía debía y lo devuelto por importe vuelve a deberse. Sin la sesión de vales: un folio de la
+        // tienda nunca nace de una.
+        if (saldoReabierto)
+          await tx.activityLog.create({
+            data: {
+              venueId,
+              staffId,
+              action: 'ORDER_BALANCE_REOPENED_BY_REFUND',
+              entity: 'Order',
+              entityId: orderId,
+              data: {
+                refundPaymentId,
+                reopenedAmount: saldoReabierto.reopenedAmount.toNumber(), // pesos
+                reopenedTipAmount: saldoReabierto.reopenedTipAmount.toNumber(),
+                source: 'EXTERNAL_REFUND',
+              },
+            },
+          })
         return refundPaymentId
       }
       const refundPaymentIds: string[] = []

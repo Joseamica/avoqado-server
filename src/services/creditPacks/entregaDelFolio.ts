@@ -129,6 +129,7 @@ export async function entregarPaquetesSiProcedeEnTx(
     if (entregados.length > 0) {
       await tx.moneyAnomaly.updateMany({
         where: {
+          venueId: p.venueId,
           category: CREDIT_PACK_LINE_HELD,
           stripeEventId: { in: entregados.map(e => `order-item:${e.orderItemId}`) },
           resolvedAt: null,

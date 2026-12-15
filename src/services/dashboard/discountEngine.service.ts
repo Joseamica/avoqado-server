@@ -1368,7 +1368,7 @@ function anunciarDescuentosAplicados(audits: LogActionParams[], nombres: Readonl
  */
 async function applyEvaluatedDiscount(
   tx: TxConReintento,
-  order: Prisma.OrderGetPayload<{ include: { orderDiscounts: true } }>,
+  order: Prisma.OrderGetPayload<{ include: { orderDiscounts: true } }> & { items: Array<{ creditPackId: string | null }> },
   discount: DiscountCalculationResult,
   audits: LogActionParams[],
   appliedById?: string,
@@ -1406,9 +1406,13 @@ async function applyEvaluatedDiscount(
   // pasarse del subtotal y dejar `total` NEGATIVO — enmascarado como cuenta pagada por el
   // Math.max(0,…) de remainingBalance. Recortamos contra lo que queda por descontar.
   // Ver `applyManualDiscount` (misma defensa) y la memoria descuento-manual-acumula-sin-tope.
+  // hz:433063d4:D18: con paquete, lo que queda es lo que no es paquete: con eso ya en $0, el lote guardaba una fila de $0 y gastaba un uso.
   const subtotal = Number(order.subtotal)
   const alreadyDiscounted = Number(order.discountAmount)
-  const remainingDiscountable = Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100
+  const remainingDiscountable = libreSinPaquete(
+    Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100,
+    order.items?.some(esRenglonDePaquete) ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null,
+  )
 
   if (remainingDiscountable <= 0) {
     return {
@@ -1836,7 +1840,10 @@ export async function aplicarDescuentosDelMotorEnTx(
       continue
     }
 
-    const current = await tx.order.findUnique({ where: { id: orderId, venueId: order.venueId }, include: { orderDiscounts: true } })
+    const current = await tx.order.findUnique({
+      where: { id: orderId, venueId: order.venueId },
+      include: { orderDiscounts: true, items: CON_PAQUETE },
+    })
     if (!current) throw new NotFoundError('Order not found')
     // hz:b269897f:D16: cada uno con mínimo se mide contra lo que dejó el anterior del lote (la cuenta releída bajo el mismo candado),
     // como si la CAJERA los pusiera uno por uno; si ya no llega, no se pone.

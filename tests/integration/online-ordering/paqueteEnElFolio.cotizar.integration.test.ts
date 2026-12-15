@@ -220,6 +220,19 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     expect(q.packs).toEqual([])
   })
 
+  it('sin sesión no lee los paquetes ni abre su transacción; con sesión, una', async () => {
+    const abrir = jest.spyOn(prisma, '$transaction')
+    try {
+      const sinSesion = await quoteCart(venueId!, [{ creditPackId: packId, quantity: 1 }])
+      expect(sinSesion.issues.map(i => i.code)).toEqual(['PACK_NEEDS_SESSION'])
+      expect(abrir).not.toHaveBeenCalled()
+      expect((await quoteCart(venueId!, [{ creditPackId: packId, quantity: 1 }], { customerId })).ok).toBe(true)
+      expect(abrir).toHaveBeenCalledTimes(1)
+    } finally {
+      abrir.mockRestore()
+    }
+  })
+
   it('tienda en «Mi equipo» → PACK_NADIE_ONLY', async () => {
     await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { requiresAcceptance: true } })
     try {

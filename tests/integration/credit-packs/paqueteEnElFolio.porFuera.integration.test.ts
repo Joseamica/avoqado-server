@@ -169,7 +169,7 @@ async function todo(f: Folio) {
     llaves: await prisma.idempotencyRequest.count({ where: { organizationId: orgId } }),
     efectos: await prisma.paymentEffect.count({ where: { venueId } }),
     bitacora: await prisma.activityLog.count({
-      where: { venueId, action: { in: ['REFUND_CREATED', 'CREDIT_PACK_PURCHASE_REFUNDED'] } },
+      where: { venueId, action: { in: ['REFUND_CREATED', 'CREDIT_PACK_PURCHASE_REFUNDED', 'ORDER_BALANCE_REOPENED_BY_REFUND'] } },
     }),
     compras: await prisma.creditPackPurchase.findMany({
       where: { orderItemId: { in: f.lineas } },
@@ -331,6 +331,36 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
     const { refundPaymentIds } = bien(await capturar(f, { loDemas: 10000 }))
     expect(refundPaymentIds).toHaveLength(1)
     expect((await compraDe(f.linea))!.status).toBe('ACTIVE')
+  })
+
+  it('la cuenta volvió a deber después de entregar el paquete: «Lo demás» se vuelve a deber y la bitácora lo dice; con la cuenta pagada, no', async () => {
+    const reabiertos = (f: Folio) =>
+      prisma.activityLog.findMany({
+        where: { venueId: t.venueId, action: 'ORDER_BALANCE_REOPENED_BY_REFUND', entityId: f.orderId },
+        take: 5,
+      })
+    const pagada = await t.folio({ shake: true, cobros: [tarjeta(1100, { tipAmount: D(40) })] })
+    bien(await capturar(pagada, { loDemas: 5000, propina: 2000 }))
+    expect(await reabiertos(pagada)).toEqual([])
+
+    // A la cuenta ya entregada se le agregó algo de $100: dice PARTIAL y debe $100.
+    const f = await t.folio({ shake: true, cobros: [tarjeta(1100, { tipAmount: D(40) })] })
+    await prisma.orderItem.create({
+      data: { orderId: f.orderId, productName: 'Otro shake', quantity: 1, unitPrice: D(100), taxAmount: D(0), total: D(100) },
+    })
+    await prisma.order.update({
+      where: { id: f.orderId },
+      data: { subtotal: D(1200), total: D(1200), remainingBalance: D(100), paymentStatus: 'PARTIAL', status: 'CONFIRMED' },
+    })
+    const { refundPaymentIds } = bien(await capturar(f, { loDemas: 5000, propina: 2000 }))
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: f.orderId } })).toMatchObject({ remainingBalance: D(150) })
+    expect(await reabiertos(f)).toEqual([
+      expect.objectContaining({
+        staffId: t.staffId,
+        entity: 'Order',
+        data: { refundPaymentId: refundPaymentIds[0], reopenedAmount: 50, reopenedTipAmount: 20, source: 'EXTERNAL_REFUND' },
+      }),
+    ])
   })
 
   it('con los escritores reales (puerta, captura, TPV), un segundo «Devolver más» incluido: deLaPuerta true sólo en los de la puerta y la captura', async () => {
