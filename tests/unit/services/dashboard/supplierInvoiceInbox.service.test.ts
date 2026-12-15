@@ -26,6 +26,11 @@ describe('facturas de compras: páginas y totales', () => {
     expect(where.AND[1].OR[0]).toEqual({ emisorNombre: { contains: 'Café', mode: 'insensitive' } })
     expect(prismaMock.purchaseOrderInvoice.count).toHaveBeenCalledWith({ where })
   })
+  it('cada línea trae cuánto quedó pedido de su renglón: uno cerrado en 0 ya no se pinta «Casado» (hz:5e629f81:D1, Codex r5 #4)', async () => {
+    await getSupplierInvoiceInbox('venue', 1, 20)
+    const lineas = prismaMock.purchaseOrderInvoice.findMany.mock.calls[0][0].include.lines
+    expect(lineas.include.purchaseOrderItem).toEqual({ select: { quantityOrdered: true } })
+  })
   it('catálogo de insumos: página pequeña, total independiente y búsqueda', async () => {
     const page = await getInvoiceInventoryCatalog('venue', 'RAW', 2, 25, 'harina')
     expect(page.total).toBe(150)

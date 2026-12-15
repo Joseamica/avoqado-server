@@ -82,6 +82,7 @@ import {
   PurchaseOrderIdParamsSchema,
   YaPedidoQuerySchema,
   UpdatePurchaseOrderFeesSchema,
+  CerrarLoQueFaltaSchema,
   UpdatePurchaseOrderItemStatusSchema,
   ReceiveAllItemsSchema,
   ReceiveNoItemsSchema,
@@ -1187,6 +1188,13 @@ router.post(
  *     summary: Cancel a purchase order
  */
 router.post('/purchase-orders/:purchaseOrderId/cancel', checkPermission('inventory:update'), purchaseOrderController.cancelPurchaseOrder)
+// «Cerrar lo que falta» (hz:5e629f81:D1): el mismo permiso que «Cancelar orden», que es lo que reemplaza en una orden con mercancía.
+router.post(
+  '/purchase-orders/:purchaseOrderId/close-remaining',
+  checkPermission('inventory:update'),
+  validateRequest(CerrarLoQueFaltaSchema),
+  purchaseOrderController.cerrarLoQueFalta,
+)
 
 /**
  * @openapi
