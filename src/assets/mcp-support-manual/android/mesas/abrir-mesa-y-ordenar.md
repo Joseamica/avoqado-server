@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 10e884e4fde0532371315791db7825e759e08dc1
 keywords:
   - abrir mesa
   - tomar la orden
@@ -37,7 +37,7 @@ keywords:
 ## Problemas frecuentes
 
 - *Pagar* no responde mientras haya productos sin enviar: toca primero *Enviar*.
-- Si al salir aparece «Artículos sin enviar», *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
+- Si al salir aparece «Productos sin enviar», *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
 - Una mesa reservada no se abre aquí: se abre desde el check-in de su reservación.
 - Si aparece «… está atendiendo esta mesa en otro dispositivo», otro aparato ya tiene esa mesa: aquí no se abre.
 - Si aparece «Mesa de … — solo lectura», la mesa es de otro mesero: pídele a él que agregue los productos.

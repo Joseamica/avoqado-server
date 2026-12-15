@@ -1,7 +1,7 @@
 {
   "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "893df2a8d057c942071e6d66c12cc135cf0e807c",
+  "sourceRef": "10e884e4fde0532371315791db7825e759e08dc1",
   "version": "2.25.77-escritorio",
   "pasos": [
     {
@@ -127,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
-      "linea": 89,
+      "linea": 85,
       "cita": "text = \"La cámara no está disponible en Windows todavía. Escribe el código o usa un lector USB.\","
     },
     {
@@ -139,13 +139,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 544,
+      "linea": 546,
       "cita": "IdentificarTarjetaSheet(venue, viewModel.ajustesDelSaldo(),"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 554,
+      "linea": 556,
       "cita": "} else MontoConSaldoSheet(tarjeta"
     },
     {

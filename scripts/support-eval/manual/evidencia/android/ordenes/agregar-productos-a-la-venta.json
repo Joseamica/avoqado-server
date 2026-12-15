@@ -1,7 +1,7 @@
 {
   "pagina": "android/ordenes/agregar-productos-a-la-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "213a69c21bac6cddb6fd64338567ddc203442939",
+  "sourceRef": "10e884e4fde0532371315791db7825e759e08dc1",
   "version": "2.25.42",
   "pasos": [
     {
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 120,
+      "linea": 125,
       "cita": "PRODUCTS(\"Todos los productos\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2850,
+      "linea": 2950,
       "cita": "else -> cartViewModel.addProduct(product)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3342,
+      "linea": 3452,
       "cita": "text = \"Buscar\","
     },
     {
@@ -43,19 +43,19 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3384,
+      "linea": 3494,
       "cita": "contentDescription = \"Escanear código de barras\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 825,
+      "linea": 847,
       "cita": "onBarcodeScan = { showBarcodeScanner = true },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2849,
+      "linea": 2949,
       "cita": "product.hasModifiers -> onSelectForDetail(product)"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2848,
+      "linea": 2948,
       "cita": "product.soldByWeight -> onSelectForWeight(product)"
     },
     {

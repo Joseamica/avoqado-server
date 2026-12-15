@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
 versionMin: 2.25.4
 sourceRepo: avoqado-android
-sourceRef: 213a69c21bac6cddb6fd64338567ddc203442939
+sourceRef: 10e884e4fde0532371315791db7825e759e08dc1
 keywords:
   - agregar producto
   - tomar la orden
@@ -40,7 +40,7 @@ Se hace en *Cobrar*. Los productos se cargan con el permiso de ver el menú; sin
 3. Para leer su código de barras, toca el botón *Escanear código de barras*.
 4. Si el producto tiene opciones, elígelas y toca *Agregar al carrito*; los grupos que dicen *Requerido* no se pueden dejar vacíos.
    Si un grupo trae *−* y *+* en cada opción, la misma opción se puede elegir varias veces (por ejemplo, 2 de cochinita y 1 de papa): toca *+* las veces que la quieras y *−* para quitar una. Cada vez cuenta para el *Requerido* y se cobra a su precio; el *+* se apaga al llegar al máximo del grupo o al tope de esa opción.
-   Para una indicación de una sola parte (por ejemplo, «sin cebolla» sólo al consomé del paquete), toca *+ Nota* debajo de esa opción ya elegida, escríbela y toca *Guardar nota*. Sale en la cocina y en la comanda debajo de esa parte; si la opción va varias veces, la nota es para todas. Para cambiarla, toca la nota; *Eliminar* la quita. Para todo el producto usa *Nota del artículo*.
+   Para una indicación de una sola parte (por ejemplo, «sin cebolla» sólo al consomé del paquete), toca *+ Nota* debajo de esa opción ya elegida, escríbela y toca *Guardar nota*. Sale en la cocina y en la comanda debajo de esa parte; si la opción va varias veces, la nota es para todas. Para cambiarla, toca la nota; *Eliminar* la quita. Para todo el producto usa *Nota del producto* (en versiones anteriores, *Nota del artículo*).
 5. Si el producto dice cuántas variantes tiene, tócalo, elige una opción de cada grupo y toca *Agregar al carrito*.
 6. Si se vende por peso, ponlo en la báscula o escribe el *Peso (kg)* (con báscula, toca antes *Capturar manualmente*), y toca *Agregar*.
 

@@ -1,13 +1,13 @@
 {
   "pagina": "android/lealtad/premio-dice-agrega-producto",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17",
+  "sourceRef": "10e884e4fde0532371315791db7825e759e08dc1",
   "version": "2.25.67",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1129,
+      "linea": 1141,
       "cita": "Text(text = faltante"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 419,
+      "linea": 424,
       "cita": "else -> \"Se calcula al cobrar\""
     },
     {
@@ -31,13 +31,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 1133,
+      "linea": 1172,
       "cita": "message = \"Revisa el premio\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2579,
+      "linea": 2646,
       "cita": "message = \"Revisa el premio\""
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt",
-      "linea": 172,
+      "linea": 200,
       "cita": "DesenlaceDeCobro.Rechazado(TextosDeTarjetas.premioCambio(premioAhora)"
     },
     {
@@ -67,13 +67,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4157,
+      "linea": 4509,
       "cita": "stampRewardExpectedZeroExplicit=true"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1137,
+      "linea": 1149,
       "cita": "contentDescription = \"Quitar premio\""
     }
   ],

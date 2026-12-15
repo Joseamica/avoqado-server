@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/recibir-mercancia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17",
+  "sourceRef": "10e884e4fde0532371315791db7825e759e08dc1",
   "version": "sin publicar; sale en 2.25.78 o después",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 79,
+      "linea": 81,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 603,
+      "linea": 638,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Stock recibido!\", proveedor?.takeIf { it.isNotBlank() })"
     },
     {

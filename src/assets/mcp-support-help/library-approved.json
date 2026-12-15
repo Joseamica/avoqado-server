@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T23:00:08.523Z",
-  "approvedHash": "0d68265462b4bfd980d69e09903088c61c8b76fed77caa469c2e2777da44be5f",
+  "approvedAt": "2026-12-15T03:27:02.692Z",
+  "approvedHash": "b59dc64ad2738d936d2f3e78d1fcc12d759c876a56422669e72bfcfc14438b2e",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -101,7 +101,7 @@
       ]
     },
     "android/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "8a388dffee478fc45c804add5c4f26554e9bbffd70517600e109855fcfcd2f56",
+      "sha256": "ef3158bcdd7e500346e700b9a45b568eb593bd259d063b035c292a3c15fe9aec",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -132,7 +132,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "9c27d9a28242eae797475f79e7faf7d4377e573781570324d6fefc518b2ce3f2",
+      "sha256": "44042a153e423d64a43f642b8a0ac216b156a0c708470db0fb38ba1fa724c40a",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -168,7 +168,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "48572292b9a19ea3ec47903b590c89beb705fda71d6985037247ae9806ca53eb",
+      "sha256": "dcc24a2024340c5a2fbfee819695b80b4a0cb4fffda976325844388c506ddc83",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -198,7 +198,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-mercancia": {
-      "sha256": "13a25a45bbd918080da985966349b8deddb81cd397901bacee36cd6404ea3645",
+      "sha256": "41eba4806784b988771111a3e73ece6bbfa13d955c1214f3ba7df28b5fda0c6f",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -216,13 +216,13 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/registrar-merma": {
-      "sha256": "cdcf99aa316fe54f0458fddb22496feb41e3a7271cbddfbdde12bc3635e61906",
+      "sha256": "10fde65cddce085777c1345c204c5429c113713692ad9b5c300d65342eb2b923",
       "requiredPermissions": [
         "inventory:log-waste"
       ]
     },
     "android/inventario/transferencias": {
-      "sha256": "5a2239f802341e3ca9adb402118de248ecf26814ced218f21bb318ffa0cbd329",
+      "sha256": "b412ae8a75f9dbedf4a61aac1338549186223fa167359e90c0f6681ecab334b9",
       "requiredPermissions": [
         "inventory:create"
       ],
@@ -257,7 +257,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "785fb5a74cff79a421f335cd093e7d72701f745ce3443641a095608328ffd317",
+      "sha256": "718394bfda23b03a4f1360d7f98ee2cd3d943951100925ee1f7c15c186f00051",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -280,7 +280,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "d355ae4ef462954b705c957979b2194ffbe0c506a9d604f74d8cad2e13f4f6b3",
+      "sha256": "5f030b5004e7d56c85d8a46683f44774b5a8a2ad60b156ad49f1e623bcaa8a39",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -348,13 +348,13 @@
       "gateKind": "FEATURE"
     },
     "android/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "07db732dd9ac2bd68f429166d6f691409dc3707c9cacbacb43e9be52cc600db3",
+      "sha256": "811d5add3a89323efee54902b0fb79e198378564c94425079081a26e8d03b07a",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "android/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "57776d4b87c431cd5d76acff3b0d477c795fca0c33a7cef20df9d2f09567f460",
+      "sha256": "50579910f559950cbbed84dd4f9ee4360dc512e3bbebf7562b6839169dd8a87b",
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
@@ -385,7 +385,7 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "73f8a5e87b50a97b524175785fc8076a50c3983efff0e212244a21a496661c42",
+      "sha256": "6b64bcee142af614f37368901596a2581b6dff8ab9517a49fdbc0ff236f1719c",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -401,7 +401,7 @@
       ]
     },
     "android/reembolsos/reembolsar-venta": {
-      "sha256": "eea39dc373c17f29b771d3380b8ed79e74b53ab04acee43c0f9b6475a2805eb0",
+      "sha256": "3459e7ce02bb8554ab698c74857ad7bc055673439582897ae1515a4010f5ae58",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -483,7 +483,7 @@
       ]
     },
     "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "d6737a41fcfe8744eb09d122c54e0c149c1c3fbbc0d054e3b453be65fcaced61",
+      "sha256": "b3d7388627513f33858ea5bd6d291867add6647c450904db610776c74d771eb3",
       "requiredPermissions": [
         "giftCards:read"
       ]
@@ -1478,7 +1478,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "9bc0036a83e8872f363c2d41d7d0245eb1222083550db16b622203df345f16e4",
+      "sha256": "c4f9883de16685d9b86f22d4c963a6cc329b1b1645fcedede864dc9c1e28245f",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1667,7 +1667,7 @@
       ]
     },
     "windows/cobro/aplicar-cupon-o-promocion": {
-      "sha256": "325d1f32de7931ba9d63b573826c0df124eff0a18790250cacbe289e77040926",
+      "sha256": "1e99efaeac30a25dcbc82dc66695b883e0557c6420c1a9502e424903c777ba55",
       "requiredPermissions": [
         "coupons:redeem",
         "discounts:apply"
@@ -1698,7 +1698,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "b1592e938a19540d6a24f68175414a1893815be403b130c8917fedb5df4fa338",
+      "sha256": "49fcb2d9f555c68c8b3654fe709bde9a1b75c78af37dd440739e0525cc7c11f7",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1734,7 +1734,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "fd6101b42f5b0c447a72e61833c30d17ed069e5773af1a10e663f9fe51fc13a2",
+      "sha256": "de83c0def974f78f5fddebe2f77820e59ed6ad04353cdde770878cfeb0e4d4e1",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1764,7 +1764,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-mercancia": {
-      "sha256": "1feaaf42254a26003c093269e6d9ff1e8fe1a0ec188d61386aa995553a002ab1",
+      "sha256": "4dc35a72c3b8e46914d89ccd323dd3b970435db1ac9deb09fcc404fcd4a213c2",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -1782,13 +1782,13 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/registrar-merma": {
-      "sha256": "215c105b904585a2d6fde1ff456005a4cf80b13047fa50db7f084befbcfab7ce",
+      "sha256": "0322fd4e98a690a5cbf7f814c57c21ca3cfa5d5927827da1ed6190363d041c9c",
       "requiredPermissions": [
         "inventory:log-waste"
       ]
     },
     "windows/inventario/transferencias": {
-      "sha256": "71fd9fa35897beaf61903822f66a67000e3432c79ff48352463114572d915ba9",
+      "sha256": "b78d7bf8b8c8b78ac72cfadc305fa918d2083d4c02ceab579a2aec4695f1d483",
       "requiredPermissions": [
         "inventory:create"
       ],
@@ -1853,7 +1853,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "48d8b65988206ac760d90993e5e32c1614b3bca812ed4d6bab16673d6bc3e72c",
+      "sha256": "6ef45871eae5440533d8e82a891516ac1eb43c0c5c2868efb95b92524d84e42e",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -1903,13 +1903,13 @@
       "gateKind": "FEATURE"
     },
     "windows/ordenes/agregar-productos-a-la-venta": {
-      "sha256": "5e6a69a7aa0626554d639e249c1f410465251450af9be621c7a51ce6c7341f8d",
+      "sha256": "068cf8b6f156fadc4ba04060a1ad8a22c75943bfff33f7fd7fd67fa37be6ac8d",
       "requiredPermissions": [
         "menu:read"
       ]
     },
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
-      "sha256": "e1d57fdb8c7914d2d8dd7dcd80f2153d90f09a399cedbf3775673d15da72fa29",
+      "sha256": "1630de1d350683d3b5005ea46324dc9f8ff8a7f634dbf09c3e3c67e99df0e9c5",
       "requiredPermissions": []
     },
     "windows/personal/bloqueo-de-pantalla": {
@@ -1943,7 +1943,7 @@
       ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "23a519f9106457f6d7833b135408ab6b326f5c7c7e6f90144e927e8abdebe5a0",
+      "sha256": "a78540260e45233362b6c4b370584dc761e29d2f701ac7f079812aaf639a5006",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -1959,7 +1959,7 @@
       ]
     },
     "windows/reembolsos/reembolsar-venta": {
-      "sha256": "e7dabc27cb0246fb07a4cbd3e00807e3893d0bbdca581f35cda443f3ef35d08a",
+      "sha256": "7bf5f76c65d60cd946194984882fe7747bad5b4032b52cbae415b01a7c097385",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -2039,7 +2039,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "5280196ec36a6b77dd52ea9cd67a49cb5467b74d9a40f2298a864fc6e8863ea5",
+      "sha256": "75a89d5f550af33666c0668dd95e81366d16c0cc23aef9db8dcc7120a44bb97c",
       "requiredPermissions": [
         "giftCards:read"
       ]

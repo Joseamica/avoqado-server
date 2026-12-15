@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.70
 sourceRepo: avoqado-android
-sourceRef: cbb8e3620ece246979440e4ddff1691358fb2e17
+sourceRef: 10e884e4fde0532371315791db7825e759e08dc1
 keywords:
   - me regaló otra cosa
   - no le salió el premio
@@ -45,4 +45,4 @@ Es en *Cobrar*, con un premio de sellos ya aplicado (ver «Aplicar el premio de 
 - En «Revisa el premio», «Premio aplicado: −$X.» o «El premio se aplicó por $X, no por $Y.» dicen cuánto descontó al final el sistema.
 - Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.», el sistema calculó otro monto y el premio no se gastó: con tarjeta se cobra el precio completo; en efectivo la caja vuelve a *Cómo paga* con el total real («El total es $T: faltan $F.»).
 - Si el aviso de la tarjeta dice «…pero esta caja no lo puede leer. Avisa a soporte.», ese premio no se puede aplicar desde esta caja: toca *Listo* y cobra sin él; no se gasta.
-- En versiones anteriores a la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el artículo más caro de la venta, aunque no sea el que el negocio eligió («me regaló otra cosa»); lo mismo pasa con un «producto gratis» que el negocio no ligó a un producto. Si el negocio quiere que sólo regale su producto, hay que actualizar la app.
+- En versiones anteriores a la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el producto más caro de la venta, aunque no sea el que el negocio eligió («me regaló otra cosa»); lo mismo pasa con un «producto gratis» que el negocio no ligó a un producto. Si el negocio quiere que sólo regale su producto, hay que actualizar la app.
