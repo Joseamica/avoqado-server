@@ -1,7 +1,7 @@
 {
   "pagina": "android/inventario/crear-orden-de-compra",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac",
+  "sourceRef": "6ad3f12c61f6ff179a392d5a40ef1ae96d009745",
   "version": "2.25.79",
   "pasos": [
     {
@@ -13,43 +13,43 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 87,
+      "linea": 90,
       "cita": "PURCHASE_ORDERS(\"Órdenes de compra\"),"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt",
-      "linea": 106,
+      "linea": 118,
       "cita": "contentDescription = \"Crear orden\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt",
-      "linea": 190,
+      "linea": 202,
       "cita": "text = \"Crear orden de compra\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 216,
+      "linea": 246,
       "cita": "text = \"Proveedor\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 305,
+      "linea": 336,
       "cita": "text = \"+ Agregar artículo\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 370,
+      "linea": 397,
       "cita": "label = { Text(\"Cantidad\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 385,
+      "linea": 408,
       "cita": "label = { Text(\"Costo\") },"
     },
     {
@@ -61,25 +61,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 429,
+      "linea": 452,
       "cita": "LineaDeTotal(\"Total estimado\", estimado.total, fuerte = true)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 258,
+      "linea": 288,
       "cita": "text = \"Fecha esperada de entrega\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 480,
+      "linea": 503,
       "cita": "else -> \"Crear orden\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 777,
+      "linea": 768,
       "cita": "_avisoDeExito.value = AvisoDeExito(\"¡Orden creada!\", alta.proveedor.takeIf { it.isNotBlank() })"
     },
     {
@@ -98,14 +98,14 @@
     {
       "permiso": "inventory:create",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4231
+      "linea": 4299
     }
   ],
   "plan": [
     {
       "featureCode": "INVENTORY_TRACKING",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 172
+      "linea": 173
     },
     {
       "featureCode": "INVENTORY_TRACKING",
@@ -117,12 +117,12 @@
     {
       "afirmacion": "Sin red no queda en cola: «Sin conexión: la orden no se creó» y lo capturado se queda en la hoja",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 787
+      "linea": 794
     },
     {
       "afirmacion": "Si se cayó a medio camino, «Reintentar» manda la misma orden con su llave",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
-      "linea": 783
+      "linea": 793
     },
     {
       "afirmacion": "«No pudimos confirmar la orden…»: el reintento no la repite",
@@ -147,9 +147,14 @@
       "linea": 55
     },
     {
-      "ruta": "«No se pudo completar» con el motivo del rechazo",
+      "ruta": "El motivo de un rechazo sale en la hoja, arriba de «Crear orden»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt",
-      "linea": 180
+      "linea": 484
+    },
+    {
+      "ruta": "Sin permiso al reintentar una orden sin confirmar: «No pudimos confirmar tu primer intento…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt",
+      "linea": 790
     }
   ],
   "aparato": {

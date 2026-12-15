@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: c4cdcac60bf691b779e86f09b230ea5cd5e3a3ac
+sourceRef: 6ad3f12c61f6ff179a392d5a40ef1ae96d009745
 versionMin: 2.25.81
 keywords:
   - crear orden de compra
@@ -47,7 +47,7 @@ keywords:
 - Si un artículo dice «No encontramos este artículo: quítalo de la orden», quítalo con la X y vuelve a agregarlo.
 - Si un artículo dice que se prepara con receta, ese producto no se compra hecho: pide sus insumos.
 - Si sale «No pudimos confirmar la orden. Toca «Reintentar»: no se va a repetir», toca *Reintentar*: aunque la primera sí haya llegado, no se crea dos veces.
-- Si sale «No se pudo completar», lee el motivo: sin permiso para crear en el inventario el servidor la rechaza.
+- Si el servidor no acepta la orden, el motivo sale arriba de *Crear orden* (por ejemplo, que no tienes permiso para crear en el inventario) y lo capturado se queda en la hoja. Si el motivo empieza con «No pudimos confirmar tu primer intento», esa orden pudo haberse creado: con el permiso de vuelta toca *Reintentar*, o revisa la lista antes de armarla otra vez.
 
 ## Sin internet
 
