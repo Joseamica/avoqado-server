@@ -43,7 +43,7 @@ Usa imágenes limpias, con buena resolución y sin texto pequeño que se pierda 
 2. Revisa nombre del local, dirección, ciudad, teléfono, correo y cualquier dato fiscal u operativo disponible en esa pantalla.
 3. Guarda cambios pequeños uno por uno si estás corrigiendo información sensible.
 4. Entra a **Configuración > Información de la sucursal > Contacto e Imágenes**.
-5. Cambia el logo y la portada: cada uno se guarda solo, en ese momento. Para el logo, elige el archivo, acomódalo y toca **Confirmar**: sale «Logo guardado». Para la portada, toca **Subir foto** y elige el archivo (o pega su liga en «Pegar URL en lugar de subir» y toca **Usar esta liga**): sale «Portada guardada». **Quitar** también se aplica al momento.
+5. Cambia el logo y la portada: cada uno se guarda con su propio botón, no con **Guardar**. Para el logo, elige el archivo, acomódalo y toca **Guardar logo**: sale «Logo guardado». Para la portada, toca **Subir foto**, elige el archivo, revisa cómo se ve y toca **Guardar portada** (o **Cancelar** si no era esa): sale «Portada guardada». También puedes pegar su liga en «Pegar URL en lugar de subir» y tocar **Guardar esta liga**. **Quitar** pide confirmar («¿Quitar el logo?») y se aplica al momento.
 6. Revisa que los datos de contacto coincidan con los canales donde el equipo atiende clientes.
 7. Toca **Guardar** para el teléfono, el sitio web, el correo y los colores (el logo y la portada ya quedaron guardados). Valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.
 
