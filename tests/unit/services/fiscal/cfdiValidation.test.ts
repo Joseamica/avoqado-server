@@ -46,7 +46,7 @@ describe('validateBeforeStamp (D1)', () => {
       description: 'Café americano',
       taxes: [{ type: 'IVA' as const, factor: 'Tasa' as const, rate: 0.08, withholding: false }],
     }
-    const con = (it: typeof ocho, extra: Partial<PreStampInput> = {}) =>
+    const con = (it: PreStampInput['items'][number], extra: Partial<PreStampInput> = {}) =>
       validateBeforeStamp({ ...ok, items: [it], expectedTaxCents: 800, expectedTotalCents: 10800, ...extra })
 
     it('detiene la factura de un cliente y dice qué producto y qué hacer', () => {
