@@ -13,7 +13,7 @@ import { venueStartOfDay, venueEndOfDay } from '../../utils/datetime'
 import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
-import { CON_PAQUETE } from '../shared/baseSinPaqueteTx'
+import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
 import { renglonesDePaqueteDeLaCuenta } from '../shared/devolucionQuitaLealtad'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
@@ -381,15 +381,14 @@ export async function ventaCalificaParaSello(
     categoryNames: [],
   }
   const conLista = listas.productIds.length > 0 || listas.categoryIds.length > 0
-  if (!conLista) {
-    const traePaquete =
-      renglonesDePaquete ?? (await db.orderItem.findFirst({ where: { orderId, creditPackId: { not: null } }, select: { id: true } }))
-    if (!traePaquete) return true
-  }
-  // hz:433063d4:D18: lo que se pagó por el paquete no da sello (las clases se premian al llegar) y estas líneas no lo traen: un shake que un
-  // premio, los puntos o un cupón dejaron en $0 tampoco lo da, como una venta en $0. En las métricas del cliente sí cuenta como visita y
-  // como gasto (`updateCustomerMetrics`): el folio se paga en la caja.
-  return (await lineasDeLaVenta(db, venueId, orderId)).some(l => (conLista ? lineaCoincide(listas, l) : l.neto.gt(0)))
+  if (conLista) return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
+  if (renglonesDePaquete === 0) return true
+  // hz:433063d4:D18: lo que se pagó por el paquete no da sello (las clases se premian al llegar), así que tiene que haberse pagado algo fuera
+  // de él: un shake que un premio, los puntos o un cupón dejaron en $0 tampoco lo da, como una venta en $0. Se mide con la base de los
+  // beneficios, no con el neto de los reportes, que cuenta los extras una vez aunque el renglón lleve varias unidades. En las métricas del
+  // cliente sí cuenta como visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja.
+  const fueraDelPaquete = await baseSinPaqueteDeLaCuentaEnTx(db, orderId)
+  return fueraDelPaquete === null || fueraDelPaquete > 0
 }
 
 /**
@@ -757,7 +756,7 @@ export async function grantStamp(
 
         // Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): sólo sella la venta que trae algo de la lista de «qué da sello». Antes del
         // tope del día: la precedencia es una sola en el otorgamiento, la vista previa y el resultado tardío (sellos apagados → no
-        // califica → tope). Sin lista no lee nada.
+        // califica → tope). Sin lista y sin paquete no lee nada.
         if (!(await ventaCalificaParaSello(tx, venueId, orderId, config, venta?._count?.items)))
           return { otorgado: false, reason: 'NOT_QUALIFYING' }
 

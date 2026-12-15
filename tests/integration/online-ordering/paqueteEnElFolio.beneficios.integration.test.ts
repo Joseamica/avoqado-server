@@ -517,6 +517,51 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
     })
   })
 
+  it('2 shakes con extra de $50 cada uno y un cupón de $270: los $30 que sí se pagaron fuera del paquete dan sello y puntos', async () => {
+    // Los reportes cuentan los extras UNA vez por renglón: con ese neto, $250 − $270 diría que no se pagó nada.
+    const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: shakeId }, select: { categoryId: true } })
+    const extras = await prisma.modifierGroup.create({
+      data: {
+        venueId: venueId!,
+        name: 'Extras',
+        required: false,
+        minSelections: 0,
+        maxSelections: 1,
+        modifiers: { create: [{ name: 'Proteína', price: new Prisma.Decimal(50) }] },
+      },
+      include: { modifiers: true },
+    })
+    const conExtra = await prisma.product.create({
+      data: {
+        venueId: venueId!,
+        sku: `SH-X-${RUN}`,
+        name: 'Shake con extra',
+        categoryId,
+        price: new Prisma.Decimal(100),
+        availableOnline: true,
+        modifierGroups: { create: [{ groupId: extras.id }] },
+      },
+    })
+    const c = await clienta()
+    const r = await pedir(
+      c,
+      [{ productId: conExtra.id, quantity: 2, modifiers: [{ modifierId: extras.modifiers[0].id }] }, paquete],
+      '1030.00',
+      { cupon: await cupon('FIXED_AMOUNT', 270) },
+    )
+    expect([r.status, r.body.data?.total]).toEqual([201, '1030.00'])
+    const { orderId } = r.body.data
+    const hecho = await awardLoyaltyForPaidOrder({
+      venueId: venueId!,
+      orderId,
+      orderTotal: 1030,
+      legacyCustomer: { id: c.id, firstName: 'Ana', lastName: null },
+    })
+    expect(hecho.complete).toBe(true)
+    expect((await prisma.loyaltyTransaction.findFirstOrThrow({ where: { orderId, type: 'EARN' } })).points).toBe(30)
+    expect(await prisma.stampEvent.count({ where: { orderId, type: 'EARN' } })).toBe(1)
+  })
+
   it('una cuenta sin paquete: mismos beneficios y puntos que hoy', async () => {
     const dos = { productId: shakeId, quantity: 2 }
     const c = await clienta({ puntos: 300 })
