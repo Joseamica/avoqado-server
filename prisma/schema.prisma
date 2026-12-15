@@ -3347,6 +3347,9 @@ model PurchaseOrderItem {
   // Quantities
   quantityOrdered  Decimal @db.Decimal(12, 3)
   quantityReceived Decimal @default(0) @db.Decimal(12, 3)
+  /// Lo pedido antes del primer «Cerrar lo que falta» (hz:5e629f81:D1). null = nunca se cerró.
+  /// Lo cerrado = esto − quantityOrdered. Lo lee el cumplimiento del proveedor; el resto lee quantityOrdered.
+  quantityOrderedOriginal Decimal? @db.Decimal(12, 3)
   unit             Unit
 
   // Presentación de compra (CEDIS: "compro 50 CAJAS de huevo"). SNAPSHOT, no FK:

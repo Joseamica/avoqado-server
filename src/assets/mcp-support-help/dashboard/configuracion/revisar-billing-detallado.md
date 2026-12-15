@@ -30,7 +30,7 @@ keywords:
 
 Billing detallado está pensado para revisar cargos, facturas y métodos de pago desde el contexto de una sucursal. Antes de hacer cambios, confirma si estás revisando la suscripción del local, un add-on o una compra puntual.
 
-Este módulo suele requerir rol OWNER o ADMIN y permisos de billing. Si el equipo financiero no usa Dashboard, define quién descargará facturas, quién actualizará métodos de pago y quién aprobará compras adicionales.
+Este módulo suele requerir rol OWNER o ADMIN y permisos de billing. Si el equipo financiero no usa Dashboard, define quién descargará facturas, quién actualizará métodos de pago y quién aprobará compras adicionales. Poner o cambiar la tarjeta del plan desde **Plan** (*Poner mi tarjeta*, *Actualizar método de pago*) o desde el aviso de prueba (*Gestionar Facturación*) pide **Gestionar Suscripciones** y **Gestionar Métodos de Pago**: sin uno de los dos el botón sale apagado con «Para poner o cambiar la tarjeta del plan necesitas los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago». Pídeselos al dueño o a tu administrador.»
 
 ## Pasos
 

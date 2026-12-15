@@ -31,11 +31,20 @@ export function buildStoragePath(path: string): string {
  * negocios demo). El servidor sube con prefijo de ambiente (`<env>/venues/<slug>/…`) y el panel sin él
  * (`venues/<slug>/productos`, `venues/<id>/services`): se aceptan las dos formas, por nombre o por id del negocio.
  */
-export function estaEnLaCarpetaDelNegocio(url: string | null | undefined, slug: string, venueId?: string): boolean {
+export function estaEnLaCarpetaDelNegocio(
+  url: string | null | undefined,
+  slug: string,
+  venueId?: string,
+  /** Sólo dentro de estas subcarpetas (`'logos/'`…); sin ellas, cualquier archivo del negocio. */
+  subcarpetas?: readonly string[],
+): boolean {
   if (!url || !slug) return false
   const ruta = extractFilePathFromUrl(url)
   if (!ruta) return false
-  const carpetas = [slug, venueId].filter(Boolean).flatMap(c => [`venues/${c}/`, buildStoragePath(`venues/${c}/`)])
+  const carpetas = [slug, venueId]
+    .filter(Boolean)
+    .flatMap(c => [`venues/${c}/`, buildStoragePath(`venues/${c}/`)])
+    .flatMap(c => (subcarpetas ? subcarpetas.map(sub => `${c}${sub}`) : [c]))
   return carpetas.some(c => ruta.startsWith(c))
 }
 

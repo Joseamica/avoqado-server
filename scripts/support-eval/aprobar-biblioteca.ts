@@ -23,7 +23,7 @@ import {
   type LibrarySource,
 } from '@/services/support/libraryFiles'
 
-type Entry = Record<string, unknown> & { sha256: string; requiredPermissions: string[] }
+type Entry = Record<string, unknown> & { sha256: string; requiredPermissions: string[]; anyPermissions?: string[] }
 export interface Manifest {
   version: 1
   approvedBy: string | null
@@ -34,7 +34,7 @@ export interface Manifest {
   retired: Record<string, string>
   guides: Record<string, Entry>
 }
-const GATE_KEYS = ['requiredPermissions', 'featureCode', 'gateKind', 'activationKey']
+const GATE_KEYS = ['requiredPermissions', 'anyPermissions', 'featureCode', 'gateKind', 'activationKey']
 /** El motivo con que readLibrarySources deja fuera una página de dinero sin su prueba → lo que se le dice a quien firma. */
 export const UNTESTED_LABELS: Record<string, string> = {
   'not-device-tested': 'NO PROBADO EN APARATO',
@@ -86,7 +86,7 @@ export function signManifest(manifest: Manifest, sources: LibrarySource[], name:
 /** Guías sin ningún candado (permisos, función de plan ni ajuste): responden igual a cualquiera. */
 export const ungatedGuides = (manifest: Manifest) =>
   Object.entries(manifest.guides)
-    .filter(([, e]) => !e.requiredPermissions.length && !e.featureCode && !e.gateKind && !e.activationKey)
+    .filter(([, e]) => !e.requiredPermissions.length && !e.anyPermissions?.length && !e.featureCode && !e.gateKind && !e.activationKey)
     .map(([id]) => id)
 
 function main() {

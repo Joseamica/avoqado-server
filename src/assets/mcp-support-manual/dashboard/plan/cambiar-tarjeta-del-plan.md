@@ -8,9 +8,10 @@ requiredPermissions:
   - billing:read
   - billing:subscriptions:read
   - billing:subscriptions:manage
+  - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: a46d25076605ab86106ddb206fb5bbe9a5a8cc6a
 browserTested: 2026-11-12
 keywords:
   - cambiar tarjeta
@@ -18,11 +19,13 @@ keywords:
   - pago pendiente
   - actualizar método de pago
   - tarjeta vencida
+  - no me deja cambiar la tarjeta
+  - actualizar método de pago apagado
 ---
 
 ## Antes de empezar
 
-*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación. *Actualizar método de pago* pide además permiso para gestionar suscripciones.
+*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación. *Actualizar método de pago* pide además los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago»: sin los dos sale apagado y debajo dice «Para poner o cambiar la tarjeta del plan necesitas los permisos «Gestionar Suscripciones» y «Gestionar Métodos de Pago». Pídeselos al dueño o a tu administrador.». Se dan en *Configuración* › *Roles y permisos*, en *Facturación y Suscripciones*.
 
 ## Pasos
 

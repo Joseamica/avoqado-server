@@ -35,6 +35,8 @@ export async function getSupplierInvoiceInbox(venueId: string, page = 1, request
           include: {
             rawMaterial: { select: { id: true, name: true, unit: true } },
             product: { select: { id: true, name: true, unit: true } },
+            // Un renglón cerrado en 0 ya no «casa» con su línea: la bandeja lo dice como la ficha de la orden (hz:5e629f81:D1, Codex r5 #4).
+            purchaseOrderItem: { select: { quantityOrdered: true } },
           },
         },
         supplier: { select: { id: true, name: true } },
