@@ -276,9 +276,10 @@ function sugeridoDe(totalCents: number, c: Compra): number | null {
 
 /**
  * Lo que el panel enseña del paquete de un folio, en UNA foto de la base (REPEATABLE READ, sin candados) y sin escribir. Cada parte sale
- * según el permiso de quien pregunta (`puede`): la compra y el sugerido con `creditPacks:read`; los cobros, el caso, los avisos y las
- * devoluciones con `payments:read`; el estado de cada paquete y `puede`, siempre. Los números son informativos: cada botón los vuelve a
- * decidir bajo el candado de la cuenta. Una cuenta sin paquete sale vacía; la de otro negocio, 404.
+ * según el permiso de quien pregunta (`puede`): la compra y el sugerido con `creditPacks:read` o `creditPacks:delete` (quien retira confirma
+ * las clases que vio); los cobros, el caso, los avisos y todo importe devuelto con `payments:read`; el estado de cada paquete y `puede`,
+ * siempre. Los números son informativos: cada botón los vuelve a decidir bajo el candado de la cuenta. Una cuenta sin paquete sale vacía;
+ * la de otro negocio, 404.
  */
 export async function estadoDelPaqueteEnElFolio(p: {
   venueId: string
@@ -287,9 +288,9 @@ export async function estadoDelPaqueteEnElFolio(p: {
 }): Promise<EstadoDelPaqueteEnElFolio> {
   const cuenta = { venueId: p.venueId, orderId: p.orderId }
   const leeCobros = p.puede('payments:read')
-  const leePaquetes = p.puede('creditPacks:read')
   const devuelve = p.puede('payments:refund')
   const retira = p.puede('creditPacks:delete')
+  const leePaquetes = p.puede('creditPacks:read') || retira
   const puede = { devolver: devuelve && retira, retirar: retira, absorber: retira && leeCobros, quitarAviso: devuelve }
 
   return prisma.$transaction(
@@ -349,14 +350,15 @@ export async function estadoDelPaqueteEnElFolio(p: {
           orderItemId: r.orderItemId,
           name: r.name,
           totalCents: r.totalCents,
-          devueltoCents,
+          devueltoCents: leeCobros ? devueltoCents : 0,
           estado: compra ? (devuelta ? 'DEVUELTO' : 'ENTREGADO') : r.retenido ? 'RETENIDO' : 'SIN_PAGAR',
-          devueltoFueraDespuesDelRetiroCents: decision
-            ? completadas
-                // La pura propina no es dinero del paquete.
-                .filter(d => !d.deLaPuerta && d.ventaCents > 0 && !decision.devolucionesAlRetirar.includes(d.fila.id))
-                .reduce((s, d) => s + d.amountCents, 0)
-            : 0,
+          devueltoFueraDespuesDelRetiroCents:
+            decision && leeCobros
+              ? completadas
+                  // La pura propina no es dinero del paquete.
+                  .filter(d => !d.deLaPuerta && d.ventaCents > 0 && !decision.devolucionesAlRetirar.includes(d.fila.id))
+                  .reduce((s, d) => s + d.amountCents, 0)
+              : 0,
           devolverMas: decision?.origen === 'PUERTA' && devueltoCents < r.totalCents && cobros.some(c => c.quedanVentaCents > 0),
           compra:
             compra && leePaquetes
@@ -668,7 +670,8 @@ export async function alDevolverElPaqueteEnTx(
     apartadoCents: retirada ? estado.apartadoCents : estado.apartadoCents - quedaCents,
     absorbidoCents: retirada ? estado.absorbidoCents : 0,
   })
-  if (despues.rota) throw errorDePaquete('PACK_RULE_BROKEN')
+  // Sólo puede ser por OTRO paquete (lo de éste ya está descontado): no hay caso que resolver, y `n` es lo más que sí cabe.
+  if (despues.rota) throw errorDePaquete('PACK_OTHER_PACK_SHORT', { n: pesosSinSigno(Math.max(0, p.amountCents + despues.topeCents)) })
   // (4) El retiro. «Devolver más»: ya se retiró, sólo sale dinero.
   if (!retirada)
     await retirarPaqueteEnTx(tx, { ...p, origen: 'PUERTA', importeCents: p.amountCents, faltanteVistoCents: null, yaBloqueados: true })

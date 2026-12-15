@@ -512,7 +512,11 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     await prisma.$transaction(tx => recalcularCasoDelPaqueteEnTx(tx, { venueId: venueId!, orderId: o.id, motivo: 'El negocio absorbe' }))
 
     // Del exento salen a lo más $400: con más, lo que queda no respalda al otro paquete (lo absorbido deja de contar al retirar).
-    await expect(devolver(o, linea('10 clases exentas'), 100000)).rejects.toMatchObject({ code: 'PACK_RULE_BROKEN' })
+    await expect(devolver(o, linea('10 clases exentas'), 100000)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'PACK_OTHER_PACK_SHORT',
+      details: { n: '400.00' },
+    })
     expect((await nota(await devolver(o, linea('10 clases exentas'), 40000))).status).toBe('STAMPED')
     expect(conceptosDeLaNota(1)).toEqual([expect.objectContaining({ unitPriceCents: 40000, taxes: EXENTO })])
 

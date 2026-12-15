@@ -513,13 +513,16 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       expect(paquete).toMatchObject({ estado: 'DEVUELTO', devueltoCents: 99999, devolverMas: false })
     })
 
-    it('dos paquetes de $1,000, $800 absorbidos y lo justo conservado → devolver $300 de uno da PACK_RULE_BROKEN, sin retirar', async () => {
+    it('dos paquetes de $1,000, $800 absorbidos y lo justo conservado → devolver $300 de uno da PACK_OTHER_PACK_SHORT con los $200 que sí caben, sin retirar', async () => {
       // Conserva $1,200 y los dos paquetes piden $2,000 − $800. Al retirar uno lo absorbido deja de contar: $900 no alcanzan para el otro.
       const f = await t.folio({ paquetes: 2, cobros: [t.TARJETA_TPV, {}] })
       await terminal(f, 80000)
       await absorber(f, 80000)
       expect((await hoja(f)).estado.caso).toBeNull()
-      rechazo(await sinTocar(f, () => devolver(f, { centavos: 30000, cobro: 1 })), 409, 'PACK_RULE_BROKEN')
+      rechazo(await sinTocar(f, () => devolver(f, { centavos: 30000, cobro: 1 })), 409, 'PACK_OTHER_PACK_SHORT', {
+        message: textoDePaquete('PACK_OTHER_PACK_SHORT', { n: '200.00' }),
+        details: { n: '200.00' },
+      })
       // Con $200 el otro paquete queda respaldado: pasa, y lo absorbido vuelve a 0 con su bitácora.
       bien(await devolver(f, { centavos: 20000, cobro: 1 }))
       expect((await prisma.folioPackAbsorption.findUniqueOrThrow({ where: { orderId: f.orderId } })).absorbedCents).toBe(0)

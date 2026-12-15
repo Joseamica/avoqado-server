@@ -114,6 +114,7 @@ afterAll(async () => {
   if (!venueId) return
   const step = (fn: () => Promise<unknown>) => fn().catch(error => console.warn('paqueteEnElFolio.estado: limpieza', String(error)))
   await step(() => prisma.moneyAnomaly.deleteMany({ where: { venueId } }))
+  await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
   await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
   await step(() => prisma.transactionCost.deleteMany({ where: { payment: { venueId } } }))
   await step(() => limpiarNegocioDePrueba(venueId))
@@ -635,6 +636,42 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       const sinCobros = await leer(f, ['orders:read', 'creditPacks:read', 'creditPacks:delete'])
       expect(sinCobros.paquetes[0]).toMatchObject({ cobros: [], sugeridoCents: 70000 })
       expect(sinCobros.puede.retirar).toBe(true)
+    })
+
+    it('quien puede retirar ve las clases aunque le falte creditPacks:read: sin ellas no podría confirmar lo que vio', async () => {
+      const f = await folio({ saldos: [{ total: 10, restantes: 7 }] })
+      const e = await leer(f, ['orders:read', 'creditPacks:delete'])
+      expect(e.paquetes[0]).toMatchObject({ compra: { clases: [{ total: 10, restantes: 7 }], movimientos: expect.any(Number) } })
+      expect(e.paquetes[0].sugeridoCents).toBe(70000)
+    })
+
+    it('sin payments:read no sale ningún importe de cobros ni de devoluciones', async () => {
+      const f = await folio({ shake: true, compra: { status: 'REFUNDED', refundDecision: decision('PUERTA') } })
+      await devolucion(f, 600, { dePaquete: 'PUERTA' })
+      await devolucion(f, 40, { processor: 'angelpay' })
+      await prisma.folioPackNotice.create({ data: { venueId, orderId: f.orderId, refundPaymentId: cuid(), amountCents: 4000 } })
+      const importes = (e: Estado) => ({
+        devuelto: e.paquetes[0].devueltoCents,
+        despuesDelRetiro: e.paquetes[0].devueltoFueraDespuesDelRetiroCents,
+        cobros: e.paquetes[0].cobros.length,
+        caso: e.caso,
+        avisos: e.avisos.length,
+        devoluciones: e.devolucionesDelFolio.length,
+      })
+      expect(importes(await leer(f))).toEqual({
+        devuelto: 60000,
+        despuesDelRetiro: 4000,
+        cobros: 1,
+        caso: null,
+        avisos: 1,
+        devoluciones: 2,
+      })
+      const sinCobros = await leer(
+        f,
+        TODOS.filter(p => p !== 'payments:read'),
+      )
+      expect(importes(sinCobros)).toEqual({ devuelto: 0, despuesDelRetiro: 0, cobros: 0, caso: null, avisos: 0, devoluciones: 0 })
+      expect(sinCobros.paquetes[0]).toMatchObject({ estado: 'DEVUELTO', devolverMas: true })
     })
   })
 

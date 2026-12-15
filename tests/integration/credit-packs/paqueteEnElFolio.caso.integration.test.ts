@@ -757,6 +757,13 @@ describe('hz:433063d4:D18 · quién puede', () => {
     expect((await sinTocar(f, () => absorber(f, { vista, token }))).status).toBe(403)
   })
 
+  it('con creditPacks:delete y sin creditPacks:read: abre el folio y retira con las clases que ve', async () => {
+    const f = await t.folio({ saldos: [{ total: 10, restantes: 7 }] })
+    const { token } = await t.persona('KITCHEN', ['orders:read', 'creditPacks:delete'])
+    const res = await request(server).get(ruta(f)).set('Authorization', `Bearer ${token}`)
+    contesta(await retirar(f, { vista: res.body, token }), 'RETIRADO')
+  })
+
   it('absorber sin payments:read → 403 y no guarda nada', async () => {
     const f = await conCaso()
     const { token } = await t.persona('WAITER', ['orders:read', 'creditPacks:read', 'creditPacks:delete'])

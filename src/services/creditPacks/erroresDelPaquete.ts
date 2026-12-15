@@ -25,6 +25,10 @@ const TABLA = {
   PACK_ALREADY_REFUNDED: [409, 'Este paquete ya se devolvió.'],
   PACK_CLASSES_CHANGED: [409, 'La clienta acaba de usar una clase: revisa el importe.'],
   PACK_RULE_BROKEN: [409, 'La terminal ya devolvió dinero de este folio: resuélvelo en el caso del folio.'],
+  PACK_OTHER_PACK_SHORT: [
+    409,
+    'Esta devolución le quitaría su dinero a otro paquete de este folio. Devuelve hasta ${n}, o retira antes el otro paquete.',
+  ],
   PACK_CASE_CHANGED: [409, 'El faltante cambió: revisa los números.'],
   PACK_NEW_REFUND: [409, 'Mientras capturabas se registró otra devolución: revísala.'],
   PACK_EXTERNAL_DUPLICATE: [409, 'Esta devolución ya se registró · {quién} · {hh:mm}'],
@@ -52,5 +56,5 @@ export function errorDePaquete(code: PackErrorCode, vars?: Record<string, string
 }
 
 const SIN_SIGNO = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-/** R15: el `n` de PACK_OVER_LINE, en pesos SIN «$» (el texto ya lo trae): `100000` → `'1,000.00'`. */
+/** R15: el `n` de PACK_OVER_LINE y PACK_OTHER_PACK_SHORT, en pesos SIN «$» (el texto ya lo trae): `100000` → `'1,000.00'`. */
 export const pesosSinSigno = (centavos: number): string => SIN_SIGNO.format(centavos / 100)
