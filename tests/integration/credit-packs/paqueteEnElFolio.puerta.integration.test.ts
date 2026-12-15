@@ -29,7 +29,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
-import { REINTENTO_POR_INTERBLOQUEO, withDeadlockRetry } from '@/utils/serializableRetry'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import * as paqueteEnElFolio from '@/services/creditPacks/paqueteEnElFolio'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
@@ -44,6 +44,7 @@ import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { DestinoEfectivo } from '@/services/shared/destinoDelReembolso'
 import { retirarPaqueteEnTx, type DecisionDelPaquete, type EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
 import { crearCuentaDeMercancia } from '../giftCards/sembrarTarjetasDeRegalo'
+import { asentar, elSaldo, enFila, laCuenta, sinReintentoPorInterbloqueo } from './enFila'
 import { ILIMITADO, sembrarTienda, type Folio, type Tienda } from './sembrarFolioConPaquete'
 
 jest.setTimeout(180_000)
@@ -805,54 +806,8 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
 
 describe('hz:433063d4:D18 · dos a la vez', () => {
   const RONDAS = 4
-  let intentos = 0
-  beforeAll(() => {
-    intentos = REINTENTO_POR_INTERBLOQUEO.intentos
-    REINTENTO_POR_INTERBLOQUEO.intentos = 1
-  })
-  afterAll(() => {
-    REINTENTO_POR_INTERBLOQUEO.intentos = intentos
-  })
+  sinReintentoPorInterbloqueo()
   afterEach(cerrarCajas)
-
-  const asentar = (p: Promise<unknown>) =>
-    p.then(
-      () => ({ ok: true, error: null }),
-      (error: { code?: string; message?: string }) => ({ ok: false, error: { code: error.code, message: error.message } }),
-    )
-  /** Cuántas sesiones esperan el candado que tiene `pid` (en cadena). */
-  const esperan = async (pid: number, n: number) => {
-    for (let i = 0; i < 400; i++) {
-      const [{ total }] = await prisma.$queryRaw<Array<{ total: number }>>`
-        WITH RECURSIVE cola AS (
-          SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))
-          UNION
-          SELECT a.pid FROM pg_stat_activity a JOIN cola c ON c.pid = ANY(pg_blocking_pids(a.pid)) WHERE a.datname = current_database()
-        ) SELECT count(*)::int AS total FROM cola`
-      if (total >= n) return
-      await new Promise(r => setTimeout(r, 25))
-    }
-    throw new Error(`no llegaron a esperar ${n} sesiones`)
-  }
-  /** Otra transacción tiene `tomar`; con `enFila` esperando en ese orden, se suelta (antes puede escribir). */
-  async function enFila(tomar: (tx: Prisma.TransactionClient) => Promise<unknown>, llamadas: Array<() => Promise<any>>) {
-    const corriendo: Array<Promise<any>> = []
-    await prisma.$transaction(
-      async tx => {
-        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
-        await tomar(tx)
-        for (const llamar of llamadas) {
-          corriendo.push(llamar())
-          await esperan(pid, corriendo.length)
-        }
-      },
-      { timeout: 60_000 },
-    )
-    return Promise.all(corriendo)
-  }
-  const laCuenta = (f: Folio) => (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${f.orderId} FOR UPDATE`
-  const elSaldo = (f: Folio) => (tx: Prisma.TransactionClient) =>
-    tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id = ${f.saldoId} FOR UPDATE`
 
   it('GERENTE A y GERENTE B confirman $300 cada uno del mismo cobro de $1,000, con dos llaves (Promise.all) → sale una; la otra PACK_NEW_REFUND y no entra como «Devolver más»', async () => {
     const b = await t.persona()
@@ -998,7 +953,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       const f = await t.folio({ titular })
       const [vista, canjear] = [await hoja(f), await canje(f, titular)]
       const laPuerta = () => devolver(f, { centavos: 70000, vista })
-      const r = await enFila(elSaldo(f), primeroLaPuerta ? [laPuerta, canjear] : [canjear, laPuerta])
+      const r = await enFila(elSaldo(f.saldoId), primeroLaPuerta ? [laPuerta, canjear] : [canjear, laPuerta])
       const [puerta, uso] = primeroLaPuerta ? r : [r[1], r[0]]
       expect(puerta.status).toBe(primeroLaPuerta ? 201 : 409)
       await ganaUna(f, puerta, uso)
@@ -1050,7 +1005,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     }
     for (let ronda = 0; ronda < RONDAS; ronda++) await alSobre((_f, llamadas) => Promise.all(llamadas.map(l => l())))
     // En fila: la primera ya tiene lo de la titular y espera un saldo de clases; la otra la espera a ella.
-    await alSobre((f, llamadas) => enFila(elSaldo(f), llamadas))
+    await alSobre((f, llamadas) => enFila(elSaldo(f.saldoId), llamadas))
   })
 
   it('reembolso del POS a saldo a favor de la misma clienta mientras la puerta le abona a su saldo (Promise.all) → las dos terminan', async () => {
@@ -1081,7 +1036,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     }
     for (let ronda = 0; ronda < RONDAS; ronda++) await alSobre((_f, llamadas) => Promise.all(llamadas.map(l => l())))
     // En fila: la puerta ya tiene lo de la titular; el POS la espera.
-    await alSobre((f, llamadas) => enFila(elSaldo(f), llamadas))
+    await alSobre((f, llamadas) => enFila(elSaldo(f.saldoId), llamadas))
   })
 
   /** Otra caja cobra $200 de mercancía con esa tarjeta, por el cobro con saldo de verdad. */
@@ -1114,7 +1069,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const tarjeta = await t.tarjeta(1500)
     const f = await t.folio({ tarjeta })
     const [vista, cobrar] = [await hoja(f), await cobrarConTarjeta(tarjeta.codigo)]
-    const [puerta, cobro] = await enFila(elSaldo(f), [() => devolver(f, { centavos: 70000, vista }), cobrar])
+    const [puerta, cobro] = await enFila(elSaldo(f.saldoId), [() => devolver(f, { centavos: 70000, vista }), cobrar])
     bien(puerta)
     expect(cobro).toEqual({ ok: true, error: null })
     expect(await saldoDe(tarjeta.id)).toBe('1000.00')
@@ -1136,7 +1091,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const titular = await t.clienta()
     const f = await t.folio({ tarjeta, titular })
     const [vista, canjear, cobrar] = [await hoja(f), await canje(f, titular), await cobrarConTarjeta(tarjeta.codigo)]
-    const [puerta, uso, cobro] = await enFila(elSaldo(f), [() => devolver(f, { centavos: 70000, vista }), canjear, cobrar])
+    const [puerta, uso, cobro] = await enFila(elSaldo(f.saldoId), [() => devolver(f, { centavos: 70000, vista }), canjear, cobrar])
     bien(puerta)
     await ganaUna(f, puerta, uso)
     expect(cobro).toEqual({ ok: true, error: null })
@@ -1161,7 +1116,10 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const caja = await abrirCaja()
     const f = await t.folio({ cobros: [MAQUINA()] })
     const vista = await hoja(f)
-    const [puerta, cierre] = await enFila(elSaldo(f), [() => devolver(f, { centavos: 70000, destino: 'GAVETA', vista }), cerrar(caja.id)])
+    const [puerta, cierre] = await enFila(elSaldo(f.saldoId), [
+      () => devolver(f, { centavos: 70000, destino: 'GAVETA', vista }),
+      cerrar(caja.id),
+    ])
     bien(puerta)
     expect(cierre).toEqual({ ok: true, error: null })
     expect(await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: caja.id } })).toMatchObject({

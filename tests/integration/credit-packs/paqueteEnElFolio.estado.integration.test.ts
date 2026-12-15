@@ -437,8 +437,20 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
         quedanVentaCents: 100000,
         quedanPropinaCents: 0,
         porFuera: true,
+        seDevuelveEnLaTerminal: true,
       })
       expect(cobro.destinos).toEqual([{ destino: 'SALDO_A_FAVOR', permisoRequerido: 'payments:refund' }])
+    })
+
+    it('seDevuelveEnLaTerminal sólo dice sí de una tarjeta de NUESTRA terminal: ni de otra terminal con «Sólo saldo a favor» ni en efectivo', async () => {
+      await prisma.venueSettings.create({ data: { venueId, storeCreditOnly: true } })
+      const leerCon = async (cobro: DatosDelCobro) => (await leer(await folio({ cobros: [cobro] }))).paquetes[0].cobros[0]
+      const deOtra = await leerCon({ method: 'CREDIT_CARD', source: 'POS', fundsFlow: 'EXTERNAL_RECORDED' })
+      // Sin el dato, el panel lo deducía de aquí: con tarjeta y sin «por el mismo medio».
+      expect([deOtra.porFuera, deOtra.destinos.map(d => d.destino)]).toEqual([true, ['SALDO_A_FAVOR']])
+      expect(deOtra.seDevuelveEnLaTerminal).toBe(false)
+      expect((await leerCon({})).seDevuelveEnLaTerminal).toBe(false)
+      expect((await leerCon(TARJETA_TPV())).seDevuelveEnLaTerminal).toBe(true)
     })
 
     it('tarjeta de otra terminal: porFuera true, y por el mismo medio se registra aquí', async () => {
@@ -689,6 +701,7 @@ describe('hz:433063d4:D18 · por la app real (app.ts con sus routers) y con sesi
               quedanPropinaCents: 0,
               destinos: [{ destino: 'SALDO_A_FAVOR', permisoRequerido: 'payments:refund' }],
               porFuera: true,
+              seDevuelveEnLaTerminal: true,
               devolucionesPrevias: [{ ...previa, quien: 'Lupita Prueba', origen: 'Panel' }],
             },
           ],

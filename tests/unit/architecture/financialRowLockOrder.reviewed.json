@@ -412,6 +412,11 @@
       "loops": 0,
       "reason": "Cada invocación abre/termina su propia transacción; el bucle externo no conserva filas de invocaciones anteriores."
     },
+    "src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Paquete en el folio (hz:433063d4:D18): «Retirar el paquete» y «El negocio absorbe» toman UNA cuenta, lo primero de su transacción, y después sólo los saldos de clases por id, su compra y la fila del caso. No toman Payments, GiftCards, cajas ni turnos. Cruces en PostgreSQL: paqueteEnElFolio.caso."
+    },
     "src/services/creditPacks/puertaDelPaquete.ts#alDevolverElPaqueteEnTx#bloquearCobroParaReembolso": {
       "count": 1,
       "loops": 0,

@@ -40,7 +40,7 @@ import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
 import { enqueuePaymentCommissionInTx, type PaymentEffectClaim } from '@/services/tpv/paymentEffects.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import prisma from '@/utils/prismaClient'
-import { REINTENTO_POR_INTERBLOQUEO } from '@/utils/serializableRetry'
+import { asentar, enFila, laCuenta, sinReintentoPorInterbloqueo } from './enFila'
 import { ILIMITADO, sembrarTienda, type DatosDelCobro, type Folio, type Tienda } from './sembrarFolioConPaquete'
 
 jest.setTimeout(180_000)
@@ -760,52 +760,7 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
 
 describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · a la vez', () => {
   const RONDAS = 4
-  let intentos = 0
-  beforeAll(() => {
-    intentos = REINTENTO_POR_INTERBLOQUEO.intentos
-    REINTENTO_POR_INTERBLOQUEO.intentos = 1
-  })
-  afterAll(() => {
-    REINTENTO_POR_INTERBLOQUEO.intentos = intentos
-  })
-
-  // Copia de los ayudantes de `paqueteEnElFolio.puerta`: aquélla estaba en edición cuando nació ésta.
-  /** Cuántas sesiones esperan el candado que tiene `pid` (en cadena). */
-  const esperan = async (pid: number, n: number) => {
-    for (let i = 0; i < 400; i++) {
-      const [{ total }] = await prisma.$queryRaw<Array<{ total: number }>>`
-        WITH RECURSIVE cola AS (
-          SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))
-          UNION
-          SELECT a.pid FROM pg_stat_activity a JOIN cola c ON c.pid = ANY(pg_blocking_pids(a.pid)) WHERE a.datname = current_database()
-        ) SELECT count(*)::int AS total FROM cola`
-      if (total >= n) return
-      await new Promise(r => setTimeout(r, 25))
-    }
-    throw new Error(`no llegaron a esperar ${n} sesiones`)
-  }
-  /** Otra transacción tiene `tomar`; con todas las `llamadas` esperando, en ese orden, se suelta. */
-  async function enFila(tomar: (tx: Prisma.TransactionClient) => Promise<unknown>, llamadas: Array<() => Promise<any>>) {
-    const corriendo: Array<Promise<any>> = []
-    await prisma.$transaction(
-      async tx => {
-        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
-        await tomar(tx)
-        for (const llamar of llamadas) {
-          corriendo.push(llamar())
-          await esperan(pid, corriendo.length)
-        }
-      },
-      { timeout: 60_000 },
-    )
-    return Promise.all(corriendo)
-  }
-  const laCuenta = (f: Folio) => (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${f.orderId} FOR UPDATE`
-  const asentar = (p: Promise<unknown>) =>
-    p.then(
-      () => ({ ok: true, error: null }),
-      (error: { code?: string; message?: string }) => ({ ok: false, error: { code: error.code, message: error.message } }),
-    )
+  sinReintentoPorInterbloqueo()
 
   it('«Ya se devolvió por fuera» de dos paquetes (A y B, mandados en orden B, A) mientras se cancela una cita pagada con saldos de A y B (Promise.all) → las dos terminan', async () => {
     /** Un folio con A y B, y una cita de la titular pagada con una clase de cada uno. `[A, B]` por el id de su saldo. */

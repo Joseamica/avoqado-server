@@ -42,8 +42,9 @@ export const MOTIVO_CON_DESCUENTO = 'el renglón del paquete trae descuento'
  * Entrega los renglones de paquete VIVOS sin compra (con o sin su caso retenido abierto) de un folio, sólo si se cumplen las cuatro:
  *   (1) la cuenta está PAID (y viva: una CANCELLED que dice PAID no entrega, como la revisión de tarjetas);
  *   (2) el folio es de «Nadie» (`requiresAcceptance === false`);
- *   (3) lo que conserva la cuenta (`dineroDeLaCuenta`) alcanza para Σ total de los renglones de paquete vivos (sin compra, o con compra
- *       no `REFUNDED`), con la tolerancia de centavo del cierre;
+ *   (3) lo que conserva la cuenta (`dineroDeLaCuenta`) más lo que el negocio absorbió (`FolioPackAbsorption`) alcanza para Σ total de los
+ *       renglones de paquete vivos (sin compra, o con compra no `REFUNDED`), con la tolerancia de centavo del cierre. «El negocio absorbe»
+ *       dice que el paquete se queda con sus clases: si nunca se entregó, se entrega. Retirar un paquete pone en 0 lo absorbido;
  *   (4) el renglón está intacto: sin descuento y con `unitPrice` = `total` = precio de su foto.
  * Si falla (3) o (4), el renglón se retiene con su caso (uno ya retenido se queda como está) y nunca recibe clases en esta pasada; lo
  * demás lo decide `fulfillCreditPacksForOrder`, sólo con los renglones que pasaron. Entregar un renglón retenido cierra su caso en la
@@ -93,7 +94,12 @@ export async function entregarPaquetesSiProcedeEnTx(
   if (sinCompra.length === 0) return resultado
 
   const { conservado } = await dineroDeLaCuenta(tx, p)
-  const alcanza = centavos(conservado) >= vivos.reduce((s, l) => s + centavos(l.total), 0) - centavos(FULL_PAYMENT_TOLERANCE)
+  const absorcion = await tx.folioPackAbsorption.findFirst({
+    where: { orderId: p.orderId, venueId: p.venueId },
+    select: { absorbedCents: true },
+  })
+  const respaldo = centavos(conservado) + (absorcion?.absorbedCents ?? 0)
+  const alcanza = respaldo >= vivos.reduce((s, l) => s + centavos(l.total), 0) - centavos(FULL_PAYMENT_TOLERANCE)
 
   const pasan: string[] = []
   for (const l of sinCompra) {

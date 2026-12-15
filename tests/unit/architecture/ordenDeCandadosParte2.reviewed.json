@@ -645,6 +645,10 @@
       "etiqueta": "revisarCasosVencidosDelPaquete",
       "cantidad": 1
     },
+    "src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio": {
+      "etiqueta": "decidirEnElFolio",
+      "cantidad": 1
+    },
     "src/mcp/tools/customers.ts#registerCustomerTools": {
       "etiqueta": "registerCustomerTools",
       "cantidad": 2,

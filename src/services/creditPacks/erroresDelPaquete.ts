@@ -38,15 +38,15 @@ const TABLA = {
 export type PackErrorCode = keyof typeof TABLA
 
 /** El texto de la tabla con sus `{variables}` llenas (una sin valor se deja como está). */
-export function textoDePaquete(code: PackErrorCode, vars?: Record<string, string>): string {
-  return TABLA[code][1].replace(/\{([^}]+)\}/g, (marca, llave: string) => vars?.[llave] ?? marca)
+export function textoDePaquete(code: PackErrorCode, vars?: Record<string, string | number>): string {
+  return TABLA[code][1].replace(/\{([^}]+)\}/g, (marca, llave: string) => String(vars?.[llave] ?? marca))
 }
 
 /**
  * El rechazo con su código y su HTTP de la tabla. Un código `issue` (aviso de la cotización) sale como 400. R15: con `vars`, también
  * van en `details` (el panel arma su propio texto con ellas); sin `vars`, `details` queda vacío como siempre.
  */
-export function errorDePaquete(code: PackErrorCode, vars?: Record<string, string>): AppError {
+export function errorDePaquete(code: PackErrorCode, vars?: Record<string, string | number>): AppError {
   const texto = textoDePaquete(code, vars)
   return TABLA[code][0] === 409 ? new ConflictError(texto, code, vars) : new BadRequestError(texto, code, vars)
 }

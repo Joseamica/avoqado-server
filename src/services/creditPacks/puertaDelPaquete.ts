@@ -1,8 +1,14 @@
 import { CreditPurchaseStatus, PaymentType, Prisma } from '@prisma/client'
-import { ForbiddenError, NotFoundError } from '@/errors/AppError'
-import { cuentaPagadaYViva } from '@/services/creditPacks/entregaDelFolio'
+import { ConflictError, ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { cuentaPagadaYViva, entregarPaquetesSiProcedeEnTx } from '@/services/creditPacks/entregaDelFolio'
 import { errorDePaquete, pesosSinSigno } from '@/services/creditPacks/erroresDelPaquete'
-import { estadoDelPaqueteEnTx, reglaDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
+import {
+  estadoDelPaqueteEnTx,
+  recalcularCasoDelPaqueteEnTx,
+  reglaDelPaquete,
+  type EstadoDelPaquete,
+} from '@/services/creditPacks/paqueteEnElFolio'
+import { logAction } from '@/services/dashboard/activity-log.service'
 import { bloquearCobroParaReembolso, devolucionesDeLaCuentaEnTx } from '@/services/dashboard/refund.dashboard.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
 import { TOPES_POR_ORDEN } from '@/services/fiscal/librosDeOrdenes'
@@ -18,6 +24,8 @@ import {
   type PermisoDeReembolso,
 } from '@/services/shared/destinoDelReembolso'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '@/services/shared/devueltoDeUnCobro'
+import { VIGENCIA_DE_LA_LLAVE_MS } from '@/services/shared/llaveDelDescuentoDeMesa'
+import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { ETIQUETA_METODO, pesosACentavos, ultimosCuatro } from '@/services/shared/receiptLayout/prismaAdapter'
 import { soloSaldoEfectivo } from '@/services/storeCredit/soloSaldoEfectivo'
 import { issuePosRefund, opcionDeSaldoAFavor, soloSaldoLoImpide } from '@/services/storeCredit/storeCreditRefund.service'
@@ -28,7 +36,9 @@ import {
   type CobroParaDevolver,
   type DevolverCon,
 } from '@/services/tpv/terminalRefundTarget'
+import { operationHash } from '@/utils/operationHash'
 import prisma from '@/utils/prismaClient'
+import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 
 /**
  * La puerta del paquete en el folio (hz:433063d4:D18, diseño §4): lo único que devuelve o retira un paquete vendido en la tienda.
@@ -86,6 +96,8 @@ export type EstadoDelPaqueteEnElFolio = {
       quedanPropinaCents: number
       destinos: Array<{ destino: DestinoEfectivo; permisoRequerido: PermisoDeReembolso }>
       porFuera: boolean
+      /** `true` sólo si es una tarjeta cobrada en una terminal de Avoqado: se devuelve ahí. `porFuera` también dice sí de otra terminal. */
+      seDevuelveEnLaTerminal?: boolean
       devolucionesPrevias: Array<{ refundPaymentId: string; amountCents: number; quien: string | null; origen: string; at: string }>
     }>
   }>
@@ -230,6 +242,7 @@ function leerCobro(
     quedanPropinaCents: Math.min(queda, Math.max(0, propinaCents - devuelto.tipCents)),
     destinos: destinosDelCobro(cobroParaDevolver(fila), storeCreditOnly),
     porFuera: esCobroConTarjeta(fila),
+    seDevuelveEnLaTerminal: seDevuelveEnTerminal(fila),
     devolucionesPrevias: suyas.map(d => ({
       refundPaymentId: d.fila.id,
       amountCents: d.amountCents,
@@ -746,4 +759,179 @@ export async function devolverPaquete(
   })
   const { paquetes } = await estadoDelPaqueteEnElFolio({ venueId, orderId, puede: p.puede })
   return { refundPaymentId: refundId, paquete: paquetes.find(x => x.orderItemId === orderItemId)! }
+}
+
+// ── El caso de la cuenta: «Retirar el paquete», «El negocio absorbe» y «Entendido» ────────────────────────────────────────────────
+
+/** `YA_TIENE_DINERO`: no se actuó; la cuenta volvió a alcanzar (un cobro tardío, otro gerente) y su caso quedó cerrado. */
+export type ResultadoDelCaso = { resultado: 'RETIRADO' | 'ABSORBIDO' | 'YA_TIENE_DINERO' }
+type DecisionEnElFolio = { venueId: string; orderId: string; staffId: string; puede: (permiso: string) => boolean; idempotencyKey: string }
+
+/**
+ * Lo común de «Retirar el paquete» y «El negocio absorbe» (diseño §4.2): una transacción que no mueve dinero, con la cuenta bloqueada todo el
+ * tiempo. Candados: la cuenta → los saldos por id → la compra → el caso; nunca cobros, sobres, cajas ni turnos.
+ *
+ * Con `faltanteVistoCents` (se tocó desde el caso) los números se releen antes de actuar: un cobro tardío u otro gerente pudo cambiarlos
+ * mientras el folio estaba abierto. El caso se recalcula una vez, al final. La llave del panel se guarda con su respuesta en la misma
+ * transacción: un reenvío recibe la original, y un rechazo no deja nada, tampoco su llave.
+ */
+async function decidirEnElFolio(
+  p: DecisionEnElFolio & { faltanteVistoCents: number | null },
+  o: {
+    ruta: string
+    huella: unknown
+    motivo: string
+    /** Lo que se rechaza sea cual sea el faltante. */
+    exigir?: (estado: EstadoDelPaquete) => void
+    actuar: (tx: TxConReintento, estado: EstadoDelPaquete) => Promise<ResultadoDelCaso['resultado']>
+  },
+): Promise<ResultadoDelCaso> {
+  const cuenta = { venueId: p.venueId, orderId: p.orderId }
+  const requestHash = operationHash(o.huella)
+  return withDeadlockRetry(
+    async tx => {
+      if (!(await lockExistingOrderForPayment(tx, cuenta))) throw new NotFoundError('Cuenta no encontrada')
+      const { organizationId } = await tx.venue.findUniqueOrThrow({ where: { id: p.venueId }, select: { organizationId: true } })
+      const llave = {
+        organizationId,
+        actorStaffId: p.staffId,
+        endpoint: `POST /venues/${p.venueId}/orders/${p.orderId}/credit-packs/${o.ruta}`,
+        idempotencyKey: p.idempotencyKey,
+      }
+      const previa = await tx.idempotencyRequest.findUnique({ where: { organizationId_actorStaffId_endpoint_idempotencyKey: llave } })
+      if (previa) {
+        if (previa.requestHash !== requestHash)
+          throw new ConflictError('La llave de idempotencia ya pertenece a otra operación', 'IDEMPOTENCY_KEY_REUSED')
+        return previa.responseBody as ResultadoDelCaso
+      }
+
+      const estado = await estadoDelPaqueteEnTx(tx, cuenta)
+      if (!estado) throw new NotFoundError('Este folio no tiene paquete')
+      o.exigir?.(estado)
+      const delCaso = p.faltanteVistoCents !== null
+      const { faltanteCents, conservadoVentaCents, pideCents } = estado
+      if (delCaso && estado.rota && faltanteCents !== p.faltanteVistoCents)
+        // Los números del caso piden el mismo permiso que para verlo.
+        throw errorDePaquete('PACK_CASE_CHANGED', p.puede('payments:read') ? { faltanteCents, conservadoVentaCents, pideCents } : undefined)
+      const yaTieneDinero = delCaso && !estado.rota
+      const respuesta: ResultadoDelCaso = { resultado: yaTieneDinero ? 'YA_TIENE_DINERO' : await o.actuar(tx, estado) }
+      await recalcularCasoDelPaqueteEnTx(tx, {
+        ...cuenta,
+        staffId: p.staffId,
+        motivo: yaTieneDinero ? 'El folio ya volvió a tener el dinero del paquete' : o.motivo,
+      })
+      await tx.idempotencyRequest.create({
+        data: {
+          ...llave,
+          requestHash,
+          responseStatus: 200,
+          responseBody: respuesta,
+          expiresAt: new Date(Date.now() + VIGENCIA_DE_LA_LLAVE_MS),
+        },
+      })
+      return respuesta
+    },
+    { etiqueta: 'decidirEnElFolio', ...ORDER_LOCK_WAIT_BUDGET },
+  )
+}
+
+/**
+ * «Retirar el paquete», desde el caso o desde su renglón: la clienta se queda sin las clases que le quedaban y no se mueve dinero. Retirar
+ * pone en 0 lo que el negocio había absorbido, así que con dos paquetes el caso puede seguir abierto, o reabrirse, con lo que le falta al otro.
+ */
+export function retirarPaquete(
+  p: DecisionEnElFolio & {
+    orderItemId: string
+    clasesVistas: ClasesVistas
+    movimientosVistos: number
+    /** El faltante que enseñaba el caso; `null` = desde el renglón. */
+    faltanteVistoCents: number | null
+  },
+): Promise<ResultadoDelCaso> {
+  const { venueId, orderId, orderItemId, staffId, clasesVistas, movimientosVistos, faltanteVistoCents } = p
+  return decidirEnElFolio(p, {
+    ruta: `${orderItemId}/retire`,
+    huella: { clasesVistas, movimientosVistos, faltanteVistoCents },
+    motivo: MOTIVO_DEL_RETIRO.RETIRAR,
+    // Antes que el faltante: de un paquete que otro gerente ya retiró se dice eso, no que el folio volvió a tener su dinero.
+    exigir: ({ renglones }) => {
+      const renglon = renglones.find(r => r.orderItemId === orderItemId)
+      if (!renglon) throw new NotFoundError('Este folio no tiene ese paquete')
+      if (!renglon.compra && !renglon.retenido) throw errorDePaquete('PACK_NOT_PAID')
+      if (renglon.compra?.status === 'REFUNDED') throw errorDePaquete('PACK_ALREADY_REFUNDED')
+    },
+    actuar: async tx => {
+      await retirarPaqueteEnTx(tx, {
+        venueId,
+        orderId,
+        orderItemId,
+        origen: 'RETIRAR',
+        staffId,
+        importeCents: 0,
+        clasesVistas,
+        movimientosVistos,
+        faltanteVistoCents,
+      })
+      return 'RETIRADO'
+    },
+  })
+}
+
+/**
+ * «El negocio absorbe»: la clienta se queda con sus clases y la cuenta guarda cuánto puso el negocio. Se suma a lo absorbido antes (nunca lo
+ * resta) y no pasa de lo que los paquetes vivos todavía piden. Un paquete retenido porque la cuenta ya no conservaba su dinero se entrega en
+ * este mismo toque (después de la cuenta sólo crea su compra, sus saldos y cierra su caso: ningún cobro, sobre ni caja). Si después sale más
+ * dinero, el mismo caso se reabre por la diferencia.
+ */
+export function absorberFaltante(p: DecisionEnElFolio & { faltanteVistoCents: number }): Promise<ResultadoDelCaso> {
+  const { venueId, orderId, staffId, faltanteVistoCents } = p
+  return decidirEnElFolio(p, {
+    ruta: 'absorb',
+    huella: { faltanteVistoCents },
+    motivo: 'El negocio absorbe',
+    actuar: async (tx, { pideCents }) => {
+      const absorbeCents = Math.min(faltanteVistoCents, pideCents)
+      const { absorbedCents } = await tx.folioPackAbsorption.upsert({
+        where: { orderId },
+        create: { venueId, orderId, absorbedCents: absorbeCents, faltanteVistoCents, staffId },
+        update: { absorbedCents: { increment: absorbeCents }, faltanteVistoCents, staffId },
+        select: { absorbedCents: true },
+      })
+      await tx.activityLog.create({
+        data: {
+          venueId,
+          staffId,
+          action: 'CREDIT_PACK_SHORTFALL_ABSORBED',
+          entity: 'Order',
+          entityId: orderId,
+          // En pesos: lo de este toque, el faltante que vio y lo absorbido en total.
+          data: { absorbed: absorbeCents / 100, shortfallSeen: faltanteVistoCents / 100, absorbedTotal: absorbedCents / 100 },
+        },
+      })
+      await entregarPaquetesSiProcedeEnTx(tx, { venueId, orderId })
+      return 'ABSORBIDO'
+    },
+  })
+}
+
+/** «Entendido»: quita el aviso de una devolución de la terminal que no rompió la regla. Otro toque no cambia quién lo quitó ni cuándo. */
+export async function quitarAvisoDelFolio(p: { venueId: string; orderId: string; noticeId: string; staffId: string }): Promise<void> {
+  const aviso = await prisma.folioPackNotice.findFirst({
+    where: { id: p.noticeId, venueId: p.venueId, orderId: p.orderId },
+    select: { id: true, amountCents: true, refundPaymentId: true },
+  })
+  if (!aviso) throw new NotFoundError('Aviso no encontrado')
+  const { count } = await prisma.folioPackNotice.updateMany({
+    where: { id: aviso.id, dismissedAt: null },
+    data: { dismissedAt: new Date(), dismissedByStaffId: p.staffId },
+  })
+  if (count === 0) return
+  await logAction({
+    venueId: p.venueId,
+    staffId: p.staffId,
+    action: 'CREDIT_PACK_NOTICE_DISMISSED',
+    entity: 'FolioPackNotice',
+    entityId: aviso.id,
+    data: { orderId: p.orderId, refundPaymentId: aviso.refundPaymentId, amount: aviso.amountCents / 100 }, // pesos
+  })
 }

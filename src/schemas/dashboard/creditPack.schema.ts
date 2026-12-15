@@ -102,6 +102,27 @@ export const externalRefundInFolioSchema = z.object({
   }),
 })
 
+/** «Retirar el paquete» y «El negocio absorbe» (hz:433063d4:D18): no mueven dinero; lo visto se compara bajo el candado. */
+const llaveDelPanel = z
+  .string({ required_error: 'Falta la llave de la operación' })
+  .regex(/^[A-Za-z0-9_-]{8,64}$/, 'La llave de la operación no es válida')
+const faltanteVisto = z
+  .number({ required_error: 'Falta el faltante del caso', invalid_type_error: 'Falta el faltante del caso' })
+  .int('El faltante va en centavos enteros')
+  .positive('El faltante debe ser mayor a 0')
+export const retirePackInFolioSchema = z.object({
+  body: z.object({
+    idempotencyKey: llaveDelPanel,
+    clasesVistas,
+    movimientosVistos,
+    // `null` = desde el renglón del paquete, no desde el caso.
+    faltanteVistoCents: faltanteVisto.nullable(),
+  }),
+})
+export const absorbPackShortfallSchema = z.object({
+  body: z.object({ idempotencyKey: llaveDelPanel, faltanteVistoCents: faltanteVisto }),
+})
+
 export const updateCreditPackSchema = z.object({
   params: z.object({
     packId: z.string().min(1),

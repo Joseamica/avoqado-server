@@ -1,7 +1,13 @@
 import type { NextFunction, Request, Response } from 'express'
 import { permisosEnElVenue } from '../../middlewares/permissionFlag.middleware'
 import { registrarDevolucionPorFuera } from '../../services/creditPacks/devolucionPorFuera'
-import { devolverPaquete, estadoDelPaqueteEnElFolio } from '../../services/creditPacks/puertaDelPaquete'
+import {
+  absorberFaltante,
+  devolverPaquete,
+  estadoDelPaqueteEnElFolio,
+  quitarAvisoDelFolio,
+  retirarPaquete,
+} from '../../services/creditPacks/puertaDelPaquete'
 
 /**
  * El paquete de clases en el folio (hz:433063d4:D18). Responde el objeto sin envoltura, como `creditPack.dashboard.controller.ts`.
@@ -61,6 +67,54 @@ export async function recordExternalRefundInFolio(req: Request, res: Response, n
       propinaCents,
     })
     res.status(201).json(captura)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Retirar el paquete», desde su renglón o desde el caso. El cuerpo ya viene validado (`retirePackInFolioSchema`). */
+export async function retirePackInFolio(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, orderId, orderItemId } = req.params
+    const { idempotencyKey, clasesVistas, movimientosVistos, faltanteVistoCents } = req.body
+    res.json(
+      await retirarPaquete({
+        venueId,
+        orderId,
+        orderItemId,
+        staffId: (req as any).authContext.userId,
+        puede: await permisosEnElVenue(req, venueId),
+        idempotencyKey,
+        clasesVistas,
+        movimientosVistos,
+        faltanteVistoCents,
+      }),
+    )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «El negocio absorbe». El cuerpo ya viene validado (`absorbPackShortfallSchema`). */
+export async function absorbPackShortfall(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, orderId } = req.params
+    const { idempotencyKey, faltanteVistoCents } = req.body
+    const puede = await permisosEnElVenue(req, venueId)
+    res.json(
+      await absorberFaltante({ venueId, orderId, staffId: (req as any).authContext.userId, puede, idempotencyKey, faltanteVistoCents }),
+    )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** «Entendido» sobre el aviso de una devolución de la terminal. */
+export async function dismissPackNotice(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, orderId, noticeId } = req.params
+    await quitarAvisoDelFolio({ venueId, orderId, noticeId, staffId: (req as any).authContext.userId })
+    res.status(204).end()
   } catch (error) {
     next(error)
   }
