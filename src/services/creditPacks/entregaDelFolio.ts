@@ -50,11 +50,13 @@ export const MOTIVO_CON_DESCUENTO = 'el renglón del paquete trae descuento'
  * demás lo decide `fulfillCreditPacksForOrder`, sólo con los renglones que pasaron. Entregar un renglón retenido cierra su caso en la
  * misma transacción. La primera vez que un paquete se entrega o se retiene, `CreditPack.soldInStoreAt` (v37; sin el candado
  * «primer-sobre»: en la transacción del cobro ya van tomadas la cuenta y el cobro, como en la activación de sobres).
- * `null` = la cuenta no tiene renglón de paquete o no es folio (sin `OnlineOrder`).
+ * `null` = la cuenta no tiene renglón de paquete o no es folio (sin `OnlineOrder`). `quien`: la persona cuyo toque lo entrega y por qué,
+ * para el caso retenido que se cierra; sin él lo cerró el sistema, al quedar pagado.
  */
 export async function entregarPaquetesSiProcedeEnTx(
   tx: TxConReintento,
   p: { venueId: string; orderId: string },
+  quien: { staffId: string; motivo: string } = { staffId: 'SYSTEM', motivo: 'Entregado al quedar pagado' },
 ): Promise<{ delivered: number; held: number } | null> {
   const conPaquete = await tx.orderItem.findFirst({
     where: { orderId: p.orderId, creditPackId: { not: null }, order: { venueId: p.venueId } },
@@ -134,7 +136,7 @@ export async function entregarPaquetesSiProcedeEnTx(
           stripeEventId: { in: entregados.map(e => `order-item:${e.orderItemId}`) },
           resolvedAt: null,
         },
-        data: { resolvedAt: new Date(), resolvedBy: 'SYSTEM', resolutionKind: 'EXPLICADO', resolution: 'Entregado al quedar pagado' },
+        data: { resolvedAt: new Date(), resolvedBy: quien.staffId, resolutionKind: 'EXPLICADO', resolution: quien.motivo },
       })
     }
   }

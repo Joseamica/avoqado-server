@@ -1584,7 +1584,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   // hz:433063d4:D18: la revisión nocturna y el vigilante recalculan «Paquete sin respaldo» con la cuenta antes que el caso, como la TPV.
   'src/jobs/giftCardReconciliation.job.ts#recalcularCasoDelPaqueteEnDb': 1,
   'src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete': 1,
-  // hz:433063d4:D18: «Retirar el paquete» y «El negocio absorbe»: la cuenta → los saldos de clases → la compra → el caso. Sin dinero.
+  // hz:433063d4:D18: «Retirar el paquete» y «El negocio absorbe»: la cuenta → los saldos de clases → la compra que se retira → la entrega
+  // (renglones de paquete, sus casos retenidos y su CreditPack) → el caso. Sin dinero.
   'src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio': 1,
 }
 

@@ -432,7 +432,13 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
 
     const compra = (await compraDe(f.linea))!
     expect(compra).toMatchObject(entregada)
-    expect(await held(f.linea)).toMatchObject({ resolvedAt: expect.any(Date), resolution: 'Entregado al quedar pagado' })
+    // Quién lo entregó y por qué: no fue el sistema al quedar pagado.
+    expect(await held(f.linea)).toMatchObject({
+      resolvedAt: expect.any(Date),
+      resolvedBy: t.staffId,
+      resolutionKind: 'EXPLICADO',
+      resolution: 'Entregado: el negocio absorbió el faltante',
+    })
     expect(await casoDe(f)).toMatchObject({ resolvedAt: expect.any(Date), resolution: 'El negocio absorbe' })
     expect(await abrir(f)).toMatchObject({ caso: null, paquetes: [{ estado: 'ENTREGADO' }] })
 
@@ -451,7 +457,11 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
     })
     await noche()
     expect(await compraDe(f.linea)).toMatchObject(entregada)
-    expect((await held(f.linea))!.resolvedAt).not.toBeNull()
+    expect(await held(f.linea)).toMatchObject({
+      resolvedAt: expect.any(Date),
+      resolvedBy: 'SYSTEM',
+      resolution: 'Entregado al quedar pagado',
+    })
     expect((await casoDe(f))!.resolvedAt).not.toBeNull()
   })
 
@@ -470,9 +480,13 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
       prisma.orderItem.update({ where: { id: linea }, data: { discountAmount: D(100), total: D(900) } }),
     )
     contesta(await absorber(f), 'ABSORBIDO')
+    // El faltante ya lo puso el negocio: ese caso se cierra. El del renglón sigue: todavía hay que corregirlo.
+    expect(await casoDe(f)).toMatchObject({ resolvedAt: expect.any(Date), resolvedBy: t.staffId, resolution: 'El negocio absorbe' })
+    expect((await held(f.linea))!.resolvedAt).toBeNull()
     await noche()
     expect(await compraDe(f.linea)).toBeNull()
     expect((await held(f.linea))!.resolvedAt).toBeNull()
+    expect((await casoDe(f))!.resolvedAt).not.toBeNull()
   })
 
   it('dos paquetes, uno entregado y otro retenido + absorber → el retenido se entrega una vez y el otro no se toca', async () => {
@@ -509,21 +523,95 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
     expect(await held(f.linea)).toBeNull()
   })
 
-  it('absorber y la revisión nocturna a la vez → una sola entrega', async () => {
+  /** Dos paquetes retenidos: la terminal devolvió el dinero de uno antes de entregarlos. */
+  async function dosRetenidos() {
+    const f = await t.folio({ paquetes: 2, retenido: true, cobros: [tarjeta(2000)] })
+    await prisma.moneyAnomaly.deleteMany({ where: { stripeEventId: { in: f.lineas.map(l => `order-item:${l}`) } } })
+    await enLaTienda(f)
+    await terminal(f, 100000)
+    await noche()
+    for (const linea of f.lineas)
+      expect(await held(linea)).toMatchObject({ resolvedAt: null, observedState: { motivo: MOTIVO_SIN_DINERO } })
+    expect(await casoDe(f)).toMatchObject({ resolvedAt: null, amount: D(1000) })
+    return f
+  }
+
+  it('dos retenidos y la cuenta conserva el dinero de uno: retirar A entrega B en el mismo toque', async () => {
+    const f = await dosRetenidos()
+    const [a, b] = f.lineas
+    contesta(await sinDinero(f, () => retirar(f, { linea: a, delCaso: true })), 'RETIRADO')
+    expect(await compraDe(a)).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
+    expect(await compraDe(b)).toMatchObject(entregada)
+    expect(await held(b)).toMatchObject({
+      resolvedAt: expect.any(Date),
+      resolvedBy: t.staffId,
+      resolutionKind: 'EXPLICADO',
+      resolution: 'Entregado: se retiró otro paquete del folio',
+    })
+    expect(await casoDe(f)).toMatchObject({ resolvedAt: expect.any(Date), resolution: 'Retirar el paquete' })
+    expect(await abrir(f)).toMatchObject({ caso: null, paquetes: [{ estado: 'DEVUELTO' }, { estado: 'ENTREGADO' }] })
+  })
+
+  it('volvió el dinero de un paquete retenido: el toque desde el caso dice que ya no hay faltante y lo entrega, sin absorber ni retirar', async () => {
+    for (const tocar of [absorber, retirar]) {
+      const f = await retenido(MOTIVO_SIN_DINERO)
+      const vista = await abrir(f)
+      await t.cobro(f.orderId, { pesos: 1000 }) // la cola sin red de otra caja
+      contesta(await tocar(f, { vista, delCaso: true }), 'YA_TIENE_DINERO')
+      expect(await compraDe(f.linea)).toMatchObject(entregada)
+      expect(await held(f.linea)).toMatchObject({
+        resolvedAt: expect.any(Date),
+        resolvedBy: t.staffId,
+        resolution: 'Entregado: el folio ya no tiene faltante',
+      })
+      expect(await absorcionDe(f)).toBeNull()
+      expect((await casoDe(f))!.resolvedAt).not.toBeNull()
+    }
+  })
+
+  it('retirar el ÚNICO paquete retenido nunca lo entrega, aunque la cuenta ya tenga su dinero', async () => {
+    const f = await retenido(MOTIVO_SIN_DINERO)
+    await t.cobro(f.orderId, { pesos: 1000 })
+    contesta(await retirar(f), 'RETIRADO')
+    await noche()
+    expect(await compraDe(f.linea)).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
+    expect(await prisma.creditTransaction.count({ where: { creditPackPurchase: { orderItemId: f.linea } } })).toBe(0)
+    expect(await held(f.linea)).toMatchObject({ resolvedAt: expect.any(Date), resolution: 'Retirado sin entregar: «Retirar el paquete»' })
+  })
+
+  describe('a la vez que la revisión nocturna', () => {
+    sinReintentoPorInterbloqueo()
     const laNoche = (f: Folio) => () =>
       asentar(
         withDeadlockRetry(tx => entregarPaquetesSiProcedeEnTx(tx, { venueId: t.venueId, orderId: f.orderId }), { etiqueta: 'prueba' }),
       )
-    for (const primeroLaNoche of [true, false]) {
-      const f = await retenido(MOTIVO_SIN_DINERO)
-      const vista = await abrir(f)
-      const absorbe = () => absorber(f, { vista })
-      const r = await enFila(laCuenta(f), primeroLaNoche ? [laNoche(f), absorbe] : [absorbe, laNoche(f)])
-      const [revision, gerente] = primeroLaNoche ? r : [r[1], r[0]]
-      expect(revision).toEqual({ ok: true, error: null })
-      contesta(gerente, 'ABSORBIDO')
-      expect(await compraDe(f.linea)).toMatchObject(entregada)
-    }
+
+    it('absorber y la revisión nocturna a la vez → una sola entrega', async () => {
+      for (const primeroLaNoche of [true, false]) {
+        const f = await retenido(MOTIVO_SIN_DINERO)
+        const vista = await abrir(f)
+        const absorbe = () => absorber(f, { vista })
+        const r = await enFila(laCuenta(f), primeroLaNoche ? [laNoche(f), absorbe] : [absorbe, laNoche(f)])
+        const [revision, gerente] = primeroLaNoche ? r : [r[1], r[0]]
+        expect(revision).toEqual({ ok: true, error: null })
+        contesta(gerente, 'ABSORBIDO')
+        expect(await compraDe(f.linea)).toMatchObject(entregada)
+      }
+    })
+
+    it('retirar A, que entrega B, y la revisión nocturna a la vez → B se entrega una vez', async () => {
+      for (const primeroLaNoche of [true, false]) {
+        const f = await dosRetenidos()
+        const vista = await abrir(f)
+        const retira = () => retirar(f, { vista, delCaso: true })
+        const r = await enFila(laCuenta(f), primeroLaNoche ? [laNoche(f), retira] : [retira, laNoche(f)])
+        const [revision, gerente] = primeroLaNoche ? r : [r[1], r[0]]
+        expect(revision).toEqual({ ok: true, error: null })
+        contesta(gerente, 'RETIRADO')
+        expect((await compraDe(f.lineas[0]))!.status).toBe('REFUNDED')
+        expect(await compraDe(f.lineas[1])).toMatchObject(entregada)
+      }
+    })
   })
 })
 
@@ -553,7 +641,7 @@ describe('hz:433063d4:D18 · los números del caso se releen al tocar', () => {
       expect(await casoDe(f)).toMatchObject({
         resolvedAt: expect.any(Date),
         resolvedBy: t.staffId,
-        resolution: 'El folio ya volvió a tener el dinero del paquete',
+        resolution: 'El folio ya no tiene faltante',
       })
       expect(await compraDe(f.linea)).toMatchObject({ status: 'ACTIVE', itemBalances: [{ remainingQuantity: 10 }] })
       expect(await absorcionDe(f)).toBeNull()

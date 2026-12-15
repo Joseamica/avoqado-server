@@ -765,11 +765,23 @@ export async function devolverPaquete(
 
 /** `YA_TIENE_DINERO`: no se actuó; la cuenta volvió a alcanzar (un cobro tardío, otro gerente) y su caso quedó cerrado. */
 export type ResultadoDelCaso = { resultado: 'RETIRADO' | 'ABSORBIDO' | 'YA_TIENE_DINERO' }
+/** Lo que dice el caso de un paquete retenido que se entregó con ese toque. */
+const MOTIVO_DE_LA_ENTREGA: Record<ResultadoDelCaso['resultado'], string> = {
+  RETIRADO: 'Entregado: se retiró otro paquete del folio',
+  ABSORBIDO: 'Entregado: el negocio absorbió el faltante',
+  YA_TIENE_DINERO: 'Entregado: el folio ya no tiene faltante',
+}
 type DecisionEnElFolio = { venueId: string; orderId: string; staffId: string; puede: (permiso: string) => boolean; idempotencyKey: string }
 
 /**
  * Lo común de «Retirar el paquete» y «El negocio absorbe» (diseño §4.2): una transacción que no mueve dinero, con la cuenta bloqueada todo el
- * tiempo. Candados: la cuenta → los saldos por id → la compra → el caso; nunca cobros, sobres, cajas ni turnos.
+ * tiempo. Candados: la cuenta → los saldos por id → la compra que se retira → la entrega (los renglones de paquete de esa cuenta, sus casos
+ * retenidos y su `CreditPack`) → el caso de la cuenta; nunca cobros, sobres, cajas ni turnos.
+ *
+ * Al final entrega lo retenido que ya alcanza (`entregarPaquetesSiProcedeEnTx`), también al retirar otro paquete o si el dinero volvió solo:
+ * no espera a la revisión nocturna. El que se retira nunca se entrega: ya tiene su compra `REFUNDED`. Tomar esas filas con los saldos en la
+ * mano es seguro: nadie que escriba saldos de un folio (canje, cancelación, «Sí llegó», ajuste, «Canjear») las trae tomadas. Editar un
+ * paquete sí toma el `CreditPack` y luego saldos, pero sólo los ligados a su catálogo (`creditPackItemId`), y los de un folio nacen de la foto.
  *
  * Con `faltanteVistoCents` (se tocó desde el caso) los números se releen antes de actuar: un cobro tardío u otro gerente pudo cambiarlos
  * mientras el folio estaba abierto. El caso se recalcula una vez, al final. La llave del panel se guarda con su respuesta en la misma
@@ -815,10 +827,11 @@ async function decidirEnElFolio(
         throw errorDePaquete('PACK_CASE_CHANGED', p.puede('payments:read') ? { faltanteCents, conservadoVentaCents, pideCents } : undefined)
       const yaTieneDinero = delCaso && !estado.rota
       const respuesta: ResultadoDelCaso = { resultado: yaTieneDinero ? 'YA_TIENE_DINERO' : await o.actuar(tx, estado) }
+      await entregarPaquetesSiProcedeEnTx(tx, cuenta, { staffId: p.staffId, motivo: MOTIVO_DE_LA_ENTREGA[respuesta.resultado] })
       await recalcularCasoDelPaqueteEnTx(tx, {
         ...cuenta,
         staffId: p.staffId,
-        motivo: yaTieneDinero ? 'El folio ya volvió a tener el dinero del paquete' : o.motivo,
+        motivo: yaTieneDinero ? 'El folio ya no tiene faltante' : o.motivo,
       })
       await tx.idempotencyRequest.create({
         data: {
@@ -880,8 +893,7 @@ export function retirarPaquete(
 /**
  * «El negocio absorbe»: la clienta se queda con sus clases y la cuenta guarda cuánto puso el negocio. Se suma a lo absorbido antes (nunca lo
  * resta) y no pasa de lo que los paquetes vivos todavía piden. Un paquete retenido porque la cuenta ya no conservaba su dinero se entrega en
- * este mismo toque (después de la cuenta sólo crea su compra, sus saldos y cierra su caso: ningún cobro, sobre ni caja). Si después sale más
- * dinero, el mismo caso se reabre por la diferencia.
+ * este mismo toque (`decidirEnElFolio`). Si después sale más dinero, el mismo caso se reabre por la diferencia.
  */
 export function absorberFaltante(p: DecisionEnElFolio & { faltanteVistoCents: number }): Promise<ResultadoDelCaso> {
   const { venueId, orderId, staffId, faltanteVistoCents } = p
@@ -908,7 +920,6 @@ export function absorberFaltante(p: DecisionEnElFolio & { faltanteVistoCents: nu
           data: { absorbed: absorbeCents / 100, shortfallSeen: faltanteVistoCents / 100, absorbedTotal: absorbedCents / 100 },
         },
       })
-      await entregarPaquetesSiProcedeEnTx(tx, { venueId, orderId })
       return 'ABSORBIDO'
     },
   })

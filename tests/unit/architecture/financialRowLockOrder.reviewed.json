@@ -415,7 +415,7 @@
     "src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
-      "reason": "Paquete en el folio (hz:433063d4:D18): «Retirar el paquete» y «El negocio absorbe» toman UNA cuenta, lo primero de su transacción, y después sólo los saldos de clases por id, su compra y la fila del caso. No toman Payments, GiftCards, cajas ni turnos. Cruces en PostgreSQL: paqueteEnElFolio.caso."
+      "reason": "Paquete en el folio (hz:433063d4:D18): «Retirar el paquete» y «El negocio absorbe» toman UNA cuenta, lo primero de su transacción, y después sólo los saldos de clases por id, la compra que se retira, lo de la entrega (los renglones de paquete de esa cuenta, sus casos retenidos y su CreditPack) y la fila del caso. No toman Payments, GiftCards, cajas ni turnos. Cruces en PostgreSQL: paqueteEnElFolio.caso."
     },
     "src/services/creditPacks/puertaDelPaquete.ts#alDevolverElPaqueteEnTx#bloquearCobroParaReembolso": {
       "count": 1,
