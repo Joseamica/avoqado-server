@@ -72,8 +72,9 @@ export async function crearMundoComisiones(
       includeTax: true,
       categoryIds: [],
       effectiveFrom: new Date('2020-01-01T00:00:00Z'),
-      // Anterior al reloj de las ventas (`despues`): un esquema creado después de una venta no la calculó.
+      // Anterior al reloj de las ventas (`despues`): un esquema creado o editado después de una venta ya no dice cómo se calculó.
       createdAt: new Date('2020-01-01T00:00:00Z'),
+      updatedAt: new Date('2020-01-01T00:00:00Z'),
       ...esquema,
     },
   })
@@ -98,6 +99,7 @@ export async function otroEsquema(
       categoryIds,
       effectiveFrom: new Date('2020-01-01T00:00:00Z'),
       createdAt: new Date('2020-01-01T00:00:00Z'),
+      updatedAt: new Date('2020-01-01T00:00:00Z'),
       ...cambios,
     },
   })
@@ -105,7 +107,16 @@ export async function otroEsquema(
 }
 
 export async function categoria(m: MundoComisiones): Promise<string> {
-  return (await prisma.menuCategory.create({ data: { venueId: m.venueId, name: 'Clases', slug: `${m.key}-c${++seq}` } })).id
+  const n = ++seq
+  return (await prisma.menuCategory.create({ data: { venueId: m.venueId, name: `Clases ${n}`, slug: `${m.key}-c${n}` } })).id
+}
+
+/** El esquema del mundo pasa a cobrar sólo estas categorías, ANTES de vender nada (sin contar como una edición posterior). */
+export async function esquemaPorCategorias(m: MundoComisiones, categoryIds: string[], priority = 0): Promise<void> {
+  await prisma.commissionConfig.update({
+    where: { id: m.configId },
+    data: { filterByCategories: true, categoryIds, priority, updatedAt: new Date('2020-01-01T00:00:00Z') },
+  })
 }
 
 export interface VentaDePrueba {
@@ -145,6 +156,7 @@ type Renglon = NonNullable<VentaDePrueba['renglones']>[number]
 
 /** Un renglón de la cuenta, con su producto. No mueve la cabecera: eso lo hace `orden` o `agregarRenglon`. */
 async function renglon(m: MundoComisiones, orderId: string, r: Renglon): Promise<string> {
+  const { name: categoryName } = await prisma.menuCategory.findUniqueOrThrow({ where: { id: r.categoryId }, select: { name: true } })
   // Sin `taxRate`: el tratamiento manda y los triggers derivan la tasa, que es lo que leen la póliza y la comisión (A1e).
   const productId = r.sinProducto
     ? null
@@ -165,6 +177,8 @@ async function renglon(m: MundoComisiones, orderId: string, r: Renglon): Promise
       orderId,
       productId,
       productName: r.sinProducto ? 'Otro importe' : 'Producto',
+      // Como la TPV, el POS, las reservas y los pedidos en línea: la categoría del día de la venta.
+      categoryName: r.sinProducto ? null : categoryName,
       quantity: r.cantidad ?? 1,
       unitPrice: D(r.precio),
       ...(r.kilos != null ? { weightQuantity: D(r.kilos) } : {}),

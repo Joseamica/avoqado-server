@@ -331,7 +331,9 @@ describe('calculateCategoryFilteredAmount', () => {
         isCortesia: true,
         ivaTratamiento: true,
         modifiers: { select: { price: true, quantity: true } },
-        product: { select: { categoryId: true, taxRate: true, ivaTratamiento: true } },
+        // hz:4df666f1: la categoría del día de la venta contra la de hoy.
+        categoryName: true,
+        product: { select: { categoryId: true, category: { select: { name: true } }, taxRate: true, ivaTratamiento: true } },
       },
     })
   })

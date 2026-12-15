@@ -103,19 +103,32 @@ export async function fraccionesPorArticulos(
         },
       ],
     },
-    select: { id: true, venueId: true, filterByCategories: true, categoryIds: true, includeTax: true, includeDiscount: true },
+    select: {
+      id: true,
+      venueId: true,
+      filterByCategories: true,
+      categoryIds: true,
+      includeTax: true,
+      includeDiscount: true,
+      active: true,
+      updatedAt: true,
+    },
     orderBy: ORDEN_DE_ESQUEMAS,
   })
   if (candidatos.length > TOPE_DE_ESQUEMAS) return null
   // Los de la sede ganan a los de la organización (`findActiveCommissionConfigs`): nunca se mezclan.
   const deLaSede = candidatos.some(c => conFila.includes(c.id) && c.venueId !== null)
   const esquemas = candidatos.filter(c => (c.venueId !== null) === deLaSede)
+  // Un esquema editado después de la venta ya no dice qué cobró ese día, aunque las cuentas cuadren (Codex r2 #2). Uno apagado sí:
+  // reemplazarlo sólo lo desactiva.
+  if (esquemas.some(c => c.active && c.updatedAt > cobro.createdAt)) return null
   const porCategorias = esquemas.filter(c => c.filterByCategories && c.categoryIds.length > 0)
   if (porCategorias.length === 0) return null
   const propias = categoriasPropias(porCategorias)
   const reclamadas = porCategorias.flatMap(c => c.categoryIds)
 
   const orden = await loadOrderCommissionLines(orderId, db)
+  if (orden.lines.some(l => l.cambioDeCategoria)) return null // se vendió en otra categoría (Codex r1 #1)
   // Lo que cobró cada renglón, con la misma lectura que decidió cuánto devolver por él.
   const { atribuible, cobradoCents, renglones } = await leerCobradoDeLaOrden(db, orderId)
   if (!atribuible) return null

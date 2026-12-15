@@ -643,10 +643,24 @@ export async function otrosCobros(
         AND e.payload->>'configId' = ${configId} AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
       UNION ALL
       -- hz:4df666f1:D2: se calculó y a este esquema le tocó $0 (ver anotarBaseCero).
+      -- Vale mientras el reparto sea el mismo: si después cambió un esquema o la categoría de un producto de la cuenta, lo que hoy es de este
+      -- esquema pudo ser de OTRO en aquel cobro, y darlo por $0 pagaría dos veces. Ahí, la parte proporcional de siempre (Codex r2 #1).
       SELECT e."paymentId", 0, 0
       FROM "PaymentEffect" e
       WHERE e."venueId" = ${payment.venueId} AND e.kind = ${COMISION_BASE_CERO}
         AND e.payload->'configIds' @> to_jsonb(${configId}::text) AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
+        AND NOT EXISTS (
+          SELECT 1 FROM "CommissionConfig" c
+          WHERE c."updatedAt" > e."createdAt"
+            AND (c."venueId" = ${payment.venueId}
+              OR (c."venueId" IS NULL AND c."orgId" = (SELECT v."organizationId" FROM "Venue" v WHERE v.id = ${payment.venueId})))
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "OrderItem" oi
+          JOIN "Product" pr ON pr.id = oi."productId"
+          JOIN "MenuCategory" mc ON mc.id = pr."categoryId"
+          WHERE oi."orderId" = ${payment.orderId} AND oi."categoryName" <> mc.name
+        )
     )
     SELECT o.monto, COUNT(r.id) > 0 AS registrado,
            COALESCE(SUM(r.base), 0) AS base, COALESCE(SUM(r.descuento), 0) AS descuento
@@ -956,8 +970,8 @@ function renglonCuadraConSuTotal(it: Parameters<typeof importeDelRenglon>[0] & {
   return [bruto, bruto - extras, bruto - descuento, bruto - extras - descuento].some(v => Math.abs(v - total) <= 1)
 }
 
-/** Una línea de la orden con su id. */
-export type RenglonDeComision = OrderLineForCommission & { id: string }
+/** Una línea de la orden con su id y si su producto ya NO está en la categoría con que se vendió (`OrderItem.categoryName`). */
+export type RenglonDeComision = OrderLineForCommission & { id: string; cambioDeCategoria: boolean }
 /** Qué renglones de la orden cobra un esquema. */
 export type SeleccionDeRenglones = (linea: { categoryId: string | null }) => boolean
 
@@ -1027,7 +1041,8 @@ export async function loadOrderCommissionLines(
         // Final-fix I1: la tasa del renglón es la de la póliza (sello > tratamiento del producto > 16 %).
         ivaTratamiento: true,
         modifiers: { select: { price: true, quantity: true } },
-        product: { select: { categoryId: true, taxRate: true, ivaTratamiento: true } },
+        categoryName: true,
+        product: { select: { categoryId: true, category: { select: { name: true } }, taxRate: true, ivaTratamiento: true } },
       },
     }),
     db.order.findUnique({ where: { id: orderId }, select: { discountAmount: true, contratoDePrecio: true, taxAmount: true } }),
@@ -1038,6 +1053,7 @@ export async function loadOrderCommissionLines(
     const gross = importeDelRenglon(item)
     return {
       id: item.id,
+      cambioDeCategoria: !!item.categoryName && !!item.product?.category && item.categoryName !== item.product.category.name,
       gross,
       // 🔴 hz:nube0000:na741eab (founder «C» 16-nov y «a» 17-nov: lo cobrado, cortesía en $0): una cortesía comisiona lo que COBRÓ.
       // Sus escritores guardan su regalo como `total` del renglón, que en un combo ya venía NETO de su promoción: precio × cantidad

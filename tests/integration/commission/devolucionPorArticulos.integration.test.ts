@@ -23,6 +23,7 @@ import {
   crearMundoComisiones,
   despues,
   devolver,
+  esquemaPorCategorias,
   MundoComisiones,
   netoVivo,
   orden,
@@ -54,7 +55,7 @@ afterEach(async () => {
 async function mundoCafeYPostre(nombre: string, cambios: Parameters<typeof otroEsquema>[2] = {}) {
   m = await crearMundoComisiones(nombre, cambios)
   ;[cafe, postre] = [await categoria(m), await categoria(m)]
-  await prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds: [cafe] } })
+  await esquemaPorCategorias(m, [cafe])
   delPostre = await otroEsquema(m, [postre], cambios)
 }
 
@@ -81,6 +82,12 @@ async function devolverImporte(pago: string, monto: number) {
 }
 const baseDe = async (paymentId: string, configId: string) =>
   (await prisma.commissionCalculation.findFirst({ where: { venueId: m.venueId, paymentId, configId } }))?.baseAmount.toFixed(2) ?? null
+
+/** DUEÑO mueve el producto de un renglón a otra categoría del catálogo. */
+async function moverDeCategoria(orderItemId: string, categoryId: string) {
+  const { productId } = await prisma.orderItem.findUniqueOrThrow({ where: { id: orderItemId } })
+  await prisma.product.update({ where: { id: productId! }, data: { categoryId } })
+}
 
 const CAFE_Y_POSTRE = (): VentaDePrueba => ({
   subtotal: 120,
@@ -149,7 +156,7 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
   it('🔴 el sobrante también: devolver un artículo sin esquema propio sólo baja al general', async () => {
     m = await crearMundoComisiones('d1-sobrante')
     ;[cafe, postre] = [await categoria(m), await categoria(m)]
-    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds: [cafe] } })
+    await esquemaPorCategorias(m, [cafe])
     const general = await otroEsquema(m, [])
     const orderId = await orden(m, CAFE_Y_POSTRE())
     const pago = await cobrar(orderId, 120)
@@ -223,11 +230,47 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     const orderId = await orden(m, CAFE_Y_POSTRE())
     const pago = await cobrar(orderId, 120)
     const [idCafe, idPostre] = await idsDe(orderId)
-    const { productId } = await prisma.orderItem.findUniqueOrThrow({ where: { id: idCafe } })
-    await prisma.product.update({ where: { id: productId! }, data: { categoryId: postre } })
+    await moverDeCategoria(idCafe, postre)
     await devolverArticulos(pago, [{ orderItemId: idPostre }])
     // 100 de 120: $2.00 y $10.00 por un sexto.
     expect(await queda(orderId, m.configId, delPostre)).toEqual(['0.33', '1.67'])
+  })
+
+  it('🔴 dos productos del mismo precio intercambian de categoría tras la venta: la fracción de siempre (Codex r1 #1)', async () => {
+    await mundoCafeYPostre('d1-intercambio')
+    const orderId = await orden(m, {
+      subtotal: 200,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 100 },
+      ],
+    })
+    const pago = await cobrar(orderId, 200)
+    const [idCafe, idPostre] = await idsDe(orderId)
+    await moverDeCategoria(idCafe, postre)
+    await moverDeCategoria(idPostre, cafe)
+    await devolverArticulos(pago, [{ orderItemId: idCafe }])
+    // Cuadra al centavo, pero ya no es la venta que se comisionó: mitad y mitad, no el esquema equivocado en $0.
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['5.00', '5.00'])
+  })
+
+  it('🔴 el dueño EDITA las categorías del esquema tras la venta y las cuentas cuadran por casualidad: la fracción de siempre (Codex r2 #2)', async () => {
+    await mundoCafeYPostre('d1-editado')
+    const otra = await categoria(m)
+    const orderId = await orden(m, {
+      subtotal: 250,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 50 },
+        { categoryId: otra, precio: 60 },
+        { categoryId: otra, precio: 40 },
+      ],
+    })
+    const pago = await cobrar(orderId, 250)
+    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { categoryIds: [otra] } })
+    const [, , id60] = await idsDe(orderId)
+    await devolverArticulos(pago, [{ orderItemId: id60 }])
+    expect(await queda(orderId, m.configId, delPostre)).toEqual(['7.60', '3.80'])
   })
 
   it('unos artículos que no suman lo devuelto (registro en bruto de la app de reparto) cuentan como importe', async () => {
@@ -373,7 +416,7 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
   it('🔴 igual para el sobrante: lo agregado sin esquema propio comisiona completo con el general', async () => {
     m = await crearMundoComisiones('d2-sobrante')
     ;[cafe, postre] = [await categoria(m), await categoria(m)]
-    await prisma.commissionConfig.update({ where: { id: m.configId }, data: { filterByCategories: true, categoryIds: [cafe] } })
+    await esquemaPorCategorias(m, [cafe])
     const general = await otroEsquema(m, [])
     const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: cafe, precio: 100 }] })
     await cobrar(orderId, 50)
@@ -456,6 +499,43 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
     await agregarRenglon(m, orderId, { categoryId: postre, precio: 100 })
     const p2 = await cobrar(orderId, 100)
     expect([await baseDe(p2, m.configId), await baseDe(p2, delPostre)]).toEqual([null, '100.00'])
+  })
+
+  it('🔴 si entre dos abonos un producto pasa a otro esquema, la constancia de $0 no paga dos veces (Codex r2 #1)', async () => {
+    await mundoCafeYPostre('d2-movido')
+    const pan = await categoria(m)
+    const delPan = await otroEsquema(m, [pan])
+    const orderId = await orden(m, {
+      subtotal: 200,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 100 },
+      ],
+    })
+    await cobrar(orderId, 100)
+    const [, idPostre] = await idsDe(orderId)
+    await moverDeCategoria(idPostre, pan)
+    await cobrar(orderId, 100)
+    // $20 de $200, como hoy: el postre ya había comisionado $5 con su esquema.
+    expect(await queda(orderId, m.configId, delPostre, delPan)).toEqual(['10.00', '5.00', '5.00'])
+  })
+
+  it('🔴 si entre dos abonos el dueño edita los esquemas, tampoco paga dos veces', async () => {
+    await mundoCafeYPostre('d2-editado')
+    const pan = await categoria(m)
+    const delPan = await otroEsquema(m, [pan])
+    const orderId = await orden(m, {
+      subtotal: 200,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 100 },
+      ],
+    })
+    await cobrar(orderId, 100)
+    await prisma.commissionConfig.update({ where: { id: delPostre }, data: { categoryIds: [] } })
+    await prisma.commissionConfig.update({ where: { id: delPan }, data: { categoryIds: [pan, postre] } })
+    await cobrar(orderId, 100)
+    expect(await netoVivo({ venueId: m.venueId, orderId })).toBe('20.00')
   })
 
   it('la constancia de $0 nace terminada y no es una comisión: ni fila de $0 ni trabajo para el worker', async () => {
