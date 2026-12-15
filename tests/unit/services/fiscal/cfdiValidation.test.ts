@@ -39,6 +39,33 @@ describe('validateBeforeStamp (D1)', () => {
     expect(r.reasons.join(' ')).toMatch(/clave SAT|ClaveProdServ/i)
   })
 
+  // hz:0f68e878:D2: con IVA 8 % (frontera) el SAT exige una clave con la marca del estímulo; 01010101 sólo pasa en la factura global.
+  describe('IVA 8 % (frontera) con la clave genérica 01010101', () => {
+    const ocho = {
+      ...ok.items[0],
+      description: 'Café americano',
+      taxes: [{ type: 'IVA' as const, factor: 'Tasa' as const, rate: 0.08, withholding: false }],
+    }
+    const con = (it: PreStampInput['items'][number], extra: Partial<PreStampInput> = {}) =>
+      validateBeforeStamp({ ...ok, items: [it], expectedTaxCents: 800, expectedTotalCents: 10800, ...extra })
+
+    it('detiene la factura de un cliente y dice qué producto y qué hacer', () => {
+      const r = con({ ...ocho, satProductKey: '01010101' })
+      expect(r.valid).toBe(false)
+      expect(r.reasons).toEqual([
+        'Concepto 1 ("Café americano") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en el menú y vuelve a facturar.',
+      ])
+    })
+
+    it('deja pasar el 8 % con su propia clave, el 16 % con la genérica, la global y la nota de la global', () => {
+      expect(con({ ...ocho, satProductKey: '90101500' }).valid).toBe(true)
+      expect(con({ ...ok.items[0], satProductKey: '01010101' }, { expectedTaxCents: 1600, expectedTotalCents: 11600 }).valid).toBe(true)
+      const publico = { ...ok.receptor, rfc: 'XAXX010101000' }
+      expect(con({ ...ocho, satProductKey: '01010101' }, { isGlobal: true, receptor: publico }).valid).toBe(true)
+      expect(con({ ...ocho, satProductKey: '01010101' }, { relacionadaConGlobal: true, receptor: publico }).valid).toBe(true)
+    })
+  })
+
   it('rejects a bad RFC and a non-5-digit CP', () => {
     expect(validateBeforeStamp({ ...ok, receptor: { ...ok.receptor, rfc: 'BAD' } }).valid).toBe(false)
     expect(validateBeforeStamp({ ...ok, receptor: { ...ok.receptor, codigoPostal: '123' } }).valid).toBe(false)

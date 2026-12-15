@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T17:44:47.111Z",
-  "approvedHash": "c001cad8bd37a40e6d850c9d4e9ea7bd3c610117f53b6433a99e294973f9d339",
+  "approvedAt": "2026-12-15T20:34:08.711Z",
+  "approvedHash": "b07381e0ba3dedf5f21861b2c42968ea1daaf2f03553670539e71f1b456bb727",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -45,7 +45,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "9b5590733a18f6b8417b95ceb7687f15285188920e6b5e8f936a31617dccab87",
+      "sha256": "7488fd9b8d86a4c8a52f624d8083cc244f3dc67d3a5bbbe3ff6e09d87ac429d9",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -154,7 +154,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "61d0babf19fe7139b28e74d1adaa67bfdb0657e06b8b957c95520934f41078ab",
+      "sha256": "b8ba866d9c19c41798ce885308da76b1e143826970667d3fbc0460c93d0931c3",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -801,6 +801,16 @@
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
+    "dashboard/facturas/productos-con-clave-generica-del-sat": {
+      "sha256": "96fe4fc410d1d5c491bfee8aac4803d53d76cadf6533fb07574baf3922a0efe3",
+      "requiredPermissions": [
+        "cfdi:view",
+        "menu:read",
+        "menu:update"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
     "dashboard/facturas/reenviar-descargar-o-cancelar-factura": {
       "sha256": "b129927b3800d276dbffa7b0aa46e5fb520173ecd8c0d08054eb8289c73ea87e",
       "requiredPermissions": [
@@ -1372,7 +1382,7 @@
       "requiredPermissions": []
     },
     "tpv/caja/abrir-y-cerrar-caja": {
-      "sha256": "12b4b8ba2dd87b8dc9eaed8cfeb3c55d06256bb23912fdfe377843bb540cc64b",
+      "sha256": "8909d17446088efde785c005d14fd80e98fe44ec677aafb14a0b2b2afa58f1e5",
       "requiredPermissions": [
         "tpv-shifts:create",
         "tpv-shifts:close"
@@ -1622,7 +1632,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "74bf3f2a70c4c1fad45354abcc2e33e0f58274d5718ce1eaca12c7e376ed7ef0",
+      "sha256": "c129d28873e611f578e8f1d086d540f4da3671f24ea9824a37566a7360924bd8",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1725,7 +1735,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "aa08617ee0b5a7690f5741b14b3b98a4b218575f9fa827d62bff18eaba53a57c",
+      "sha256": "7d2580f6d3ff3a9f369d36c5348cacb35f4e17f8b2d46ea1d9b452ec0be2faeb",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
