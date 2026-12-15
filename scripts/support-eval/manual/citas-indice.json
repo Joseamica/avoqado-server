@@ -654,7 +654,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -662,7 +662,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt": [
@@ -707,6 +707,24 @@
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/EnvioConLlave.kt": [
+      {
+        "pagina": "android/clientes/crear-cliente",
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "android/lealtad/ajustar-sellos",
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "windows/clientes/crear-cliente",
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      },
+      {
+        "pagina": "windows/lealtad/ajustar-sellos",
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt": [
       {
         "pagina": "android/cobro/sucursal-que-no-vende",
@@ -744,7 +762,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -752,7 +770,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/PermissionOverrideRepository.kt": [
@@ -766,7 +784,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
@@ -778,7 +796,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt": [
@@ -832,7 +850,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/mesas/colores-de-mesa-por-tiempo",
@@ -852,7 +870,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/mesas/colores-de-mesa-por-tiempo",
@@ -904,7 +922,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -928,7 +946,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/mesas/cliente-y-comensales-de-la-mesa",
@@ -1012,7 +1030,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -1036,7 +1054,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/maquina-de-efectivo/emparejar-la-maquina-de-efectivo",
@@ -1206,7 +1224,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/clientes/editar-cliente",
@@ -1214,7 +1232,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -1226,7 +1244,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -1234,17 +1252,17 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/data/SellosRepository.kt": [
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/domain/BusquedaDeClientes.kt": [
@@ -1278,7 +1296,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -1290,33 +1308,33 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt": [
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt": [
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt": [
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/clientes/editar-cliente",
@@ -1324,11 +1342,11 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -1336,7 +1354,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomersView.kt": [
@@ -1350,7 +1368,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -1362,7 +1380,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/customers/presentation/CustomersViewModel.kt": [
@@ -1372,7 +1390,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/clientes/editar-cliente",
@@ -1384,7 +1402,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -1536,7 +1554,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
@@ -1548,7 +1566,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/personal/entrar-con-la-huella",
@@ -2776,7 +2794,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/clientes/editar-cliente",
@@ -2812,7 +2830,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
@@ -2904,7 +2922,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -2944,7 +2962,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
@@ -5492,7 +5510,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/clientes/editar-cliente",
@@ -5524,7 +5542,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -5616,7 +5634,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -5648,7 +5666,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/maquina-de-efectivo/emparejar-la-maquina-de-efectivo",
@@ -5804,7 +5822,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/clientes/pantalla-del-cliente",
@@ -5816,7 +5834,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/ayuda/actualizar-la-app",
@@ -5828,7 +5846,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5840,7 +5858,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -5970,7 +5988,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/domain/PreferenciasDelMenu.kt": [
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -5978,7 +5996,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/personal/checar-entrada-y-salida",
@@ -6560,7 +6578,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/IssueRefundSheet.kt": [
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/reembolsos/reembolsar-venta",
@@ -6568,7 +6586,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/reembolsos/reembolsar-venta",
@@ -6582,7 +6600,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -6606,7 +6624,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -6692,7 +6710,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangePaymentViewModel.kt": [
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -6700,7 +6718,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -6720,7 +6738,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/ExchangeScreen.kt": [
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/reembolsos/hacer-cambio",
@@ -6728,7 +6746,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -7082,7 +7100,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/clientes/editar-cliente",
@@ -7154,7 +7172,7 @@
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -7262,7 +7280,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -7338,7 +7356,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -7476,7 +7494,7 @@
       },
       {
         "pagina": "android/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -7484,7 +7502,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/interVenueTransfer.domain.ts": [
@@ -7996,7 +8014,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/android/app/Activity.java": [
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/java/android/bluetooth/BluetoothAdapter.java": [
@@ -8042,7 +8060,7 @@
     "avoqado-android:desktop/plataforma/src/main/kotlin/androidx/activity/result/contract/ActivityResultContracts.kt": [
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/kotlin/com/avoqado/escritorio/ContextoDeEscritorio.kt": [
@@ -8052,7 +8070,7 @@
       },
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/clientes/editar-cliente",
@@ -8068,7 +8086,7 @@
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -8102,7 +8120,7 @@
     "avoqado-android:desktop/plataforma/src/main/kotlin/com/avoqado/escritorio/Escritorio.kt": [
       {
         "pagina": "windows/clientes/crear-cliente",
-        "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+        "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       }
     ],
     "avoqado-android:desktop/pos/build.gradle.kts": [

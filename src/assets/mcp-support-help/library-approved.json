@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T19:10:02.518Z",
-  "approvedHash": "d7c6374513960772ce50d17c541c1c6eb4b48371b054a32176b42c519ba8845b",
+  "approvedAt": "2026-12-15T20:07:41.369Z",
+  "approvedHash": "22b0617f168dcdbb55c88be6ea2f6bf6089ba322b9db8b7f65b2a6186bf94b31",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -78,7 +78,7 @@
       "gateKind": "FEATURE"
     },
     "android/clientes/crear-cliente": {
-      "sha256": "2beb6795868ad023302ca71e5b4de2edaeb44b167c112aa90c038391368a9373",
+      "sha256": "1014ad360b59214192c961a73c337d15ada9351b7659c2c642f4401f8b2bd4b6",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -230,7 +230,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/ajustar-sellos": {
-      "sha256": "9e4c91899b15daa07f8e1d39c01d606328f8b0eb87483c5a3c333dba72a05b2c",
+      "sha256": "2915a8ff0394fcab88bafc35f9aa738a59028e3a94fd0010e177ac23346983a6",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -1649,7 +1649,7 @@
       "gateKind": "FEATURE"
     },
     "windows/clientes/crear-cliente": {
-      "sha256": "d196e30ce38bc0a4d43475c8f7339bf4b15956338d7f6c24ffaf000dc73057c1",
+      "sha256": "7aff10a3ae059168ca24dbe2ccb9d8c81191e1420bcc3b3bc6a36e64f722ec0b",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -1801,7 +1801,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/ajustar-sellos": {
-      "sha256": "2c58b55ca4f51f853f931a33ba55c4a5f516a0d3a2797ffa80bc8778ed3bd574",
+      "sha256": "233e7b009ca04a1feb0fd5086e92512f3755740b45ccfd5b0a48e7ca860e1cb4",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
