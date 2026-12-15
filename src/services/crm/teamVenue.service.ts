@@ -402,7 +402,7 @@ export async function removeTeamMember(actor: CrmAccess, id: string, opts: { rea
     // pin: null — the PIN goes back to the venue; a retained PIN blocks reuse via @@unique([venueId, pin]).
     await tx.staffVenue.updateMany({
       where: { staffId: memberStaffId, venueId, active: true },
-      data: { active: false, endDate: now, pin: null },
+      data: { active: false, endDate: now, pin: null, deactivatedBySeatCap: false },
     })
     // The team's organization holds only this venue, so leaving the venue is leaving the organization.
     await tx.staffOrganization.updateMany({

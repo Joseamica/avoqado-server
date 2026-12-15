@@ -301,6 +301,21 @@
       "ruta": "Problema: una cuenta abierta sin internet guarda su hora real aparte; el QR cuenta la fecha en que llegó (createdAt)",
       "archivo": "avoqado-server/src/services/mobile/sync.mobile.service.ts",
       "linea": 1297
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): texto exacto de por qué no se factura",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2216
+    },
+    {
+      "ruta": "Problema (D14): se veta antes de elegir el comercio, aunque sea sólo una parte",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2344
+    },
+    {
+      "ruta": "Problema (D14): sin datos para facturar, el recibo no ofrece «Facturar mi cuenta» (DISABLED)",
+      "archivo": "avoqado-server/src/controllers/public/cfdi.public.controller.ts",
+      "linea": 414
     }
   ],
   "aparato": {

@@ -10,7 +10,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-12-12
+lastVerified: 2026-12-14
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
@@ -31,6 +31,11 @@ keywords:
   - no me deja editar al dueño
   - no aparece Editar
   - no puedo cambiar a alguien con un rol mayor
+  - no me deja activar a alguien
+  - llegaste al límite de usuarios
+  - no me deja reenviar la invitación
+  - no me deja darle otra sucursal
+  - no puede aceptar la invitación
 ---
 
 ## Antes de empezar
@@ -63,6 +68,8 @@ Quien ya tiene la sesión abierta en la tableta o computadora toca **Cambiar usu
 ## Problemas frecuentes
 
 Si un usuario no puede entrar al panel, revisa que el correo sea correcto y que el usuario esté activo. Si no sabe usar su correo o no tiene uno, agrégalo con PIN: entra a la terminal y al POS sin correo. Si ya tenía una invitación por correo, agregarlo con PIN es darlo de alta de nuevo, como una persona nueva: no convierte su cuenta. Si dice «PIN incorrecto», confirma que escribe el PIN de esa sucursal y que son sólo números; si el PIN que querías tiene 8 números, no se puede: elige uno de 4 a 7, 9 o 10. Si entra pero no ve una sección, revisa rol y permisos. Si no aparece una sucursal, falta asignación al local. Si alguien ve información que no debería, baja permisos de inmediato y revisa accesos en otras sucursales.
+
+Si al activar a alguien (el interruptor **Activo** de su ficha, o **Activar** en el equipo de la organización) sale «Llegaste al límite de N usuarios…», tu plan ya está lleno: cada persona activa y cada invitación pendiente ocupa un lugar. Para activarla, desactiva a otra persona, cancela una invitación pendiente o mejora a Pro, que no tiene límite. El mismo aviso sale, y no se guarda nada, al **Reenviar** una invitación que ya venció (al reenviarla vuelve a ocupar un lugar), al darle a alguien otra sucursal en **Tiendas asignadas** si esa sucursal está llena, y a quien acepta una invitación a todas las sucursales si alguna de ellas está llena. Reenviar una invitación que todavía no vence y quitarle una sucursal a alguien siempre se puede. Se arregla igual: libera un lugar en esa sucursal o mejora a Pro.
 
 Si eres gerente o administrador y en la ficha del dueño (o de alguien con un rol mayor al tuyo) no ves **Editar** ni **Desactivar**, es a propósito: nadie le cambia el PIN, lo desactiva, lo quita del equipo ni le cambia sus permisos a alguien con un rol mayor al suyo. Con tu mismo rol o uno menor sí puedes. Pídeselo al dueño. Lo mismo con un conjunto de permisos: si lo usa alguien con un rol mayor al tuyo, puedes cambiarle el nombre y el color, pero no sus permisos ni borrarlo.
 

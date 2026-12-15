@@ -15,6 +15,7 @@ import {
 } from '../shared/avisoDeTarjetaTardia'
 import { abrirCasosDeDepositosRechazados } from './depositosRechazados'
 import { abrirCasosDeCobrosEnSucursalSinVentas } from './cobrosEnSucursalSinVentas'
+import { abrirCasosDeAnticiposSinAplicar } from './anticiposSinAplicar'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -588,6 +589,8 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['depositosRechazados', 'depósitos rechazados', () => abrirCasosDeDepositosRechazados()],
   // hz:cf0cb7d8:D4 (dirección «B»): el cobro en una sucursal con las ventas apagadas, desde su aviso de la bitácora.
   ['cobrosEnSucursalSinVentas', 'cobros en sucursal sin ventas', () => abrirCasosDeCobrosEnSucursalSinVentas()],
+  // hz:fa9494ad:D14: la cuenta viva de una reserva con anticipo pagado en línea que no lo trae aplicado (línea 2 de la regla).
+  ['anticiposSinAplicar', 'anticipos sin aplicar', () => abrirCasosDeAnticiposSinAplicar()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))

@@ -1,3 +1,10 @@
+import {
+  isReservationPrepaymentTenderKind,
+  sinReversoDelAnticipo,
+  MENSAJE_LA_RESERVA_TRAE_ANTICIPO,
+  RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
+  reservaTraeAnticipoPorAplicar,
+} from '@/services/reservation/reservationPrepaymentPredicates'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
@@ -862,6 +869,12 @@ export interface OrderDetailResponse {
   refundedAmount: number
   /** 1b S-1, Q27, Q49 (aditivos): los mismos de `OrderSummaryResponse`. */
   esCuentaDeTarjetas?: boolean
+  /**
+   * hz:fa9494ad:D14, aditivo: lo «Pagado en línea» al reservar que esta cuenta trae aplicado, en CENTAVOS (0 si no trae o si la llegada se
+   * deshizo). Ese pago NO viaja en `payments`: la caja instalada sólo ofrece «Cobrar» si ahí no hay ningún COMPLETED, y el saldo
+   * (`preBillBalance`) ya lo descuenta. No se devuelve ni se cobra desde la caja.
+   */
+  pagadoEnLineaCents?: number
   cobrosConSaldo?: number
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
@@ -879,6 +892,10 @@ function cobrosConSaldoVivos(
   if (orden.status === 'CANCELLED') return 0
   return pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind)).length
 }
+
+/** hz:fa9494ad:D14: ¿el pago es el anticipo «Pagado en línea» de la reserva (o su reverso de «Deshacer llegada»)? */
+const esAnticipoEnLinea = (p: { tenderType?: { systemKind: string | null } | null }): boolean =>
+  isReservationPrepaymentTenderKind(p.tenderType?.systemKind)
 
 // MARK: - Service Functions
 
@@ -980,7 +997,8 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
   const data: OrderSummaryResponse[] = orders.map((order: any) => {
     // Mismo resumen que usan los cuatro canales de cobro: una sola definición de
     // "cuánto se devolvió" para que la lista no pueda contradecir al detalle.
-    const refunds = summarizeRefunds(order.payments ?? [])
+    // hz:fa9494ad:D14 (c3 #5): el reverso de «Deshacer llegada» no es una devolución (el saldo de abajo sí cuenta todas las filas).
+    const refunds = summarizeRefunds(sinReversoDelAnticipo<any>(order.payments ?? []))
     return {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -2243,8 +2261,12 @@ export async function prepararVentaDeMostrador(
   if (input.reservationId) {
     const reservation = await prisma.reservation.findFirst({
       where: { id: input.reservationId, venueId },
-      select: { id: true },
+      select: { id: true, depositStatus: true, depositAmount: true, refundStatus: true },
     })
+    // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre sólo su llegada, que lo aplica. Creada aquí,
+    // «Llegó» la devolvería con el total completo.
+    if (reservation && reservaTraeAnticipoPorAplicar(reservation))
+      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
     if (reservation) {
       linkedReservationId = reservation.id
     } else {
@@ -2389,6 +2411,18 @@ export async function crearVentaDeMostradorEnTx(
     if (existente) return { existente }
     // D9: si el POS ya devolvió esta venta a «Carritos guardados» (cerró su llave), la cuenta no nace.
     await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
+  }
+  // hz:fa9494ad:D14 (Codex c2 #1): el anticipo se vuelve a leer bajo el MISMO candado de la fila de la reserva que toman su pago
+  // (`registrarCobroDelDeposito`), la llegada y «Deshacer llegada», antes que la mesa (como la llegada). La lectura de afuera pudo
+  // verlo pendiente y pagarse después: aquí, o se ve pagado (409) o el pago espera a que esta cuenta exista.
+  if (linkedReservationId) {
+    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${linkedReservationId} AND "venueId" = ${venueId} FOR UPDATE`
+    const reserva = await tx.reservation.findFirst({
+      where: { id: linkedReservationId, venueId },
+      select: { depositStatus: true, depositAmount: true, refundStatus: true },
+    })
+    if (reserva && reservaTraeAnticipoPorAplicar(reserva))
+      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
   }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
@@ -3983,7 +4017,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
     })),
-    payments: (flattenedOrder.payments || []).map((p: any) => ({
+    payments: (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)).map((p: any) => ({
       id: p.id,
       amount: Number(p.amount),
       tipAmount: Number(p.tipAmount),
@@ -4012,6 +4046,11 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     refundedAmount: Number(balance.refundedAmount),
     esCuentaDeTarjetas: tieneRenglonDeTarjeta(flattenedOrder.items),
     cobrosConSaldo: cobrosConSaldoVivos(flattenedOrder, flattenedOrder.payments || []),
+    // hz:fa9494ad:D14: el anticipo y su reverso (importe negativo) se netean; deshecha la llegada, queda en 0.
+    pagadoEnLineaCents: Math.max(
+      0,
+      completados.filter(esAnticipoEnLinea).reduce((suma: number, p: any) => suma + pesosToCents(Number(p.amount)), 0),
+    ),
     esDeMesa: flattenedOrder.tableId != null,
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.

@@ -331,6 +331,7 @@ import {
   TeamMembersQuerySchema,
   VenueIdParamsSchema as TeamVenueIdParamsSchema,
   UpdateTeamMemberSchema,
+  ReactivateSeatCapSuspendedSchema,
 } from '../schemas/dashboard/team.schema'
 import { createTestPaymentSchema, getTestPaymentsSchema } from '../schemas/dashboard/testing.schema'
 import { generateActivationCodeSchema } from '../schemas/activation.schema'
@@ -1904,7 +1905,7 @@ router.post(
  * /api/v1/dashboard/venues:
  *   get:
  *     tags: [Venues]
- *     summary: List all venues for the organization
+ *     summary: The venue of this request (the one checkPermission('venues:read') validated; hz:025bca09:D2), as a one-item list
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: page, in: query, schema: { type: integer, default: 1 } }
@@ -8454,6 +8455,41 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/team/seat-cap/reactivate:
+ *   post:
+ *     tags: [Team Management]
+ *     summary: «Volver a activarlas» — prende a quienes el tope de usuarios del plan apagó (hz:4f44541a:D13)
+ *     description: >-
+ *       Volver a un plan de pago ya no prende a nadie solo. De las personas del aviso (staffVenueIds), prende a las que el
+ *       tope apagó y siguen en la organización, de rango no mayor que el de quien pide, hasta el espacio del plan (activos
+ *       + invitaciones pendientes). Deja bitácora SEAT_CAP_RESTORED.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [staffVenueIds]
+ *             properties:
+ *               staffVenueIds: { type: array, items: { type: string }, minItems: 1, maxItems: 100 }
+ *     responses:
+ *       200: { description: '{ restored, cap, remaining }' }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.post(
+  '/venues/:venueId/team/seat-cap/reactivate',
+  authenticateTokenMiddleware,
+  checkPermission('teams:update'),
+  validateRequest(ReactivateSeatCapSuspendedSchema),
+  teamController.reactivateSeatCapSuspended,
+)
+
 router.patch(
   '/venues/:venueId/team/:teamMemberId',
   authenticateTokenMiddleware,
