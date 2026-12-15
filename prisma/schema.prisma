@@ -3050,6 +3050,10 @@ model RawMaterialPresentation {
 
   name         String // "cono", "caja", "kilo"… libre, no es el enum Unit
   factorToBase Decimal @db.Decimal(14, 6) // cuántas unidades BASE hay en UNA de esta presentación
+  /// «Empaque vacío» (CEDIS, hz:8c61d087:D1): lo que pesa el empaque solo (el cartón de la caja), en la unidad BASE del insumo.
+  /// Sólo insumos que se miden por peso. Con él se recibe pesando: bruto − empaques × esto = lo que entra. NULL = sin empaque.
+  /// CHECK `RawMaterialPresentation_tareWeight_no_negativo`.
+  tareWeight   Decimal? @db.Decimal(14, 6)
   isPurchase   Boolean @default(false) // unidad por defecto de COMPRA/entrada
   isDefaultOut Boolean @default(false) // unidad por defecto de SALIDA/remisión
 
@@ -3363,6 +3367,9 @@ model PurchaseOrderItem {
   // su factor original. Ambos null ⇒ camino legacy por `unit` + convertUnit.
   presentationName   String?
   presentationFactor Decimal? @db.Decimal(14, 6) // unidades BASE por cada 1 de la presentación
+  /// Peso variable (hz:8c61d087:D1): la primera entrega de este renglón EN CAJAS que se recibió pesando. Desde ahí sus lotes guardan el
+  /// peso real (no cajas × factor) y bajar cajas quita el promedio por caja. NULL = como siempre. Lo escribe sólo la recepción.
+  weighedAt          DateTime?
 
   // Receive status tracking
   receiveStatus PurchaseOrderItemStatus @default(PENDING)

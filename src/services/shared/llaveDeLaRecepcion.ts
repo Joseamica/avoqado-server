@@ -22,12 +22,22 @@ export function numeroDeEnvioValido(llave: string): boolean {
   return llave.length >= 1 && llave.length <= 128 && ![...llave].some(c => c < ' ' || (c >= '\x7F' && c <= '\x9F'))
 }
 
-/** Qué se mandó: pares renglón + cantidad (> 0), ordenados. La misma llave con otras cantidades es otro envío. */
-export function firmaDeLaRecepcion(items: Array<{ itemId: string; receivedQuantity: number }>): string {
+type PesadaDeLaFirma = { empaques?: unknown; bruto?: unknown; empaqueVacio?: unknown; nota?: unknown }
+
+/**
+ * Qué se mandó: pares renglón + cantidad (> 0), ordenados. La misma llave con otras cantidades es otro envío. Un renglón pesado
+ * (hz:8c61d087:D1) suma sus pesadas en orden fijo de campos: la misma llave con otra nota u otra báscula es otro envío aunque entre lo
+ * mismo (Codex r2 #5). Sin pesadas, la firma es la de siempre.
+ */
+export function firmaDeLaRecepcion(items: Array<{ itemId: string; receivedQuantity: number; pesadas?: PesadaDeLaFirma[] | null }>): string {
   return JSON.stringify(
     items
       .filter(i => typeof i.itemId === 'string' && i.itemId && i.receivedQuantity > 0)
-      .map(i => [i.itemId, i.receivedQuantity])
+      .map(i =>
+        Array.isArray(i.pesadas) && i.pesadas.length
+          ? [i.itemId, i.receivedQuantity, i.pesadas.map(p => [p?.empaques, p?.bruto, p?.empaqueVacio, p?.nota ?? null])]
+          : [i.itemId, i.receivedQuantity],
+      )
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   )
 }
@@ -87,8 +97,19 @@ export async function recepcionYaHechaEnTx(
   return true
 }
 
-/** Guarda con su número que el envío entró, en la misma transacción que la recepción. */
-export async function anotarRecepcionEnTx(tx: Prisma.TransactionClient, venueId: string, poId: string, llave: string, firma: string) {
+/**
+ * Guarda con su número que el envío entró, en la misma transacción que la recepción. Con pesadas, la constancia guarda también lo que se
+ * pesó (cajas, báscula, nota y lo que entró): si el proceso cae antes de la bitácora, la evidencia de cuánto se aceptó de la nota no se
+ * pierde (hz:8c61d087:D1, Codex r4 #10).
+ */
+export async function anotarRecepcionEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  poId: string,
+  llave: string,
+  firma: string,
+  pesadas?: Prisma.InputJsonValue,
+) {
   const organizationId = await organizacion(tx, venueId)
   if (!organizationId) return
   await tx.idempotencyRequest.create({
@@ -99,7 +120,7 @@ export async function anotarRecepcionEnTx(tx: Prisma.TransactionClient, venueId:
       idempotencyKey: llave,
       requestHash: hash(firma),
       responseStatus: 200,
-      responseBody: {},
+      responseBody: pesadas ? { pesadas } : {},
       expiresAt: new Date(Date.now() + VIGENCIA_MS),
     },
   })

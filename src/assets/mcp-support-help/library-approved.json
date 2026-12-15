@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T12:03:40.104Z",
-  "approvedHash": "b1c6a0385cd6f305e50bfd0b148222fcf10b298c53e46e05e589beb740abb877",
+  "approvedAt": "2026-12-15T18:51:31.436Z",
+  "approvedHash": "a45f92dadba63b4676b063cff95b9e42f83ab5cca7003d6bc681da9684fa397e",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -45,7 +45,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "9b5590733a18f6b8417b95ceb7687f15285188920e6b5e8f936a31617dccab87",
+      "sha256": "7488fd9b8d86a4c8a52f624d8083cc244f3dc67d3a5bbbe3ff6e09d87ac429d9",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -879,7 +879,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "7c15f14a52bb45828778d50040ce8e2d290b4963ec97b88b03d0acf85ee82ebf",
+      "sha256": "2fdcb316ed76a46c1e25032a5999b4cffcf12fb4e2658209ed52969acb696949",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1622,7 +1622,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "74bf3f2a70c4c1fad45354abcc2e33e0f58274d5718ce1eaca12c7e376ed7ef0",
+      "sha256": "c129d28873e611f578e8f1d086d540f4da3671f24ea9824a37566a7360924bd8",
       "requiredPermissions": [
         "payments:create"
       ]
