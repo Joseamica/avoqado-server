@@ -296,21 +296,22 @@ export async function executeSeatReconciliation(
     // (an unlimited courtesy, say) is read here, never a cap read before it.
     await lockSeatCap(tx, [venueId])
     // C12 (Codex b1b r1 #12): the clock is read AFTER the locks: a courtesy saved while this waited
-    // starts after a clock read before the wait and would be left out by `startsAt <= now`.
-    const now = new Date()
+    // starts after a clock read before the wait and would be left out by `startsAt <= now`. Codex b1b r24 #1: and AT EACH read,
+    // like develop: a Básico that ends between two reads is read as ended by the second one.
     // Still unlimited (another paid plan covers it, or grandfathered): nothing to enforce. The pending selection is left
     // alone: a late webhook of an OLDER subscription must not wipe the owner's choice for a later downgrade.
-    const cap = await topeDeUsuarios(venueId, now, tx)
+    const cap = await topeDeUsuarios(venueId, new Date(), tx)
     if (cap === null) return null
 
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
-    if (options.noTodavia && (await options.noTodavia(tx, now, pending ?? null))) return null
+    if (options.noTodavia && (await options.noTodavia(tx, new Date(), pending ?? null))) return null
     // The pending choice belongs to the Pro→Free downgrade: with a paid Plan Básico (final review #4) or a new contract
     // governing, a late Pro→Free webhook trims to THAT cap and the owner's selection (fewer people) no longer applies. It
     // is still cleared below. Read in the same transaction, after the cap: an unlimited venue never gets here.
     const anotherPlanGoverns =
-      (await activeBasicSeatCaps([venueId], now, tx)).has(venueId) || (await contratosNuevosQueMandan([venueId], now, tx)).has(venueId)
+      (await activeBasicSeatCaps([venueId], new Date(), tx)).has(venueId) ||
+      (await contratosNuevosQueMandan([venueId], new Date(), tx)).has(venueId)
     // An explicit choice (the one a hybrid checkout carried) wins over the pending one; empty means "none given".
     const keep = options.keepStaffVenueIds?.length
       ? options.keepStaffVenueIds
@@ -379,14 +380,28 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
 
   let deactivated = 0
   // D8 parada 7 (Codex b1b r23 #2): sin esperar (la conversión de la demo, que tiene la fila del negocio), sólo las fichas que nadie
-  // más tiene tomadas: una que otro recorte o una aceptación está cambiando se salta y la termina el vigilante.
-  const apagables =
-    tomadas === 'saltar' && toDeactivate.length > 0
+  // más tiene tomadas: una que otro recorte o una aceptación está cambiando se salta y la termina el vigilante. Codex b1b r24 #2:
+  // tampoco quien tiene huella vigente: su baja toma la fila de huellas del negocio, que el recorte del fin del Pro puede tener
+  // mientras espera la fila del negocio; a esa persona también la recorta el vigilante.
+  let apagables = toDeactivate
+  if (tomadas === 'saltar' && apagables.length > 0) {
+    const conHuella = new Set(
+      (
+        await tx.plantillaDactilar.findMany({
+          where: { staffVenueId: { in: apagables }, quitadaAt: null },
+          select: { staffVenueId: true },
+          take: apagables.length,
+        })
+      ).map(h => h.staffVenueId),
+    )
+    const sinHuella = apagables.filter(id => !conHuella.has(id))
+    apagables = sinHuella.length
       ? (
           await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT "id" FROM "StaffVenue" WHERE "id" = ANY(${toDeactivate}) ORDER BY "id" FOR UPDATE SKIP LOCKED`
+            SELECT "id" FROM "StaffVenue" WHERE "id" = ANY(${sinHuella}) ORDER BY "id" FOR UPDATE SKIP LOCKED`
         ).map(r => r.id)
-      : toDeactivate
+      : []
+  }
   if (apagables.length > 0) {
     const result = await tx.staffVenue.updateMany({
       where: { venueId, active: true, id: { in: apagables }, role: { notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] } },

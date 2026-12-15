@@ -468,10 +468,29 @@ describe('seatReconciliation.service', () => {
         seat('a', StaffRole.WAITER, '2026-12-01T00:00:00.000Z'),
         seat('b', StaffRole.WAITER, null),
       ])
+      prismaMock.plantillaDactilar.findMany.mockResolvedValue([])
       prismaMock.$queryRaw.mockImplementation((async (sql: unknown) => (sqlDe(sql).includes('"StaffVenue"') ? [{ id: 'b' }] : [])) as never)
       prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
       await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 1, sinEsperar: true })
       expect(deactivatedIds()).toEqual(['b']) // 'a' (también fuera del tope) la tenía otro: se queda para el vigilante
+    })
+
+    // Codex b1b r24 #2: su baja tomaría la fila de huellas del negocio, que el recorte del fin del Pro puede tener.
+    it('ajustarEquipoEn sinEsperar: a quien tiene huella vigente no lo apaga (lo recorta el vigilante)', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([
+        seat('o', StaffRole.OWNER, null),
+        seat('a', StaffRole.WAITER, null),
+        seat('b', StaffRole.WAITER, null),
+      ])
+      prismaMock.plantillaDactilar.findMany.mockResolvedValue([{ staffVenueId: 'a' }] as never)
+      prismaMock.$queryRaw.mockImplementation((async (sql: unknown, ids: unknown) =>
+        sqlDe(sql).includes('"StaffVenue"') ? (ids as string[]).map(id => ({ id })) : []) as never)
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 })
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 1, sinEsperar: true })
+      expect(prismaMock.plantillaDactilar.findMany.mock.calls[0][0]).toMatchObject({
+        where: { staffVenueId: { in: ['a', 'b'] }, quitadaAt: null },
+      })
+      expect(deactivatedIds()).toEqual(['b'])
     })
 
     it('ajustarEquipoEn sinEsperar: salta la tomada que ya no cabría SIN 409 y revoca las que sí puede tomar', async () => {
@@ -479,6 +498,7 @@ describe('seatReconciliation.service', () => {
       tomables = ['i1']
       prismaMock.invitation.count.mockClear().mockResolvedValueOnce(2)
       prismaMock.invitation.updateMany.mockResolvedValue({ count: 1 })
+      prismaMock.plantillaDactilar.findMany.mockResolvedValue([])
       await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2, sinEsperar: true })
       expect(prismaMock.invitation.count).not.toHaveBeenCalled()
       expect(prismaMock.invitation.updateMany.mock.calls[0][0].where).toEqual({ id: { in: ['i1'] }, status: InvitationStatus.PENDING })
