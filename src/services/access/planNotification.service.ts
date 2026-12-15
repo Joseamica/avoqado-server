@@ -39,8 +39,7 @@ export async function resolvePlanNotificationTarget(venueId: string): Promise<Pl
       // (see `staff StaffVenue[]` in the Venue model). Each StaffVenue row in turn
       // has a `staff` relation pointing at the Staff person.
       staff: {
-        // La cuenta también activa: una desactivada en toda la plataforma no es destinataria (hz:e67a0fbc:D1, Codex r1 #3).
-        where: { active: true, staff: { active: true }, role: { in: ['OWNER', 'ADMIN'] } },
+        where: { active: true, role: { in: ['OWNER', 'ADMIN'] } },
         select: {
           role: true,
           staff: { select: { id: true, email: true, firstName: true, lastName: true } },

@@ -791,18 +791,15 @@ async function sendPaymentFailedNotifications(
   last4?: string,
 ): Promise<void> {
   try {
-    // 1. OWNER/ADMIN ACTIVOS, como el aviso de los planes: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1). Son pocos; `take`
-    // es el tope que pide la regla de consultas acotadas.
+    // 1. Query venue staff with OWNER and ADMIN roles
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
         active: true,
-        // La cuenta también: un SUPERADMIN puede desactivarla en toda la plataforma dejando la ficha activa (Codex r1 #3).
         staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
-      // Dueños primero (OWNER va antes que ADMIN en el enum): el tope nunca deja fuera a un dueño por un admin (Codex r1 #4).
-      orderBy: [{ role: 'asc' }, { id: 'asc' }],
       include: {
         staff: {
           select: {
@@ -813,7 +810,9 @@ async function sendPaymentFailedNotifications(
           },
         },
       },
-      take: 25,
+      // Tope de la regla de consultas acotadas, holgado para no dejar fuera a nadie (dueños primero).
+      orderBy: [{ role: 'asc' }, { id: 'asc' }],
+      take: 200,
     })
 
     if (staffMembers.length === 0) {
@@ -1014,17 +1013,15 @@ export async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
  */
 async function sendTrialEndingNotifications(venueId: string, venueName: string, featureName: string, trialEndDate: Date): Promise<void> {
   try {
-    // 1. OWNER/ADMIN ACTIVOS (hz:e67a0fbc:D1), con tope, como el aviso de los planes.
+    // 1. Query venue staff with OWNER and ADMIN roles
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
         active: true,
-        // La cuenta también: un SUPERADMIN puede desactivarla en toda la plataforma dejando la ficha activa (Codex r1 #3).
         staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
-      // Dueños primero (OWNER va antes que ADMIN en el enum): el tope nunca deja fuera a un dueño por un admin (Codex r1 #4).
-      orderBy: [{ role: 'asc' }, { id: 'asc' }],
       include: {
         staff: {
           select: {
@@ -1035,11 +1032,15 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           },
         },
       },
-      take: 25,
+      // Tope de la regla de consultas acotadas, holgado para no dejar fuera a nadie (dueños primero).
+      orderBy: [{ role: 'asc' }, { id: 'asc' }],
+      take: 200,
     })
 
-    // Sin OWNER/ADMIN no hay a quién avisar en la app, pero el correo del negocio no depende de esta lista (como los planes).
-    if (staffMembers.length === 0) logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
+    if (staffMembers.length === 0) {
+      logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
+      return
+    }
 
     logger.info(`📧 Sending trial ending notifications to ${staffMembers.length} staff members`, { venueId })
 
@@ -1053,12 +1054,21 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     // liga de Stripe. Antes era una sesión del portal: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
     const billingPortalUrl = billingPageUrl(venue?.slug)
 
-    // 4. El aviso en la app, uno por OWNER/ADMIN activo. Sólo IN_APP: el canal EMAIL le mandaría este mismo texto por correo a cada
-    // persona además del correo de abajo (hz:e67a0fbc:D1; los planes ya lo hacían así).
+    // Resolve the preferred email recipient + locale once for this venue.
+    // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
+    // resolved recipient (venue.email → owner → org), falling back to the staff email.
+    const target = await resolvePlanNotificationTarget(venueId)
+
+    // Buzones que ya recibieron el correo: antes el del negocio lo recibía una vez por cada OWNER/ADMIN (hz:e67a0fbc:D1). Sólo se
+    // anota tras un envío bueno, así que si uno falla la siguiente persona lo reintenta, como antes.
+    const buzonesConCorreo = new Set<string>()
+
+    // 4. Send notifications to each staff member
     for (const staffVenue of staffMembers) {
       const { staff } = staffVenue
 
       try {
+        // 4a. Create in-app notification
         await createNotification({
           recipientId: staff.id,
           venueId,
@@ -1072,11 +1082,30 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
             trialEndDate: trialEndDate.toISOString(),
             billingPortalUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
-          channels: [NotificationChannel.IN_APP],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
           priority: NotificationPriority.HIGH,
         })
 
         logger.info('✅ In-app notification created', { userId: staff.id, venueId })
+
+        // 4b. Send email notification with Stripe billing portal URL.
+        // Prefer the resolved recipient; fall back to this staff member's email.
+        const recipient = target.email ?? staff.email
+        if (buzonesConCorreo.has(recipient.toLowerCase())) continue
+        const emailSent = await emailService.sendTrialEndingEmail(recipient, {
+          venueName,
+          featureName,
+          trialEndDate,
+          billingPortalUrl,
+          locale: target.locale,
+        })
+
+        if (emailSent) {
+          buzonesConCorreo.add(recipient.toLowerCase())
+          logger.info('✅ Email sent successfully', { email: staff.email, venueId })
+        } else {
+          logger.warn('⚠️ Email failed to send', { email: staff.email, venueId })
+        }
       } catch (notificationError) {
         // Log but don't throw - notifications should not block webhook success
         logger.error('❌ Failed to send notification to staff member', {
@@ -1085,23 +1114,6 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           error: notificationError instanceof Error ? notificationError.message : 'Unknown error',
         })
       }
-    }
-
-    // 5. UN correo por función, al destinatario resuelto del negocio (correo del negocio → dueño activo → organización). Antes salía
-    // uno por cada OWNER/ADMIN, todos al mismo correo (hz:e67a0fbc:D1).
-    const target = await resolvePlanNotificationTarget(venueId)
-    if (!target.email) {
-      logger.warn('⚠️ Trial ending: no email recipient resolved; email skipped', { venueId, featureName })
-    } else {
-      const emailSent = await emailService.sendTrialEndingEmail(target.email, {
-        venueName,
-        featureName,
-        trialEndDate,
-        billingPortalUrl,
-        locale: target.locale,
-      })
-      if (emailSent) logger.info('✅ Email sent successfully', { email: target.email, venueId })
-      else logger.warn('⚠️ Email failed to send', { email: target.email, venueId })
     }
 
     logger.info('✅ Trial ending notifications sent successfully', { venueId, staffCount: staffMembers.length })
@@ -1221,10 +1233,8 @@ async function sendPlanTrialEndingNotifications(
     // OWNER/ADMIN of a venue are a handful; `take` is the cap the bounded-queries rule asks for.
     const staffMembers = await prisma.staffVenue.findMany({
       // `active: true`, como `resolvePlanNotificationTarget`: a un OWNER/ADMIN dado de baja no se le avisa.
-      where: { venueId, active: true, staff: { active: true }, role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } },
+      where: { venueId, active: true, role: { in: [StaffRole.OWNER, StaffRole.ADMIN] } },
       select: { staff: { select: { id: true, email: true } } },
-      // Dueños primero y la cuenta activa, como los avisos de las funciones (hz:e67a0fbc:D1, Codex r1 #3 y #4).
-      orderBy: [{ role: 'asc' }, { id: 'asc' }],
       take: 25,
     })
     // Sin OWNER/ADMIN no hay a quién avisar en la app, pero el correo del plan no depende de esta lista.

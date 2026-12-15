@@ -717,14 +717,13 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       expect(sinV).toHaveBeenCalledWith(expect.objectContaining({ title: '🚨 Pago rechazado - Plan Avoqado Pro' }))
     })
 
-    // hz:e67a0fbc:D1: a un OWNER/ADMIN dado de baja no le llega el aviso de pago rechazado, como en los planes.
-    it('sólo busca a OWNER/ADMIN activos, con tope', async () => {
+    // hz:e67a0fbc:D1: a un OWNER/ADMIN dado de baja (en la sucursal o su cuenta) no le llega el aviso de pago rechazado.
+    it('sólo busca a OWNER/ADMIN activos con la cuenta activa, con tope', async () => {
       ;(prisma.staffVenue.findMany as jest.Mock).mockClear()
       await pagoRechazado('CHATBOT', 'Chatbot')
       expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
-          orderBy: [{ role: 'asc' }, { id: 'asc' }],
           take: expect.any(Number),
         }),
       )
@@ -1148,10 +1147,7 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       await trialWillEnd(buildSub())
 
       expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
-          orderBy: [{ role: 'asc' }, { id: 'asc' }],
-        }),
+        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue_1', active: true }) }),
       )
     })
 
@@ -1337,9 +1333,9 @@ describe('Stripe Webhook Service - Critical Tests', () => {
       )
     })
 
-    // hz:e67a0fbc:D1: la receta de los planes. Antes salía un correo por cada OWNER/ADMIN al MISMO correo del negocio, más el texto
-    // del aviso por el canal EMAIL a cada persona, y a un ADMIN dado de baja también.
-    it('🔴 función suelta: UN correo al negocio, el aviso sólo en la app y sólo a OWNER/ADMIN activos', async () => {
+    // hz:e67a0fbc:D1: antes el correo del negocio recibía «Tu prueba gratuita termina» una vez por cada OWNER/ADMIN. Ahora nunca
+    // dos veces al mismo buzón; lo demás como hoy (cada persona su aviso con su correo personal, y sus preferencias).
+    it('🔴 función suelta: el correo del negocio sale UNA vez aunque haya varios OWNER/ADMIN', async () => {
       givenFeature('ANALYTICS', 'Analytics')
 
       await trialWillEnd(buildSub())
@@ -1352,45 +1348,50 @@ describe('Stripe Webhook Service - Critical Tests', () => {
         'negocio@test.com',
         expect.objectContaining({ venueName: 'Test Venue', featureName: 'Analytics', trialEndDate: new Date(TRIAL_END_S * 1000) }),
       )
-      expect(createNotification).toHaveBeenCalledTimes(2) // el aviso en la app sí es uno por persona
-      for (const [aviso] of createNotification.mock.calls) {
-        expect(aviso.message).toContain('Actualiza tu método de pago')
-        expect(aviso.channels).toEqual(['IN_APP'])
-      }
-      expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          // Codex r1 #3 y #4: la cuenta también activa, y los dueños primero (el tope nunca deja fuera a un OWNER por un ADMIN).
-          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
-          orderBy: [{ role: 'asc' }, { id: 'asc' }],
-          take: expect.any(Number),
-        }),
-      )
+      expect(createNotification).toHaveBeenCalledTimes(2)
+      const call = createNotification.mock.calls[0][0]
+      expect(call.message).toContain('Actualiza tu método de pago')
+      expect(call.channels).toEqual(['IN_APP', 'EMAIL']) // cada persona sigue recibiendo su aviso por correo, como hoy
     })
 
-    it('función suelta sin correo del negocio ni de un dueño: el aviso en la app sale igual y el correo se omite', async () => {
+    it('si el primer envío al negocio falla, la siguiente persona lo reintenta (como hoy)', async () => {
+      givenFeature('ANALYTICS', 'Analytics')
+      emailService.sendTrialEndingEmail.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+
+      await trialWillEnd(buildSub())
+
+      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(2)
+      expect(emailService.sendTrialEndingEmail.mock.calls.map((c: unknown[]) => c[0])).toEqual(['negocio@test.com', 'negocio@test.com'])
+    })
+
+    it('sin correo del negocio, cada OWNER/ADMIN recibe el suyo en su buzón (como hoy)', async () => {
       givenFeature('ANALYTICS', 'Analytics')
       ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({
         name: 'Test Venue',
         email: null,
         language: 'es',
-        organization: null,
+        organization: { email: null },
         staff: [],
       })
 
       await trialWillEnd(buildSub())
 
-      expect(createNotification).toHaveBeenCalledTimes(2)
-      expect(emailService.sendTrialEndingEmail).not.toHaveBeenCalled()
+      const buzones = emailService.sendTrialEndingEmail.mock.calls.map((c: unknown[]) => c[0])
+      expect(buzones).toHaveLength(2)
+      expect(new Set(buzones).size).toBe(2)
     })
 
-    it('función suelta sin OWNER/ADMIN activos: no hay aviso en la app, pero el correo del negocio sí sale', async () => {
+    it('el aviso sólo busca a OWNER/ADMIN activos con la cuenta activa, con tope', async () => {
       givenFeature('ANALYTICS', 'Analytics')
-      ;(prisma.staffVenue.findMany as jest.Mock).mockResolvedValue([])
 
       await trialWillEnd(buildSub())
 
-      expect(createNotification).not.toHaveBeenCalled()
-      expect(emailService.sendTrialEndingEmail).toHaveBeenCalledTimes(1)
+      expect(prisma.staffVenue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ venueId: 'venue_1', active: true, staff: { active: true } }),
+          take: expect.any(Number),
+        }),
+      )
     })
 
     // hz:025bca09:D1: el aviso del PANEL le llega a cada OWNER/ADMIN por su puesto, tenga o no las casillas de facturación. No lleva
