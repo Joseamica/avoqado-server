@@ -490,7 +490,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       organizationId: sv.venue.organizationId,
       organization: sv.venue.organization,
       settings: sv.venue.settings,
-      pin: sv.pin,
+      // hz:c2c36bfb:D3: en «Ver como» no sale el PIN de la persona suplantada (la identifica en la terminal); el campo se queda.
+      pin: sesion.isImpersonating ? null : sv.pin,
     }))
 
     // Create a map of venue IDs that user already has a direct relationship with

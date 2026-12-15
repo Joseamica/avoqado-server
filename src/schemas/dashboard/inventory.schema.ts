@@ -976,6 +976,14 @@ export const SetRawMaterialPresentationsSchema = z.object({
             .finite('El factor debe ser un número finito')
             .positive('El factor debe ser mayor que cero')
             .max(999_999.999999, 'El factor excede el máximo permitido'),
+          // «Empaque vacío» (CEDIS, hz:8c61d087:D1), en la unidad base. Sin el campo se conserva el guardado; null lo quita.
+          tareWeight: z
+            .number()
+            .finite('El empaque vacío debe ser un número finito')
+            .min(0, 'El empaque vacío debe ser 0 o más')
+            .max(999_999.999999, 'El empaque vacío excede el máximo permitido')
+            .nullable()
+            .optional(),
           isPurchase: z.boolean().optional(),
           isDefaultOut: z.boolean().optional(),
         }),

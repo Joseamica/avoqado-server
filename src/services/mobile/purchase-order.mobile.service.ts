@@ -15,6 +15,7 @@ import {
   recepcionYaHechaEnTx,
   renglonCerradoSinMercancia,
 } from '../shared/llaveDeLaRecepcion'
+import { revisarPesadas, type Pesada } from '../shared/pesadaDeRecepcion'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import {
   applyItemReceiveStatusInTx,
@@ -483,6 +484,9 @@ interface ReceiveItem {
   receivedQuantity: number
   // «Ya recibidos» que vio quien capturó (hz:b269897f:D1, dirección 1). Sin él, se compara con la lectura de antes del candado.
   quantityReceivedBefore?: number | null
+  // «Pesar en báscula» (CEDIS, hz:8c61d087:D1): una por captura, con lo que marcó la báscula, el cartón y la nota. Opcional; sin
+  // ellas, todo como hoy.
+  pesadas?: Pesada[] | null
 }
 
 /**
@@ -550,6 +554,24 @@ export async function receiveStock(
   if (conPrecondicion && items.some(i => i.receivedQuantity > 0 && new Prisma.Decimal(i.receivedQuantity).decimalPlaces() > 3)) {
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
+  // Las pesadas se revisan antes de escribir nada: lo que entra de cada una, sumado, tiene que ser lo que se recibe, en un renglón
+  // comprado por peso.
+  const pesadas = items
+    .filter(i => enviado(i) && i.pesadas != null)
+    .flatMap(i => {
+      const renglon = po.items.find(r => r.id === i.itemId)
+      // Con número de envío, un renglón que ya no es de la orden lo decide la constancia (si ya entró, «ya registrada») y si no, el
+      // «La orden cambió» de abajo: no un 404 antes de mirarla (Codex r5 #7).
+      if (!renglon && llave) return []
+      if (!renglon) throw new NotFoundError('Renglón de la orden no encontrado')
+      // En cajas, el peso se liga a ESTA entrega: las cajas tienen que contarse sobre lo que vio quien pesó (el panel lo manda).
+      if (renglon.presentationFactor && i.quantityReceivedBefore == null) {
+        throw new BadRequestError('Para recibir pesando un renglón en cajas, vuelve a abrir la orden y pesa otra vez.')
+      }
+      return [revisarPesadas(renglon, i.receivedQuantity, i.pesadas)]
+    })
+  // Lo que pesó cada renglón en cajas (v4.1): el lote nace con esos kilos, no con cajas × factor.
+  const pesoDe = new Map(pesadas.flatMap(p => ('peso' in p && p.peso ? [[p.itemId, { cajas: p.cajas, peso: p.peso }] as const] : [])))
   const firma = llave ? firmaDeLaRecepcion(items) : ''
   // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por recepción, también a través de los reintentos.
   const { prendido: lotesConImporte } = interruptorDeLotes()
@@ -686,6 +708,7 @@ export async function receiveStock(
           asientos,
           insumos,
           lotesConImporte,
+          pesoDe.get(poItem.id),
         )
         metio = entro || metio
       }
@@ -704,7 +727,14 @@ export async function receiveStock(
           take: enviados.length,
         })
         if (despues.some(f => bajoCandado.has(f.id) && new Prisma.Decimal(f.quantityReceived).greaterThan(bajoCandado.get(f.id)!))) {
-          await anotarRecepcionEnTx(tx, venueId, poId, llave, firma)
+          await anotarRecepcionEnTx(
+            tx,
+            venueId,
+            poId,
+            llave,
+            firma,
+            pesadas.length ? (JSON.parse(JSON.stringify(pesadas)) as Prisma.InputJsonValue) : undefined,
+          )
         }
       }
       return { asientos, insumos, yaRegistrada: false, autoOrderChanged }
@@ -726,6 +756,7 @@ export async function receiveStock(
     data: {
       itemsReceived: items.length,
       source: 'MOBILE',
+      ...(pesadas.length ? { pesadas } : {}),
     },
   })
 

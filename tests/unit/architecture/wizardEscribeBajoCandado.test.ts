@@ -16,13 +16,13 @@ describe('el wizard crea las filas de plan DENTRO del candado', () => {
   const fuente = fs.readFileSync(ARCHIVO, 'utf8')
 
   it('🔴 la creación de features usa el cliente de la transacción, nunca el global', () => {
-    const bloque = fuente.slice(fuente.indexOf('Step 5b: Features'), fuente.indexOf("steps.push({\n          step: 'features'"))
+    const bloque = fuente.slice(fuente.indexOf('Step 5a: Features'), fuente.indexOf("steps.push({\n          step: 'features'"))
     expect(bloque).toContain('tx.venueFeature.create')
     expect(bloque).not.toContain('prisma.venueFeature.create')
   })
 
   it('🔴 y la comprobación de choque y la creación viven en la MISMA transacción', () => {
-    const bloque = fuente.slice(fuente.indexOf('Step 5b: Features'), fuente.indexOf("steps.push({\n          step: 'features'"))
+    const bloque = fuente.slice(fuente.indexOf('Step 5a: Features'), fuente.indexOf("steps.push({\n          step: 'features'"))
     const tx = bloque.indexOf('prisma.$transaction')
     const guard = bloque.indexOf('exigirQueSePuedaConceder')
     const crea = bloque.indexOf('await crearFilas(tx)')

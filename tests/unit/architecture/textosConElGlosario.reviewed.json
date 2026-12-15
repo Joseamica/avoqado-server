@@ -18,12 +18,12 @@
     },
     {
       "archivo": "src/middlewares/validateVenueAccess.middleware.ts",
-      "texto": "No tienes acceso a este venue",
+      "texto": "No tienes acceso a este establecimiento",
       "porque": "Las apps ANDROID ya instaladas comparan este texto exacto (RespuestaProhibida.kt) para saber que se quitó el acceso"
     },
     {
       "archivo": "src/middlewares/validateVenueAccess.middleware.ts",
-      "texto": "No tienes acceso a este establecimiento",
+      "texto": "No tienes acceso a este venue",
       "porque": "Las apps ANDROID ya instaladas comparan este texto exacto (RespuestaProhibida.kt) para saber que se quitó el acceso"
     },
     {
@@ -98,13 +98,23 @@
     },
     {
       "archivo": "src/services/dashboard/text-to-sql-assistant.service.ts",
-      "texto": "You are a business data assistant with strict access controls to protect confidential information. SCHEMA CONTEXT: ${} ═════════════════════════════════════════",
+      "texto": "CONTEXTO DEL VENUE ACTIVO: El usuario está autenticado en el venue con slug \"${}\". Si la pregunta menciona otro venue distinto, deja claro que solo puedes respo",
       "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
     },
     {
       "archivo": "src/services/dashboard/text-to-sql-assistant.service.ts",
-      "texto": "CONTEXTO DEL VENUE ACTIVO: El usuario está autenticado en el venue con slug \"${}\". Si la pregunta menciona otro venue distinto, deja claro que solo puedes respo",
+      "texto": "You are a business data assistant with strict access controls to protect confidential information. SCHEMA CONTEXT: ${} ═════════════════════════════════════════",
       "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/fiscal/productosSinClaveSat.ts",
+      "texto": "Establecimientos de comida rápida",
+      "porque": "Nombre oficial de la clave en el catálogo del SAT"
+    },
+    {
+      "archivo": "src/services/fiscal/productosSinClaveSat.ts",
+      "texto": "Establecimientos para comer y beber",
+      "porque": "Nombre oficial de la clave en el catálogo del SAT"
     },
     {
       "archivo": "src/services/fiscal/satCatalog.ts",

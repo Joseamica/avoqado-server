@@ -1734,7 +1734,7 @@ export async function receivePurchaseOrder(
         // Lo ya recibido se relee con la orden bloqueada: la validación de arriba usó una lectura sin candado.
         const vigente = await tx.purchaseOrderItem.findFirst({
           where: { id: orderItem.id, purchaseOrderId },
-          select: { quantityReceived: true, quantityOrdered: true },
+          select: { quantityReceived: true, quantityOrdered: true, weighedAt: true },
         })
         if (!vigente) throw new AppError('Renglón de la orden de compra no encontrado', 404)
         const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
@@ -1770,7 +1770,9 @@ export async function receivePurchaseOrder(
           if (tarifa.total.isNegative()) throw totalNegativo(orderItemRawMaterial.name)
           const enElInsumo = (q: Prisma.Decimal) =>
             purchasedQuantityInBaseUnit(orderItem, q, orderItemRawMaterial).baseQuantity.toDecimalPlaces(3)
-          const delta = enElInsumo(totalReceived).sub(tarifa.enLotes)
+          // Un renglón en cajas ya recibido pesando (hz:8c61d087:D1) lleva el peso real en sus lotes: esta entrega suma sus cajas × factor,
+          // no «la meta estimada menos los lotes» (Codex r5 #1: con 655 kg pesados metía 445 kg en vez de 440).
+          const delta = vigente.weighedAt ? purchased.baseQuantity.toDecimalPlaces(3) : enElInsumo(totalReceived).sub(tarifa.enLotes)
           if (delta.isNegative()) {
             throw new AppError(
               `Los lotes de ${orderItemRawMaterial.name} ya traen más de lo recibido en el renglón: alguien lo corrigió mientras recibías. Vuelve a abrir la orden.`,
@@ -2728,6 +2730,9 @@ export async function applyItemReceiveStatusInTx(
   // Lotes con importe (hz:77bc0e80:D41): el interruptor que leyó quien llama al EMPEZAR su operación (una lectura por operación,
   // también con varios renglones). Obligatorio: quien llama siempre lo pasa, también apagado (`false`).
   prendido: boolean,
+  // Sólo la recepción pesada de un renglón EN CAJAS (hz:8c61d087:D1, v4.1): las cajas de esta entrega y su peso real, en la unidad del
+  // insumo. El lote nace con ese peso. Nadie más lo pasa.
+  pesoDeLaEntrega?: { cajas: number; peso: Decimal },
 ): Promise<boolean> {
   // Prendido, lo que se compara, se convierte y se guarda es la cantidad que se validó, con 3 decimales en la unidad tecleada
   // (Codex r2 #1): 1.4999999999999996 g pasa como 1.500 y convertida sin redondear guardaba 0.001 kg (1.5 exacto, 0.002).
@@ -2865,9 +2870,38 @@ export async function applyItemReceiveStatusInTx(
     return item.unit === rawMaterial.unit ? qInPoUnit : new Decimal(convertUnit(qInPoUnit.toNumber(), item.unit, rawMaterial.unit))
   }
 
-  // Con los decimales que guarda la base (3): 1 oz son 28.3495 g, el lote guardó 28.350 y volver a guardar la misma onza no
-  // debe verse como una baja (Codex bloque 0 r1 #5).
-  const newQtyInRmUnit = toRmUnit(newQtyReceivedInPoUnit).toDecimalPlaces(3)
+  // Peso variable (hz:8c61d087:D1, v4.1 «las cajas cuentan, los kilos pagan»): un renglón EN CAJAS recibido pesando lleva en sus lotes
+  // el peso real, así que lo recibido en el insumo ya no es cajas × factor. Desde su primera entrega pesada (`weighedAt`): una entrega
+  // pesada suma su peso; una sin pesar (tablet, «Recibir todo», factura) suma sus cajas × factor; bajar cajas («Dañado», «No recibido»,
+  // recibir menos) quita el PROMEDIO por caja del renglón. Sin marca y sin pesada, byte-idéntico a antes.
+  const pesoVariable = presentationFactor !== null && (item.weighedAt != null || pesoDeLaEntrega !== undefined)
+  // El peso es de ESTA entrega: sus cajas tienen que ser las que suben «Recibido» bajo el candado de la orden.
+  if (pesoDeLaEntrega && (!presentationFactor || !newQtyReceivedInPoUnit.minus(item.quantityReceived).equals(pesoDeLaEntrega.cajas))) {
+    throw ordenCambio()
+  }
+  // El importe de una entrega pesada sale de «total × kilos ÷ kilos pedidos» con lo pedido a 3 decimales (D41). Si el estimado de la
+  // orden no cabe en 3 decimales, esa cuenta cambia la tarifa (0.0044 kg → 0.004) o la deja en $0 (0.0004 → 0): no se pesa, se recibe
+  // sin pesar como siempre (Codex r8 #3, r9 #1 y #3; cajas de milésimas de gramo, extremadamente raro).
+  const pedidoEnInsumo = toRmUnit(item.quantityOrdered)
+  if (pesoDeLaEntrega && !pedidoEnInsumo.equals(pedidoEnInsumo.toDecimalPlaces(3))) {
+    throw new AppError(
+      `Lo pedido de "${rawMaterial.name}" (${pedidoEnInsumo.toString()} ${rawMaterial.unit}) tiene más de 3 decimales: ese renglón no se puede recibir pesando.`,
+      400,
+    )
+  }
+  const objetivoEnInsumo = (recibidoEnLotes: Decimal): Decimal => {
+    // Con los decimales que guarda la base (3): 1 oz son 28.3495 g, el lote guardó 28.350 y volver a guardar la misma onza no
+    // debe verse como una baja (Codex bloque 0 r1 #5).
+    if (!pesoVariable) return toRmUnit(newQtyReceivedInPoUnit).toDecimalPlaces(3)
+    const antes = item.quantityReceived
+    if (newQtyReceivedInPoUnit.greaterThan(antes)) {
+      const entra = pesoDeLaEntrega ? new Decimal(pesoDeLaEntrega.peso) : toRmUnit(newQtyReceivedInPoUnit.minus(antes))
+      return recibidoEnLotes.add(entra).toDecimalPlaces(3)
+    }
+    if (newQtyReceivedInPoUnit.equals(antes)) return recibidoEnLotes
+    if (antes.isZero()) return new Decimal(0)
+    return recibidoEnLotes.mul(newQtyReceivedInPoUnit).div(antes).toDecimalPlaces(3)
+  }
 
   // ── Aggregate existing batches for this item ─────────────────────────────
   // «Ya recibido» = la cantidad inicial de TODOS los lotes del renglón (familia 2a, bloque 0; hz:nube0000:nab22d0c). Antes sólo
@@ -2888,6 +2922,7 @@ export async function applyItemReceiveStatusInTx(
   }
   let huella = huellaDe(item.batches)
   let saldoDelInsumo = rawMaterial.currentStock
+  let newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
 
   // 🔴 Si va a SACAR mercancía (delta negativo: «Dañado», «No recibido», recibir menos), los lotes del renglón se BLOQUEAN y se
   // releen antes de decidir (hz:a66e7173:D1). Sin esto, «Dañado» mientras una venta consumía el mismo lote escribía
@@ -2904,6 +2939,7 @@ export async function applyItemReceiveStatusInTx(
     if (!fresco?.rawMaterial) throw new AppError('Renglón de la orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     saldoDelInsumo = fresco.rawMaterial.currentStock
+    newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
   } else if (newQtyInRmUnit.greaterThan(huella.receivedTotal)) {
     // Al AMPLIAR, el insumo se bloquea PRIMERO (orden de una entrada, D14) y los lotes del renglón se releen después (Codex r4
     // #1): quien libera o retiene un lote del renglón tiene el insumo, así que la relectura ya ve su cambio. Con la lectura de
@@ -2917,6 +2953,7 @@ export async function applyItemReceiveStatusInTx(
       throw insumoBorradoNoSeRecibe(fresco.rawMaterial.name)
     }
     huella = huellaDe(fresco.batches)
+    newQtyInRmUnit = objetivoEnInsumo(huella.receivedTotal)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
     if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
       throw new AppError(
@@ -2926,6 +2963,13 @@ export async function applyItemReceiveStatusInTx(
     }
   }
   const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella
+  // Peso variable: bajar cajas no puede dejar cajas recibidas sin peso (el promedio de unos gramos redondea a 0.000; Codex r5 #6).
+  if (pesoVariable && newQtyReceivedInPoUnit.greaterThan(0) && newQtyInRmUnit.isZero() && receivedTotal.greaterThan(0)) {
+    throw new AppError(
+      `Al bajar a ${newQtyReceivedInPoUnit.toString()} ${item.presentationName ?? item.unit} de "${rawMaterial.name}" no queda peso que conservar. Regresa el renglón a pendiente y recíbelo otra vez pesando.`,
+      400,
+    )
+  }
   // Lo que ya salió para siempre: consumido o caducado. Lo retenido no cuenta aquí: liberarlo lo devuelve a lo vivo.
   const consumedTotal = receivedTotal.minus(liveRemainingTotal).minus(retainedRemainingTotal)
 
@@ -2973,6 +3017,8 @@ export async function applyItemReceiveStatusInTx(
       notes: data.notes !== undefined ? data.notes : item.notes,
       // T6: la primera entrega de un renglón nuevo lo marca, con la orden bloqueada.
       ...(conLaTarifa && entra && marca === null ? { valuedAtLineRate: true } : {}),
+      // v4.1: la primera entrega pesada de un renglón en cajas lo marca; desde ahí sus lotes guardan el peso real.
+      ...(pesoDeLaEntrega && !item.weighedAt ? { weighedAt: new Date() } : {}),
     },
   })
 
