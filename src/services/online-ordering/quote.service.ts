@@ -15,14 +15,19 @@ import {
   type VisibleProduct,
 } from './menu.service'
 import { getSettings } from './settings.service'
+import { paquetesVendiblesEnTienda } from './paqueteDeLaTienda'
+import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import type { BeneficioAplicado, BeneficioElegido, OfertaDeBeneficios, QuoteConBeneficios } from './beneficios.service'
 
 export interface CartModifierInput {
   modifierId: string
   quantity?: number
 }
+/** Un renglón del carrito: un producto (`productId`) o un paquete de la tienda (`creditPackId`, cantidad 1). Exactamente uno (la ruta). */
 export interface CartItemInput {
-  productId: string
+  productId?: string
+  creditPackId?: string
   quantity: number
   modifiers?: CartModifierInput[]
   note?: string | null
@@ -48,6 +53,15 @@ export interface PricedLine {
   /** Índice (desde 0) del renglón del carrito de entrada. Opcional: las cotizaciones guardadas antes no lo traen. */
   lineIndex?: number
 }
+/** Paquete en el folio (hz:433063d4:D18): el renglón cotizado de un paquete, con la foto con que se vendería (sin titular). */
+export interface PricedPackLine {
+  lineIndex: number
+  creditPackId: string
+  name: string
+  unitPrice: Prisma.Decimal
+  lineTotal: Prisma.Decimal
+  snapshot: CreditPackSnapshot
+}
 export type QuoteIssueCode =
   | 'EMPTY_CART'
   | 'TOO_MANY_LINES'
@@ -58,6 +72,10 @@ export type QuoteIssueCode =
   | 'MODIFIER_GROUP_SINGLE'
   | 'MODIFIER_GROUP_MAX'
   | 'BELOW_MINIMUM'
+  | 'PACK_UNAVAILABLE'
+  | 'PACK_DUPLICATE'
+  | 'PACK_NEEDS_SESSION'
+  | 'PACK_NADIE_ONLY'
 export interface QuoteIssue {
   code: QuoteIssueCode
   productId?: string
@@ -69,7 +87,11 @@ export interface QuoteIssue {
 export interface QuoteResult {
   ok: boolean
   lines: PricedLine[]
+  /** Los renglones de paquete, aparte de `lines` (que siguen siendo sólo productos). */
+  packs: PricedPackLine[]
+  /** `subtotal` y `total` incluyen los paquetes; esto es lo de los productos solos. */
   subtotal: Prisma.Decimal
+  subtotalSinPaquetes: Prisma.Decimal
   total: Prisma.Decimal
   minOrderAmount: Prisma.Decimal
   issues: QuoteIssue[]
@@ -123,10 +145,11 @@ async function loadQuotableProducts(venueId: string, ids: string[], now: Date, m
 export async function quoteCart(
   venueId: string,
   items: CartItemInput[],
-  opts: { now?: Date; modoCaja?: boolean } = {},
+  opts: { now?: Date; modoCaja?: boolean; customerId?: string | null } = {},
 ): Promise<QuoteResult> {
   const issues: QuoteIssue[] = []
   const lines: PricedLine[] = []
+  const packs: PricedPackLine[] = []
   const now = opts.now ?? new Date()
 
   if (items.length === 0) issues.push({ code: 'EMPTY_CART', message: 'Tu carrito está vacío.' })
@@ -134,13 +157,42 @@ export async function quoteCart(
     issues.push({ code: 'TOO_MANY_LINES', message: `Máximo ${MAX_CART_LINES} renglones por pedido.` })
   }
   const cart = items.slice(0, MAX_CART_LINES)
+  // Paquete en el folio: un renglón con `creditPackId` es de paquete; los de producto se cotizan EXACTAMENTE como antes.
+  const productIds = cart.flatMap(i => (!i.creditPackId && i.productId ? [i.productId] : []))
+  const packIds = [...new Set(cart.flatMap(i => (i.creditPackId ? [i.creditPackId] : [])))]
 
-  const [products, settings] = await Promise.all([
-    loadQuotableProducts(venueId, [...new Set(cart.map(i => i.productId))], now, opts.modoCaja === true),
+  const [products, settings, vendibles] = await Promise.all([
+    loadQuotableProducts(venueId, [...new Set(productIds)], now, opts.modoCaja === true),
     getSettings(venueId),
+    // Sin paquetes no se lee nada más. Con paquetes, paquete y renglones de una sola foto de la base (Prisma los lee en dos consultas).
+    packIds.length > 0
+      ? prisma.$transaction(tx => paquetesVendiblesEnTienda(tx, venueId, packIds), {
+          isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        })
+      : null,
   ])
 
+  const paquetesVistos = new Set<string>()
   for (const [lineIndex, item] of cart.entries()) {
+    if (item.creditPackId) {
+      const creditPackId = item.creditPackId
+      const aviso = (code: QuoteIssueCode, message: string) => issues.push({ code, lineIndex, message })
+      if (item.quantity !== 1) aviso('QUANTITY_INVALID', 'Un paquete se compra de uno en uno.')
+      // El mismo valor con que `createOnlineOrder` llena `requiresAcceptance` («Nadie» sólo con `=== false`).
+      else if (settings.requiresAcceptance !== false) aviso('PACK_NADIE_ONLY', textoDePaquete('PACK_NADIE_ONLY'))
+      else if (!opts.customerId) aviso('PACK_NEEDS_SESSION', textoDePaquete('PACK_NEEDS_SESSION'))
+      else if (paquetesVistos.has(creditPackId)) aviso('PACK_DUPLICATE', textoDePaquete('PACK_DUPLICATE'))
+      else {
+        paquetesVistos.add(creditPackId)
+        const vendible = vendibles?.get(creditPackId)
+        if (!vendible) aviso('PACK_UNAVAILABLE', textoDePaquete('PACK_UNAVAILABLE'))
+        else {
+          const { pack, snapshotBase } = vendible
+          packs.push({ lineIndex, creditPackId, name: pack.name, unitPrice: pack.price, lineTotal: pack.price, snapshot: snapshotBase })
+        }
+      }
+      continue
+    }
     if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_LINE_QUANTITY) {
       issues.push({
         code: 'QUANTITY_INVALID',
@@ -150,7 +202,7 @@ export async function quoteCart(
       })
       continue
     }
-    const product = products.get(item.productId)
+    const product = item.productId ? products.get(item.productId) : undefined
     if (!product) {
       issues.push({
         code: 'PRODUCT_UNAVAILABLE',
@@ -235,13 +287,24 @@ export async function quoteCart(
     })
   }
 
-  const subtotal = lines.reduce((s, l) => s.plus(l.lineTotal), ZERO)
+  const subtotalSinPaquetes = lines.reduce((s, l) => s.plus(l.lineTotal), ZERO)
+  const subtotal = packs.reduce((s, p) => s.plus(p.lineTotal), subtotalSinPaquetes)
+  const cotizados = lines.length + packs.length
   const minOrderAmount = new Prisma.Decimal(settings.minOrderAmount ?? 0)
-  if (!opts.modoCaja && lines.length > 0 && minOrderAmount.gt(0) && subtotal.lt(minOrderAmount)) {
+  if (!opts.modoCaja && cotizados > 0 && minOrderAmount.gt(0) && subtotal.lt(minOrderAmount)) {
     issues.push({ code: 'BELOW_MINIMUM', message: `El pedido mínimo es de $${minOrderAmount.toFixed(2)}.` })
   }
 
-  return { ok: issues.length === 0 && lines.length > 0, lines, subtotal, total: subtotal, minOrderAmount, issues }
+  return {
+    ok: issues.length === 0 && cotizados > 0,
+    lines,
+    packs,
+    subtotal,
+    subtotalSinPaquetes,
+    total: subtotal,
+    minOrderAmount,
+    issues,
+  }
 }
 
 export interface PublicQuote {
@@ -257,6 +320,8 @@ export interface PublicQuote {
     /** Lugar (desde 0) del renglón en el carrito que se mandó. Opcional. */
     lineIndex?: number
   }>
+  /** Paquete en el folio (hz:433063d4:D18), opcional: sólo si el carrito trae paquetes. Sin la foto. */
+  packs?: Array<{ lineIndex: number; creditPackId: string; name: string; unitPrice: number; lineTotal: number }>
   subtotal: number
   /** S10: con sesión y beneficios calculados, el total CON beneficios (el que la caja cobraría); si no, el de siempre. */
   total: number
@@ -312,6 +377,18 @@ function toPublicQuoteBase(q: QuoteResult, total: Prisma.Decimal): PublicQuote {
       lineTotal: n(l.lineTotal),
       ...(l.lineIndex !== undefined ? { lineIndex: l.lineIndex } : {}),
     })),
+    // Un carrito sin paquetes contesta igual que antes (sin el campo).
+    ...(q.packs?.length
+      ? {
+          packs: q.packs.map(p => ({
+            lineIndex: p.lineIndex,
+            creditPackId: p.creditPackId,
+            name: p.name,
+            unitPrice: n(p.unitPrice),
+            lineTotal: n(p.lineTotal),
+          })),
+        }
+      : {}),
     subtotal: n(q.subtotal),
     total: n(total),
     minOrderAmount: n(q.minOrderAmount),

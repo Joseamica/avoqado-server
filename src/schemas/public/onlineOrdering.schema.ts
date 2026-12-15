@@ -34,7 +34,8 @@ const slugParams = z.object({ venueSlug })
 export const venueSlugGateSchema = z.object({ params: slugParams.passthrough() })
 
 const cartItem = z.object({
-  productId: safeId('Producto inválido'),
+  productId: safeId('Producto inválido').optional(),
+  creditPackId: safeId('Paquete inválido').optional(),
   quantity: z
     .number()
     .int('La cantidad debe ser un número entero')
@@ -57,7 +58,15 @@ const cartItem = z.object({
   note,
 })
 
-const items = z.array(cartItem).min(1, 'Agrega al menos un platillo').max(MAX_CART_LINES, `Máximo ${MAX_CART_LINES} renglones por pedido`)
+/** Un renglón: un producto o un paquete de la tienda (paquete en el folio, hz:433063d4:D18), nunca los dos; el paquete va de uno. */
+const renglon = cartItem
+  .refine(i => (i.productId === undefined) !== (i.creditPackId === undefined), {
+    message: 'Cada renglón lleva un producto o un paquete',
+    path: ['productId'],
+  })
+  .refine(i => i.creditPackId === undefined || i.quantity === 1, { message: 'Un paquete se compra de uno en uno', path: ['quantity'] })
+
+const items = z.array(renglon).min(1, 'Agrega al menos un platillo').max(MAX_CART_LINES, `Máximo ${MAX_CART_LINES} renglones por pedido`)
 
 export const publicVenueSchema = z.object({ params: slugParams })
 

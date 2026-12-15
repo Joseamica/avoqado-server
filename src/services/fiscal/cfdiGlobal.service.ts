@@ -74,7 +74,7 @@ import {
   MOTIVOS_DE_IVA,
   TEXTO_EXCLUSION_GLOBAL,
   TEXTO_FORMA_DE_PAGO_SIN_CATALOGO,
-  TRATAMIENTOS_GLOBAL,
+  esTratamientoGlobal,
   type ConceptoReal,
   type ExcluidasPorMotivo,
   type FormaDelMezclado,
@@ -315,7 +315,6 @@ export function leerGlobal(cfdi: any, modo: ModoDeLectura = 'PARA_ENVIAR'): Entr
 const REVISION_DE_SOPORTE = 'La entrada fiscal de esta factura requiere revisión de soporte.'
 const esCentavos = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0
 const esObjeto = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v)
-const esTratamientoGlobal = (t: unknown): t is TratamientoGlobal => TRATAMIENTOS_GLOBAL.includes(t as TratamientoGlobal)
 /** Lo cobrado de cada tratamiento de la global: la suma de lo de sus tickets (Codex C1-35: cada tasa se cuadra contra lo suyo). */
 function cobradoPorTasaDe(ordenes: Array<Pick<OrdenGlobalV2, 'porTratamiento'>>): PorTratamientoGlobal {
   const m: PorTratamientoGlobal = {}

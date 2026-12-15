@@ -90,7 +90,7 @@ export async function yaLlego(p: {
   let cierreEnCero: { marcarCocina: boolean; minutes: number }
   try {
     await negocioYPlan(venueId)
-    preparado = await prepararPedido({ venueId, items, now: p.now ?? new Date() }, { modoCaja: true })
+    preparado = await prepararPedido({ venueId, items, now: p.now ?? new Date(), customerId: leido.customerId }, { modoCaja: true })
     cierreEnCero = await prepararCierreEnCero(venueId)
   } catch (error) {
     const desenlace = await desenlaceDeLaPreparacion(venueId, error)

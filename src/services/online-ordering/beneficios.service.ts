@@ -840,7 +840,8 @@ export async function cotizarConBeneficios(
   items: CartItemInput[],
   o: { customerId: string | null; eleccion: EleccionDeBeneficios | null; now?: Date },
 ): Promise<QuoteConBeneficios> {
-  const quote = await quoteCart(venueId, items, { now: o.now })
+  // Paquete en el folio: la sesión decide si un paquete se puede cotizar (`PACK_NEEDS_SESSION`).
+  const quote = await quoteCart(venueId, items, { now: o.now, customerId: o.customerId })
   if (!o.customerId || !quote.ok) return quote
   const customerId = o.customerId
 

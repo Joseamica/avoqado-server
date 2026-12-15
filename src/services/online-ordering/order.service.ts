@@ -56,7 +56,8 @@ import { CUENTA_SALDADA, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } fro
 import { generateOrderNumber } from './orderNumber'
 import { getAcceptingStatus } from './presence.service'
 import { buildVenueContact, getSettings, type VenueContact } from './settings.service'
-import { quoteCart, toPublicQuote, type CartItemInput, type PricedLine, type QuoteResult } from './quote.service'
+import { quoteCart, toPublicQuote, type CartItemInput, type PricedLine, type PricedPackLine, type QuoteResult } from './quote.service'
+import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { generateTrackingToken } from './trackingToken'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
 import { chargeMerchant, cardOnlineAvailable } from './card/merchant'
@@ -244,6 +245,8 @@ export interface CreateOnlineOrderResult {
  * puede cambiarlo) y del cliente solo (otro carrito del mismo total pasaría). Renglones en el orden recibido; las opciones de
  * cada renglón ordenadas por id (sin cantidad = 1); nota recortada; nombre y teléfono tal como se guardan en la cuenta.
  * S11 (E4): la elección de beneficios entra sólo si trae algo (normalizada, al final): una huella sin beneficios es la de hoy.
+ * Paquete en el folio (hz:433063d4:D18): un renglón de paquete agrega su `creditPackId` al final; sin paquetes, la huella es la de
+ * hoy, byte por byte (`huellaSinPaquetes.test.ts`).
  */
 export function onlineOrderRequestHash(r: {
   venueId: string
@@ -268,6 +271,7 @@ export function onlineOrderRequestHash(r: {
       modifiers: (i.modifiers ?? [])
         .map(m => ({ modifierId: m.modifierId, quantity: m.quantity ?? 1 }))
         .sort((a, b) => (a.modifierId === b.modifierId ? a.quantity - b.quantity : a.modifierId < b.modifierId ? -1 : 1)),
+      ...(i.creditPackId ? { creditPackId: i.creditPackId } : {}),
     })),
     customer: { name: r.customerName, phone: r.customerPhone },
     ...(beneficios ? { beneficios } : {}),
@@ -422,8 +426,17 @@ export interface QuoteSnapshot {
       modifiers: Array<Omit<PricedLine['modifiers'][number], 'unitPrice'> & { unitPrice: string }>
     }
   >
+  /** Paquete en el folio (hz:433063d4:D18): sólo si el carrito trae paquetes (una foto de antes no lo tiene). */
+  packs?: Array<{
+    lineIndex: number
+    creditPackId: string
+    name: string
+    unitPrice: string
+    lineTotal: string
+    snapshot: CreditPackSnapshot
+  }>
 }
-type QuoteForOrder = Pick<QuoteResult, 'subtotal' | 'total' | 'lines'>
+type QuoteForOrder = Pick<QuoteResult, 'subtotal' | 'total' | 'lines'> & { packs?: PricedPackLine[] }
 
 /** `toFixed()` sin decimales fijos: el texto exacto, sin notación exponencial. */
 export function toQuoteSnapshot(q: QuoteForOrder): QuoteSnapshot {
@@ -436,6 +449,8 @@ export function toQuoteSnapshot(q: QuoteForOrder): QuoteSnapshot {
       lineTotal: l.lineTotal.toFixed(),
       modifiers: l.modifiers.map(m => ({ ...m, unitPrice: m.unitPrice.toFixed() })),
     })),
+    // Sin paquetes, la foto es la de siempre (sin el campo).
+    ...(q.packs?.length ? { packs: q.packs.map(p => ({ ...p, unitPrice: p.unitPrice.toFixed(), lineTotal: p.lineTotal.toFixed() })) } : {}),
   }
 }
 
@@ -450,6 +465,7 @@ export function fromQuoteSnapshot(s: QuoteSnapshot): QuoteForOrder {
       lineTotal: D(l.lineTotal),
       modifiers: l.modifiers.map(m => ({ ...m, unitPrice: D(m.unitPrice) })),
     })),
+    ...(s.packs?.length ? { packs: s.packs.map(p => ({ ...p, unitPrice: D(p.unitPrice), lineTotal: D(p.lineTotal) })) } : {}),
   }
 }
 
@@ -979,7 +995,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     }
 
     // 4. Cotizar en el servidor (única fuente de verdad) y exigir el total que vio el comensal (R5).
-    quote = await prepararPedido({ venueId: input.venueId, items: input.items, now })
+    quote = await prepararPedido({ venueId: input.venueId, items: input.items, now, customerId })
     // S11 (P2-4): sin sesión el precio es el de lista, como hoy; una elección sin sesión es una sesión que se cerró entre cotizar y pedir.
     // Con sesión, el precio lo decide el canje estricto dentro de la transacción (R2).
     if (!customerId && eleccion) throw sinSesion(quote)
@@ -1177,12 +1193,17 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
  * horario del día (de la categoría y de sus menús); la vigencia por fecha de un menú, el producto a la venta y sus extras, sí. Lo
  * demás que la tienda revisa antes de crear (caja viva, horario y R56, «sólo tarjeta», pausa y apagado, topes de «Mi equipo»,
  * `admitFolio`) vive sólo en `createOnlineOrder`: quien llama en modo caja no lo salta, simplemente no lo pide.
+ * `customerId` = la clienta de la sesión (o la del pedido guardado): un paquete sin ella sale `PACK_NEEDS_SESSION`.
  */
 export async function prepararPedido(
-  i: { venueId: string; items: CartItemInput[]; now: Date },
+  i: { venueId: string; items: CartItemInput[]; now: Date; customerId: string | null },
   opciones: { modoCaja?: boolean } = {},
 ): Promise<QuoteResult> {
-  const quote = await quoteCart(i.venueId, i.items, opciones.modoCaja ? { now: i.now, modoCaja: true } : { now: i.now })
+  const quote = await quoteCart(
+    i.venueId,
+    i.items,
+    opciones.modoCaja ? { now: i.now, modoCaja: true, customerId: i.customerId } : { now: i.now, customerId: i.customerId },
+  )
   if (!quote.ok) {
     throw new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
       issues: quote.issues,

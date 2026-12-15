@@ -1,0 +1,103 @@
+import { Prisma } from '@prisma/client'
+import { esTratamientoGlobal } from '@/services/fiscal/globalPorTratamiento'
+import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
+
+/** Quien lee: el cliente raíz o una transacción (la cotización la abre en REPEATABLE READ: paquete y renglones de una sola foto). */
+type DbDeLectura = Pick<Prisma.TransactionClient, 'creditPack' | 'venue'>
+
+/**
+ * ponytail: tope de paquetes vendibles que lee la carta (sin `ids`); un negocio tiene unos pocos. Si alguno llega a más, paginar la
+ * carta. Con `ids` (la cotización) el tope es el número de ids.
+ */
+const MAX_PAQUETES_EN_TIENDA = 100
+
+const PAQUETE_DE_LA_TIENDA_SELECT = {
+  id: true,
+  name: true,
+  price: true,
+  currency: true,
+  validityDays: true,
+  items: {
+    select: {
+      productId: true,
+      quantity: true,
+      unlimited: true,
+      product: { select: { satProductKey: true, satUnitKey: true, ivaTratamiento: true } },
+    },
+    orderBy: { productId: 'asc' },
+  },
+} satisfies Prisma.CreditPackSelect
+
+export type PaqueteDeLaTienda = Prisma.CreditPackGetPayload<{ select: typeof PAQUETE_DE_LA_TIENDA_SELECT }>
+
+/** Con algo escrito (una clave en blanco cuenta como faltante). */
+const conValor = (v: string | null) => !!v?.trim()
+
+/**
+ * La factura de cada producto del paquete: todos con clave SAT, unidad e IVA, los TRES iguales en todos, y un IVA que admite la factura
+ * global (la misma regla de la global: sin bloqueados ni el 8 %). Así el renglón del paquete se factura como un solo concepto.
+ */
+function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {
+  if (items.length === 0) return false
+  const [{ product: p }] = items
+  if (!conValor(p.satProductKey) || !conValor(p.satUnitKey) || !esTratamientoGlobal(p.ivaTratamiento)) return false
+  return items.every(
+    ({ product: q }) => q.satProductKey === p.satProductKey && q.satUnitKey === p.satUnitKey && q.ivaTratamiento === p.ivaTratamiento,
+  )
+}
+
+/**
+ * Paquete en el folio (hz:433063d4:D18): qué paquete se vende en la tienda en línea y la foto con que se vendería. Vendible = del
+ * negocio, `active`, precio > 0, en la moneda del negocio, sin tope por clienta (`maxPerCustomer` nulo: el folio no lo puede contar), y
+ * con la factura uniforme (`facturaUniforme`). La foto sale de `buildCreditPackSnapshot` (el ÚNICO que la arma), con la factura de cada
+ * producto y sin titular (la pone el pedido); un paquete cuya foto no se podría entregar (sin productos, Ilimitado sin vigencia) no se
+ * vende. `ids` = sólo esos (la cotización); sin `ids`, los de la carta, por su orden.
+ */
+export async function paquetesVendiblesEnTienda(
+  db: DbDeLectura,
+  venueId: string,
+  ids?: string[],
+): Promise<Map<string, { pack: PaqueteDeLaTienda; snapshotBase: CreditPackSnapshot }>> {
+  const out = new Map<string, { pack: PaqueteDeLaTienda; snapshotBase: CreditPackSnapshot }>()
+  if (ids && ids.length === 0) return out
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { currency: true } })
+  if (!venue) return out
+  const packs = await db.creditPack.findMany({
+    where: {
+      venueId,
+      active: true,
+      maxPerCustomer: null,
+      currency: venue.currency,
+      price: { gt: 0 },
+      ...(ids ? { id: { in: ids } } : {}),
+    },
+    select: PAQUETE_DE_LA_TIENDA_SELECT,
+    orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
+    take: ids ? ids.length : MAX_PAQUETES_EN_TIENDA,
+  })
+  for (const pack of packs) {
+    if (!facturaUniforme(pack.items)) continue
+    let snapshotBase: CreditPackSnapshot
+    try {
+      snapshotBase = buildCreditPackSnapshot({
+        id: pack.id,
+        name: pack.name,
+        price: pack.price,
+        currency: pack.currency,
+        validityDays: pack.validityDays,
+        items: pack.items.map(i => ({
+          productId: i.productId,
+          quantity: i.quantity,
+          unlimited: i.unlimited,
+          satProductKey: i.product.satProductKey,
+          satUnitKey: i.product.satUnitKey,
+          ivaTratamiento: i.product.ivaTratamiento,
+        })),
+      })
+    } catch {
+      continue
+    }
+    out.set(pack.id, { pack, snapshotBase })
+  }
+  return out
+}
