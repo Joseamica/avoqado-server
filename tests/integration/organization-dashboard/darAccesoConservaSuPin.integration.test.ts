@@ -83,6 +83,8 @@ beforeAll(async () => {
     'cruzada',
     'suspendida',
     'libre',
+    'vuelve',
+    'gemela',
   ])
     await persona(n)
   await ficha('mismo', v.a, '4101')
@@ -99,8 +101,14 @@ beforeAll(async () => {
   await ficha('mudanza', v.a, '4801')
   await ficha('cruzada', v.a, '4901')
   await ficha('libre', v.a, '4971')
-  const { id } = await ficha('suspendida', v.destino, '4951', false)
-  await prisma.staffVenue.update({ where: { id }, data: { deactivatedBySeatCap: true } })
+  for (const [quien, pin] of [
+    ['suspendida', '4951'],
+    ['vuelve', '4961'],
+  ]) {
+    const { id } = await ficha(quien, v.destino, pin, false)
+    await prisma.staffVenue.update({ where: { id }, data: { deactivatedBySeatCap: true } })
+  }
+  await ficha('gemela', v.a, '4961')
 })
 
 afterAll(async () => {
@@ -161,6 +169,15 @@ it('a quien el plan suspendió se le guarda su PIN a propósito: vuelve con él 
   expect((await listVenueAccessCandidatesForOrg(ORG, v.destino)).find(c => c.staffId === s.suspendida)?.keepsPin).toBe('YES')
   await dar(['suspendida'])
   expect(await enDestino('suspendida')).toMatchObject({ pin: '4951', active: true })
+})
+
+it('🔴 en el mismo lote, quien llega con ese número no le quita el suyo a quien vuelve (Codex r2 #1)', async () => {
+  await expect(dar(['gemela', 'vuelve'], { keepPin: true })).rejects.toMatchObject({
+    statusCode: 409,
+    message: 'El PIN de gemela Prueba ya lo usa otra persona en esta sucursal. Escríbele uno nuevo.',
+  })
+  expect(await enDestino('vuelve')).toMatchObject({ pin: '4961', active: false })
+  expect(await enDestino('gemela')).toBeNull()
 })
 
 it('🔴 la pantalla prometió «Conserva su PIN» y ya no hay: lo dice y no guarda (Codex r1 #4)', async () => {
