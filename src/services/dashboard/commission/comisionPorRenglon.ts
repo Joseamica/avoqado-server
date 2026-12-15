@@ -15,6 +15,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { repartirProporcional } from '../../fiscal/ivaMath'
+import { parteDeUnidades } from '../../shared/parteDeUnidades'
 import { sqlOrigenEconomico, sqlPaymentIsNotExchangeCredit } from '../../exchanges/exchangeMarks'
 import {
   alreadyCommissionedItemBase,
@@ -266,10 +267,11 @@ export async function fraccionesPorArticulos(
       // Este cobro pagó `piezas × base / valia` piezas del renglón; si regresaron más, las demás las pagó otro cobro.
       const suyo = Exacto.min(base, d.piezas.mul(valia).div(piezas))
       regreso = regreso.plus(suyo)
-      // Y por ellas puso `precio × suyo / valia`: si se devuelve más dinero (las pagó entre varios, o el renglón subió después), lo demás no es
-      // de este artículo. El centavo que sobra al partir un renglón entre sus piezas no cuenta como «más».
-      const puso = suyo.mul(precio).div(valia)
-      enArticulos = enArticulos.plus(d.cents.minus(puso).gt(d.piezas) ? puso : d.cents)
+      // Por ellas puso `precio × suyo / valia`. Si las pagó todas y no regresó más de lo que costaban, ese dinero es de ellas tal cual, con el
+      // centavo que sobra al partir el renglón entre sus piezas. Si no (las pagó entre varios, o el renglón subió después), lo demás es importe.
+      const lasPago = d.piezas.mul(valia).lte(dec(base).mul(piezas))
+      const costaban = parteDeUnidades(precio, piezas, 0, d.piezas.toNumber())
+      enArticulos = enArticulos.plus(lasPago && d.cents.lte(costaban) ? d.cents : suyo.mul(precio).div(valia))
     }
     return { configId, total, regreso }
   })

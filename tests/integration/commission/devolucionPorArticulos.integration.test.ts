@@ -571,6 +571,26 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect([await baseDe(devolucion, m.configId), await baseDe(devolucion, delPostre)]).toEqual(['-40.00', '-60.00'])
   })
 
+  it('🔴 100 piezas de $1 que subieron 20 centavos entre todas: lo que no puso ese cobro no se confunde con redondeo (Codex r7 #2)', async () => {
+    await mundoCafeYPostre('d1-cien')
+    const orderId = await orden(m, {
+      subtotal: 200.2,
+      discountAmount: 0.2,
+      renglones: [
+        { categoryId: cafe, precio: 1, cantidad: 100 },
+        { categoryId: postre, precio: 100.2 },
+      ],
+      dirigidos: [{ monto: 0.2, renglon: 0 }],
+    })
+    const p1 = await cobrar(orderId, 199) // $99.30 de las piezas y $99.70 del postre
+    await prisma.orderDiscount.deleteMany({ where: { orderId } })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 0, total: 200.2 } })
+    await cobrar(orderId, 1.2)
+    const [idCafe] = await idsDe(orderId)
+    const devolucion = await devolverArticulos(p1, [{ orderItemId: idCafe }]) // $100.00
+    expect([await baseDe(devolucion, m.configId), await baseDe(devolucion, delPostre)]).toEqual(['-99.30', '-0.70'])
+  })
+
   it('🔴 devolver desde un cobro un artículo que ese cobro no pagó cuenta como importe', async () => {
     await mundoCafeYPostre('d1-otro-cobro')
     const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: cafe, precio: 100 }] })
