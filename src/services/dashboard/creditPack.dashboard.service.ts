@@ -416,7 +416,7 @@ export async function getCustomerPurchases(
             },
           },
         },
-        orderItem: { select: { id: true, order: { select: { id: true, orderNumber: true } } } },
+        orderItem: { select: { id: true, order: { select: { id: true, orderNumber: true, onlineOrder: { select: { id: true } } } } } },
       },
       orderBy: { purchasedAt: 'desc' },
       skip,
@@ -462,12 +462,12 @@ export async function getCustomerPurchases(
 
 /**
  * hz:433063d4:D18: de dónde vino cada compra y, si se devolvió desde el folio, qué se devolvió DE VERDAD. Campos nuevos y opcionales:
- * `origen` (la compra se pagó en el folio de la tienda) y `devolucion` (la compra quedó REFUNDED con la decisión de la puerta). El
+ * `origen` (la compra se pagó en el folio de la tienda: su cuenta es un pedido en línea; un paquete vendido en el mostrador también trae renglón y no lleva `origen`) y `devolucion` (la compra quedó REFUNDED con la decisión de la puerta). El
  * `refundDecision` guarda datos internos (faltante visto, devoluciones al retirar…) y NUNCA sale crudo: aquí se quita de cada compra. Lo
  * devuelto es la suma de las devoluciones COMPLETED que nombran el renglón (`devueltoPorRenglon`, la misma del estado de la puerta), así
  * que cuenta también lo que se devolvió después con «Devolver más». Una consulta por página, nunca una por compra.
  */
-type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string } } | null
+type OrigenDeLaCompra = { id: string; order: { id: string; orderNumber: string; onlineOrder: { id: string } | null } } | null
 
 async function conOrigenYDevolucion<
   P extends { status: CreditPurchaseStatus; refundDecision: Prisma.JsonValue; orderItem: OrigenDeLaCompra },
@@ -497,7 +497,7 @@ async function conOrigenYDevolucion<
     const decision = orderItem ? decisiones.get(orderItem.id) : undefined
     return {
       ...resto,
-      ...(orderItem && { origen: { folio: orderItem.order.orderNumber, orderId: orderItem.order.id } }),
+      ...(orderItem?.order.onlineOrder && { origen: { folio: orderItem.order.orderNumber, orderId: orderItem.order.id } }),
       ...(orderItem &&
         decision && {
           devolucion: {

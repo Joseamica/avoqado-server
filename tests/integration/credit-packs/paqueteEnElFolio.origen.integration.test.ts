@@ -5,6 +5,7 @@
  * `refundDecision` crudo ni sus campos internos. (Va aquí y no en `tests/api-tests/`: ahí el controlador va simulado.)
  */
 import '../../__helpers__/integration-setup'
+import { randomUUID } from 'crypto'
 import type { Server } from 'http'
 import request from 'supertest'
 import { Prisma } from '@prisma/client'
@@ -54,6 +55,23 @@ const pedir = async (url: string) => {
   return res.body as { purchases: any[] }
 }
 
+/** Un folio de la tienda: la cuenta es un pedido en línea. (`t.folio()` solo es una venta de mostrador con renglón de paquete.) */
+const folioDeLaTienda = async (...args: Parameters<Tienda['folio']>) => {
+  const f = await t.folio(...args)
+  await prisma.onlineOrder.create({
+    data: {
+      venueId: t.venueId,
+      orderId: f.orderId,
+      trackingToken: randomUUID(),
+      paymentMode: 'PAY_AT_PICKUP',
+      requiresAcceptance: false,
+      status: 'COMPLETED',
+      acceptDeadlineAt: new Date(Date.now() + 30 * 60000),
+    },
+  })
+  return f
+}
+
 /** Una devolución COMPLETED del renglón del paquete, como la deja `writeRefundInTx`. */
 const devolver = (f: Folio, pesos: number) =>
   prisma.payment.create({
@@ -98,7 +116,7 @@ const retirar = (f: Folio, decision: Partial<DecisionDelPaquete> = {}) =>
 
 describe('la compra dice de dónde vino', () => {
   it('la lista trae `origen` para una compra de folio y no para una de Stripe', async () => {
-    const f = await t.folio()
+    const f = await folioDeLaTienda()
     const orden = await prisma.order.findUniqueOrThrow({ where: { id: f.orderId }, select: { orderNumber: true } })
     const stripe = await prisma.creditPackPurchase.create({
       data: { venueId: t.venueId, customerId: t.clienteDeLaCuenta, creditPackId: t.packId, amountPaid: D(1000) },
@@ -115,8 +133,17 @@ describe('la compra dice de dónde vino', () => {
     expect(deStripe.devolucion).toBeUndefined()
   })
 
-  it('$600 y luego $400 con «Devolver más» → la lista y la ficha dicen «Devuelto por …: $1,000, 10 clases»', async () => {
+  it('un paquete vendido en el mostrador trae renglón pero su cuenta no es un pedido en línea: no dice «Tienda»', async () => {
     const f = await t.folio()
+    const { purchases } = await pedir(`${BASE()}?limit=100`)
+    const deMostrador = purchases.find(p => p.id === f.compraId)
+    expect((await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: f.compraId! } })).orderItemId).toBe(f.linea)
+    expect(deMostrador).toBeDefined()
+    expect(deMostrador.origen).toBeUndefined()
+  })
+
+  it('$600 y luego $400 con «Devolver más» → la lista y la ficha dicen «Devuelto por …: $1,000, 10 clases»', async () => {
+    const f = await folioDeLaTienda()
     await devolver(f, 600)
     await retirar(f)
     await devolver(f, 400)
@@ -135,15 +162,23 @@ describe('la compra dice de dónde vino', () => {
       })
   })
 
-  it('un paquete retirado sin devolver dinero dice $0 y las clases retiradas', async () => {
+  it('un paquete de mostrador retirado trae su devolución pero no «origen»', async () => {
     const f = await t.folio()
+    await retirar(f)
+    const compra = (await pedir(`${BASE()}?limit=100`)).purchases.find(p => p.id === f.compraId)
+    expect(compra.origen).toBeUndefined()
+    expect(compra.devolucion).toMatchObject({ estado: 'DEVUELTO', quien: 'Lupita Prueba' })
+  })
+
+  it('un paquete retirado sin devolver dinero dice $0 y las clases retiradas', async () => {
+    const f = await folioDeLaTienda()
     await retirar(f, { origen: 'RETIRAR', importeCents: 0, faltanteVistoCents: null })
     const compra = (await pedir(`${BASE()}?limit=100`)).purchases.find(p => p.id === f.compraId)
     expect(compra.devolucion).toMatchObject({ estado: 'DEVUELTO', devueltoCents: 0, clasesRetiradas: 10 })
   })
 
   it('la lista y la ficha no traen refundDecision ni sus campos internos (faltante visto, origen)', async () => {
-    const f = await t.folio()
+    const f = await folioDeLaTienda()
     await retirar(f)
     const clienta = (await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: f.compraId! } })).customerId
 
