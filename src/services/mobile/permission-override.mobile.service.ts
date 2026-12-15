@@ -425,9 +425,11 @@ export async function reclamarPinDeCuentaEnTx(
   orderId: string,
   ahora: Date = new Date(),
   venta?: VentaDelPin,
+  /** 4d: el cupón de «Cobrar» se autoriza con un PIN de «Canjear cupones»; lo demás, con uno de «Aplicar descuentos». */
+  permiso: 'discounts:apply' | 'coupons:redeem' = 'discounts:apply',
 ): Promise<ReclamoDelPinDeCuenta> {
   const t = token.trim()
-  const vigente = { token: t, venueId, permission: 'discounts:apply', expiresAt: { gt: ahora } }
+  const vigente = { token: t, venueId, permission: permiso, expiresAt: { gt: ahora } }
   const llave = (await tx.permissionOverride.findFirst({ where: vigente, select: { operationKey: true } }))?.operationKey
   if (!llave) return { reclamado: false, yaUsado: false }
   if (llave !== llaveDelDescuentoDeCuenta(etiqueta)) {

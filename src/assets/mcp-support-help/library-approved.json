@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T18:51:31.436Z",
-  "approvedHash": "a45f92dadba63b4676b063cff95b9e42f83ab5cca7003d6bc681da9684fa397e",
+  "approvedAt": "2026-12-15T22:21:19.794Z",
+  "approvedHash": "011e48a52aa89b6f94e7b7473ed61031613ccd032f71851f5e2471164a8c8387",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1403,12 +1403,6 @@
       "sha256": "ba23b9af31f3545142410962332d766f167fa6a758b62fcdf597b28f53c96a27",
       "requiredPermissions": [
         "payments:create"
-      ]
-    },
-    "tpv/cobro/aplicar-descuento-o-cupon": {
-      "sha256": "afe97a355faca48e7c63ae95bd5b8cb632b7eef661c1a613aa68e6fb6de89cd7",
-      "requiredPermissions": [
-        "discounts:apply"
       ]
     },
     "tpv/cobro/cobrar-con-tarjeta-nexgo": {

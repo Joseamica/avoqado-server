@@ -2213,7 +2213,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   'tpv-terminal': ['tpv-terminal:settings'],
   'tpv-devices': ['tpv-devices:manage'], // External devices (iPad, tablets) for BLE payments
   'tpv-kiosk': ['tpv-kiosk:enable'], // Kiosk/self-service mode
-  'tpv-orders': ['tpv-orders:comp', 'tpv-orders:void', 'tpv-orders:discount'],
+  // `tpv-orders:comp` ya no es casilla: la cortesía es `orders:comp`, el nombre de su ruta (4d, `PERMISOS_FUERA_DEL_CATALOGO`).
+  'tpv-orders': ['tpv-orders:void', 'tpv-orders:discount'],
   'tpv-payments': ['tpv-payments:send-receipt', 'tpv-payments:pay-later'],
   'tpv-shifts': ['tpv-shifts:create', 'tpv-shifts:close'],
   'tpv-tables': ['tpv-tables:assign', 'tpv-tables:write', 'tpv-tables:delete'],

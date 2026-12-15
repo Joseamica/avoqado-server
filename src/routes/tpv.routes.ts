@@ -48,7 +48,7 @@ import campoTpvRouter from './campo.tpv.routes'
 import AppError from '../errors/AppError'
 import { getPromoterCashOut, withdrawAsPromoter } from '../services/dashboard/cash-out/cash-out.promoter.service'
 import { expandWildcards, resolvePermissions } from '../lib/permissions'
-import { listaDeLaTpv } from '../lib/permisosDelRol'
+import { conNombresViejosDeLaTerminal, listaDeLaTpv } from '../lib/permisosDelRol'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware'
 import * as kioskCheckInController from '../controllers/kiosk/kioskCheckIn.controller'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
@@ -145,7 +145,7 @@ import * as walletScanController from '../controllers/tpv/walletScan.tpv.control
 import { avisarSiLaVentaDeLaColaFalla } from '../services/mobile/avisoDeVentaSinRed'
 import {
   checkCortesiaPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   checkDescuentoManualPermissionIfPresent,
   checkCortesiaEnDescuento,
 } from '../middlewares/cortesiaPidePermiso.middleware'
@@ -751,7 +751,7 @@ router.post(
   // 403), y el candado lee el cuerpo ya parseado, el mismo que recibe el controlador.
   checkCortesiaPermissionIfPresent,
   checkDescuentoManualPermissionIfPresent,
-  checkCuponPermissionIfPresent,
+  checkCuponConPinIfPresent,
   orderController.createOrderWithItems,
 )
 
@@ -2933,7 +2933,9 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         })
       }
       const customPermsSinMembresia = await rolePermissionService.getRolePermissions(venueId, rolSinMembresia)
-      const permissionsSinMembresia = listaDeLaTpv(rolSinMembresia, customPermsSinMembresia).filter(p => p !== NO_INSTRUMENT_PERMISSION)
+      const permissionsSinMembresia = conNombresViejosDeLaTerminal(listaDeLaTpv(rolSinMembresia, customPermsSinMembresia)).filter(
+        p => p !== NO_INSTRUMENT_PERMISSION,
+      )
       logger.info(
         `[TPV] Permissions fetched for ${staffId} WITHOUT venue membership (${rolSinMembresia}): ${permissionsSinMembresia.length}`,
       )
@@ -2974,7 +2976,8 @@ router.get('/auth/permissions', authenticateTokenMiddleware, async (req: Request
         staffId,
         venueId,
         role,
-        permissions: expandedPermissions,
+        // La terminal instalada busca la cortesía con su nombre viejo; llega sólo si llega el de la ruta (4d).
+        permissions: conNombresViejosDeLaTerminal(expandedPermissions),
       },
     })
   } catch (error) {

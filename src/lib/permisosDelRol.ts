@@ -69,6 +69,8 @@ export const MARCA_DE_SALUD = { listasExactas: 1 } as const
  * perdía `orders:delete`). `tests/unit/architecture/lectorUnicoDeRoles.test.ts` falla si una ruta exige uno que no se conozca.
  */
 export const PERMISOS_FUERA_DEL_CATALOGO = [
+  // La cortesía de las terminales instaladas: sigue a `orders:comp` (`conNombresViejosDeLaTerminal`, 4d). No es casilla.
+  'tpv-orders:comp',
   'system:manage',
   'system:config',
   'system:test',
@@ -240,6 +242,22 @@ export function listaDeLaTpv(role: StaffRole, fila: FilaDeRol | null | undefined
   const deAccion = esListaExacta(fila) ? efectivos.filter(p => p.startsWith('*:') && p !== '*:*') : []
   if (deAccion.length === 0) return expandWildcards(efectivos)
   return [...new Set([...expandWildcards(efectivos).filter(p => !deAccion.includes(p)), ...abrirComodines(deAccion)])].sort()
+}
+
+/**
+ * Nombres que sólo buscan las terminales ya instaladas, cada uno con el de su ruta (4d, hz:a3cf9914:D28). La TPV nueva, el POS
+ * y la ruta piden el de la derecha; la TPV instalada, el de la izquierda. La lista que recibe la terminal trae el viejo SÓLO si
+ * trae el de la ruta: así una casilla manda en todos lados y nunca se ve un botón que contesta 403.
+ */
+const NOMBRE_VIEJO_DE_LA_TERMINAL: Readonly<Record<string, string>> = { 'tpv-orders:comp': 'orders:comp' }
+
+export function conNombresViejosDeLaTerminal(lista: string[]): string[] {
+  const viejos = Object.keys(NOMBRE_VIEJO_DE_LA_TERMINAL)
+  const tiene = new Set(lista)
+  return [
+    ...lista.filter(p => !viejos.includes(p)),
+    ...viejos.filter(viejo => tiene.has(NOMBRE_VIEJO_DE_LA_TERMINAL[viejo])),
+  ]
 }
 
 let recursos: string[] | null = null

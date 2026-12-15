@@ -738,6 +738,83 @@ for (const puerta of [
   })
 }
 
+describe('Permisos como Square 4d (hz:a3cf9914:D28): /tpv/with-items, descuento a mano con el PIN atado a la venta', () => {
+  const LLAVE = 'b3c2a1d0-1111-4222-8333-944455556666'
+  beforeEach(() => {
+    mockState.permissionSet = { permissions: ['orders:create'] }
+  })
+
+  it('PIN del cuerpo + la llave de la venta: pasa sin gastarlo (lo juzga y lo gasta la venta)', async () => {
+    const res = await postTpv(ventaTpv([normal], { discount: 1, externalId: LLAVE, autorizacionDelDescuento: 'pin-atado' }))
+    expect(res.status).toBe(201)
+    const input = (crearOrdenTpv as jest.Mock).mock.calls[0][1]
+    expect(input).toMatchObject({ autorizacionDelDescuento: 'pin-atado', externalId: LLAVE })
+    expect(input.descuentoDeCuenta).toBeUndefined()
+  })
+
+  it('PIN del cuerpo SIN la llave de la venta: 403 que pide el PIN, sin crear', async () => {
+    const res = await postTpv(ventaTpv([normal], { discount: 1, autorizacionDelDescuento: 'pin-atado' }))
+    expect(res.status).toBe(403)
+    expect(res.body.required).toBe('discounts:apply')
+    expect(crearOrdenTpv).not.toHaveBeenCalled()
+  })
+
+  it('permiso propio: la venta recibe «con permiso propio» y el cuerpo no puede fingirlo', async () => {
+    mockState.permissionSet = { permissions: ['orders:create', 'discounts:apply'] }
+    const res = await postTpv(ventaTpv([normal], { discount: 1, externalId: LLAVE }))
+    expect(res.status).toBe(201)
+    expect((crearOrdenTpv as jest.Mock).mock.calls[0][1].descuentoDeCuenta).toEqual({ conPermisoPropio: true })
+  })
+
+  it('el cuerpo no puede traer su propio «descuentoDeCuenta»', async () => {
+    const res = await postTpv(ventaTpv([normal], { discount: 1, descuentoDeCuenta: { conPermisoPropio: true } }))
+    expect(res.status).toBe(403)
+    expect(crearOrdenTpv).not.toHaveBeenCalled()
+  })
+
+  it('PIN del encabezado (TPV de antes): se gasta en la ruta y la venta recibe al gerente', async () => {
+    mockState.pinEnabled = true
+    const ficha = fichaDeGerente('pin-encabezado-tpv', 'discounts:apply')
+    mockState.overrides.push(ficha)
+    const res = await postTpv(ventaTpv([normal], { discount: 1 }), conPin(ficha.token))
+    expect(res.status).toBe(201)
+    expect(ficha.consumedAt).not.toBeNull()
+    expect((crearOrdenTpv as jest.Mock).mock.calls[0][1].descuentoDeCuenta).toEqual({ autorizadoPor: 'staffvenue-gerente' })
+  })
+
+  describe('el cupón, con «Canjear cupones» o el PIN atado a la venta', () => {
+    const conCupon = (o: Record<string, any> = {}) => ventaTpv([normal], { discount: 1, couponCode: 'DESC10', ...o })
+
+    it('sin el permiso ni PIN: 403 que pide «Canjear cupones», sin crear', async () => {
+      const res = await postTpv(conCupon({ externalId: LLAVE }))
+      expect(res.status).toBe(403)
+      expect(res.body.required).toBe('coupons:redeem')
+      expect(crearOrdenTpv).not.toHaveBeenCalled()
+    })
+
+    it('PIN del cuerpo + la llave de la venta: pasa sin gastarlo (lo juzga y lo gasta la venta)', async () => {
+      const res = await postTpv(conCupon({ externalId: LLAVE, autorizacionDelDescuento: 'pin-cupon' }))
+      expect(res.status).toBe(201)
+      const input = (crearOrdenTpv as jest.Mock).mock.calls[0][1]
+      expect(input).toMatchObject({ autorizacionDelDescuento: 'pin-cupon', externalId: LLAVE, couponCode: 'DESC10' })
+      expect(input.descuentoDeCuenta).toBeUndefined()
+    })
+
+    it('PIN del cuerpo SIN la llave de la venta: 403', async () => {
+      const res = await postTpv(conCupon({ autorizacionDelDescuento: 'pin-cupon' }))
+      expect(res.status).toBe(403)
+      expect(res.body.required).toBe('coupons:redeem')
+    })
+
+    it('permiso propio: la venta recibe «con permiso propio»', async () => {
+      mockState.permissionSet = { permissions: ['orders:create', 'coupons:redeem'] }
+      const res = await postTpv(conCupon({ externalId: LLAVE }))
+      expect(res.status).toBe(201)
+      expect((crearOrdenTpv as jest.Mock).mock.calls[0][1].descuentoDeCuenta).toEqual({ conPermisoPropio: true })
+    })
+  })
+})
+
 it('mobile ignora el descuento no numérico como antes; no lo transforma en rebaja', async () => {
   mockState.permissionSet = { permissions: ['orders:create'] }
   const res = await postMobile(ventaMobile([normal], { discount: '100' }))

@@ -13,8 +13,12 @@ function listaDelSql(): string[] {
   return [...tramo.matchAll(/'([^']+)'/g)].map(m => m[1]).sort()
 }
 
+// Casillas que salieron del catálogo DESPUÉS de esta migración (ya aplicada, no se edita): un conjunto guardado todavía puede traerlas.
+// 4d (hz:a3cf9914:D28): la cortesía de la terminal sigue a `orders:comp` y ya no es casilla.
+const SALIERON_DEL_CATALOGO = ['tpv-orders:comp']
+
 function concedenHoy(): string[] {
-  const universo = new Set<string>(['*:*', '*:read'])
+  const universo = new Set<string>(['*:*', '*:read', ...SALIERON_DEL_CATALOGO])
   for (const [recurso, lista] of Object.entries(INDIVIDUAL_PERMISSIONS_BY_RESOURCE)) {
     universo.add(`${recurso}:*`)
     for (const p of lista) universo.add(p)
