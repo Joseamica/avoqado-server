@@ -1074,13 +1074,12 @@ describe('CreditPack Public Service', () => {
       it('🔴 la clase de la foto se archivó y salió del paquete: no se entrega; queda un caso de dinero', async () => {
         const metadata = await abrirPago(createMockPack())
         prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
-        prismaMock.creditPackItem.findMany.mockResolvedValueOnce([]) // al entregar, Yoga ya no está en el paquete
         const conPilates = createMockPack({
           items: [{ id: 'item-p', creditPackId: PACK_ID, productId: 'prod-pilates', quantity: 10, unlimited: false }],
         })
 
         await entregarCon(metadata, conPilates, [
-          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null },
+          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null, _count: { creditPackItems: 0 } }, // al entregar, Yoga ya no está en el paquete
           { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
         ] as any)
 
@@ -1099,12 +1098,10 @@ describe('CreditPack Public Service', () => {
 
       it('archivada pero el paquete de hoy la sigue trayendo (así lo vende la dueña): se entrega como siempre', async () => {
         const metadata = await abrirPago(createMockPack())
-        prismaMock.creditPackItem.findMany
-          .mockResolvedValueOnce([{ productId: 'prod-yoga' }]) // al entregar, sigue en el paquete
-          .mockResolvedValueOnce([{ id: 'item-1' }])
+        prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }])
 
         await entregarCon(metadata, createMockPack(), [
-          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null },
+          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null, _count: { creditPackItems: 1 } }, // al entregar, sigue en el paquete
           { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
         ] as any)
 
@@ -1112,34 +1109,51 @@ describe('CreditPack Public Service', () => {
         expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
       })
 
-      // Codex r4 #1: si la clase archivada sigue en el paquete se decide con una lectura POSTERIOR a la del archivado, dentro de
-      // la entrega; antes se mezclaba con la lectura del paquete de antes de la transacción.
+      // Codex r4 #1: si la clase archivada sigue en el paquete se decide dentro de la entrega, no con la lectura del paquete de
+      // antes de la transacción.
       it('🔴 la DUEÑA volvió a poner Yoga y luego la archivó mientras se pagaba: se entrega, sin caso', async () => {
         const metadata = await abrirPago(createMockPack())
-        prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ productId: 'prod-yoga' }])
         const sinYogaAlLeer = createMockPack({
           items: [{ id: 'item-p', creditPackId: PACK_ID, productId: 'prod-pilates', quantity: 10, unlimited: false }],
         })
 
         await entregarCon(metadata, sinYogaAlLeer, [
-          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null },
+          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null, _count: { creditPackItems: 1 } },
           { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
         ] as any)
 
         expect(saldos().map((r: unknown[]) => r[0])).toEqual(['prod-yoga', 'prod-shake'])
         expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
-        expect(prismaMock.creditPackItem.findMany).toHaveBeenCalledWith(
-          expect.objectContaining({ where: { creditPackId: PACK_ID, productId: { in: ['prod-yoga'] } } }),
+      })
+
+      // Codex r5 #1: si está archivado y si sigue en el paquete se leen en UNA consulta (una sola foto de la base). Con dos lecturas,
+      // la DUEÑA que archiva Pilates y luego saca Yoga y Pilates entre ellas dejaba Yoga apartada y Pilates entregada sin caso.
+      it('🔴 archivado y «sigue en el paquete» salen de la misma lectura: no hay segunda consulta que mezclar', async () => {
+        const metadata = await abrirPago(createMockPack())
+        prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+
+        await entregarCon(metadata, createMockPack(), [
+          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null, _count: { creditPackItems: 0 } },
+          { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
+        ] as any)
+
+        expect(prismaMock.product.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            select: expect.objectContaining({ _count: { select: { creditPackItems: { where: { creditPackId: PACK_ID } } } } }),
+          }),
         )
+        expect(prismaMock.creditPackItem.findMany).not.toHaveBeenCalledWith(
+          expect.objectContaining({ where: expect.objectContaining({ productId: expect.anything() }) }),
+        )
+        expect(saldos().map((r: unknown[]) => r[0])).toEqual(['prod-shake'])
       })
 
       it('la sacó y la archivó después de leer el paquete: se aparta con su caso, como si la entrega fuera después', async () => {
         const metadata = await abrirPago(createMockPack())
         prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
-        prismaMock.creditPackItem.findMany.mockResolvedValueOnce([])
 
         await entregarCon(metadata, createMockPack(), [
-          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null },
+          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null, _count: { creditPackItems: 0 } },
           { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
         ] as any)
 

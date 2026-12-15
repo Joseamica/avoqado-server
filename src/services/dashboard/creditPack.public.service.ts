@@ -867,36 +867,27 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         itemProductIds.length > 0
           ? await tx.product.findMany({
               where: { id: { in: itemProductIds }, venueId },
-              select: { id: true, name: true, active: true, deletedAt: true },
+              // Si sigue en el paquete va en la MISMA consulta (Prisma lo cuenta en el mismo SELECT): una sola foto de la base.
+              select: {
+                id: true,
+                name: true,
+                active: true,
+                deletedAt: true,
+                _count: { select: { creditPackItems: { where: { creditPackId: pack.id } } } },
+              },
               take: itemProductIds.length,
             })
           : []
       const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
-      const yaNoSeOfrece = new Set(itemProducts.filter(p => p.active === false || p.deletedAt != null).map(p => p.id))
       // Codex r1 #4: un producto de la foto que ya no existe en este negocio (borrado de verdad) tumbaría la entrega entera y
       // Stripe reintentaría sin fin. Se entrega lo demás y se abre un caso de dinero. Sin foto, los renglones vigentes existen.
       // Codex r3 #2: igual si la dueña lo archivó Y lo sacó del paquete mientras la clienta pagaba (ya no se podría reservar).
-      // Archivado pero todavía en el paquete es como ella lo vende hoy: se entrega como siempre. Codex r4 #1: si sigue en el
-      // paquete se lee DESPUÉS del archivado y aquí dentro, no con la lectura de antes de la transacción (mezclar las dos
-      // apartaba una clase que la dueña había vuelto a poner).
-      const archivados = fotoCobrada ? [...new Set(entregar.items.map(i => i.productId).filter(id => yaNoSeOfrece.has(id)))] : []
-      const siguenEnElPaquete = new Set(
-        archivados.length
-          ? (
-              await tx.creditPackItem.findMany({
-                where: { creditPackId: pack.id, productId: { in: archivados } },
-                select: { productId: true },
-                distinct: ['productId'],
-                take: archivados.length,
-              })
-            ).map(i => i.productId)
-          : [],
+      // Archivado pero todavía en el paquete es como ella lo vende hoy: se entrega como siempre. Codex r4 #1 y r5 #1: las dos cosas
+      // se leen aquí dentro y juntas; con dos lecturas, una edición de la dueña entre ellas mezclaba dos momentos.
+      const archivadoYFuera = new Set(
+        itemProducts.filter(p => (p.active === false || p.deletedAt != null) && p._count.creditPackItems === 0).map(p => p.id),
       )
-      const faltan = fotoCobrada
-        ? entregar.items.filter(
-            i => !itemNameById.has(i.productId) || (yaNoSeOfrece.has(i.productId) && !siguenEnElPaquete.has(i.productId)),
-          )
-        : []
+      const faltan = fotoCobrada ? entregar.items.filter(i => !itemNameById.has(i.productId) || archivadoYFuera.has(i.productId)) : []
       const aEntregar = faltan.length ? entregar.items.filter(i => !faltan.includes(i)) : entregar.items
       const foto: FotoDelRecibo = {
         packName: entregar.name,
