@@ -19,7 +19,6 @@ import { createNotification } from './dashboard/notification.dashboard.service'
 import { NotificationType, NotificationChannel, NotificationPriority, StaffRole, Prisma } from '@prisma/client'
 import {
   handlePaymentFailure,
-  generateBillingPortalUrl,
   fulfillPlanCheckout,
   estadoDeLaSuscripcion,
   suscripcionVigente,
@@ -1002,19 +1001,15 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
 
     logger.info(`📧 Sending trial ending notifications to ${staffMembers.length} staff members`, { venueId })
 
-    // 2. Get venue organization to generate Stripe billing portal URL
+    // 2. Venue slug for the billing page link
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: {
-        slug: true,
-        stripeCustomerId: true,
-      },
+      select: { slug: true },
     })
 
-    // 3. Generate Stripe billing portal URL (or fallback to dashboard with venue-slug)
-    const returnUrl = billingPageUrl(venue?.slug)
-
-    const billingPortalUrl = venue?.stripeCustomerId ? await generateBillingPortalUrl(venue.stripeCustomerId, returnUrl) : returnUrl
+    // 3. hz:025bca09:D1: el correo lleva a «Plan y facturación», que pide los permisos de facturación, y el aviso del panel ya no guarda
+    // liga de Stripe. Antes era una sesión del portal: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+    const billingPortalUrl = billingPageUrl(venue?.slug)
 
     // Resolve the preferred email recipient + locale once for this venue.
     // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
@@ -1033,10 +1028,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           type: NotificationType.SUBSCRIPTION_TRIAL_ENDING,
           title: `⏰ Prueba gratuita terminando pronto`,
           message: `Tu prueba gratuita de ${featureName} termina el ${trialEndDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}. Actualiza tu método de pago para continuar usando esta función.`,
+          // Sin botón, como antes (Codex r3 #2): «Plan y facturación» pide ver suscripciones y este aviso le llega a cada ADMIN por su
+          // puesto; un ADMIN que sólo administra tarjetas vería «Acceso denegado».
           metadata: {
             featureName,
             trialEndDate: trialEndDate.toISOString(),
-            billingPortalUrl,
+            billingPortalUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
           channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
           priority: NotificationPriority.HIGH,

@@ -220,6 +220,28 @@ describe('primer fallo: la gracia se ancla a la factura que falló', () => {
   })
 })
 
+// hz:025bca09:D1 (founder: «lo que consideres mejor y que no sea un backfire»): una sesión nueva del portal de Stripe caduca a los
+// 5 minutos si no se abre, y salta los permisos de facturación. Los correos de cobro llevan a «Plan y facturación», como los del plan.
+describe('la liga de los correos de cobro lleva al panel, nunca a una sesión del portal de Stripe', () => {
+  const PANEL = '/venues/friedbros/settings/billing/subscriptions'
+
+  it('🔴 cobro rechazado (días 0, 3 y 5)', async () => {
+    await handlePaymentFailure('sub_1', 2, INVOICE)
+    const enviado = (emailService.sendPaymentFailedEmail as jest.Mock).mock.calls[0][1]
+    expect(enviado.billingPortalUrl).toContain(PANEL)
+    expect(enviado.billingPortalUrl).not.toContain('portal.test')
+  })
+
+  it('🔴 suspensión (4.º intento)', async () => {
+    const fin = new Date(Date.now() - 3 * DIA)
+    prismaMock.venueFeature.findFirst.mockResolvedValue(fila({ endDate: fin, gracePeriodEndsAt: fin }) as never)
+    await handlePaymentFailure('sub_1', 4, INVOICE)
+    const enviado = (emailService.sendSubscriptionSuspendedEmail as jest.Mock).mock.calls[0][1]
+    expect(enviado.billingPortalUrl).toContain(PANEL)
+    expect(enviado.billingPortalUrl).not.toContain('portal.test')
+  })
+})
+
 describe('4.º intento: como hoy, con la fecha de baja correcta', () => {
   it('🔴 codex D6 r1 #5: tras una prueba suspende y el correo dice «bloqueado desde» el fin de sus 4 días y la baja a gracia + 7', async () => {
     const fin = new Date(Date.now() - 3 * DIA)
