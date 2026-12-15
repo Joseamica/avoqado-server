@@ -10,7 +10,8 @@
  * La carga toca TODOS los lotes de la base: cada prueba fotografía su importe antes y lo regresa después, y deja la fila `lotes` sin
  * fechas, sin fila `deuda` y el interruptor en memoria apagado, también si falla.
  */
-import { BatchStatus, Prisma, RawMaterialMovementType, Unit } from '@prisma/client'
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
+import { BatchStatus, Prisma, PrismaClient, RawMaterialMovementType, Unit } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
@@ -301,10 +302,11 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     const { cargar, interruptores } = conEspia()
 
     await expect(
-      cargarSiYaEsHora(prisma, {
+      cargarSiYaEsHora(baseQueCuenta({ conTope: false }).base, {
         interruptores,
         // Ya cargó: espera, DENTRO de la transacción, a que el reloj de la base pase el boleto.
         antesDeConfirmar: async tx => {
+          await detenerSinTope(tx)
           const vencio = async () =>
             (
               await tx.$queryRaw<Array<{ vencio: boolean }>>`
@@ -407,6 +409,82 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(await cargarSiYaEsHora(prisma)).toBe(true) // el minuto siguiente
     expect(await importe(id)).toBe('6.00')
   })
+
+  it('🔴 si a media carga se pierde la conexión con la base, las tablas quedan libres antes de 3 s aunque la última sentencia tarde', async () => {
+    const id = await lote({ rq: '2', cpu: '3' })
+    await ponerBoleto()
+    // Entre la carga y Postgres, un intermediario que de pronto deja de pasar datos en los dos sentidos sin cerrar nada.
+    const url = new URL(process.env.DATABASE_URL!)
+    const postgres = { host: url.hostname, port: Number(url.port || 5432) }
+    const enchufes: Socket[] = []
+    let cortado = false
+    const intermediario = createServer(cliente => {
+      const base = connect(postgres)
+      enchufes.push(cliente, base)
+      for (const s of [cliente, base]) s.on('error', () => undefined)
+      cliente.on('data', d => cortado || base.write(d))
+      base.on('data', d => cortado || cliente.write(d))
+    })
+    await new Promise<void>(r => intermediario.listen(0, '127.0.0.1', r))
+    url.hostname = '127.0.0.1'
+    url.port = String((intermediario.address() as AddressInfo).port)
+    const otroProceso = new PrismaClient({ datasources: { db: { url: url.toString() } } })
+    const parada = compuerta()
+    try {
+      enEspera(
+        cargarSiYaEsHora(otroProceso, {
+          antesDeConfirmar: async tx => {
+            parada.abrir()
+            await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.9)`
+            setTimeout(() => (cortado = true), 50) // con la segunda ya en camino
+            await tx.$queryRaw`SELECT 1 FROM pg_sleep(0.9)`
+          },
+        }),
+      )
+      await aTiempo(parada.promesa, 20_000, 'la carga no llegó a confirmar')
+      const inicio = Date.now()
+      const modo = await prisma.$transaction(tx => modoDeLotesEnTx(tx), { timeout: 5_000 })
+      expect(Date.now() - inicio).toBeLessThan(3_000)
+      expect(modo.prendido).toBe(false)
+      expect(await importe(id)).toBeNull()
+    } finally {
+      for (const s of enchufes) s.destroy()
+      intermediario.close()
+      await otroProceso.$disconnect()
+    }
+    expect(await cargarSiYaEsHora(prisma)).toBe(true) // el minuto siguiente
+    expect(await importe(id)).toBe('6.00')
+  })
+
+  it.each(['PurchaseOrderItem', 'RawMaterialMovement'])(
+    '🔴 con un mantenimiento que tiene cerrada "%s", la carga se quita al instante en vez de esperarlo con las suyas tomadas',
+    async tabla => {
+      const id = await lote({ rq: '2', cpu: '3' })
+      await ponerBoleto()
+      const tomada = compuerta()
+      const soltar = compuerta()
+      const mantenimiento = prisma.$transaction(
+        async tx => {
+          await tx.$executeRawUnsafe(`LOCK TABLE "${tabla}" IN ACCESS EXCLUSIVE MODE`)
+          tomada.abrir()
+          await soltar.promesa
+        },
+        { timeout: 30_000 },
+      )
+      const cuenta = baseQueCuenta()
+      let carga: Promise<boolean> = Promise.resolve(false)
+      try {
+        await aTiempo(tomada.promesa, 20_000, 'el mantenimiento no tomó la tabla')
+        carga = enEspera(cargarSiYaEsHora(cuenta.base))
+        await cuenta.veces(2)
+      } finally {
+        soltar.abrir()
+      }
+      await mantenimiento
+      expect(await carga).toBe(true)
+      expect(await importe(id)).toBe('6.00')
+    },
+  )
 
   it('la carga de la fila `deuda` no cambia ningún lote: el de 1,000 g por $4.00 con 500 g que salieron de 1 en 1 sigue en $2.50', async () => {
     // El lote, como lo dejaron 500 salidas de 1 g con R1 (prendido): $2.50. Recalcularlo daría $2.00.

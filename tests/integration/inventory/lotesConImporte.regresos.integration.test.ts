@@ -912,6 +912,15 @@ describe('lotes con importe · regresos de un reembolso (T8b, t7)', () => {
       },
     )
 
+    it('🔴 el medio centavo por regreso no lo trae la carga: 2 kg a $3.335, todos de antes, salieron en $6.67 y en dos regresos entran $6.68', async () => {
+      const rm = await insumo()
+      const { orderId } = await venta({ A: [{ rm, kg: 2, costo: '6.67', cuando: ANTES }] })
+      for (const kg of [1, 1]) await conRenglon(orderId, await reembolso(orderId), 'A', rm, kg)
+      const filas = await regresosDeAntes(rm)
+      expect(txt(filas.reduce((s, f) => s.add(f.costImpact), N(0)))).toBe('6.67') // el costo de ventas cuadra exacto
+      expect(filas.map(f => N(f.remainingValue!).toFixed(2))).toEqual(['3.34', '3.34'])
+    })
+
     it('🔴 una venta con un regreso de antes de la carga es de antes aunque descuente después', async () => {
       const rm = await insumo()
       const { orderId, lineas } = await venta({ A: [{ rm, kg: 1, costo: '100' }], B: [] })

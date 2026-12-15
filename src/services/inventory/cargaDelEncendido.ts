@@ -65,6 +65,8 @@ async function revisarLimites(tx: Tx): Promise<void> {
  * negativos; el producto es exacto en `numeric`.
  */
 async function cargarImporteDeLotes(tx: Tx): Promise<void> {
+  // Las otras dos que lee, también sin esperar: un mantenimiento que las tuviera cerradas la dejaría formada con las suyas tomadas.
+  await tx.$executeRaw`LOCK TABLE "PurchaseOrderItem", "RawMaterialMovement" IN ACCESS SHARE MODE NOWAIT`
   await revisarLimites(tx)
   await tx.$executeRaw`
     UPDATE "StockBatch" sb
@@ -113,11 +115,12 @@ export async function fijarModoAlArrancar(prisma: Base, interruptores = INTERRUP
 }
 
 /**
- * READ COMMITTED explícito. El tope es por quien llega mientras carga y la espera: un reembolso que repone tiene 5 s para TODA su
- * transacción. Entre este tope y el de cada sentencia (1 s), la carga suelta las tablas antes de 3 s pase lo que pase; tarda ~50 ms.
+ * READ COMMITTED explícito. Los tres topes de 1 s son por quien llega mientras carga y la espera: un reembolso que repone tiene 5 s para
+ * TODA su transacción. Lo peor: la última sentencia sale justo antes de vencer la transacción (1 s), tarda su máximo (1 s) y ahí se pierde
+ * la conexión, que Postgres corta al segundo (1 s). Suelta las tablas antes de 3 s; normalmente tarda ~50 ms.
  */
 const TRANSACCION_DE_LA_CARGA = {
-  timeout: 2_000,
+  timeout: 1_000,
   maxWait: 10_000,
   isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
 } as const
@@ -141,7 +144,7 @@ async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (
   return prisma.$transaction(async tx => {
     await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
     // Si este proceso desaparece con las tablas tomadas, las suelta Postgres y no el aviso de red, que puede tardar horas.
-    await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '2s'`
+    await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '1s'`
     // 🔴 NOWAIT: las dos tablas o ninguna, sin esperar. Una carga que esperaba la segunda con la primera tomada cerraba un círculo y
     // Postgres podía matar a la caja (Codex r4 #1). Ya con las dos, no hay a quién esperar: EXCLUSIVE deja leer, y frena a quien lee el
     // modo o toma un lote lo que dura la carga.
@@ -151,12 +154,14 @@ async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (
     if (!fila?.esHora) return null
     await i.cargar(tx)
     if (antesDeConfirmar) await antesDeConfirmar(tx)
-    if (!(await leerFila(tx, i.id))?.esHora)
-      throw new Error(`Lotes con importe: el boleto de «${i.id}» venció mientras cargaba: se deshizo`)
     // La hora es la de ESTE proceso, la misma con que Prisma pone el `createdAt` de los movimientos: un regreso decide si su venta es de
     // antes comparando las dos. Con el reloj de la base, unos milisegundos de diferencia podían cruzarlas.
     const loadedAt = new Date()
-    await tx.valuationSwitch.update({ where: { id: i.id }, data: { loadedAt } })
+    const marcadas = await tx.$executeRaw`
+      UPDATE "ValuationSwitch" i SET "loadedAt" = ${loadedAt}
+        FROM "ValuationSwitch" h
+       WHERE i.id = ${i.id} AND h.id = i.id || ':hora' AND clock_timestamp() < h."boletoHasta"`
+    if (!marcadas) throw new Error(`Lotes con importe: el boleto de «${i.id}» venció mientras cargaba: se deshizo`)
     return loadedAt
   }, TRANSACCION_DE_LA_CARGA)
 }

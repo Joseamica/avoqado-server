@@ -65,8 +65,9 @@ export async function alguienEspera(): Promise<boolean> {
 }
 
 /**
- * La base con la que corre una carga de prueba: cuenta las veces que se quitó porque alguien iba a medias. `veces(n)` espera a la n-ésima y
- * comprueba que mientras tanto nadie espera un candado: la carga se quita, no se forma. `conTope: false` es para cuando la prueba la
+ * La base con la que corre una carga de prueba: cuenta las veces que se quitó porque alguien iba a medias. Sólo cuenta el rechazo
+ * inmediato de `NOWAIT` (una espera vencida trae el mismo 55P03 con otro texto). `veces(n)` espera a la n-ésima y comprueba que mientras
+ * tanto nadie espera un candado: la carga se quita, no se forma. `conTope: false` es para cuando la prueba la
  * detiene a propósito ya cargada (le quita sus topes de tiempo a la CARGA, nunca a la operación que se cruza con ella).
  */
 export function baseQueCuenta({ conTope = true }: { conTope?: boolean } = {}) {
@@ -75,7 +76,7 @@ export function baseQueCuenta({ conTope = true }: { conTope?: boolean } = {}) {
     $queryRaw: prisma.$queryRaw.bind(prisma),
     $transaction: (cuerpo: (tx: Prisma.TransactionClient) => Promise<unknown>, opciones: object) =>
       prisma.$transaction(cuerpo, conTope ? opciones : { ...opciones, timeout: 60_000 }).catch((error: unknown) => {
-        quitadas++
+        if (/could not obtain lock on relation/.test(String(error))) quitadas++
         throw error
       }),
   } as unknown as Pick<PrismaClient, '$transaction' | '$queryRaw'>
