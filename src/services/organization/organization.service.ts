@@ -29,12 +29,19 @@ import { FILA_DE_SUPERADMIN, rangoParaMostrar, rangoSegunSusCargos } from '../ac
 import { dondeHoraRealEntre, sqlHoraReal, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { formatInTimeZone } from 'date-fns-tz'
 import { zonaValida } from '../../utils/datetime'
+import {
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsNotReservationPrepayment,
+} from '../reservation/reservationPrepaymentMarks'
 
 // hz:0fa69c17:D8 · Qué cuenta en los conteos de TODO el panel de organización. Los importes no cambian (siguen netos de devoluciones).
 // Una cuenta cancelada o borrada no es una orden (la gráfica de tendencia repite esta regla en SQL).
 const ORDENES_QUE_CUENTAN = { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] } }
 // Una devolución no es una transacción (misma regla que el resumen de ventas). Un cobro viejo sin tipo sí cuenta.
 const SOLO_COBROS = { OR: [{ type: null }, { type: { not: PaymentType.REFUND } }] }
+// hz:fa9494ad:D14: «Pagado en línea» (lo que la clienta pagó al reservar, aplicado al llegar) y su reverso no son ingreso del día,
+// como en el Inicio de cada sucursal. Va en `AND` para no chocar con el `OR` de SOLO_COBROS.
+const SIN_PAGADO_EN_LINEA = { AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT] }
 // «Personal» es quien sigue activo y no es de Avoqado (SUPERADMIN).
 const FICHA_VIGENTE = { active: true, role: { not: StaffRole.SUPERADMIN }, staff: { active: true } }
 
@@ -368,7 +375,7 @@ export async function getOrganizationOverview(orgId: string, filter?: DateRangeF
   const venueIds = venues.map(v => v.id)
   const orderScope = { venueId: { in: venueIds } }
   const ordersInPeriod = dondeHoraRealEntre({ ...orderScope, ...ORDENES_QUE_CUENTAN }, from, to)
-  const paymentScope = { ...orderScope, status: TransactionStatus.COMPLETED }
+  const paymentScope = { ...orderScope, status: TransactionStatus.COMPLETED, ...SIN_PAGADO_EN_LINEA }
   const paymentsInPeriod = dondeHoraRealEntre(paymentScope, from, to)
   const cobrosInPeriod = dondeHoraRealEntre({ ...paymentScope, ...SOLO_COBROS }, from, to)
 
@@ -476,7 +483,7 @@ export async function getEnhancedOrganizationOverview(orgId: string, filter?: Da
   const venueIds = venues.map(v => v.id)
   const orderScope = { venueId: { in: venueIds } }
   const ordersInPeriod = dondeHoraRealEntre({ ...orderScope, ...ORDENES_QUE_CUENTAN }, from, to)
-  const paymentScope = { ...orderScope, status: TransactionStatus.COMPLETED }
+  const paymentScope = { ...orderScope, status: TransactionStatus.COMPLETED, ...SIN_PAGADO_EN_LINEA }
   const paymentsInPeriod = dondeHoraRealEntre(paymentScope, from, to)
   const cobrosInPeriod = dondeHoraRealEntre({ ...paymentScope, ...SOLO_COBROS }, from, to)
   const previousPaymentsInPeriod = dondeHoraRealEntre(paymentScope, previousPeriodDates.from, previousPeriodDates.to)
@@ -690,6 +697,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       WHERE p."venueId" = ANY(${venueIds})
         AND p.status = 'COMPLETED'
         AND ${sqlRangoHoraRealSql('p', from, to)}
+        AND ${sqlPaymentIsNotReservationPrepayment('p')}
       GROUP BY 1
       ORDER BY date`,
     prisma.$queryRaw<Array<{ date: string; count: bigint }>>`
@@ -707,6 +715,7 @@ export async function getRevenueTrends(orgId: string, filter?: DateRangeFilter):
       WHERE p."venueId" = ANY(${venueIds})
         AND p.status = 'COMPLETED'
         AND ${sqlRangoHoraRealSql('p', previousPeriodDates.from, previousPeriodDates.to)}
+        AND ${sqlPaymentIsNotReservationPrepayment('p')}
       GROUP BY 1
       ORDER BY date`,
     prisma.$queryRaw<Array<{ date: string; count: bigint }>>`
@@ -941,7 +950,7 @@ export async function getVenueBenchmarks(orgId: string, filter?: DateRangeFilter
   const [paymentsByVenue, ordersByVenue, cobros] = await Promise.all([
     prisma.payment.groupBy({
       by: ['venueId'],
-      where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED }, from, to),
+      where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SIN_PAGADO_EN_LINEA }, from, to),
       _sum: { amount: true },
     }),
     prisma.order.groupBy({
@@ -949,7 +958,13 @@ export async function getVenueBenchmarks(orgId: string, filter?: DateRangeFilter
       where: dondeHoraRealEntre({ venueId: { in: venueIds }, ...ORDENES_QUE_CUENTAN }, from, to),
       _count: true,
     }),
-    cobrosPorSucursal(dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SOLO_COBROS }, from, to)),
+    cobrosPorSucursal(
+      dondeHoraRealEntre(
+        { venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SOLO_COBROS, ...SIN_PAGADO_EN_LINEA },
+        from,
+        to,
+      ),
+    ),
   ])
 
   const paymentsMap = new Map(paymentsByVenue.map(p => [p.venueId, p]))
@@ -1058,7 +1073,7 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
   const [currentPaymentsByVenue, currentOrdersByVenue, previousPaymentsByVenue, staffByVenue, cobros] = await Promise.all([
     prisma.payment.groupBy({
       by: ['venueId'],
-      where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED }, from, to),
+      where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SIN_PAGADO_EN_LINEA }, from, to),
       _sum: { amount: true },
     }),
     prisma.order.groupBy({
@@ -1068,7 +1083,11 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
     }),
     prisma.payment.groupBy({
       by: ['venueId'],
-      where: dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED }, previousFrom, previousTo),
+      where: dondeHoraRealEntre(
+        { venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SIN_PAGADO_EN_LINEA },
+        previousFrom,
+        previousTo,
+      ),
       _sum: { amount: true },
     }),
     prisma.staffVenue.groupBy({
@@ -1076,7 +1095,13 @@ export async function getOrganizationVenues(orgId: string, filter?: DateRangeFil
       where: { venueId: { in: venueIds }, ...FICHA_VIGENTE },
       _count: true,
     }),
-    cobrosPorSucursal(dondeHoraRealEntre({ venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SOLO_COBROS }, from, to)),
+    cobrosPorSucursal(
+      dondeHoraRealEntre(
+        { venueId: { in: venueIds }, status: TransactionStatus.COMPLETED, ...SOLO_COBROS, ...SIN_PAGADO_EN_LINEA },
+        from,
+        to,
+      ),
+    ),
   ])
 
   const currentPaymentsMap = new Map(currentPaymentsByVenue.map(p => [p.venueId, p]))

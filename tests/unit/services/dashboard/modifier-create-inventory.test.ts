@@ -68,6 +68,14 @@ describe('Extras: inventario y duración al crear y editar (CFG-01)', () => {
     expect(prismaMock.modifier.create).not.toHaveBeenCalled()
   })
 
+  // hz:090f52b0:D2: Modifier.cost es Decimal(10,4). 200,000 × $10 = $2,000,000 cabe como cantidad pero no como costo: era un 500.
+  it('un costo que no cabe (cantidad × costo del insumo) da un aviso claro y no crea nada', async () => {
+    await expect(
+      createModifier(params.venueId, params.modifierGroupId, parseAlta({ ...altaDelDashboard, quantityPerUnit: 200000 })),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'MODIFIER_COST_TOO_LARGE' })
+    expect(prismaMock.modifier.create).not.toHaveBeenCalled()
+  })
+
   it('regresión: un alta sin inventario ni duración queda como antes', async () => {
     await createModifier(params.venueId, params.modifierGroupId, parseAlta({ name: 'Shot', price: 15 }))
     const data = (prismaMock.modifier.create.mock.calls[0][0] as any).data

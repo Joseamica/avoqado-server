@@ -17,6 +17,8 @@ let svBea: string
 beforeAll(asegurarBaseDePrueba)
 beforeEach(async () => {
   m = await crearMundoComisiones('baja-sella')
+  // Aquí se mide la fecha de la baja, no el plan: sucursal sin tope de usuarios (el tope al prender: hz:4f44541a:D15).
+  await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } })
   svBea = (await prisma.staffVenue.findFirstOrThrow({ where: { staffId: m.bea, venueId: m.venueId }, select: { id: true } })).id
 })
 afterEach(async () => {

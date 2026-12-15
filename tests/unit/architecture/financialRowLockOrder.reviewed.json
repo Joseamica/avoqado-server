@@ -712,6 +712,16 @@
       "loops": 0,
       "reason": "Unión completa de sobres por id ASC; si reentra después del turno son sobres ya poseídos (R6)."
     },
+    "src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx#lockTableOrderScope": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:fa9494ad:D14: una captura completa de topología (comandas → Order → mesas) de la cuenta de la llegada, después del CAS de la reserva y antes de cobros y escrituras (molde returnGiftBalanceAndCancelOrder)."
+    },
+    "src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:fa9494ad:D14: un solo cobro (el anticipo) con su Order ya poseída por lockTableOrderScope; no introduce Orders nuevas."
+    },
     "src/services/mobile/order.mobile.service.ts#cancelOrderInTransaction#lockTableOrderScope": {
       "count": 1,
       "loops": 0,

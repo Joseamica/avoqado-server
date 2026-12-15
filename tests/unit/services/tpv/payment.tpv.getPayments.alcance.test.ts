@@ -44,3 +44,10 @@ it('🔴 sin el permiso y sin cobros propios, la respuesta no trae el total ni l
   expect(prismaMock.payment.findFirst).not.toHaveBeenCalled()
   expect((prismaMock.payment.count as jest.Mock).mock.calls.every(c => c[0]?.where?.AND)).toBe(true)
 })
+
+// El «Origen» que la TPV pinta en «Detalle del pago» sale de la orden: `source` + `type` distinguen una venta de «Cobrar».
+it('cada cobro trae el origen y el tipo de su orden', async () => {
+  await getPayments('venue-1', 10, 1)
+  const { include } = (prismaMock.payment.findMany as jest.Mock).mock.calls[0][0]
+  expect(include.order.select).toMatchObject({ source: true, type: true, table: true })
+})
