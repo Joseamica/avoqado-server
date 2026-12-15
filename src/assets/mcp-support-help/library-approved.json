@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T08:05:55.034Z",
-  "approvedHash": "ac5b256ce59201f0c5799093be97a229c42284fc13f92274ebbe3f60d39da4c7",
+  "approvedAt": "2026-12-15T10:36:48.672Z",
+  "approvedHash": "eea10e05236e3d817e1502ffb316bc0f2d83fa5e72a3df0a77df0ff268cf83d7",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -381,7 +381,7 @@
       "requiredPermissions": []
     },
     "android/personal/iniciar-sesion": {
-      "sha256": "54fa3dacead305b1c426ecf17d32a87e900c2292ff8ba29b063018360423a08d",
+      "sha256": "4b92f8f43e8f79171ca53eed48eb8bea16158a8261d18df81d318b76fc7de7dc",
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
@@ -1933,7 +1933,7 @@
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
-      "sha256": "98fdc98c2191faef1db916f04b7eb1ee5c143616037594cb34e95c4a1a1582b6",
+      "sha256": "e588e2bb1131d5589457b7d237987c940596d08aa88fd48aa0086b27e1b644aa",
       "requiredPermissions": []
     },
     "windows/personal/registrar-huellas": {

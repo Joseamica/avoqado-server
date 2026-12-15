@@ -1,8 +1,8 @@
 {
   "pagina": "android/personal/iniciar-sesion",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7673f66275afd9bdbb0c0a1acf50b59bf1d6bac5",
-  "version": "2.25.42",
+  "sourceRef": "2b282aff93cea2b2bacdebbf35b232395d3823c8",
+  "version": "2.25.80",
   "pasos": [
     {
       "paso": 1,
@@ -65,7 +65,7 @@
     {
       "afirmacion": "Si aparece «Sin conexión: conéctate a internet para entrar con Google.»: entrar con Google necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 485
+      "linea": 673
     }
   ],
   "rutas": [
@@ -83,6 +83,11 @@
       "ruta": "Antes: huella o rostro",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt",
       "linea": 217
+    },
+    {
+      "ruta": "Si aparece: no se pudo guardar tu sesión",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 665
     }
   ],
   "aparato": {
