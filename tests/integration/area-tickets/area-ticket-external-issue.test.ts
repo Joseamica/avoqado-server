@@ -15,6 +15,7 @@ import {
 import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
 import { issueAreaTicket } from '@/services/mobile/areaTicketV7.mobile.service'
 import prisma from '@/utils/prismaClient'
+import { enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 
 /**
@@ -395,16 +396,15 @@ describe('Emisión en un área con ruta externa', () => {
       await prisma.$transaction(
         async tx => {
           await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${externalInventoryId} FOR UPDATE`
-          envios = Promise.all([issueAreaTicket(venueId, input), issueAreaTicket(venueId, input)])
-          envios.catch(() => undefined)
-          let frenados = 0
-          for (let i = 0; i < 500 && frenados < 2; i++) {
-            await new Promise(listo => setTimeout(listo, 10))
-            ;[{ frenados }] = await prisma.$queryRaw<Array<{ frenados: number }>>`
-              SELECT count(*)::int AS frenados FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"Inventory"%'`
-          }
-          if (frenados < 2) throw new Error('Los dos envíos no llegaron a la vez a la última pieza')
+          const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+          envios = enEspera(Promise.all([issueAreaTicket(venueId, input), issueAreaTicket(venueId, input)]))
+          const primera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Inventory"/ })
+          const segunda = await esperarBloqueado(prisma, {
+            bloqueadoPor: [pid, primera!.pid],
+            consulta: /"Inventory"/,
+            excepto: [primera!.pid],
+          })
+          expect(segunda).not.toBeNull()
         },
         { timeout: 15_000 },
       )
