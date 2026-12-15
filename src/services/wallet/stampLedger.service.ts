@@ -13,6 +13,7 @@ import { venueStartOfDay, venueEndOfDay } from '../../utils/datetime'
 import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { renglonesDePaqueteDeLaCuenta } from '../shared/devolucionQuitaLealtad'
 import { ventaTieneReembolso } from '../shared/ligaDeClienteEnVenta'
 import { decidirPromoDeLaVentaEnTx, lineasDeLaVenta, registrarUsoEnTx } from '../loyalty/promotions/promoDeLaVenta'
 import { lineaCoincide, sellosConPromo } from '../loyalty/promotions/evaluarPromo'
@@ -976,6 +977,13 @@ export async function reverseStampForOrder(
     where: { venueId, orderId, type: StampEventType.REVERSAL },
   })
   if (yaRevertido > 0) return { reversed: false, stampCardId: otorgado.stampCardId }
+
+  // 🔴 hz:433063d4:D18: en una cuenta con paquete, el sello sólo se va si alguna de sus devoluciones quita lealtad (la misma pregunta que
+  // frena el otorgamiento); una por importe o «Devolver paquete» no. Aquí, y no en cada quien llama: la terminal, el panel, el efecto
+  // encolado y la lealtad tardía pasan todos por esta función. Se llama con la devolución ya confirmada, y una que llegue después trae
+  // su propia reversa.
+  if ((await renglonesDePaqueteDeLaCuenta(prisma, orderId)).size > 0 && !(await ventaTieneReembolso(prisma, { venueId, orderId })))
+    return { reversed: false, stampCardId: otorgado.stampCardId }
 
   const cantidad = otorgado.cantidad
   // El dueño de la cartilla del sello original: con él se forma el candado, igual que en `grantStamp`.

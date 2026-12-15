@@ -919,7 +919,13 @@ export async function writeRefundInTx(
     origenDelSaldo = { rootPaymentId: raizDelSaldo, originalMethod: raiz.method }
   }
   // hz:433063d4:D18 (diseño §3.3): el dinero del paquete está apartado. Sólo en una cuenta con renglón de paquete (`null` = como hoy),
-  // leída con la cuenta y el cobro ya bloqueados y antes de escribir nada. Aquí el dinero todavía no salió: rechazar es seguro.
+  // leída con la cuenta y el cobro ya bloqueados y antes de escribir nada. ⚠️ Rechazar aquí deshace el asiento, no el dinero: es seguro
+  // para quien devuelve después de este sí (el panel, el POS y el MCP); en tres caminos el dinero YA se movió al llegar aquí:
+  //   · la tarjeta en línea (`online-ordering/card/refund.service.ts`, Stripe ya devolvió): su folio no puede traer paquete, se paga en la
+  //     caja (`PACK_PAY_AT_COUNTER`);
+  //   · la plataforma de entregas (`deliveryReconciliation.service.ts`, el proveedor ya lo descontó): su pedido nunca trae paquete;
+  //   · el cierre de un Cambio (`exchanges/exchangeSettle.ts`, la terminal ya cobró la diferencia): ése sí puede traer uno, y este
+  //     rechazo deshace todo su cierre con ese cobro ya hecho; medir el tope antes le toca a él.
   const paqueteDeLaCuenta = await estadoDelPaqueteEnTx(tx, { venueId: input.venueId, orderId: original.orderId })
   const renglonesDePaquete = new Set(paqueteDeLaCuenta?.renglones.map(r => r.orderItemId) ?? [])
   const nombraPaquete = input.refundedItems.some(i => renglonesDePaquete.has(i.orderItemId))
