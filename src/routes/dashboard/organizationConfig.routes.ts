@@ -966,7 +966,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado del tope, como invitar
     // (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
     // Sin sucursales que dar no se abre transacción (Codex r1 #7: una vacía podía esperar conexión y dar 500 al sólo quitar).
-    // ponytail: 15 s para ~40 sucursales en serie (PlayTelecom); si una org pasa de cien, escribirlas en lote.
+    // ponytail: 15 s para ~40 sucursales en serie (la org más grande hoy); si una org pasa de cien, escribirlas en lote.
     const filas = !toAdd.length
       ? []
       : await withDeadlockRetry(
