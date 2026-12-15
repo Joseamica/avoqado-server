@@ -178,11 +178,12 @@ const filtroDelCorreo = (venueId: string, id: string) => ({
 })
 const CAMPOS_DE_LA_FILA = { id: true, action: true, createdAt: true, data: true } as const
 
-/** Las filas de esta confirmación; si terminó un envío que ya existía en duda, las de ése. */
+/** Las filas de esta confirmación, de la más vieja a la más nueva; si termina un envío que ya existía en duda, las de ése. */
 async function filasDeLaLlave(db: Prisma.TransactionClient, venueId: string, id: string, llave: string): Promise<FilaDelCorreo[]> {
   const con = (campo: 'confirmationKey' | 'pedidaCon', valor: string) =>
     db.activityLog.findMany({
       where: { ...filtroDelCorreo(venueId, id), data: { path: [campo], equals: valor } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 30,
       select: CAMPOS_DE_LA_FILA,
     })
@@ -203,18 +204,16 @@ export const correoYaEmpezo = async (venueId: string, id: string, confirmationKe
  * app, u otra tablet de la misma persona, no duplican el correo. Ya confirmado, mandarlo otra vez sí es otro correo (founder, 11-dic).
  */
 async function enDudaConElMismoPedido(db: Prisma.TransactionClient, venueId: string, id: string, requestHash: string) {
-  const filas = await db.activityLog.findMany({
-    where: filtroDelCorreo(venueId, id),
+  // Basta el más nuevo con esta petición: mientras uno siga en duda, nadie empieza otro igual (la orden está bloqueada).
+  const ultimo = await db.activityLog.findFirst({
+    where: { ...filtroDelCorreo(venueId, id), action: ACCION_PEDIDO, data: { path: ['requestHash'], equals: requestHash } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 30,
     select: CAMPOS_DE_LA_FILA,
   })
-  for (const deUno of filasPorIntento(filas)) {
-    const pedido = deUno.find(f => f.action === ACCION_PEDIDO)
-    if (!pedido || datosDe(pedido).requestHash !== requestHash || llaveVencida(pedido.createdAt)) continue
-    if (estadoDeLaLlave(deUno).estado === 'EN_DUDA') return datosDe(pedido).confirmationKey
-  }
-  return undefined
+  const llave = ultimo && datosDe(ultimo).confirmationKey
+  if (!llave) return undefined
+  const filas = await filasDeLaLlave(db, venueId, id, llave)
+  return estadoDeLaLlave(filas).estado === 'EN_DUDA' && !llaveVencida(filas[0].createdAt) ? llave : undefined
 }
 
 export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaOrden> {
@@ -301,7 +300,8 @@ export async function mandarCorreoDeLaOrden(args: {
     const sealedRequest = pedidoSellado(datosDelCorreoDeLaOrden(po, staff))
     const requestHash = operationHash(sealedRequest)
     const enDuda = intento ? datosDe(intento).confirmationKey : await enDudaConElMismoPedido(tx, venueId, id, requestHash)
-    if (!intento && !enDuda) {
+    if (!intento) {
+      // Desde que empieza queda ligada al envío que termina (Codex r16 #2): su copia, o la del MCP, sabe cómo acabó.
       await tx.activityLog.create({
         data: {
           venueId,
@@ -309,21 +309,34 @@ export async function mandarCorreoDeLaOrden(args: {
           entityId: id,
           action: ACCION_PEDIDO,
           staffId,
-          data: { ...args.provenance, confirmationKey, requestHash, to: sealedRequest.to },
+          data: {
+            ...args.provenance,
+            confirmationKey: enDuda ?? confirmationKey,
+            ...(enDuda && { pedidaCon: confirmationKey }),
+            requestHash,
+            to: sealedRequest.to,
+          },
         },
       })
-    } else if (intento && (llaveVencida(intento.createdAt) || datosDe(intento).requestHash !== requestHash)) {
+    } else if (llaveVencida(intento.createdAt) || datosDe(intento).requestHash !== requestHash) {
       // Nunca «no salió»: el primer intento pudo llegarle. Repetir con otra llave le llegaría dos veces, así que lo decide la persona.
       throw new ConflictError(
         `${SIN_CONFIRMAR} La orden o el proveedor cambiaron, o pasó mucho tiempo. Si hace falta, toca «Mandar por correo» para mandarle la orden como está ahora.`,
         'PURCHASE_ORDER_EMAIL_UNCONFIRMED',
       )
     }
-    return { tipo: 'mandar' as const, sealedRequest, reintento: !!enDuda, llave: enDuda ?? confirmationKey, updatedAt: po.updatedAt }
+    return {
+      tipo: 'mandar' as const,
+      sealedRequest,
+      reintento: !!enDuda,
+      dudaGuardada: deEstaLlave.some(f => datosDe(f).enDuda),
+      llave: enDuda ?? confirmationKey,
+      updatedAt: po.updatedAt,
+    }
   })
   if (listo.tipo === 'salio') return { estado: 'ENVIADO', correo: listo.correo }
   if (listo.tipo === 'no-salio') return { estado: 'NO_SALIO', correo: listo.correo, mensaje: listo.mensaje }
-  const { sealedRequest, reintento, llave, updatedAt } = listo
+  const { sealedRequest, reintento, dudaGuardada, llave, updatedAt } = listo
 
   const result = await conNegocio(venueId, () =>
     emailService.sendEmailWithResult({
@@ -359,6 +372,8 @@ export async function mandarCorreoDeLaOrden(args: {
         correo,
         mensaje: enDuda ? MENSAJE_EN_DUDA : mensajeNoSalio(motivo),
       }
+  // Con una duda ya guardada, otra igual no dice nada nuevo: la bitácora no se llena y el envío se sigue encontrando (Codex r16 #4).
+  if (enDuda && dudaGuardada) return resultado
   // Se espera y NO se traga el error (Codex r9 #10): la respuesta sale con el desenlace ya guardado. Si no se pudo guardar, la tablet
   // recibe un error, dice «No sabemos si el correo salió» y su «Reintentar» va con la misma llave: Resend contesta lo mismo y se guarda.
   await prisma.activityLog.create({
@@ -370,7 +385,6 @@ export async function mandarCorreoDeLaOrden(args: {
       entityId: id,
       data: {
         confirmationKey: llave,
-        ...(llave !== confirmationKey && { pedidaCon: confirmationKey }),
         to: correo,
         ...(!result.ok && { enDuda, motivo: motivo ?? null }),
       },

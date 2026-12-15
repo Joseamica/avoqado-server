@@ -537,7 +537,9 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     // Cerró la ventana (o la app, o es su otra tablet) y vuelve a tocar «Mandar»: otra confirmación, mismo pedido, mismo correo.
     expect(await mandar(n, po, segunda)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
     expect(sellado.mock.calls.map(([o]) => o.idempotencyKey)).toEqual([`orden-de-compra:${primera}`, `orden-de-compra:${primera}`])
-    expect(await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')).toHaveLength(1)
+    // Dos toques de una persona, un solo envío.
+    const pedidos = await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')
+    expect(new Set(pedidos.map(f => (f.data as { confirmationKey: string }).confirmationKey))).toEqual(new Set([primera]))
     expect((await getPurchaseOrder(po.id, n.venueId)).correoAlProveedor).toMatchObject({
       ultimo: { estado: 'ENVIADO' },
       pudoLlegar: { estado: 'ENVIADO' },
@@ -568,6 +570,57 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
       ultimo: { estado: 'NO_SALIO' },
       pudoLlegar: null,
     })
+  })
+
+  it('P1 (Codex r16 #2) la confirmación que termina un envío en duda queda ligada desde que EMPIEZA: su copia no manda otro', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const [primera, segunda] = [randomUUID(), randomUUID()]
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 500 })
+    await mandar(n, po, primera)
+
+    // La segunda sigue en camino (Resend no contesta) cuando una copia de la primera confirma que sí salió.
+    let contestar!: (r: unknown) => void
+    sellado.mockImplementationOnce(() => new Promise(r => (contestar = r)))
+    const enCamino = mandar(n, po, segunda)
+    while (sellado.mock.calls.length < 2) await new Promise(r => setTimeout(r, 10))
+    expect(await correoYaEmpezo(n.venueId, po.id, segunda)).toBe(true) // el MCP puede repetirla aunque venza su vista previa
+    expect(await mandar(n, po, primera)).toMatchObject({ estado: 'ENVIADO' })
+
+    expect(await mandar(n, po, segunda)).toMatchObject({ estado: 'ENVIADO' })
+    contestar({ ok: true })
+    await enCamino
+    expect(new Set(sellado.mock.calls.map(([o]) => o.idempotencyKey))).toEqual(new Set([`orden-de-compra:${primera}`]))
+  })
+
+  it('P1 (Codex r16 #4) muchos reintentos en duda no esconden el envío: volver a mandar el mismo pedido lo termina', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const primera = randomUUID()
+    sellado.mockResolvedValue({ ok: false, transient: true, statusCode: 500 })
+    for (let i = 0; i < 32; i++) await mandar(n, po, primera)
+    sellado.mockReset()
+    sellado.mockResolvedValue({ ok: true })
+
+    expect(await mandar(n, po, randomUUID())).toMatchObject({ estado: 'ENVIADO' })
+    expect(sellado.mock.calls[0][0].idempotencyKey).toBe(`orden-de-compra:${primera}`)
+  })
+
+  it('P1 el primer intento termina en «no salió» después de que el segundo quedó en duda: la ficha sigue en duda', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const llave = randomUUID()
+    let contestar!: (r: unknown) => void
+    sellado.mockImplementationOnce(() => new Promise(r => (contestar = r)))
+    const primero = mandar(n, po, llave)
+    while (sellado.mock.calls.length < 1) await new Promise(r => setTimeout(r, 10))
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 500 }) // el segundo pudo salir
+    expect(await mandar(n, po, llave)).toMatchObject({ estado: 'EN_DUDA' })
+
+    contestar({ ok: false, transient: false, statusCode: 429 })
+    await primero
+
+    expect((await getPurchaseOrder(po.id, n.venueId)).correoAlProveedor).toMatchObject({ ultimo: { estado: 'EN_DUDA' } })
   })
 
   it('P1 (mercado, 15-dic) con un envío en duda, un pedido que cambió o de otra persona es un envío distinto', async () => {
