@@ -11,7 +11,8 @@
  * aparte, el que PUDO LLEGARLE al proveedor (el último que salió o, si ninguno, el último en duda; Codex r10 #4 y r11 #2). Cada llave es
  * un intento (Codex r8 #4): dentro de ella un «enviado» no lo tapa un reintento que falla y un pedido sin desenlace es «no sabemos». El
  * correo del alta del panel es un intento con su propia llave (`panel:…`). Una confirmación que ya empezó sólo se repite IGUAL; si ya no
- * se puede, «no se confirmó» (Codex r11 #3 y #6). Dos personas que lo mandan a la vez mandan dos correos, como Square (founder, 10-dic:
+ * se puede, «no se confirmó» (Codex r11 #3 y #6). Si una confirmación NUEVA pide lo mismo que un envío en duda, termina ése
+ * (`enDudaConElMismoPedido`). Dos personas que lo mandan a la vez mandan dos correos, como Square (founder, 10-dic:
  * «B», tras la ronda 12 de Codex): la ventana avisa lo que ya se veía al abrirla y no frena por lo que otra ventana hizo mientras tanto.
  */
 import { PurchaseOrderStatus, type Prisma } from '@prisma/client'
@@ -99,6 +100,7 @@ const ACCION_NO_ENVIADO = 'PURCHASE_ORDER_EMAIL_NOT_SENT'
 const ACCION_PEDIDO = 'PURCHASE_ORDER_EMAIL_REQUESTED'
 /** El fallo viejo del alta del panel (`sendPurchaseOrderEmailAsync`). */
 const ACCION_FALLO_DEL_PANEL = 'PURCHASE_ORDER_EMAIL_FAILED'
+const DIRECCION_NO_VALIDA = 'UNDELIVERABLE_RECIPIENT'
 const ACCIONES_DEL_CORREO = [ACCION_PEDIDO, ACCION_ENVIADO, ACCION_NO_ENVIADO, ACCION_FALLO_DEL_PANEL]
 
 interface FilaDelCorreo {
@@ -109,6 +111,9 @@ interface FilaDelCorreo {
 }
 interface DatosDeLaFila {
   confirmationKey?: string
+  /** La confirmación que terminó este envío cuando ya existía en duda con otra llave (`enDudaConElMismoPedido`). */
+  pedidaCon?: string
+  requestHash?: string
   to?: string
   enDuda?: boolean
   motivo?: string | null
@@ -128,28 +133,24 @@ function estadoDeLaLlave(filas: FilaDelCorreo[]): Intento {
   if (salio) return fila('ENVIADO', salio)
   const negativos = enOrden.filter(f => f.action === ACCION_NO_ENVIADO || f.action === ACCION_FALLO_DEL_PANEL)
   // Codex r9 #4: un «no» posterior de la MISMA llave no borra la duda de un intento anterior (su respuesta se perdió y pudo salir).
-  if (negativos.length) return fila(negativos.some(f => datosDe(f).enDuda) ? 'EN_DUDA' : 'NO_SALIO', negativos[negativos.length - 1])
+  // Salvo «dirección no válida»: con la misma petición y la misma llave, si uno hubiera salido Resend no diría eso.
+  const enDuda = negativos.some(f => datosDe(f).enDuda) && !negativos.some(f => datosDe(f).motivo === DIRECCION_NO_VALIDA)
+  if (negativos.length) return fila(enDuda ? 'EN_DUDA' : 'NO_SALIO', negativos[negativos.length - 1])
   // Sólo el pedido: el proceso se cayó antes de guardar el desenlace, o va en camino.
   return fila('EN_DUDA', enOrden[0])
 }
 
-/** ¿Esta confirmación ya empezó? Terminarla con su misma llave es seguro aunque haya vencido la vista previa del MCP (Codex r15 #5). */
-export const correoYaEmpezo = async (venueId: string, id: string, confirmationKey: string): Promise<boolean> =>
-  (await prisma.activityLog.findFirst({
-    where: { ...filtroDelCorreo(venueId, id), action: ACCION_PEDIDO, data: { path: ['confirmationKey'], equals: confirmationKey } },
-    select: { id: true },
-  })) !== null
-
-/** Los intentos, del más nuevo al más viejo por cuándo EMPEZARON. Cada llave es uno; una fila sin llave (el alta del panel) es otro. */
-function intentos(filas: FilaDelCorreo[]): Intento[] {
+/** Las filas de cada intento, del más nuevo al más viejo por cuándo EMPEZARON. Una fila sin llave (el alta del panel) es otro intento. */
+function filasPorIntento(filas: FilaDelCorreo[]): FilaDelCorreo[][] {
   const porLlave = new Map<string, FilaDelCorreo[]>()
   for (const f of filas) {
     const llave = datosDe(f).confirmationKey ?? `sin-llave:${f.id}`
     porLlave.set(llave, [...(porLlave.get(llave) ?? []), f])
   }
   const inicio = (g: FilaDelCorreo[]) => Math.min(...g.map(f => f.createdAt.getTime()))
-  return [...porLlave.values()].sort((a, b) => inicio(b) - inicio(a)).map(estadoDeLaLlave)
+  return [...porLlave.values()].sort((a, b) => inicio(b) - inicio(a))
 }
+const intentos = (filas: FilaDelCorreo[]): Intento[] => filasPorIntento(filas).map(estadoDeLaLlave)
 
 /** Cómo terminó el último intento: lo que la ficha dice primero (Codex r10 #4). */
 export const ultimoIntento = (filas: FilaDelCorreo[]): Intento | null => intentos(filas)[0] ?? null
@@ -176,6 +177,45 @@ const filtroDelCorreo = (venueId: string, id: string) => ({
   action: { in: ACCIONES_DEL_CORREO },
 })
 const CAMPOS_DE_LA_FILA = { id: true, action: true, createdAt: true, data: true } as const
+
+/** Las filas de esta confirmación; si terminó un envío que ya existía en duda, las de ése. */
+async function filasDeLaLlave(db: Prisma.TransactionClient, venueId: string, id: string, llave: string): Promise<FilaDelCorreo[]> {
+  const con = (campo: 'confirmationKey' | 'pedidaCon', valor: string) =>
+    db.activityLog.findMany({
+      where: { ...filtroDelCorreo(venueId, id), data: { path: [campo], equals: valor } },
+      take: 30,
+      select: CAMPOS_DE_LA_FILA,
+    })
+  const propias = await con('confirmationKey', llave)
+  if (propias.length) return propias
+  const [terminada] = await con('pedidaCon', llave)
+  const original = terminada && datosDe(terminada).confirmationKey
+  return original ? con('confirmationKey', original) : []
+}
+
+/** ¿Esta confirmación ya empezó? Terminarla con su misma llave es seguro aunque haya vencido la vista previa del MCP (Codex r15 #5). */
+export const correoYaEmpezo = async (venueId: string, id: string, confirmationKey: string): Promise<boolean> =>
+  (await filasDeLaLlave(prisma, venueId, id, confirmationKey)).length > 0
+
+/**
+ * Un envío en duda con EXACTAMENTE la misma petición (contenido, proveedor y quien la manda), todavía repetible. Volver a tocar «Mandar»
+ * termina ése en vez de empezar otro: Resend, con la misma llave, dice si ya salió (regla del mercado, 15-dic). Cerrar la ventana o la
+ * app, u otra tablet de la misma persona, no duplican el correo. Ya confirmado, mandarlo otra vez sí es otro correo (founder, 11-dic).
+ */
+async function enDudaConElMismoPedido(db: Prisma.TransactionClient, venueId: string, id: string, requestHash: string) {
+  const filas = await db.activityLog.findMany({
+    where: filtroDelCorreo(venueId, id),
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 30,
+    select: CAMPOS_DE_LA_FILA,
+  })
+  for (const deUno of filasPorIntento(filas)) {
+    const pedido = deUno.find(f => f.action === ACCION_PEDIDO)
+    if (!pedido || datosDe(pedido).requestHash !== requestHash || llaveVencida(pedido.createdAt)) continue
+    if (estadoDeLaLlave(deUno).estado === 'EN_DUDA') return datosDe(pedido).confirmationKey
+  }
+  return undefined
+}
 
 export async function correoDeLaOrden(po: OrdenQueSeRevisa): Promise<CorreoDeLaOrden> {
   const donde = filtroDelCorreo(po.venueId, po.id)
@@ -226,17 +266,14 @@ export async function mandarCorreoDeLaOrden(args: {
     if (!bloqueada) throw new NotFoundError('No encontramos esta orden de compra.')
     // La misma llave que ya salió no vuelve a Resend: se contesta «enviado» (Codex r8 #4). Va antes que la versión: si la respuesta se
     // perdió y la orden cambió después, el reintento sabe que sí salió (Codex r10 #7).
-    const deEstaLlave = await tx.activityLog.findMany({
-      where: { ...filtroDelCorreo(venueId, id), data: { path: ['confirmationKey'], equals: confirmationKey } },
-      take: 30,
-      select: CAMPOS_DE_LA_FILA,
-    })
+    const deEstaLlave = await filasDeLaLlave(tx, venueId, id, confirmationKey)
     const yaTermino = deEstaLlave.length > 0 ? estadoDeLaLlave(deEstaLlave) : null
     if (yaTermino?.estado === 'ENVIADO') return { tipo: 'salio' as const, correo: yaTermino.correo }
     // «No salió» también es final (Codex r15 #2): a quien lo mandó ya se le dijo, así que una copia de la misma petición que llega tarde
     // no manda el correo a sus espaldas. Mandarlo otra vez es otra confirmación, con otra llave.
     if (yaTermino?.estado === 'NO_SALIO') {
-      const motivo = deEstaLlave.map(f => datosDe(f).motivo).find(Boolean)
+      const motivos = deEstaLlave.map(f => datosDe(f).motivo)
+      const motivo = motivos.find(m => m === DIRECCION_NO_VALIDA) ?? motivos.find(Boolean)
       return { tipo: 'no-salio' as const, correo: yaTermino.correo, mensaje: mensajeNoSalio(motivo) }
     }
     const po = await tx.purchaseOrder.findFirstOrThrow({ where: { id, venueId }, include: incluirParaElCorreo })
@@ -263,7 +300,8 @@ export async function mandarCorreoDeLaOrden(args: {
     const staff = await tx.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } })
     const sealedRequest = pedidoSellado(datosDelCorreoDeLaOrden(po, staff))
     const requestHash = operationHash(sealedRequest)
-    if (!intento) {
+    const enDuda = intento ? datosDe(intento).confirmationKey : await enDudaConElMismoPedido(tx, venueId, id, requestHash)
+    if (!intento && !enDuda) {
       await tx.activityLog.create({
         data: {
           venueId,
@@ -274,23 +312,23 @@ export async function mandarCorreoDeLaOrden(args: {
           data: { ...args.provenance, confirmationKey, requestHash, to: sealedRequest.to },
         },
       })
-    } else if (llaveVencida(intento.createdAt) || (intento.data as { requestHash?: string } | null)?.requestHash !== requestHash) {
+    } else if (intento && (llaveVencida(intento.createdAt) || datosDe(intento).requestHash !== requestHash)) {
       // Nunca «no salió»: el primer intento pudo llegarle. Repetir con otra llave le llegaría dos veces, así que lo decide la persona.
       throw new ConflictError(
         `${SIN_CONFIRMAR} La orden o el proveedor cambiaron, o pasó mucho tiempo. Si hace falta, toca «Mandar por correo» para mandarle la orden como está ahora.`,
         'PURCHASE_ORDER_EMAIL_UNCONFIRMED',
       )
     }
-    return { tipo: 'mandar' as const, sealedRequest, reintento: intento !== undefined, updatedAt: po.updatedAt }
+    return { tipo: 'mandar' as const, sealedRequest, reintento: !!enDuda, llave: enDuda ?? confirmationKey, updatedAt: po.updatedAt }
   })
   if (listo.tipo === 'salio') return { estado: 'ENVIADO', correo: listo.correo }
   if (listo.tipo === 'no-salio') return { estado: 'NO_SALIO', correo: listo.correo, mensaje: listo.mensaje }
-  const { sealedRequest, reintento, updatedAt } = listo
+  const { sealedRequest, reintento, llave, updatedAt } = listo
 
   const result = await conNegocio(venueId, () =>
     emailService.sendEmailWithResult({
       sealedRequest,
-      idempotencyKey: `orden-de-compra:${confirmationKey}`,
+      idempotencyKey: `orden-de-compra:${llave}`,
       logSeguro: true,
       // Justo antes de mandarlo: si alguien cambió o canceló la orden, o el correo del proveedor, ya no sale.
       validarPeticionVigente: async () => {
@@ -312,8 +350,8 @@ export async function mandarCorreoDeLaOrden(args: {
   const correo = sealedRequest.to
   // En un reintento, ningún «no» prueba que el primer intento no saliera: ni una negativa local ni un rechazo de Resend que llega
   // antes de su revisión de la llave (por ejemplo, demasiadas peticiones) (Codex r9 #4).
-  const enDuda = !result.ok && (emailOutcomeUncertain(result) || reintento)
-  const motivo = result.invalidRecipient ? 'UNDELIVERABLE_RECIPIENT' : result.errorCode
+  const motivo = result.invalidRecipient ? DIRECCION_NO_VALIDA : result.errorCode
+  const enDuda = !result.ok && motivo !== DIRECCION_NO_VALIDA && (emailOutcomeUncertain(result) || reintento)
   const resultado: ResultadoDelCorreo = result.ok
     ? { estado: 'ENVIADO', correo }
     : {
@@ -330,7 +368,12 @@ export async function mandarCorreoDeLaOrden(args: {
       action: result.ok ? ACCION_ENVIADO : ACCION_NO_ENVIADO,
       entity: 'PurchaseOrder',
       entityId: id,
-      data: { confirmationKey, to: correo, ...(!result.ok && { enDuda, motivo: motivo ?? null }) },
+      data: {
+        confirmationKey: llave,
+        ...(llave !== confirmationKey && { pedidaCon: confirmationKey }),
+        to: correo,
+        ...(!result.ok && { enDuda, motivo: motivo ?? null }),
+      },
     },
   })
   return resultado
@@ -340,7 +383,7 @@ const MENSAJE_EN_DUDA = 'No sabemos si el correo salió. Toca «Reintentar»: si
 const SIN_CONFIRMAR = 'No sabemos si salió el correo de tu primer intento, y ya no se puede repetir igual.'
 
 function mensajeNoSalio(errorCode?: string | null) {
-  if (errorCode === 'UNDELIVERABLE_RECIPIENT') {
+  if (errorCode === DIRECCION_NO_VALIDA) {
     return 'El correo del proveedor no es válido. Corrígelo en el panel de Avoqado y vuelve a intentarlo.'
   }
   if (errorCode === 'PURCHASE_ORDER_EMAIL_CLAIM_CHANGED') return 'La orden o el proveedor cambiaron mientras se mandaba. Ábrela de nuevo.'

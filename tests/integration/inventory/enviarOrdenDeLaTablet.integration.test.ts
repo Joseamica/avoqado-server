@@ -12,7 +12,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { getPurchaseOrder, updateStatus } from '@/services/mobile/purchase-order.mobile.service'
 import { createPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
-import { mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
+import { correoYaEmpezo, mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
 import { sendPurchaseOrderEmail } from '@/services/resend.service'
 import emailService from '@/services/email.service'
 import type { CreatePurchaseOrderDto } from '@/schemas/dashboard/inventory.schema'
@@ -525,6 +525,86 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     const primero = await mandar(n, po, llave)
     expect(primero).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('no es válido') })
     expect(await mandar(n, po, llave)).toEqual(primero)
+  })
+
+  it('P1 (mercado, 15-dic) volver a mandar el mismo pedido con uno en duda TERMINA ése: misma llave de Resend, un solo intento', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const [primera, segunda] = [randomUUID(), randomUUID()]
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 500 })
+    expect(await mandar(n, po, primera)).toMatchObject({ estado: 'EN_DUDA' })
+
+    // Cerró la ventana (o la app, o es su otra tablet) y vuelve a tocar «Mandar»: otra confirmación, mismo pedido, mismo correo.
+    expect(await mandar(n, po, segunda)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
+    expect(sellado.mock.calls.map(([o]) => o.idempotencyKey)).toEqual([`orden-de-compra:${primera}`, `orden-de-compra:${primera}`])
+    expect(await bitacora(n, po.id, 'PURCHASE_ORDER_EMAIL_REQUESTED')).toHaveLength(1)
+    expect((await getPurchaseOrder(po.id, n.venueId)).correoAlProveedor).toMatchObject({
+      ultimo: { estado: 'ENVIADO' },
+      pudoLlegar: { estado: 'ENVIADO' },
+    })
+
+    // Se perdió también ESTA respuesta: repetir la segunda llave sabe que ya salió.
+    expect(await mandar(n, po, segunda)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
+    expect(sellado).toHaveBeenCalledTimes(2)
+    expect(await correoYaEmpezo(n.venueId, po.id, segunda)).toBe(true)
+    expect(await correoYaEmpezo(n.venueId, po.id, randomUUID())).toBe(false)
+
+    // Y ya confirmado, mandarlo otra vez a propósito es otro correo (founder, 11-dic, como Square).
+    const tercera = randomUUID()
+    expect(await mandar(n, po, tercera)).toMatchObject({ estado: 'ENVIADO' })
+    expect(sellado.mock.calls[2][0].idempotencyKey).toBe(`orden-de-compra:${tercera}`)
+  })
+
+  it('P1 un envío en duda cuya dirección resulta no válida termina en «no salió»: dice qué corregir, no «no sabemos» para siempre', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 500 })
+    await mandar(n, po)
+    // Misma petición y misma llave: si el primero hubiera salido, Resend contestaría «enviado», no «dirección no válida».
+    sellado.mockResolvedValueOnce({ ok: false, transient: false, statusCode: 422, invalidRecipient: true })
+
+    expect(await mandar(n, po)).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('no es válido') })
+    expect((await getPurchaseOrder(po.id, n.venueId)).correoAlProveedor).toMatchObject({
+      ultimo: { estado: 'NO_SALIO' },
+      pudoLlegar: null,
+    })
+  })
+
+  it('P1 (mercado, 15-dic) con un envío en duda, un pedido que cambió o de otra persona es un envío distinto', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 500 })
+    await mandar(n, po)
+
+    const otra = await prisma.staff.create({
+      data: { email: `d1e-otra-${randomUUID()}@example.invalid`, firstName: 'Otra', lastName: 'D1' },
+    })
+    staffIds.push(otra.id)
+    const deOtra = randomUUID()
+    expect(await mandar({ ...n, staffId: otra.id }, po, deOtra)).toMatchObject({ estado: 'ENVIADO' })
+
+    await prisma.purchaseOrderItem.updateMany({ where: { purchaseOrderId: po.id }, data: { quantityOrdered: D(12) } })
+    const cambiada = await prisma.purchaseOrder.update({ where: { id: po.id }, data: { total: D(240), subtotal: D(240) } })
+    const deLaNueva = randomUUID()
+    expect(await mandar(n, cambiada, deLaNueva)).toMatchObject({ estado: 'ENVIADO' })
+
+    const llaves = sellado.mock.calls.map(([o]) => o.idempotencyKey)
+    expect(llaves.slice(1)).toEqual([`orden-de-compra:${deOtra}`, `orden-de-compra:${deLaNueva}`])
+  })
+
+  it('P1 (mercado, 15-dic) un envío en duda de hace más de 23 h ya no se puede terminar: el nuevo va con su propia llave', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 500 })
+    await mandar(n, po)
+    await prisma.activityLog.updateMany({
+      where: { venueId: n.venueId, entityId: po.id },
+      data: { createdAt: new Date(Date.now() - 24 * 60 * 60_000) },
+    })
+
+    const nueva = randomUUID()
+    expect(await mandar(n, po, nueva)).toMatchObject({ estado: 'ENVIADO' })
+    expect(sellado.mock.calls[1][0].idempotencyKey).toBe(`orden-de-compra:${nueva}`)
   })
 
   it('P2 un reintento cuya petición ya no sale queda «en duda»: el primer intento pudo haber salido', async () => {
