@@ -35,6 +35,9 @@ keywords:
   - los permisos cambiaron desde que la abriste
   - todos los permisos
   - administrar cajas
+  - editar datos de la sucursal
+  - gerente no puede cambiar el nombre del local
+  - permiso para cambiar el logo
   - permiso para cambiar la caja de un aparato
   - nivel de permisos
   - basico ampliado completo
@@ -80,6 +83,10 @@ Quien hace reembolsos o reimprime tickets de cuentas de otros necesita conservar
 ## «Administrar cajas»
 
 En **Cajón de efectivo** está **Administrar cajas**: deja elegir en qué caja cobra cada aparato (o **Ninguna**) desde la ficha del aparato, en **Dispositivos**. De fábrica lo tienen el gerente, el administrador y el dueño. Necesita **Ver terminales** (en **Gestión de TPV**), porque sin ella no se puede abrir la ficha del aparato: al prender **Administrar cajas** el editor prende las dos juntas. Abrir o cerrar la caja siguen con sus propios permisos. Sin él, en la ficha del aparato el renglón **Caja de este aparato** sale apagado con **Necesitas el permiso «Administrar cajas» para cambiarla.**
+
+## «Editar datos de la sucursal»
+
+En **Configuración de la sucursal** está **Editar datos de la sucursal**: deja cambiar el nombre, la dirección, el teléfono, el sitio web, el logo, la portada y los colores de la sucursal en **Configuración > Información de la sucursal**, también a un gerente. De fábrica lo tienen el administrador y el dueño. No necesita **Ver configuración de la sucursal**: con la casilla sola, la persona abre su sucursal y no ve las demás. El giro, el papel de la sucursal, las ventas, la zona horaria, el correo, borrar o suspender la sucursal y **Documentación** siguen siendo del dueño y del administrador.
 
 ## Problemas frecuentes
 

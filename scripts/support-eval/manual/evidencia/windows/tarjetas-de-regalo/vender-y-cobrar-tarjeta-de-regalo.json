@@ -1,7 +1,7 @@
 {
   "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250",
   "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
@@ -139,13 +139,13 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 546,
+      "linea": 560,
       "cita": "IdentificarTarjetaSheet(venue, viewModel.ajustesDelSaldo(),"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 556,
+      "linea": 570,
       "cita": "} else MontoConSaldoSheet(tarjeta"
     },
     {
@@ -165,6 +165,48 @@
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
       "linea": 30,
       "cita": "cents in 1..oferta.montoCents),"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 969,
+      "cita": "AvoqadoFullscreenHeader(title = \"Cuenta abierta\", onNav = { salir() }, showDivider = true)"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 162,
+      "cita": "\"Ya pagó ${formatMoneyFromCents(montoCents)} con saldo\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 159,
+      "cita": "fun cobrar(totalCents: Int) = \"Cobrar ${formatMoneyFromCents(totalCents)}\""
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 167,
+      "cita": "La cuenta sigue abierta con saldo por cobrar. También la encuentras en Más › Cuentas."
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1464,
+      "cita": "primaryLabel = \"Ver cuenta\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 137,
+      "cita": "La venta quedó pagada. Si falta su ticket o su comanda, reimprímelos en Más › Cuentas."
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 1002,
+      "cita": "text = \"Reimprimir comanda\","
     }
   ],
   "permisos": [

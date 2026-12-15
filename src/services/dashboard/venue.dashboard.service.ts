@@ -50,7 +50,8 @@ import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import logger from '../../config/logger'
-import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
+import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio, extractFilePathFromUrl } from '../storage.service'
+import { CAMPOS_DE_LA_VISTA_DE_DATOS, igualALoGuardado } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { historiaDeSede, sedeConPagoAlPersonalError } from './staffPay/participacion'
 import { PresupuestoDeEspera, tomarCandado } from '../../utils/esperaDeCandados'
 import {
@@ -166,6 +167,19 @@ export async function listVenuesForOrganization(orgId: string, venueId: string, 
     },
   })
   return venue ? [venue] : []
+}
+
+/**
+ * La ficha corta de «Este local» (hz:a3cf9914:D31, Codex r8 #5): para quien entra sólo con «Editar datos de la sucursal». Pide a la
+ * base sólo sus campos; no carga menús, mesas, personal, terminales ni ajustes para luego recortarlos.
+ */
+export async function getDatosDeLaSucursal(orgId: string, venueId: string, options?: { skipOrgCheck?: boolean }) {
+  const venue = await prisma.venue.findFirst({
+    where: options?.skipOrgCheck ? { id: venueId } : { id: venueId, organizationId: orgId },
+    select: Object.fromEntries(CAMPOS_DE_LA_VISTA_DE_DATOS.map(campo => [campo, true])) as Prisma.VenueSelect,
+  })
+  if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found in organization`)
+  return venue
 }
 
 export async function getVenueById(
@@ -292,6 +306,15 @@ function cambiosParaLaBitacora(antes: Record<string, unknown>, despues: Record<s
   return cambios
 }
 
+/** hz:a3cf9914:D31: imágenes de la marca que un `null` explícito quita. */
+const IMAGENES_QUE_SE_QUITAN_CON_NULL: ReadonlySet<string> = new Set(['logo', 'logoFull', 'heroImageUrl'])
+/**
+ * hz:a3cf9914:D31 (Codex r1 #4): al cambiar el logo sólo se borra el viejo si está en las carpetas de la marca (donde las suben «Contacto
+ * e imágenes» e «Identidad de marca»). La liga del logo la escribe quien edita: sin esto, un GERENTE con «Editar datos de la sucursal»
+ * podía poner la liga de un documento de la sucursal como logo y, al cambiarlo, borrarlo.
+ */
+const CARPETAS_DE_MARCA = ['logos/', 'branding/', 'hero/'] as const
+
 export async function updateVenue(
   orgId: string,
   venueId: string,
@@ -328,7 +351,10 @@ export async function updateVenue(
   )
     throw new BadRequestError('Papel de la sucursal inválido.')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
-  if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
+  // hz:a3cf9914:D31 (Codex r1 #2): sólo un guardado que toca el giro, las ventas o el papel los fija para el almacén. Guardar el nombre o
+  // el logo (lo que puede un GERENTE con «Editar datos de la sucursal») no escribe giro ni ventas, ni entra al apagado de ventas.
+  const tocaGiroVentasOPapel = ['type', 'salesEnabled', 'operationalRole'].some(campo => safeUpdateData[campo] !== undefined)
+  if (tocaGiroVentasOPapel && resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
   }
@@ -388,21 +414,36 @@ export async function updateVenue(
   if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
   if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
 
-  // Remove null/undefined values
+  // Remove null/undefined values. hz:a3cf9914:D31 (Codex r1 #4): un `null` en el logo, el logo completo o la portada SÍ los quita (antes
+  // se descartaba aquí, pero la limpieza de abajo borraba el archivo y la sucursal se quedaba con la liga rota).
   Object.keys(venueUpdateData).forEach(key => {
-    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
+    const quitaUnaImagen = venueUpdateData[key] === null && IMAGENES_QUE_SE_QUITAN_CON_NULL.has(key)
+    if (venueUpdateData[key] === undefined || (venueUpdateData[key] === null && !quitaUnaImagen)) {
       delete venueUpdateData[key]
     }
   })
+  // hz:a3cf9914:D31 (Codex r1 #6): sin nada que cambiar no se escribe ni se anota «VENUE_UPDATED».
+  if (Object.keys(venueUpdateData).length === 0) {
+    return (await prisma.venue.findUnique({ where: { id: venueId }, include: { features: true } })) ?? existingVenue
+  }
 
   // hz:f32fb920:D6 (Codex r2 #1): el «antes» de la bitácora es la fila releída con la sucursal tomada (la toma quien llama a `escribir`):
   // con dos guardados casi a la vez, el segundo no se atribuye lo que ya cambió el primero, en ningún campo.
   let antesDelGuardado: Record<string, unknown> = existingVenue
   const escribir = async (client: Prisma.TransactionClient) => {
     antesDelGuardado = (await client.venue.findUnique({ where: { id: venueId } })) ?? existingVenue
+    // hz:a3cf9914:D31 (Codex r3 #5): con la fila tomada, lo que ya quedó igual (otro guardado idéntico llegó antes) no se escribe; si
+    // no queda nada, no hay UPDATE ni se mueve `updatedAt`.
+    const porEscribir = Object.fromEntries(
+      Object.entries(venueUpdateData).filter(([campo, valor]) => !igualALoGuardado(valor, antesDelGuardado, campo)),
+    )
+    if (Object.keys(porEscribir).length === 0) {
+      const sinCambios = await client.venue.findUnique({ where: { id: venueId }, include: { features: true } })
+      if (sinCambios) return sinCambios
+    }
     return client.venue.update({
       where: { id: venueId },
-      data: venueUpdateData,
+      data: porEscribir,
       include: {
         features: true,
       },
@@ -428,16 +469,28 @@ export async function updateVenue(
           { timeout: 15_000 }, // Codex r4 #2: espera la fila como el UPDATE suelto de antes, no los 5 s de Prisma
         )
 
+  // hz:a3cf9914:D31 (Codex r2 #8): un archivo que la sucursal todavía usa en otra imagen (la misma liga pegada como logo y portada) no
+  // se borra.
+  // Por el archivo, no por la liga: dos ligas con distinto `token` apuntan al mismo archivo (Codex r3 #6).
+  const archivo = (url: string | null | undefined) => (url ? (extractFilePathFromUrl(url) ?? url) : null)
+  const sigueEnUso = (url: string) =>
+    [updatedVenue.logo, updatedVenue.logoFull, updatedVenue.heroImageUrl].some(enUso => !!enUso && archivo(enUso) === archivo(url))
+
   // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
   // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
   if (safeUpdateData.logo !== undefined) {
     // Logo field is being updated
-    const oldLogo = existingVenue.logo
+    const oldLogo = (antesDelGuardado as { logo?: string | null }).logo ?? null // la fila releída con la sucursal tomada (Codex r1 #4)
     const newLogo = safeUpdateData.logo || null // Treat empty string as null
 
     // If logo is changing and there was an old logo, delete it from storage
     // Sólo un archivo de la carpeta de este negocio: la URL del logo la escribe quien edita y puede ser de otro negocio.
-    if (oldLogo && oldLogo !== newLogo && estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug)) {
+    if (
+      oldLogo &&
+      oldLogo !== newLogo &&
+      !sigueEnUso(oldLogo) &&
+      estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug, undefined, CARPETAS_DE_MARCA)
+    ) {
       logger.info(`🗑️  Auto-cleanup: Deleting old logo from Firebase Storage`, {
         venueId,
         oldLogo,
@@ -458,10 +511,15 @@ export async function updateVenue(
 
   // 🗑️ AUTO-CLEANUP: Delete old full logo from Firebase Storage if it's being changed/removed
   if (safeUpdateData.logoFull !== undefined) {
-    const oldLogoFull = existingVenue.logoFull
+    const oldLogoFull = (antesDelGuardado as { logoFull?: string | null }).logoFull ?? null
     const newLogoFull = safeUpdateData.logoFull || null // Treat empty string as null
 
-    if (oldLogoFull && oldLogoFull !== newLogoFull && estaEnLaCarpetaDelNegocio(oldLogoFull, existingVenue.slug)) {
+    if (
+      oldLogoFull &&
+      oldLogoFull !== newLogoFull &&
+      !sigueEnUso(oldLogoFull) &&
+      estaEnLaCarpetaDelNegocio(oldLogoFull, existingVenue.slug, undefined, CARPETAS_DE_MARCA)
+    ) {
       logger.info(`🗑️  Auto-cleanup: Deleting old full logo from Firebase Storage`, {
         venueId,
         oldLogoFull,
@@ -480,16 +538,18 @@ export async function updateVenue(
   }
 
   // hz:f32fb920:D6: quién guardó y qué cambió (antes → después). Antes iba sin autor y sólo con los nombres de los campos enviados.
-  void logAction({
-    staffId: options?.staffId ?? null,
-    venueId,
-    action: 'VENUE_UPDATED',
-    entity: 'Venue',
-    entityId: venueId,
-    data: {
-      changes: cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData)),
-    } as Prisma.InputJsonValue,
-  })
+  // hz:a3cf9914:D31 (Codex r2 #9): dos guardados iguales casi a la vez: el segundo no cambia nada y no se anota.
+  const cambios = cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData))
+  if (Object.keys(cambios).length > 0) {
+    void logAction({
+      staffId: options?.staffId ?? null,
+      venueId,
+      action: 'VENUE_UPDATED',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { changes: cambios } as Prisma.InputJsonValue,
+    })
+  }
 
   return updatedVenue
 }
