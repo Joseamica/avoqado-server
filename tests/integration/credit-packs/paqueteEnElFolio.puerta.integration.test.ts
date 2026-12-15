@@ -456,6 +456,35 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       }
     })
 
+    it('el dueño cambia el puesto en medio: los TRES permisos (devolver, retirar y el de efectivo) salen de una sola lectura', async () => {
+      const { token } = await t.persona('KITCHEN', ['orders:read'])
+      const g = await t.folio({ cobros: [TRANSFERENCIA] })
+      const vista = await hoja(g)
+      const sinEfectivo = ['orders:read', 'payments:read', 'payments:refund', 'creditPacks:delete']
+      const leerFila = prisma.venueRolePermission.findUnique.bind(prisma.venueRolePermission)
+      /** Cada lectura del puesto encuentra el puesto siguiente; el último se queda. */
+      const conPuestos = async <T>(puestos: string[][], fn: () => Promise<T>) => {
+        let lecturas = 0
+        const espia = jest.spyOn(prisma.venueRolePermission, 'findUnique').mockImplementation((async (args: never) => {
+          const fila = await leerFila(args)
+          return fila && { ...fila, exactPermissions: puestos[Math.min(lecturas++, puestos.length - 1)] }
+        }) as never)
+        try {
+          return { res: await fn(), lecturas }
+        } finally {
+          espia.mockRestore()
+        }
+      }
+      const enEfectivo = () => devolver(g, { centavos: 70000, destino: 'EFECTIVO_ESCOGIDO', token, vista })
+      // Primero sin el de efectivo, y cuando se lo dan ya le quitaron los otros dos: nunca tuvo los tres.
+      const { res, lecturas } = await conPuestos([sinEfectivo, ['payments:refund-to-cash']], () => sinTocar(g, enEfectivo))
+      rechazo(res, 403, 'REFUND_NEEDS_REFUND_TO_CASH')
+      expect(lecturas).toBe(1)
+      const conLosTres = await conPuestos([[...sinEfectivo, 'payments:refund-to-cash'], []], enEfectivo)
+      bien(conLosTres.res)
+      expect(conLosTres.lecturas).toBe(1)
+    })
+
     it('sin sesión → 401; el folio de otro negocio → 404; un cuerpo mal hecho → 400', async () => {
       const f = await t.folio()
       const url = `${ruta(f)}/${f.linea}/refund`

@@ -580,6 +580,14 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       ])
     })
 
+    it('un cobro hecho sin internet dice la hora en que se cobró, no la de su llegada', async () => {
+      const enElAparato = new Date('2026-12-15T16:05:00.000Z')
+      const f = await folio({
+        cobros: [{ ...TARJETA_TPV(), clientCreatedAt: enElAparato, createdAt: new Date('2026-12-15T18:30:00.000Z') }],
+      })
+      expect((await leer(f)).paquetes[0].cobros[0].at).toBe(enElAparato.toISOString())
+    })
+
     it('lo que le queda a cada cobro va por componente: la propina devuelta no baja la venta', async () => {
       const f = await folio({ cobros: [{ ...TARJETA_TPV(), tipAmount: D(50) }] })
       await devolucion(f, 0, { tipAmount: D(-20), amount: D(0) })

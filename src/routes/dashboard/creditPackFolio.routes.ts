@@ -6,6 +6,7 @@ import { Router } from 'express'
 import { checkPermission } from '../../middlewares/checkPermission.middleware'
 import { checkTodosLosPermisos } from '../../middlewares/permissionFlag.middleware'
 import { validateRequest } from '../../middlewares/validation'
+import { PERMISOS_DEL_FOLIO } from '../../services/creditPacks/puertaDelPaquete'
 import * as controller from '../../controllers/dashboard/creditPackFolio.controller'
 import {
   absorbPackShortfallSchema,
@@ -23,10 +24,11 @@ const SIN_PERMISO = 'No tienes permiso para esto. Pídeselo a quien administra e
 // El permiso del detalle de la cuenta; cada parte de la respuesta sale según los demás permisos de la sesión.
 router.get('/', checkPermission('orders:read'), controller.getCreditPackFolio)
 
-// «Devolver paquete» saca dinero Y retira clases: pide los dos permisos. El de efectivo, si su destino lo pide, lo revisa el servicio.
+// «Devolver paquete» saca dinero Y retira clases: pide los dos permisos. El de efectivo, si su destino lo pide, lo revisa el servicio con
+// esta misma lectura (`PERMISOS_DEL_FOLIO`).
 router.post(
   '/:orderItemId/refund',
-  checkTodosLosPermisos(['payments:refund', 'creditPacks:delete'], SIN_PERMISO),
+  checkTodosLosPermisos(['payments:refund', 'creditPacks:delete'], SIN_PERMISO, PERMISOS_DEL_FOLIO),
   validateRequest(refundPackInFolioSchema),
   controller.refundPackInFolio,
 )
@@ -48,7 +50,7 @@ router.post(
 )
 router.post(
   '/absorb',
-  checkTodosLosPermisos(['creditPacks:delete', 'payments:read'], SIN_PERMISO),
+  checkTodosLosPermisos(['creditPacks:delete', 'payments:read'], SIN_PERMISO, PERMISOS_DEL_FOLIO),
   validateRequest(absorbPackShortfallSchema),
   controller.absorbPackShortfall,
 )

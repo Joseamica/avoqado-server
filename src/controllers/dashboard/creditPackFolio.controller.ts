@@ -11,9 +11,12 @@ import {
   type PermisoDelFolio,
 } from '../../services/creditPacks/puertaDelPaquete'
 
-/** «¿Tiene este?» con los permisos de la puerta, leídos juntos. */
+/**
+ * «¿Tiene este?» con los permisos de la puerta, leídos juntos: los que ya leyó la ruta (`checkTodosLosPermisos`), para que su candado y lo que
+ * se pregunta después (el permiso de devolver en efectivo) salgan de la MISMA foto del puesto; si la ruta no los leyó, se leen aquí.
+ */
 async function permisosDelFolio(req: Request, venueId: string) {
-  const tiene = await permisosEnElVenue(req, venueId, PERMISOS_DEL_FOLIO)
+  const tiene: Record<string, boolean> = (req as any).permisosLeidos ?? (await permisosEnElVenue(req, venueId, PERMISOS_DEL_FOLIO))
   return (permiso: PermisoDelFolio) => tiene[permiso] === true
 }
 

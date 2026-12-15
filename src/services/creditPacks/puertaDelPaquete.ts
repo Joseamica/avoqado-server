@@ -123,7 +123,10 @@ export type EstadoDelPaqueteEnElFolio = {
       last4: string | null
       quedanVentaCents: number
       quedanPropinaCents: number
-      /** La hora del cobro y lo que se cobró (venta + propina): distinguen dos cobros con la misma tarjeta. Opcionales para el panel. */
+      /**
+       * La hora del cobro (la del aparato, si lo hizo sin internet) y lo que se cobró (venta + propina): distinguen dos cobros con la misma
+       * tarjeta. Opcionales para el panel.
+       */
       at?: string
       totalCents?: number
       destinos: Array<{ destino: DestinoEfectivo; permisoRequerido: PermisoDeReembolso }>
@@ -154,6 +157,7 @@ const SELECT_DEVOLUCION = {
 const SELECT_COBRO = {
   id: true,
   createdAt: true,
+  clientCreatedAt: true,
   amount: true,
   tipAmount: true,
   processorData: true,
@@ -274,7 +278,7 @@ function leerCobro(
     last4: ultimosCuatro(fila.maskedPan),
     quedanVentaCents: sinClasificar ? queda : Math.min(queda, Math.max(0, ventaCents - devuelto.salesCents)),
     quedanPropinaCents: Math.min(queda, Math.max(0, propinaCents - devuelto.tipCents)),
-    at: fila.createdAt.toISOString(),
+    at: (fila.clientCreatedAt ?? fila.createdAt).toISOString(),
     totalCents: ventaCents + propinaCents,
     destinos: destinosDelCobro(cobroParaDevolver(fila), storeCreditOnly),
     porFuera: esCobroConTarjeta(fila),
