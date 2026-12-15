@@ -360,7 +360,7 @@ describe('unidades y dinero inválidos', () => {
     const inv: any = invoice()
     inv.lines[0].rawMaterial.venueId = 'other'
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue(inv)
-    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/negocio/i)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/sucursal/i)
   })
 })
 

@@ -222,7 +222,7 @@ describe('🔴 la dueña de UNA sucursal ya no administra el equipo de toda la o
 
     expect(res.status).toBe(403)
     expect(res.body.code).toBe('ORG_OWNER_REQUIRED')
-    expect(res.body.message).toMatch(/Sólo el dueño de la organización/)
+    expect(res.body.message).toMatch(/Sólo el dueño del negocio/)
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
     expect(prismaMock.staff.update).not.toHaveBeenCalled()

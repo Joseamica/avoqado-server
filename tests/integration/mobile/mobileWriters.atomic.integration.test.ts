@@ -732,7 +732,7 @@ describe('D1 + D13-B — la cortesía del catálogo en Mesas', () => {
     const antes = await usos()
     await expect(applyOrderDiscount(venueId, o.id, compId, staffId, true)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta no tiene artículos por dar de cortesía',
+      message: 'La cuenta no tiene productos por dar de cortesía',
     })
     expect(await usos()).toBe(antes)
   })
