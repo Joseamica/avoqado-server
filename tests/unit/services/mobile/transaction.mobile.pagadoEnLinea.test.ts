@@ -4,7 +4,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
-import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
+import { getTransactionDetail, getTransactions } from '@/services/mobile/transaction.mobile.service'
 import { MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA } from '@/services/reservation/reservationPrepaymentPredicates'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
@@ -52,12 +52,28 @@ describe('getTransactionDetail · «Pagado en línea»', () => {
       storeCreditOption: { available: false },
       refundBlockedReason: MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
       tenderLabel: 'Pagado en línea',
+      esPagadoEnLinea: true,
     })
   })
 
   it('regresión: un cobro de un medio propio del negocio no trae motivo de bloqueo', async () => {
     prismaMock.payment.findFirst.mockResolvedValue(cobro({ tenderType: { systemKind: null }, tenderLabel: 'Vale' }))
     const detalle = await getTransactionDetail('venue_1', 'pay_linea')
-    expect(detalle).toMatchObject({ canChooseRefundMethod: true, refundBlockedReason: null })
+    expect(detalle).toMatchObject({ canChooseRefundMethod: true, refundBlockedReason: null, esPagadoEnLinea: false })
+  })
+})
+
+describe('getTransactions · «Pagado en línea»', () => {
+  it('🔴 sólo el anticipo de la reserva lleva la marca, para que la lista de Ventas no diga «Otro» (hz:bdaccc8f:D2)', async () => {
+    prismaMock.$transaction.mockResolvedValue([
+      [cobro(), cobro({ id: 'vale', tenderType: { systemKind: null } }), cobro({ id: 'efectivo', tenderType: null })],
+      3,
+    ])
+    const r = await getTransactions('venue_1', 1, 20)
+    expect(r.data.map(t => [t.id, t.esPagadoEnLinea])).toEqual([
+      ['pay_linea', true],
+      ['vale', false],
+      ['efectivo', false],
+    ])
   })
 })
