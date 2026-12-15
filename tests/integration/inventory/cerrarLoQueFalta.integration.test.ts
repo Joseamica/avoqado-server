@@ -203,6 +203,21 @@ describe('«Cerrar lo que falta» (hz:5e629f81:D1)', () => {
     ).rejects.toMatchObject({ statusCode: 400, message: 'Sólo se puede cerrar lo que falta de una orden que ya recibió mercancía.' })
   })
 
+  it('una orden que otra persona ya completó dice que ya no hay nada pendiente (Codex r3 #5)', async () => {
+    const e = await escenario()
+    await cerrarLoQueFalta(e.venueId, e.poId, {
+      itemIds: [e.renglonHarina, e.renglonAzucar],
+      version: e.version,
+      operationId: randomUUID(),
+    })
+    const version = (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: e.poId } })).updatedAt.toISOString()
+    await expect(cerrarLoQueFalta(e.venueId, e.poId, { itemIds: [e.renglonHarina], version, dryRun: true })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PURCHASE_ORDER_NOTHING_TO_CLOSE',
+      message: 'Esta orden ya no tiene nada pendiente por cerrar. Actualiza la página para ver su estado.',
+    })
+  })
+
   it('una orden armada desde el CFDI (tasa 0 con IVA) se niega en llano y no escribe nada', async () => {
     const e = await escenario({ cabeceraDelCfdi: true })
     const antes = await leerOrden(e.poId)

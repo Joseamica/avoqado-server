@@ -2052,10 +2052,10 @@ type OrdenConRenglones = NonNullable<Awaited<ReturnType<typeof getPurchaseOrder>
 function ordenParaCerrar(orden: OrdenConRenglones): OrdenParaCerrar {
   // Sólo se cierra lo que falta de una orden «Parcial» que YA recibió algo: sin mercancía, lo que corresponde es «Cancelar orden». Si
   // otra persona ya la completó o la cerró, el texto lo dice (Codex r3 #5: antes decía «sin mercancía» de una orden que sí la tenía).
-  if (orden.status !== PurchaseOrderStatus.PARTIAL) {
+  if (orden.status === PurchaseOrderStatus.RECEIVED || orden.status === PurchaseOrderStatus.CANCELLED) {
     throw new AppError(TEXTO_NADA_PENDIENTE_POR_CERRAR, 400, true, 'PURCHASE_ORDER_NOTHING_TO_CLOSE')
   }
-  if (!orden.items.some(i => new Decimal(i.quantityReceived).greaterThan(0))) {
+  if (orden.status !== PurchaseOrderStatus.PARTIAL || !orden.items.some(i => new Decimal(i.quantityReceived).greaterThan(0))) {
     throw new AppError(TEXTO_SIN_MERCANCIA_PARA_CERRAR, 400, true, 'PURCHASE_ORDER_NOTHING_TO_CLOSE')
   }
   return {
