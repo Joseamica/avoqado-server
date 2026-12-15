@@ -169,8 +169,18 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     await tx.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })
     if (yaExistia) await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'RELECTURA' })
   })
-  // Y se despierta la cola ya, como tras un sello (Codex código r3 · 1): sin esto el barrido tardaba de 1 a 6 minutos.
-  if (yaExistia) void notifyCustomerPassUpdated(venueId, customerId)
+  // Y se manda YA, antes de devolver la liga, por el mismo despachador de la cola (Codex código r3 · 1 y r4 · 1): si no, la clienta
+  // abría Wallet con el pase viejo. Sólo pasa al recuperar un pase creado a medias (extremadamente raro), así que la espera
+  // extra (una vuelta a Google) no la ve nadie más. Si falla o lo trae otro despacho, el aviso sigue en la cola.
+  if (yaExistia) {
+    await notifyCustomerPassUpdated(venueId, customerId).catch((error: any) =>
+      logger.warn('No se pudo mandar al momento el aviso del pase recuperado; queda en la cola', {
+        venueId,
+        customerId,
+        error: error?.message,
+      }),
+    )
+  }
 
   return { id: pass.id, serialNumber: pass.serialNumber, qrToken: pass.qrToken, googleObjectId: objectId }
 }

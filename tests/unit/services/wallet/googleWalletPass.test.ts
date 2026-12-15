@@ -155,8 +155,27 @@ describe('googleWalletPass', () => {
     expect(prismaMock.walletPassOutbox.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ venueId: 'v1', customerId: 'c1', motivo: 'RELECTURA' }),
     })
-    // Y la cola se despierta ya, como tras un sello (sin esto el barrido tardaba de 1 a 6 minutos).
+    // Y el aviso sale YA, por el despachador de la cola, ANTES de devolver la liga (si no, Wallet abría el pase viejo).
     expect(notifyCustomerPassUpdated).toHaveBeenCalledWith('v1', 'c1')
+  })
+
+  it('🔴 409: la liga sale hasta que terminó el aviso; si el aviso falla, la clienta guarda igual (queda en la cola)', async () => {
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.walletPassOutbox.create.mockResolvedValue({} as any)
+    let avisoTermino = false
+    ;(notifyCustomerPassUpdated as jest.Mock).mockImplementationOnce(async () => {
+      await new Promise(r => setImmediate(r))
+      avisoTermino = true
+      return { notified: 1 }
+    })
+    insertObject.mockRejectedValueOnce({ code: 409 })
+    await issueGooglePass('v1', 'c1')
+    expect(avisoTermino).toBe(true)
+    ;(notifyCustomerPassUpdated as jest.Mock).mockRejectedValueOnce(new Error('Google caído'))
+    insertObject.mockRejectedValueOnce({ code: 409 })
+    await expect(issueGooglePass('v1', 'c1')).resolves.toMatchObject({ googleObjectId: '338.pass-wp-1' })
   })
 
   it('409 y el aviso no se guarda: tampoco se da por guardado el id (el siguiente «Guardar» lo vuelve a intentar)', async () => {
