@@ -889,8 +889,8 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · a la vez', () => {
         tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id = ${e.primerSaldo} FOR UPDATE`
       const r = await enFila(tomar, primeroLaCita ? [e.cancelar, e.comprobante] : [e.comprobante, e.cancelar])
       const [captura, cita] = primeroLaCita ? [r[1], r[0]] : r
-      expect(captura.status).toBe(primeroLaCita ? 409 : 201)
       await terminaron(e, captura, cita)
+      expect(captura.status).toBe(primeroLaCita ? 409 : 201)
     }
   })
 
