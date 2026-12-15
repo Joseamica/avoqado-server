@@ -37,7 +37,7 @@ describe('scanWalletPassHandler: la ficha según «ver clientes»', () => {
     await scanWalletPassHandler(pedir(), respuesta())
 
     expect(permiso).toHaveBeenCalledWith(expect.anything(), 'v1', 'customers:read')
-    expect(escanear).toHaveBeenCalledWith('v1', 'tok', { conFicha })
+    expect(escanear).toHaveBeenCalledWith('v1', 'tok', { conFicha, aceptaCombos: false })
   })
 
   it('🔴 Codex B r4 #2: si revisar el permiso falla, el escaneo sale igual, sin ficha', async () => {
@@ -46,7 +46,7 @@ describe('scanWalletPassHandler: la ficha según «ver clientes»', () => {
 
     await scanWalletPassHandler(pedir(), res)
 
-    expect(escanear).toHaveBeenCalledWith('v1', 'tok', { conFicha: false })
+    expect(escanear).toHaveBeenCalledWith('v1', 'tok', { conFicha: false, aceptaCombos: false })
     expect((res as any).status).toHaveBeenCalledWith(200)
   })
 })
