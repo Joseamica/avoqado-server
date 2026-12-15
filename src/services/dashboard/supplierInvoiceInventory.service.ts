@@ -20,6 +20,9 @@ import { interruptorDeLotes } from '../inventory/importeDelLote'
 const MAX_LINES = 200
 const receiveStatuses: PurchaseOrderStatus[] = [PurchaseOrderStatus.APPROVED, PurchaseOrderStatus.CONFIRMED, PurchaseOrderStatus.SHIPPED]
 
+const ordenModificada = () =>
+  new ConflictError('La orden fue modificada o ya tiene una recepción parcial. Revisa y recibe desde la orden para conservar su historial.')
+
 async function buildReview(db: Prisma.TransactionClient, venueId: string, invoiceId: string, includeIeps = false) {
   const invoice = await db.purchaseOrderInvoice.findFirst({
     where: { id: invoiceId, venueId },
@@ -131,10 +134,13 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     const presentation = line.presentationName
       ? presentations.find(p => p.rawMaterialId === line.rawMaterialId && p.name === line.presentationName)
       : null
-    if (line.presentationName && !orderItem && !presentation)
+    if (line.presentationName && !orderItem && !presentation) {
+      // Preparada y sin su renglón: la orden se corrigió. Esa factura ya no se identifica; se recibe desde la orden.
+      if (invoice.purchaseOrder) throw ordenModificada()
       throw new BadRequestError(
         `La presentación "${line.presentationName}" de "${target.name}" ya no existe. Vuelve a identificar el renglón.`,
       )
+    }
     const factor = orderItem?.presentationFactor ?? presentation?.factorToBase ?? null
     if (line.presentationName && (!factor || !factor.isFinite() || factor.lte(0)))
       throw new BadRequestError(`Configura la presentación "${line.presentationName}" de "${target.name}" antes de recibir.`)
@@ -225,9 +231,7 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         !orderItem.total.eq(costAmount) ||
         orderItem.presentationName !== line.presentationName)
     ) {
-      throw new ConflictError(
-        'La orden fue modificada o ya tiene una recepción parcial. Revisa y recibe desde la orden para conservar su historial.',
-      )
+      throw ordenModificada()
     }
     sumAmount += line.importeCents
     sumDiscount += line.descuentoCents

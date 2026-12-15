@@ -563,6 +563,15 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     )
   })
 
+  // Codex r3 #2: corregir una orden rechazada rehace sus renglones y la factura pierde la liga. La presentación sigue ahí, y una factura
+  // preparada ya no se identifica: la salida es la orden.
+  it('en una orden preparada que se corrigió, manda a recibir desde la orden', async () => {
+    conRenglon({ cantidad: dec(3), presentationName: 'Caja', rawMaterial: enKilos }, 150000)
+    const inv = ligarAOrden(await prismaMock.purchaseOrderInvoice.findFirst())
+    inv.lines[0].purchaseOrderItemId = null
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/La orden fue modificada.*recibe desde la orden/)
+  })
+
   it('la que da más de 3 decimales dice cuál es y cómo seguir', async () => {
     conRenglon({ cantidad: dec(3), presentationName: 'Caja', rawMaterial: enKilos }, 150000)
     prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'Caja', factorToBase: dec(21.9044) }])
