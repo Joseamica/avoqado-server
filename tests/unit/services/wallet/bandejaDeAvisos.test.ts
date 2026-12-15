@@ -147,9 +147,8 @@ describe('🔴 un pase que falla no detiene a los demás (hz:797e1cc9:D1, Astra)
     expect(prismaMock.$executeRaw.mock.calls.some(c => sqlDe(c).includes('DELETE FROM "WalletPassOutbox"'))).toBe(false)
   })
 
-  it('tres Google que no contestan van primero en la base: el iPhone recibe su aviso antes de que se agote el tiempo (Codex r5)', async () => {
-    jest.useFakeTimers()
-    ;(walletClient as jest.Mock).mockReset().mockImplementation(() => new Promise(() => undefined))
+  it('pases lentos no le quitan el turno a nadie: el iPhone y el Google que sí contesta reciben su aviso, en cualquier orden (Codex r5-r6)', async () => {
+    const patch = jest.fn().mockResolvedValue({})
     const google = (id: string) => ({
       id,
       venueId: 'v',
@@ -159,12 +158,32 @@ describe('🔴 un pase que falla no detiene a los demás (hz:797e1cc9:D1, Astra)
       qrToken: id,
       googleObjectId: `338.${id}`,
     })
-    prismaMock.walletPass.findMany.mockResolvedValue([google('g1'), google('g2'), google('g3'), apple] as any)
+    jest.useFakeTimers()
     try {
-      const envio = notifyCustomerPassUpdated('v', 'c')
-      await jest.advanceTimersByTimeAsync(80_000)
-      expect(await envio).toMatchObject({ failed: true })
-      expect(sendSilentPush).toHaveBeenCalledTimes(1)
+      for (const orden of [
+        [google('g1'), google('g2'), google('g3'), apple],
+        [apple, google('g1'), google('g2'), google('g3')],
+      ]) {
+        ;(sendSilentPush as jest.Mock).mockClear()
+        patch.mockClear()
+        prismaMock.$queryRaw
+          .mockReset()
+          .mockResolvedValue([])
+          .mockResolvedValueOnce([{ ocupado: false }])
+          .mockResolvedValueOnce([{ id: 'aviso', intentos: 0 }])
+        // Dos Google no contestan nunca; el tercero sí.
+        ;(walletClient as jest.Mock)
+          .mockReset()
+          .mockImplementationOnce(() => new Promise(() => undefined))
+          .mockImplementationOnce(() => new Promise(() => undefined))
+          .mockImplementationOnce(async () => ({ loyaltyobject: { patch } }))
+        prismaMock.walletPass.findMany.mockResolvedValue(orden as any)
+        const envio = notifyCustomerPassUpdated('v', 'c')
+        await jest.advanceTimersByTimeAsync(30_000)
+        expect(await envio).toMatchObject({ notified: 2, failed: true })
+        expect(sendSilentPush).toHaveBeenCalledTimes(1)
+        expect(patch).toHaveBeenCalledTimes(1)
+      }
     } finally {
       jest.useRealTimers()
     }
