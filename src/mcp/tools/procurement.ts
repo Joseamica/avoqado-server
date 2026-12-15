@@ -31,7 +31,7 @@ import { auditMcpWrite, mcpProvenance } from '../audit'
 import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceInventory.schema'
 import { PurchaseOrderStatus } from '@prisma/client'
 import { costosSugeridosDeCompra, MAX_ARTICULOS_POR_CONSULTA } from '@/services/shared/costoSugeridoDeCompra'
-import { correoDeLaOrden, mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
+import { correoDeLaOrden, correoYaEmpezo, mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
 import AppError from '@/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
@@ -563,7 +563,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
   // hz:99a60f18:D1 (founder «A», como Square): el correo al proveedor es un paso aparte, confirmado por quien lo manda.
   server.tool(
     'send_purchase_order_email',
-    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go, lists the items, quantities, prices and total the email carries, and returns, as data, how the last email of the order ended (ultimoCorreo) and the one that may have reached the supplier (pudoLlegar), like the order screen shows them; the question itself does not warn (like Square). Send only after the operator approves, passing confirm:true with confirmationKey, previewToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain, repeat with the same arguments: the supplier never gets it twice for the same confirmation. Does not change the order.',
+    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go, lists the items, quantities, prices and total the email carries, and returns, as data, how the last email of the order ended (ultimoCorreo) and the one that may have reached the supplier (pudoLlegar), like the order screen shows them; the question itself does not warn (like Square). Send only after the operator approves, passing confirm:true with confirmationKey, previewToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain (EN_DUDA) or the answer was lost, repeat with the same arguments, even after the preview expired: the supplier never gets it twice for the same confirmation. If it says it did not go out (NO_SALIO), that confirmation is closed: ask for a new preview. Does not change the order.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
@@ -586,7 +586,17 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (confirm && (confirmationKey || previewToken)) {
         // El correo va firmado (Codex r8 #1): la confirmación es de ESA dirección.
         const args = { venueId, purchaseOrderId, confirmationKey, orderVersion, supplierEmail }
-        if (!confirmationKey || !orderVersion || !supplierEmail || !validConfirmation(previewToken, scope, tool, args)) {
+        // Codex r15 #5: la vista previa vence a los 10 min, pero una confirmación que ya empezó (se perdió la respuesta) se termina con su
+        // misma llave: el resultado está guardado. Si nunca empezó, sí hace falta otra vista previa.
+        if (
+          !confirmationKey ||
+          !orderVersion ||
+          !supplierEmail ||
+          !(
+            validConfirmation(previewToken, scope, tool, args) ||
+            (validConfirmation(previewToken, scope, tool, args, true) && (await correoYaEmpezo(venueId, purchaseOrderId, confirmationKey)))
+          )
+        ) {
           return text({ ok: false, error: 'La confirmación no corresponde a esta orden y sucursal o ya venció. Solicita la vista previa.' })
         }
         try {

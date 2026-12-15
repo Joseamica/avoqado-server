@@ -47,7 +47,10 @@ export const CrearOrdenDeLaTabletSchema = z.object({
 
 export type CrearOrdenDeLaTablet = z.infer<typeof CrearOrdenDeLaTabletSchema>
 
-/** «Mandar por correo» la orden al proveedor (hz:99a60f18:D1): una llave por confirmación, la versión de la orden y el correo que se vieron. */
+/**
+ * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1): la versión de la orden y el correo que se vieron, en el cuerpo, y la llave
+ * de la confirmación en el encabezado `Idempotency-Key` (el controlador la pone aquí como `confirmationKey`).
+ */
 export const MandarCorreoDeLaOrdenSchema = z.object({
   confirmationKey: z.string({ required_error: 'Falta la llave del envío.' }).uuid('La llave del envío no es válida.'),
   updatedAt: z.string({ required_error: 'Falta la versión de la orden. Ábrela de nuevo.' }).datetime({

@@ -38,9 +38,11 @@ jest.mock('@/services/dashboard/purchaseOrder.service', () => ({
 }))
 const mockCorreoDeLaOrden = jest.fn()
 const mockMandarCorreo = jest.fn()
+const mockYaEmpezo = jest.fn()
 jest.mock('@/services/dashboard/correoDeLaOrden.service', () => ({
   correoDeLaOrden: (...a: unknown[]) => mockCorreoDeLaOrden(...a),
   mandarCorreoDeLaOrden: (...a: unknown[]) => mockMandarCorreo(...a),
+  correoYaEmpezo: (...a: unknown[]) => mockYaEmpezo(...a),
 }))
 const mockEmailReview = jest.fn()
 const mockResend = jest.fn()
@@ -543,6 +545,35 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
 
     expect(result).toMatchObject({ ok: true })
     expect(mockMandarCorreo).toHaveBeenCalledWith(expect.not.objectContaining({ marcaVista: expect.anything() }))
+  })
+
+  it.each([
+    ['ya empezó (se perdió la respuesta): se termina con la misma llave', true, { ok: true, estado: 'ENVIADO' }, 1],
+    ['nunca empezó: pide otra vista previa', false, { ok: false, error: expect.stringMatching(/ya venció/) }, 0],
+  ])('Codex r15 #5: la vista previa venció y la confirmación %s', async (_caso, yaEmpezo, esperado, envios) => {
+    const ahora = Date.now()
+    const reloj = jest.spyOn(Date, 'now')
+    try {
+      prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
+      mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
+      const { confirmationKey, previewToken, orderVersion, supplierEmail } = parse(
+        await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }),
+      )
+      mockMandarCorreo.mockClear().mockResolvedValue({ estado: 'ENVIADO', correo: puede.correo })
+      mockYaEmpezo.mockResolvedValue(yaEmpezo)
+      reloj.mockReturnValue(ahora + 11 * 60_000)
+      const args = { venueId: 'v1', purchaseOrderId: 'po1', confirm: true, confirmationKey, previewToken, orderVersion, supplierEmail }
+
+      expect(parse(await call('send_purchase_order_email', args))).toMatchObject(esperado)
+      expect(mockMandarCorreo).toHaveBeenCalledTimes(envios)
+      expect(mockYaEmpezo).toHaveBeenCalledWith('v1', 'po1', confirmationKey)
+      // Vencida o no, la firma sigue siendo de ESTE destino.
+      const otro = parse(await call('send_purchase_order_email', { ...args, supplierEmail: 'ventas@otro.mx' }))
+      expect(otro).toMatchObject({ ok: false, error: expect.stringMatching(/ya venció/) })
+      expect(mockMandarCorreo).toHaveBeenCalledTimes(envios)
+    } finally {
+      reloj.mockRestore()
+    }
   })
 
   it('una orden que no se puede mandar dice por qué, sin vista previa', async () => {

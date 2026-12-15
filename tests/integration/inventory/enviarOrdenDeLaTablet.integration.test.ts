@@ -499,6 +499,34 @@ describe('«Mandar por correo» la orden de compra (hz:99a60f18:D1, founder «A�
     expect(sellado.mock.calls.map(([o]) => o.idempotencyKey)).toEqual([`orden-de-compra:${llave}`, `orden-de-compra:${llave}`])
   })
 
+  it('P1 (Codex r15 #2) una llave que terminó en «no salió» queda cerrada: su copia tardía no manda el correo', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const llave = randomUUID()
+    sellado.mockResolvedValueOnce({ ok: false, transient: true, statusCode: 429, errorCode: 'rate_limit_exceeded', notSent: true })
+
+    const primero = await mandar(n, po, llave)
+    expect(primero).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('Vuelve a intentarlo') })
+    // La primera petición, que se había atorado en la red, llega después: contesta lo mismo y no sale nada.
+    expect(await mandar(n, po, llave)).toEqual(primero)
+    expect(sellado).toHaveBeenCalledTimes(1)
+    expect((await getPurchaseOrder(po.id, n.venueId)).correoAlProveedor.ultimo).toMatchObject({ estado: 'NO_SALIO' })
+
+    // Mandarlo otra vez es otra confirmación, con otra llave, y sí sale.
+    expect(await mandar(n, po)).toEqual({ estado: 'ENVIADO', correo: PROVEEDOR })
+  })
+
+  it('P1 (Codex r15 #2) el motivo guardado se repite igual: correo no válido sigue diciendo que se corrija', async () => {
+    const n = await negocio()
+    const po = await enviada(n)
+    const llave = randomUUID()
+    sellado.mockResolvedValueOnce({ ok: false, transient: false, invalidRecipient: true, notSent: true })
+
+    const primero = await mandar(n, po, llave)
+    expect(primero).toMatchObject({ estado: 'NO_SALIO', mensaje: expect.stringContaining('no es válido') })
+    expect(await mandar(n, po, llave)).toEqual(primero)
+  })
+
   it('P2 un reintento cuya petición ya no sale queda «en duda»: el primer intento pudo haber salido', async () => {
     const n = await negocio()
     const po = await enviada(n)

@@ -7,6 +7,7 @@
 import { NextFunction, Request, Response } from 'express'
 import { Decimal } from '@prisma/client/runtime/library'
 import * as poService from '../../services/mobile/purchase-order.mobile.service'
+import logger from '../../config/logger'
 import { BadRequestError } from '../../errors/AppError'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO, numeroDeEnvioValido } from '../../services/shared/llaveDeLaRecepcion'
 import { motivoDeRenglonDeCompraInvalido } from '../../services/shared/renglonDeCompra'
@@ -196,12 +197,13 @@ export const updateStatus = async (req: Request, res: Response, next: NextFuncti
 /**
  * Mandar la orden al proveedor por correo, en el momento (hz:99a60f18:D1, founder «A»).
  * @route POST /api/v1/mobile/venues/:venueId/purchase-orders/:poId/email
- * Body: { confirmationKey: uuid, updatedAt: ISO, correo }. Contesta { estado: ENVIADO | NO_SALIO | EN_DUDA, correo, mensaje? }.
+ * Encabezado `Idempotency-Key`: uuid, uno por confirmación. Body: { updatedAt: ISO, correo }.
+ * Contesta { estado: ENVIADO | NO_SALIO | EN_DUDA, correo, mensaje?, orden } con la orden como quedó, para que la ficha no deduzca nada.
  */
 export const mandarPorCorreo = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, poId } = req.params
-    const parsed = MandarCorreoDeLaOrdenSchema.safeParse(req.body)
+    const parsed = MandarCorreoDeLaOrdenSchema.safeParse({ ...req.body, confirmationKey: req.header('Idempotency-Key') })
     if (!parsed.success) throw new BadRequestError(parsed.error.issues[0].message)
     const result = await mandarCorreoDeLaOrden({
       venueId,
@@ -212,7 +214,12 @@ export const mandarPorCorreo = async (req: Request, res: Response, next: NextFun
       correo: parsed.data.correo,
       provenance: { source: 'MOBILE' },
     })
-    return res.json({ success: true, data: result })
+    // El correo ya terminó: si la relectura falla, se contesta igual y la tablet relee la ficha.
+    const orden = await poService.getPurchaseOrder(poId, venueId).catch(error => {
+      logger.warn('No se pudo releer la orden tras mandar su correo', { venueId, poId, error: (error as Error).message })
+      return null
+    })
+    return res.json({ success: true, data: { ...result, orden } })
   } catch (error) {
     next(error)
   }
