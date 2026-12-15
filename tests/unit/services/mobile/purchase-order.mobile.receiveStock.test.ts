@@ -376,6 +376,263 @@ describe('receiveStock (mobile) — invariante FIFO y conversión de unidades', 
     })
   })
 
+  // CEDIS fase 1 (hz:8c61d087:D1): «Pesar en báscula». El panel manda lo que marcó la báscula y el cartón; entra el neto y la pesada
+  // queda en la bitácora de la recepción. Todo en la unidad del renglón (kilos aquí).
+  describe('pesada (recibir pesando)', () => {
+    const pesada = { empaques: 2, bruto: 5, empaqueVacio: 1 } // 5 kg en báscula − 2 cajas × 0.5 kg = 4 kg
+
+    it('🔴 entra el neto como cualquier recepción y la bitácora guarda bruto, cartón y neto', async () => {
+      await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 4, pesadas: [pesada] }], 'staff-1')
+
+      expect(new Decimal(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment).toNumber()).toBe(4000)
+      expect(logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'PURCHASE_ORDER_RECEIVED',
+          data: expect.objectContaining({
+            pesadas: [
+              {
+                itemId: ITEM_ID,
+                unidad: 'KILOGRAM',
+                pedido: '5',
+                entra: '4',
+                capturas: [{ empaques: 2, bruto: '5', empaqueVacio: '1', neto: '4', nota: null, entra: '4' }],
+              },
+            ],
+          }),
+        }),
+      )
+    })
+
+    it('🔴 si el neto no es lo que se recibe, 400 sin escribir nada', async () => {
+      await expect(receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5, pesadas: [pesada] }], 'staff-1')).rejects.toThrow(
+        /báscula/i,
+      )
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    it('🔴 el cartón no puede pesar lo mismo o más que la báscula', async () => {
+      await expect(
+        receiveStock(
+          PO_ID,
+          VENUE_ID,
+          [{ itemId: ITEM_ID, receivedQuantity: 1, pesadas: [{ empaques: 2, bruto: 1, empaqueVacio: 1 }] }],
+          'staff-1',
+        ),
+      ).rejects.toThrow(BadRequestError)
+      expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+    })
+
+    describe('en cajas: las cajas cuentan, los kilos pagan (v4.1)', () => {
+      // 2 cajas de 22 kg estimados, a $748 la caja ($34 el kilo), de un insumo en kilos.
+      const enCajas = () =>
+        makeItem({
+          presentationName: 'Caja',
+          presentationFactor: new Decimal(22),
+          quantityOrdered: new Decimal(2),
+          unitPrice: new Decimal(748),
+          total: new Decimal(1496),
+          rawMaterial: { ...makeItem().rawMaterial, unit: 'KILOGRAM', currentStock: new Decimal(0) },
+        })
+      const usar = (item: any) => {
+        mockedPrisma.purchaseOrder.findFirst.mockResolvedValue(makePo([item]))
+        mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+        mockedPrisma.rawMaterial.findFirst.mockResolvedValue(item.rawMaterial)
+        wireTransaction({ $queryRaw: jest.fn().mockResolvedValue([{ currentStock: new Decimal(0) }]) })
+      }
+      // 45 kg en báscula − 2 cajas × 2 kg de cartón = 41 kg; la nota dice 43 ⇒ entran 41 (no 44 = 2 × 22).
+      const dosCajas = { empaques: 2, bruto: 45, empaqueVacio: 4, nota: 43 }
+
+      it('🔴 suben 2 cajas a «Recibido» y el lote nace con los 41 kg pesados, a $34 el kilo', async () => {
+        usar(enCajas())
+        await receiveStock(
+          PO_ID,
+          VENUE_ID,
+          [{ itemId: ITEM_ID, receivedQuantity: 2, quantityReceivedBefore: 0, pesadas: [dosCajas] }],
+          'staff-1',
+        )
+
+        const lote = mockedPrisma.stockBatch.create.mock.calls[0][0].data
+        expect(new Decimal(lote.initialQuantity).toNumber()).toBe(41)
+        expect(new Decimal(lote.costPerUnit).toNumber()).toBe(34)
+        const renglon = mockedPrisma.purchaseOrderItem.update.mock.calls.find((c: any) => c[0].where.id === ITEM_ID)[0].data
+        expect(new Decimal(renglon.quantityReceived).toNumber()).toBe(2)
+        expect(renglon.weighedAt).toBeInstanceOf(Date)
+        const movimiento = mockedPrisma.rawMaterialMovement.create.mock.calls[0][0].data
+        expect(new Decimal(movimiento.quantity).toNumber()).toBe(41)
+        expect(logAction).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'PURCHASE_ORDER_RECEIVED',
+            data: expect.objectContaining({ pesadas: [expect.objectContaining({ cajas: 2, entra: '41', presentacion: 'Caja' })] }),
+          }),
+        )
+      })
+
+      it('🔴 las cajas pesadas tienen que ser las que se reciben: 400 sin escribir', async () => {
+        usar(enCajas())
+        await expect(
+          receiveStock(
+            PO_ID,
+            VENUE_ID,
+            [{ itemId: ITEM_ID, receivedQuantity: 1, quantityReceivedBefore: 0, pesadas: [dosCajas] }],
+            'staff-1',
+          ),
+        ).rejects.toThrow(/cajas/i)
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      })
+
+      it('🔴 cada pesada de cajas lleva al menos una caja', async () => {
+        usar(enCajas())
+        await expect(
+          receiveStock(
+            PO_ID,
+            VENUE_ID,
+            [
+              {
+                itemId: ITEM_ID,
+                receivedQuantity: 2,
+                quantityReceivedBefore: 0,
+                pesadas: [dosCajas, { empaques: 0, bruto: 3, empaqueVacio: 0 }],
+              },
+            ],
+            'staff-1',
+          ),
+        ).rejects.toThrow(/al menos una caja/i)
+      })
+
+      it('🔴 una caja cuyo estimado de la orden redondea a 0.000 kg no se recibe pesando (Codex r8 #3)', async () => {
+        usar({ ...enCajas(), presentationFactor: new Decimal('0.0004'), quantityOrdered: new Decimal(1), total: new Decimal(100) })
+        await expect(
+          receiveStock(
+            PO_ID,
+            VENUE_ID,
+            [
+              {
+                itemId: ITEM_ID,
+                receivedQuantity: 1,
+                quantityReceivedBefore: 0,
+                pesadas: [{ empaques: 1, bruto: 0.001, empaqueVacio: 0, nota: 0.001 }],
+              },
+            ],
+            'staff-1',
+          ),
+        ).rejects.toThrow(/no se puede recibir pesando/)
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      })
+
+      it('🔴 una caja de 4.4 g estimados (0.0044 kg) tampoco se pesa: la cuenta a 3 decimales cambiaría su tarifa (Codex r9 #3)', async () => {
+        usar({ ...enCajas(), presentationFactor: new Decimal('0.0044'), quantityOrdered: new Decimal(1), total: new Decimal(100) })
+        await expect(
+          receiveStock(
+            PO_ID,
+            VENUE_ID,
+            [
+              {
+                itemId: ITEM_ID,
+                receivedQuantity: 1,
+                quantityReceivedBefore: 0,
+                pesadas: [{ empaques: 1, bruto: 0.005, empaqueVacio: 0, nota: 0.005 }],
+              },
+            ],
+            'staff-1',
+          ),
+        ).rejects.toThrow(/no se puede recibir pesando/)
+      })
+
+      it('🔴 en cajas la nota es obligatoria: sin ella 400 sin escribir (Codex r6 #1)', async () => {
+        usar(enCajas())
+        await expect(
+          receiveStock(
+            PO_ID,
+            VENUE_ID,
+            [{ itemId: ITEM_ID, receivedQuantity: 2, quantityReceivedBefore: 0, pesadas: [{ empaques: 2, bruto: 45, empaqueVacio: 4 }] }],
+            'staff-1',
+          ),
+        ).rejects.toThrow(/nota/i)
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      })
+
+      it('🔴 sin «lo que vio» (cliente que no es el panel) no se pesa en cajas', async () => {
+        usar(enCajas())
+        await expect(
+          receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 2, pesadas: [dosCajas] }], 'staff-1'),
+        ).rejects.toThrow(/vuelve a abrir/i)
+        expect(mockedPrisma.stockBatch.create).not.toHaveBeenCalled()
+      })
+
+      it('🔴 sin pesada, un renglón en cajas entra como siempre: cajas × factor, sin marca', async () => {
+        usar(enCajas())
+        await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 2 }], 'staff-1')
+
+        expect(new Decimal(mockedPrisma.stockBatch.create.mock.calls[0][0].data.initialQuantity).toNumber()).toBe(44)
+        const renglon = mockedPrisma.purchaseOrderItem.update.mock.calls.find((c: any) => c[0].where.id === ITEM_ID)[0].data
+        expect(renglon.weighedAt).toBeUndefined()
+      })
+    })
+
+    it('🔴 un renglón en piezas no se pesa: 400', async () => {
+      const enPiezas = makeItem({ unit: 'UNIT', rawMaterial: { ...makeItem().rawMaterial, unit: 'UNIT' } })
+      mockedPrisma.purchaseOrder.findFirst.mockResolvedValue(makePo([enPiezas]))
+      await expect(receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 4, pesadas: [pesada] }], 'staff-1')).rejects.toThrow(
+        /kilos|peso/i,
+      )
+    })
+
+    describe('la nota manda (se paga la nota; si falta peso, se descuenta)', () => {
+      const pesadaDe = (r: number) =>
+        (logAction as jest.Mock).mock.calls.find(c => c[0].action === 'PURCHASE_ORDER_RECEIVED')[0].data.pesadas[0].capturas[r]
+
+      it('🔴 la báscula da MÁS que la nota: entra la nota y la bitácora guarda las dos', async () => {
+        await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 3.5, pesadas: [{ ...pesada, nota: 3.5 }] }], 'staff-1')
+        expect(new Decimal(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment).toNumber()).toBe(3500)
+        expect(pesadaDe(0)).toEqual(expect.objectContaining({ neto: '4', nota: '3.5', entra: '3.5' }))
+      })
+
+      it('🔴 la báscula da MENOS que la nota: entra lo pesado', async () => {
+        await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 4, pesadas: [{ ...pesada, nota: 4.5 }] }], 'staff-1')
+        expect(new Decimal(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment).toNumber()).toBe(4000)
+        expect(pesadaDe(0)).toEqual(expect.objectContaining({ neto: '4', nota: '4.5', entra: '4' }))
+      })
+
+      it('🔴 con nota, recibir el neto cuando la nota es menor: 400 sin escribir', async () => {
+        await expect(
+          receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 4, pesadas: [{ ...pesada, nota: 3.5 }] }], 'staff-1'),
+        ).rejects.toThrow(/nota/i)
+        expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      })
+
+      it('🔴 dos capturas con su nota: entra la suma de lo menor de cada una (no lo menor de la suma)', async () => {
+        // 60 kg con nota 50 ⇒ 50; 40 kg con nota 50 ⇒ 40: entran 90 (lo menor de la suma serían 100).
+        const una = { empaques: 0, bruto: 2, empaqueVacio: 0, nota: 1.5 } // entra 1.5
+        const otra = { empaques: 0, bruto: 2, empaqueVacio: 0, nota: 3 } // entra 2
+        await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 3.5, pesadas: [una, otra] }], 'staff-1')
+        expect(new Decimal(mockedPrisma.rawMaterial.update.mock.calls[0][0].data.currentStock.increment).toNumber()).toBe(3500)
+        await expect(
+          receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 4, pesadas: [una, otra] }], 'staff-1'),
+        ).rejects.toThrow(/nota/i)
+      })
+
+      it.each([[], {}, 'x'])('🔴 pesadas que no son una lista con algo (%p): 400 sin escribir', async pesadas => {
+        await expect(
+          receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 4, pesadas: pesadas as never }], 'staff-1'),
+        ).rejects.toThrow(BadRequestError)
+        expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      })
+
+      it.each([0, -1, 1.2345, Number.NaN, '3'])('🔴 nota inválida (%p): 400 sin escribir', async nota => {
+        await expect(
+          receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 4, pesadas: [{ ...pesada, nota }] as never }], 'staff-1'),
+        ).rejects.toThrow(BadRequestError)
+        expect(mockedPrisma.rawMaterial.update).not.toHaveBeenCalled()
+      })
+    })
+
+    it('REGRESIÓN: sin pesada la bitácora no trae «pesadas»', async () => {
+      await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
+      const asiento = (logAction as jest.Mock).mock.calls.find(c => c[0].action === 'PURCHASE_ORDER_RECEIVED')[0]
+      expect(asiento.data).not.toHaveProperty('pesadas')
+    })
+  })
+
   it('procesa la recepción dentro de una transacción (batch + stock + movimiento atómicos)', async () => {
     await receiveStock(PO_ID, VENUE_ID, [{ itemId: ITEM_ID, receivedQuantity: 5 }], 'staff-1')
 

@@ -174,6 +174,8 @@ describe('purchase_order_detail (read, PREMIUM-gated)', () => {
       // sin presentación: null, y el renglón se lee igual que siempre
       purchaseUnit: null,
       baseUnitsPerPurchaseUnit: null,
+      // no se recibió pesando en cajas
+      weighedAt: null,
       quantityOrdered: 50,
       quantityReceived: 20,
       // nunca se cerró con «Cerrar lo que falta» (hz:5e629f81:D1)
