@@ -37,8 +37,7 @@ import bcrypt from 'bcryptjs'
 
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { TRANSACCION_DE_SEMILLA, leerMarcaConCandadoCompartido } from '@/services/inventory/candadoDeLaCarga'
-import { sembrarLote } from '@/services/inventory/loteDeSemilla'
+import { sembrarLoteEnSuTransaccion } from '@/services/inventory/loteDeSemilla'
 import logger from '@/config/logger'
 import { deleteVenueDataTx, DELETION_TIMEOUT_MS } from '@/services/cleanup/liveDemoCleanup.service'
 import { conNegocio, DOMINIO_DEMO, olvidarNegocioDemo } from './candadoDemo'
@@ -671,38 +670,35 @@ async function seedConsumables(bp: VenueBlueprint, venueId: string): Promise<voi
       },
     })
 
-    // «Lotes con importe» (E24): la marca de la carga se lee en ESTA transacción, con el candado compartido de la carga; con ella el
-    // lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLote`).
-    await prisma.$transaction(async tx => {
-      const prendido = (await leerMarcaConCandadoCompartido(tx)) !== null
-      await sembrarLote(tx, prendido, {
-        lote: {
-          venueId,
-          rawMaterialId: rm.id,
-          batchNumber: c.lote,
-          initialQuantity: c.currentStock,
-          remainingQuantity: c.currentStock,
-          unit: c.unit,
-          costPerUnit: c.costPerUnit,
-          receivedDate: new Date(),
-          expirationDate: addDays(new Date(), c.expiresInDays),
-          status: BatchStatus.ACTIVE,
-        },
-        movimiento: {
-          ligado: true,
-          venueId,
-          rawMaterialId: rm.id,
-          type: 'ADJUSTMENT',
-          quantity: c.currentStock,
-          unit: c.unit,
-          previousStock: 0,
-          newStock: c.currentStock,
-          costImpact: c.costPerUnit * c.currentStock,
-          reason: 'Stock inicial — Demo venue',
-          reference: `DEMO-${bp.key}`,
-        },
-      })
-    }, TRANSACCION_DE_SEMILLA)
+    // «Lotes con importe» (E24): la marca de la carga se lee con su candado, dentro de la transacción del lote; con ella el
+    // lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLoteEnSuTransaccion`).
+    await sembrarLoteEnSuTransaccion(prisma, {
+      lote: {
+        venueId,
+        rawMaterialId: rm.id,
+        batchNumber: c.lote,
+        initialQuantity: c.currentStock,
+        remainingQuantity: c.currentStock,
+        unit: c.unit,
+        costPerUnit: c.costPerUnit,
+        receivedDate: new Date(),
+        expirationDate: addDays(new Date(), c.expiresInDays),
+        status: BatchStatus.ACTIVE,
+      },
+      movimiento: {
+        ligado: true,
+        venueId,
+        rawMaterialId: rm.id,
+        type: 'ADJUSTMENT',
+        quantity: c.currentStock,
+        unit: c.unit,
+        previousStock: 0,
+        newStock: c.currentStock,
+        costImpact: c.costPerUnit * c.currentStock,
+        reason: 'Stock inicial — Demo venue',
+        reference: `DEMO-${bp.key}`,
+      },
+    })
   }
   logger.info(`   ✅ ${bp.consumables.length} consumibles (RawMaterial + lote + caducidad)`)
 }

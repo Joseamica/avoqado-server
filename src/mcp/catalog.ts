@@ -241,6 +241,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   review_exchange: 'write',
   get_store_credit_settings: 'read',
   set_store_credit_only: 'write',
+  set_corte_que_cuadra: 'write',
   get_customer_store_credit: 'read',
   change_store_credit_phone: 'write',
   list_document_requests: 'read',

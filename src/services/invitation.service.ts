@@ -475,8 +475,21 @@ export async function acceptInvitation(
           if (new Date() >= invitation.expiresAt) {
             throw new AppError('La invitación ha expirado', 410)
           }
-          if (newVenueIds.length > 0) {
-            await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id, db: tx })
+          // Planes libres (B4, r5 #2): en la sucursal de la invitación (las demás ya van arriba), volver activa una asignación inactiva
+          // también ocupa un lugar donde el tope sale de un contrato nuevo; en lo clásico no se cuenta (la invitación ya apartó su
+          // lugar), como develop. Sólo si el negocio tiene contratos nuevos (la marca viene con la invitación): sin ellos, ni una
+          // lectura más antes de contar (Codex b1b r29 #1). `assertCanAddSeatsBulk` decide si ahí manda uno.
+          const reactivaciones =
+            invitation.venue?.conContratosNuevos === true && existingByVenue.get(invitation.venueId)?.active === false
+              ? [invitation.venueId]
+              : []
+          if (newVenueIds.length > 0 || reactivaciones.length > 0) {
+            await assertCanAddSeatsBulk(newVenueIds, {
+              primaryVenueId: invitation.venueId,
+              excludeInvitationId: invitation.id,
+              ...(reactivaciones.length > 0 ? { reactivaciones } : {}),
+              db: tx,
+            })
           }
 
           // Create / update StaffVenue for each venue (writes only — all reads/cap checks done above).

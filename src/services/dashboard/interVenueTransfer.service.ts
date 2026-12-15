@@ -20,16 +20,10 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costRecalculationTrigger.service'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
-import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
+import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { rechazarSiExcedeLaPrecision } from '@/services/inventory/precisionDelInventario'
-import {
-  centavos,
-  importeInicial,
-  interruptorDeLotes,
-  repartirEntrada,
-  tomarDelLote,
-  valorAcumulado,
-} from '@/services/inventory/importeDelLote'
+import { centavos, importeInicial, repartirEntrada, tomarDelLote, valorAcumulado } from '@/services/inventory/importeDelLote'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import {
   allocateDispatchFIFO,
   assertTransferQuantities,
@@ -152,7 +146,10 @@ function tramoDeLaAsignacion(
   if (total == null) return { valor: centavos(q.mul(asignacion.costPerUnit)), tarifa: new Decimal(asignacion.costPerUnit) }
   return {
     valor: valorAcumulado(total, n, desde.add(q)).sub(valorAcumulado(total, n, desde)),
-    tarifa: new Decimal(total).div(n),
+    // Una que no cabe en la columna del costo (un gramo de $1,000: $1,000,000 el kilo) entra con el costo del lote de origen.
+    tarifa: new Decimal(total).div(n).greaterThan(COSTO_POR_UNIDAD_MAXIMO)
+      ? new Decimal(asignacion.costPerUnit)
+      : new Decimal(total).div(n),
   }
 }
 
@@ -933,7 +930,11 @@ export async function dispatchInterVenueTransfer(
       const dispatchItems = new Map(input.items.map(item => [item.itemId, item]))
       if (dispatchItems.size !== transfer.items.length) throw new AppError('No se puede repetir un insumo en la salida', 400)
       // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la salida; cada reintento de la tx la vuelve a hacer.
-      const { prendido } = interruptorDeLotes()
+      const { prendido } = await modoDeLotesEnTx(tx)
+      // T10 (F1b), prendido: más de 3 decimales se rechaza antes de escribir, como la recepción y la diferencia. Va después de
+      // reconocer la repetición: una salida que se hizo apagado contesta lo de siempre. Apagado, se redondea como hoy.
+      for (const dispatchItem of input.items)
+        if (dispatchItem.quantity !== undefined) rechazarSiExcedeLaPrecision(prendido, dispatchItem.quantity)
       // Apagado (`Prisma.empty`) el candado sale letra por letra como hoy.
       const importeDelLote = prendido ? Prisma.sql`, "remainingValue"` : Prisma.empty
 
@@ -1087,12 +1088,13 @@ export async function receiveInterVenueTransfer(
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
-  // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números de hoy.
-  const { prendido } = interruptorDeLotes()
   // El cuerpo se puede repetir (40001, 55P03, 40P01): lo que se usa afuera sale de su RETORNO, nunca de una variable de afuera.
   // `null` = una repetición de la misma recepción; si no, los insumos del destino cuyo costo se movió.
   const insumosRecibidos = await withSerializableRetry(
     async (tx): Promise<string[] | null> => {
+      // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la recepción. Apagado, la consulta, el `data` y los números
+      // de hoy.
+      const { prendido } = await modoDeLotesEnTx(tx)
       await lockTransfer(tx, transferId)
       const prior = await tx.interVenueTransferReceipt.findUnique({
         where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },
@@ -1320,7 +1322,8 @@ export async function receiveInterVenueTransfer(
                   initialQuantity: receiptLine.quantity,
                   remainingQuantity: quedaEnLote,
                   unit: item.unit,
-                  costPerUnit: allocation.costPerUnit,
+                  // Sólo se MUESTRA: prendido, lo que valió el envío por unidad (F1b); apagado, el costo de la asignación, como hoy.
+                  costPerUnit: tarifa.toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD),
                   receivedDate: new Date(),
                   expirationDate: allocation.expirationDate,
                   status: agotado ? BatchStatus.DEPLETED : BatchStatus.ACTIVE,
@@ -1469,10 +1472,10 @@ export async function resolveInterVenueTransferVariance(
 ) {
   await assertTransferContextFeatureAccess(destinationVenueId, transferId, 'destination')
   const hash = requestHash({ items: input.items, notes: input.notes ?? null })
-  // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la resolución.
-  const { prendido } = interruptorDeLotes()
   let replayed = false
   await withSerializableRetry(async tx => {
+    // Lotes con importe (hz:77bc0e80:D41): una sola lectura para toda la resolución.
+    const { prendido } = await modoDeLotesEnTx(tx)
     await lockTransfer(tx, transferId)
     const prior = await tx.interVenueTransferVarianceResolution.findUnique({
       where: { transferId_idempotencyKey: { transferId, idempotencyKey: input.idempotencyKey } },

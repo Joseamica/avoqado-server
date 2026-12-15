@@ -58,6 +58,12 @@ import { handleSubscriptionUpdated } from '@/services/stripe.webhook.service'
 // Mock prisma — same shape as the sibling webhook test. The subscription maps to a PLAN_PRO
 // VenueFeature whose grace period has already passed (gracePeriodEndsAt in the past,
 // paymentFailureCount exhausted). The handler keys off `stripeSubscriptionId` via findFirst.
+// Planes libres B3: the seat cap is now read INSIDE executeSeatReconciliation's transaction, which this minimal prisma mock
+// lacks. The reconciliation's own behavior is covered by seatReconciliation.service.test.ts (as in the sibling webhook tests).
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  __esModule: true,
+  executeSeatReconciliation: jest.fn().mockResolvedValue(0),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
