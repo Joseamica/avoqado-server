@@ -908,6 +908,23 @@ async function reintentarSiSeVence<T>(venueId: string, orderId: string, correr: 
   }
 }
 
+/** Una cadena de Cambios no es más larga que esto; el tope sólo evita una vuelta infinita con datos rotos. */
+const TOPE_DE_CAMBIOS_EN_CADENA = 20
+
+/**
+ * hz:eb3cbbf7:D1: si `orderId` es la venta nueva de un Cambio (como `esVentaNuevaDeCambio`), la venta RAÍZ de su cadena (la primera compra, la que tiene
+ * el sello); si no, `null`. Una lectura por eslabón, por la llave única `newOrderId`.
+ */
+async function ventaRaizDelCambio(venueId: string, orderId: string): Promise<string | null> {
+  let actual = orderId
+  for (let i = 0; i < TOPE_DE_CAMBIOS_EN_CADENA; i++) {
+    const cambio = await prisma.exchange.findUnique({ where: { newOrderId: actual }, select: { originalOrderId: true, venueId: true } })
+    if (!cambio || cambio.venueId !== venueId) return actual === orderId ? null : actual
+    actual = cambio.originalOrderId
+  }
+  return actual === orderId ? null : actual
+}
+
 /**
  * hz:3a184f5b:D2: ¿la venta tiene devoluciones y NINGUNA cuenta como devolución (`ventaTieneReembolso`)? Es decir, todo lo devuelto
  * salió de un Cambio. Sin devoluciones contesta `false`: esta pregunta sólo frena la reversa en el caso del Cambio, nunca en otro.
@@ -946,7 +963,7 @@ async function soloDevolucionesDelCambio(db: Pick<Prisma.TransactionClient, 'pay
 export async function reverseStampForOrder(
   venueId: string,
   orderId: string,
-  options: { staffVenueId?: string } = {},
+  options: { staffVenueId?: string; porCadenaDelCambio?: boolean } = {},
 ): Promise<ReverseStampResult> {
   // 🔴 D3 (24-oct): el sello se busca bajo el candado de la VENTA, el mismo que `grantStamp` sostiene hasta su commit. Sin él, un
   // cobro que estaba otorgando cuando entró la devolución todavía no se veía aquí; la reversión salía sin hacer nada y el sello
@@ -969,7 +986,17 @@ export async function reverseStampForOrder(
       return { stampCardId: parte0.stampCardId, cantidad: demas.reduce((s, d) => s + d.quantity, parte0.quantity ?? 1) }
     }, PRESUPUESTO_DEL_SELLO),
   )
-  if (!otorgado) return { reversed: false }
+  if (!otorgado) {
+    // 🔴 hz:eb3cbbf7:D1: la venta NUEVA de un «Cambio» nunca da sello; el sello vive en la compra ORIGINAL. Si a la nueva le hacen
+    // una devolución que cuenta (la pieza de reemplazo, o lo que se pagó de más), el sello que se va es el de la original: se sube
+    // por la cadena de Cambios hasta la venta raíz. Sin esto, un Cambio parejo seguido de devolver la pieza dejaba el sello vivo.
+    if (options.porCadenaDelCambio) return { reversed: false }
+    const raiz = await ventaRaizDelCambio(venueId, orderId)
+    if (raiz && (await ventaTieneReembolso(prisma, { venueId, orderId }))) {
+      return reverseStampForOrder(venueId, raiz, { ...options, porCadenaDelCambio: true })
+    }
+    return { reversed: false }
+  }
 
   // 🔴 Un mismo cobro puede reembolsarse en partes, y cada parte pasa por aquí. Sin
   // este guard el cliente perdería dos sellos por una sola compra devuelta.
@@ -982,7 +1009,10 @@ export async function reverseStampForOrder(
   // sello se queda: un Cambio no le quita el sello a la compra original (spec del Cambio §7.7), y sin esto un cambio por algo más
   // barato se lo quitaba por el efecto que encola la diferencia. Aquí y no en cada quien llama: la terminal, el panel, Uber, el pedido
   // en línea, el efecto encolado y la lealtad tardía pasan todos por esta función. También cubre los efectos que ya estaban en la cola.
-  if (await soloDevolucionesDelCambio(prisma, { venueId, orderId })) return { reversed: false, stampCardId: otorgado.stampCardId }
+  // Si llegamos por la cadena (hz:eb3cbbf7:D1), la devolución que cuenta está en la venta nueva: las de la original son del Cambio.
+  if (!options.porCadenaDelCambio && (await soloDevolucionesDelCambio(prisma, { venueId, orderId }))) {
+    return { reversed: false, stampCardId: otorgado.stampCardId }
+  }
 
   const cantidad = otorgado.cantidad
   // El dueño de la cartilla del sello original: con él se forma el candado, igual que en `grantStamp`.

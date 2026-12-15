@@ -294,6 +294,39 @@ describe('hz:3a184f5b:D2: la reversa del sello (la que encola la diferencia devu
   })
 })
 
+describe('hz:eb3cbbf7:D1: devolver la pieza de reemplazo de un Cambio parejo', () => {
+  it('quita el sello de la compra original (la reversa corre sobre la venta nueva y sube por la cadena)', async () => {
+    const eva = await cliente('Eva')
+    const original = await ventaPendiente(500, eva)
+    expect((await earnPoints(venueId, eva, 500, original.orderId)).pointsEarned).toBe(500)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 500,
+    })
+    await movimiento(original.orderId, -500, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    const credito = await movimiento(nueva.orderId, 500, { ...conCredito, tenderTypeId: ecTenderId })
+    // El parejo solo no le quita el sello.
+    expect((await reverseStampForOrder(venueId, original.orderId)).reversed).toBe(false)
+
+    // La clienta devuelve la pieza de reemplazo: la devolución de la cadena vive en la venta nueva.
+    await movimiento(nueva.orderId, -500, { type: 'REFUND', processorData: marca(exchangeId, 'CHAIN', credito.id) })
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(true)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(1)
+    // Idempotente: otra parte de la misma devolución no quita otro sello.
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(1)
+  })
+})
+
 describe('loyalty reconciliation around a product exchange (real reconciler)', () => {
   it('loyalty reconciliation keeps the original stamp after an exchange with cash payout', async () => {
     const ana = await cliente('Ana')

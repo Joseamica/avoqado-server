@@ -373,6 +373,52 @@ describe('reverseStampForOrder', () => {
     expect(prismaMock.stampCard.update).not.toHaveBeenCalled()
   })
 
+  describe('🔴 hz:eb3cbbf7:D1: devolver la venta NUEVA de un Cambio quita el sello de la compra original', () => {
+    /** La venta nueva (o-nueva) no dio sello; la original (o-raiz) sí. */
+    function ventaNuevaSinSello() {
+      prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
+        args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
+      prismaMock.exchange.findUnique.mockImplementation((async (args: any) =>
+        args?.where?.newOrderId === 'o-nueva' ? { originalOrderId: 'o-raiz', venueId: 'v1' } : null) as never)
+    }
+
+    it('una devolución que cuenta en la venta nueva sube por la cadena y revierte el sello de la original', async () => {
+      ventaNuevaSinSello()
+      prismaMock.payment.count.mockResolvedValueOnce(1 as any) // la venta nueva tiene una devolución que cuenta
+      const r = await reverseStampForOrder('v1', 'o-nueva')
+      expect(r.reversed).toBe(true)
+      expect(prismaMock.stampEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ orderId: 'o-raiz', type: 'REVERSAL' }) }),
+      )
+      // En la original no se pregunta «¿sólo devoluciones del Cambio?»: su gemelo del crédito no la frena.
+      expect(prismaMock.payment.count).toHaveBeenCalledTimes(1)
+    })
+
+    it('sin devolución que cuente en la venta nueva, el sello se queda', async () => {
+      ventaNuevaSinSello()
+      prismaMock.payment.count.mockResolvedValueOnce(0 as any)
+      const r = await reverseStampForOrder('v1', 'o-nueva')
+      expect(r.reversed).toBe(false)
+      expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    })
+
+    it('una venta sin sello que no es de un Cambio no hace nada más', async () => {
+      prismaMock.stampEvent.findFirst.mockResolvedValue(null)
+      prismaMock.exchange.findUnique.mockResolvedValue(null)
+      const r = await reverseStampForOrder('v1', 'o1')
+      expect(r.reversed).toBe(false)
+      expect(prismaMock.payment.count).not.toHaveBeenCalled()
+    })
+
+    it('un Cambio de otro negocio no se sigue', async () => {
+      prismaMock.stampEvent.findFirst.mockResolvedValue(null)
+      prismaMock.exchange.findUnique.mockResolvedValue({ originalOrderId: 'o-raiz', venueId: 'otro' } as any)
+      const r = await reverseStampForOrder('v1', 'o-nueva')
+      expect(r.reversed).toBe(false)
+      expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    })
+  })
+
   // ── H3 (auditoría de Codex del código, 15-oct-2026) ─────────────────────────────────────────────────────────────────────
   // Sin candado, la reversión leía la cartilla en 2/3; otra venta la completaba (premio + cartilla nueva) y la reversión
   // restaba con su lectura vieja: «2 de 3 y un premio pendiente». Ahora toma el MISMO candado que `grantStamp`.
