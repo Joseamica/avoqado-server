@@ -34,7 +34,7 @@
  * llamador la suma aparte cuando el esquema trae `includeTips`.
  */
 import { Prisma } from '@prisma/client'
-import { splitIvaByRate } from '../../fiscal/ivaMath'
+import { repartirProporcional, splitIvaByRate } from '../../fiscal/ivaMath'
 import { aCentavos, leerReparto } from '../../shared/repartoDescuento'
 import { redondearRepartido } from './repartoPorCobro'
 
@@ -288,12 +288,14 @@ export function partesDeOrdenDelReparto(input: {
   }
   if (todasCents !== aCentavos(input.orderDiscountTotal)) return null
 
-  const netos = input.lines.map(line => Math.max(0, line.gross - line.lineDiscount))
-  const aplicadas = constaCents.map((cents, i) => Math.min(cents / 100, netos[i]))
-  const resto = sinConstanciaCents / 100 + constaCents.reduce((s, cents, i) => s + cents / 100 - aplicadas[i], 0)
-  const quedan = netos.map((neto, i) => neto - aplicadas[i])
-  const totalQueda = quedan.reduce((s, q) => s + q, 0)
-  return aplicadas.map((parte, i) => parte + (resto > 0 && totalQueda > 0 ? (resto * quedan[i]) / totalQueda : 0))
+  // En centavos enteros (Codex r1 #2): repartir medio centavo a cada renglón hacía que cada esquema redondeara para arriba y las
+  // categorías sumaran $200.00 de una venta de $199.99.
+  const netosCents = input.lines.map(line => Math.max(0, aCentavos(line.gross - line.lineDiscount)))
+  const aplicadas = constaCents.map((cents, i) => Math.min(cents, netosCents[i]))
+  const restoCents = sinConstanciaCents + constaCents.reduce((s, cents, i) => s + cents - aplicadas[i], 0)
+  const quedan = netosCents.map((neto, i) => neto - aplicadas[i])
+  const delResto = restoCents > 0 && quedan.some(q => q > 0) ? repartirProporcional(restoCents, quedan) : quedan.map(() => 0)
+  return aplicadas.map((cents, i) => (cents + delResto[i]) / 100)
 }
 
 /**

@@ -697,6 +697,21 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       expect(await calculateCategoryFilteredAmount('o', ['postres'], CONFIG_DEFAULT)).toBe(95)
     })
 
+    it('🔴 Codex r1 #2: lo que falta se reparte en centavos enteros: las categorías suman lo cobrado ($199.99), no $200', async () => {
+      // Descuento de $100.01 que sólo colocó $100 en su artículo; el centavo que falta va a UNO de los otros dos (no medio a cada uno).
+      montar([r('a-uno', 100, 100, 0, 'uno'), r('b-dos', 100, 100, 0, 'dos'), r('c-tres', 100, 100, 0, 'tres')], 100.01, [
+        cuenta(100.01, { 'a-uno': 10000 }),
+      ])
+      const [uno, dos, tres] = [
+        await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT),
+        await calculateCategoryFilteredAmount('o', ['dos'], CONFIG_DEFAULT),
+        await calculateCategoryFilteredAmount('o', ['tres'], CONFIG_DEFAULT),
+      ]
+      expect(uno).toBe(0)
+      expect(Math.round((uno + dos + tres) * 100)).toBe(19999)
+      expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(199.99)
+    })
+
     it('«precio de lista» no cambia con el reparto', async () => {
       montar(panYCafe(), 110, [dirigido(100, { 'a-pan': 10000 }, { regalo: true }), cuenta(10, { 'b-cafe': 1000 })])
       expect(await calculateCategoryFilteredAmount('o', ['panaderia'], CONFIG_PRE_DESCUENTO)).toBe(100)
