@@ -2126,8 +2126,6 @@ export type VentaDeMostradorEnTx =
       cuponSinIdentificar?: Omit<DatosDelAviso, 'terminalSerial'>
       /** D7 B: el premio ya se canjeó en la transacción y el total cuadró con el que vio el cliente (`canjearYRevisarTotalEnTx`). */
       revisado?: TotalRevisado
-      /** S4: el combo se canjeó en la transacción sin el total de D7 (la caja no lo mandó): no se dice `totalRevisado`. */
-      revisadoSinTotal?: true
       /** S4: el combo se rechazó en la transacción (savepoint): la venta nace sin él y la caja recibe este resultado. */
       comboRechazado?: StampRewardOnOrderResult
       /** S5: con un combo canjeado, lo que falta cobrar (centavos, sin propina), leído en la transacción que crea la venta. */
@@ -3340,7 +3338,7 @@ export async function createOrderWithItems(venueId: string, input: CreateOrderIn
   const staffDelCanje = prep.vendedorDeBaja ? prep.validatedStaffId : input.staffId
   // D7 B: si ya se canjeó dentro de la transacción (la caja nueva), aquí sólo va lo de después del commit.
   const canjeRevisado = created.revisado
-    ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje, created.revisadoSinTotal !== true)
+    ? await terminarCanjeRevisado(venueId, order.id, input, created.revisado, staffDelCanje)
     : null
   // S5: el combo canjeado en la transacción lo dice, con lo que falta cobrar leído AHÍ (la caja cobra eso, aunque falle la relectura).
   const stampReward = canjeRevisado
@@ -9149,21 +9147,12 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
   revision: ReturnType<typeof revisionDelTotal>,
   input: CreateOrderInput,
   venta: VentaCalculada,
-): Promise<
-  { revisado: TotalRevisado; revisadoSinTotal?: true; amountDueCents?: number } | { comboRechazado: StampRewardOnOrderResult } | null
-> {
+): Promise<{ revisado: TotalRevisado; amountDueCents?: number } | { comboRechazado: StampRewardOnOrderResult } | null> {
   const rewardId = input.stampRewardId!
   const leido = await tx.stampReward.findFirst({ where: { id: rewardId, venueId }, select: { parts: true } })
   const combo = tieneVariasPartes(leido?.parts)
-  const conEfectivo = input.metodoDePago === 'CASH'
   const origen = origenDeLaCaja(input, input.metodoDePago === 'CASH' || input.metodoDePago === 'CARD')
   const generacionEsperada = generacionDelPremio(input)
-  const comboEnEfectivo = async () => {
-    if (combo && conEfectivo && input.stampRewardCash) {
-      await revisarEfectivoDelComboEnTx(tx, venueId, orderId, input.stampRewardCash)
-    }
-  }
-
   // La réplica de la cola nunca recibe el 409 de D7: su combo va por el savepoint y se rechaza ahí (`STAMP_REWARD_NEEDS_NETWORK`).
   if (revision && !(combo && origen.replica)) {
     const descuentoEsperado = combo ? descuentoEsperadoDelPremio(input.stampRewardExpectedDiscount, 'PARTES', false) : undefined
@@ -9172,8 +9161,10 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
       ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
       ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
     })
-    await comboEnEfectivo()
     if (!combo) return { revisado }
+    if (input.metodoDePago === 'CASH' && input.stampRewardCash) {
+      await revisarEfectivoDelComboEnTx(tx, venueId, orderId, input.stampRewardCash)
+    }
     return { revisado, amountDueCents: await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null) }
   }
   if (!combo && generacionEsperada === undefined) return null
@@ -9182,15 +9173,14 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
   }
 
   const { canjearPremioEnTx } = await import('../wallet/redeemStampReward.service')
-  const descuentoEsperado = descuentoEsperadoDelPremio(input.stampRewardExpectedDiscount, 'PARTES', origen.replica)
   await tx.$executeRawUnsafe('SAVEPOINT canje_del_combo')
-  let canje: Awaited<ReturnType<typeof canjearPremioEnTx>>
   try {
-    canje = await canjearPremioEnTx(tx, venueId, orderId, rewardId, {
+    await canjearPremioEnTx(tx, venueId, orderId, rewardId, {
       origen,
       ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
-      ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
     })
+    // Nunca llega: `revisarOrigenDelCanje` rechaza antes de quemar la réplica, la caja que no sabe de combos y el premio que cambió.
+    throw new Error('Un premio combo no se canjea sin el total que vio el cliente')
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error
     await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT canje_del_combo')
@@ -9207,12 +9197,6 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
     })
     return { comboRechazado: { ...rechazo, amountDueCents } }
   }
-  await tx.$executeRawUnsafe('RELEASE SAVEPOINT canje_del_combo')
-  await comboEnEfectivo()
-  const revisado = { reward: canje.reward, discountAmount: canje.discountAmount }
-  if (!combo) return { revisado, revisadoSinTotal: true }
-  const amountDueCents = await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null)
-  return { revisado, revisadoSinTotal: true, amountDueCents }
 }
 
 /**
@@ -9371,8 +9355,6 @@ async function terminarCanjeRevisado(
   input: Pick<CreateOrderInput, 'stampRewardId' | 'stampRewardExpectedDiscount' | 'stampRewardSkipParts'>,
   revisado: TotalRevisado,
   staffId: string | undefined,
-  /** S4: `false` para el combo canjeado en la transacción sin el total de D7: no se dice `totalRevisado`. */
-  conTotal = true,
 ): Promise<StampRewardOnOrderResult> {
   const { avisarPremioCanjeado } = await import('../wallet/redeemStampReward.service')
   avisarPremioCanjeado(
@@ -9389,7 +9371,7 @@ async function terminarCanjeRevisado(
     applied: true,
     discountAmount: revisado.discountAmount,
     rewardLabel: revisado.reward.rewardLabel,
-    ...(conTotal ? { totalRevisado: true as const } : {}),
+    totalRevisado: true,
   }
   await traceStampRewardMismatch(venueId, orderId, input.stampRewardId!, staffId, input.stampRewardExpectedDiscount, result)
   return result
