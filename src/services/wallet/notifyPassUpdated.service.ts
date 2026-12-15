@@ -202,15 +202,24 @@ export async function notifyCustomerPassUpdated(venueId: string, customerId: str
           VALUES (${idReparacion}, ${venueId}, ${customerId}, 'REPARACION', (clock_timestamp() AT TIME ZONE 'UTC'), ${intentos},
             (clock_timestamp() AT TIME ZONE 'UTC') + greatest(interval '2 minutes', least(2 ^ ${Math.min(intentos, 6)}, 60) * interval '1 minute'))`
         const enviados: { pass: Pase; huella: string }[] = []
+        // hz:797e1cc9:D1 · Astra (dirección): un pase que falla NO detiene a los demás. Antes, un pase de Google a medio crear
+        // (sin objeto) lanzaba antes de avisarle a Apple y el iPhone de la misma clienta nunca se enteraba de su premio. El que
+        // falla conserva la obligación (se lanza al final y la cola reintenta); repetirle el aviso a los que sí salieron no cambia nada.
+        let fallo: string | null = null
         for (const pass of passes) {
           if (Date.now() > limite) throw new Error('Se agotó el presupuesto del aviso de Wallet')
           if (pass.platform === WalletPlatform.APPLE) {
             const r = await notifyPassUpdated(pass.id)
             notified += r.notified
-            if (r.failed) throw new Error('Falló un aviso de Apple Wallet')
+            if (r.failed) fallo = 'Falló un aviso de Apple Wallet'
           } else if (pass.platform === WalletPlatform.GOOGLE) {
+            // A medio crear: todavía no hay objeto en Google. Al ligarse, `issueGooglePass` encola su propia relectura.
+            if (!pass.googleObjectId) continue
             const r = await notifyGooglePass(pass)
-            if (!r.ok || !r.huella) throw new Error('Falló un aviso de Google Wallet')
+            if (!r.ok || !r.huella) {
+              fallo = 'Falló un aviso de Google Wallet'
+              continue
+            }
             notified++
             enviados.push({ pass, huella: r.huella })
           }
@@ -220,6 +229,7 @@ export async function notifyCustomerPassUpdated(venueId: string, customerId: str
           if (JSON.stringify(objetoGoogle(pass, vigente, 0)) !== huella)
             await encolarAvisoDeTarjetaEnTx(prisma, { venueId, customerId, motivo: 'RELECTURA' })
         }
+        if (fallo) throw new Error(fallo)
       }
       // Sólo SUS filas y SU rastro: lo nuevo y lo reclamado por otro token sobreviven.
       await prisma.$executeRaw`DELETE FROM "WalletPassOutbox" WHERE "venueId" = ${venueId} AND "customerId" = ${customerId}

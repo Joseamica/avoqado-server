@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T18:50:49.212Z",
-  "approvedHash": "9c118d991367048893207769792b903d1decac76124f6c83207a6d69e562cb72",
+  "approvedAt": "2026-12-15T21:17:01.900Z",
+  "approvedHash": "4dd20b1a2dd7e53d06f7829f3fd173404d13c2d576ab0073631377ff4c15b5ef",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -526,7 +526,7 @@
       ]
     },
     "dashboard/clientes/ajustar-sellos-de-un-cliente": {
-      "sha256": "83deda3136eb74a12a68c3f811c8ad939b9db6fed68bd773a3b22c1517a0a90f",
+      "sha256": "fc30346fe4ebff9478a9747ddbbc628392e34eadecc8a7bf792da0d184cfbf1c",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",

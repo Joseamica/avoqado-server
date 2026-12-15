@@ -49,7 +49,7 @@ El ajuste no suma ni resta: **fija el total** de sellos que debe tener la tarjet
 
 ## Problemas frecuentes
 
-- **Tu cliente dice que ya tenía sus sellos y su tarjeta está en 0:** revisa su ficha. Si tiene premios por canjear (por ejemplo, «1 premio por canjear»), ya la había llenado: ganó su premio, empezó una tarjeta nueva en 0 y el premio lo espera; en su celular la tarjeta dice que tiene un premio disponible. No le ajustes los sellos: al cobrar, escanea su tarjeta en el punto de venta y toca **Aplicar** el premio. Si su ficha no tiene premios por canjear, el premio ya se usó, se canceló porque se devolvió una compra que le había dado sellos, o todavía no la llena.
+- **Tu cliente dice que ya tenía sus sellos y su tarjeta está en 0:** revisa su ficha. Si tiene premios por canjear (por ejemplo, «1 premio por canjear»), ya la había llenado: ganó su premio, empezó una tarjeta nueva en 0 y el premio lo espera; en su celular la tarjeta dice que tiene un premio disponible. No le ajustes los sellos: al cobrar, escanea su tarjeta en el punto de venta y toca **Aplicar** el premio. Si su ficha no tiene premios por canjear, el premio ya se usó, se canceló porque se devolvió una compra o se deshizo una llegada a clase que le había dado sellos, o todavía no la llena.
 - **El botón Guardar está apagado:** revisa que el número esté entre 0 y el máximo de la tarjeta y que el motivo tenga al menos 5 letras.
 - **«Los sellos de este cliente cambiaron mientras tanto: ahora tiene …»:** alguien le selló una compra mientras ajustabas. Revisa el número nuevo y vuelve a intentar.
 - **«No se pudieron ajustar los sellos»:** lee el mensaje que trae y vuelve a intentar; si se repite, pide que lo revise una persona del equipo de Avoqado.

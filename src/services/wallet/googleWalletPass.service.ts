@@ -145,7 +145,6 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     baseUrl: walletBaseUrl() as string,
     content: stamps,
   }) as any
-  let yaExistia = false
   try {
     await client.loyaltyobject.insert({ requestBody: objeto })
   } catch (error: any) {
@@ -158,29 +157,24 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     const codigo = error?.code ?? error?.response?.status
     if (codigo !== 409) throw error
     logger.info('El objeto de Google ya existía; se reusa', { objectId, venueId, customerId })
-    yaExistia = true
   }
 
-  // hz:797e1cc9:D1 · Codex código r1 · 3 y r2 · 1-2: el objeto que ya existía pudo nacer antes (con otro avance o sin el contador
-  // de premios). Se refresca por la COLA de avisos, la misma de cada sello (reintentos, relectura y uno a la vez por clienta),
-  // nunca escribiéndolo aquí directo: un refresco directo con lo leído arriba podía llegar tarde y pisar un canje. El id y el
-  // aviso van en la misma transacción: si el aviso no se guarda, el id tampoco, y el siguiente «Guardar» lo vuelve a intentar.
+  // hz:797e1cc9:D1 · Codex código r1-r4 y Astra: al ligar el id se encola SIEMPRE una relectura, en la misma transacción. El objeto
+  // pudo nacer antes (409, con otro avance o sin el contador de premios) o, recién creado, perderse un sello que llegó mientras se
+  // creaba: el despachador se salta los pases sin objeto. Va por la COLA (reintentos, relectura, uno a la vez por clienta), nunca
+  // escribiéndolo aquí directo. Si el aviso no se guarda, el id tampoco, y el siguiente «Guardar» lo vuelve a intentar.
   await prisma.$transaction(async tx => {
     await tx.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })
-    if (yaExistia) await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'RELECTURA' })
+    await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'RELECTURA' })
   })
-  // Y se manda YA, antes de devolver la liga, por el mismo despachador de la cola (Codex código r3 · 1 y r4 · 1): si no, la clienta
-  // abría Wallet con el pase viejo. Sólo pasa al recuperar un pase creado a medias (extremadamente raro), así que la espera
-  // extra (una vuelta a Google) no la ve nadie más. Si falla o lo trae otro despacho, el aviso sigue en la cola.
-  if (yaExistia) {
-    await notifyCustomerPassUpdated(venueId, customerId).catch((error: any) =>
-      logger.warn('No se pudo mandar al momento el aviso del pase recuperado; queda en la cola', {
-        venueId,
-        customerId,
-        error: error?.message,
-      }),
-    )
-  }
+  // Se despierta la cola sin esperarla (como tras un sello): la clienta guarda su tarjeta sin esperar a Google (Astra).
+  void notifyCustomerPassUpdated(venueId, customerId).catch((error: any) =>
+    logger.warn('No se pudo mandar al momento el aviso del pase de Google; queda en la cola', {
+      venueId,
+      customerId,
+      error: error?.message,
+    }),
+  )
 
   return { id: pass.id, serialNumber: pass.serialNumber, qrToken: pass.qrToken, googleObjectId: objectId }
 }

@@ -155,24 +155,18 @@ describe('googleWalletPass', () => {
     expect(prismaMock.walletPassOutbox.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ venueId: 'v1', customerId: 'c1', motivo: 'RELECTURA' }),
     })
-    // Y el aviso sale YA, por el despachador de la cola, ANTES de devolver la liga (si no, Wallet abría el pase viejo).
+    // Y se despierta la cola al momento, como tras un sello.
     expect(notifyCustomerPassUpdated).toHaveBeenCalledWith('v1', 'c1')
   })
 
-  it('🔴 409: la liga sale hasta que terminó el aviso; si el aviso falla, la clienta guarda igual (queda en la cola)', async () => {
+  it('🔴 la liga NO espera al aviso; si el aviso falla, la clienta guarda igual (queda en la cola) (Astra)', async () => {
     prismaMock.walletPass.findFirst.mockResolvedValue(null)
     prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
     prismaMock.walletPass.update.mockResolvedValue({} as any)
     prismaMock.walletPassOutbox.create.mockResolvedValue({} as any)
-    let avisoTermino = false
-    ;(notifyCustomerPassUpdated as jest.Mock).mockImplementationOnce(async () => {
-      await new Promise(r => setImmediate(r))
-      avisoTermino = true
-      return { notified: 1 }
-    })
+    ;(notifyCustomerPassUpdated as jest.Mock).mockReturnValueOnce(new Promise(() => {}))
     insertObject.mockRejectedValueOnce({ code: 409 })
-    await issueGooglePass('v1', 'c1')
-    expect(avisoTermino).toBe(true)
+    await expect(issueGooglePass('v1', 'c1')).resolves.toMatchObject({ googleObjectId: '338.pass-wp-1' })
     ;(notifyCustomerPassUpdated as jest.Mock).mockRejectedValueOnce(new Error('Google caído'))
     insertObject.mockRejectedValueOnce({ code: 409 })
     await expect(issueGooglePass('v1', 'c1')).resolves.toMatchObject({ googleObjectId: '338.pass-wp-1' })
@@ -189,15 +183,19 @@ describe('googleWalletPass', () => {
     expect(prismaMock.$transaction).toHaveBeenCalled()
   })
 
-  it('sin 409 (pase nuevo) no se encola nada: el objeto recién creado ya trae lo de hoy', async () => {
+  it('pase nuevo: también se encola una relectura al ligar el id (un sello pudo llegar mientras se creaba) (Astra)', async () => {
     prismaMock.walletPass.findFirst.mockResolvedValue(null)
     prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
     prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.walletPassOutbox.create.mockResolvedValue({} as any)
 
     await issueGooglePass('v1', 'c1')
 
-    expect(prismaMock.walletPassOutbox.create).not.toHaveBeenCalled()
-    expect(notifyCustomerPassUpdated).not.toHaveBeenCalled()
+    expect(patchObject).not.toHaveBeenCalled()
+    expect(prismaMock.walletPassOutbox.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ venueId: 'v1', customerId: 'c1', motivo: 'RELECTURA' }),
+    })
+    expect(notifyCustomerPassUpdated).toHaveBeenCalledWith('v1', 'c1')
   })
 
   it('🔴 idempotente: un pase que ya existe se devuelve, no se crea otro', async () => {
