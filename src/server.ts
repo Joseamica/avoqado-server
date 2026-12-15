@@ -11,7 +11,7 @@ import logger from './config/logger'
 import { PORT, NODE_ENV, DATABASE_URL } from './config/env'
 import pgPool from './config/database' // Import pgPool for graceful shutdown
 import prisma from './utils/prismaClient' // Import Prisma client for graceful shutdown
-import { encenderAlArrancar } from './services/inventory/cargaDelEncendido'
+import { fijarModoAlArrancar } from './services/inventory/cargaDelEncendido'
 import { isTransientDbConnectionError } from './utils/retry'
 import { connectToRabbitMQ, closeRabbitMQConnection } from './communication/rabbitmq/connection'
 import { CommandListener } from './communication/rabbitmq/commandListener'
@@ -82,6 +82,7 @@ import { kioskOutreachJob } from './jobs/kiosk-outreach.job'
 import { campaignSenderJob } from './jobs/campaign-sender.job'
 import { birthdaySweepJob } from './jobs/birthday-sweep.job'
 import { negociosDemoReinicioJob } from './jobs/negocios-demo-reinicio.job'
+import { encendidoDeLotesJob } from './jobs/encendido-de-lotes.job'
 import { gcalChannelRenewalJob } from './jobs/gcal-channel-renewal.job'
 import { gcalHorizonRefreshJob } from './jobs/gcal-horizon-refresh.job'
 import { gcalPruningJob } from './jobs/gcal-pruning.job'
@@ -344,6 +345,7 @@ const gracefulShutdown = async (signal: string) => {
       campaignSenderJob.stop()
       birthdaySweepJob.stop()
       negociosDemoReinicioJob.stop()
+      encendidoDeLotesJob.stop()
       // Anuncios de plataforma programados
       publishScheduledAnnouncementsJob.stop()
       announcementOutboxJob.stop()
@@ -452,11 +454,10 @@ process.on('unhandledRejection', (reason, promise) => {
 // --- Application Startup Logic ---
 const startApplication = async (retries = 3) => {
   try {
-    // Lotes con importe (hz:77bc0e80:D41, T11): ANTES de todo (barridos, colas, sockets, puerto). La base dice el modo: con su
-    // marca, prendido; con boleto vigente y IMPORTE_DE_LOTES=prendido, carga el importe de los lotes en una transacción con el
-    // candado exclusivo; si no, apagado como hoy, sin escribir nada. Si lanza (base caída, reloj de 60 s, una fila que este binario
-    // no conoce), el arranque falla por el camino de siempre (reintentos y salida), sin quedar a medias.
-    await encenderAlArrancar(prisma, { variables: process.env })
+    // Lotes con importe (hz:77bc0e80:D41): ANTES de todo (barridos, colas, sockets, puerto) se lee de la base si los lotes guardan su
+    // importe. Sólo lee; la carga es de `encendidoDeLotesJob`. Si lanza (base caída, un interruptor cargado que este binario no
+    // conoce), el arranque falla por el camino de siempre (reintentos y salida).
+    await fijarModoAlArrancar(prisma)
 
     // El medidor del cupo de Resend (`services/email/resendQuota.ts`): lee cuántos correos lleva la cuenta en cada respuesta,
     // avisa al 80 % y pausa sólo las campañas del CRM. Es pasivo (nunca frena ni cambia un correo), por eso va también en
@@ -750,6 +751,8 @@ const startApplication = async (retries = 3) => {
       birthdaySweepJob.start()
       // Negocios demo (LIVE_DEMO, una organización «Avoqado Demo · <giro>» por giro): cada noche a las 3:00 vuelven a nacer.
       negociosDemoReinicioJob.start()
+      // Lotes con importe: carga el importe de los lotes a la hora que se autorizó; ya prendido, se detiene sola.
+      encendidoDeLotesJob.start()
       // Publica los anuncios de plataforma cuya hora programada ya llegó (cada 5 min)
       publishScheduledAnnouncementsJob.start()
       // Entrega los anuncios encolados (cada 30 s)

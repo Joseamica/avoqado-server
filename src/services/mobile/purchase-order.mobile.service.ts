@@ -26,7 +26,6 @@ import {
 } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { interruptorDeLotes } from '../inventory/importeDelLote'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { calcularTotalesPorRenglon } from '../shared/purchaseOrderAmounts'
 import { ivaDeCompraDe, ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
@@ -34,6 +33,7 @@ import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../sh
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 // Sin orden, Postgres devuelve al final el renglón recién actualizado y quien recibe tecleando por posición se equivoca de
 // producto (hz:8a5afd58:D3). El id es cuid: orden de captura, el mismo que usa el panel.
@@ -551,20 +551,22 @@ export async function receiveStock(
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por recepción, también a través de los reintentos.
-  const { prendido: lotesConImporte } = interruptorDeLotes()
+  // Lotes con importe (hz:77bc0e80:D41): este modo sólo revisa decimales ANTES de abrir la transacción; el dinero usa el de adentro.
+  const { prendido: revisarDecimales } = await modoDeLotesEnTx(prisma)
   // T10, prendido: sin número de envío ni «vi», más de 3 decimales se rechaza antes de la transacción (con ellos ya se rechazaba).
   if (!conPrecondicion) {
     for (const i of items.filter(enviado)) {
-      rechazarSiExcedeLaPrecision(lotesConImporte, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
+      rechazarSiExcedeLaPrecision(revisarDecimales, i.receivedQuantity, po.items.find(r => r.id === i.itemId)?.rawMaterial?.name)
     }
     // Prendido, lo validado es lo que se suma, se compara con lo ordenado y se recibe: 3 decimales (Codex r2 #1). Apagado, lo de hoy.
-    items = items.map(i => (enviado(i) ? { ...i, receivedQuantity: cantidadDelInventario(lotesConImporte, i.receivedQuantity) } : i))
+    items = items.map(i => (enviado(i) ? { ...i, receivedQuantity: cantidadDelInventario(revisarDecimales, i.receivedQuantity) } : i))
   }
   const { asientos, insumos, yaRegistrada, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
+      // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. El reintento de UNA tablet lo frena el número de envío
       // (`Idempotency-Key`).

@@ -12,12 +12,12 @@
  *      Y 0.5 kg a $2.0099 de otro insumo (lote D), que no se vuelve a tocar.
  *   2. Una venta toma 1 kg de A (FIFO): el movimiento vale 1 × 10 = $10.0000 sin redondear y A no guarda importe.
  *
- * Acto 2 · la red de seguridad, a la mitad (SQL literal de la tarea y del rescate, como en `lotesConImporte.carga`)
+ * Acto 2 · el encendido (`cargarSiYaEsHora`, la de la tarea de cada minuto; la víspera es el UPDATE a mano de `ponerBoleto`)
  *   3. La carga falla a media carga: nada cambió (ningún lote con importe, `loadedAt` nulo, memoria apagada); una venta escribe como hoy.
- *   4. Un rescate, y la tarea atrasada vuelve después: ya no deja boleto; el arranque no carga y queda apagado.
- *   5. Rescate y carga a la vez, rescate primero: la carga lo espera (visto en `pg_locks`), no tiene boleto y arranca apagada.
- *   6. Carga y rescate a la vez, carga primero (encendido completo): el rescate la espera; carga y arranca prendida. Cada lote viejo
- *      queda con su importe inicial (A $10.00, B $10.00; y D $1.01 y no $1.00, que separa las dos ramas de la carga) y un arranque posterior con la variable borrada sigue prendido.
+ *   4. Alguien se arrepiente antes de la hora (quita el boleto): no carga y sigue apagado.
+ *   5. Alguien se arrepiente justo cuando la carga empieza: la carga lo espera, ya no tiene boleto y no carga.
+ *   6. La carga, con otra instancia en el mismo minuto: carga una sola vez. Cada lote viejo queda con su importe inicial (A $10.00, B
+ *      $10.00; y D $1.01 y no $1.00, que separa las dos ramas de la carga) y un proceso nuevo arranca prendido sin recalcular.
  *
  * Acto 3 · prendido, la promesa (después de CADA paso, I1 al centavo en cada lote del origen, del destino y de las cajas)
  *   7. 1 lb a $100 por la recepción real: lote C de 0.454 kg por $100.00.
@@ -39,7 +39,7 @@
  * nace prendido es 0 (su entrada es un movimiento). Es el `pagoDeDeuda` de las hermanas (`…cancelaciones`, `…traslados`) más eso.
  *
  * La carga toca TODOS los lotes de la base: se fotografían antes y se regresan al terminar (también si falla), junto con la fila
- * `lotes` sin fechas, sin fila `deuda` y la memoria apagada. Los cruces se ven en `pg_locks`, nunca con `sleep` ni `Promise.all` a ciegas.
+ * `lotes` sin fechas y la memoria apagada. Los cruces se OBSERVAN en `pg_stat_activity`, nunca con `sleep` ni `Promise.all` a ciegas.
  */
 import { randomUUID } from 'node:crypto'
 import {
@@ -63,12 +63,11 @@ import {
   receiveInterVenueTransfer,
 } from '@/services/dashboard/interVenueTransfer.service'
 import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
-import { LLAVE_DE_LA_CARGA, tomarCandadoExclusivoDeLaCarga } from '@/services/inventory/candadoDeLaCarga'
 import {
-  encenderAlArrancar,
+  cargarSiYaEsHora,
+  fijarModoAlArrancar,
   INTERRUPTORES_DEL_BINARIO,
   type InterruptorConocido,
-  type ModoAlArrancar,
 } from '@/services/inventory/cargaDelEncendido'
 import { fijarInterruptorDeLotes, interruptorDeLotes } from '@/services/inventory/importeDelLote'
 import { applyCustomerReturnPosting, applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
@@ -76,6 +75,7 @@ import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { logWaste } from '@/services/shared/inventoryWaste.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
+import { alguienEspera, compuerta, hasta } from '@tests/__helpers__/modoDeLotes'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(120_000)
@@ -84,25 +84,7 @@ const N = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v)
 const pesos = (v: Prisma.Decimal.Value | null | undefined) => (v == null ? null : N(v).toFixed(2))
 const cant = (v: Prisma.Decimal.Value) => N(v).toFixed(3)
 const DIA = 86_400_000
-const PIDE = { IMPORTE_DE_LOTES: 'prendido' } as const
 const LOTES = INTERRUPTORES_DEL_BINARIO[0]
-
-/** Una promesa que se resuelve desde afuera (para sostener una transacción abierta). */
-function compuerta() {
-  let abrir!: () => void
-  const promesa = new Promise<void>(r => (abrir = r))
-  return { promesa, abrir }
-}
-
-/** Espera a que `condicion` se cumpla (consultando la base), con tope. Devuelve si se cumplió. */
-async function hasta(condicion: () => Promise<boolean>, ms = 20_000): Promise<boolean> {
-  const limite = Date.now() + ms
-  while (Date.now() < limite) {
-    if (await condicion()) return true
-    await new Promise(r => setTimeout(r, 50))
-  }
-  return false
-}
 
 /** El registro de interruptores de verdad, con una espía en la carga de `lotes` (corre la carga real). */
 function conEspia() {
@@ -129,40 +111,20 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
   const ventas: Array<{ orderId: string; itemId: string }> = []
   let traslado: { id: string; itemId: string }
 
-  // ── la tarea programada y el rescate, con su SQL literal (igual que `lotesConImporte.carga`) ───────────────
-
-  const inicioDeLaTarea = async () => (await prisma.$queryRaw<Array<{ inicio: string }>>`SELECT now()::text AS inicio`)[0].inicio
-  const tarea = (inicio: string) =>
-    prisma.$executeRaw`
-      UPDATE "ValuationSwitch" SET "boletoHasta" = clock_timestamp() + interval '10 minutes'
-       WHERE id = 'lotes' AND "loadedAt" IS NULL AND ("rescateEn" IS NULL OR "rescateEn" < ${inicio}::timestamptz)`
-  const ponerBoleto = async () => expect(await tarea(await inicioDeLaTarea())).toBe(1)
-  const rescate = (o: { tomado?: () => void; aparcar?: Promise<void> } = {}) =>
-    prisma.$transaction(
-      async tx => {
-        await tomarCandadoExclusivoDeLaCarga(tx)
-        await tx.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = null, "rescateEn" = clock_timestamp() WHERE id = 'lotes'`
-        o.tomado?.()
-        if (o.aparcar) await o.aparcar
-      },
-      { timeout: 30_000 },
-    )
-  const esperandoElCandado = async () =>
-    (
-      await prisma.$queryRaw<Array<{ n: number }>>`
-        SELECT count(*)::int AS n FROM pg_locks
-         WHERE locktype = 'advisory' AND NOT granted
-           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-           AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(${LLAVE_DE_LA_CARGA}::text, 0)`
-    )[0].n
+  /** La víspera: hasta cuándo se puede cargar. `null` es arrepentirse. */
+  const ponerBoleto = async (db: Pick<Prisma.TransactionClient, '$executeRaw'> = prisma, minutos: number | null = 5) =>
+    expect(
+      await db.$executeRaw`
+        UPDATE "ValuationSwitch" SET "boletoHasta" = clock_timestamp() + make_interval(mins => ${minutos}::int)
+         WHERE id = 'lotes' AND "loadedAt" IS NULL`,
+    ).toBe(1)
   const filaLotes = async () =>
     (
-      await prisma.$queryRaw<Array<{ loadedAt: Date | null; boletoHasta: Date | null; rescateEn: Date | null }>>`
-        SELECT "loadedAt", "boletoHasta", "rescateEn" FROM "ValuationSwitch" WHERE id = 'lotes'`
+      await prisma.$queryRaw<Array<{ loadedAt: Date | null; boletoHasta: Date | null }>>`
+        SELECT "loadedAt", "boletoHasta" FROM "ValuationSwitch" WHERE id = 'lotes'`
     )[0]
   async function dejarComoEstaba() {
-    await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = NULL, "boletoHasta" = NULL, "rescateEn" = NULL WHERE id = 'lotes'`
-    await prisma.$executeRaw`DELETE FROM "ValuationSwitch" WHERE id = 'deuda'`
+    await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = NULL, "boletoHasta" = NULL WHERE id = 'lotes'`
     fijarInterruptorDeLotes(null)
   }
 
@@ -450,15 +412,14 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(await qv(lote.B)).toEqual(['3.000', null])
   })
 
-  // ══ Acto 2 · la red de seguridad, a la mitad ════════════════════════════════
+  // ══ Acto 2 · el encendido ══════════════════════════════════════════════════
 
   it('3 · la carga falla a media carga: nada cambia, la memoria sigue apagada y una venta escribe como hoy', async () => {
     await ponerBoleto()
     const boleto = (await filaLotes()).boletoHasta
     const { cargar, interruptores } = conEspia()
     await expect(
-      encenderAlArrancar(prisma, {
-        variables: PIDE,
+      cargarSiYaEsHora(prisma, {
         interruptores,
         antesDeConfirmar: async () => {
           throw new Error('se cayó a media carga')
@@ -469,7 +430,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(cargar).toHaveBeenCalledTimes(1) // sí llegó a cargar…
     expect(await qv(lote.A)).toEqual(['2.000', null]) // …y Postgres lo deshizo entero
     expect(await qv(lote.B)).toEqual(['3.000', null])
-    expect(await filaLotes()).toEqual({ loadedAt: null, boletoHasta: boleto, rescateEn: null })
+    expect(await filaLotes()).toEqual({ loadedAt: null, boletoHasta: boleto })
     expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
 
     // Los escritores siguen como hoy: otra venta toma 1 kg de A por 1 × 10 = $10.0000 y no escribe importe.
@@ -478,43 +439,44 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(await qv(lote.A)).toEqual(['1.000', null])
   })
 
-  it('4 · un rescate, y la tarea atrasada vuelve después: ya no deja boleto, no carga y se arranca apagado', async () => {
-    const inicioAtrasado = await inicioDeLaTarea() // la tarea empezó ANTES del rescate…
-    await rescate()
-    expect(await tarea(inicioAtrasado)).toBe(0) // …y al volver ya no puede escribir el boleto
-    expect((await filaLotes()).boletoHasta).toBeNull()
-
+  it('4 · alguien se arrepiente antes de la hora (quita el boleto): no carga y sigue apagado', async () => {
+    await ponerBoleto(prisma, null)
     const { cargar, interruptores } = conEspia()
-    expect(await encenderAlArrancar(prisma, { variables: PIDE, interruptores })).toEqual([
-      { id: 'lotes', modo: 'apagado', motivo: 'sin-boleto', loadedAt: null },
-    ])
+    expect(await cargarSiYaEsHora(prisma, { interruptores })).toBe(false)
     expect(cargar).not.toHaveBeenCalled()
     expect(await qv(lote.A)).toEqual(['1.000', null])
     expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
   })
 
-  it('5 · rescate y carga a la vez, el rescate primero: la carga espera su candado (pg_locks), no tiene boleto y arranca apagada', async () => {
+  it('5 · alguien se arrepiente justo cuando la carga empieza: la carga lo espera, ya no tiene boleto y no carga', async () => {
     await ponerBoleto()
-    const tomado = compuerta()
+    const quitado = compuerta()
     const soltar = compuerta()
-    const rescatado = rescate({ tomado: tomado.abrir, aparcar: soltar.promesa })
+    const arrepentirse = prisma.$transaction(
+      async tx => {
+        await ponerBoleto(tx, null)
+        quitado.abrir()
+        await soltar.promesa
+      },
+      { timeout: 30_000 },
+    )
     const { cargar, interruptores } = conEspia()
-    let carga: Promise<ModoAlArrancar[]> = Promise.resolve([])
+    let carga: Promise<boolean> = Promise.resolve(true)
     try {
-      await aTiempo(tomado.promesa, 20_000, 'el rescate no tomó el candado')
-      carga = encenderAlArrancar(prisma, { variables: PIDE, interruptores })
-      expect(await hasta(async () => (await esperandoElCandado()) === 1)).toBe(true)
+      await aTiempo(quitado.promesa, 20_000, 'no se quitó el boleto')
+      carga = cargarSiYaEsHora(prisma, { interruptores })
+      expect(await hasta(alguienEspera)).toBe(true)
     } finally {
       soltar.abrir()
     }
-    await rescatado
-    expect(await carga).toEqual([{ id: 'lotes', modo: 'apagado', motivo: 'sin-boleto', loadedAt: null }])
+    await arrepentirse
+    expect(await carga).toBe(false)
     expect(cargar).not.toHaveBeenCalled()
     expect(await qv(lote.A)).toEqual(['1.000', null])
     expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
   })
 
-  it('6 · carga y rescate a la vez, la carga primero: el rescate espera, la carga termina y arranca prendida; un reinicio sin la variable sigue prendido', async () => {
+  it('6 · la carga, con otra instancia en el mismo minuto: carga una sola vez; un proceso nuevo arranca prendido sin recalcular', async () => {
     // Los movimientos de antes de la carga no cuentan para I1 (el importe inicial ya los resume).
     const antes = await prisma.rawMaterialMovement.findMany({
       where: { rawMaterialId: { in: [rmKg, rmD] } },
@@ -532,42 +494,39 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     await ponerBoleto()
     const enElGancho = compuerta()
     const soltar = compuerta()
-    const carga = encenderAlArrancar(prisma, {
-      variables: PIDE,
+    const { cargar, interruptores } = conEspia()
+    const carga = cargarSiYaEsHora(prisma, {
+      interruptores,
       antesDeConfirmar: async () => {
         enElGancho.abrir()
         await soltar.promesa
       },
     })
-    let rescatado: Promise<void> = Promise.resolve()
+    let otra: Promise<boolean> = Promise.resolve(false)
     try {
       await aTiempo(enElGancho.promesa, 20_000, 'la carga no llegó a confirmar')
-      rescatado = rescate()
-      expect(await hasta(async () => (await esperandoElCandado()) === 1)).toBe(true)
+      otra = cargarSiYaEsHora(prisma, { interruptores })
+      expect(await hasta(alguienEspera)).toBe(true)
     } finally {
       soltar.abrir()
     }
-    const modos = await carga
-    await rescatado
+    expect([await carga, await otra]).toEqual([true, true])
+    expect(cargar).toHaveBeenCalledTimes(1)
 
-    expect(modos).toEqual([{ id: 'lotes', modo: 'prendido', motivo: 'cargo', loadedAt: expect.any(Date) }])
     const fila = await filaLotes()
-    expect(fila.loadedAt).toEqual(modos[0].loadedAt)
-    expect(fila.rescateEn!.getTime()).toBeGreaterThanOrEqual(fila.loadedAt!.getTime())
-    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: modos[0].loadedAt })
+    expect(fila).toEqual({ loadedAt: expect.any(Date), boletoHasta: null })
+    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: fila.loadedAt })
     expect(await qv(lote.A)).toEqual(['1.000', esperado[lote.A]])
     expect(await qv(lote.B)).toEqual(['3.000', esperado[lote.B]])
     expect(await qv(lote.D)).toEqual(['0.500', esperado[lote.D]])
     for (const [id, inicial] of Object.entries(esperado)) inicialDe.set(id, N(inicial))
 
-    // Un proceso nuevo, con la variable borrada: no recalcula y arranca prendido.
+    // Un proceso nuevo: no recalcula y arranca prendido.
     fijarInterruptorDeLotes(null)
-    const { cargar, interruptores } = conEspia()
-    expect(await encenderAlArrancar(prisma, { variables: {}, interruptores })).toEqual([
-      { id: 'lotes', modo: 'prendido', motivo: 'ya-cargado', loadedAt: modos[0].loadedAt },
-    ])
-    expect(cargar).not.toHaveBeenCalled()
-    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: modos[0].loadedAt })
+    await fijarModoAlArrancar(prisma, interruptores)
+    expect(await cargarSiYaEsHora(prisma, { interruptores })).toBe(true)
+    expect(cargar).toHaveBeenCalledTimes(1)
+    expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: fila.loadedAt })
     expect(await cuadraI1()).toBe(3)
   })
 

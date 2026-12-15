@@ -5,7 +5,6 @@ import logger from '../../config/logger'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors/AppError'
 import { withSerializableRetry } from '../../utils/serializableRetry'
 import { BatchAllocationOrder, calculateFIFOAllocations, deductStockFIFOInTx, lockWasteBatchesInTx } from '../dashboard/fifoBatch.service'
-import { interruptorDeLotes } from '../inventory/importeDelLote'
 import { adjustInventoryStockInTx } from '../dashboard/productInventory.service'
 import { checkAndCreateLowStockAlert } from '../dashboard/rawMaterial.service'
 import { getUserAccess, hasPermission, UserAccess } from '../access/access.service'
@@ -14,6 +13,7 @@ import { SELECT_FILA_DE_ROL } from '../../lib/permisosDelRol'
 import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 import { isWasteReasonCode, WasteReasonCode, WASTE_REASONS } from './wasteReasons'
 import { WASTE_KEY_PATTERN } from './wasteKey'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 
 const Decimal = Prisma.Decimal.clone({
   precision: 48,
@@ -485,7 +485,7 @@ export async function logWaste<T>(
       let snapshot: Prisma.Decimal | null = null
       const order: BatchAllocationOrder = payload.reasonCode === 'EXPIRED' ? 'FEFO' : 'FIFO'
       // Lotes con importe (hz:77bc0e80:D41): una sola lectura para el costo del reporte y para sus movimientos, que salen con R1.
-      const { prendido } = interruptorDeLotes()
+      const { prendido } = await modoDeLotesEnTx(tx)
 
       if (payload.itemType === 'RAW_MATERIAL') {
         const rows = await tx.$queryRaw<LockedRawMaterial[]>`

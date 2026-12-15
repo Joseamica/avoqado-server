@@ -24,12 +24,8 @@ function archivos(dir: string): string[] {
 const sinComentarios = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Los que validan sin volver a escribir la cantidad: sólo la guardan y la comparan a 3 decimales. Sólo puede encoger. */
-const SIN_REDONDEO: Record<string, string> = {
-  // el conteo del POS sólo guarda `counted` (la columna Decimal(12,3) redondea) y lo compara a 3 decimales (`mismaCantidad` y
-  // `horaDeLaLinea` en stockCountBase.ts); el ajuste se calcula al aplicar, desde lo guardado.
-  'src/services/mobile/inventory.mobile.service.ts': 'sólo guarda y compara a 3 decimales',
-}
+/** Los que validan sin volver a escribir la cantidad. Vacía desde F1b (el conteo ya no valida): sólo puede seguir así. */
+const SIN_REDONDEO: Record<string, string> = {}
 
 /** Las expresiones que `texto` valida (el 2º argumento de cada llamada) y que nunca vuelve a escribir con 3 decimales. */
 function validadasSinRedondeo(texto: string): string[] {
@@ -56,7 +52,7 @@ describe('lotes con importe: la cantidad validada es la que se usa', () => {
   })
 
   it('la lista sólo encoge y nombra archivos que todavía validan sin redondear', () => {
-    expect(Object.keys(SIN_REDONDEO).length).toBeLessThanOrEqual(1)
+    expect(Object.keys(SIN_REDONDEO).length).toBe(0)
     const sobran = Object.keys(SIN_REDONDEO).filter(f => {
       const a = QUE_VALIDAN.find(x => x.f === f)
       return !a || validadasSinRedondeo(a.texto).length === 0
@@ -65,7 +61,7 @@ describe('lotes con importe: la cantidad validada es la que se usa', () => {
   })
 
   it('la guardia ve los llamadores de hoy', () => {
-    expect(QUE_VALIDAN.length).toBeGreaterThanOrEqual(5)
+    expect(QUE_VALIDAN.length).toBeGreaterThanOrEqual(4)
   })
 
   it('control: acepta los dos redondeos de la MISMA expresión y no el de otra', () => {

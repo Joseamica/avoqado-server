@@ -793,6 +793,14 @@ jest.mock('@/utils/prismaClient', () => ({
   default: prismaMock,
 }))
 
+// Lotes con importe (hz:77bc0e80:D41, F1b): el modo se lee en la base con un `$queryRaw` más, que correría la fila de respuestas de cada
+// prueba. Aquí manda la memoria: la prueba que lo necesite prendido llama a `fijarInterruptorDeLotes`. El de verdad se prueba en
+// `cargaDelEncendido.test.ts` y en todas las integraciones de lotes.
+jest.mock('@/services/inventory/modoDeLotes', () => ({
+  __esModule: true,
+  modoDeLotesEnTx: jest.fn(async () => jest.requireActual('@/services/inventory/importeDelLote').interruptorDeLotes()),
+}))
+
 // Mock logger to prevent console noise during tests
 jest.mock('@/config/logger', () => ({
   __esModule: true,

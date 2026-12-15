@@ -31,8 +31,9 @@ import { computePeriodCogsCents } from '@/services/fiscal/cogs.service'
 import { applyCustomerReturnPosting } from '@/services/inventory/inventoryPosting.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
-import { centavos, fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { centavos } from '@/services/inventory/importeDelLote'
 import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(90_000)
@@ -123,10 +124,10 @@ describe('lotes con importe · regresos de un reembolso (T8b, t7)', () => {
   }
 
   beforeEach(async () => {
-    fijarInterruptorDeLotes(CARGA)
+    await ponerModoDeLotes(CARGA)
     await nuevoNegocio()
   })
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     for (const { orgId, venueId: v } of negocios) {
@@ -748,10 +749,10 @@ describe('lotes con importe · regresos de un reembolso (T8b, t7)', () => {
   describe('venta de antes de la carga: la regla de hoy, sin cambios', () => {
     /** Corre el mismo caso en dos negocios gemelos, apagado (hoy) y prendido, y devuelve lo que leyó cada uno. */
     async function hoyYPrendido<T>(caso: (prendido: boolean) => Promise<T>) {
-      fijarInterruptorDeLotes(null)
+      await ponerModoDeLotes(null)
       const hoy = await caso(false)
       await nuevoNegocio()
-      fijarInterruptorDeLotes(CARGA)
+      await ponerModoDeLotes(CARGA)
       const prendido = await caso(true)
       return { hoy, prendido }
     }
@@ -799,9 +800,9 @@ describe('lotes con importe · regresos de un reembolso (T8b, t7)', () => {
     it('🔴 r10 #7: 4 kg por $0.0120, un D33 de 2 kg antes de la carga y otro de 1.8 kg después: $0.0054 y su lote nace en $0.01', async () => {
       const rm = await insumo()
       const { orderId } = await venta({ A: [{ rm, kg: 4, costo: '0.0120' }] })
-      fijarInterruptorDeLotes(null) // el primero, antes de la carga
+      await ponerModoDeLotes(null) // el primero, antes de la carga
       await conRenglon(orderId, await reembolso(orderId), 'A', rm, 2)
-      fijarInterruptorDeLotes(new Date()) // la carga, después de sus salidas: la clase la fija el regreso de antes
+      await ponerModoDeLotes(new Date()) // la carga, después de sus salidas: la clase la fija el regreso de antes
       await conRenglon(orderId, await reembolso(orderId), 'A', rm, 1.8)
 
       const filas = await regresos(rm)
@@ -889,9 +890,9 @@ describe('lotes con importe · regresos de un reembolso (T8b, t7)', () => {
     it('🔴 una venta con un regreso de antes de la carga es de antes aunque descuente después', async () => {
       const rm = await insumo()
       const { orderId, lineas } = await venta({ A: [{ rm, kg: 1, costo: '100' }], B: [] })
-      fijarInterruptorDeLotes(null)
+      await ponerModoDeLotes(null)
       await sinRenglon(await reembolso(orderId), rm, 0.5) // el regreso de antes de la carga
-      fijarInterruptorDeLotes(new Date(Date.now() - DIA)) // la carga, antes de sus salidas
+      await ponerModoDeLotes(new Date(Date.now() - DIA)) // la carga, antes de sus salidas
       await salida(orderId, lineas.B, { rm, kg: 1, costo: '10' })
       await sinRenglon(await reembolso(orderId), rm, 0.5)
       const [deAntes, despues] = await regresos(rm)
