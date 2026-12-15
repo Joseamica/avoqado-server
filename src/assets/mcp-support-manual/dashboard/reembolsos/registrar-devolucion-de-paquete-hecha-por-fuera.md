@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: ad3ec0ec118b08e588b34d3366bc034a3bc44ce0
+sourceRef: 02502bf1a8551dfb44b837771f0d037c68e61970
 keywords:
   - ya se devolvió por fuera
   - devolución por fuera de avoqado
@@ -47,10 +47,11 @@ Pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar com
 
 ## Problemas frecuentes
 
-- «Esta devolución ya se registró · <quién> · <hora>»: ese comprobante ya se anotó; no lo repitas.
+- «Esta devolución ya se registró · <quién> · <hora>»: ese mismo comprobante (el número se compara sin espacios ni signos y en mayúsculas) ya lo anotó esa persona a esa hora; no lo repitas.
 - «Con lo de los paquetes, de este cobro sólo quedan $… para «Lo demás».» o «De la propina quedan $….»: baja el importe a lo que el cobro todavía admite.
 - «A este paquete sólo le quedan $… por devolver.»: el importe del paquete pasa de lo que le queda.
 - «Mientras capturabas se registró otra devolución: revísala.»: cambió la lista de devoluciones del folio; léela y vuelve a intentar.
 - «La clienta acaba de usar una clase: revisa el importe.»: sus clases cambiaron; revisa y vuelve a intentar.
+- «Escribe el número de la devolución o, si el comprobante no lo trae, quién la hizo y cuándo.»: falta el número o la descripción. «Escribe cuánto se devolvió.»: todo está en $0. «De este cobro sólo quedan $… de venta por devolver.» (o «… de propina …» o «… por devolver.»): el importe pasa de lo que le queda al cobro.
 - El botón *Revisar* sigue apagado: falta el número (o la descripción si no trae), o algún importe pasa de su tope, o todo está en $0.
 - Si sale «No supimos si se guardó. Si lo intentas otra vez en esta misma ventana, no se duplica; si la cierras, revisa el folio antes de repetirlo.», reintenta en la misma ventana; si la cerraste, abre la venta y mira si ya se anotó antes de repetir.

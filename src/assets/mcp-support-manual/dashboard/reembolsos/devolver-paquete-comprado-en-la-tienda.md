@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: ad3ec0ec118b08e588b34d3366bc034a3bc44ce0
+sourceRef: 02502bf1a8551dfb44b837771f0d037c68e61970
 keywords:
   - la clienta quiere que le devuelva el paquete
   - devolver paquete
@@ -66,13 +66,15 @@ Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolv
 - «La clienta acaba de usar una clase: revisa el importe.»: cambiaron sus clases mientras tenías la hoja abierta. Revisa el importe que sale ahora y vuelve a tocar.
 - «Mientras capturabas se registró otra devolución: revísala.»: otra persona o la terminal devolvió algo de este folio. Revisa la lista antes de devolver.
 - «A este paquete sólo le quedan $… por devolver.»: el importe pasa de lo que le queda al paquete; baja el importe.
-- «La terminal ya devolvió dinero de este folio: resuélvelo en el caso del folio.»: el folio ya trae el caso «Paquete sin respaldo»; resuélvelo con la guía de retirar un paquete devuelto en la terminal.
-- «Te falta el permiso para devolver efectivo de la caja»: ese destino pide otro permiso; elige otro destino o pídelo a un gerente.
+- «La terminal ya devolvió dinero de este folio: resuélvelo en el caso del folio.»: ya salió dinero del folio y *Devolver paquete* no se puede (tampoco si esta devolución misma lo dejaría sin el dinero del paquete); el folio trae el caso «Paquete sin respaldo»; resuélvelo con la guía de retirar un paquete devuelto en la terminal.
+- «Te falta el permiso para devolver efectivo de la caja» o «Para devolver en efectivo necesitas el permiso «Reembolsar en efectivo un cobro que no fue en efectivo».»: ese destino pide otro permiso; elige otro destino o pídelo a un gerente.
+- «Este cobro no se devuelve así: vuelve a abrir «Devolver paquete» y elige uno de sus destinos.»: cierra la hoja, ábrela otra vez y elige uno de los destinos que ofrece.
+- «Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio.»: Avoqado no devuelve a una tarjeta de la terminal; hazlo en la terminal y retira el paquete.
 - «A los cobros de este paquete ya no les queda nada por devolver.»: no hay dinero por devolver en ningún cobro.
 - «Este paquete todavía no se paga: si ya no lo quiere, quítalo del folio antes de cobrar.»: la venta no está pagada completa y no hay clases ni dinero apartado; quita el paquete de la venta.
 - «Este paquete no tiene clienta: agrega la clienta al folio y vuelve a intentar.»: ponle cliente a la venta.
 - Si en *Compras* sale «Esta compra se pagó en el folio …: devuélvela con «Devolver paquete».», abre la venta con la liga «Tienda · folio …» y sigue estos pasos.
 - Si en *Transacciones* o en el POS sale «Lo del paquete se devuelve desde el panel, con «Devolver paquete». Si ya le devolviste el dinero, regístralo ahí con «Ya se devolvió por fuera».», usa estos pasos. Si sale «Este negocio vende paquetes en la tienda: las devoluciones se hacen desde su venta.», abre la venta y devuelve desde ahí.
-- Si el renglón del paquete trae el aviso «Clases sin entregar» (el paquete ya se pagó, pero algo del folio no cuadra: un descuento, dinero devuelto o la clienta), la clienta todavía no tiene sus clases. Se revisa cada noche y se entrega sólo si desaparece la causa; si el motivo fue dinero devuelto, *El negocio absorbe $…* (en «Paquete sin respaldo») la entrega en ese momento, salvo que el renglón traiga descuento. *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) lo terminan sin dar clases: úsalos sólo si ya no se las van a dar. En esa hoja no sale «Ya usó…» y el botón dice *Devolver $… y retirar el paquete*.
+- Si el renglón del paquete trae el aviso «Clases sin entregar» (el paquete ya se pagó, pero algo del folio no cuadra: un descuento o dinero devuelto), la clienta todavía no tiene sus clases. Se revisa cada noche y se entrega sólo si desaparece la causa; si el motivo fue dinero devuelto, *El negocio absorbe $…* (en «Paquete sin respaldo») la entrega en ese momento, salvo que el renglón traiga descuento. *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) lo terminan sin dar clases: úsalos sólo si ya no se las van a dar. En esa hoja no sale «Ya usó…» y el botón dice *Devolver $… y retirar el paquete*.
 - «El paquete no se cambia: devuélvelo con «Devolver paquete».»: un paquete no entra en un cambio de producto.
 - Si sale «No supimos si se guardó. Si lo intentas otra vez en esta misma ventana, no se duplica; si la cierras, revisa el folio antes de repetirlo.», reintenta en la misma ventana; si la cerraste, abre la venta y mira si el renglón ya dice «Retirado» antes de repetir.

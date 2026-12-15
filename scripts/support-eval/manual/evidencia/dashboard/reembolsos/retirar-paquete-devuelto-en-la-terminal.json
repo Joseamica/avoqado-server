@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0",
+  "sourceRef": "02502bf1a8551dfb44b837771f0d037c68e61970",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -99,7 +99,7 @@
     {
       "ruta": "«Absorber» guarda el faltante visto, con quién y cuándo",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 884
+      "linea": 886
     }
   ],
   "aparato": {

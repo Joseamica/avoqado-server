@@ -8,7 +8,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: ad3ec0ec118b08e588b34d3366bc034a3bc44ce0
+sourceRef: 02502bf1a8551dfb44b837771f0d037c68e61970
 keywords:
   - paquete sin respaldo
   - se devolvió el paquete en la terminal
@@ -41,7 +41,7 @@ En cuanto la terminal devuelve dinero de un folio con paquete, ese folio puede q
 
 ## Cómo se decide
 
-- *Retirar el paquete* no mueve dinero: deja la compra «Reembolsado» y sus clases en 0. Lo que ya usó se queda usado y sus reservas ya hechas se quedan.
+- *Retirar el paquete* no mueve dinero: deja la compra «Reembolsado» y sus clases en 0, y pone en 0 lo que el negocio había absorbido. También sirve para un paquete que nunca se entregó (retenido). Lo que ya usó se queda usado y sus reservas ya hechas se quedan.
 - *El negocio absorbe $…* deja las clases que la clienta ya tiene y anota que el negocio cubre el faltante, con quién lo hizo y cuándo. Si no se le habían entregado por falta de dinero, se le entregan en ese momento (no si el renglón trae descuento). Si después sale más dinero del folio, el faltante pasa de lo absorbido y el caso se abre otra vez.
 - Con varios paquetes en el folio hay un *Retirar el paquete* por paquete.
 - *Ir al paquete* del aviso te lleva a su renglón.
@@ -49,7 +49,7 @@ En cuanto la terminal devuelve dinero de un folio con paquete, ese folio puede q
 ## Problemas frecuentes
 
 - «El faltante cambió: revisa los números.»: otra persona o una devolución tardía cambió el caso. Mira los números nuevos antes de tocar otra vez.
-- «Este folio ya volvió a tener el dinero del paquete»: ya no hace falta nada; el caso se cerró.
+- «Este folio ya volvió a tener el dinero del paquete»: al tocar desde el caso, no se retiró ni se absorbió nada, porque el folio ya recuperó el dinero (por ejemplo, un cobro tardío) y el caso se cerró. Si el paquete estaba sin entregar, sus clases llegan en la revisión de la noche.
 - «La clienta acaba de usar una clase: revisa el importe.»: sus clases cambiaron; revisa cuántas le quedan y vuelve a intentar.
 - Si Soporte de Avoqado te dice «Este caso se resuelve en el folio del negocio», es aquí: el caso no se cierra desde otro lado, lo resuelve el negocio en esta venta.
 - Si la terminal ya no deja devolver (pasó el corte), devuélvelo a saldo a favor desde *Devolver paquete* o pide la devolución a Soporte del procesador y anótala con la guía de registrar una devolución hecha por fuera.

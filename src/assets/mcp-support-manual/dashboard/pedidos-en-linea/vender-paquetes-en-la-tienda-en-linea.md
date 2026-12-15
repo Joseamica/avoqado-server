@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: ad3ec0ec118b08e588b34d3366bc034a3bc44ce0
+sourceRef: 02502bf1a8551dfb44b837771f0d037c68e61970
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -56,10 +56,9 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 - «Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.»: con la tienda en «Pedir y pagar al llegar» el paquete no se agrega. Que lo pida con la tienda abierta o lo compre en la caja.
 - «Este paquete ya no está a la venta.»: lo desactivaron o cambió algo de su ficha; revisa el paso 2.
 - «Compré un paquete en la tienda y no me aparecen mis clases»: primero revisa que su pedido esté pagado completo en la caja; las clases entran cuando queda pagado, y con un abono parcial no entran todavía. En *Paquetes de Créditos* › *Compras* ya debe salir su compra.
-- Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Clases sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento, dinero devuelto o la clienta). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:
-  - Se devolvió dinero del folio: la venta también dice «Paquete sin respaldo · folio …». Si el negocio quiere que la clienta se quede con sus clases, toca *El negocio absorbe $…*: si no se habían entregado por falta de dinero, se le entregan en ese momento (no si el renglón trae descuento). *Retirar el paquete* se las quita para siempre.
+- Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Clases sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento o dinero devuelto). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:
+  - Se devolvió dinero del folio: la venta también dice «Paquete sin respaldo · folio …». Si el negocio quiere que la clienta se quede con sus clases, toca *El negocio absorbe $…*: las clases que estaban sin entregar por falta de dinero se le entregan en ese toque (no si el renglón trae descuento). Si al tocar sale «Este folio ya volvió a tener el dinero del paquete», no se hizo nada y las clases llegan en la revisión de la noche. *Retirar el paquete* se las quita para siempre.
   - Descuento en el renglón del paquete: no se arregla solo y *El negocio absorbe* tampoco las entrega. Devuelve el paquete y véndelo otra vez en el mostrador.
-  - La clienta (el paquete no tiene clienta ligada a la venta): no se arregla solo. El panel pide «agrega la clienta al folio y vuelve a intentar» al devolver, pero no está confirmado que eso entregue sus clases: pide ayuda a Soporte.
 - *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) terminan ese caso sin dar clases: úsalos sólo si la clienta ya no quiere el paquete. *Devolver paquete* no sirve si el dinero ya salió de la venta ni con una tarjeta cobrada en la terminal: ahí se devuelve en la terminal y luego se toca *Retirar el paquete*.
 - Para darle las clases de todos modos con otra venta, el negocio se las vende en *Cobrar* del POS (ANDROID o WINDOWS), donde los paquetes salen como mosaico; el POS pide ligar a la clienta a la venta. Antes, si el folio todavía tiene su dinero, devuélvelo con *Devolver paquete*; si se pagó con tarjeta en la terminal, devuélvelo allá y toca *Retirar el paquete*. Si retiras el paquete sin devolver el dinero y lo vendes otra vez, se lo cobras dos veces.
 - Si en la terminal no ves *Pedidos por pagar* o sale en gris con «Registra tu entrada» o «Abre la caja primero», registra tu entrada o abre la caja; el recuadro sólo sale mientras la tienda esté en «No, entran solos» o haya pedidos vivos. En el POS, «Pedidos en línea» pide el permiso «Ver pedidos» y *Cobrar*, «Procesar pagos».
