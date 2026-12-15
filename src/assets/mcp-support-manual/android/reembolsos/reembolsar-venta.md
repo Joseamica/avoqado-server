@@ -5,6 +5,7 @@ product: android
 category: reembolsos
 task: reembolsar-venta
 requiredPermissions:
+  - payments:pos-section
   - payments:refund
 money: true
 versionMin: 2.25.32

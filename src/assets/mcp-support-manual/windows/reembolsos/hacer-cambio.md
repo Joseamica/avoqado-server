@@ -5,6 +5,7 @@ product: windows
 category: reembolsos
 task: hacer-cambio
 requiredPermissions:
+  - payments:pos-section
   - payments:refund
 money: true
 versionMin: 2.25.32

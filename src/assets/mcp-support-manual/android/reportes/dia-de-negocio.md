@@ -30,7 +30,7 @@ keywords:
 1. En *Más* › *Informes*, bajo los periodos sale «Días de 4:00 a. m. a 4:00 a. m. del día siguiente»: así se cuenta cada día, igual que en el panel.
 2. Una venta de la 1:30 a. m. del sábado cuenta en el viernes. *1D* empieza a las 4:00 a. m.: entre las 12:00 a. m. y las 4:00 a. m. todavía trae la noche anterior.
 3. *1S*, *1M*, *3M*, *1A* y *Personalizado* también van de las 4:00 a. m. del primer día a las 4:00 a. m. del día siguiente al último.
-4. En *Más* › *Cierre del día*, bajo el título sale el día que cierras, por ejemplo «Viernes 4 de diciembre · de 4:00 a. m. a 4:00 a. m.».
+4. Si tu puesto tiene «Caja», en *Más* › *Cierre del día*, bajo el título sale el día que cierras, por ejemplo «Viernes 4 de diciembre · de 4:00 a. m. a 4:00 a. m.».
 5. El *Cierre del día* suma los cobros por la hora en que se hicieron; un cobro hecho sin internet cuenta con la hora del aparato.
 
 ## Problemas frecuentes

@@ -6,10 +6,10 @@
  * las listas guardadas den cada casilla exactamente a esos puestos, y que lo que ya la cubre (su comodín, `*:*`) se mida con el
  * evaluador real y no a ojo.
  */
-import { readFileSync } from 'fs'
+import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { StaffRole } from '@prisma/client'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, resolvePermissions } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, permissionListGrants, resolvePermissions } from '@/lib/permissions'
 import { filaConcede, permisosConocidos } from '@/lib/permisosDelRol'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 
@@ -41,12 +41,14 @@ const loQueConcede = (objetivo: string) =>
   [...new Set([...permisosConocidos(), ...COMODINES, objetivo])].filter(p => filaConcede(MANAGER, exacta([p]) as any, objetivo)).sort()
 
 /**
- * Lo mismo en un CONJUNTO: el evaluador de conjuntos suma las dependencias de cada permiso (`resolvePermissions`), así que un
- * conjunto con `inventory:update` ya lee el inventario aunque no traiga `inventory:read` (Codex r3 #6).
+ * Lo mismo en un CONJUNTO, como lo recibe el POS: el SERVIDOR le manda `resolvePermissions(conjunto)` (UNA vuelta de dependencias,
+ * `resolveStaffVenuePermissions`) y el POS compara nombres y comodines tal cual (`RoleManager.hasVenuePermission`, igual que
+ * `permissionListGrants`). Así un conjunto con `inventory:update` ya lee el inventario (Codex r3 #6), pero no se cuenta una
+ * segunda vuelta que el POS nunca ve (Codex r4 #3: `evaluatePermissionList` sobre la lista ya resuelta expandía dos veces).
  */
 const loQueConcedeEnConjunto = (objetivo: string) =>
   [...new Set([...permisosConocidos(), ...COMODINES, objetivo])]
-    .filter(p => evaluatePermissionList([...resolvePermissions([p])], objetivo))
+    .filter(p => permissionListGrants([...resolvePermissions([p])], objetivo))
     .sort()
 
 /** La sentencia de los conjuntos: de `-- conjuntos` al COMMIT. */
@@ -63,7 +65,7 @@ const bloque = (casilla: string): string => {
   const desde = SQL.indexOf(`-- casilla: ${casilla}\n`)
   if (desde < 0) throw new Error(`la migración no trae el bloque de ${casilla}`)
   const resto = SQL.slice(desde + 1)
-  const hasta = resto.search(/\n-- casilla: |\n-- conjuntos|\nCOMMIT;/)
+  const hasta = resto.search(/\n-- casilla: |\n-- version: |\n-- conjuntos|\nCOMMIT;/)
   return resto.slice(0, hasta)
 }
 const listaDe = (texto: string, re: RegExp): string[][] =>
@@ -86,6 +88,33 @@ describe('casillas de secciones del POS (4c)', () => {
 
   it.each(CASILLAS)('%s: quien hoy entra de fábrica ya lo trae (la dependencia no le quita nada)', casilla => {
     for (const r of QUIEN_ENTRA_HOY[casilla]) for (const d of REQUIERE[casilla]) expect(filaConcede(r, null, d)).toBe(true)
+  })
+
+  /**
+   * Codex 4c r4 #5: una guía del bot cuyo PASO lleva a Ventas, Inventario o Caja del POS (ANDROID y WINDOWS) pide la casilla de esa
+   * sección; si no, a quien se la quitaron le da pasos a una pantalla que ya no le sale, sin el aviso «pide acceso».
+   */
+  describe('guías del bot que llevan a una sección', () => {
+    const MANUAL = join(__dirname, '../../../src/assets/mcp-support-manual')
+    const PASO: Record<string, RegExp> = {
+      'payments:pos-section': /^\d+\.\s+En \*Ventas\*/m,
+      'inventory:pos-section': /^\d+\.\s+En \*Inventario\*/m,
+      'cash-drawer:pos-section': /^\d+\.\s+(En \*Caja\*|.*\*Más\*.*toca \*Caja\*)/m,
+    }
+    const guias = ['android', 'windows'].flatMap(app =>
+      (readdirSync(join(MANUAL, app), { recursive: true }) as string[]).filter(f => f.endsWith('.md')).map(f => join(MANUAL, app, f)),
+    )
+
+    it('hay guías que revisar', () => expect(guias.length).toBeGreaterThan(50))
+
+    it.each(Object.keys(PASO))('%s: toda guía con un paso hacia la sección la pide', casilla => {
+      const sinCasilla = guias.filter(g => {
+        const texto = readFileSync(g, 'utf8')
+        const cabecera = texto.slice(0, texto.indexOf('\n---', 4))
+        return PASO[casilla].test(texto) && !cabecera.includes(`- ${casilla}`)
+      })
+      expect(sinCasilla.map(g => g.slice(MANUAL.length + 1))).toEqual([])
+    })
   })
 
   describe('migración de las listas guardadas', () => {
@@ -123,10 +152,18 @@ describe('casillas de secciones del POS (4c)', () => {
 
     it('Codex r3 #6: un conjunto con «cambiar inventario» y «procesar pagos» ya lee los dos, y la migración lo cuenta', () => {
       const conjunto = [...resolvePermissions(['inventory:update', 'payments:create'])]
-      expect(evaluatePermissionList(conjunto, 'inventory:read')).toBe(true)
-      expect(evaluatePermissionList(conjunto, 'payments:read')).toBe(true)
+      expect(permissionListGrants(conjunto, 'inventory:read')).toBe(true)
+      expect(permissionListGrants(conjunto, 'payments:read')).toBe(true)
       expect(loQueConcedeEnConjunto('inventory:read')).toContain('inventory:update')
       expect(loQueConcedeEnConjunto('payments:read')).toContain('payments:create')
+    })
+
+    it('Codex r4 #3: lo que la migración cuenta como «ya lo trae» es lo que el POS ve, sin una segunda vuelta de dependencias', () => {
+      for (const casilla of CASILLAS)
+        for (const req of REQUIERE[casilla])
+          for (const p of loQueConcedeEnConjunto(req)) expect(permissionListGrants([...resolvePermissions([p])], req)).toBe(true)
+      // «Cancelar vales» sin «Procesar pagos»: el POS no recibe `payments:create`, así que la migración no le marca «Caja».
+      expect(loQueConcedeEnConjunto('payments:create')).not.toContain('area-tickets:cancel')
     })
 
     it('conjuntos: una sola sentencia para las tres casillas, sólo con personas activas y sólo si TODAS entran hoy', () => {
@@ -152,13 +189,25 @@ describe('casillas de secciones del POS (4c)', () => {
 
     it('la hora de la escritura es la real, no la del inicio de la transacción (Codex r2 #7)', () => {
       expect(SQL).not.toMatch(/\bNOW\(\)/)
-      expect(SQL.match(/"updatedAt" = \(clock_timestamp\(\) AT TIME ZONE 'UTC'\)/g)).toHaveLength(4)
+      expect(SQL.match(/"updatedAt" = \(clock_timestamp\(\) AT TIME ZONE 'UTC'\)/g)).toHaveLength(5)
     })
 
     it('sólo toca listas exactas (la base ya no admite heredadas desde la fase 3c)', () => {
       const updates = SQL.match(/UPDATE "VenueRolePermission"[\s\S]*?;/g) ?? []
-      expect(updates).toHaveLength(3)
+      expect(updates).toHaveLength(4)
       for (const u of updates) expect(u).toContain('"exactSince" IS NOT NULL')
+    })
+
+    it('Codex r4 #1: los puestos que un comodín ya cubre también cambian de fecha, así un editor abierto antes recibe el 409', () => {
+      const desde = SQL.indexOf('-- version: ')
+      const v = SQL.slice(desde, SQL.indexOf('-- conjuntos', desde))
+      expect(v).toMatch(/UPDATE "VenueRolePermission"\nSET "updatedAt" = \(clock_timestamp\(\) AT TIME ZONE 'UTC'\)\nWHERE/)
+      expect(v).not.toContain('exactPermissions" = ')
+      // Cubre todo lo que la migración NO toca por estar cubierto por un comodín de la casilla.
+      const comodines = listaDe(v, /"exactPermissions" && ARRAY\[([^\]]+)\]::TEXT\[\]/g)[0]
+      for (const casilla of CASILLAS)
+        for (const p of loQueConcede(casilla).filter(x => x.includes('*') && x !== '*:read' && x !== '*:create'))
+          expect(comodines).toContain(p)
     })
   })
 })
