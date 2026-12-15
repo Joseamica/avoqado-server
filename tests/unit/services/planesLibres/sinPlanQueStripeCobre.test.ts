@@ -83,10 +83,10 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
 
   // Codex b1b r13 #1: las ligas abiertas se cierran ANTES del inventario (completar y expirar se excluyen): una que se paga en ese
   // instante ya aparece en el inventario, o su cierre dice que ya se pagó.
-  it('🔴 cierra las ligas de plan abiertas ANTES de leer el inventario', async () => {
+  it('🔴 con las ligas de plan ya cerradas, vuelve a leer el inventario', async () => {
     mockList.mockResolvedValue({ data: [sesion('cs_plan', { kind: 'PLAN_CHECKOUT' })], has_more: false })
     await exigirQueStripeNoCobreUnPlan(tx, V)
-    expect(mockExpire.mock.invocationCallOrder[0]).toBeLessThan(mockInventario.mock.invocationCallOrder[0])
+    expect(mockExpire.mock.invocationCallOrder[0]).toBeLessThan(mockInventario.mock.invocationCallOrder.at(-1)!)
   })
 
   // Codex b1b r13 #2: una factura de una suscripción sin pagar (también la de un Pro ya cancelado, que la dueña puede pagar desde la
@@ -122,6 +122,45 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
     expect(mockExpire).not.toHaveBeenCalled()
   })
 
+  // Codex b1b r34: la deuda está en el perfil anterior y la liga abierta en el de HOY. Un rechazo no le cierra a la dueña ninguna liga.
+  it('🔴 la deuda del perfil anterior se ve ANTES de cerrar la liga del perfil de hoy', async () => {
+    mockInventario.mockResolvedValue({ ...sinNada, clientes: ['cus_1', 'cus_viejo'] })
+    mockList.mockResolvedValue({ data: [sesion('cs_hoy', { kind: 'PLAN_CHECKOUT' })], has_more: false })
+    mockFacturas.mockImplementation(async (q: { customer: string; status: string }) => ({
+      data: q.customer === 'cus_viejo' && q.status === 'open' ? [{ id: 'in_vieja', subscription: 'sub_cancelado' }] : [],
+      has_more: false,
+    }))
+    await rechaza('FACTURA_SIN_PAGAR')
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  it('🔴 un plan que Stripe todavía cobra se rechaza sin cerrar ligas; uno que se paga mientras se cierran, también se ve', async () => {
+    const conPro = { ...sinNada, vivas: [{ subscriptionId: 'sub_1', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }] }
+    mockList.mockResolvedValue({ data: [sesion('cs_hoy', { kind: 'PLAN_CHECKOUT' })], has_more: false })
+    mockInventario.mockResolvedValue(conPro)
+    await rechaza('PLAN_CLASICO_CON_TARJETA')
+    expect(mockExpire).not.toHaveBeenCalled()
+
+    mockInventario.mockReset().mockResolvedValueOnce(sinNada).mockResolvedValueOnce(conPro)
+    await rechaza('PLAN_CLASICO_CON_TARJETA')
+    expect(mockExpire).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex b1b r34: el borrador de $0 que deja una prueba cancelada no es una deuda.
+  it('una factura de suscripción en $0 no lo impide; con saldo, o sin saber su saldo, sí', async () => {
+    const borrador = (extra: object) =>
+      mockFacturas.mockImplementation(async (q: { status: string }) => ({
+        data: q.status === 'draft' ? [{ id: 'in_0', subscription: 'sub_x', ...extra }] : [],
+        has_more: false,
+      }))
+    borrador({ amount_remaining: 0 })
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V)).resolves.toBeUndefined()
+    borrador({ amount_remaining: 115884 })
+    await rechaza('FACTURA_SIN_PAGAR')
+    borrador({})
+    await rechaza('FACTURA_SIN_PAGAR')
+  })
+
   it('🔴 una liga de plan abierta en el perfil anterior también se cierra, y el inventario se vuelve a leer después', async () => {
     mockInventario.mockResolvedValue({ ...sinNada, clientes: ['cus_1', 'cus_viejo'] })
     mockList.mockImplementation(async (q: { customer: string }) => ({
@@ -134,9 +173,11 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
     expect(mockInventario.mock.invocationCallOrder[1]).toBeGreaterThan(mockExpire.mock.invocationCallOrder[0])
   })
 
-  it('con un solo perfil (lo normal) el inventario se lee una vez', async () => {
+  it('sin ningún perfil de Stripe (lo normal en una demo) el inventario se lee una sola vez', async () => {
+    mockInventario.mockResolvedValue({ ...sinNada, clientes: [] })
     await exigirQueStripeNoCobreUnPlan(tx, V)
     expect(mockInventario).toHaveBeenCalledTimes(1)
+    expect(mockFacturas).not.toHaveBeenCalled()
   })
 
   it('una factura sin suscripción (un cobro suelto) no lo impide; demasiadas para revisar → 503', async () => {

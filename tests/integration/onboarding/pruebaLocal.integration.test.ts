@@ -575,8 +575,8 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(await pruebas(a.venueId)).toHaveLength(0)
   })
 
-  // D8 parada 6 «A»: el ajuste del equipo es de la MISMA transacción que la conversión y la prueba.
-  it('🔴 con más equipo que el tope de la prueba: quien no cabe se apaga junto con la conversión; la dueña se queda', async () => {
+  // D8 parada 12 «A»: el equipo se ajusta al confirmar la conversión, antes de contestarle a la dueña.
+  it('🔴 con más equipo que el tope de la prueba: quien no cabe ya está apagado cuando la conversión contesta; la dueña se queda', async () => {
     const a = await sembrar('TRIAL')
     for (let i = 0; i < 3; i++) {
       const s = await prisma.staff.create({ data: { email: `${unico('mesero')}@example.test`, firstName: 'Mesero', lastName: `${i}` } })

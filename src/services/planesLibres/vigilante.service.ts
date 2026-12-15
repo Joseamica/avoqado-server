@@ -124,8 +124,8 @@ export async function vigilarNegocio(venueId: string, ahora: Date = new Date()):
   // Sin candados primero (como develop): con una cobertura recién perdida, con «Quién se queda» esperando, sin tope o con el equipo
   // dentro, no se abre la transacción.
   const negocio = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, pendingSeatReconciliation: true } })
-  // Codex b1b r16 #3: una demo no se recorta (la conversión con prueba pudo quedar a medias: su prueba ya existe y el negocio sigue en
-  // demo; el reintento de la dueña termina la conversión y su ajuste del equipo).
+  // Una demo no se recorta: su conversión confirma la prueba y el cambio de estado juntos, y después ajusta el equipo; si ese ajuste no
+  // alcanzó a correr, el negocio ya no es demo y lo termina esta pasada (D8 parada 12).
   if (!negocio || DEMO_VENUE_STATUSES.includes(negocio.status)) return false
   const pendiente = negocio.pendingSeatReconciliation as { scheduledFor?: string } | null | undefined
   if ((await perdioCoberturaHaceMenosDeUnDia(prisma, venueId, ahora)) || esperaSuFecha(pendiente, ahora)) return false
