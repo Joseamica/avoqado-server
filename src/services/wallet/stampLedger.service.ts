@@ -909,6 +909,18 @@ async function reintentarSiSeVence<T>(venueId: string, orderId: string, correr: 
 }
 
 /**
+ * hz:3a184f5b:D2: ¿la venta tiene devoluciones y NINGUNA cuenta como devolución (`ventaTieneReembolso`)? Es decir, todo lo devuelto
+ * salió de un Cambio. Sin devoluciones contesta `false`: esta pregunta sólo frena la reversa en el caso del Cambio, nunca en otro.
+ */
+async function soloDevolucionesDelCambio(db: Pick<Prisma.TransactionClient, 'payment'>, venta: { venueId: string; orderId: string }) {
+  if (await ventaTieneReembolso(db, venta)) return false
+  const devoluciones = await db.payment.count({
+    where: { orderId: venta.orderId, venueId: venta.venueId, type: 'REFUND', status: 'COMPLETED' },
+  })
+  return devoluciones > 0
+}
+
+/**
  * Revierte el sello que otorgó una venta que se reembolsó.
  *
  * 🔴 DINERO. Sin esto el cliente avanza en su cartilla por algo que devolvió, y acaba
@@ -965,6 +977,12 @@ export async function reverseStampForOrder(
     where: { venueId, orderId, type: StampEventType.REVERSAL },
   })
   if (yaRevertido > 0) return { reversed: false, stampCardId: otorgado.stampCardId }
+
+  // 🔴 hz:3a184f5b:D2: si TODAS las devoluciones de la venta son de un Cambio (el gemelo del crédito y la diferencia devuelta), el
+  // sello se queda: un Cambio no le quita el sello a la compra original (spec del Cambio §7.7), y sin esto un cambio por algo más
+  // barato se lo quitaba por el efecto que encola la diferencia. Aquí y no en cada quien llama: la terminal, el panel, Uber, el pedido
+  // en línea, el efecto encolado y la lealtad tardía pasan todos por esta función. También cubre los efectos que ya estaban en la cola.
+  if (await soloDevolucionesDelCambio(prisma, { venueId, orderId })) return { reversed: false, stampCardId: otorgado.stampCardId }
 
   const cantidad = otorgado.cantidad
   // El dueño de la cartilla del sello original: con él se forma el candado, igual que en `grantStamp`.

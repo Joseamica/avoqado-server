@@ -70,6 +70,27 @@ describe('reverseStampForOrder', () => {
     prismaMock.stampReward.updateMany.mockResolvedValue({ count: 0 } as any)
   })
 
+  it('🔴 hz:3a184f5b:D2: si la única devolución es la diferencia de un Cambio, el sello se queda', async () => {
+    // 1.ª cuenta: devoluciones que cuentan (`ventaTieneReembolso`, sin el gemelo del crédito ni la diferencia) = 0.
+    // 2.ª cuenta: devoluciones de cualquier tipo = 1 (la diferencia del Cambio).
+    prismaMock.payment.count.mockResolvedValueOnce(0 as any).mockResolvedValueOnce(1 as any)
+
+    const r = await reverseStampForOrder('v1', 'o1')
+
+    expect(r.reversed).toBe(false)
+    expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
+    expect(prismaMock.stampCard.update).not.toHaveBeenCalled()
+    expect(prismaMock.payment.count).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: 'v1', orderId: 'o1', type: 'REFUND' }) }),
+    )
+  })
+
+  it('hz:3a184f5b:D2: con una devolución que cuenta, el sello se va (no se pregunta más)', async () => {
+    prismaMock.payment.count.mockResolvedValueOnce(1 as any)
+    expect((await reverseStampForOrder('v1', 'o1')).reversed).toBe(true)
+    expect(prismaMock.payment.count).toHaveBeenCalledTimes(1)
+  })
+
   it('🔴 revierte el sello SIN borrar el original', async () => {
     const r = await reverseStampForOrder('v1', 'o1')
 

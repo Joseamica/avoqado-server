@@ -38,7 +38,7 @@ jest.mock('@/services/access/basePlan.service', () => ({
 }))
 
 import { earnPoints } from '@/services/dashboard/loyalty.dashboard.service'
-import { grantStamp } from '@/services/wallet/stampLedger.service'
+import { grantStamp, reverseStampForOrder } from '@/services/wallet/stampLedger.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { awardLoyaltyForLateCustomer } from '@/services/shared/loyaltyOnLateCustomer'
@@ -253,6 +253,44 @@ describe('ventaTieneReembolso against a real database: the refunds of an exchang
     expect(result.granted).toBe(granted)
     if (!granted) expect(result.reason).toBe('ORDER_REFUNDED')
     expect(await sellos(orderId, 'EARN')).toBe(granted ? 1 : 0)
+  })
+})
+
+describe('hz:3a184f5b:D2: la reversa del sello (la que encola la diferencia devuelta) respeta el Cambio', () => {
+  it('cambio por algo más barato con la diferencia en efectivo: el sello de la compra original se queda', async () => {
+    const carla = await cliente('Carla')
+    const original = await ventaPendiente(500, carla)
+    expect((await earnPoints(venueId, carla, 500, original.orderId)).pointsEarned).toBe(500)
+    expect(await sellos(original.orderId, 'EARN')).toBe(1)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 300,
+    })
+    await movimiento(original.orderId, -300, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    await movimiento(original.orderId, -200, { type: 'REFUND', processorData: marca(exchangeId, 'DIFFERENCE', original.cobro.id) })
+
+    // Lo que corre el efecto STAMP_REVERSAL que la diferencia devuelta encola.
+    expect((await reverseStampForOrder(venueId, original.orderId)).reversed).toBe(false)
+    expect(await sellos(original.orderId, 'REVERSAL')).toBe(0)
+  })
+
+  it('una devolución normal sí se lleva el sello', async () => {
+    const dani = await cliente('Dani')
+    const venta = await ventaPendiente(500, dani)
+    expect((await earnPoints(venueId, dani, 500, venta.orderId)).pointsEarned).toBe(500)
+    await movimiento(venta.orderId, -100, { type: 'REFUND', processorData: { originalPaymentId: venta.cobro.id } })
+
+    expect((await reverseStampForOrder(venueId, venta.orderId)).reversed).toBe(true)
+    expect(await sellos(venta.orderId, 'REVERSAL')).toBe(1)
   })
 })
 
