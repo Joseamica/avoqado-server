@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.16.0
 sourceRepo: avoqado-tpv
-sourceRef: 7810f438f2fdbe991f425903b941e67a7db20449
+sourceRef: 8782a59a82b19318c3d19421d70479092c41def5
 deviceTested: 2026-11-18
 keywords:
   - abrir caja
@@ -24,6 +24,10 @@ keywords:
   - pin de gerente para abrir caja
   - turnos de caja
   - contar efectivo
+  - cierre pendiente
+  - reembolso rechazado
+  - la caja no termina de cerrar
+  - ya lo vi liberar el cierre
 ---
 
 ## Antes de empezar
@@ -44,6 +48,8 @@ La caja la abren y la cierran los puestos de mesero, cajero, gerente, administra
 ## Problemas frecuentes
 
 - «Caja pendiente de revisión»: toca *Revisar registros pendientes*.
+- «Cierre pendiente» que no termina y arriba «1 reembolso rechazado» (app 2.24.2 o más nueva): toca *Ver detalles* y *Revisar registros pendientes*, y lee el motivo. El reembolso SÍ se hizo: NO lo repitas. Toca *Ya lo vi — liberar el cierre* en cada reembolso y luego *Actualizar / enviar*. Si el motivo dice «Avoqado ya abrió un caso», Avoqado ya lo está revisando con el negocio; si dice «Un gerente debe conciliarlo a mano», que el gerente guarde el *Folio* que sale ahí.
+- Si a un reembolso con «No se pudo registrar» no le sale *Ya lo vi — liberar el cierre*, tu puesto no puede cerrar la caja: que entre alguien que sí pueda. En versiones anteriores a la 2.24.2 el botón no existe: actualiza la terminal.
 - «Cierre guardado en este aparato» con «Pendiente de confirmación. No es un corte definitivo.»: el cierre todavía no se confirma; toca *Listo*.
 - «Tu puesto no puede abrir la caja: un cajero, gerente o el dueño pondrá su PIN» (app 2.22.4 o más nueva): toca *Abrir caja* (o *Abrir nueva caja*), escribe el *Efectivo Inicial* y toca *Abrir caja*; luego alguien que sí pueda abrirla escribe su PIN en «PIN de un gerente» y toca *Autorizar*. El PIN necesita internet.
 - «Tu puesto no puede abrir la caja. Pide a un cajero, gerente o al dueño que entre y la abra»: el negocio tiene apagado el PIN de gerente. Que esa persona entre con su usuario, abra la caja y salga.

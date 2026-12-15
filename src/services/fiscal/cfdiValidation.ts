@@ -60,6 +60,13 @@ export function validateBeforeStamp(input: PreStampInput): ReceptorValidationRes
       reasons.push(`Concepto ${n}: ObjetoImp 02 (sí objeto de impuesto) pero sin impuesto trasladado.`)
     if (it.objetoImp === '01' && it.taxes.length > 0)
       reasons.push(`Concepto ${n}: ObjetoImp 01 (no objeto de impuesto) no debe llevar impuestos.`)
+    // hz:0f68e878:D2: con IVA 8 % (frontera) el SAT exige una clave con la marca «Estímulo Franja Fronteriza» y rechaza 01010101
+    // (CFDI40999) salvo con Público en General, o sea en la global o en su nota.
+    const ochoPorCiento = it.taxes.some(t => !t.withholding && t.type === 'IVA' && t.factor === 'Tasa' && Math.abs(t.rate - 0.08) < 1e-9)
+    if (ochoPorCiento && it.satProductKey?.trim() === '01010101' && !input.isGlobal && !input.relacionadaConGlobal)
+      reasons.push(
+        `Concepto ${n} ("${it.description}") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en el menú y vuelve a facturar.`,
+      )
   })
 
   // Money cuadra al centavo (integer cents): subtotal + tax = total
