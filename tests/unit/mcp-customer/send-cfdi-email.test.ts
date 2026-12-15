@@ -25,6 +25,13 @@ jest.mock('@/services/fiscal/facturaConDevolucion', () => ({
   facturasConNotasPendientes: jest.fn(async () => []),
   contarFacturasConNotasPendientes: jest.fn(async () => 0),
 }))
+// hz:0f68e878:D1 (cambia A PROPÓSITO): `cfdi_status` también cuenta los productos que se facturan con la clave genérica (import perezoso).
+const mockConteoSinClave = jest.fn(async () => new Map<string, number>())
+const mockProductosSinClave = jest.fn(async () => ({ total: 0, enSuFicha: { total: 0, productos: [] }, categorias: [], sugerencia: null }))
+jest.mock('@/services/fiscal/productosSinClaveSat', () => ({
+  conteoSinClaveSatPorSucursal: (...a: unknown[]) => mockConteoSinClave(...(a as [])),
+  productosSinClaveSat: (...a: unknown[]) => mockProductosSinClave(...(a as [])),
+}))
 jest.mock('@/services/fiscal/confirmarContratoDePrecio.service', () => ({
   vistaPreviaContrato: jest.fn(),
   confirmarContratoIvaIncluido: jest.fn(),
@@ -197,6 +204,73 @@ describe('cfdi_status', () => {
 
     expect(mockCfdiFindMany.mock.calls[0][0].select).toMatchObject({ id: true, venueId: true })
     expect(out.recentStamped[0]).toMatchObject({ id: 'c1', venueId: 'v1' })
+  })
+
+  it('hz:0f68e878:D1: con venueId, el detalle de esa sucursal en UNA foto (total, en su ficha, categorías y sugerencia)', async () => {
+    mockCfdiFindMany.mockResolvedValue([])
+    mockProductosSinClave.mockResolvedValueOnce({
+      total: 12,
+      enSuFicha: { total: 2, productos: [{ id: 'p1', nombre: 'Agua' }] },
+      categorias: [{ id: 'c1', nombre: 'Tés', productos: 10 }],
+      sugerencia: { clave: '90101700', descripcion: 'Servicios de cafetería' },
+    } as never)
+
+    const out = parse(await handlers.get('cfdi_status')!({ venueId: 'v1', limit: 5 }, {}))
+
+    // El total sale del MISMO detalle (Codex r5 #2): no se mezcla con otra lectura.
+    expect(mockConteoSinClave).not.toHaveBeenCalled()
+    expect(out.productosConClaveGenerica).toMatchObject({
+      total: 12,
+      porSucursal: [{ venueId: 'v1', total: 12 }],
+      enSuFicha: { total: 2 },
+      categorias: [{ nombre: 'Tés', productos: 10 }],
+      sugerencia: { clave: '90101700' },
+    })
+    // La nota dice la verdad sobre lo que no cuenta (Codex r5 #4).
+    expect(out.productosConClaveGenerica.nota).toMatch(/Pago rápido.*01010101/)
+    expect(out.productosConClaveGenerica.nota).toMatch(/Otro importe.*clave de fábrica del giro/)
+  })
+
+  it('hz:0f68e878:D1: sin venueId, UNA consulta agrupada por sucursal', async () => {
+    mockCfdiFindMany.mockResolvedValue([])
+    mockConteoSinClave.mockResolvedValueOnce(new Map([['v1', 12]]))
+    // Sin venueId, la herramienta sólo lee las sucursales donde la conexión tiene acceso (aquí, v1).
+    scope.perVenueAccess.set('v1', {} as never)
+
+    let out: any
+    try {
+      out = parse(await handlers.get('cfdi_status')!({ limit: 5 }, {}))
+    } finally {
+      scope.perVenueAccess.delete('v1')
+    }
+
+    expect(mockConteoSinClave).toHaveBeenCalledTimes(1)
+    expect(mockProductosSinClave).not.toHaveBeenCalled()
+    expect(out.productosConClaveGenerica).toMatchObject({ total: 12, porSucursal: [{ venueId: 'v1', total: 12 }] })
+  })
+
+  it('hz:0f68e878:D1: si el conteo falla, el estado de las facturas sale igual, sin ese campo (Codex r5 #6)', async () => {
+    mockCfdiFindMany.mockResolvedValue([])
+    mockProductosSinClave.mockRejectedValueOnce(new Error('se cayó la base'))
+
+    const out = parse(await handlers.get('cfdi_status')!({ venueId: 'v1', limit: 5 }, {}))
+
+    expect(out.productosConClaveGenerica).toBeUndefined()
+    expect(out).toHaveProperty('recentStamped')
+  })
+
+  it('hz:0f68e878:D1: el conteo va AL FINAL, después de leer los emisores: no le gasta el plazo a lo que la dueña pidió (Codex r6 #2)', async () => {
+    mockCfdiFindMany.mockResolvedValue([])
+    const emisores = (jest.requireMock('@/utils/prismaClient') as { default: { fiscalEmisor: { findMany: jest.Mock } } }).default
+      .fiscalEmisor.findMany
+    emisores.mockClear()
+
+    await handlers.get('cfdi_status')!({ venueId: 'v1', limit: 5 }, {})
+
+    expect(emisores).toHaveBeenCalled()
+    expect(mockProductosSinClave).toHaveBeenCalledTimes(1)
+    const ultimaLecturaDeEmisores = Math.max(...emisores.mock.invocationCallOrder)
+    expect(mockProductosSinClave.mock.invocationCallOrder[0]).toBeGreaterThan(ultimaLecturaDeEmisores)
   })
 
   // C2 · Tarea 2: una cancelación enviada sin respuesta clara queda EN DUDA (estado derivado). El operador tiene que leerlo, y que no

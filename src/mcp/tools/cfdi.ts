@@ -279,7 +279,7 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
   server.tool(
     'cfdi_status',
-    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, UUID, receptor, amount). STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`). `autofacturaDelTicket`: per RFC, whether the customer can self-invoice from the ticket QR a sale paid WITHOUT a card terminal — `clienteSeFacturaSolo` true/false, or null when it does not apply (the RFC has linked merchants, so each merchant decides, or the venue has several RFCs); `texto` explains it and where to change it.",
+    "CFDI 4.0 (facturación) status across your venues: invoice count by status (STAMPED = timbrada/issued; plus drafts, validation/stamp failures, and cancellations), the total stamped amount, and your most recent issued invoices (folio, UUID, receptor, amount). STAMP_FAILED includes `timbresEnDuda`: the PAC gave no clear answer and may have stamped them — they are NOT rejections, never re-issue them; reconciliation confirms them. `extraccionesPendientes`: sales taken OUT of the global invoice (an extraction credit note was stamped) that are still missing the customer's own invoice — `total` (exact) and `items` (page of `limit`; pass `siguiente` back as `extraccionesCursor` for more): invoice those sales again. `enProceso`: those whose customer invoice is being confirmed with the SAT — never request them again. Pass venueId to focus one venue. `notasDeDevolucionPendientes`: invoices issued for the full amount of a sale that already had refunds, whose AUTOMATIC credit note for some refund is still missing — `total` (exact) and `items` (with their `venueId`; `refundPaymentIds` in fiscal order; pass `siguiente` back as `notasCursor` for more). Check one with `emit_refund_credit_note` (step 1): `automatica.estado` says whether it goes out by itself (`RECUPERANDO`) or needs a person (`REQUIERE_INTERVENCION`). `autofacturaDelTicket`: per RFC, whether the customer can self-invoice from the ticket QR a sale paid WITHOUT a card terminal — `clienteSeFacturaSolo` true/false, or null when it does not apply (the RFC has linked merchants, so each merchant decides, or the venue has several RFCs); `texto` explains it and where to change it. `productosConClaveGenerica`: how many ACTIVE MENU products go out with the generic SAT key 01010101 «No existe en el catálogo» on a customer's own invoice (no key of their own nor of their category in a business type whose factory key is the generic one — a restaurant's is 90101500 —, or 01010101 saved by hand); the global invoice always uses 01010101 and is not what this counts — `total` and `porSucursal`; with venueId, also `enSuFicha` (those with 01010101 written on their own product page, which wins over the category: fixed on each product's page, or on its family's page for a variant such as a size; up to 5 by name), the `categorias` with the most products that inherit it (top 5: fixed once in Menú › Categorías, default SAT key) and the key the venue's business type usually uses (`sugerencia`, only a suggestion: nothing is set automatically). Not counted: sales without products («Pago rápido», invoiced with 01010101), «Otro importe» lines (invoiced with the business type's factory key) and archived or inactive products. Omitted if it could not be read.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
       limit: z
@@ -409,6 +409,41 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
         : []
       const rfcsPorLocal = new Map<string, number>(conteos.map(c => [c.venueId, c._count._all]))
 
+      // hz:0f68e878:D1 (opción C, aditivo): productos del menú que se facturan con la clave genérica. Sin venueId, UNA consulta agrupada
+      // para todas las sucursales del alcance; con venueId, el detalle de esa sucursal (total, en su ficha, categorías y sugerencia del
+      // giro) en una sola foto, para que el total y el detalle cuadren (Codex r5 #2). Es un dato accesorio: si falla, el estado de las
+      // facturas sale igual, sin este campo (Codex r5 #6). Va AL FINAL, después de todas las lecturas de facturas y emisores: si la
+      // petición se queda sin plazo mientras cuenta, ya no hay otra lectura que el freno de la base pueda rechazar (Codex r6 #2).
+      // Import perezoso, como el de arriba.
+      let productosConClaveGenerica: Record<string, unknown> | null = null
+      try {
+        const { conteoSinClaveSatPorSucursal, productosSinClaveSat } = await import('@/services/fiscal/productosSinClaveSat')
+        const nota =
+          'Es la clave de la factura de un cliente; la factura global siempre usa 01010101. Sólo productos activos del menú. No cuenta ventas sin productos («Pago rápido»: salen con 01010101), renglones de «Otro importe» (salen con la clave de fábrica del giro: 01010101, salvo restaurante) ni productos archivados o inactivos (p. ej. de delivery sin ligar). La clave escrita en la ficha de un producto gana a la de su categoría (en una variante, como una talla, se cambia en la ficha de su familia). Nada se pone solo.'
+        if (venueId) {
+          const d = await productosSinClaveSat(venueId)
+          productosConClaveGenerica = {
+            total: d.total,
+            porSucursal: [{ venueId, total: d.total }],
+            enSuFicha: d.enSuFicha,
+            categorias: d.categorias,
+            sugerencia: d.sugerencia,
+            nota,
+          }
+        } else {
+          const porSucursal = await conteoSinClaveSatPorSucursal(cfdiVenueIds)
+          productosConClaveGenerica = {
+            total: [...porSucursal.values()].reduce((a, n) => a + n, 0),
+            porSucursal: [...porSucursal].map(([vId, total]) => ({ venueId: vId, total })),
+            nota,
+          }
+        }
+      } catch (err) {
+        logger.warn('[mcp] cfdi_status: no se pudo contar los productos con la clave genérica; sale sin ese dato', {
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+
       const ahora = new Date()
       return text({
         venuesInScope: cfdiVenueIds.length,
@@ -464,6 +499,8 @@ export function registerCfdiTools(server: McpServer, scope: McpScope) {
               }
             : {}),
         },
+        // hz:0f68e878:D1 (aditivo): productos activos del menú que se facturan con 01010101 (no sale si su lectura falló).
+        ...(productosConClaveGenerica ? { productosConClaveGenerica } : {}),
         // F6 (aditivo): las notas de crédito automáticas que faltan, por factura.
         notasDeDevolucionPendientes: {
           total: totalConNotas,
