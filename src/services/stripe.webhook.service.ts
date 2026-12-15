@@ -38,7 +38,7 @@ import socketManager from '../communication/sockets'
 import { tokenBudgetService } from './dashboard/token-budget.service'
 import { OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { fulfillPurchase as fulfillCreditPackPurchase } from './dashboard/creditPack.public.service'
-import { executeSeatReconciliation, reactivateSeatCapDeactivated } from './dashboard/seatReconciliation.service'
+import { executeSeatReconciliation } from './dashboard/seatReconciliation.service'
 
 // A purchase in one of these will never deliver (nor settle the team). REQUIRES_REVIEW is not one: the sweep keeps retrying
 // it, so it can still deliver and settle with the checkout choice.
@@ -85,31 +85,6 @@ async function runSeatReconciliation(venueId: string, subscriptionId: string): P
       error: error instanceof Error ? error.message : 'Unknown error',
     })
     throw error
-  }
-}
-
-/**
- * Re-activate the StaffVenue rows the Free-tier seat cap previously deactivated, AFTER a venue
- * RE-UPGRADES to a paid base plan (PLAN_PRO / PLAN_PREMIUM → unlimited seats). Idempotent, a
- * no-op when nothing was cap-deactivated, and (unlike {@link runSeatReconciliation}) it
- * NEVER throws — a reactivation failure must not fail the webhook (the plan activation already
- * succeeded); it's logged and the operation is re-runnable on the next delivery or manually.
- * Call ONLY for base-plan (paid tier) activations, never add-ons.
- */
-async function runSeatReactivationSafely(venueId: string): Promise<void> {
-  try {
-    const reactivated = await reactivateSeatCapDeactivated(venueId)
-    if (reactivated > 0) {
-      logger.info('🪑 Webhook: reactivated seat-cap-deactivated seats on re-upgrade to paid plan', {
-        venueId,
-        reactivated,
-      })
-    }
-  } catch (error) {
-    logger.error('🪑 Webhook: failed to reactivate seat-cap-deactivated seats (non-fatal)', {
-      venueId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
   }
 }
 
@@ -212,13 +187,11 @@ const esFilaDePlan = (venueFeature: { feature: { code: string } }) =>
   (PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)
 
 /**
- * Un plan que se acaba de conceder devuelve los asientos que el tope Gratis había apagado y avisa a la pantalla.
- * 🔴 SÓLO con un plan concedido de verdad (11ª auditoría): devolver asientos por un plan que no se concedió es regalar lo
- * que no se pagó.
+ * Un plan que se acaba de conceder avisa a la pantalla. 🔴 SÓLO con un plan concedido de verdad (11ª auditoría). Ya no prende
+ * a quien el tope Gratis apagó: eso lo decide la dueña con «Volver a activarlas» en Equipo (hz:4f44541a:D13, rumbo B).
  */
 async function avisarPlanConcedido(result: FulfillPlanCheckoutResult | null): Promise<boolean> {
   if (!result) return false
-  await runSeatReactivationSafely(result.venueId)
   if (socketManager.getServer()) {
     socketManager.broadcastToVenue(result.venueId, 'subscription.activated' as any, {
       featureId: result.featureId,
@@ -405,12 +378,8 @@ export async function handleSubscriptionUpdated(subscription: Stripe.Subscriptio
         })
       }
 
-      // 🪑 Free→Paid RE-UPGRADE: a base plan just became active again. Reactivate every seat the
-      // Free-tier cap previously deactivated (paid = unlimited). Base-plan only (never add-ons);
-      // no-op when nothing was cap-deactivated.
-      if ((PAID_PLAN_TIER_CODES as readonly string[]).includes(venueFeature.feature.code)) {
-        await runSeatReactivationSafely(venueFeature.venueId)
-      }
+      // 🪑 Free→Paid RE-UPGRADE brings nobody back by itself: the owner does, with «Volver a activarlas» in Equipo
+      // (hz:4f44541a:D13, rumbo B).
       return true
 
     case 'trialing':

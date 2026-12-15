@@ -317,7 +317,14 @@ export function registerCustomerTools(server: McpServer, scope: McpScope) {
       try {
         // `performedBy: scope.staffId` — sin esto, createCustomer no puede atribuir el
         // ConsentEvent a nadie (mismo patrón que decideCustomerApprovalFromDashboard abajo).
-        const created = await createCustomer(venueId, { firstName, lastName, email, phone, notes, tags, marketingConsent }, scope.staffId)
+        // hz:a3cf9914:D28: el servicio ya escribe la bitácora del alta con quién la hizo; aquí el renglón es el del MCP (abajo,
+        // esperado y con su procedencia), así que se le pide que no escriba el suyo: saldrían dos altas al filtrar por empleado.
+        const created = await createCustomer(
+          venueId,
+          { firstName, lastName, email, phone, notes, tags, marketingConsent },
+          scope.staffId,
+          { sinBitacora: true },
+        )
         // 🔴 `consentWarning` viaja cuando marketingConsent:true se pidió pero el venue no
         // tiene aviso de privacidad registrado (Task 5) — el customer SÍ se crea, pero el
         // consentimiento no se pudo capturar. Descartarlo aquí (como hacía antes de esta
