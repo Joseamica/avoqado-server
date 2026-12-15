@@ -410,7 +410,7 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       prismaMock.staffVenue.findMany.mockResolvedValue([
         { id: 'sv-a', venueId: VENUE_A, active: true, pin: '1292', role: 'WAITER', venue: { name: 'BAE CANDILES' } },
       ] as any)
-      prismaMock.staffVenue.update.mockResolvedValue({ id: 'sv-a' } as any)
+      prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 } as any)
 
       const res = await request(server)
         .patch(`/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/venues`)
@@ -419,7 +419,7 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
 
       expect(res.status).toBe(200)
       expect(res.body.data.removed).toBe(1)
-      expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
+      expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ data: { active: false, pin: null, deactivatedBySeatCap: false } }),
       )
     })
