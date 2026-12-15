@@ -7,6 +7,7 @@
 import { randomUUID } from 'crypto'
 import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
+import * as seatCap from '@/services/access/seatCap.service'
 import { grantVenueAccessForOrg } from '@/services/organization-dashboard/orgVenueAccess.service'
 
 const tag = `d4tope${randomUUID().slice(0, 8)}`
@@ -115,4 +116,16 @@ it('1 de 2 y llega 1 → pasa', async () => {
 it('sucursal exenta (cliente de antes del tope): entra aunque ya haya 2', async () => {
   await dar(v.exenta, [{ quien: 'nueva', pin: '5303' }])
   expect(await activas(v.exenta)).toBe(3)
+})
+
+it('🔴 cuenta por la MISMA conexión que el candado (hz:fcd47470:D2)', async () => {
+  const candado = jest.spyOn(seatCap, 'lockSeatCap')
+  const conteo = jest.spyOn(seatCap, 'canAddSeat')
+  try {
+    await dar(v.exenta, [{ quien: 'cajero', pin: '5377' }])
+    expect(conteo).toHaveBeenCalledWith(v.exenta, { db: candado.mock.calls[0][0] })
+  } finally {
+    candado.mockRestore()
+    conteo.mockRestore()
+  }
 })
