@@ -129,7 +129,7 @@ describe('D5 · paquete con una clase que no acepta paquetes (integración, base
   it('en la caja, la lista dice qué clase impide venderlo', async () => {
     await yogaAcepta(false)
     const enCaja = (await getCreditPacks(venueId)).find(p => p.id === pack.id)!
-    expect(clasesQueNoAceptanPaquetes(enCaja.items)).toEqual([yoga.name])
+    expect(clasesQueNoAceptanPaquetes(enCaja.items)).toEqual(['Yoga'])
   })
 
   it('🔴 la entrega SIN foto (caja vieja que ya cobró) se entrega igual: nunca se rechaza después de cobrar (Codex D5 r1 #1)', async () => {
