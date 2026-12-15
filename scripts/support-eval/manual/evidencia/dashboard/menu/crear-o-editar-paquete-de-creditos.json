@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "df0e5e22e7e4ddda94e20d3ec1e3ed709be36dff",
+  "sourceRef": "41aea29fd6735f149ba9e85e564968044e8068e4",
   "version": "main",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 347,
+      "linea": 353,
       "cita": "{t('actions.create')}"
     },
     {
@@ -259,13 +259,13 @@
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 304,
+      "linea": 310,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 309,
+      "linea": 315,
       "cita": "<DropdownMenuItem onClick={() => openEdit(row.original.id)} className=\"cursor-pointer\">"
     },
     {
@@ -289,7 +289,7 @@
     {
       "permiso": "creditPacks:create",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 344
+      "linea": 350
     },
     {
       "permiso": "creditPacks:create",
@@ -299,7 +299,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 308
+      "linea": 314
     },
     {
       "permiso": "creditPacks:update",
@@ -523,7 +523,7 @@
     {
       "ruta": "Problema: al pasar el mouse dice cuál y cómo arreglarlo",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 275
+      "linea": 278
     },
     {
       "ruta": "Problema: texto del detalle (incluye la clase borrada)",
@@ -548,7 +548,7 @@
     {
       "ruta": "Problema: «Sólo en caja» si una clase no está disponible",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 280
+      "linea": 283
     },
     {
       "ruta": "Problema: texto «Sólo en caja»",
