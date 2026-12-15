@@ -380,6 +380,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     canChooseRefundMethod: sePuedeEscogerComoDevolver(cobroParaDevolver),
     // Aditivo (tarjetas de regalo, 1a): la devolución de este cobro regresa al saldo de la tarjeta (las apps 1b lo dicen así).
     refundToGiftCardBalance: isGiftCardTenderKind(payment.tenderType?.systemKind),
+    // Aditivo (hz:d97109a2:D1): la marca de la lista, para que el detalle y la reimpresión digan «Tarjeta de regalo», no «Otro».
+    esSaldoDeTarjeta: isGiftCardTenderKind(payment.tenderType?.systemKind),
     // Aditivo (saldo a favor, spec §5.5): ¿la cajera puede escoger «Saldo a favor»? Si no, el POS lo pinta en gris con `reason`.
     storeCreditOption: opcionDeSaldoAFavor(cobroParaDevolver),
     // Aditivo: en la devolución a saldo, a quién se abonó (reimpresión del ticket).
