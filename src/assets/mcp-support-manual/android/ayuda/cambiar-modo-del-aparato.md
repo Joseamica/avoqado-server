@@ -8,7 +8,7 @@ requiredPermissions:
   - tpv-terminal:settings
 versionMin: 2.25.80
 sourceRepo: avoqado-android
-sourceRef: b07edf2fad599fe127d2444a1a269634f48ee32e
+sourceRef: 1a36b66083d7d69e2942bf0cb1d0202f13253f9e
 deviceTested: 2026-12-14
 keywords:
   - cambiar modo
@@ -39,7 +39,7 @@ Está en todos los planes. Cualquiera puede abrir la lista de modos, pero cambia
 ## Problemas frecuentes
 
 - Si sale en rojo «Tu usuario no tiene permiso para cambiar el modo de esta caja. Pide a alguien con permiso que entre con su usuario.», el negocio tiene apagado el *PIN de gerente*: alguien con permiso entra con *Cambiar usuario* (en *Más*) y lo cambia.
-- Si sale «Ese código tampoco tiene este permiso», el código es de alguien sin el permiso (de fábrica, un gerente no lo tiene): pide el de un administrador o del dueño.
+- Si sale «Ese código no autoriza «cambiar los ajustes de esta terminal»» (en versiones anteriores, «Ese código tampoco tiene este permiso»), el código es de alguien sin el permiso (de fábrica, un gerente no lo tiene): pide el de un administrador o del dueño.
 - Si tenías una venta a medias en *Cobrar*, se borra al cambiar de modo: cóbrala o toca *Guardar carrito* antes.
 - Sin internet, quien tiene el permiso cambia el modo igual (se guarda en este aparato). El código de un encargado sí necesita internet: sale «Necesitas conexión para pedir autorización» y el modo no cambia. Tampoco se puede usar *Cambiar usuario* sin internet; espera a que vuelva la conexión.
 - Al activar reservas en *Más* › *Reservaciones*, la caja pasa a *Citas* sólo si tu usuario puede cambiar el modo; si no, las reservas se activan igual, sale *Calendario* y el modo se queda.

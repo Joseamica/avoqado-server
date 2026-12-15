@@ -1,9 +1,15 @@
-import { StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { canAssignRole } from '@/lib/permissions'
-import { grantVenueAccessBatch, listVenueAccessCandidates, type VenueAccessGrant } from '@/services/dashboard/venue-access.service'
+import {
+  grantVenueAccessBatch,
+  listVenueAccessCandidates,
+  type PrepararAccesos,
+  type VenueAccessGrant,
+} from '@/services/dashboard/venue-access.service'
+import { pinQueConserva } from '@/services/organization-dashboard/pinQueConserva'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
-import { ForbiddenError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 
 /**
  * Org-scoped wrappers around the venue-access service. Every venue touched by an
@@ -20,6 +26,66 @@ async function assertVenueInOrg(venueId: string, orgId: string) {
 }
 
 /**
+ * «Conserva su PIN» (hz:c2c36bfb:D1): a quien va sin PIN escrito se le deja el suyo, sin que el número viaje al panel. Todo se lee y
+ * se escribe en la misma transacción y con candado, en el orden de los demás (sucursales → membresías → fichas): si soporte traslada
+ * la sucursal, o alguien cambia ese PIN o da de baja a la persona a la vez, uno espera al otro y nunca se copia un valor viejo.
+ * La sucursal va con FOR KEY SHARE: choca con el traslado (FOR UPDATE) y no con sus cambios de diario, como el ajuste de cupos,
+ * que toma las fichas primero (Codex r1 #5).
+ */
+const conservarSuPin =
+  (orgId: string, venueId: string, sourceVenueId?: string): PrepararAccesos =>
+  async (tx, grants) => {
+    const sedes = [...new Set([venueId, ...(sourceVenueId ? [sourceVenueId] : [])])]
+    const suyas = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "Venue" WHERE id IN (${Prisma.join(sedes)}) AND "organizationId" = ${orgId} ORDER BY id FOR KEY SHARE`
+    if (suyas.length !== sedes.length) throw new ForbiddenError('La sucursal no pertenece a esta organización')
+
+    const ids = grants.filter(g => !g.pin).map(g => g.staffId)
+    if (ids.length === 0) return grants
+    const miembros = await tx.$queryRaw<Array<{ staffId: string }>>`
+      SELECT "staffId" FROM "StaffOrganization" WHERE "organizationId" = ${orgId} AND "staffId" IN (${Prisma.join(ids)})
+      ORDER BY "staffId" FOR SHARE`
+    const fichas = await tx.$queryRaw<
+      Array<{ staffId: string; venueId: string; pin: string | null; active: boolean; suspendida: boolean }>
+    >`
+      SELECT sv."staffId", sv."venueId", sv.pin, sv.active, sv."deactivatedBySeatCap" AS suspendida FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
+      WHERE sv."staffId" IN (${Prisma.join(ids)}) AND v."organizationId" = ${orgId}
+      ORDER BY sv.id FOR UPDATE OF sv`
+    const personas = await tx.staff.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, firstName: true, lastName: true },
+      take: ids.length,
+    })
+    const nombres = new Map(personas.map(p => [p.id, `${p.firstName} ${p.lastName}`.trim()]))
+
+    const conservados = grants
+      .filter(g => !g.pin)
+      .map((g): VenueAccessGrant => {
+        const nombre = nombres.get(g.staffId) || 'Esta persona'
+        const { keepsPin, pin } = pinQueConserva(
+          fichas.filter(f => f.staffId === g.staffId),
+          venueId,
+          sourceVenueId,
+        )
+        if (keepsPin === 'SEVERAL') {
+          throw new BadRequestError(`${nombre} usa un PIN distinto en cada sucursal. Escríbele el que va a usar aquí.`)
+        }
+        if (g.keepPin && keepsPin === 'NO') throw new ConflictError(`${nombre} ya no tiene un PIN que conservar. Escríbele uno.`)
+        return { staffId: g.staffId, role: g.role, pin, ...(keepsPin === 'YES' ? { conservaElPinDe: nombre } : {}) }
+      })
+    // Quien no tenía ficha en el destino la estrena AQUÍ, con `create`: si otro se la crea a la vez, choca (P2002), la transacción se
+    // repite y entonces ya se ve su PIN. Con el puro upsert se lo pisaba (Codex r1 #1).
+    const conFicha = new Set(fichas.filter(f => f.venueId === venueId).map(f => f.staffId))
+    const nuevas = conservados.filter(g => !conFicha.has(g.staffId) && miembros.some(m => m.staffId === g.staffId))
+    if (nuevas.length) await tx.staffVenue.createMany({ data: nuevas.map(g => ({ staffId: g.staffId, venueId, role: g.role })) })
+    // Orden: quien se queda con el de ahí (`pin` sin tocar), quien lo trae de otra sucursal y, al final, los ESCRITOS. Así el que llega
+    // no le quita el número a alguien suspendido que vuelve en el mismo lote (Codex r2 #1), y si uno escrito choca el aviso es el
+    // genérico, que no confirma de quién es.
+    const seQuedan = conservados.filter(g => g.pin === undefined)
+    return [...seQuedan, ...conservados.filter(g => g.pin !== undefined), ...grants.filter(g => g.pin)]
+  }
+
+/**
  * `callerRole`: el de quien pide, leído de la BASE (la ruta lo saca como el cambio de rol de la organización). Sin él cuenta como
  * DUEÑO. Nadie da un puesto mayor al suyo: una fila SUPERADMIN activa da acceso a TODA la plataforma (checkPermission), y esta
  * ruta aceptaba cualquier puesto, así que un dueño se lo podía dar a sí mismo (hz:4f44541a:D1, Codex r1 #1).
@@ -30,6 +96,7 @@ export async function grantVenueAccessForOrg(
   grants: VenueAccessGrant[],
   actor: TerminalActor,
   callerRole: StaffRole = StaffRole.OWNER,
+  sourceVenueId?: string,
 ) {
   if (grants.some(g => !canAssignRole(callerRole, g.role))) {
     throw new ForbiddenError('No puedes dar un puesto mayor al tuyo.')
@@ -50,7 +117,7 @@ export async function grantVenueAccessForOrg(
     if (superadmin) throw new ForbiddenError('No puedes cambiar el acceso de alguien con un rol mayor al tuyo.')
   }
   await assertVenueInOrg(venueId, orgId)
-  return grantVenueAccessBatch(venueId, grants, actor)
+  return grantVenueAccessBatch(venueId, grants, actor, conservarSuPin(orgId, venueId, sourceVenueId))
 }
 
 export async function listVenueAccessCandidatesForOrg(orgId: string, venueId: string, sourceVenueId?: string) {

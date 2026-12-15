@@ -1000,7 +1000,12 @@ export async function buildReservationSpecs(
   return [...aggregated.values()]
 }
 
-async function lockAndValidateReservations(tx: Prisma.TransactionClient, venueId: string, specs: ReservationSpec[]): Promise<void> {
+async function lockAndValidateReservations(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  specs: ReservationSpec[],
+  exigirExistencia: boolean,
+): Promise<void> {
   const targets = [...new Map(specs.map(spec => [`${spec.inventoryKind}:${spec.inventoryId}`, spec])).values()].sort((a, b) =>
     `${a.inventoryKind}:${a.inventoryId}`.localeCompare(`${b.inventoryKind}:${b.inventoryId}`),
   )
@@ -1023,6 +1028,7 @@ async function lockAndValidateReservations(tx: Prisma.TransactionClient, venueId
     if (rows.length !== 1) {
       throw domainError(409, 'AREA_TICKET_INVENTORY_MISSING', `No se encontró inventario para "${target.label}".`)
     }
+    if (!exigirExistencia) continue
 
     const requested = specs
       .filter(spec => spec.inventoryKind === target.inventoryKind && spec.inventoryId === target.inventoryId)
@@ -1108,10 +1114,10 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
   if (isExternal) assertExternalRouteIssuable(snapshots)
   const snapshotHash = canonicalSnapshotHash('MXN', snapshots)
   const total = new Prisma.Decimal(subtotal).sub(itemDiscountTotal)
-  const reservationSpecs =
-    settings.inventoryReservationMode === AreaTicketInventoryReservationMode.HOLD_AVAILABLE_STOCK
-      ? await buildReservationSpecs(venueId, input.lines, snapshots)
-      : []
+  // Caja externa: emitir = consumir (enmienda E3), también con «Consumir al pagar» (NONE, el default): Avoqado nunca ve ese cobro y sin
+  // esto el inventario no bajaba nunca (hz:090f52b0:D3). Sólo «Reservar al emitir» exige existencia; si no, queda en negativo (D14, D16).
+  const exigirExistencia = settings.inventoryReservationMode === AreaTicketInventoryReservationMode.HOLD_AVAILABLE_STOCK
+  const reservationSpecs = isExternal || exigirExistencia ? await buildReservationSpecs(venueId, input.lines, snapshots) : []
   const expiresAt =
     settings.ticketExpiryPolicy === 'FIXED_DURATION' && settings.ticketExpiryMinutes
       ? new Date(Date.now() + settings.ticketExpiryMinutes * 60_000)
@@ -1121,10 +1127,12 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
   for (let collisionAttempt = 0; collisionAttempt < 5; collisionAttempt++) {
     const code = generateOpaqueCode(9)
     try {
-      created = await prisma.$transaction(
+      // Dos vales a la vez del mismo inventario chocan (40001), o se traban con una venta normal, que toma el lote antes que el insumo
+      // (40P01): se repite completa. Lo que sale de aquí sale de su retorno.
+      created = await withSerializableRetry(
         async tx => {
           if (reservationSpecs.length > 0) {
-            await lockAndValidateReservations(tx, venueId, reservationSpecs)
+            await lockAndValidateReservations(tx, venueId, reservationSpecs, exigirExistencia)
           }
           const ticket = await tx.areaTicket.create({
             data: {
@@ -1203,6 +1211,7 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
                 ticket.id,
                 reservationSpecs.map(spec => ({ ...spec, areaTicketLineId: createdLines[spec.lineIndex].id })),
                 staffId ?? undefined,
+                !exigirExistencia,
               )
             } else {
               await tx.areaTicketInventoryReservation.createMany({
@@ -1219,21 +1228,21 @@ export async function issueAreaTicket(venueId: string, input: IssueAreaTicketInp
           }
           return tx.areaTicket.findUniqueOrThrow({ where: { id: ticket.id }, include: ticketInclude })
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        { timeoutMs: 5_000, reintentarInterbloqueo: true, etiqueta: 'issueAreaTicket' },
       )
       break
     } catch (error: any) {
-      if (error?.code === 'P2002') {
-        const winner = await prisma.areaTicket.findUnique({
-          where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
-          include: ticketInclude,
-        })
-        if (winner) {
-          assertIssueIdempotencyMatch(winner, input.lines)
-          return mapTicket(winner)
-        }
-        continue
+      // Otro envío con esta misma llave ganó: se devuelve su vale, venga el choque como venga. Con la última pieza el que pierde no
+      // llega a la llave única (P2002): en su reintento ve la existencia que el ganador ya se llevó (Codex D3 r1 #2).
+      const winner = await prisma.areaTicket.findUnique({
+        where: { venueId_idempotencyKey: { venueId, idempotencyKey } },
+        include: ticketInclude,
+      })
+      if (winner) {
+        assertIssueIdempotencyMatch(winner, input.lines)
+        return mapTicket(winner)
       }
+      if (error?.code === 'P2002') continue
       throw error
     }
   }
@@ -3328,15 +3337,23 @@ async function consumeQuantityReservation(
   staffId?: string,
 ) {
   const updated = await tx.$queryRaw<
-    Array<{ id: string; currentStock: Prisma.Decimal; previousStock: Prisma.Decimal; unitCost: Prisma.Decimal | null }>
+    Array<{
+      id: string
+      productId: string
+      productName: string | null
+      currentStock: Prisma.Decimal
+      previousStock: Prisma.Decimal
+      unitCost: Prisma.Decimal | null
+    }>
   >`
     UPDATE "Inventory"
     SET "currentStock" = "currentStock" - ${reservation.quantityBaseUnits},
         "updatedAt" = NOW()
     WHERE id = ${reservation.inventoryId}
       AND "venueId" = ${venueId}
-    RETURNING id, "currentStock", ("currentStock" + ${reservation.quantityBaseUnits}) AS "previousStock",
-      (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost"
+    RETURNING id, "productId", "currentStock", ("currentStock" + ${reservation.quantityBaseUnits}) AS "previousStock",
+      (SELECT p.cost FROM "Product" p WHERE p.id = "Inventory"."productId") AS "unitCost",
+      (SELECT p.name FROM "Product" p WHERE p.id = "Inventory"."productId") AS "productName"
   `
   // D16 (hz:ddfcd1d0:D16): se resta aunque ya no alcance y queda en negativo, como una venta normal desde el 12-ago. Sólo falla si
   // la fila del inventario ya no existe.
@@ -3364,7 +3381,13 @@ async function consumeQuantityReservation(
       consumedAt: new Date(),
     },
   })
-  return { movementId: movement.id, orderId }
+  const saldo = {
+    productId: updated[0].productId,
+    productName: updated[0].productName,
+    previousStock: new Prisma.Decimal(updated[0].previousStock).toNumber(),
+    newStock: new Prisma.Decimal(updated[0].currentStock).toNumber(),
+  }
+  return { movementId: movement.id, orderId, saldo }
 }
 
 /**
@@ -3378,8 +3401,9 @@ async function consumeRawMaterialReservation(
   venueId: string,
   reservation: any,
   staffId?: string,
-  // D14 (founder, 2-dic: «Sí, que reste»): sólo la LIQUIDACIÓN de una venta ya cobrada. Lo que los lotes no cubren se resta igual,
-  // sin lote, y el insumo queda en negativo. La emisión externa (consumo al emitir) sigue estricta.
+  // D14 (founder, 2-dic: «Sí, que reste»): la LIQUIDACIÓN de una venta ya cobrada, y la emisión de un vale que cobra otra caja con
+  // «Consumir al pagar» (hz:090f52b0:D3). Lo que los lotes no cubren se resta igual, sin lote, y el insumo queda en negativo. Con
+  // «Reservar al emitir» la emisión externa sigue estricta.
   faltanteEnNegativo = false,
 ) {
   const materials = await tx.$queryRaw<
@@ -3893,7 +3917,9 @@ async function consumeReservationsAtIssue(
   venueId: string,
   ticketId: string,
   specs: Array<ReservationSpec & { areaTicketLineId: string }>,
-  staffId?: string,
+  staffId: string | undefined,
+  // Con «Consumir al pagar» nadie revisó existencia: lo que no alcanza se resta igual (hz:090f52b0:D3).
+  faltanteEnNegativo: boolean,
 ): Promise<void> {
   for (const spec of specs) {
     const reservation = await tx.areaTicketInventoryReservation.create({
@@ -3913,9 +3939,18 @@ async function consumeReservationsAtIssue(
       // — los dos son cuids `string`. El vale queda ligado al movimiento por
       // `reservation.id` (el `reference`, igual que en la ruta nativa), que es el
       // vínculo correcto.
-      await consumeQuantityReservation(tx, venueId, reservation, null, staffId)
+      const { saldo } = await consumeQuantityReservation(tx, venueId, reservation, null, staffId)
+      if (saldo.newStock < 0) {
+        const { productId, ...data } = saldo
+        await anotarExistenciaEnNegativo(tx, {
+          venueId,
+          staffId,
+          productId,
+          data: { ...data, areaTicketId: ticketId, quantitySold: spec.quantityBaseUnits.toNumber() },
+        })
+      }
     } else {
-      await consumeRawMaterialReservation(tx, venueId, reservation, staffId)
+      await consumeRawMaterialReservation(tx, venueId, reservation, staffId, faltanteEnNegativo)
     }
   }
 }

@@ -12,18 +12,20 @@ featureCode: LOYALTY_PROGRAM
 gateKind: FEATURE
 versionMin: 2.25.13
 sourceRepo: avoqado-android
-sourceRef: 843c15ae06bf68dd0d9c755525a9971e701052b7
+sourceRef: 1a36b66083d7d69e2942bf0cb1d0202f13253f9e
 keywords:
   - ajustar sellos
   - corregir sellos
   - tarjeta de sellos
   - agregar sellos a mano
   - lealtad
+  - candado en ajustar sellos
+  - pide código para ajustar sellos
 ---
 
 ## Antes de empezar
 
-La *Tarjeta de sellos* sale en la ficha del cliente cuando el negocio tiene su programa de sellos y su plan incluye la lealtad. *Ajustar sellos* sólo aparece con el permiso de ajustar la lealtad. Si *Clientes* no sale en *Más*, lo escondieron en *Personalizar menú* de este aparato.
+La *Tarjeta de sellos* sale en la ficha del cliente cuando el negocio tiene su programa de sellos y su plan incluye la lealtad. *Ajustar sellos* aparece con el permiso de ajustar la lealtad. Si no lo tienes y el negocio tiene prendido el *PIN de gerente*, el botón sale con un candado y, al tocarlo, pide el código de un encargado que sí tenga ese permiso (en versiones anteriores, sin el permiso el botón no aparecía). Si *Clientes* no sale en *Más*, lo escondieron en *Personalizar menú* de este aparato.
 
 ## Pasos
 
@@ -36,8 +38,11 @@ La *Tarjeta de sellos* sale en la ficha del cliente cuando el negocio tiene su p
 
 - Si el total llega al máximo, la tarjeta se completa: el cliente gana su premio y empieza una tarjeta nueva en 0.
 - Si sale «Los sellos de este cliente cambiaron mientras tanto…», revisa el total nuevo y vuelve a ajustar.
+- Si sale «Ese código no autoriza «ajustar los puntos o sellos de un cliente»», el código es de alguien que tampoco tiene ese permiso: pide el de otro encargado.
+- Si al tocar *Guardar* vuelve a pedir el código, pasaron más de 45 segundos desde que se autorizó: que el encargado lo teclee otra vez; lo que escribiste no se pierde. Si cancelan el teclado, queda en gris «Se necesita autorización» y *Guardar* lo vuelve a pedir.
 
 ## Sin internet
 
 - Si aparece «Sin conexión: los sellos se ajustan con internet» en la ficha, la tarjeta no se pudo leer: vuelve a abrir al cliente cuando regrese la red.
 - Si aparece dentro de *Ajustar sellos*, no se pudo confirmar si el ajuste quedó. No repitas el ajuste: una persona de soporte tiene que revisarlo.
+- Si en el teclado del código sale «Necesitas conexión para pedir autorización», no hay red: la autorización necesita internet.
