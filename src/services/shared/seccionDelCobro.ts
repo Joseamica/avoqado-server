@@ -54,11 +54,13 @@ const NOMBRE_DEL_METODO: Record<string, string> = {
 }
 
 // El mismo nombre que `deliveryTenderLabel` (`deliveryTenderProvisioning.service.ts`); copiado para que esta pieza siga pura.
-const NOMBRE_DE_LA_PLATAFORMA: Record<string, string> = {
+// La tarjeta de otra terminal, como el botón del POS y el detalle de la venta (`order.mobile.service.ts`).
+const NOMBRE_DE_LA_FUENTE: Record<string, string> = {
   UBER_EATS: 'Uber Eats',
   RAPPI: 'Rappi',
   DIDI_FOOD: 'DiDi Food',
   DELIVERECT: 'Deliverect',
+  'Tarjeta (terminal externa)': 'Tarjeta (otra terminal)',
 }
 
 const texto = (v: string | null | undefined) => (v && v.trim() ? v.trim() : null)
@@ -70,7 +72,7 @@ const nombrePropio = (f: ConNombre) => {
   const fuente = texto(f.externalSource)
   return (
     texto(f.tenderTypeName) ??
-    NOMBRE_DE_LA_PLATAFORMA[fuente ?? ''] ??
+    NOMBRE_DE_LA_FUENTE[fuente ?? ''] ??
     texto(f.tenderLabel) ??
     (fuente && !NO_ES_NOMBRE.has(fuente) ? fuente : null)
   )

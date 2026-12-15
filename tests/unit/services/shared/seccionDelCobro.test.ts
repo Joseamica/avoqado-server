@@ -83,6 +83,14 @@ describe('seccionDelCobro', () => {
     )
   })
 
+  it('la tarjeta de otra terminal sale como el botón que tocó la cajera, también su devolución (visto en el aparato, 15-dic)', () => {
+    const cobro = { method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', externalSource: 'Tarjeta (terminal externa)' }
+    const esperado = { seccion: 'OTRAS', etiqueta: 'Tarjeta (otra terminal)' }
+    expect(seccionDelCobro(fila(cobro))).toEqual(esperado)
+    const original = { ...clip, externalSource: 'Tarjeta (terminal externa)' }
+    expect(seccionDelCobro(fila({ type: 'REFUND', method: 'OTHER', fundsFlow: 'EXTERNAL_RECORDED', original }))).toEqual(esperado)
+  })
+
   it('la devolución de Uber (copia el tipo de pago, sin etiqueta ni externalSource) sale como Uber Eats', () => {
     const devolucion = fila({
       type: 'REFUND',
@@ -130,9 +138,9 @@ describe('seccionDelCobro', () => {
       const liga = { method: 'CREDIT_CARD', ecommerceMerchantId: 'e1', tenderLabel: null, externalSource: null, tenderTypeName: null }
       expect(seccionDelCobro(fila({ type: 'REFUND', original: liga })).seccion).toBe('AVOQADO')
       // Devuelta con otro medio registrado (transferencia a mano): no la deposita Avoqado, aunque el cobro fuera en línea.
-      expect(seccionDelCobro(fila({ type: 'REFUND', method: 'BANK_TRANSFER', fundsFlow: 'EXTERNAL_RECORDED', original: liga })).seccion).toBe(
-        'OTRAS',
-      )
+      expect(
+        seccionDelCobro(fila({ type: 'REFUND', method: 'BANK_TRANSFER', fundsFlow: 'EXTERNAL_RECORDED', original: liga })).seccion,
+      ).toBe('OTRAS')
       // Sólo una devolución lo toma del original: un cobro con «original» no.
       expect(seccionDelCobro(fila({ original: liga })).seccion).toBe('OTRAS')
     })
