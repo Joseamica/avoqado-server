@@ -199,7 +199,8 @@ export async function autofacturaController(req: Request<{ accessKey: string }>,
       } catch {
         internos = reasons
       }
-      const fiscal = reasons.filter(r => internos.includes(r) || /no coincide con lo cobrado/i.test(r))
+      // El descuadre se reconoce por el principio de su texto: un motivo de concepto lleva el nombre del producto (hz:0f68e878:D2).
+      const fiscal = reasons.filter(r => internos.includes(r) || /^El total de la factura\b.* no coincide con lo cobrado/i.test(r))
       if (fiscal.length > 0) {
         logger.info('[cfdi.public] autofactura rechazada por bloqueo fiscal', {
           orderId: order.id,
