@@ -41,7 +41,8 @@ const texto = (v: unknown, tope = 64) => (typeof v === 'string' && v.trim() !== 
  * Codex r2 #1: tal cual llegó, como lo guarda el caso del saldo (`refundData.authorizationNumber ?? null`), para que los dos caminos den
  * la MISMA llave aunque el valor traiga espacios.
  */
-const talCual = (v: unknown): string | null => (v == null ? null : typeof v === 'string' ? v : String(v))
+const talCual = (v: unknown): string | null =>
+  typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : null // Codex r3 #1: un objeto no se convierte
 
 /** Lo que pone la Nexgo en la autorización: no es un dato del banco con el que se pueda buscar la operación (Codex r2 #3). */
 const esMarcaDeLaNexgo = (v: unknown) => typeof v === 'string' && v.trim().toUpperCase() === 'ANGELPAY_SDK'
@@ -76,6 +77,8 @@ export async function abrirCasoSiLaTerminalYaDevolvio(e: EnvioRechazado): Promis
           type: true,
           orderId: true,
           merchantAccountId: true,
+          authorizationNumber: true,
+          referenceNumber: true,
           order: { select: { orderNumber: true } },
         },
       })
@@ -85,13 +88,15 @@ export async function abrirCasoSiLaTerminalYaDevolvio(e: EnvioRechazado): Promis
     // Codex r2 #2: una tarjeta histórica sin `fundsFlow` cuenta como de Avoqado para los reportes aunque se haya anotado a mano; si
     // tampoco tiene comerciante, no pasó por una terminal.
     if (cobro.fundsFlow == null && cobro.merchantAccountId == null) return false
-  } else {
-    // Sin cobro no se sabe con qué se pagó: hace falta algo con qué buscarla en el procesador (Codex r2 #3). La marca de la Nexgo sola
-    // no alcanza; con su referencia, sí.
-    const conQueBuscar =
-      texto(b.referenceNumber) != null || (texto(b.authorizationNumber) != null && !esMarcaDeLaNexgo(b.authorizationNumber))
-    if (!conQueBuscar) return false
   }
+  // Hace falta algo con qué buscarla en el procesador (Codex r2 #3 y r3 #2): la referencia o una autorización del envío que no sea la
+  // marca de la Nexgo, o la autorización o la referencia del cobro encontrado.
+  const conQueBuscar =
+    texto(b.referenceNumber) != null ||
+    (texto(b.authorizationNumber) != null && !esMarcaDeLaNexgo(b.authorizationNumber)) ||
+    texto(cobro?.authorizationNumber) != null ||
+    texto(cobro?.referenceNumber) != null
+  if (!conQueBuscar) return false
 
   const cents = esCantidadPositivaEnCentavos(b.amount) ? (b.amount as number) : null
   const caso = casoDeReembolsoRechazado({

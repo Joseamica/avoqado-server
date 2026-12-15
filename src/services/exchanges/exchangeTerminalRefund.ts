@@ -403,11 +403,20 @@ export interface ReembolsoRechazado {
   staffId: string | null
 }
 
+/** Codex r3 #1: un monto que llegó como objeto (p. ej. con una llave «toString») no debe tumbar el caso con un 500 eterno. */
+function textoSeguro(v: unknown): string {
+  try {
+    return typeof v === 'string' ? v : (JSON.stringify(v) ?? String(v))
+  } catch {
+    return '?'
+  }
+}
+
 export function casoDeReembolsoRechazado(d: ReembolsoRechazado): CasoNuevo {
   const monto = d.terminalRefundCents == null ? null : (d.terminalRefundCents / 100).toFixed(2)
   return {
     category: CATEGORIA_DEVOLUCION_SIN_REGISTRAR,
-    key: llaveDeDevolucionSinRegistrar({ ...d, terminalRefundCents: d.terminalRefundCents ?? String(d.montoTalCualLlego) }),
+    key: llaveDeDevolucionSinRegistrar({ ...d, terminalRefundCents: d.terminalRefundCents ?? textoSeguro(d.montoTalCualLlego) }),
     venueId: d.venueId,
     amount: monto,
     expectedState: {
@@ -426,7 +435,7 @@ export function casoDeReembolsoRechazado(d: ReembolsoRechazado): CasoNuevo {
       estadoDelCobro: d.cobro.status,
       tipoDelCobro: d.cobro.type,
       terminalRefundCents: d.terminalRefundCents,
-      montoTalCualLlego: d.terminalRefundCents == null ? String(d.montoTalCualLlego).slice(0, 40) : undefined,
+      montoTalCualLlego: d.terminalRefundCents == null ? textoSeguro(d.montoTalCualLlego).slice(0, 40) : undefined,
       rechazo: { status: d.rechazo.status, code: d.rechazo.code },
       llaveDeLaTerminal: d.llaveDelCliente,
       authorizationNumber: d.authorizationNumber,

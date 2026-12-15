@@ -280,9 +280,35 @@ describe('hz:ac5a6c53:D1 · el rechazo definitivo de la terminal que ya devolvi�
     expect(await casos(s)).toHaveLength(1)
   })
 
-  it('con el cobro de tarjeta de Avoqado, la marca de la Nexgo sola basta (como en el saldo): el cobro trae con qué buscarla', async () => {
+  it('Codex r3 #2: la marca de la Nexgo sola y un cobro sin autorización ni referencia: sin caso (nada con qué buscarla)', async () => {
     const s = await seed()
-    await prisma.payment.update({ where: { id: s.payments[0].id }, data: { status: 'FAILED' } })
+    await prisma.payment.update({
+      where: { id: s.payments[0].id },
+      data: { status: 'FAILED', authorizationNumber: null, referenceNumber: null },
+    })
+
+    const r = await terminal(s, envio(s, { referenceNumber: '' }))
+
+    expect(r.status).toBe(400)
+    expect(r.body.message).not.toMatch(/abrió un caso/)
+    expect(await casos(s)).toHaveLength(0)
+  })
+
+  it('Codex r3 #1: un monto y una autorización que llegan como objeto no tumban el caso (400 + el aviso, no un 500 eterno)', async () => {
+    const s = await seed()
+
+    const r = await terminal(s, envio(s, { amount: { toString: 1 }, authorizationNumber: { toString: 1 } }))
+
+    expect(r.status).toBe(400)
+    expect(r.body.message).toMatch(AVISO)
+    const [caso, ...mas] = await casos(s)
+    expect(mas).toHaveLength(0)
+    expect(caso.observedState).toMatchObject({ authorizationNumber: null, terminalRefundCents: null, montoTalCualLlego: '{"toString":1}' })
+  })
+
+  it('con el cobro de tarjeta de Avoqado, la marca de la Nexgo sola basta si el cobro trae su referencia (como en el saldo)', async () => {
+    const s = await seed()
+    await prisma.payment.update({ where: { id: s.payments[0].id }, data: { status: 'FAILED', referenceNumber: 'REF-VENTA-1' } })
 
     const r = await terminal(s, envio(s, { referenceNumber: '' }))
 
