@@ -16,7 +16,7 @@ import * as goalResolutionService from '../../services/dashboard/commission/goal
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { PIN_TAPADO } from '../../services/dashboard/team.dashboard.service'
 import prisma from '../../utils/prismaClient'
-import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { isDeadlockError, withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole } from '@prisma/client'
 import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
@@ -1126,12 +1126,15 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
     }
 
     // hz:c2c36bfb:D2: todo en una transacción, con el aviso de PIN repetido diciendo el NOMBRE de la sucursal (nunca su clave).
-    // - Las sucursales se leen DENTRO, con candado (FOR KEY SHARE, como «Dar acceso»): si soporte traslada una a otra organización a
-    //   media operación, aquí no se toca nada suyo (Codex r1 #5).
-    // - El PIN es único por sucursal también entre fichas dadas de baja (@@unique([venueId, pin])): el de una persona de BAJA ya no
-    //   sirve y se libera, como en «Dar acceso» (D12); antes chocaba con la llave y salía un 500. El de alguien SUSPENDIDO POR EL
-    //   PLAN no: volverá con él al reactivarse, así que cuenta como ocupado (Codex r1 #2).
-    // - Un interbloqueo con «Dar acceso» se reintenta (Codex r1 #3); dos a la vez con el mismo PIN → 409 con el nombre (#4).
+    // - Se apartan (FOR KEY SHARE, como «Dar acceso») sólo las sucursales donde se va a escribir, las de esta persona: si soporte
+    //   traslada una a otra organización a media operación, aquí no se toca nada suyo (Codex r1 #5), y el traslado de OTRA sucursal
+    //   no hace esperar a este guardado (r2 #4).
+    // - Si el PIN está ACTIVO en cualquier sucursal de la organización → 409 (como siempre).
+    // - En las sucursales de esta persona (las únicas donde choca la llave @@unique([venueId, pin])): el PIN de alguien de BAJA ya no
+    //   sirve y se libera, como en «Dar acceso» (D12); antes era un 500. El de alguien SUSPENDIDO POR EL PLAN no: volverá con él al
+    //   reactivarse, así que cuenta como ocupado (r1 #2); en otra sucursal no estorba (r2 #2).
+    // - Un interbloqueo con «Dar acceso» se reintenta (r1 #3); dos a la vez con el mismo PIN → 409 con el nombre (r1 #4, r2 #3); si
+    //   aun así no se pudo, 503 «intenta de nuevo», nunca un 500.
     const choque = (venueId?: string) => Object.assign(new Error('PIN_EN_USO'), { venueId })
     let orgVenues: Array<{ id: string; name: string }> = []
     let liberados: string[] = []
@@ -1140,23 +1143,21 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
       result = await withDeadlockRetry(
         async tx => {
           liberados = []
-          orgVenues = await tx.$queryRaw<Array<{ id: string; name: string }>>`
-            SELECT id, name FROM "Venue" WHERE "organizationId" = ${orgId} ORDER BY id FOR KEY SHARE`
-          const orgVenueIds = orgVenues.map(v => v.id)
-          if (orgVenueIds.length === 0) return { count: 0 }
+          orgVenues = await tx.venue.findMany({ where: { organizationId: orgId }, select: { id: true, name: true } })
+          const suyas = (
+            await tx.$queryRaw<Array<{ id: string }>>`
+              SELECT v.id FROM "Venue" v
+              WHERE v."organizationId" = ${orgId} AND v.id IN (SELECT "venueId" FROM "StaffVenue" WHERE "staffId" = ${staffId})
+              ORDER BY v.id FOR KEY SHARE`
+          ).map(v => v.id)
           const ocupan = await tx.staffVenue.findMany({
-            where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId } },
+            where: { venueId: { in: orgVenues.map(v => v.id) }, pin, staffId: { not: staffId } },
             select: { id: true, venueId: true, active: true, deactivatedBySeatCap: true },
-            take: orgVenueIds.length, // uno por sucursal a lo más (llave única venueId + pin)
+            take: orgVenues.length, // uno por sucursal a lo más (llave única venueId + pin)
           })
-          const enUsoReal = ocupan.find(f => f.active || f.deactivatedBySeatCap)
-          if (enUsoReal) throw choque(enUsoReal.venueId)
-          const suyas = await tx.staffVenue.findMany({
-            where: { staffId, venueId: { in: orgVenueIds } },
-            select: { venueId: true },
-            take: orgVenueIds.length,
-          })
-          for (const f of ocupan.filter(o => suyas.some(x => x.venueId === o.venueId))) {
+          const enUso = ocupan.find(f => f.active || (f.deactivatedBySeatCap && suyas.includes(f.venueId)))
+          if (enUso) throw choque(enUso.venueId)
+          for (const f of ocupan.filter(o => suyas.includes(o.venueId))) {
             const { count } = await tx.staffVenue.updateMany({
               where: { id: f.id, active: false, deactivatedBySeatCap: false, pin },
               data: { pin: null },
@@ -1168,18 +1169,24 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
           // 🔴 Sólo toca las filas que YA existen: si la persona todavía no está asignada a la
           // sucursal donde va a usar la terminal, esto escribe en CERO filas. El orden correcto
           // es asignar la sucursal primero y el PIN después.
-          return tx.staffVenue.updateMany({ where: { staffId, venueId: { in: orgVenueIds } }, data: { pin } })
+          if (suyas.length === 0) return { count: 0 }
+          return tx.staffVenue.updateMany({ where: { staffId, venueId: { in: suyas } }, data: { pin } })
         },
         { etiqueta: 'pin-de-la-org' },
       )
     } catch (e: any) {
+      if (e?.code === 'P2028' || isDeadlockError(e)) {
+        return res
+          .status(503)
+          .json({ success: false, error: 'busy', message: 'No se pudo guardar el PIN en este momento. Intenta de nuevo.' })
+      }
       if (e?.message !== 'PIN_EN_USO' && e?.code !== 'P2002') throw e
-      // P2002: otra persona guardó el mismo PIN en ese instante; se busca dónde para decir el nombre.
+      // P2002: otra persona guardó el mismo PIN en ese instante; se busca a quien lo tiene ACTIVO para decir dónde.
       const venueId: string | undefined =
         e?.venueId ??
         (
           await prisma.staffVenue.findFirst({
-            where: { venueId: { in: orgVenues.map(v => v.id) }, pin, staffId: { not: staffId } },
+            where: { venueId: { in: orgVenues.map(v => v.id) }, pin, staffId: { not: staffId }, active: true },
             select: { venueId: true },
           })
         )?.venueId

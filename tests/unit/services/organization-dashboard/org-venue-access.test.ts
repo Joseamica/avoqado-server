@@ -8,6 +8,10 @@ jest.mock('@/utils/prismaClient', () => ({
   default: { venue: { findFirst: jest.fn() }, staff: { findFirst: jest.fn() } },
 }))
 jest.mock('@/services/dashboard/venue-access.service')
+jest.mock('@/services/access/seatCap.service', () => ({
+  ...jest.requireActual('@/services/access/seatCap.service'),
+  getVenueSeatCap: jest.fn(async () => null),
+}))
 
 const m = prisma as unknown as { venue: { findFirst: jest.Mock }; staff: { findFirst: jest.Mock } }
 const grantBatch = venueAccess.grantVenueAccessBatch as jest.Mock

@@ -1,4 +1,4 @@
-import { Prisma, StaffRole } from '@prisma/client'
+import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { canAssignRole } from '@/lib/permissions'
 import {
@@ -10,7 +10,7 @@ import {
 import { pinQueConserva } from '@/services/organization-dashboard/pinQueConserva'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
-import { canAddSeat, lockSeatCap, SEAT_CAP_REACHED_CODE } from '@/services/access/seatCap.service'
+import { getVenueSeatCap, lockSeatCap, SEAT_CAP_REACHED_CODE } from '@/services/access/seatCap.service'
 
 /**
  * Org-scoped wrappers around the venue-access service. Every venue touched by an
@@ -28,23 +28,36 @@ async function assertVenueInOrg(venueId: string, orgId: string) {
 
 /**
  * Tope de usuarios del plan (hz:c2c36bfb:D4): cada persona que queda ACTIVA en la sucursal y hoy no lo está ocupa un lugar, como al
- * invitar o al dar sucursales. Con el candado del tope, en el orden de los demás (membresía → tope → fichas). Quien ya está activo
- * (cambio de puesto o de PIN) no cuenta, y soporte (SUPERADMIN) nunca. Si no caben todos, 403 SEAT_CAP_REACHED y no se da ninguno.
+ * invitar o al dar sucursales. Quien ya está activo (cambio de puesto o de PIN) no cuenta, y soporte (SUPERADMIN) nunca. Si no caben
+ * todos, 403 SEAT_CAP_REACHED y no se da ninguno.
+ * - `cap` (cuántos lugares da el plan) se lee ANTES de la transacción: así no se pide otra conexión con una ya apartada (Codex r1 #6).
+ * - Con el candado del tope, se apartan (FOR UPDATE) las fichas de esas personas en TODA la organización y por id, el mismo orden que
+ *   «conservar PIN»: una baja a la vez no deja pasar del tope (r1 #1) y dos «Dar acceso» de la misma persona no se traban (r2 #1).
+ * - El conteo usa los mismos criterios que `getActiveSeatCount` y `getPendingInvitationCount`, por la transacción.
  */
-async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, grants: VenueAccessGrant[]) {
+async function respetarElTope(
+  tx: Prisma.TransactionClient,
+  orgId: string,
+  venueId: string,
+  grants: VenueAccessGrant[],
+  cap: number | null,
+) {
+  if (cap === null) return // sin tope (exenta, Pro, Premium, contrato)
   await lockSeatCap(tx, [venueId])
-  // FOR UPDATE (Codex r1 #1): quien cuenta como «ya ocupa un lugar» no puede darse de baja hasta que esto termine; si no, el lote
-  // la reactivaría sin contarla y la sucursal quedaría sobre el tope.
-  const ocupan = await tx.$queryRaw<Array<{ staffId: string }>>`
-    SELECT "staffId" FROM "StaffVenue"
-    WHERE "venueId" = ${venueId} AND "staffId" IN (${Prisma.join(grants.map(g => g.staffId))})
-      AND active = true AND role <> 'SUPERADMIN'
-    ORDER BY id FOR UPDATE`
-  const nuevos = grants.filter(g => g.role !== StaffRole.SUPERADMIN && !ocupan.some(f => f.staffId === g.staffId)).length
+  const fichas = await tx.$queryRaw<Array<{ staffId: string; venueId: string; active: boolean; role: StaffRole }>>`
+    SELECT sv."staffId", sv."venueId", sv.active, sv.role FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
+    WHERE v."organizationId" = ${orgId} AND sv."staffId" IN (${Prisma.join(grants.map(g => g.staffId))})
+    ORDER BY sv.id FOR UPDATE OF sv`
+  const yaOcupa = (staffId: string) =>
+    fichas.some(f => f.staffId === staffId && f.venueId === venueId && f.active && f.role !== StaffRole.SUPERADMIN)
+  const nuevos = grants.filter(g => g.role !== StaffRole.SUPERADMIN && !yaOcupa(g.staffId)).length
   if (!nuevos) return
-  // `canAddSeat` y no el de lote: aquí llegan VARIAS personas a UNA sucursal, y el tope se compara contra todas juntas.
-  const { cap, current } = await canAddSeat(venueId)
-  if (cap === null || current + nuevos <= cap) return
+  const activas = await tx.staffVenue.count({ where: { venueId, active: true, role: { not: StaffRole.SUPERADMIN } } })
+  const pendientes = await tx.invitation.count({
+    where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() }, role: { not: StaffRole.SUPERADMIN } },
+  })
+  const current = activas + pendientes
+  if (current + nuevos <= cap) return
   const libres = Math.max(cap - current, 0)
   throw new ForbiddenError(
     libres === 0
@@ -62,7 +75,7 @@ async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, gra
  * que toma las fichas primero (Codex r1 #5).
  */
 const conservarSuPin =
-  (orgId: string, venueId: string, sourceVenueId?: string): PrepararAccesos =>
+  (orgId: string, venueId: string, sourceVenueId: string | undefined, cap: number | null): PrepararAccesos =>
   async (tx, grants) => {
     const sedes = [...new Set([venueId, ...(sourceVenueId ? [sourceVenueId] : [])])]
     const suyas = await tx.$queryRaw<Array<{ id: string }>>`
@@ -72,7 +85,7 @@ const conservarSuPin =
     const miembros = await tx.$queryRaw<Array<{ staffId: string }>>`
       SELECT "staffId" FROM "StaffOrganization" WHERE "organizationId" = ${orgId} AND "staffId" IN (${Prisma.join(grants.map(g => g.staffId))})
       ORDER BY "staffId" FOR SHARE`
-    await respetarElTope(tx, venueId, grants)
+    await respetarElTope(tx, orgId, venueId, grants, cap)
 
     const ids = grants.filter(g => !g.pin).map(g => g.staffId)
     if (ids.length === 0) return grants
@@ -148,7 +161,8 @@ export async function grantVenueAccessForOrg(
     if (superadmin) throw new ForbiddenError('No puedes cambiar el acceso de alguien con un rol mayor al tuyo.')
   }
   await assertVenueInOrg(venueId, orgId)
-  return grantVenueAccessBatch(venueId, grants, actor, conservarSuPin(orgId, venueId, sourceVenueId))
+  const cap = await getVenueSeatCap(venueId) // fuera de la transacción (Codex r1 #6)
+  return grantVenueAccessBatch(venueId, grants, actor, conservarSuPin(orgId, venueId, sourceVenueId, cap))
 }
 
 export async function listVenueAccessCandidatesForOrg(orgId: string, venueId: string, sourceVenueId?: string) {
