@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-12-14
+lastVerified: 2026-12-15
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - editar-venue-local
@@ -27,6 +27,8 @@ keywords:
   - subí el logo y no cambió
   - el logo no se guardó
   - quité el logo y sigue saliendo
+  - cancelé y se quedó el logo nuevo
+  - la portada no se guardó
 ---
 
 ## Antes de empezar
@@ -41,13 +43,13 @@ Usa imágenes limpias, con buena resolución y sin texto pequeño que se pierda 
 2. Revisa nombre del local, dirección, ciudad, teléfono, correo y cualquier dato fiscal u operativo disponible en esa pantalla.
 3. Guarda cambios pequeños uno por uno si estás corrigiendo información sensible.
 4. Entra a **Configuración > Información de la sucursal > Contacto e Imágenes**.
-5. Sube o quita el logo y la portada. Al subir el logo sale «Logo listo» con «Recuerda guardar los cambios para que se aplique.»: todavía no está guardado.
+5. Cambia el logo y la portada: cada uno se guarda solo, en ese momento. Para el logo, elige el archivo, acomódalo y toca **Confirmar**: sale «Logo guardado». Para la portada, toca **Subir foto** y elige el archivo (o pega su liga en «Pegar URL en lugar de subir» y toca **Usar esta liga**): sale «Portada guardada». **Quitar** también se aplica al momento.
 6. Revisa que los datos de contacto coincidan con los canales donde el equipo atiende clientes.
-7. Toca **Guardar**: el logo, la portada y los datos de contacto se guardan juntos. Valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.
+7. Toca **Guardar** para el teléfono, el sitio web, el correo y los colores (el logo y la portada ya quedaron guardados). Valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.
 
 ## Problemas frecuentes
 
-Si no puedes entrar a **Información de la sucursal** o todo sale apagado, tu puesto no tiene el permiso **Editar datos de la sucursal**: el dueño o un administrador te lo da en **Configuración > Roles y permisos**. Con ese permiso cambias teléfono, sitio web, logo, portada y colores; el correo lo cambia sólo el dueño o un administrador (ahí llegan los avisos del plan): si sale apagado con «El correo lo cambia el dueño o un administrador: ahí llegan los avisos del plan.», pídeselo a ellos. Si subiste o quitaste el logo y no cambió en el ticket o en la página de reservas, te faltó tocar **Guardar**: subirlo o quitarlo sólo lo deja listo en la pantalla, y **Cancelar** lo regresa como estaba. Si una imagen no carga, revisa formato, peso y conexión antes de intentar de nuevo. Si guardaste pero sigues viendo datos viejos, recarga el Dashboard y revisa que estés en la misma sucursal. Si el cambio aparece en Dashboard pero no en un canal externo, puede existir caché o sincronización pendiente.
+Si no puedes entrar a **Información de la sucursal** o todo sale apagado, tu puesto no tiene el permiso **Editar datos de la sucursal**: el dueño o un administrador te lo da en **Configuración > Roles y permisos**. Con ese permiso cambias teléfono, sitio web, logo, portada y colores; el correo lo cambia sólo el dueño o un administrador (ahí llegan los avisos del plan): si sale apagado con «El correo lo cambia el dueño o un administrador: ahí llegan los avisos del plan.», pídeselo a ellos. Si subiste o quitaste el logo y no cambió en el ticket o en la página de reservas, revisa que haya salido «Logo guardado» (o «Portada guardada»); si salió «No se pudo guardar la imagen», revisa tu conexión y vuelve a intentarlo. **Cancelar** sólo regresa el teléfono, el sitio web, el correo y los colores: una imagen que ya se guardó no se deshace con él; para regresarla, vuelve a subir la anterior o tócale **Quitar**. Si una imagen no carga, revisa formato, peso y conexión antes de intentar de nuevo. Si guardaste pero sigues viendo datos viejos, recarga el Dashboard y revisa que estés en la misma sucursal. Si el cambio aparece en Dashboard pero no en un canal externo, puede existir caché o sincronización pendiente.
 
 ## Qué revisar antes de publicar
 
