@@ -309,30 +309,35 @@ export function partesDeOrdenDelReparto(input: {
  * sobre `grossSubtotal − itemDiscount`). El denominador es la orden COMPLETA
  * —incluidas las líneas que este esquema no comisiona— para que la suma de las
  * partes sea exactamente el descuento de orden y ningún esquema absorba de más.
+ *
+ * `cuanto` (hz:4df666f1) toma sólo una fracción de cada línea —lo devuelto, o lo que ya estaba en la cuenta— con su mismo
+ * descuento: el prorrateo se hace sobre la orden completa y DESPUÉS se toma la fracción.
  */
-export function selectCommissionableLines(input: {
-  orderLines: OrderLineForCommission[]
+export function selectCommissionableLines<L extends OrderLineForCommission>(input: {
+  orderLines: L[]
   orderLevelDiscount: number
   /** Alineado con `orderLines`: la parte de cada una en los descuentos de orden. */
   partesDeOrden?: number[] | null
-  include: (line: OrderLineForCommission) => boolean
+  include: (line: L) => boolean
+  /** De 0 a 1; sin él, la línea entera. */
+  cuanto?: (line: L) => number
 }): CommissionableLine[] {
   const netOf = (line: OrderLineForCommission) => Math.max(0, line.gross - line.lineDiscount)
   const orderNet = input.orderLines.reduce((sum, line) => sum + netOf(line), 0)
   const parteDe = (line: OrderLineForCommission, i: number) =>
     input.partesDeOrden ? input.partesDeOrden[i] : orderNet > 0 ? (input.orderLevelDiscount * netOf(line)) / orderNet : 0
 
-  return input.orderLines.flatMap((line, i) =>
-    input.include(line)
-      ? [
-          {
-            gross: line.gross,
-            lineDiscount: line.lineDiscount,
-            orderDiscountShare: parteDe(line, i),
-            tax: line.tax,
-            taxRate: line.taxRate,
-          },
-        ]
-      : [],
-  )
+  return input.orderLines.flatMap((line, i) => {
+    if (!input.include(line)) return []
+    const f = input.cuanto?.(line) ?? 1
+    return [
+      {
+        gross: line.gross * f,
+        lineDiscount: line.lineDiscount * f,
+        orderDiscountShare: parteDe(line, i) * f,
+        tax: line.tax * f,
+        taxRate: line.taxRate,
+      },
+    ]
+  })
 }

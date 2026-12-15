@@ -618,13 +618,13 @@ export async function otrosCobros(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
   configId: string,
-): Promise<OtroCobro[]> {
+): Promise<Array<OtroCobro & { cobradoEn: Date }>> {
   if (!payment.orderId) return []
   const filas = await db.$queryRaw<
-    Array<{ monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
+    Array<{ monto: Prisma.Decimal; cobradoEn: Date; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
   >(Prisma.sql`
     WITH otros_de_la_orden AS (
-      SELECT p.id, p.amount AS monto FROM "Payment" p
+      SELECT p.id, p.amount AS monto, p."createdAt" AS "cobradoEn" FROM "Payment" p
       WHERE p."venueId" = ${payment.venueId} AND p."orderId" = ${payment.orderId} AND p.id <> ${payment.id}
         AND p.status = 'COMPLETED' AND (p.type IS NULL OR p.type NOT IN ('REFUND', 'TEST'))
     ),
@@ -642,16 +642,41 @@ export async function otrosCobros(
       WHERE e."venueId" = ${payment.venueId} AND e.kind = 'COMMISSION' AND e.status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
         AND e.payload->>'configId' = ${configId} AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
     )
-    SELECT o.monto, COUNT(r.id) > 0 AS registrado,
+    SELECT o.monto, o."cobradoEn", COUNT(r.id) > 0 AS registrado,
            COALESCE(SUM(r.base), 0) AS base, COALESCE(SUM(r.descuento), 0) AS descuento
     FROM otros_de_la_orden o LEFT JOIN registrado r ON r.id = o.id
-    GROUP BY o.id, o.monto
+    GROUP BY o.id, o.monto, o."cobradoEn"
   `)
   return filas.map(f => ({
+    cobradoEn: f.cobradoEn,
     monto: dec(f.monto),
     base: f.registrado ? dec(f.base) : null,
     descuento: f.registrado ? dec(f.descuento) : null,
   }))
+}
+
+/**
+ * `otrosCobros` para un esquema que sólo cobra ALGUNOS renglones (por categorías o el sobrante).
+ *
+ * 🔴 MONEY (hz:4df666f1:D2): un cobro sin registro del esquema cuenta con su parte proporcional (la persona estaba excluida, el
+ * esquema no existía), salvo que al cobrarlo la cuenta todavía no trajera nada que este esquema cobrara: ése se llevó $0, y por eso
+ * no dejó fila. Antes también contaba como proporcional: café $100, abono de $50, se agrega un pan de $100 y se cobran $150 ⇒ el pan
+ * comisionaba $75. Las dos fechas son la de llegada al servidor (`createdAt` nunca es la del aparato).
+ */
+export async function otrosCobrosDelEsquema(
+  db: Prisma.TransactionClient,
+  payment: { id: string; venueId: string; orderId: string | null },
+  config: { id: string; includeTax: boolean; includeDiscount: boolean },
+  suyos: SeleccionDeRenglones,
+): Promise<OtroCobro[]> {
+  const otros = await otrosCobros(db, payment, config.id)
+  if (!payment.orderId || otros.every(o => o.base !== null)) return otros
+  const orden = await loadOrderCommissionLines(payment.orderId, db)
+  return otros.map(o =>
+    o.base === null && baseDeRenglones(orden, suyos, config, linea => (linea.createdAt <= o.cobradoEn ? 1 : 0)) <= 0
+      ? { ...o, base: CERO }
+      : o,
+  )
 }
 
 /**
@@ -855,6 +880,15 @@ export async function commissionExistsForOrder(orderId: string): Promise<boolean
 // Category-Filtered Amount Calculation
 // ============================================
 
+/** Un esquema activo en una fecha. Lleva `OR`. */
+export const esquemaVigenteEl = (fecha: Date) =>
+  ({
+    active: true,
+    deletedAt: null,
+    effectiveFrom: { lte: fecha },
+    OR: [{ effectiveTo: null }, { effectiveTo: { gte: fecha } }],
+  }) satisfies Prisma.CommissionConfigWhereInput
+
 /**
  * Find ALL active commission configs for a venue at a given date.
  * Venue-level configs take precedence: if any exist, org-level configs are
@@ -867,12 +901,7 @@ export async function findActiveCommissionConfigs(
   db: Prisma.TransactionClient = prisma,
 ): Promise<CommissionConfigWithRelations[]> {
   const includeTiers = { tiers: { where: { active: true }, orderBy: { tierLevel: 'asc' as const } } }
-  const dateFilter = {
-    active: true,
-    deletedAt: null,
-    effectiveFrom: { lte: effectiveDate },
-    OR: [{ effectiveTo: null }, { effectiveTo: { gte: effectiveDate } }],
-  }
+  const dateFilter = esquemaVigenteEl(effectiveDate)
 
   const venueConfigs = await db.commissionConfig.findMany({
     where: { venueId, ...dateFilter },
@@ -913,6 +942,22 @@ function renglonCuadraConSuTotal(it: Parameters<typeof importeDelRenglon>[0] & {
   return [bruto, bruto - extras, bruto - descuento, bruto - extras - descuento].some(v => Math.abs(v - total) <= 1)
 }
 
+/** Una línea de la orden con su id y la hora en que entró a la cuenta. */
+export type RenglonDeComision = OrderLineForCommission & { id: string; createdAt: Date }
+/** Qué renglones de la orden cobra un esquema. */
+export type SeleccionDeRenglones = (linea: { categoryId: string | null }) => boolean
+
+/** Los de unas categorías. Un importe libre nunca se cuela aquí: no tiene categoría, su lugar es el sobrante. */
+export const deCategorias =
+  (categoryIds: string[]): SeleccionDeRenglones =>
+  linea =>
+    linea.categoryId !== null && categoryIds.includes(linea.categoryId)
+/** El sobrante: los que ninguna categoría reclamada cubre, y los de importe libre. */
+export const sobranteDe =
+  (reclamadas: string[]): SeleccionDeRenglones =>
+  linea =>
+    linea.categoryId === null || !reclamadas.includes(linea.categoryId)
+
 /** Cuántas filas de descuento de una orden lee la base por categoría (ver `descuentoDeOrdenDeLaVenta`). */
 const TOPE_DE_FILAS = 500
 
@@ -932,11 +977,11 @@ const TOPE_DE_FILAS = 500
  *    configuración por categoría. La selección ahora se hace en memoria, donde
  *    "sin categoría" es un caso explícito y no un accidente del filtro.
  */
-async function loadOrderCommissionLines(
+export async function loadOrderCommissionLines(
   orderId: string,
   db: Prisma.TransactionClient = prisma,
 ): Promise<{
-  lines: OrderLineForCommission[]
+  lines: RenglonDeComision[]
   orderLevelDiscount: number
   partesDeOrden: number[] | null
   ivaIncluidoEnPrecio: boolean
@@ -957,6 +1002,7 @@ async function loadOrderCommissionLines(
       select: {
         // D1: el reparto guardado nombra cada renglón por su id.
         id: true,
+        createdAt: true,
         quantity: true,
         unitPrice: true,
         weightQuantity: true,
@@ -974,10 +1020,12 @@ async function loadOrderCommissionLines(
     db.order.findUnique({ where: { id: orderId }, select: { discountAmount: true, contratoDePrecio: true, taxAmount: true } }),
   ])
 
-  const lines: OrderLineForCommission[] = orderItems.map(item => {
+  const lines: RenglonDeComision[] = orderItems.map(item => {
     // A1e: el renglón como lo cobró el POS: kilos en la venta por peso y extras con precio (Codex r4-1).
     const gross = importeDelRenglon(item)
     return {
+      id: item.id,
+      createdAt: item.createdAt,
       gross,
       // 🔴 hz:nube0000:na741eab (founder «C» 16-nov y «a» 17-nov: lo cobrado, cortesía en $0): una cortesía comisiona lo que COBRÓ.
       // Sus escritores guardan su regalo como `total` del renglón, que en un combo ya venía NETO de su promoción: precio × cantidad
@@ -1019,6 +1067,25 @@ async function loadOrderCommissionLines(
 }
 
 /**
+ * La base de los renglones que cobra un esquema, sobre la orden YA leída: la única aritmética de la base por categoría, la del
+ * sobrante y lo que de ellas se devolvió (`reversoPorArticulos.ts`). `cuanto`: qué fracción de cada renglón cuenta (default, todo).
+ */
+export function baseDeRenglones(
+  orden: Awaited<ReturnType<typeof loadOrderCommissionLines>>,
+  suyos: SeleccionDeRenglones,
+  config: { includeTax: boolean; includeDiscount: boolean },
+  cuanto?: (linea: RenglonDeComision) => number,
+): number {
+  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = orden
+  const selected = selectCommissionableLines({ orderLines: lines, orderLevelDiscount, partesDeOrden, include: suyos, cuanto })
+  const base = resolveCommissionBase(config)
+  // A1e: «sin IVA» con los renglones trayendo el IVA ⇒ la regla de tasas de la póliza; lo demás, la aritmética de A1c.
+  return ivaIncluidoEnPrecio && !config.includeTax
+    ? baseSinIvaPorTasa(selected, base)
+    : commissionableAmount(selected, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+}
+
+/**
  * Base comisionable de las líneas de UNAS categorías (config con
  * `filterByCategories=true`).
  *
@@ -1037,20 +1104,7 @@ export async function calculateCategoryFilteredAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
-
-  const selected = selectCommissionableLines({
-    orderLines: lines,
-    orderLevelDiscount,
-    partesDeOrden,
-    include: line => line.categoryId !== null && categoryIds.includes(line.categoryId),
-  })
-
-  const base = resolveCommissionBase(config)
-  // A1e: «sin IVA» con los renglones trayendo el IVA ⇒ la regla de tasas de la póliza; lo demás, la aritmética de A1c.
-  return ivaIncluidoEnPrecio && !config.includeTax
-    ? baseSinIvaPorTasa(selected, base)
-    : commissionableAmount(selected, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), deCategorias(categoryIds), config)
 }
 
 /**
@@ -1066,20 +1120,7 @@ export async function calculateLeftoverAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
-
-  const selected = selectCommissionableLines({
-    orderLines: lines,
-    orderLevelDiscount,
-    partesDeOrden,
-    include: line => line.categoryId === null || !claimedCategoryIds.includes(line.categoryId),
-  })
-
-  const base = resolveCommissionBase(config)
-  // A1e: «sin IVA» con los renglones trayendo el IVA ⇒ la regla de tasas de la póliza; lo demás, la aritmética de A1c.
-  return ivaIncluidoEnPrecio && !config.includeTax
-    ? baseSinIvaPorTasa(selected, base)
-    : commissionableAmount(selected, { base, includeTax: config.includeTax, ivaIncluidoEnPrecio })
+  return baseDeRenglones(await loadOrderCommissionLines(orderId, db), sobranteDe(claimedCategoryIds), config)
 }
 
 /**

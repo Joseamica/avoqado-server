@@ -72,10 +72,36 @@ export async function crearMundoComisiones(
       includeTax: true,
       categoryIds: [],
       effectiveFrom: new Date('2020-01-01T00:00:00Z'),
+      // Anterior al reloj de las ventas (`despues`): un esquema creado después de una venta no la calculó.
+      createdAt: new Date('2020-01-01T00:00:00Z'),
       ...esquema,
     },
   })
   return { key, orgId: org.id, venueId: venue.id, ana, bea, owner, configId: config.id }
+}
+
+/** Otro esquema del 10 % a quien cobró, «con IVA» y «lo cobrado»: de unas categorías o, sin ellas, el general. Devuelve su id. */
+export async function otroEsquema(
+  m: MundoComisiones,
+  categoryIds: string[],
+  cambios: Partial<Prisma.CommissionConfigUncheckedCreateInput> = {},
+): Promise<string> {
+  const config = await prisma.commissionConfig.create({
+    data: {
+      venueId: m.venueId,
+      name: categoryIds.length ? 'Categoría 10 %' : 'General 10 %',
+      createdById: m.owner,
+      recipient: 'PROCESSOR',
+      defaultRate: D(0.1),
+      includeTax: true,
+      filterByCategories: categoryIds.length > 0,
+      categoryIds,
+      effectiveFrom: new Date('2020-01-01T00:00:00Z'),
+      createdAt: new Date('2020-01-01T00:00:00Z'),
+      ...cambios,
+    },
+  })
+  return config.id
 }
 
 export async function categoria(m: MundoComisiones): Promise<string> {
@@ -106,11 +132,61 @@ export interface VentaDePrueba {
     sellado?: IvaTratamiento
     /** Cortesía del POS móvil: `isCortesia` y total 0 (final-fix I1). */
     cortesia?: boolean
+    /** Piezas (default 1); `precio` es el de una pieza. */
+    cantidad?: number
   }>
   /** Cargos por servicio aplicados (`OrderServiceCharge`), gravables o no; suman a la cabecera (final-fix I1). */
   cargos?: Array<{ monto: number; gravable: boolean }>
   /** Descuentos B2 DIRIGIDOS enteros a un renglón (por su posición), sin espejo. El llamador pone la cabecera (final-fix I1). */
   dirigidos?: Array<{ monto: number; renglon: number }>
+}
+
+type Renglon = NonNullable<VentaDePrueba['renglones']>[number]
+
+/** Un renglón de la cuenta, con su producto. No mueve la cabecera: eso lo hace `orden` o `agregarRenglon`. */
+async function renglon(m: MundoComisiones, orderId: string, r: Renglon): Promise<string> {
+  // Sin `taxRate`: el tratamiento manda y los triggers derivan la tasa, que es lo que leen la póliza y la comisión (A1e).
+  const productId = r.sinProducto
+    ? null
+    : (
+        await prisma.product.create({
+          data: {
+            venueId: m.venueId,
+            categoryId: r.categoryId,
+            name: 'Producto',
+            sku: `${m.key}-p${++seq}`,
+            price: D(r.precio),
+            ...(r.tratamiento ? { ivaTratamiento: r.tratamiento } : {}),
+          },
+        })
+      ).id
+  const item = await prisma.orderItem.create({
+    data: {
+      orderId,
+      productId,
+      productName: r.sinProducto ? 'Otro importe' : 'Producto',
+      quantity: r.cantidad ?? 1,
+      unitPrice: D(r.precio),
+      ...(r.kilos != null ? { weightQuantity: D(r.kilos) } : {}),
+      discountAmount: D(r.descuento ?? 0),
+      taxAmount: D(r.iva ?? 0),
+      // Por peso, el importe del POS: precio/kg × kilos al centavo (`order.tpv.service.ts:1738`). Cortesía móvil: 0.
+      total: D(r.cortesia ? 0 : r.kilos != null ? Math.round(r.precio * r.kilos * 100) / 100 : r.precio * (r.cantidad ?? 1)),
+      ...(r.cortesia ? { isCortesia: true } : {}),
+      ...(r.sellado ? { ivaTratamiento: r.sellado } : {}),
+      // El mismo reloj de los cobros: un renglón entra a la cuenta antes o después de cada abono (D2).
+      createdAt: despues(),
+    },
+  })
+  return item.id
+}
+
+/** MESERO agrega un producto a una cuenta que ya tiene un abono: el renglón nace después de ese cobro y sube la cabecera. */
+export async function agregarRenglon(m: MundoComisiones, orderId: string, r: Renglon): Promise<string> {
+  const importe = D(r.precio * (r.cantidad ?? 1))
+  const id = await renglon(m, orderId, r)
+  await prisma.order.update({ where: { id: orderId }, data: { subtotal: { increment: importe }, total: { increment: importe } } })
+  return id
 }
 
 /** Una orden ya pagada con su total canónico (IVA aparte suma; incluido no). Sus cobros se crean con `cobro`. */
@@ -137,40 +213,7 @@ export async function orden(m: MundoComisiones, v: VentaDePrueba): Promise<strin
   // Un producto ≠ IVA_16 exige «IVA por producto» encendido en el negocio (trigger `IVA_POR_PRODUCTO_APAGADO`).
   if ((v.renglones ?? []).some(r => (r.tratamiento ?? 'IVA_16') !== 'IVA_16')) await encenderIvaPorProducto(m.venueId)
   const ids: string[] = []
-  for (const r of v.renglones ?? []) {
-    // Sin `taxRate`: el tratamiento manda y los triggers derivan la tasa, que es lo que leen la póliza y la comisión (A1e).
-    const productId = r.sinProducto
-      ? null
-      : (
-          await prisma.product.create({
-            data: {
-              venueId: m.venueId,
-              categoryId: r.categoryId,
-              name: 'Producto',
-              sku: `${m.key}-p${++seq}`,
-              price: D(r.precio),
-              ...(r.tratamiento ? { ivaTratamiento: r.tratamiento } : {}),
-            },
-          })
-        ).id
-    const item = await prisma.orderItem.create({
-      data: {
-        orderId: order.id,
-        productId,
-        productName: r.sinProducto ? 'Otro importe' : 'Producto',
-        quantity: 1,
-        unitPrice: D(r.precio),
-        ...(r.kilos != null ? { weightQuantity: D(r.kilos) } : {}),
-        discountAmount: D(r.descuento ?? 0),
-        taxAmount: D(r.iva ?? 0),
-        // Por peso, el importe del POS: precio/kg × kilos al centavo (`order.tpv.service.ts:1738`). Cortesía móvil: 0.
-        total: D(r.cortesia ? 0 : r.kilos != null ? Math.round(r.precio * r.kilos * 100) / 100 : r.precio),
-        ...(r.cortesia ? { isCortesia: true } : {}),
-        ...(r.sellado ? { ivaTratamiento: r.sellado } : {}),
-      },
-    })
-    ids.push(item.id)
-  }
+  for (const r of v.renglones ?? []) ids.push(await renglon(m, order.id, r))
   for (const c of v.cargos ?? [])
     await prisma.orderServiceCharge.create({
       data: { orderId: order.id, name: 'Servicio', type: 'FIXED_AMOUNT', value: D(c.monto), amount: D(c.monto), taxable: c.gravable },
@@ -241,6 +284,8 @@ export async function devolver(
   venta: number,
   propina = 0,
   createdAt: Date = despues(),
+  /** Los artículos que guarda la devolución (`processorData.refundedItems`); sin ellos, es por importe. */
+  refundedItems?: Array<{ orderItemId: string; quantity: number; amountCents: number }>,
 ): Promise<string> {
   const original = await prisma.payment.findUniqueOrThrow({ where: { id: originalPaymentId } })
   return prisma.$transaction(async tx => {
@@ -262,7 +307,7 @@ export async function devolver(
         feePercentage: 0,
         feeAmount: D(0),
         netAmount: D(-(venta + propina)),
-        processorData: { originalPaymentId },
+        processorData: { originalPaymentId, ...(refundedItems ? { refundedItems } : {}) },
         createdAt,
       },
     })

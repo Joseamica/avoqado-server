@@ -68,6 +68,9 @@ import {
   ivaDelCobro,
   listaDeLaOrden,
   otrosCobros,
+  otrosCobrosDelEsquema,
+  deCategorias,
+  sobranteDe,
   baseDelCobro,
   ORDEN_PARA_REPARTO_SELECT,
   reintentarSiHayBloqueoMutuo,
@@ -76,6 +79,7 @@ import { COMMISSION_BASE, resolveCommissionBase } from './commission-base'
 import { redondearRepartido, repartir } from './repartoPorCobro'
 import { aplicaALaPersona } from './personasElegidas'
 import { categoriasPropias } from './duenoDeCategorias'
+import { type Fraccion, fraccionesPorArticulos } from './reversoPorArticulos'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
 import { subMonths, startOfMonth, endOfMonth } from 'date-fns'
 import { toZonedTime, fromZonedTime } from 'date-fns-tz'
@@ -340,7 +344,7 @@ export async function createCommissionForPayment(
       enLaOrden,
       orderBase,
       await alreadyCommissionedItemBase(payment.orderId, config.id, db, true),
-      await otrosCobros(db, payment, config.id),
+      await otrosCobrosDelEsquema(db, payment, config, deCategorias(suyas)),
     )
     const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
     if (config.includeTips) base += tip
@@ -406,7 +410,7 @@ export async function createCommissionForPayment(
         enLaOrden,
         orderLeftover,
         await alreadyCommissionedItemBase(payment.orderId, generalConfig.id, db, true),
-        await otrosCobros(db, payment, generalConfig.id),
+        await otrosCobrosDelEsquema(db, payment, generalConfig, sobranteDe(claimed)),
       )
       const tip = generalConfig.includeTips ? decimalToNumber(payment.tipAmount) : 0
       if (generalConfig.includeTips) base += tip
@@ -432,8 +436,6 @@ const Exacto = Prisma.Decimal.clone({ precision: 100 })
 const CERO = new Exacto(0)
 /** Un monto como venga —`Decimal` de la base, texto o número del efecto en cola, o nada— en decimal exacto. */
 const dec = (v: unknown) => new Exacto(v == null ? 0 : String(v))
-/** Una fracción sin dividir: la división es la ÚLTIMA operación, en `tramo`. `den` siempre es positivo. */
-type Fraccion = { num: Prisma.Decimal; den: Prisma.Decimal }
 
 const CAMPOS_DEL_REVERSO = ['baseAmount', 'tipAmount', 'discountAmount', 'taxAmount', 'grossCommission', 'netCommission'] as const
 type CampoDelReverso = (typeof CAMPOS_DEL_REVERSO)[number]
@@ -502,7 +504,8 @@ async function revertidoPorLasOtras(
 /**
  * Create negative commission records for a refund.
  *
- * Mirrors ALL original payment's commissions proportionally (one per config and staff).
+ * Mirrors ALL original payment's commissions (one per config and staff): proportional to the refunded part of the payment or, when the
+ * refund names its items, to what each category scheme billed for THOSE items (`reversoPorArticulos.ts`).
  *
  * 🔴 MONEY (fase 3, A3; Codex r1-4 y plan r1-1/2/3): corre bajo el candado de la orden, el mismo que toma TODO el que crea un
  * reverso (la terminal, el dashboard y el worker), así que las devoluciones confirmadas que se ven aquí son exactamente las
@@ -569,6 +572,12 @@ export async function createRefundCommission(
   }
   const saleRatio = fraccion(devuelto._sum.amount, originalPayment.amount)
   const tipRatio = fraccion(devuelto._sum.tipAmount, originalPayment.tipAmount)
+  // hz:4df666f1:D1: si la devolución dice sus artículos, cada esquema por categorías pierde lo de los SUYOS, no la fracción del cobro.
+  const porArticulos = await fraccionesPorArticulos(db, {
+    cobro: originalPayment,
+    ventaDevuelta: dec(devuelto._sum.amount).abs(),
+    filas: originalCalcs,
+  })
   const results: CommissionCalculationResult[] = []
 
   for (const originalCalc of originalCalcs) {
@@ -593,6 +602,7 @@ export async function createRefundCommission(
     })
     if (enCola) continue
 
+    const ventaRatio = porArticulos?.get(originalCalc.configId) ?? saleRatio
     const base = dec(originalCalc.baseAmount)
     // `tipAmount` de la fila = la propina que ENTRÓ a su base (0 si la config la excluye), así que la
     // propina devuelta sólo pesa en la comisión que la incluyó.
@@ -600,10 +610,10 @@ export async function createRefundCommission(
     // ((base − propina) × venta + propina × propina devuelta) / base, con las dos fracciones sobre un denominador común.
     const refundRatio: Fraccion = base.gt(0)
       ? {
-          num: base.minus(tipInBase).mul(saleRatio.num).mul(tipRatio.den).plus(tipInBase.mul(tipRatio.num).mul(saleRatio.den)),
-          den: base.mul(saleRatio.den).mul(tipRatio.den),
+          num: base.minus(tipInBase).mul(ventaRatio.num).mul(tipRatio.den).plus(tipInBase.mul(tipRatio.num).mul(ventaRatio.den)),
+          den: base.mul(ventaRatio.den).mul(tipRatio.den),
         }
-      : saleRatio
+      : ventaRatio
     if (refundRatio.num.lte(0)) continue
 
     const ya = await revertidoPorLasOtras(db, {
@@ -1468,13 +1478,16 @@ export async function createSplitCommissionForPayment(
   if (payment.orderId)
     await db.$queryRaw(Prisma.sql`SELECT id FROM "Order" WHERE id = ${payment.orderId} AND "venueId" = ${payment.venueId} FOR UPDATE`)
   const enLaOrden = cobroDeLaOrden(payment)
-  const otros = await otrosCobros(db, payment, config.id)
+  const porCategorias = config.filterByCategories && config.categoryIds.length > 0
+  const otros = porCategorias
+    ? await otrosCobrosDelEsquema(db, payment, config, deCategorias(config.categoryIds))
+    : await otrosCobros(db, payment, config.id)
   let totalBaseAmount: number
   let totalTipAmount: number
   let totalDiscountAmount: number
   let totalTaxAmount: number
 
-  if (config.filterByCategories && config.categoryIds.length > 0 && payment.orderId) {
+  if (porCategorias && payment.orderId) {
     const orderBase = await calculateCategoryFilteredAmount(
       payment.orderId,
       config.categoryIds,
