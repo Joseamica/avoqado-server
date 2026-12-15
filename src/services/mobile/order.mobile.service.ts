@@ -544,13 +544,6 @@ export interface CreateOrderInput {
    * `leerVentaDeMostrador`); el premio no se aplica y la venta sigue. Sin el campo, el combo completo.
    */
   stampRewardSkipParts?: ParteSinUsar[] | 'INVALIDA'
-  /**
-   * Codex rumbo A código r1 #2: el dinero ya entró POR FUERA de la caja («Ya pagó de otra forma», tipo de pago sin cajón). Sólo el alta de
-   * mostrador lo lee (`leerVentaDeMostrador`, sólo el `true`); en el canje sin el total de D7 apaga S4 (`sinRevisarFaltantes`) y la
-   * revisión del importe (`STAMP_COMBO_CASH_SHORT`): la venta nace siempre (dirección A). Es la DECLARACIÓN de la cajera, como «Ya pagó
-   * de otra forma» en cualquier venta: el SERVIDOR no puede comprobar dinero que entró por fuera.
-   */
-  stampRewardPaidOutside?: boolean
   /** Cola sin red / reserva del efectivo: «la venta ya ocurrió». Nunca recibe el 409 de precio cambiado. */
   isOfflineReplay?: boolean
   /**
@@ -3564,7 +3557,6 @@ function ventaDelSimulacro(input: CreateOrderInput): CreateOrderInput {
     metodoDePago: null,
     stampRewardCash: undefined,
     stampRewardSkipParts: undefined,
-    stampRewardPaidOutside: undefined,
     isOfflineReplay: false,
     ventaDeTerminal: undefined,
     cuponSinIdentificar: undefined,
@@ -9119,8 +9111,8 @@ async function revisarEfectivoDelComboEnTx(
  * después del commit: no existe una venta con combo sin canjear que otra caja pueda cobrar):
  * - con el total de D7, por `canjearYRevisarTotalEnTx` (un «no» deshace la venta entera con 409 `ORDER_TOTAL_CHANGED`);
  * - sin él, bajo un SAVEPOINT: un «no» 4xx deshace sólo el canje y la venta nace sin el combo, con el porqué.
- * Con efectivo, después del canje, lo recibido tiene que alcanzar (`STAMP_COMBO_CASH_SHORT`, que deshace todo); cobrado por fuera
- * (`stampRewardPaidOutside`), no: el dinero ya entró y la venta nace siempre (dirección A).
+ * Con efectivo, después del canje, lo recibido tiene que alcanzar (`STAMP_COMBO_CASH_SHORT`, que deshace todo). «Ya pagó de otra forma»
+ * sigue la misma regla (dirección B, 15-dic): la caja manda el total de D7 y, si cambió, no nace nada; la cajera lo arregla ahí mismo.
  * Un premio de una parte sin el total de D7 ni versión sigue su canje de hoy, después del commit (`null`).
  */
 export async function canjearPremioDeLaVentaNuevaEnTx(
@@ -9139,12 +9131,8 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
   const conEfectivo = input.metodoDePago === 'CASH'
   const origen = origenDeLaCaja(input, input.metodoDePago === 'CASH' || input.metodoDePago === 'CARD')
   const generacionEsperada = generacionDelPremio(input)
-  // Dirección A (founder, 14-dic): cobrado por fuera («Ya pagó de otra forma» o un tipo de pago del catálogo), el dinero YA entró: la
-  // venta nace siempre. Ni S4 (abajo) ni el importe la rechazan; si debe más que lo recibido, queda con su saldo a la vista.
-  // Codex rumbo A código r3 #6: sólo SIN el total de D7. Con el total la caja todavía no cobra (efectivo o terminal): sus guardas siguen.
-  const porFuera = combo && !origen.replica && !revision && input.stampRewardPaidOutside === true
   const comboEnEfectivo = async () => {
-    if (combo && conEfectivo && input.stampRewardCash && !porFuera) {
+    if (combo && conEfectivo && input.stampRewardCash) {
       await revisarEfectivoDelComboEnTx(tx, venueId, orderId, input.stampRewardCash)
     }
   }
@@ -9172,8 +9160,6 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
       origen,
       ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
       ...(descuentoEsperado !== undefined ? { descuentoEsperado } : {}),
-      // Codex rumbo A código r1 #2: cobrado por fuera, la clienta ya pagó lo que vio: «Usar sin …» se respeta aunque la parte esté.
-      ...(porFuera ? { sinRevisarFaltantes: true } : {}),
     })
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error
