@@ -388,7 +388,7 @@ describe('lo que leen lo cerrado (hz:5e629f81:D1)', () => {
     const version = (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: e.poId } })).updatedAt.toISOString()
     await cerrarLoQueFalta(e.venueId, e.poId, { itemIds: [e.renglonHarina, e.renglonAzucar], version, operationId: randomUUID() })
 
-    await expect(receiveStock(e.poId, e.venueId, entrega, e.staffId, llave)).resolves.toBeTruthy()
+    await expect(receiveStock(e.poId, e.venueId, entrega, e.staffId, llave)).resolves.toMatchObject({ recepcionYaRegistrada: true })
     expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: e.harina.id } })).currentStock).toEqual(stock)
     expect((await leerOrden(e.poId)).items.find(i => i.id === e.renglonHarina)!.quantityReceived).toEqual(D(9))
   })

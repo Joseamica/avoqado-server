@@ -428,6 +428,8 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
   }
 
   const updated = await prisma.$transaction(async tx => {
+    // El estado con que se escribe: el leído al empezar, o el de ahora si una cancelación lo releyó bajo el candado (Codex r4 #7).
+    let estadoEsperado = po.status
     if (po.status === 'REJECTED' && newStatus === 'DRAFT') await apartarFolio(tx, venueId)
     // Cancelar una orden que ya recibió mercancía: el mismo candado que el panel (hz:5e629f81:D1), con la orden bloqueada.
     if (newStatus === 'CANCELLED') {
@@ -438,10 +440,11 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
       if (vigente && vigente.status !== po.status && !(VALID_TRANSITIONS[vigente.status] || []).includes(newStatus)) {
         throw new BadRequestError(`No se puede cambiar de ${vigente.status} a ${newStatus}`)
       }
+      if (vigente) estadoEsperado = vigente.status
       await exigirSinMercanciaParaCancelar(tx, poId)
     }
     return tx.purchaseOrder.update({
-      where: { id: poId, venueId, status: po.status },
+      where: { id: poId, venueId, status: estadoEsperado },
       data: updateData,
       include: {
         supplier: { select: { id: true, name: true } },

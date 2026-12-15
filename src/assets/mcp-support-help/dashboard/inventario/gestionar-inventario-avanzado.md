@@ -209,7 +209,7 @@ lo que llegó, ya entró. En la ficha el renglón dice «pediste 10 (1 cerrado)�
 llegó. Si ya subiste la factura del proveedor, se vuelve a revisar contra el total nuevo.
 
 Si lo que faltaba llega después, regístralo en una orden nueva: la cerrada ya no lo acepta. Lo que marcaste **Dañado** o **No se
-tramitará** también se cierra y deja de contar en el total; si lo vas a corregir, hazlo antes de cerrar. Si la ventana dice que el
+tramitará** también se cierra y deja de contar en el total. Si la ventana dice que el
 impuesto de la orden no sale de su tasa (pasa con algunas órdenes armadas desde la factura del proveedor), esa orden no se puede cerrar así.
 
 ## Problemas frecuentes
