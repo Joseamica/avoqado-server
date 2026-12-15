@@ -48,6 +48,7 @@ import {
   getVenueSeatStatus,
   assertKeepSelection,
   reactivateSeatCapDeactivated,
+  ajustarEquipoEn,
 } from '@/services/dashboard/seatReconciliation.service'
 
 const cancelPlanMock = planState.cancelPlan as jest.Mock
@@ -361,7 +362,7 @@ describe('seatReconciliation.service', () => {
     })
 
     it('🔴 pending invitations lose their seat first, most recent first (the oldest keeps a free seat)', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
       tomables = ['inv_oldest', 'inv_2', 'inv_3']
       prismaMock.invitation.updateMany.mockResolvedValue({ count: 2 })
@@ -379,7 +380,7 @@ describe('seatReconciliation.service', () => {
     })
 
     it('🔴 no seat left for invitations → every pending invitation it can take is revoked', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
       tomables = ['i1', 'i2']
 
@@ -396,7 +397,7 @@ describe('seatReconciliation.service', () => {
     // Codex b1b r12 #6: a skipped invitation that would no longer fit is not left «Pending» with the cap full: the whole
     // transaction fails with a retryable 409 (the webhook replays, the vigilante's next pass, the SUPERADMIN tries again).
     it('🔴 skipped one that would no longer fit (someone is accepting it) → 409 INVITACION_EN_CURSO, revokes nothing', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
       tomables = ['i1']
       prismaMock.invitation.count.mockResolvedValueOnce(2) // one more than it could take
@@ -405,7 +406,7 @@ describe('seatReconciliation.service', () => {
     })
 
     it('a skipped one that still fits (seats left for every pending) → no error, nothing to revoke', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
       capMock.mockResolvedValue(5)
       tomables = ['i1']
@@ -415,13 +416,55 @@ describe('seatReconciliation.service', () => {
     })
 
     it('🔴 takes the invitations it revokes with FOR UPDATE SKIP LOCKED; none it can take → no revoke', async () => {
-      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
       prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
 
       await executeSeatReconciliation('venue_1')
 
       expect(prismaMock.$queryRaw.mock.calls.some((c: unknown[]) => sqlDe(c[0]).includes('FOR UPDATE SKIP LOCKED'))).toBe(true)
       expect(prismaMock.invitation.updateMany).not.toHaveBeenCalled()
+    })
+
+    // D8 parada 7 «A» (Codex b1b r22 #4): sin contratos nuevos (con el interruptor apagado, todos) es el recorte de develop: ni el tope
+    // ni saltar invitaciones ni 409. La que alguien esté aceptando se espera (esa aceptación no espera nada de este recorte).
+    it('🔴 sin contratos nuevos: el recorte de develop — sin el tope, sin saltar invitaciones y sin 409', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue(pendingWith([]))
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+      prismaMock.invitation.findMany.mockResolvedValue([{ id: 'inv_oldest' }] as never)
+      prismaMock.invitation.updateMany.mockResolvedValue({ count: 2 })
+      prismaMock.invitation.count.mockClear()
+
+      await executeSeatReconciliation('venue_1')
+
+      const sqls = prismaMock.$queryRaw.mock.calls.map((c: unknown[]) => sqlDe(c[0]))
+      expect(sqls.some((q: string) => q.includes('SKIP LOCKED'))).toBe(false)
+      expect(sqls.some((q: string) => q.includes('pg_advisory_xact_lock'))).toBe(false)
+      expect(prismaMock.invitation.count).not.toHaveBeenCalled()
+      expect(prismaMock.invitation.findMany.mock.calls[0][0]).toMatchObject({ take: 1, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+      expect(prismaMock.invitation.updateMany.mock.calls[0][0]).toMatchObject({
+        where: { venueId: 'venue_1', status: InvitationStatus.PENDING, id: { notIn: ['inv_oldest'] } },
+        data: { status: InvitationStatus.REVOKED },
+      })
+    })
+
+    // D8 parada 7 «A»: la conversión de la demo con prueba no tiene ni el tope ni las invitaciones; la que alguien esté aceptando se
+    // salta sin 409 y la recorta el vigilante en su siguiente pasada.
+    it('ajustarEquipoEn sinEsperar: salta la tomada que ya no cabría SIN 409 y revoca las que sí puede tomar', async () => {
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('a', StaffRole.WAITER, null)])
+      tomables = ['i1']
+      prismaMock.invitation.count.mockClear().mockResolvedValueOnce(2)
+      prismaMock.invitation.updateMany.mockResolvedValue({ count: 1 })
+      await ajustarEquipoEn(prismaMock as never, 'venue_1', { cap: 2, sinEsperar: true })
+      expect(prismaMock.invitation.count).not.toHaveBeenCalled()
+      expect(prismaMock.invitation.updateMany.mock.calls[0][0].where).toEqual({ id: { in: ['i1'] }, status: InvitationStatus.PENDING })
+      prismaMock.invitation.count.mockReset()
+    })
+
+    it('con contratos nuevos: toma el tope antes de recortar', async () => {
+      prismaMock.venue.findUnique.mockResolvedValue({ ...pendingWith([]), conContratosNuevos: true })
+      prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null)])
+      await executeSeatReconciliation('venue_1')
+      expect(prismaMock.$queryRaw.mock.calls.some((c: unknown[]) => sqlDe(c[0]).includes('pg_advisory_xact_lock'))).toBe(true)
     })
 
     // 🔴 Codex (3rd audit): a late webhook of an OLD subscription must not wipe the selection of a LATER downgrade

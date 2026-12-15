@@ -116,17 +116,17 @@ beforeEach(() => {
 })
 
 describe('convertDemoVenue con planId (prueba local)', () => {
-  // C2 + D8 parada 6 «A» (Codex b1b r21): obligaciones → Stripe → posiciones → tope, y la limpieza toma después la fila del negocio;
-  // todo en UNA transacción, sin otra después.
-  it('todo en la limpieza: Stripe → posiciones → tope → limpia → PRUEBA → CAS; sin transacción aparte; nadie vuelve solo', async () => {
+  // C2 + D8 paradas 6 y 7 «A» (Codex b1b r21–r22): obligaciones → Stripe, y la limpieza sigue con los candados de develop; todo en
+  // UNA transacción, sin otra después, y sin el tope ni las filas de las invitaciones.
+  it('todo en la limpieza: Stripe → limpia → PRUEBA → CAS; sin transacción aparte, sin tope ni invitaciones; nadie vuelve solo', async () => {
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas'])
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
-    expect(tomarCandadoDePosiciones).toHaveBeenCalledWith(prismaMock, { venueId: VENUE_ID })
-    expect(lockSeatCap).toHaveBeenCalledWith(prismaMock, [VENUE_ID])
+    expect(tomarCandadoDePosiciones).not.toHaveBeenCalled() // la limpieza toma las suyas (aquí simulada)
+    expect(lockSeatCap).not.toHaveBeenCalled()
     // Codex b1b r21: ni una fila de las invitaciones (el borrado de la demo las toma después de la fila del negocio).
     for (const [q] of prismaMock.$queryRaw.mock.calls)
       expect(String((q as { strings?: string[] }).strings ?? q)).not.toMatch(/"Invitation"/)
@@ -163,8 +163,8 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     ;(ajustarEquipoEn as jest.Mock).mockImplementation(async () => (orden.push('recorta'), 0))
     await convertir({ planId: 'BASICO_2' })
     expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), prismaMock)
-    expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, VENUE_ID, { cap: 3 })
-    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas', 'recorta'])
+    expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, VENUE_ID, { cap: 3, sinEsperar: true })
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'recorta'])
   })
 
   // D8 parada 6: el ajuste es de la misma transacción; si falla, la limpieza se deshace entera y no se avisa de documentos.
@@ -258,7 +258,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   it('R3: manda un CLASICO sin Stripe (prueba o regalo del SUPERADMIN) → limpia y convierte con la prueba', async () => {
     ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
     const r = await convertir({ planId: 'BASICO_2' })
-    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas'])
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
@@ -339,12 +339,12 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
   })
 
-  // R5 (Codex b1b r2 #5): una espera vencida es 409, nunca 500. D8 parada 6: los candados del equipo se esperan DENTRO de la limpieza,
-  // así que se deshace entera: ni prueba, ni conversión, ni aviso de documentos.
-  it('🔴 el tope del equipo se agota esperando (P2028) → 409 COBRO_EN_CURSO y la demo queda como estaba', async () => {
-    ;(lockSeatCap as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
+  // R5 (Codex b1b r2 #5): una espera vencida es 409, nunca 500. D8 parada 6: todo va DENTRO de la limpieza, así que se deshace
+  // entera: ni prueba, ni conversión, ni aviso de documentos.
+  it('🔴 la limpieza se agota esperando (P2028) → 409 COBRO_EN_CURSO y la demo queda como estaba', async () => {
+    mockCleanDemoData.mockRejectedValueOnce(Object.assign(new Error('Transaction already closed'), { code: 'P2028' }))
     await expect(convertir({ planId: 'BASICO_2' })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
-    expect(orden).toEqual(['stripe', 'posiciones'])
+    expect(orden).toEqual([])
     expect(escribirPruebaLocal).not.toHaveBeenCalled()
     const { notifySuperadminsNewKycSubmission } = jest.requireMock('@/services/superadmin/kycReview.service')
     expect(notifySuperadminsNewKycSubmission).not.toHaveBeenCalled()

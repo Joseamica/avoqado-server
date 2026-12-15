@@ -289,9 +289,11 @@ export async function executeSeatReconciliation(
     // this point (its new seat shows up in the read below) or waits for this transaction and then finds its invitation
     // no longer PENDING. Reading the team first let an accept slip in between, uncounted (Codex, 28-sep).
     await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "venueId" = ${venueId} AND "status" = 'PENDING' FOR UPDATE`
-    // Then the seat-cap lock, and only then the cap (planes libres B3, r5 #4): a plan change that commits while this waits
-    // (an unlimited courtesy, say) is read here, never a cap read before it.
-    await lockSeatCap(tx, [venueId])
+    // D8 parada 7 «A»: sin contratos nuevos (con el interruptor apagado, todos) es el recorte de develop: ni el tope ni saltar
+    // invitaciones. Con contratos nuevos, el seat-cap lock and only then the cap (planes libres B3, r5 #4): a plan change that
+    // commits while this waits (an unlimited courtesy, say) is read here, never a cap read before it.
+    const conNuevos = (await tx.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } }))?.conContratosNuevos
+    if (conNuevos) await lockSeatCap(tx, [venueId])
     // C12 (Codex b1b r1 #12): the clock is read AFTER the locks: a courtesy saved while this waited
     // starts after a clock read before the wait and would be left out by `startsAt <= now`.
     const now = new Date()
@@ -314,7 +316,7 @@ export async function executeSeatReconciliation(
       : !anotherPlanGoverns && Array.isArray(pending?.keepStaffVenueIds)
         ? pending.keepStaffVenueIds
         : []
-    const result = await ajustar(tx, venueId, cap, keep)
+    const result = await ajustar(tx, venueId, cap, keep, conNuevos ? 'saltarYRepetir' : 'esperar')
 
     // Cleared once handled, so a re-delivered webhook (or a manual re-run) is a safe no-op.
     if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
@@ -333,15 +335,24 @@ export async function executeSeatReconciliation(
  * FOR UPDATE and `lockSeatCap`, and passes the cap it just re-read. Uses ONLY the selection it receives (this change's),
  * never another change's `pendingSeatReconciliation`; without one, today's automatic rule (owner, then the most recent).
  * `cap` null = unlimited: nobody is touched. Audits inside the transaction. Returns how many were deactivated.
+ * `sinEsperar` (D8 parada 7, la conversión de la demo con prueba): quien llama NO tiene ni las invitaciones ni el tope; la invitación
+ * que alguien esté aceptando se salta sin 409 y la recorta el vigilante en su siguiente pasada.
  */
 export async function ajustarEquipoEn(
   tx: Prisma.TransactionClient,
   venueId: string,
-  o: { cap: number | null; keepStaffVenueIds?: string[] },
+  o: { cap: number | null; keepStaffVenueIds?: string[]; sinEsperar?: boolean },
 ): Promise<number> {
   if (o.cap === null) return 0
-  return (await ajustar(tx, venueId, o.cap, o.keepStaffVenueIds ?? [])).deactivated
+  return (await ajustar(tx, venueId, o.cap, o.keepStaffVenueIds ?? [], o.sinEsperar ? 'saltar' : 'saltarYRepetir')).deactivated
 }
+
+/**
+ * Qué hace el recorte con una invitación pendiente que otra transacción tiene tomada (alguien la está aceptando):
+ * `esperar` = develop (la espera; quien la acepta no espera nada de este recorte); `saltarYRepetir` = la salta y, si ya no cabría,
+ * 409 INVITACION_EN_CURSO (quien llama tiene el tope que esa aceptación espera: Astra #10); `saltar` = la salta y la deja al vigilante.
+ */
+type InvitacionesTomadas = 'esperar' | 'saltarYRepetir' | 'saltar'
 
 /**
  * The rule (founder, 2026-09-27 — Shopify's model): whoever doesn't fit is deactivated automatically, in a fixed order.
@@ -352,7 +363,7 @@ export async function ajustarEquipoEn(
  *      (never logged in first).
  * Deactivated = active:false + deactivatedBySeatCap, so a re-upgrade brings exactly them back. Nothing is deleted.
  */
-async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: number, keep: string[]) {
+async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: number, keep: string[], tomadas: InvitacionesTomadas) {
   const rows = await getCapCountingStaffVenues(venueId, tx)
   const owners = rows.filter(r => r.role === StaffRole.OWNER)
   const others = rows.filter(r => r.role !== StaffRole.OWNER)
@@ -381,39 +392,9 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
   }
 
   // Pending invitations lose their seat first: the oldest keep whatever room the active team left, the rest are revoked.
-  // D8 (Astra #10): only the ones this transaction can take. One another transaction holds (someone is accepting it, waiting for
-  // the seat-cap lock this one has) is skipped instead of waited for, so no cycle forms: its accept re-checks the cap under that
-  // lock once this commits. The rows this transaction already locked are never skipped.
   const seatsLeft = room - Math.min(room, ranked.length)
-  // Codex b1b r13 #6: UNA hora para la lectura y el conteo (una invitación que vence entre los dos no compensa a la que se saltó).
-  const vigentesDesde = new Date()
-  const pendientes = (
-    await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "Invitation"
-      WHERE "venueId" = ${venueId} AND "status" = 'PENDING' AND "expiresAt" > ${utcTs(vigentesDesde)} AND "role" <> 'SUPERADMIN'
-      ORDER BY "createdAt" ASC, "id" ASC
-      FOR UPDATE SKIP LOCKED`
-  ).map(r => r.id)
-  // Codex b1b r12 #6: si se saltó alguna que ya no cabría, no se deja «Pendiente» con el tope lleno: la transacción entera se repite
-  // después (el aviso de Stripe vuelve a correr, el vigilante en su siguiente pasada, el SUPERADMIN vuelve a intentar).
-  const todas = await tx.invitation.count({
-    where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: vigentesDesde }, role: { not: StaffRole.SUPERADMIN } },
-  })
-  if (todas > pendientes.length && todas > Math.max(0, seatsLeft))
-    throw new AppError(
-      'Alguien está aceptando una invitación de este negocio en este momento. Intenta de nuevo en un minuto.',
-      409,
-      true,
-      'INVITACION_EN_CURSO',
-    )
-  const fuera = pendientes.slice(Math.max(0, seatsLeft))
   const revoked =
-    fuera.length > 0
-      ? await tx.invitation.updateMany({
-          where: { id: { in: fuera }, status: InvitationStatus.PENDING },
-          data: { status: InvitationStatus.REVOKED },
-        })
-      : { count: 0 }
+    tomadas === 'esperar' ? await revocarComoDevelop(tx, venueId, seatsLeft) : await revocarSinEsperar(tx, venueId, seatsLeft, tomadas)
 
   if (deactivated > 0 || revoked.count > 0) {
     await writeLegacyActivityAuditTx(tx, {
@@ -425,6 +406,68 @@ async function ajustar(tx: Prisma.TransactionClient, venueId: string, cap: numbe
     })
   }
   return { deactivated, revokedInvitations: revoked.count, explicitSelection: keep.length > 0 }
+}
+
+/** develop, tal cual: las que caben (las más viejas) se quedan; las demás se revocan, esperando la que alguien esté aceptando. */
+async function revocarComoDevelop(tx: Prisma.TransactionClient, venueId: string, seatsLeft: number) {
+  const pendingInvites = {
+    venueId,
+    status: InvitationStatus.PENDING,
+    expiresAt: { gt: new Date() },
+    role: { not: StaffRole.SUPERADMIN },
+  }
+  const stillFit =
+    seatsLeft > 0
+      ? await tx.invitation.findMany({
+          where: pendingInvites,
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: seatsLeft,
+          select: { id: true },
+        })
+      : []
+  return tx.invitation.updateMany({
+    where: stillFit.length > 0 ? { ...pendingInvites, id: { notIn: stillFit.map(i => i.id) } } : pendingInvites,
+    data: { status: InvitationStatus.REVOKED },
+  })
+}
+
+/**
+ * D8 (Astra #10): only the ones this transaction can take. One another transaction holds (someone is accepting it) is skipped
+ * instead of waited for, so no cycle forms with an accept that waits for the seat-cap lock the caller has: its accept re-checks
+ * the cap under that lock once this commits. The rows this transaction already locked are never skipped.
+ */
+async function revocarSinEsperar(tx: Prisma.TransactionClient, venueId: string, seatsLeft: number, tomadas: 'saltarYRepetir' | 'saltar') {
+  // Codex b1b r13 #6: UNA hora para la lectura y el conteo (una invitación que vence entre los dos no compensa a la que se saltó).
+  const vigentesDesde = new Date()
+  const pendientes = (
+    await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Invitation"
+      WHERE "venueId" = ${venueId} AND "status" = 'PENDING' AND "expiresAt" > ${utcTs(vigentesDesde)} AND "role" <> 'SUPERADMIN'
+      ORDER BY "createdAt" ASC, "id" ASC
+      FOR UPDATE SKIP LOCKED`
+  ).map(r => r.id)
+  // Codex b1b r12 #6: si se saltó alguna que ya no cabría, no se deja «Pendiente» con el tope lleno: la transacción entera se repite
+  // después (el aviso de Stripe vuelve a correr, el vigilante en su siguiente pasada, el SUPERADMIN vuelve a intentar). Con `saltar`
+  // (la conversión de la demo) se deja para el vigilante, sin 409.
+  if (tomadas === 'saltarYRepetir') {
+    const todas = await tx.invitation.count({
+      where: { venueId, status: InvitationStatus.PENDING, expiresAt: { gt: vigentesDesde }, role: { not: StaffRole.SUPERADMIN } },
+    })
+    if (todas > pendientes.length && todas > Math.max(0, seatsLeft))
+      throw new AppError(
+        'Alguien está aceptando una invitación de este negocio en este momento. Intenta de nuevo en un minuto.',
+        409,
+        true,
+        'INVITACION_EN_CURSO',
+      )
+  }
+  const fuera = pendientes.slice(Math.max(0, seatsLeft))
+  return fuera.length > 0
+    ? tx.invitation.updateMany({
+        where: { id: { in: fuera }, status: InvitationStatus.PENDING },
+        data: { status: InvitationStatus.REVOKED },
+      })
+    : { count: 0 }
 }
 
 /**
