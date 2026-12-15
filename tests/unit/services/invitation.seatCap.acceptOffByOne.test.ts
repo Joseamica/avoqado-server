@@ -156,6 +156,7 @@ describe('acceptInvitation — accept-time seat-cap off-by-one guard', () => {
     expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-1'], {
       primaryVenueId: 'venue-1',
       excludeInvitationId: 'inv-accept-1',
+      db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
     })
   })
 })
