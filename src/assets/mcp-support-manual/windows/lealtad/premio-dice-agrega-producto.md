@@ -44,7 +44,7 @@ Es en *Cobrar*, con un premio de sellos ya aplicado (ver «Aplicar el premio de 
 
 ## Pasos
 
-1. Si el renglón «Premio: …» dice «Agrega … para usar el premio», agrega ese producto a la venta: el descuento aparece solo.
+1. Si el renglón «Premio: …» dice «Agrega … para usar el premio», agrega ese producto a la venta: el descuento aparece solo (con premio combo, al tocar *Cobrar*).
 2. Si dice «Se calcula al cobrar» (premio combo, o venta con promoción), el descuento se confirma al cobrar. Con premio combo, el primer *Cobrar* sólo lo calcula: tócalo otra vez para abrir el cobro.
 3. Cobra la venta como siempre. Si al cobrar sale «Revisa el premio», lee lo que dice y revisa el total antes de entregar.
 4. Premio de una parte, *Pagar con saldo* y «Se calcula al cobrar»: el primer toque no cobra, sale «El premio ahora descuenta $X. Revisa el total y vuelve a cobrar.»; tócalo otra vez para cobrar el monto nuevo.
@@ -52,12 +52,12 @@ Es en *Cobrar*, con un premio de sellos ya aplicado (ver «Aplicar el premio de 
 
 ## Problemas frecuentes
 
-- Si cobras sin agregar el producto, la venta sale a precio completo y al cobrar sale «Revisa el premio» con «No se aplicó el premio: Agrega … para usar el premio. Se cobra el precio completo.»; el premio sigue en la tarjeta. Si quitas del carrito el producto que regala, el renglón vuelve a pedirlo.
+- Premio de una parte: si cobras sin agregar el producto, la venta sale a precio completo y al cobrar sale «Revisa el premio» con «No se aplicó el premio: Agrega … para usar el premio. Se cobra el precio completo.»; el premio sigue en la tarjeta. Si quitas del carrito el producto que regala, el renglón vuelve a pedirlo.
 - En «Revisa el premio», «Premio aplicado: −$X.» o «El premio se aplicó por $X, no por $Y.» dicen cuánto descontó al final.
 - Si sale «El premio ahora descuenta $X. No se aplicó a esta venta.», el sistema calculó otro monto y el premio no se gastó: con tarjeta se cobra el precio completo; en efectivo vuelve a *Cómo paga* con el total real («El total es $T: faltan $F.»).
 - Si el aviso de la tarjeta dice «…pero esta caja no lo puede leer. Avisa a soporte.», esta caja no puede aplicarlo: toca *Listo* y cobra sin él; no se gasta.
 - Antes de la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el artículo más caro, aunque no sea el que el negocio eligió («me regaló otra cosa»); igual con un «producto gratis» sin producto ligado. Para que regale sólo su producto, actualiza la app.
-- Premio combo (varias partes), sólo en la app más nueva (las anteriores no lo enseñan). Al calcular dice «Gratis: …» y cuánto baja. Si falta una parte, sale «Agrega … para usar el premio»: si es un producto del menú de esta caja, toca *Agregar …* (si no sale, búscalo con *Buscar*); o, si la venta ya trae al menos una parte del premio, *Usar sin …* («¿El cliente quiere usar su premio sin …?») regala lo que está y gasta el premio (si cambias la venta, vuelve a preguntar). Sin ninguna parte en la venta, no sale: agrégala. «Actualiza la app para canjear este premio»: no se gastó.
+- Premio combo (varias partes), sólo en la app más nueva (las anteriores no lo enseñan). Al calcular dice «Gratis: …» y cuánto baja: con eso en pantalla, *Cobrar* abre el cobro al primer toque. Si falta una parte, sale «Agrega … para usar el premio» y *Cobrar* no abre el cobro hasta que la agregues, uses *Usar sin …* o quites el premio: si es un producto del menú de esta caja, toca *Agregar …* (si no sale, búscalo con *Buscar*); o, si la venta ya trae al menos una parte del premio, *Usar sin …* («¿El cliente quiere usar su premio sin …?») regala lo que está y gasta el premio (si cambias la venta, vuelve a preguntar). Sin ninguna parte en la venta, no sale: agrégala. «Actualiza la app para canjear este premio»: no se gastó.
 - Un solo pago: *Dividir cuenta* sale en gris con «El premio combo se cobra en un solo pago». *Tarjeta de regalo* sale apagada: «No disponible con premio combo»; cobra en efectivo, con tarjeta o con *Ya pagó de otra forma*. Con *Pagar después* o *Usar puntos*, «El premio combo se usa al cobrar: cóbralo ahora o guárdalo para otra visita» y sigue sin el premio.
 - *Ya pagó de otra forma* con premio combo: si sale «El total ya no es $X y el pago que ya hizo el cliente todavía no se registra. …», algo de la venta cambió mientras el cliente pagaba (casi siempre el precio de un producto, y el aviso dice cuál). No se guardó nada y el premio sigue en la venta: toca *Cobrar* otra vez, revisa el total nuevo y registra el pago; con el cliente arregla sólo la diferencia.
 - Premio combo sin internet, o «No se pudo calcular el premio»: toca *Reintentar*, o *Cobrar sin el premio* y queda en la tarjeta del cliente.
