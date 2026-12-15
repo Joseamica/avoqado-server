@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 12d2d0b34d0d83b6e76d4345f2b1333366c0cf10
+sourceRef: 6f76985e245602fee091ff1280b445da8d7f1e65
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -52,10 +52,10 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 
 ## Problemas frecuentes
 
-- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 3. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinta clave del SAT, unidad o IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta.
+- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 3. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinta clave del SAT, unidad o IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta. Tampoco sale si una de sus clases tiene apagado *Acepta paquetes de créditos* (en la ficha de esa clase) o fue eliminada: la clienta pagaría clases que no puede reservar. Prende ese interruptor, o quita la clase del paquete. Lo que ya se pidió se entrega igual.
 - «Para comprar un paquete, entra a tu cuenta.»: la clienta tiene que entrar a su cuenta antes de pedirlo.
 - «Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.»: con la tienda en «Pedir y pagar al llegar» el paquete no se agrega. Que lo pida con la tienda abierta o lo compre en la caja.
-- «Este paquete ya no está a la venta.»: lo desactivaron o cambió algo de su ficha; revisa el paso 2.
+- «Este paquete ya no está a la venta.»: lo desactivaron, cambió algo de su ficha o una de sus clases ya no acepta paquetes de créditos; revisa los pasos 2 y 3 y la viñeta «Mi paquete no sale en la tienda».
 - «El paquete de tu pedido cambió. Revísalo antes de confirmar.»: mientras pedía, alguien del negocio cambió el precio, las clases o la vigencia del paquete. No se creó ningún pedido: la tienda le enseña cómo quedó y la clienta toca *Confirmar* si lo quiere así.
 - «Compré un paquete en la tienda y no me aparecen mis clases»: primero revisa que su pedido esté pagado completo en la caja; las clases entran cuando queda pagado, y con un abono parcial no entran todavía. En *Paquetes de Créditos* › *Compras* ya debe salir su compra.
 - Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Clases sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento o dinero devuelto). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:

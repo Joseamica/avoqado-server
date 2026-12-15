@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "12d2d0b34d0d83b6e76d4345f2b1333366c0cf10",
+  "sourceRef": "6f76985e245602fee091ff1280b445da8d7f1e65",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -114,7 +114,7 @@
     {
       "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, sin máximo por clienta y con factura uniforme",
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 61
+      "linea": 63
     }
   ],
   "aparato": {

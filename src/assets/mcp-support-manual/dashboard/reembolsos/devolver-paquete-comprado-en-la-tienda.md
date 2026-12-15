@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 12d2d0b34d0d83b6e76d4345f2b1333366c0cf10
+sourceRef: 6f76985e245602fee091ff1280b445da8d7f1e65
 keywords:
   - la clienta quiere que le devuelva el paquete
   - devolver paquete
@@ -48,7 +48,7 @@ Para ver los cobros del paquete también necesitas «Ver pagos y transacciones»
 - El sugerido es lo que pagó por las clases que no ha usado: con un paquete de 10 clases de $1,000 y 3 usadas, sugiere $700.00. Sin usar nada, sugiere el total. Un Ilimitado ya usado o vencido no trae sugerido: escribe tú el importe.
 - Al devolver se retiran las clases que le quedaban y la compra queda «Reembolsado»: nunca vuelve a tener clases. Lo que ya usó se queda usado y sus reservas ya hechas no se cancelan solas.
 - Lo que no devuelves se queda con el negocio, igual que al devolver $700 de $1,000 en cualquier venta.
-- En *Paquetes de Créditos* › *Compras*, la compra dice «Devuelto por … el …: $…, N clases».
+- En *Paquetes de Créditos* › *Compras*, la compra dice «Devuelto por … el …: $…, N clases». Sin el permiso «Ver pagos y transacciones» sale sin el importe.
 
 ## Si se pagó con dos formas de pago: «Devolver más»
 
