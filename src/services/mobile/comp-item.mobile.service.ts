@@ -32,6 +32,8 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { impuestoQueSeCobraAparte } from '../shared/orderBalance'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
+import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { importesDeLasFilas } from '../shared/repartoDescuento'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
 import {
@@ -97,9 +99,11 @@ export async function compOrderItemInTransaction(
 
   const item = await tx.orderItem.findFirst({
     where: { id: itemId, orderId },
-    select: { id: true, productName: true, isCortesia: true, total: true, quantity: true, unitPrice: true },
+    select: { id: true, productName: true, isCortesia: true, total: true, quantity: true, unitPrice: true, creditPackId: true },
   })
   if (!item) throw new NotFoundError('Artículo no encontrado en la orden')
+  // hz:433063d4:D18: el paquete se cobra a su precio; quitarlo del folio sí se puede.
+  if (esRenglonDePaquete(item)) throw errorDePaquete('PACK_LINE_LOCKED')
   if (item.isCortesia) throw new BadRequestError('El artículo ya está dado de cortesía')
 
   // R7-1 (ruling de B2): el recálculo es Σ filas; el resto de cabecera sin fila se congela en la suya ANTES del recorte.
@@ -197,8 +201,9 @@ export async function compWholeOrderInTransaction(
   await rechazarCortesiaSiYaEstaPagada(tx, venueId, order)
   await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
 
+  // hz:433063d4:D18: «Cortesía en la cuenta» salta el renglón del paquete (se cobra a su precio): el folio sigue debiéndolo.
   const items = await tx.orderItem.findMany({
-    where: { orderId, isCortesia: false },
+    where: { orderId, isCortesia: false, creditPackId: null },
     select: { id: true, total: true },
   })
   if (items.length === 0) throw new BadRequestError('La cuenta no tiene artículos por dar de cortesía')

@@ -113,6 +113,8 @@ import {
 } from '../shared/llaveDelDescuentoDeMesa'
 import { apartarCupon, cuponDeLaVenta, ligarCupon, montoDelCupon, textoDeRechazoDeCupon } from '../shared/cuponDeLaVenta'
 import { aCentavos, comoJson, esFilaDeValeV7, nuevoRepartoDeCuenta, porcentajeEnCentavos } from '../shared/repartoDescuento'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
+import { CON_PAQUETE, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
@@ -3901,9 +3903,21 @@ export async function applyOrderDiscountInTransaction(
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, paymentStatus: true, discountAmount: true, paidAmount: true, subtotal: true, originSystem: true, customerId: true },
+    select: {
+      id: true,
+      paymentStatus: true,
+      discountAmount: true,
+      paidAmount: true,
+      subtotal: true,
+      originSystem: true,
+      customerId: true,
+      // hz:433063d4:D18: ¿trae un renglón de paquete? Sin él, ninguna lectura más.
+      items: CON_PAQUETE,
+    },
   })
   if (!order) throw new NotFoundError('Order not found')
+  // hz:433063d4:D18: lo que no es paquete, en centavos, leído bajo el candado cuando se pide; `null` = la cuenta no trae paquete.
+  const sinPaqueteEnTx = async () => (order.items?.length ? baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null)
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
@@ -3982,8 +3996,11 @@ export async function applyOrderDiscountInTransaction(
     await rechazarSiHayCobroEnLaTerminal(tx, { venueId, orderId })
 
     // 🔴 MONEY: en centavos enteros y sólo lo que TODAVÍA no está descontado (el mismo recorte que el del catálogo).
-    const subtotalCents = aCentavos(order.subtotal)
-    const quedaCents = Math.max(0, subtotalCents - aCentavos(order.discountAmount))
+    // hz:433063d4:D18: con un paquete en la cuenta, la base es lo que no es paquete (`null` sin paquete).
+    const sinPaquete = await sinPaqueteEnTx()
+    const subtotalCents = sinPaquete ?? aCentavos(order.subtotal)
+    const hoyCents = Math.max(0, aCentavos(order.subtotal) - aCentavos(order.discountAmount))
+    const quedaCents = sinPaquete === null ? hoyCents : Math.min(hoyCents, sinPaquete)
     if (quedaCents <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
     const brutoCents = manual.type === 'PERCENTAGE' ? porcentajeEnCentavos(subtotalCents, value) : Math.min(aCentavos(value), subtotalCents)
     const amountCents = Math.min(brutoCents, quedaCents)
@@ -4013,7 +4030,9 @@ export async function applyOrderDiscountInTransaction(
     // 🔴 D1 (hz:6d7988af, dirección A, Codex r2 #4): se decide con el recálculo REAL, aquí dentro: ¿quedó en $0 la mercancía? Un % se
     // re-deriva sin la pieza que regaló un premio y otro % (el cupón de la TPV) puede subir: cuenta el resultado, no una predicción. Si
     // regala sin el permiso, el 403 deshace la transacción entera (la fila y el recálculo).
-    const regala = aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) <= 0
+    // hz:433063d4:D18: con paquete, regala si deja en $0 lo que no es paquete (el paquete se sigue cobrando a su precio).
+    const regala =
+      (sinPaquete === null ? aCentavos(totalesManual.subtotal) - aCentavos(totalesManual.discountAmount) : (await sinPaqueteEnTx())!) <= 0
     if (regala && !puedeRegalar) throw new RegaloSinPermisoError()
     const autorizo = regala ? (aprobacion?.porPin ?? aplicoManual) : null
     if (autorizo) await tx.orderDiscount.update({ where: { id: fila.id }, data: { authorizedById: autorizo } })
@@ -4053,11 +4072,12 @@ export async function applyOrderDiscountInTransaction(
   // del tope; los candados de la ruta piden el PIN antes. Lo que reproduce la cola sin red (o una respuesta perdida) ya lo dio la mesa:
   // no se rechaza, como el tope de usos. El aviso dice en cuánto va la cuenta (QA en la D3: con otro descuento puesto, el «Subtotal» de
   // la pantalla ya llega al mínimo y el mesero no sabría por qué).
-  // `yaPuestos` (centavos) = los descuentos guardados sin ESTE.
-  const rechazarSiNoLlegaAlMinimo = (subtotal: unknown, yaPuestos: number) => {
+  // `yaPuestos` (centavos) = los descuentos guardados sin ESTE. hz:433063d4:D18: `sinPaquete` (centavos) = lo que no es paquete sin
+  // ESTE descuento: con un paquete en la cuenta, el mínimo no lo cuenta (`null` sin paquete).
+  const rechazarSiNoLlegaAlMinimo = (subtotal: unknown, yaPuestos: number, sinPaquete: number | null = null) => {
     if (discount.minPurchaseAmount == null) return
     const yaDescontado = Math.max(0, yaPuestos)
-    const baseDelMinimo = Math.max(0, aCentavos(subtotal) - yaDescontado)
+    const baseDelMinimo = Math.min(Math.max(0, aCentavos(subtotal) - yaDescontado), sinPaquete ?? Infinity)
     if (baseDelMinimo >= aCentavos(discount.minPurchaseAmount)) return
     const vaEn = `${yaDescontado > 0 ? 'con los descuentos ya puestos, ' : ''}la cuenta va en $${(baseDelMinimo / 100).toFixed(2)}`
     throw new BadRequestError(
@@ -4182,7 +4202,9 @@ export async function applyOrderDiscountInTransaction(
       await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
       const { medirCuentaSinEscribir } = await import('../shared/repartoDescuentoTx')
       const cuenta = await medirCuentaSinEscribir(tx, orderId)
-      if (cuenta.renglones.some(r => !r.isCortesia)) rechazarSiNoLlegaAlMinimo(cuenta.subtotal, aCentavos(cuenta.descuento))
+      // hz:433063d4:D18: el renglón del paquete no es un platillo por regalar (la cortesía lo salta) ni cuenta para el mínimo.
+      if (cuenta.renglones.some(r => !r.isCortesia && !esRenglonDePaquete(r)))
+        rechazarSiNoLlegaAlMinimo(cuenta.subtotal, aCentavos(cuenta.descuento), await sinPaqueteEnTx())
     }
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
@@ -4226,7 +4248,8 @@ export async function applyOrderDiscountInTransaction(
   // Espejo de `applyDiscount` en order.tpv.service.ts y del
   // `remainingDiscountable` que ya usan discount.tpv.service.ts y
   // discountEngine.service.ts.
-  const remainingDiscountable = Math.max(0, subtotal - Number(order.discountAmount || 0))
+  // hz:433063d4:D18: con un paquete en la cuenta, a lo más lo que no es paquete (el paquete se cobra a su precio).
+  const remainingDiscountable = libreSinPaquete(Math.max(0, subtotal - Number(order.discountAmount || 0)), await sinPaqueteEnTx())
   // D2 (12-nov): el % en centavos enteros, mitad hacia arriba (en pesos flotantes 10 % de $21.35 daba $2.13).
   // D13: una cortesía CON tope descuenta lo que queda (hasta el tope, abajo), nunca su `value` guardado (100, o 0 si el panel lo esconde).
   const rawAmount =
@@ -4293,7 +4316,15 @@ export async function applyOrderDiscountInTransaction(
   }
   // Va después de «ya está aplicado» y del tope; los candados de la ruta piden el PIN antes. El importe de esta fila ya re-derivado se
   // descuenta de los descuentos guardados: lo que queda es la base sin ESTE descuento.
-  if (!opciones.enLaCola) rechazarSiNoLlegaAlMinimo(totals.subtotal, aCentavos(totals.discountAmount) - aCentavos(final))
+  if (!opciones.enLaCola) {
+    // hz:433063d4:D18: con paquete, lo que no es paquete tras el recálculo, más lo que guardó ESTE (la base sin él).
+    const sinPaquete = await sinPaqueteEnTx()
+    rechazarSiNoLlegaAlMinimo(
+      totals.subtotal,
+      aCentavos(totals.discountAmount) - aCentavos(final),
+      sinPaquete === null ? null : sinPaquete + aCentavos(final),
+    )
+  }
   return { row: { ...row, amount: final }, totals }
 }
 
