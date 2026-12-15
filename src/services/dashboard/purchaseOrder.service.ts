@@ -1031,7 +1031,7 @@ async function checkDuplicatePurchaseOrder(
   if (existing) {
     // The panel lists every one of these before offering «create another»: nothing is confirmed unseen (100 = what
     // `allowDuplicateOf` accepts).
-    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos artículos de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
+    throw new ConflictError(`La orden ${existing.orderNumber} tiene los mismos renglones de este proveedor.`, 'PURCHASE_ORDER_DUPLICATE', {
       ...existing,
       alsoMatching: matches.slice(1).map(({ id, orderNumber }) => ({ id, orderNumber })),
     })
@@ -2722,7 +2722,7 @@ export async function applyItemReceiveStatusInTx(
     huella = huellaDe(fresco.batches)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
     if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
-      throw new AppError('Un lote de este artículo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
+      throw new AppError('Un lote de este producto o insumo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
     }
   }
   const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella

@@ -161,7 +161,7 @@ export const createPaymentLinkBodySchema = z
       return true
     },
     {
-      message: 'Se requiere al menos un producto para ligas de pago de artículo',
+      message: 'Se requiere al menos un producto para ligas de pago de producto',
       path: ['items'],
     },
   )

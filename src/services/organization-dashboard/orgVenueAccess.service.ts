@@ -15,7 +15,7 @@ import { ForbiddenError } from '@/errors/AppError'
 async function assertVenueInOrg(venueId: string, orgId: string) {
   const venue = await prisma.venue.findFirst({ where: { id: venueId, organizationId: orgId }, select: { id: true } })
   if (!venue) {
-    throw new ForbiddenError('La sucursal no pertenece a esta organización')
+    throw new ForbiddenError('La sucursal no pertenece a este negocio')
   }
 }
 

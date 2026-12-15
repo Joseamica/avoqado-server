@@ -1640,7 +1640,7 @@ export async function editOrgSaleVerification(
 
   if (!existing) throw createServiceError('Venta no encontrada', 404)
   if (existing.venue?.organizationId !== orgId) {
-    throw createServiceError('La venta no pertenece a esta organización', 403)
+    throw createServiceError('La venta no pertenece a este negocio', 403)
   }
 
   const before = {
@@ -1893,7 +1893,7 @@ export async function setOrgSaleVerificationNumbers(
 ) {
   // Apagado ⇒ 403 antes que cualquier otra cosa (regla de todo el número de vinculación).
   if (!(await isLinkingNumberEnabledForOrg(orgId))) {
-    throw new ForbiddenError('El número de vinculación no está activo en esta organización', 'LINKING_NUMBER_DISABLED')
+    throw new ForbiddenError('El número de vinculación no está activo en este negocio', 'LINKING_NUMBER_DISABLED')
   }
   const fields = (
     [
@@ -1922,7 +1922,7 @@ export async function setOrgSaleVerificationNumbers(
     `
     if (!sv) throw createServiceError('Venta no encontrada', 404)
     const venue = await tx.venue.findUnique({ where: { id: sv.venueId }, select: { organizationId: true } })
-    if (venue?.organizationId !== orgId) throw createServiceError('La venta no pertenece a esta organización', 403)
+    if (venue?.organizationId !== orgId) throw createServiceError('La venta no pertenece a este negocio', 403)
     if (!sv.isPortabilidad && fields.some(f => f.field === 'portedNumber')) {
       throw new BadRequestError('Esta venta no es de portabilidad: no lleva número portado', 'NOT_PORTABILIDAD')
     }

@@ -477,7 +477,7 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
       purchaseUnit &&
       (!target.unit || !areUnitsCompatible(purchaseUnit, target.unit) || (productId && purchaseUnit !== target.unit))
     ) {
-      throw new BadRequestError('La unidad de compra no coincide con la unidad del artículo. Elige una presentación o la unidad correcta.')
+      throw new BadRequestError('La unidad de compra no coincide con la unidad del producto o insumo. Elige una presentación o la unidad correcta.')
     }
     const purchaseFields = { purchaseUnit, presentationName, claveUnidad: line.claveUnidad ?? null }
     const hasPurchaseFields =

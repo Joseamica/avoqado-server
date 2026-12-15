@@ -1007,7 +1007,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
           )
         }
         if (updates.active === false) {
-          throw new BadRequestError('No se puede desactivar a un propietario de la organización. Debe modificarse a nivel organización.')
+          throw new BadRequestError('No se puede desactivar a un propietario del negocio. Debe modificarse a nivel negocio.')
         }
       }
     }

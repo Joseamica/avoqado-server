@@ -48,7 +48,7 @@ export async function listVenues(req: Request<{}, any, any, ListVenuesQueryDto>,
     const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
     if (!orgId) {
       // 2. Sanity check básico (Controller)
-      return next(new Error('Contexto de organización no encontrado...'))
+      return next(new Error('Contexto del negocio no encontrado...'))
     }
     const queryOptions: ListVenuesQueryDto = req.query // 3. Extraer de req (Controller, ya validado)
 
@@ -66,7 +66,7 @@ export async function createVenue(req: Request<{}, any, CreateVenueDto>, res: Re
     const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
     if (!orgId) {
       // 2. Sanity check básico (Controller)
-      return next(new Error('Contexto de organización no encontrado...'))
+      return next(new Error('Contexto del negocio no encontrado...'))
     }
     const venueData: CreateVenueDto = req.body // 3. Extraer de req (Controller, ya validado)
 
@@ -119,7 +119,7 @@ export async function getVenueById(req: Request<{ venueId: string }>, res: Respo
     const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
     if (!orgId) {
       // 2. Sanity check básico (Controller)
-      return next(new Error('Contexto de organización no encontrado...'))
+      return next(new Error('Contexto del negocio no encontrado...'))
     }
     const venueId: string = req.params.venueId // 3. Extraer de req (Controller, ya validado)
 
@@ -139,7 +139,7 @@ export async function getVenueBySlug(req: Request<{ slug: string }>, res: Respon
   try {
     const orgId = req.authContext?.orgId
     if (!orgId) {
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
     const slug: string = req.params.slug
 
@@ -162,7 +162,7 @@ export async function updateVenue(req: Request<{ venueId: string }, any, any>, r
   try {
     const orgId = req.authContext?.orgId
     if (!orgId) {
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId
@@ -189,7 +189,7 @@ export async function deleteVenue(req: Request<{ venueId: string }>, res: Respon
   try {
     const orgId = req.authContext?.orgId
     if (!orgId) {
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId
@@ -226,7 +226,7 @@ export async function createEnhancedVenue(
     // está parado (`x-venue-id` o el del token, como las rutas con `checkPermission`); ver `createEnhancedVenue`.
     const venueDelPermisoId = resolveRequestVenueId(req, req.authContext!)
     if (!venueDelPermisoId) {
-      return next(new ForbiddenError('Abre primero un negocio de la organización donde quieres crear el nuevo.'))
+      return next(new ForbiddenError('Abre primero una sucursal del negocio donde quieres crear la nueva.'))
     }
 
     const venueData: EnhancedCreateVenueBody = req.body
@@ -271,7 +271,7 @@ export async function convertDemoVenue(
     const orgId = req.authContext?.orgId
     if (!orgId) {
       logger.error('Organization context not found in demo venue conversion')
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId
@@ -342,7 +342,7 @@ export async function uploadVenueDocument(req: Request<{ venueId: string }>, res
     const orgId = req.authContext?.orgId
     if (!orgId) {
       logger.error('Organization context not found in document upload')
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId
@@ -440,7 +440,7 @@ export async function updateVenuePaymentMethod(
   try {
     const orgId = req.authContext?.orgId
     if (!orgId) {
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId
@@ -476,7 +476,7 @@ export async function createBillingPortalSession(
   try {
     const orgId = req.authContext?.orgId
     if (!orgId) {
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId
@@ -799,7 +799,7 @@ export async function createVenuePlanCheckoutSession(
   try {
     const orgId = req.authContext?.orgId
     if (!orgId) {
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId
@@ -1031,7 +1031,7 @@ export async function getVenueStatusHistory(req: Request<{ venueId: string }>, r
   try {
     const orgId = req.authContext?.orgId
     if (!orgId) {
-      return next(new Error('Contexto de organización no encontrado'))
+      return next(new Error('Contexto del negocio no encontrado'))
     }
 
     const venueId: string = req.params.venueId

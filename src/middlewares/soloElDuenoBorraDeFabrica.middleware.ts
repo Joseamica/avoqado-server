@@ -128,7 +128,7 @@ export async function soloElDuenoDeLaOrgEnComandosCriticos(req: Request, _res: R
       select: { venueId: true, venue: { select: { organizationId: true } } },
     })
     if (!terminal) throw new NotFoundError('Terminal no encontrada')
-    if (terminal.venue.organizationId !== req.params.orgId) throw new ForbiddenError('La terminal no pertenece a esta organización')
+    if (terminal.venue.organizationId !== req.params.orgId) throw new ForbiddenError('La terminal no pertenece a este negocio')
 
     const authContext = (req as any).authContext
     if (await esDuenoDeEstaOrganizacionOSuperadmin(authContext, req.params.orgId)) return next()

@@ -141,7 +141,7 @@ export async function listVenueAccessCandidates(
   // nadie, y un origen trasladado no aporta PIN ni puesto. La del superadmin (migración de terminal) no ancla: su origen puede
   // ser de otra organización a propósito.
   if (ancla && venue.organizationId !== ancla.organizationId) {
-    throw new ForbiddenError('La sucursal no pertenece a esta organización')
+    throw new ForbiddenError('La sucursal no pertenece a este negocio')
   }
 
   const staff = await prisma.staff.findMany({

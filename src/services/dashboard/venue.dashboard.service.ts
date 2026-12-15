@@ -932,7 +932,7 @@ export async function createEnhancedVenue(quien: { userId: string; venueDelPermi
     const orgId = delPermiso.organizationId
     // El superadmin no queda como personal, aunque además sea dueño de esa organización (Codex r8 #2).
     if (venueData.ownerStaffId === userId) {
-      throw new BadRequestError('Elige como dueño a alguien de la organización, no a ti mismo.', 'DUENO_ES_QUIEN_CREA')
+      throw new BadRequestError('Elige como dueño a alguien del negocio, no a ti mismo.', 'DUENO_ES_QUIEN_CREA')
     }
     // `FOR SHARE` de la persona y luego de su membresía, en ese orden (el mismo del borrado de personal: Codex r9 #4). Una baja de
     // la organización o de la cuenta a la vez espera a que el alta termine y después ya ve el negocio nuevo (Codex r8 #1, r9 #2).

@@ -540,7 +540,7 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
     // that would just bounce the customer at checkout. Mirrors the gates in
     // getAvailability/createReservation/createHold.
     if (settings.publicBooking?.enabled === false) {
-      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para este establecimiento.')
+      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para esta sucursal.')
     }
 
     // Get public-safe venue info
@@ -761,7 +761,7 @@ export async function getAvailability(req: Request, res: Response, next: NextFun
     // leak the schedule (or worse, allow holds/reservations) when the venue
     // intentionally went private. This mirrors createReservation below.
     if (settings.publicBooking?.enabled === false) {
-      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para este establecimiento.')
+      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para esta sucursal.')
     }
     const tz = venue.timezone || 'America/Mexico_City'
 

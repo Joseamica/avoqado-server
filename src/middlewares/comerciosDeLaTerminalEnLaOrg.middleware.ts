@@ -101,7 +101,7 @@ export const soloQuienPuedeCambiarComerciosDeLaTerminal =
         select: { venueId: true, assignedMerchantIds: true, venue: { select: { organizationId: true } } },
       })
       if (!terminal) throw new NotFoundError('Terminal no encontrada')
-      if (terminal.venue.organizationId !== req.params.orgId) throw new ForbiddenError('La terminal no pertenece a esta organización')
+      if (terminal.venue.organizationId !== req.params.orgId) throw new ForbiddenError('La terminal no pertenece a este negocio')
 
       if (opciones.sinCambioEsNoOp && Array.isArray(pedidos) && mismaLista(pedidos, terminal.assignedMerchantIds ?? [])) {
         delete req.body[campo]

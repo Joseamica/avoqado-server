@@ -136,14 +136,14 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       }
 
       if (!(await new ModuleService(tx as unknown as PrismaClient).isModuleEnabledForOrganization(orgId, MODULE_CODES.VENUE_DUPLICATION))) {
-        throw new ForbiddenError('La duplicación de tiendas no está activa para esta organización', 'module_disabled')
+        throw new ForbiddenError('La duplicación de tiendas no está activa para este negocio', 'module_disabled')
       }
 
       const modelo = await tx.venue.findFirst({
         where: { id: templateVenueId, organizationId: orgId },
         select: { ...COLUMNAS_DE_LA_MODELO, id: true, name: true },
       })
-      if (!modelo) throw new NotFoundError('No encontramos esa tienda en tu organización')
+      if (!modelo) throw new NotFoundError('No encontramos esa tienda en tu negocio')
       if (modelo.status !== VenueStatus.ACTIVE || !modelo.active) {
         throw new BadRequestError('Esa tienda ya no está activa; elige otra', 'TEMPLATE_NOT_ACTIVE')
       }
@@ -201,7 +201,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
         },
         select: { id: true },
       })
-      if (!supervisor) throw new BadRequestError('Esa persona no está activa en tu organización', 'SUPERVISOR_NOT_IN_ORG')
+      if (!supervisor) throw new BadRequestError('Esa persona no está activa en tu negocio', 'SUPERVISOR_NOT_IN_ORG')
 
       // ponytail: compara contra todas las tiendas de la organización (~60); es una revisión de exactitud, no un listado.
       const existentes = completas(

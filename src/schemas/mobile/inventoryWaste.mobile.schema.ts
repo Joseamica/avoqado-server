@@ -65,12 +65,12 @@ export const WasteBodySchema = z
   .object(
     {
       itemType: z.enum(['RAW_MATERIAL', 'PRODUCT'], {
-        errorMap: () => ({ message: 'El tipo de artículo debe ser RAW_MATERIAL o PRODUCT.' }),
+        errorMap: () => ({ message: 'El tipo debe ser RAW_MATERIAL (insumo) o PRODUCT (producto).' }),
       }),
       itemId: z
         .string({ required_error: 'Falta el artículo (itemId).', invalid_type_error: 'El artículo (itemId) debe ser texto.' })
-        .min(1, 'Falta el artículo (itemId).')
-        .max(100, 'El identificador del artículo es demasiado largo.'),
+        .min(1, 'Falta el producto o insumo (itemId).')
+        .max(100, 'El identificador del producto o insumo es demasiado largo.'),
       quantity,
       unit: z
         .string({ required_error: 'Falta la unidad.', invalid_type_error: 'La unidad debe ser texto.' })

@@ -107,7 +107,7 @@ async function validateBundleItems(
   }>
 > {
   if (rawItems.length === 0) {
-    throw new BadRequestError('La liga de pago de artículo requiere al menos un producto')
+    throw new BadRequestError('La liga de pago de producto requiere al menos un producto')
   }
   if (rawItems.length > 20) {
     throw new BadRequestError('Máximo 20 productos por liga de pago')
@@ -626,7 +626,7 @@ export async function createPaymentLink(
   // Liga por prenda: reglas de negocio antes de tocar nada (la forma de la liga, el plan y la familia).
   const porPrenda = !!data.productGroupId
   if (porPrenda) {
-    if (data.purpose !== 'ITEM') throw new BadRequestError('Una liga por prenda debe ser de tipo artículo')
+    if (data.purpose !== 'ITEM') throw new BadRequestError('Una liga por prenda debe ser de tipo producto')
     if (data.items && data.items.length > 0) throw new BadRequestError('Una liga por prenda no lleva productos sueltos: lleva una familia')
     if (data.discount) throw new BadRequestError('Las ligas por prenda no admiten descuento')
     if (!(await venueHasFeatureAccess(venueId, 'PRODUCT_VARIANTS'))) {

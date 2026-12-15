@@ -72,7 +72,7 @@ export async function bloquearSedesDeLaOrganizacion(
       { presupuesto },
     )
     if (!fila || fila.organizationId !== organizationId) {
-      throw new ConflictError(`La sede ${fila?.name ?? venueId} ya no pertenece a esta organización`, 'SEDE_EN_OTRA_ORGANIZACION')
+      throw new ConflictError(`La sede ${fila?.name ?? venueId} ya no pertenece a este negocio`, 'SEDE_EN_OTRA_ORGANIZACION')
     }
   }
 }

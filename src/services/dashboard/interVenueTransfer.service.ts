@@ -194,7 +194,7 @@ async function loadVenuePair(sourceVenueId: string, destinationVenueId: string) 
   })
   if (venues.length !== 2) throw new AppError('No se encontró una de las sucursales del traslado', 404)
   if (venues[0].organizationId !== venues[1].organizationId) {
-    throw new AppError('Los traslados solo pueden realizarse dentro de la misma organización', 400)
+    throw new AppError('Los traslados solo pueden realizarse dentro del mismo negocio', 400)
   }
   await assertTransferFeatureAccess(sourceVenueId, destinationVenueId)
   return { organizationId: venues[0].organizationId }

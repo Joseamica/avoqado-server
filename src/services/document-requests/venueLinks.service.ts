@@ -160,7 +160,7 @@ export async function linkRequestToVenueTx(
   ])
   if (!request || !venue) throw new NotFoundError('Expediente o negocio no disponible')
   if (request.organizationId && request.organizationId !== venue.organizationId)
-    throw new ConflictError('El expediente ya pertenece a otra organización')
+    throw new ConflictError('El expediente ya pertenece a otro negocio')
   if (request.entityType && venue.entityType && request.entityType !== venue.entityType)
     throw new ConflictError('El tipo de persona del expediente no coincide con el negocio')
   if (request.status !== 'SUBMITTED' || request.submissionVersion !== data.submissionVersion)
@@ -198,7 +198,7 @@ export async function linkRequestToVenue(requestId: string, input: unknown, acto
       await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${data.venueId} FOR KEY SHARE`
       const current = await tx.venue.findUnique({ where: { id: data.venueId }, select: { organizationId: true } })
       if (!current || current.organizationId !== original.organizationId)
-        throw new ConflictError('El negocio cambió de organización; vuelve a seleccionarlo')
+        throw new ConflictError('La sucursal cambió de negocio; vuelve a seleccionarla')
       return linkRequestToVenueTx(tx, requestId, data, actorId)
     },
     { timeout: 10000 },
@@ -393,7 +393,7 @@ export async function previewRequestVenueLink(requestId: string, input: unknown)
   if (request.status !== 'SUBMITTED' || request.submissionVersion !== data.submissionVersion)
     throw new ConflictError('El expediente cambió o aún no está enviado; vuelve a seleccionarlo')
   if (request.organizationId && request.organizationId !== venue.organizationId)
-    throw new ConflictError('El expediente ya pertenece a otra organización')
+    throw new ConflictError('El expediente ya pertenece a otro negocio')
   if (request.entityType && venue.entityType && request.entityType !== venue.entityType)
     throw new ConflictError('El tipo de persona del expediente no coincide con el negocio')
   return {

@@ -1922,7 +1922,7 @@ class TerminalPaymentService {
         // Nunca se le habla a la terminal de otro negocio (antes lo cortaba el controlador, sin lápida).
         return rechazar(
           'REJECTED_TERMINAL_OTHER_VENUE',
-          new TerminalUnavailableError('La terminal no pertenece a este establecimiento', 403, 'TERMINAL_NOT_IN_VENUE', detalles),
+          new TerminalUnavailableError('La terminal no pertenece a esta sucursal', 403, 'TERMINAL_NOT_IN_VENUE', detalles),
         )
       }
       // hz:ddfcd1d0:D5 (Codex r7 #3): una sucursal con las ventas apagadas no admite un cobro NUEVO, con orden o sin ella (el de sin
@@ -1990,7 +1990,7 @@ class TerminalPaymentService {
         if (!order) {
           return rechazar(
             'REJECTED_ORDER_NOT_FOUND',
-            new BadRequestError('La cuenta no existe en este establecimiento. Actualiza la lista de órdenes.', 'ORDER_NOT_FOUND', detalles),
+            new BadRequestError('La cuenta no existe en esta sucursal. Actualiza la lista de órdenes.', 'ORDER_NOT_FOUND', detalles),
           )
         }
         // Codex 11-sep (409, P1): bajo el MISMO lock que `cancelOrder`, una orden cancelada no admite una autorización
@@ -6695,7 +6695,7 @@ class TerminalPaymentService {
     }
     if (terminalEntry.venueId !== venueId) {
       // Misma defensa que el cobro: nunca se le habla a la terminal de otro negocio.
-      throw new BadRequestError('La terminal no pertenece a este establecimiento')
+      throw new BadRequestError('La terminal no pertenece a esta sucursal')
     }
     if (!terminalEntry.socketId) {
       throw new Error(`La terminal ${terminalId} está registrada pero no tiene conexión de socket. Reinicia la app de la terminal.`)

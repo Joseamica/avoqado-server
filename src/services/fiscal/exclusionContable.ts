@@ -22,7 +22,7 @@ export const MOTIVO_CONTABILIDAD_IVA_MIXTO =
 
 export const contabilidadPausadaError = (): ConflictError => new ConflictError(MOTIVO_CONTABILIDAD_IVA_MIXTO, CONTABILIDAD_IVA_MIXTO)
 export const negocioCambioDeOrganizacionError = (): ConflictError =>
-  new ConflictError('Este negocio acaba de cambiar de organización. Vuelve a intentarlo.', IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION)
+  new ConflictError('Esta sucursal acaba de cambiar de negocio. Vuelve a intentarlo.', IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION)
 export const contabilidadOcupadaError = (): ConflictError =>
   new ConflictError('La contabilidad está ocupada en este momento. Vuelve a intentarlo en unos segundos.', CONTABILIDAD_OCUPADA)
 

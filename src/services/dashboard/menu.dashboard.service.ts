@@ -1578,7 +1578,7 @@ async function findLinkableProductForModifier(
     },
   })
   if (!product) {
-    throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+    throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
   }
   if (product.soldByWeight) {
     throw new BadRequestError(
@@ -1863,7 +1863,7 @@ export async function updateModifier(
         linkedProduct &&
         !(await tx.product.findFirst({ where: { id: linkedProduct.id, venueId, deletedAt: null }, select: { id: true } }))
       ) {
-        throw new NotFoundError('Ese platillo no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
+        throw new NotFoundError('Ese producto no existe en este negocio.', 'MODIFIER_LINK_PRODUCT_NOT_FOUND')
       }
       return tx.modifier.update({
         where: { id: modifierId },

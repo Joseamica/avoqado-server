@@ -434,7 +434,7 @@ export function assertRefundableLines(lines: RefundableLine[], selectedIds: stri
   for (const [, grupo] of porPromocion) {
     const elegidas = grupo.filter(l => selected.has(l.id)).length
     if (elegidas > 0 && elegidas < grupo.length) {
-      throw new BadRequestError('Una promoción se reembolsa completa. Selecciona todos sus artículos o ninguno.')
+      throw new BadRequestError('Una promoción se reembolsa completa. Selecciona todos sus productos o ninguno.')
     }
   }
 }

@@ -176,7 +176,7 @@ export async function updateOrgCategory(venueId: string, categoryId: string, dat
   })
 
   if (!existing) {
-    throw new NotFoundError('Categoría de organización no encontrada')
+    throw new NotFoundError('Categoría del negocio no encontrada')
   }
 
   // Check for duplicate name if changing name
@@ -232,7 +232,7 @@ export async function deleteOrgCategory(venueId: string, categoryId: string): Pr
   })
 
   if (!existing) {
-    throw new NotFoundError('Categoría de organización no encontrada')
+    throw new NotFoundError('Categoría del negocio no encontrada')
   }
 
   // Check if category has items

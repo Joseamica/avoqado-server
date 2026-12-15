@@ -608,7 +608,7 @@ export async function migrateCancel(terminalId: string, actor: TerminalActor, sc
     )?.migration
     if (scopedOrgId && migration?.fromVenueId) {
       const origin = await tx.venue.findFirst({ where: { id: migration.fromVenueId, organizationId: scopedOrgId }, select: { id: true } })
-      if (!origin) throw new ForbiddenError('No puedes cancelar una migración cuyo origen pertenece a otra organización.')
+      if (!origin) throw new ForbiddenError('No puedes cancelar una migración cuyo origen pertenece a otro negocio.')
     }
     // The compare-and-set in cancelCommand locks the queue row before restoring the venue.
     // Delivery either wins first (and cancellation fails) or sees CANCELLED after commit.
@@ -780,7 +780,7 @@ export async function migrateDiscard(terminalId: string, actor: TerminalActor, s
         select: { id: true },
       })
       if (!origin) {
-        throw new ForbiddenError('No puedes descartar una migración cuyo origen pertenece a otra organización.')
+        throw new ForbiddenError('No puedes descartar una migración cuyo origen pertenece a otro negocio.')
       }
     }
     // G4 (a): la terminal sigue donde la dejó la migración que se va a deshacer (el negocio leído bajo el candado).

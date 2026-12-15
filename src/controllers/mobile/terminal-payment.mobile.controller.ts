@@ -317,7 +317,7 @@ export async function printReceiptOnTerminal(req: Request, res: Response) {
     if (terminal && terminal.venueId !== venueId) {
       return res.status(403).json({
         success: false,
-        message: 'La terminal no pertenece a este establecimiento',
+        message: 'La terminal no pertenece a esta sucursal',
       })
     }
 
@@ -481,7 +481,7 @@ async function liberarCobro(req: Request, res: Response, source: 'MOBILE' | 'TPV
       declaration,
     })
     if (r.status === null) {
-      return res.status(404).json({ success: false, message: 'No existe ese cobro en este establecimiento' })
+      return res.status(404).json({ success: false, message: 'No existe ese cobro en esta sucursal' })
     }
     return res.json({
       success: r.released,
@@ -567,7 +567,7 @@ export async function cancelTerminalPayment(req: Request, res: Response) {
     if (terminal && terminal.venueId !== venueId) {
       return res.status(403).json({
         success: false,
-        message: 'La terminal no pertenece a este establecimiento',
+        message: 'La terminal no pertenece a esta sucursal',
       })
     }
 
