@@ -992,13 +992,13 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     const [uno, dos] = [await insumo(3), await insumo(3)]
     const orderNumber = `CRU2-${tag()}`
     const order = await prisma.order.create({ data: { venueId, orderNumber, subtotal: N(200), taxAmount: N(0), total: N(200) } })
-    const items: Parameters<typeof createSalePostingInTx>[1]['items'] = []
+    const items: Array<{ id: string; productId: string; quantity: number; modifiers: any[] }> = []
     for (const { rm } of [uno, dos]) {
       const productId = await platillo(rm)
       const { id } = await prisma.orderItem.create({
         data: { orderId: order.id, productId, quantity: 1, unitPrice: N(100), taxAmount: N(0), total: N(100) },
       })
-      items.push({ id, productId, quantity: 1, modifiers: [] as any })
+      items.push({ id, productId, quantity: 1, modifiers: [] })
     }
     const posting = await prisma.$transaction(tx => createSalePostingInTx(tx, { venueId, orderId: order.id, items }))
 

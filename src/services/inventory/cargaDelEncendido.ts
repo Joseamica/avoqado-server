@@ -157,8 +157,9 @@ async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (
     // La hora es la de ESTE proceso, la misma con que Prisma pone el `createdAt` de los movimientos: un regreso decide si su venta es de
     // antes comparando las dos. Con el reloj de la base, unos milisegundos de diferencia podían cruzarlas.
     const loadedAt = new Date()
+    // Sin `utcTs`: `loadedAt` es `timestamptz` (guarda el instante), no una de las columnas sin zona de los movimientos.
     const marcadas = await tx.$executeRaw`
-      UPDATE "ValuationSwitch" i SET "loadedAt" = ${loadedAt}
+      UPDATE "ValuationSwitch" i SET "loadedAt" = CAST(${loadedAt} AS timestamptz)
         FROM "ValuationSwitch" h
        WHERE i.id = ${i.id} AND h.id = i.id || ':hora' AND clock_timestamp() < h."boletoHasta"`
     if (!marcadas) throw new Error(`Lotes con importe: el boleto de «${i.id}» venció mientras cargaba: se deshizo`)
