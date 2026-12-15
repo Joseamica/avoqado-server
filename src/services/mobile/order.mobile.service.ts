@@ -3693,10 +3693,15 @@ export async function cotizarComboEnVentaNueva(venueId: string, input: CreateOrd
   const venta = ventaDelSimulacro(input)
   const { tomarLugar, cedeLaSimulacion, SIMULACION } = await import('../online-ordering/beneficios.service')
   try {
-    const premio = await prisma.stampReward.findFirst({
-      where: { id: input.stampRewardId, venueId },
-      select: { parts: true, createdAt: true },
-    })
+    // Codex código r2 #6: con el MISMO filtro del canje (sucursal y clienta de la venta). El premio de otra clienta no existe aquí: no
+    // contesta «no es un combo» ni su versión; sin clienta no se lee y el canje del simulacro contesta lo de siempre.
+    const clienta = input.customerId?.trim() || null
+    const premio = clienta
+      ? await prisma.stampReward.findFirst({
+          where: { id: input.stampRewardId, venueId, customerId: clienta },
+          select: { parts: true, createdAt: true },
+        })
+      : null
     if (premio && !tieneVariasPartes(premio.parts)) {
       throw new BadRequestError('Este premio no es un combo: no se cotiza', 'STAMP_REWARD_NOT_COMBO')
     }

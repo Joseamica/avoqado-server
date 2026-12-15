@@ -24,7 +24,7 @@ const COMBO = [
   { tipo: 'PRODUCTO', productId: 'p-cafe', nombre: 'Café' },
 ]
 const entrada = (extra: Partial<CreateOrderInput> = {}): CreateOrderInput =>
-  ({ staffId: 's1', items: [{ productId: 'p-pan', quantity: 1 }], stampRewardId: 'rw1', ...extra }) as CreateOrderInput
+  ({ staffId: 's1', customerId: 'c1', items: [{ productId: 'p-pan', quantity: 1 }], stampRewardId: 'rw1', ...extra }) as CreateOrderInput
 const original = { ...SIMULACION }
 
 beforeEach(() => {
@@ -60,6 +60,7 @@ describe('S1/S2 · admisión y entrada', () => {
   /** Lo que la preparación lee con estos mocks: la sucursal que vende y el combo. Sin vendedor (`staffId`), no lee al personal. */
   const preparacionQuePasa = () => {
     prismaMock.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'Sucursal', salesEnabled: true } as never)
+    prismaMock.customer.findUnique.mockResolvedValue({ id: 'c1', venueId: 'v1', firstName: 'Ana', lastName: null, phone: null } as never)
     prismaMock.stampReward.findFirst.mockResolvedValue({ parts: COMBO, createdAt: new Date() } as never)
   }
   const sinVendedor = () => entrada({ staffId: undefined })
@@ -113,7 +114,18 @@ describe('S1/S2 · admisión y entrada', () => {
   it('premio de una sola parte ⇒ 400 STAMP_REWARD_NOT_COMBO', async () => {
     prismaMock.stampReward.findFirst.mockResolvedValue({ parts: [COMBO[0]], createdAt: new Date() } as never)
     await expect(cotizarComboEnVentaNueva('v1', entrada())).rejects.toMatchObject({ statusCode: 400, code: 'STAMP_REWARD_NOT_COMBO' })
-    expect(prismaMock.stampReward.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'rw1', venueId: 'v1' } }))
+    expect(prismaMock.stampReward.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'rw1', venueId: 'v1', customerId: 'c1' } }),
+    )
+  })
+
+  it('🔴 Codex r2 #6: el premio se lee con la clienta de la venta; sin clienta no se lee (uno ajeno no se distingue)', async () => {
+    // Uno de una parte de OTRA clienta: con el filtro de la clienta no existe, así que no contesta «no es un combo».
+    prismaMock.stampReward.findFirst.mockResolvedValue({ parts: [COMBO[0]], createdAt: new Date() } as never)
+    await expect(cotizarComboEnVentaNueva('v1', entrada({ customerId: null }))).rejects.not.toMatchObject({
+      code: 'STAMP_REWARD_NOT_COMBO',
+    })
+    expect(prismaMock.stampReward.findFirst).not.toHaveBeenCalled()
   })
 
   it('sin premio ⇒ 400, sin tomar lugar ni leer', async () => {
