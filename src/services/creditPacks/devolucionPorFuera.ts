@@ -102,12 +102,10 @@ export async function registrarDevolucionPorFuera(p: DevolucionPorFuera): Promis
 
       // ── Todo se revisa antes de escribir ──
       if (!esCobroConTarjeta(cobro.original)) throw errorDePaquete('PACK_EXTERNAL_CARD_ONLY')
-      // El mismo comprobante dice más que «se registró otra devolución»: va antes, también con una hoja vieja.
+      // El mismo comprobante dice más que «se registró otra devolución»: va antes, también con una hoja vieja. Se busca en TODO el folio, no
+      // sólo en este cobro (la llave de la base): dos cobros con la misma tarjeta se confunden. El candado de la cuenta forma a los dos envíos.
       const repetida =
-        receiptNumber &&
-        (await tx.externalRefundCapture.findUnique({
-          where: { originalPaymentId_receiptNumber: { originalPaymentId: paymentId, receiptNumber } },
-        }))
+        receiptNumber && (await tx.externalRefundCapture.findFirst({ where: { ...cuenta, receiptNumber }, orderBy: { createdAt: 'asc' } }))
       if (repetida) {
         const quien = await tx.staff.findUnique({ where: { id: repetida.staffId }, select: { firstName: true, lastName: true } })
         throw errorDePaquete('PACK_EXTERNAL_DUPLICATE', {

@@ -524,6 +524,16 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
       expect(destinos(e).map(d => d.destino)).toEqual(['MISMO_MEDIO', 'TRANSFERENCIA'])
     })
 
+    it('dos cobros con la misma tarjeta se distinguen por su hora y su total original (venta + propina), que una devolución no cambia', async () => {
+      const a = { ...TARJETA_TPV(), pesos: 400, tipAmount: D(20), createdAt: new Date('2026-12-15T16:05:00.000Z') }
+      const f = await folio({ cobros: [a, { ...TARJETA_TPV(), pesos: 600, createdAt: new Date('2026-12-15T16:40:00.000Z') }] })
+      await devolucion(f, 100)
+      expect((await leer(f)).paquetes[0].cobros.map(c => [c.last4, c.at, c.totalCents, c.quedanVentaCents])).toEqual([
+        ['4242', '2026-12-15T16:05:00.000Z', 42000, 30000],
+        ['4242', '2026-12-15T16:40:00.000Z', 60000, 60000],
+      ])
+    })
+
     it('lo que le queda a cada cobro va por componente: la propina devuelta no baja la venta', async () => {
       const f = await folio({ cobros: [{ ...TARJETA_TPV(), tipAmount: D(50) }] })
       await devolucion(f, 0, { tipAmount: D(-20), amount: D(0) })
@@ -764,6 +774,8 @@ describe('hz:433063d4:D18 · por la app real (app.ts con sus routers) y con sesi
               last4: '4242',
               quedanVentaCents: 50000,
               quedanPropinaCents: 0,
+              at: f.pagos[0].createdAt.toISOString(),
+              totalCents: 110000,
               destinos: [{ destino: 'SALDO_A_FAVOR', permisoRequerido: 'payments:refund' }],
               porFuera: true,
               seDevuelveEnLaTerminal: true,

@@ -442,8 +442,24 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
           'PACK_EXTERNAL_DUPLICATE',
           { details: { quién: 'Lupita Prueba', 'hh:mm': hora }, message: `Esta devolución ya se registró · Lupita Prueba · ${hora}` },
         )
-      // El número es único por cobro: en el otro cobro es otro comprobante.
-      bien(await capturar(f, { paquetes: 10000, numero: 'AB-1234', cobro: 1 }))
+    })
+
+    it('dos cobros con la misma tarjeta ···4242: el mismo comprobante en el otro cobro → PACK_EXTERNAL_DUPLICATE y no se escribe nada', async () => {
+      const f = await t.folio({ shake: true, cobros: [tarjeta(550, { tipAmount: D(20) }), tarjeta(550, { tipAmount: D(20) })] })
+      const vieja = await hoja(f)
+      bien(await capturar(f, { paquetes: 8000, propina: 500, numero: 'BN-77' }))
+      const [captura] = await capturas(f)
+      const hora = formatInTimeZone(captura.createdAt, 'America/Mexico_City', 'HH:mm')
+      for (const vista of [await hoja(f), vieja])
+        rechazo(
+          await sinTocar(f, () => capturar(f, { paquetes: 8000, propina: 500, numero: 'bn 77', cobro: 1, vista })),
+          409,
+          'PACK_EXTERNAL_DUPLICATE',
+          { details: { quién: 'Lupita Prueba', 'hh:mm': hora } },
+        )
+      // Con otro número sí es otra devolución; y el mismo número en OTRO folio, también.
+      bien(await capturar(f, { paquetes: 8000, numero: 'BN-78', cobro: 1 }))
+      bien(await capturar(await t.folio({ cobros: [tarjeta(1000)] }), { paquetes: 8000, numero: 'BN-77' }))
     })
 
     it('sin número y sin descripción → 400', async () => {
@@ -992,5 +1008,18 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · a la vez', () => {
     bien(x)
     rechazo(y, 409, 'PACK_EXTERNAL_DUPLICATE', { details: { quién: 'Lupita Prueba', 'hh:mm': expect.stringMatching(/^\d\d:\d\d$/) } })
     expect(await importes(f)).toEqual([[-50000, 0]])
+  })
+
+  it('dos gerentes capturan el mismo comprobante a la vez, cada uno en otro cobro del folio → sale uno', async () => {
+    const b = await t.persona()
+    const f = await t.folio({ cobros: [tarjeta(500), tarjeta(500)] })
+    const vista = await hoja(f)
+    const [x, y] = await enFila(laCuenta(f), [
+      () => capturar(f, { paquetes: 20000, numero: 'MISMO-2', vista }),
+      () => capturar(f, { paquetes: 20000, numero: 'mismo2', vista, cobro: 1, token: b.token }),
+    ])
+    bien(x)
+    rechazo(y, 409, 'PACK_EXTERNAL_DUPLICATE')
+    expect(await importes(f)).toEqual([[-20000, 0]])
   })
 })
