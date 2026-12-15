@@ -371,6 +371,34 @@ describe('De punta a punta: un sobrepago real', () => {
     expect(await leer(orderId)).toEqual([expect.objectContaining({ monto: new Prisma.Decimal('50') })])
   })
 
+  // Codex c-r14 #2: lo mismo con un caso YA abierto. La foto lo sube de $50 a $90; antes de guardar, SOPORTE mueve a otra cuenta el
+  // cobro de $40. Sin releer, el caso se quedaría en $90 y, si la cuenta ya cuadrara, ninguna corrida lo corregiría.
+  it('🔴 an open case is not raised with a snapshot whose account already changed', async () => {
+    const orderId = await sobrepago()
+    await abrirCasosDelVigilante(await leer(orderId))
+    const mal = await cobrar(orderId, 40, 200)
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: expect.any(String), monto: new Prisma.Decimal('90') })])
+    const correcta = await prisma.order.create({
+      data: {
+        venueId: sucursal,
+        orderNumber: `E2E-${randomUUID()}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        status: 'PENDING',
+        subtotal: 40,
+        taxAmount: 0,
+        total: 40,
+      },
+    })
+    await prisma.payment.update({ where: { id: mal.id }, data: { orderId: correcta.id } })
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    const caso = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: foto[0].caso_abierto! } })
+    expect(caso.amount?.toFixed(2)).toBe('50.00')
+    expect(await leer(orderId)).toEqual([])
+  })
+
   // Una devolución normal (no reabre) no baja el exceso, pero el caso la tiene que decir: la foto de antes no se inserta y la corrida
   // siguiente lo abre por los mismos $50, con lo devuelto en el detalle. Si era el exceso, quien lo revisa lo cierra «Devuelto».
   it('🔴 a REFUND that reopens nothing: the next run opens the case with the same amount and says what was refunded', async () => {

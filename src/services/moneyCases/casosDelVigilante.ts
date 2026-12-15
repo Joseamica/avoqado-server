@@ -208,6 +208,37 @@ const PONER_AL_DIA_SQL = `
 
 type Db = Pick<Prisma.TransactionClient, '$executeRawUnsafe' | '$queryRawUnsafe' | 'moneyAnomaly'>
 
+/** Lo de AHORA de una orden, releído bajo el candado para saber si la foto de la corrida todavía vale. */
+type Vigente = { order_id: string; ultimo_cobro: string; reembolsada: boolean; sobrepago: string | null }
+
+async function leerVigentes(db: Db, candidatos: CandidatoDelVigilante[]): Promise<Map<string, Vigente>> {
+  if (candidatos.length === 0) return new Map()
+  const vigentes = await db.$queryRawUnsafe<Vigente[]>(
+    `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
+            EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada,
+            (SELECT ${detalleDelSobrepagoSql('pg')} FROM "Order" ord, LATERAL ${cuentaDelSobrepagoSql('ord')} pg
+             WHERE ord.id = o.id) AS sobrepago
+     FROM unnest($1::text[]) AS o(id)`,
+    [...new Set(candidatos.map(c => c.order_id))],
+  )
+  return new Map(vigentes.map(v => [v.order_id, v]))
+}
+
+/**
+ * ¿La evidencia de la foto sigue siendo la vigente? Si no, se salta y la corrida siguiente decide.
+ * - Codex r4 R4-1: si entró un cobro después (y otra corrida ya pudo abrir y cerrar su caso), la foto vieja presentaría otra vez
+ *   dinero ya atendido.
+ * - SOBREPAGO vuelve a sacar su cuenta: si un cobro se movió a otra orden, una devolución reabrió saldo o la app de reparto ajustó el
+ *   total, su detalle ya es otro y el monto de la foto no es el de hoy (hz:80ad6cb1:D2).
+ * - Codex r5 #3 / r6: PROPINA tampoco vale si la orden ya tiene una devolución (REFUND): el vigilante la deja fuera en esa regla. Las
+ *   demás siguen valiendo con una devolución parcial.
+ */
+function laFotoSigue(c: CandidatoDelVigilante, v: Vigente | undefined): boolean {
+  if (!v || v.ultimo_cobro !== c.ultimo_cobro) return false
+  if (c.category === CATEGORIA_SOBREPAGO) return v.sobrepago === c.detalle
+  return !(v.reembolsada && c.category === CATEGORIA_PROPINA)
+}
+
 /**
  * Escribe lo que encontró el vigilante. Lanza si la base falla (lo atrapa `abrirCasosPorDetectores`).
  * Antes de insertar vuelve a mirar, con la base de ahora, si la orden ya tiene un caso abierto de la regla y si su último cobro
@@ -219,7 +250,13 @@ export async function abrirCasosDelVigilante(
   candidatos: CandidatoDelVigilante[],
   db: Db = prisma,
 ): Promise<{ abiertos: number; actualizados: number }> {
-  const alDia = candidatos.filter(c => c.caso_abierto)
+  // Un «Cobro de más» abierto tampoco se pone al día con una foto vieja: si su cuenta ya cuadrara, ninguna corrida lo volvería a ver y
+  // se quedaría con un monto que no es (Codex c-r14 #2). Las demás reglas, como siempre.
+  const abiertosDeSobrepago = candidatos.filter(c => c.caso_abierto && c.category === CATEGORIA_SOBREPAGO)
+  const vigentesDeAbiertos = await leerVigentes(db, abiertosDeSobrepago)
+  const alDia = candidatos.filter(
+    c => c.caso_abierto && (c.category !== CATEGORIA_SOBREPAGO || laFotoSigue(c, vigentesDeAbiertos.get(c.order_id))),
+  )
   const actualizados =
     alDia.length === 0
       ? 0
@@ -252,29 +289,8 @@ export async function abrirCasosDelVigilante(
     nuevos = nuevos.filter(c => !abierto.has(`${c.category}|${c.order_id}`))
   }
   if (nuevos.length > 0) {
-    // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
-    // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
-    // Codex r5 #3 / r6: en PROPINA, también si la orden ya tiene una devolución (REFUND): el vigilante la deja fuera en esa regla.
-    // En SOBREPAGO se vuelve a sacar su cuenta: si un cobro se movió a otra orden, una devolución reabrió saldo o la app de reparto
-    // ajustó el total, su detalle ya es otro y el monto de la foto no es el de hoy (hz:80ad6cb1:D2). Las demás reglas siguen valiendo
-    // con una devolución parcial.
-    const vigentes = await db.$queryRawUnsafe<
-      Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean; sobrepago: string | null }>
-    >(
-      `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
-              EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada,
-              (SELECT ${detalleDelSobrepagoSql('pg')} FROM "Order" ord, LATERAL ${cuentaDelSobrepagoSql('ord')} pg
-               WHERE ord.id = o.id) AS sobrepago
-       FROM unnest($1::text[]) AS o(id)`,
-      [...new Set(nuevos.map(c => c.order_id))],
-    )
-    const vigente = new Map(vigentes.map(v => [v.order_id, v]))
-    nuevos = nuevos.filter(c => {
-      const v = vigente.get(c.order_id)
-      if (!v || v.ultimo_cobro !== c.ultimo_cobro) return false
-      if (c.category === CATEGORIA_SOBREPAGO) return v.sobrepago === c.detalle
-      return !(v.reembolsada && c.category === CATEGORIA_PROPINA)
-    })
+    const vigentes = await leerVigentes(db, nuevos)
+    nuevos = nuevos.filter(c => laFotoSigue(c, vigentes.get(c.order_id)))
   }
 
   const abiertos = await abrirCasos(

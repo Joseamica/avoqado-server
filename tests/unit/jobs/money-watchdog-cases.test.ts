@@ -189,7 +189,12 @@ describe('abrirCasosPorDetectores', () => {
   })
 
   it('splits new findings (insert) from open cases (update) and sends the evidence', async () => {
-    responder({})
+    responder({
+      cobros: [
+        { order_id: 'orden-nuevo', ultimo_cobro: 'p1', reembolsada: false, sobrepago: 'exceso=50.00' },
+        { order_id: 'orden-viejo', ultimo_cobro: 'p2', reembolsada: false, sobrepago: 'exceso=50.00' },
+      ],
+    })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
     db.$executeRawUnsafe.mockResolvedValue(1)
 
@@ -258,6 +263,21 @@ describe('abrirCasosPorDetectores', () => {
     // La relectura usa la MISMA definición de cobro que la consulta (completado y type <> 'REFUND').
     const relectura = consultas().find(sql => sql.includes('unnest($1::text[])'))!
     expect(relectura).toContain(`p.status = 'COMPLETED' AND p.type <> 'REFUND'`)
+  })
+
+  // Codex c-r14 #2: un «Cobro de más» abierto no se pone al día con una foto vieja; un caso abierto de otra regla, como siempre.
+  it('an open overpayment is not updated when its account changed since the snapshot; other rules still are', async () => {
+    responder({ cobros: [{ order_id: 'orden-viejo', ultimo_cobro: 'p1', reembolsada: false, sobrepago: 'exceso=10.00' }] })
+    db.$executeRawUnsafe.mockResolvedValue(1)
+    const abierto = (id: string) => ({ caso_abierto: id, llave_abierta: 'vigilante:x:p0', monto_abierto: '40.00' })
+
+    await casos.abrirCasosPorDetectores([
+      candidato('viejo', abierto('m1')),
+      candidato('negativo', { ...abierto('m2'), check: 'TOTAL NEGATIVO', category: 'WATCHDOG_NEGATIVE_TOTAL' }),
+    ])
+
+    const [, json] = db.$executeRawUnsafe.mock.calls.find(([s]) => String(s).includes('jsonb_to_recordset'))!
+    expect(JSON.parse(json).map((x: { id: string }) => x.id)).toEqual(['m2'])
   })
 
   // hz:80ad6cb1:D2 (founder 14-dic «A»): SOBREPAGO ya mira las cuentas con devolución. Bajo el candado vuelve a sacar su cuenta: si ya es
