@@ -174,14 +174,14 @@ async function renglon(m: MundoComisiones, orderId: string, r: Renglon): Promise
       total: D(r.cortesia ? 0 : r.kilos != null ? Math.round(r.precio * r.kilos * 100) / 100 : r.precio * (r.cantidad ?? 1)),
       ...(r.cortesia ? { isCortesia: true } : {}),
       ...(r.sellado ? { ivaTratamiento: r.sellado } : {}),
-      // El mismo reloj de los cobros: un renglón entra a la cuenta antes o después de cada abono (D2).
+      // El mismo reloj de los cobros: los renglones quedan en el orden en que entraron a la cuenta.
       createdAt: despues(),
     },
   })
   return item.id
 }
 
-/** MESERO agrega un producto a una cuenta que ya tiene un abono: el renglón nace después de ese cobro y sube la cabecera. */
+/** MESERO agrega un producto a una cuenta que ya tiene un abono: sube la cabecera y no toca ese cobro. */
 export async function agregarRenglon(m: MundoComisiones, orderId: string, r: Renglon): Promise<string> {
   const importe = D(r.precio * (r.cantidad ?? 1))
   const id = await renglon(m, orderId, r)

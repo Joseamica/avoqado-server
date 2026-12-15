@@ -249,6 +249,43 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect(await queda(orderId, m.configId, delPostre)).toEqual(['2.00', '7.50'])
   })
 
+  it('🔴 «precio de lista»: devolver el artículo gratis junto con uno pagado también le quita su comisión (Codex r1 #3)', async () => {
+    await mundoCafeYPostre('d1-gratis', { includeDiscount: true })
+    const pan = await categoria(m)
+    const delPan = await otroEsquema(m, [pan], { includeDiscount: true })
+    const orderId = await orden(m, {
+      subtotal: 300,
+      discountAmount: 100,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 100 },
+        { categoryId: pan, precio: 100 },
+      ],
+      dirigidos: [{ monto: 100, renglon: 0 }], // el café salió gratis
+    })
+    const pago = await cobrar(orderId, 200)
+    expect(await queda(orderId, m.configId, delPostre, delPan)).toEqual(['10.00', '10.00', '10.00'])
+    const [idCafe, idPostre] = await idsDe(orderId)
+    await devolverArticulos(pago, [{ orderItemId: idCafe }, { orderItemId: idPostre }])
+    expect(await queda(orderId, m.configId, delPostre, delPan)).toEqual(['0.00', '0.00', '10.00'])
+  })
+
+  it('🔴 si sólo se cobró propina, devolver parte de la propina no borra la comisión de lista (Codex r1 #3)', async () => {
+    await mundoCafeYPostre('d1-solo-propina', { includeDiscount: true })
+    const orderId = await orden(m, {
+      subtotal: 100,
+      discountAmount: 100,
+      renglones: [{ categoryId: cafe, precio: 100 }],
+      dirigidos: [{ monto: 100, renglon: 0 }],
+    })
+    const pago = await cobrar(orderId, 0, { propina: 20 })
+    expect(await queda(orderId, m.configId)).toEqual(['10.00'])
+    const [idCafe] = await idsDe(orderId)
+    await devolver(m, pago, 0, 10, despues(), [{ orderItemId: idCafe, quantity: 1, amountCents: 0 }])
+    await procesarEfectos(m)
+    expect(await queda(orderId, m.configId)).toEqual(['10.00'])
+  })
+
   it('una venta en dos cobros conserva la fracción de siempre, y devolver los dos deja $0', async () => {
     await mundoCafeYPostre('d1-dos-cobros')
     const orderId = await orden(m, CAFE_Y_POSTRE())
@@ -328,8 +365,48 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
       },
     })
     const orderId = await orden(m, CAFE_Y_POSTRE())
-    const p1 = await cobrar(orderId, 60) // Ana: excluida del postre
+    // La hora del abono puede quedar ANTES que la del postre aunque ya lo haya visto (Codex r1 #5): manda lo que se calculó, no el reloj.
+    const p1 = await cobrar(orderId, 60, { createdAt: new Date('2026-09-01T12:00:00Z') }) // Ana: excluida del postre
     const p2 = await cobrar(orderId, 60, { staffId: m.bea })
     expect([await baseDe(p1, delPostre), await baseDe(p2, delPostre)]).toEqual([null, '50.00'])
+  })
+
+  it('🔴 «Quitar» el descuento después del abono no cambia lo que ese abono se llevó (Codex r1 #4)', async () => {
+    await mundoCafeYPostre('d2-quitar')
+    const orderId = await orden(m, {
+      subtotal: 200,
+      discountAmount: 100,
+      renglones: [
+        { categoryId: postre, precio: 100 },
+        { categoryId: cafe, precio: 100 },
+      ],
+      dirigidos: [{ monto: 100, renglon: 0 }], // el primer postre, gratis
+    })
+    await cobrar(orderId, 50)
+    await prisma.orderDiscount.deleteMany({ where: { orderId } })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 0, total: 200 } })
+    await agregarRenglon(m, orderId, { categoryId: postre, precio: 100 })
+    const p2 = await cobrar(orderId, 250)
+    expect([await baseDe(p2, m.configId), await baseDe(p2, delPostre)]).toEqual(['50.00', '200.00'])
+  })
+
+  it('🔴 una cuenta ya pagada a la que se le agrega algo: lo nuevo comisiona completo', async () => {
+    await mundoCafeYPostre('d2-pagada')
+    const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: cafe, precio: 100 }] })
+    await cobrar(orderId, 100)
+    await agregarRenglon(m, orderId, { categoryId: postre, precio: 100 })
+    const p2 = await cobrar(orderId, 100)
+    expect([await baseDe(p2, m.configId), await baseDe(p2, delPostre)]).toEqual([null, '100.00'])
+  })
+
+  it('la constancia de $0 nace terminada y no es una comisión: ni fila de $0 ni trabajo para el worker', async () => {
+    await mundoCafeYPostre('d2-constancia')
+    const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: cafe, precio: 100 }] })
+    const p1 = await cobrar(orderId, 100)
+    const marca = await prisma.paymentEffect.findFirstOrThrow({
+      where: { venueId: m.venueId, paymentId: p1, kind: 'COMMISSION_BASE_CERO' },
+    })
+    expect([marca.status, marca.payload]).toEqual(['DONE', { configIds: [delPostre] }])
+    expect(await prisma.commissionCalculation.count({ where: { venueId: m.venueId, paymentId: p1 } })).toBe(1)
   })
 })

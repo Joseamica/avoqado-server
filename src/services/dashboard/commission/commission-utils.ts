@@ -618,13 +618,13 @@ export async function otrosCobros(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
   configId: string,
-): Promise<Array<OtroCobro & { cobradoEn: Date }>> {
+): Promise<OtroCobro[]> {
   if (!payment.orderId) return []
   const filas = await db.$queryRaw<
-    Array<{ monto: Prisma.Decimal; cobradoEn: Date; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
+    Array<{ monto: Prisma.Decimal; registrado: boolean; base: Prisma.Decimal; descuento: Prisma.Decimal }>
   >(Prisma.sql`
     WITH otros_de_la_orden AS (
-      SELECT p.id, p.amount AS monto, p."createdAt" AS "cobradoEn" FROM "Payment" p
+      SELECT p.id, p.amount AS monto FROM "Payment" p
       WHERE p."venueId" = ${payment.venueId} AND p."orderId" = ${payment.orderId} AND p.id <> ${payment.id}
         AND p.status = 'COMPLETED' AND (p.type IS NULL OR p.type NOT IN ('REFUND', 'TEST'))
     ),
@@ -641,14 +641,19 @@ export async function otrosCobros(
       FROM "PaymentEffect" e
       WHERE e."venueId" = ${payment.venueId} AND e.kind = 'COMMISSION' AND e.status IN ('PENDING', 'PROCESSING', 'DEAD_LETTER')
         AND e.payload->>'configId' = ${configId} AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
+      UNION ALL
+      -- hz:4df666f1:D2: se calculó y a este esquema le tocó $0 (ver anotarBaseCero).
+      SELECT e."paymentId", 0, 0
+      FROM "PaymentEffect" e
+      WHERE e."venueId" = ${payment.venueId} AND e.kind = ${COMISION_BASE_CERO}
+        AND e.payload->'configIds' @> to_jsonb(${configId}::text) AND e."paymentId" IN (SELECT id FROM otros_de_la_orden)
     )
-    SELECT o.monto, o."cobradoEn", COUNT(r.id) > 0 AS registrado,
+    SELECT o.monto, COUNT(r.id) > 0 AS registrado,
            COALESCE(SUM(r.base), 0) AS base, COALESCE(SUM(r.descuento), 0) AS descuento
     FROM otros_de_la_orden o LEFT JOIN registrado r ON r.id = o.id
-    GROUP BY o.id, o.monto, o."cobradoEn"
+    GROUP BY o.id, o.monto
   `)
   return filas.map(f => ({
-    cobradoEn: f.cobradoEn,
     monto: dec(f.monto),
     base: f.registrado ? dec(f.base) : null,
     descuento: f.registrado ? dec(f.descuento) : null,
@@ -656,27 +661,37 @@ export async function otrosCobros(
 }
 
 /**
- * `otrosCobros` para un esquema que sólo cobra ALGUNOS renglones (por categorías o el sobrante).
+ * Deja constancia de que ESTE cobro se calculó y a esos esquemas les tocó $0 de la orden.
  *
- * 🔴 MONEY (hz:4df666f1:D2): un cobro sin registro del esquema cuenta con su parte proporcional (la persona estaba excluida, el
- * esquema no existía), salvo que al cobrarlo la cuenta todavía no trajera nada que este esquema cobrara: ése se llevó $0, y por eso
- * no dejó fila. Antes también contaba como proporcional: café $100, abono de $50, se agrega un pan de $100 y se cobran $150 ⇒ el pan
- * comisionaba $75. Las dos fechas son la de llegada al servidor (`createdAt` nunca es la del aparato).
+ * 🔴 MONEY (hz:4df666f1:D2): un cobro sin fila de un esquema cuenta en `otrosCobros` con su parte proporcional (la persona estaba
+ * excluida, el esquema no existía). Pero un esquema por categorías tampoco deja fila cuando a ese cobro no le tocó nada: café $100,
+ * abono de $50, se agrega un pan de $100 y se cobran $150 ⇒ el pan comisionaba $75, como si el abono se hubiera llevado $25 de un pan
+ * que no estaba en la cuenta. Se escribe bajo el candado de la orden, con lo que la cuenta tenía en ese momento: ni quitar un descuento
+ * después ni dos operaciones a la vez lo cambian (Codex r1 #4 y #5). Nace terminado: el worker nunca lo reclama, y no es una comisión
+ * de $0 (no sale en la pantalla ni en sus promedios).
  */
-export async function otrosCobrosDelEsquema(
+export const COMISION_BASE_CERO = 'COMMISSION_BASE_CERO'
+export async function anotarBaseCero(
   db: Prisma.TransactionClient,
   payment: { id: string; venueId: string; orderId: string | null },
-  config: { id: string; includeTax: boolean; includeDiscount: boolean },
-  suyos: SeleccionDeRenglones,
-): Promise<OtroCobro[]> {
-  const otros = await otrosCobros(db, payment, config.id)
-  if (!payment.orderId || otros.every(o => o.base !== null)) return otros
-  const orden = await loadOrderCommissionLines(payment.orderId, db)
-  return otros.map(o =>
-    o.base === null && baseDeRenglones(orden, suyos, config, linea => (linea.createdAt <= o.cobradoEn ? 1 : 0)) <= 0
-      ? { ...o, base: CERO }
-      : o,
-  )
+  configIds: string[],
+): Promise<void> {
+  if (!payment.orderId || configIds.length === 0) return
+  await db.paymentEffect.createMany({
+    data: [
+      {
+        venueId: payment.venueId,
+        paymentId: payment.id,
+        orderId: payment.orderId,
+        kind: COMISION_BASE_CERO,
+        dedupeKey: `commission-base-cero:${payment.id}:v1`,
+        payload: { configIds },
+        status: 'DONE',
+        completedAt: new Date(),
+      },
+    ],
+    skipDuplicates: true,
+  })
 }
 
 /**
@@ -942,8 +957,8 @@ function renglonCuadraConSuTotal(it: Parameters<typeof importeDelRenglon>[0] & {
   return [bruto, bruto - extras, bruto - descuento, bruto - extras - descuento].some(v => Math.abs(v - total) <= 1)
 }
 
-/** Una línea de la orden con su id y la hora en que entró a la cuenta. */
-export type RenglonDeComision = OrderLineForCommission & { id: string; createdAt: Date }
+/** Una línea de la orden con su id. */
+export type RenglonDeComision = OrderLineForCommission & { id: string }
 /** Qué renglones de la orden cobra un esquema. */
 export type SeleccionDeRenglones = (linea: { categoryId: string | null }) => boolean
 
@@ -1002,7 +1017,6 @@ export async function loadOrderCommissionLines(
       select: {
         // D1: el reparto guardado nombra cada renglón por su id.
         id: true,
-        createdAt: true,
         quantity: true,
         unitPrice: true,
         weightQuantity: true,
@@ -1025,7 +1039,6 @@ export async function loadOrderCommissionLines(
     const gross = importeDelRenglon(item)
     return {
       id: item.id,
-      createdAt: item.createdAt,
       gross,
       // 🔴 hz:nube0000:na741eab (founder «C» 16-nov y «a» 17-nov: lo cobrado, cortesía en $0): una cortesía comisiona lo que COBRÓ.
       // Sus escritores guardan su regalo como `total` del renglón, que en un combo ya venía NETO de su promoción: precio × cantidad

@@ -310,8 +310,8 @@ export function partesDeOrdenDelReparto(input: {
  * —incluidas las líneas que este esquema no comisiona— para que la suma de las
  * partes sea exactamente el descuento de orden y ningún esquema absorba de más.
  *
- * `cuanto` (hz:4df666f1) toma sólo una fracción de cada línea —lo devuelto, o lo que ya estaba en la cuenta— con su mismo
- * descuento: el prorrateo se hace sobre la orden completa y DESPUÉS se toma la fracción.
+ * `cuanto` (hz:4df666f1:D1) toma sólo una fracción de cada línea —lo devuelto— con su mismo descuento: el prorrateo se hace sobre la
+ * orden completa y DESPUÉS se toma la fracción.
  */
 export function selectCommissionableLines<L extends OrderLineForCommission>(input: {
   orderLines: L[]

@@ -68,9 +68,7 @@ import {
   ivaDelCobro,
   listaDeLaOrden,
   otrosCobros,
-  otrosCobrosDelEsquema,
-  deCategorias,
-  sobranteDe,
+  anotarBaseCero,
   baseDelCobro,
   ORDEN_PARA_REPARTO_SELECT,
   reintentarSiHayBloqueoMutuo,
@@ -323,6 +321,8 @@ export async function createCommissionForPayment(
   const propias = categoriasPropias(categoryScoped)
 
   const results: CommissionCalculationResult[] = []
+  /** D2: los esquemas por renglones a los que ESTE cobro no les dio nada de la orden. Se anotan al final (`anotarBaseCero`). */
+  const enCero: string[] = []
 
   // 1) Category-scoped configs — each bills ONLY the categories it owns (`duenoDeCategorias.ts`).
   for (const config of categoryScoped) {
@@ -344,8 +344,9 @@ export async function createCommissionForPayment(
       enLaOrden,
       orderBase,
       await alreadyCommissionedItemBase(payment.orderId, config.id, db, true),
-      await otrosCobrosDelEsquema(db, payment, config, deCategorias(suyas)),
+      await otrosCobros(db, payment, config.id),
     )
+    if (base <= 0) enCero.push(config.id)
     const tip = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
     if (config.includeTips) base += tip
     if (base <= 0) continue
@@ -410,8 +411,9 @@ export async function createCommissionForPayment(
         enLaOrden,
         orderLeftover,
         await alreadyCommissionedItemBase(payment.orderId, generalConfig.id, db, true),
-        await otrosCobrosDelEsquema(db, payment, generalConfig, sobranteDe(claimed)),
+        await otrosCobros(db, payment, generalConfig.id),
       )
+      if (base <= 0) enCero.push(generalConfig.id)
       const tip = generalConfig.includeTips ? decimalToNumber(payment.tipAmount) : 0
       if (generalConfig.includeTips) base += tip
       amounts = { baseAmount: base, tipAmount: tip, discountAmount: 0, taxAmount: 0 }
@@ -422,6 +424,7 @@ export async function createCommissionForPayment(
     }
   }
 
+  await anotarBaseCero(db, payment, enCero)
   logger.info('Commission(s) created for payment', { paymentId, count: results.length })
   return results
 }
@@ -1478,16 +1481,13 @@ export async function createSplitCommissionForPayment(
   if (payment.orderId)
     await db.$queryRaw(Prisma.sql`SELECT id FROM "Order" WHERE id = ${payment.orderId} AND "venueId" = ${payment.venueId} FOR UPDATE`)
   const enLaOrden = cobroDeLaOrden(payment)
-  const porCategorias = config.filterByCategories && config.categoryIds.length > 0
-  const otros = porCategorias
-    ? await otrosCobrosDelEsquema(db, payment, config, deCategorias(config.categoryIds))
-    : await otrosCobros(db, payment, config.id)
+  const otros = await otrosCobros(db, payment, config.id)
   let totalBaseAmount: number
   let totalTipAmount: number
   let totalDiscountAmount: number
   let totalTaxAmount: number
 
-  if (porCategorias && payment.orderId) {
+  if (config.filterByCategories && config.categoryIds.length > 0 && payment.orderId) {
     const orderBase = await calculateCategoryFilteredAmount(
       payment.orderId,
       config.categoryIds,
@@ -1498,6 +1498,7 @@ export async function createSplitCommissionForPayment(
     // cobro dividido suman la base completa, que es lo que `alreadyCommissionedItemBase` ve), contando también lo que sigue en
     // cola, como la rama de una persona.
     totalBaseAmount = baseDelCobro(enLaOrden, orderBase, await alreadyCommissionedItemBase(payment.orderId, config.id, db, true), otros)
+    if (totalBaseAmount <= 0) await anotarBaseCero(db, payment, [config.id])
     totalTipAmount = config.includeTips ? decimalToNumber(payment.tipAmount) : 0
     totalDiscountAmount = 0
     totalTaxAmount = 0
