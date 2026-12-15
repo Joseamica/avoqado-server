@@ -150,16 +150,22 @@ export async function createVenueForOrganization(orgId: string, venueData: Creat
   return newVenue
 }
 
-export async function listVenuesForOrganization(orgId: string, _queryOptions: any /* ListVenuesQueryDto */): Promise<Venue[]> {
-  // Aquí implementarías la lógica para paginación, filtros, ordenación basados en queryOptions
-  return prisma.venue.findMany({
+/**
+ * hz:025bca09:D2 · `GET /dashboard/venues`: sólo la sucursal de la petición, la misma que `checkPermission('venues:read')` acaba de
+ * validar (`resolveRequestVenueId`: URL → x-venue-id → token). Antes traía TODAS las de la organización, sin tope, a quien tuviera
+ * «Ver configuración del venue» en UNA. Repetir aquí la regla de permisos sucursal por sucursal daba dos autoridades que no coincidían
+ * (Codex r1 y r2: dueño con permisos recortados, «Ver como», sesiones de aparato). Ningún cliente la llama (grep 14-dic); se conserva
+ * para quien la llame de una versión vieja. La lista de toda la organización para el dueño es `GET /organizations/:orgId/venues`.
+ */
+export async function listVenuesForOrganization(orgId: string, venueId: string, queryOptions: { search?: string } = {}): Promise<Venue[]> {
+  const venue = await prisma.venue.findFirst({
     where: {
+      id: venueId,
       organizationId: orgId,
+      ...(queryOptions.search ? { name: { contains: queryOptions.search, mode: 'insensitive' as const } } : {}),
     },
-    // orderBy: { [queryOptions.sortBy || 'createdAt']: queryOptions.sortOrder || 'desc' },
-    // skip: (queryOptions.page - 1) * queryOptions.limit,
-    // take: queryOptions.limit,
   })
+  return venue ? [venue] : []
 }
 
 export async function getVenueById(

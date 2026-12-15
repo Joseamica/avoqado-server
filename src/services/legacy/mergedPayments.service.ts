@@ -41,6 +41,7 @@
  */
 
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 import { Prisma, TransactionStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
@@ -97,7 +98,8 @@ function analyticsWhere(venueId: string, filters: AnalyticsPaymentFilters): Pris
     {
       venueId,
       status: TransactionStatus.COMPLETED,
-      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+      // hz:fa9494ad:D14: «Pagado en línea» no es dinero nuevo del día, como el crédito de un cambio.
+      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       ...(includeRefunds ? {} : { type: { not: 'REFUND' } }),
       ...(excludeCancelledOrders ? { order: { status: { not: 'CANCELLED' } } } : {}),
     },

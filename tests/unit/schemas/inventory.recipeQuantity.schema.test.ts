@@ -85,6 +85,20 @@ describe('Recipe line quantity storability', () => {
       expect(schema.safeParse(payload(0)).success).toBe(false)
       expect(schema.safeParse(payload(-1)).success).toBe(false)
     })
+
+    // hz:090f52b0:D2: Decimal(12,3) stores up to 999,999,999.999; a larger value reached Postgres and answered 500.
+    it('rejects a quantity that does not fit the column, in Spanish', () => {
+      const result = schema.safeParse(payload(1e12))
+
+      expect(result.success).toBe(false)
+      if (result.success) throw new Error('expected the huge quantity to be rejected')
+      expect(result.error.issues[0].message).toBe('La cantidad es demasiado grande: el máximo es 999,999,999.999')
+      expect(schema.safeParse(payload(999999999.9996)).success).toBe(false)
+    })
+
+    it('accepts the largest quantity the column stores', () => {
+      expect(schema.safeParse(payload(999999999.999)).success).toBe(true)
+    })
   })
 
   // 3. REGRESSION: unrelated fields of the same schemas are untouched

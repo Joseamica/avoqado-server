@@ -9,6 +9,8 @@ import {
   repartirCentavos,
   tipoDeLaCuenta,
 } from '@/services/dashboard/salesSummaryCanales'
+import logger from '@/config/logger'
+import { SQL_LATERAL_DEL_ANTICIPO, sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 describe('canalDeLaCuenta', () => {
   it('caja, terminal y tablets: «Mesas» con mesa, «Mostrador» sin ella', () => {
@@ -298,5 +300,82 @@ describe('computeSalesByChannel', () => {
       cabecera: { transactionCount: 1, refundCount: 0 },
     })
     expect(r.cuadra).toBe(false)
+  })
+
+  it('🔴 hz:fa9494ad:D14 · «Pagado en línea» es venta pero no dinero nuevo: se resta del neto cobrado y del conteo, como la cabecera', async () => {
+    const dosConjuntos = <T extends object>(f: T) => [f, { ...f, source: null, mesa: null, tipo: 'DINE_IN', por_tipo: 0 }]
+    // Cuenta de la llegada: $116 de venta, $50 los pagó el cliente en línea al reservar y $66 con tarjeta (UN cobro que cuenta).
+    const cuentas = dosConjuntos({
+      source: 'TPV',
+      mesa: false,
+      tipo: null,
+      por_tipo: 1,
+      bruto: '116',
+      descuentos: '0',
+      promo_centavos: '0',
+      cortesias: '0',
+      cuentas: 1,
+      anticipo: '50',
+    })
+    const cobros = dosConjuntos({
+      source: 'TPV',
+      mesa: false,
+      tipo: null,
+      por_tipo: 1,
+      propinas: '0',
+      cobros: 1,
+      comision: '0',
+      terceros: '0',
+      devuelto: '0',
+      reabierto: '0',
+      devoluciones: 0,
+      devoluciones_de_abono: 0,
+    })
+    const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce(cobros) }
+    ;(logger.error as jest.Mock).mockClear()
+    // La cabecera de `getSalesSummary` con ese anticipo (sales-summary.pagadoEnLinea.test.ts).
+    const r = await computeSalesByChannel('v', new Date(), new Date(), {
+      db: db as never,
+      cabecera: { grossSales: 116, netSales: 116, totalCollected: 66, transactionCount: 1, refundCount: 0 },
+    })
+    for (const filas of [r.byChannel, r.byOrderType]) {
+      expect(filas).toEqual([expect.objectContaining({ netSales: 116, totalCollected: 66, transactionCount: 1 })])
+    }
+    expect(r.cuadra).toBe(true)
+    expect(logger.error).not.toHaveBeenCalled()
+    // Las mismas piezas SQL que la cabecera: lo aplicado por cuenta y el cobro fuera del conteo.
+    const [sqlDeCuentas] = db.$queryRawUnsafe.mock.calls[0]
+    const [sqlDeCobros] = db.$queryRawUnsafe.mock.calls[1]
+    expect(sqlDeCuentas).toContain(SQL_LATERAL_DEL_ANTICIPO)
+    expect(sqlDeCuentas).toContain('SUM(anticipo.aplicado)')
+    expect(sqlDeCobros).toContain(`AND ${sqlPaymentIsNotReservationPrepayment('p').sql}`)
+  })
+
+  it('🔴 c2 #5 · el reverso de «Deshacer llegada» no cuenta como devolución del canal (como la cabecera)', async () => {
+    const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]) }
+    await computeSalesByChannel('v', new Date(), new Date(), { db: db as never })
+    const [sqlDeCobros] = db.$queryRawUnsafe.mock.calls[1] as [string]
+    const lateral = sqlDeCobros.slice(sqlDeCobros.indexOf('CROSS JOIN LATERAL'), sqlDeCobros.indexOf(') devolucion'))
+    expect(lateral).toContain(sqlPaymentIsNotReservationPrepayment('p').sql)
+  })
+
+  it('sin anticipo la columna llega NULL y nada cambia', async () => {
+    const cuentas = [
+      {
+        source: 'TPV',
+        mesa: false,
+        tipo: null,
+        por_tipo: 1,
+        bruto: '10',
+        descuentos: '0',
+        promo_centavos: '0',
+        cortesias: '0',
+        cuentas: 1,
+        anticipo: null,
+      },
+    ]
+    const db = { $queryRawUnsafe: jest.fn().mockResolvedValueOnce(cuentas).mockResolvedValueOnce([]) }
+    const r = await computeSalesByChannel('v', new Date(), new Date(), { db: db as never })
+    expect(r.byChannel).toEqual([expect.objectContaining({ key: 'COUNTER', netSales: 10, totalCollected: 10 })])
   })
 })

@@ -87,6 +87,12 @@ const INVENTARIO: Record<string, Clase> = {
       marcadores: ['devolverVentaDeTarjetasEnTx'],
     },
   },
+  // hz:fa9494ad:D14: «Deshacer llegada» anula el anticipo «Pagado en línea» y cancela su cuenta, con el molde de regresar el saldo:
+  // candado de topología, cobro de terminal vivo y canjes devueltos; cualquier otro cobro real o una factura viva frenan antes.
+  'services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx': {
+    clase: 'PROTEGIDA',
+    marcadores: ['lockTableOrderScope(', 'assertNoLiveTerminalCharge', DEVUELVE_CANJES],
+  },
   'services/dashboard/order.dashboard.service.ts#deleteOrder': { clase: 'PROTEGIDA', marcadores: PROTEGIDA_Y_DEVUELVE },
   'services/mobile/areaTicketV7.mobile.service.ts#cancelAreaTicketCheckout': { clase: 'PROTEGIDA', marcadores: PROTEGIDA_Y_DEVUELVE },
   // Fusión: candado de LAS DOS órdenes en una sentencia + cobro vivo del ORIGEN.
