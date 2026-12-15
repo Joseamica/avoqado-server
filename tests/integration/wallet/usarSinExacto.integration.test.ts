@@ -34,8 +34,12 @@ import prisma from '@/utils/prismaClient'
 import { encryptGiftCardCode, generateGiftCardCode, generateOpaqueToken, hashGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { ensureGiftCardTender } from '@/services/giftCards/giftCardTender'
 import { reiniciarSellosParaPruebas } from '@/services/giftCards/giftCardPayKey'
-import { createOrderWithItems, payGiftCardOnNewOrder } from '@/services/mobile/order.mobile.service'
-import { COMBO_CON_TARJETA_DE_REGALO } from '@/services/wallet/ventaConCombo'
+import {
+  cerrarCobroConSaldo,
+  cotizarComboEnVentaNueva,
+  createOrderWithItems,
+  payGiftCardOnNewOrder,
+} from '@/services/mobile/order.mobile.service'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 jest.setTimeout(90_000)
@@ -65,12 +69,6 @@ beforeAll(async () => {
 })
 
 beforeEach(() => reiniciarSellosParaPruebas())
-// Dirección A: «Tarjeta de regalo» con combo sale apagada; las pruebas del mecanismo guardado la prenden y aquí vuelve a como sale.
-const COMBO_CON_REGALO_DE_FABRICA = COMBO_CON_TARJETA_DE_REGALO.encendido
-afterEach(() => {
-  COMBO_CON_TARJETA_DE_REGALO.encendido = COMBO_CON_REGALO_DE_FABRICA
-})
-
 afterAll(async () => {
   if (!venueId) return
   await prisma.stampReward.updateMany({ where: { venueId }, data: { orderDiscountId: null } })
@@ -175,7 +173,6 @@ describe('S4 · «Usar sin …» exacto (Postgres real)', () => {
   })
 
   it('🔴 pay-new-order: el Café SÍ está y la caja manda «sin Café» ⇒ 409 STAMP_REWARD_AMOUNT_CHANGED, sin cuenta ni débito', async () => {
-    COMBO_CON_TARJETA_DE_REGALO.encendido = true
     const c = await combo()
     const t = await tarjeta(1000)
     const antes = await premioDe(c.rewardId)
@@ -199,33 +196,7 @@ describe('S4 · «Usar sin …» exacto (Postgres real)', () => {
     expect(await prisma.payment.count({ where: { venueId, idempotencyKey: llave } })).toBe(0)
   })
 
-  it('🔴 dirección A: de fábrica, pay-new-order con un combo ⇒ 409 STAMP_COMBO_NO_GIFT_CARD, sin cuenta ni débito; el premio intacto', async () => {
-    expect(COMBO_CON_REGALO_DE_FABRICA).toBe(false)
-    const c = await combo()
-    const t = await tarjeta(1000)
-    const antes = await premioDe(c.rewardId)
-    const llave = `${SUF}-pno-apagado`.slice(-60)
-
-    await expect(
-      payGiftCardOnNewOrder(venueId, {
-        ...usarSinCafe(c, [panId, jugoId]),
-        idempotencyKey: llave,
-        proof: { kind: 'CODE', code: t.codigo },
-        amount: D(100),
-        tip: D(0),
-        deviceId: null,
-        procesadoPor: staffId,
-      } as never),
-    ).rejects.toMatchObject({ statusCode: 409, code: 'STAMP_COMBO_NO_GIFT_CARD' })
-
-    expect(await prisma.order.count({ where: { venueId, externalId: `giftpay:${llave}` } })).toBe(0)
-    expect(await premioDe(c.rewardId)).toEqual(antes)
-    expect(await saldoDe(t.id)).toBe('1000.00')
-    expect(await prisma.payment.count({ where: { venueId, idempotencyKey: llave } })).toBe(0)
-  })
-
-  it('pay-new-order (mecanismo guardado, prendido): falta exactamente el Café ⇒ cobra $100 del saldo y regala el Pan', async () => {
-    COMBO_CON_TARJETA_DE_REGALO.encendido = true
+  it('pay-new-order: falta exactamente el Café ⇒ cobra $100 del saldo y regala el Pan', async () => {
     const c = await combo()
     const t = await tarjeta(1000)
     const llave = `${SUF}-pno-pasa`.slice(-60)
@@ -243,6 +214,101 @@ describe('S4 · «Usar sin …» exacto (Postgres real)', () => {
     expect(r).toMatchObject({ amount: 100, orderRemaining: 0 })
     expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
     expect(await saldoDe(t.id)).toBe('900.00')
+  })
+})
+
+/**
+ * 🔴 DINERO. hz:a029cb6b:D26: el dueño sube un extra en el panel con la venta abierta. La cotización respeta el precio que vio la clienta
+ * (72 h) y el cobro con saldo tiene que deber lo MISMO: manda `displayedModifierPrices` igual que la cotización. Sin ellos, la venta
+ * debería más que lo cotizado y cada intento acabaría en el 409 de un solo pago.
+ */
+describe('hz:a029cb6b:D26 · combo con tarjeta de regalo y un extra que subió con la venta abierta (Postgres real)', () => {
+  /** Pan + Café con un extra de $10 que la clienta vio y que el dueño subió a $15 + Jugo. */
+  async function ventaConExtraQueSubio(nombre: string) {
+    const grupo = await prisma.modifierGroup.create({ data: { venueId, name: `${nombre} ${SUF}` } })
+    const avena = await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Avena', price: D(10) } })
+    const catalogAt = new Date().toISOString()
+    await prisma.modifier.update({ where: { id: avena.id }, data: { price: D(15) } })
+    const c = await combo()
+    const renglon = (productId: string, displayedUnitPrice: number) => ({ productId, quantity: 1, displayedUnitPrice, catalogAt })
+    return {
+      c,
+      cuerpo: {
+        staffId,
+        orderType: 'TAKEOUT' as const,
+        source: 'AVOQADO_ANDROID' as const,
+        customerId: clienteId,
+        items: [
+          renglon(panId, 6000),
+          { ...renglon(cafeId, 4000), modifierIds: [avena.id], displayedModifierPrices: { [avena.id]: 1000 } },
+          renglon(jugoId, 10000),
+        ],
+        stampRewardId: c.rewardId,
+        stampRewardVersion: c.version,
+        stampRewardPartsAware: true,
+        stampRewardComboAware: true,
+      },
+    }
+  }
+  const pagar = (cuerpo: object, codigo: string, llave: string, pesos: number, premioCents: number, propina = 0) =>
+    payGiftCardOnNewOrder(venueId, {
+      ...cuerpo,
+      stampRewardExpectedDiscount: premioCents,
+      idempotencyKey: llave,
+      proof: { kind: 'CODE', code: codigo },
+      amount: D(pesos),
+      tip: D(propina),
+      deviceId: null,
+      procesadoPor: staffId,
+    } as never)
+
+  it('🔴 con los precios vistos: cobra exactamente el total cotizado, una sola vez aunque la caja reintente', async () => {
+    const { c, cuerpo } = await ventaConExtraQueSubio('Leches')
+    const t = await tarjeta(1000)
+    const cotizada = await cotizarComboEnVentaNueva(venueId, cuerpo as never)
+    expect(cotizada.aplica).toBe(true)
+    const { totalCents, rewardCents } = cotizada.desglose
+    const llave = `${SUF}-extra-visto`.slice(-60)
+
+    const r = await pagar(cuerpo, t.codigo, llave, totalCents / 100, rewardCents)
+    // La respuesta se perdió: la misma llave con el mismo cuerpo contesta el mismo cobro.
+    const otra = await pagar(cuerpo, t.codigo, llave, totalCents / 100, rewardCents)
+
+    expect(r).toMatchObject({ amount: totalCents / 100, orderRemaining: 0 })
+    expect(otra).toMatchObject({ amount: totalCents / 100, orderRemaining: 0 })
+    expect(await saldoDe(t.id)).toBe((1000 - totalCents / 100).toFixed(2))
+    expect(await prisma.order.count({ where: { venueId, externalId: `giftpay:${llave}` } })).toBe(1)
+    expect(await prisma.payment.count({ where: { venueId, idempotencyKey: llave } })).toBe(1)
+    expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
+  })
+
+  it('con propina: cobra el total cotizado más la propina en el mismo pago', async () => {
+    const { c, cuerpo } = await ventaConExtraQueSubio('Leches propina')
+    const t = await tarjeta(1000)
+    const { totalCents, rewardCents } = (await cotizarComboEnVentaNueva(venueId, cuerpo as never)).desglose
+    const llave = `${SUF}-propina`.slice(-60)
+
+    const r = await pagar(cuerpo, t.codigo, llave, totalCents / 100, rewardCents, 10)
+
+    expect(r).toMatchObject({ amount: totalCents / 100, tipAmount: 10, orderRemaining: 0 })
+    expect(await saldoDe(t.id)).toBe((1000 - totalCents / 100 - 10).toFixed(2))
+    expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
+  })
+
+  it('sin los precios vistos (caja anterior a D26): 409 de un solo pago; ni venta, ni débito, ni premio gastado', async () => {
+    const { c, cuerpo } = await ventaConExtraQueSubio('Leches viejas')
+    const t = await tarjeta(1000)
+    const antes = await premioDe(c.rewardId)
+    const llave = `${SUF}-extra-sin-ver`.slice(-60)
+
+    const { totalCents, rewardCents } = (await cotizarComboEnVentaNueva(venueId, cuerpo as never)).desglose
+    const sinVistos = { ...cuerpo, items: cuerpo.items.map(i => ({ ...i, displayedModifierPrices: undefined })) }
+
+    await expect(pagar(sinVistos, t.codigo, llave, totalCents / 100, rewardCents)).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(await prisma.order.count({ where: { venueId, externalId: `giftpay:${llave}` } })).toBe(0)
+    expect(await saldoDe(t.id)).toBe('1000.00')
+    expect(await premioDe(c.rewardId)).toEqual(antes)
   })
 })
 
@@ -329,5 +395,64 @@ describe('Codex rumbo A código r1 #2 · «Usar sin …» con el dinero cobrado 
 
     expect(r.stampReward).toMatchObject({ applied: false, code: 'STAMP_REWARD_NEEDS_NETWORK' })
     expect(await premioDe(c.rewardId)).toEqual(antes)
+  })
+})
+
+/**
+ * 🔴 DINERO. hz:a029cb6b:D26 (Codex r1 #1): la caja sólo suelta la venta con combo («No se cobró, cobra otra vez») cuando el SERVIDOR
+ * CERRÓ la llave. Preguntar no basta: el primer envío podía seguir en camino y cobrar después de que la cajera cobró de otra forma.
+ */
+describe('hz:a029cb6b:D26 · cerrar un cobro con saldo en duda (Postgres real)', () => {
+  const pagarCombo = (c: { rewardId: string; version: string }, codigo: string, llave: string) =>
+    payGiftCardOnNewOrder(venueId, {
+      ...usarSinCafe(c, [panId, jugoId]),
+      idempotencyKey: llave,
+      proof: { kind: 'CODE', code: codigo },
+      amount: D(100),
+      tip: D(0),
+      deviceId: null,
+      procesadoPor: staffId,
+    } as never)
+
+  it('🔴 sin cobro: la cierra, y el primer envío que llega tarde ya no cobra, no crea venta ni gasta el premio', async () => {
+    const c = await combo()
+    const t = await tarjeta(1000)
+    const antes = await premioDe(c.rewardId)
+    const llave = `${SUF}-cerrada`.slice(-60)
+
+    expect(await cerrarCobroConSaldo(venueId, llave)).toBeNull()
+    await expect(pagarCombo(c, t.codigo, llave)).rejects.toMatchObject({ statusCode: 409, code: 'GIFT_CARD_PAYMENT_CLOSED' })
+
+    expect(await saldoDe(t.id)).toBe('1000.00')
+    expect(await premioDe(c.rewardId)).toEqual(antes)
+    expect(await prisma.order.count({ where: { venueId, externalId: `giftpay:${llave}` } })).toBe(0)
+  })
+
+  it('ya cobrado: contesta ese cobro y no cierra nada', async () => {
+    const c = await combo()
+    const t = await tarjeta(1000)
+    const llave = `${SUF}-ya-cobrada`.slice(-60)
+    await pagarCombo(c, t.codigo, llave)
+
+    expect(await cerrarCobroConSaldo(venueId, llave)).toMatchObject({ amount: 100, orderRemaining: 0 })
+    expect(await pagarCombo(c, t.codigo, llave)).toMatchObject({ amount: 100, replay: true })
+    expect(await saldoDe(t.id)).toBe('900.00')
+  })
+
+  it('🔴 al mismo tiempo que el cobro: o contesta el cobro, o lo cierra y no se cobra; nunca «no se cobró» con el saldo descontado', async () => {
+    for (let i = 0; i < 6; i++) {
+      const c = await combo()
+      const t = await tarjeta(1000)
+      const llave = `${SUF}-carrera-${i}`.slice(-60)
+      const [cobro, cierre] = await Promise.allSettled([
+        pagarCombo(c, t.codigo, llave),
+        new Promise(r => setTimeout(r, i * 15)).then(() => cerrarCobroConSaldo(venueId, llave)),
+      ])
+      if (cierre.status === 'rejected') throw cierre.reason
+      const cobrado = cierre.value !== null
+      expect(cobro.status).toBe(cobrado ? 'fulfilled' : 'rejected')
+      expect(await saldoDe(t.id)).toBe(cobrado ? '900.00' : '1000.00')
+      expect((await premioDe(c.rewardId)).status).toBe(cobrado ? 'REDEEMED' : 'PENDING')
+    }
   })
 })

@@ -58,6 +58,7 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({
   ...jest.requireActual('@/services/mobile/order.mobile.service'),
   payGiftCardBalanceOnOrder: jest.fn(),
   payGiftCardOnNewOrder: jest.fn(),
+  cerrarCobroConSaldo: jest.fn(),
   getGiftCardPaymentByKey: jest.fn(),
   returnGiftBalanceAndCancelOrder: jest.fn(),
 }))
@@ -75,6 +76,7 @@ import { lookupGiftCards } from '@/services/giftCards/giftCardLookup.service'
 import { segunElAparato } from '@/utils/giftCardRequest'
 import { iniciarCancelacionDeVenta, liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
 import {
+  cerrarCobroConSaldo,
   getGiftCardPaymentByKey,
   payGiftCardBalanceOnOrder,
   payGiftCardOnNewOrder,
@@ -109,6 +111,7 @@ app.post('/venues/:venueId/gift-cards/lookup', validateRequest(s.lookupSchema), 
 app.post('/venues/:venueId/orders/:orderId/pay-gift-card', validateRequest(s.payGiftCardSchema), ctrl.payWithBalance)
 app.post('/venues/:venueId/gift-cards/pay-new-order', validateRequest(s.payNewOrderSchema), ctrl.payNewOrder)
 app.get('/venues/:venueId/gift-cards/payments/:idempotencyKey', validateRequest(s.paymentByKeySchema), ctrl.getPaymentByKey)
+app.post('/venues/:venueId/gift-cards/payments/:idempotencyKey/close', validateRequest(s.paymentByKeySchema), ctrl.closePaymentByKey)
 app.post(
   '/venues/:venueId/orders/:orderId/gift-balance-return-and-cancel',
   validateRequest(operationKeyOnOrderSchema),
@@ -431,6 +434,15 @@ describe('recuperar un cobro por su llave (la app murió entre el toque y la res
     const r = await request(app).get(`${B}/gift-cards/payments/cobro-0002-abc`)
     expect(r.status).toBe(200)
     expect(r.body).toEqual({ success: true, data: { found: false } })
+  })
+
+  it('cerrar (hz:a029cb6b:D26): sin cobro → { closed: true }; ya cobrado → ese cobro, sin cerrar', async () => {
+    m(cerrarCobroConSaldo).mockResolvedValueOnce(null).mockResolvedValueOnce(RESULTADO)
+    const cerrada = await request(app).post(`${B}/gift-cards/payments/cobro-0003-abc/close`)
+    expect(cerrada.body).toEqual({ success: true, data: { found: false, closed: true } })
+    const cobrada = await request(app).post(`${B}/gift-cards/payments/cobro-0003-abc/close`)
+    expect(cobrada.body).toEqual({ success: true, data: { found: true, closed: false, payment: RESULTADO } })
+    expect(cerrarCobroConSaldo).toHaveBeenCalledWith('v1', 'cobro-0003-abc')
   })
 })
 

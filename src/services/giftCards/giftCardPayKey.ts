@@ -14,6 +14,7 @@
  */
 import type { Prisma } from '@prisma/client'
 import AppError, { DescuentoDeCuentaSinPermisoError, GerenteQueAutorizoNoActivoError } from '@/errors/AppError'
+import { GiftCardError } from './giftCardErrors'
 
 export const SELLO_DE_RECHAZO_MS = 10 * 60_000
 
@@ -33,6 +34,12 @@ export interface LlaveTomada {
   ahora: Date
 }
 
+const candadoDeLaLlave = (tx: Prisma.TransactionClient, venueId: string, llave: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'giftpay:' + venueId + ':' + llave}))`
+
+const cobroDeLaLlave = (tx: Prisma.TransactionClient, venueId: string, llave: string) =>
+  tx.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } }, select: { id: true } })
+
 /**
  * LO PRIMERO dentro de la `$transaction`: (1) el candado de la llave —un segundo envío espera aquí a que el primero confirme o
  * se deshaga (≤ 15 s, `ORDER_LOCK_WAIT_BUDGET`); orden de candados: llave → Order → sobre → turno—; (2) el cobro de la llave;
@@ -40,11 +47,8 @@ export interface LlaveTomada {
  * es la hora en que EMPEZÓ la transacción, antes de esperar el candado. Se compara en JS, nunca contra una columna en SQL.
  */
 export async function tomarLlaveDeCobro(tx: Prisma.TransactionClient, venueId: string, llave: string): Promise<LlaveTomada> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'giftpay:' + venueId + ':' + llave}))`
-  const previo = await tx.payment.findUnique({
-    where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } },
-    select: { id: true },
-  })
+  await candadoDeLaLlave(tx, venueId, llave)
+  const previo = await cobroDeLaLlave(tx, venueId, llave)
   if (!previo) {
     const sellado = rechazoSellado(venueId, llave)
     if (sellado) throw sellado
@@ -71,6 +75,21 @@ export function sellarSiEsDefinitivo(venueId: string, llave: string, err: unknow
   if (rechazoSellado(venueId, llave, ahoraMs)) return
   for (const [clave, sello] of sellos) if (sello.venceEn <= ahoraMs) sellos.delete(clave)
   sellos.set(claveDe(venueId, llave), { error: err, venceEn: ahoraMs + SELLO_DE_RECHAZO_MS })
+}
+
+/**
+ * 🔴 DINERO. hz:a029cb6b:D26: CIERRA la llave de un cobro en duda. Con el candado de la llave (espera al envío que esté a la mitad), si no
+ * hay cobro la sella con un rechazo propio: el primer envío, si llega después, ya no cobra. `true` = cerrada; `false` = ya se cobró.
+ * Sin esto, «no encontré el cobro» no prueba que no se vaya a cobrar.
+ * ponytail: el sello es el mismo Map de una instancia y dura 10 min; un envío vivo no tarda tanto (el cliente corta antes). Si algún día
+ * hay varias instancias, la tabla del encabezado.
+ */
+export async function cerrarLlaveDeCobro(tx: Prisma.TransactionClient, venueId: string, llave: string): Promise<boolean> {
+  await candadoDeLaLlave(tx, venueId, llave)
+  if (await cobroDeLaLlave(tx, venueId, llave)) return false
+  const error = new GiftCardError('GIFT_CARD_PAYMENT_CLOSED', 'Este cobro se cerró sin cobrarse. Cobra otra vez.', 409)
+  sellos.set(claveDe(venueId, llave), { error, venceEn: Date.now() + SELLO_DE_RECHAZO_MS })
+  return true
 }
 
 /** El error sellado de la llave, o `null` (borra el vencido al leerlo). */

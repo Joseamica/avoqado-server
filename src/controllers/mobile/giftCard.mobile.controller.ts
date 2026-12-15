@@ -14,6 +14,7 @@ import { createGiftCardOrder } from '@/services/giftCards/giftCardOrder.service'
 import { lookupGiftCards } from '@/services/giftCards/giftCardLookup.service'
 import type { PruebaDePosesion } from '@/services/giftCards/giftCardProof'
 import {
+  cerrarCobroConSaldo,
   getGiftCardPaymentByKey,
   payGiftCardBalanceOnOrder,
   payGiftCardOnNewOrder,
@@ -205,6 +206,12 @@ export async function payNewOrder(req: Request, res: Response) {
 export async function getPaymentByKey(req: Request, res: Response) {
   const payment = await getGiftCardPaymentByKey(req.params.venueId, req.params.idempotencyKey)
   res.json({ success: true, data: payment ? { found: true, payment } : { found: false } })
+}
+
+/** hz:a029cb6b:D26: `closed: true` = no se cobró ni se cobrará con esta llave (aunque el envío llegue tarde). */
+export async function closePaymentByKey(req: Request, res: Response) {
+  const payment = await cerrarCobroConSaldo(req.params.venueId, req.params.idempotencyKey)
+  res.json({ success: true, data: payment ? { found: true, closed: false, payment } : { found: false, closed: true } })
 }
 
 export async function returnBalanceAndCancel(req: Request, res: Response) {
