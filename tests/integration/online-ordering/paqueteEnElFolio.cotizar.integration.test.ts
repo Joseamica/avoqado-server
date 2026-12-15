@@ -131,6 +131,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     const archivada = await clase('archivada', { deletedAt: new Date() })
     const desactivada = await clase('desactivada', { active: false })
     const servicioDesactivado = await clase('servicio-desactivado', { type: 'APPOINTMENTS_SERVICE', active: false })
+    const eventoDesactivado = await clase('evento-desactivado', { type: 'EVENT', active: false })
     const cafeAgotado = await clase('cafe-agotado', { type: 'FOOD_AND_BEV', active: false })
     const paquete = (data: Partial<Prisma.CreditPackUncheckedCreateInput> & { productos?: string[] } = {}, venue: string = venueId!) => {
       const { productos = [yoga], ...resto } = data
@@ -164,6 +165,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     noVendibles['una de sus clases está archivada'] = await paquete({ productos: [yoga, archivada] })
     noVendibles['una de sus clases está desactivada'] = await paquete({ productos: [yoga, desactivada] })
     noVendibles['uno de sus servicios está desactivado'] = await paquete({ productos: [yoga, servicioDesactivado] })
+    noVendibles['uno de sus eventos está desactivado'] = await paquete({ productos: [yoga, eventoDesactivado] })
     conCafeAgotado = await paquete({ productos: [yoga, cafeAgotado] })
 
     customerId = (await prisma.customer.create({ data: { venueId, phone: TELEFONO, firstName: 'Ana' }, select: { id: true } })).id
@@ -292,6 +294,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     'una de sus clases está archivada',
     'una de sus clases está desactivada',
     'uno de sus servicios está desactivado',
+    'uno de sus eventos está desactivado',
   ])('paquete %s → PACK_UNAVAILABLE en su renglón', async caso => {
     const q = await quoteCart(
       venueId!,

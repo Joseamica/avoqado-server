@@ -21,7 +21,7 @@ const MAX_CANDIDATOS = 500
 const USABLE_CON_SUS_CREDITOS = {
   allowCreditRedemption: true,
   deletedAt: null,
-  OR: [{ active: true }, { type: { notIn: ['CLASS', 'APPOINTMENTS_SERVICE'] } }],
+  OR: [{ active: true }, { type: { notIn: ['CLASS', 'APPOINTMENTS_SERVICE', 'EVENT'] } }],
 } satisfies Prisma.ProductWhereInput
 
 const PAQUETE_DE_LA_TIENDA_SELECT = {
