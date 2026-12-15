@@ -16,7 +16,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
-import { logAction } from '@/services/dashboard/activity-log.service'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 
 type PackWithItems = {
   id: string
@@ -205,7 +205,8 @@ export async function sellPackInPerson(
   if (!pack || pack.venueId !== venueId) throw new NotFoundError('Paquete no encontrado')
   const foto = opts?.foto?.creditPackId === packId ? opts.foto : null
   const yaCobrado = !!(opts?.cobradoEnOrden && deliveryKey)
-  const apagado = !foto && !pack.active
+  // Con foto se entrega aunque esté apagado (lo vendido manda, D4); sin foto, sólo si ya se cobró en el carrito. Las dos dejan rastro.
+  const apagado = !pack.active
   if (!foto) {
     if (apagado && !yaCobrado) throw new BadRequestError('El paquete no está activo')
     if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye artículos')
@@ -246,8 +247,8 @@ export async function sellPackInPerson(
   let purchase
   try {
     purchase = await withDeadlockRetry(
-      async tx =>
-        grantPackInTx(tx, {
+      async tx => {
+        const entregada = await grantPackInTx(tx, {
           pack: vendido,
           venueId,
           customerId,
@@ -258,7 +259,29 @@ export async function sellPackInPerson(
           // 🔴 D17: vendido desde el carrito, el cobro de la orden ya sumó al «Total gastado»; aquí no se repite.
           countSpend: !opts?.cobradoEnOrden,
           topeSoloAviso: yaCobrado,
-        }),
+        })
+        const sobreElTope = 'sobreElTope' in entregada ? entregada.sobreElTope : undefined
+        if (sobreElTope || apagado) {
+          // En la MISMA transacción (Codex r2 #5): un reintento sale por la llave antes de llegar aquí, así que una bitácora
+          // escrita después del commit se podía perder para siempre. `staffId` es la asignación; la bitácora guarda a la persona.
+          const persona = await tx.staffVenue.findFirst({ where: { id: staffId, venueId }, select: { staffId: true } })
+          await writeLegacyActivityAuditTx(tx, {
+            action: 'CREDIT_PACK_PAID_DELIVERED_OVER_RULE',
+            entity: 'CreditPackPurchase',
+            entityId: entregada.id,
+            staffId: persona?.staffId ?? null,
+            venueId,
+            data: {
+              packId,
+              customerId,
+              deliveryKey,
+              ...(sobreElTope ? { maximo: sobreElTope } : {}),
+              ...(apagado ? { apagado: true } : {}),
+            },
+          })
+        }
+        return entregada
+      },
       { etiqueta: 'sellPackInPerson', isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
   } catch (err) {
@@ -270,19 +293,6 @@ export async function sellPackInPerson(
   }
 
   logger.info('✅ [CREDIT PACK] In-person sale', { purchaseId: purchase.id, venueId, packId, customerId, staffId })
-  const sobreElTope = 'sobreElTope' in purchase ? purchase.sobreElTope : undefined
-  if (sobreElTope || apagado) {
-    // `staffId` aquí es la asignación (StaffVenue); la bitácora guarda a la persona. Sólo en este caso raro se busca.
-    const persona = await prisma.staffVenue.findFirst({ where: { id: staffId, venueId }, select: { staffId: true } }).catch(() => null)
-    void logAction({
-      action: 'CREDIT_PACK_PAID_DELIVERED_OVER_RULE',
-      entity: 'CreditPackPurchase',
-      entityId: purchase.id,
-      staffId: persona?.staffId ?? null,
-      venueId,
-      data: { packId, customerId, deliveryKey, ...(sobreElTope ? { maximo: sobreElTope } : {}), ...(apagado ? { apagado: true } : {}) },
-    })
-  }
 
   const enriched = await prisma.creditPackPurchase.findUnique({
     where: { id: purchase.id },
@@ -320,29 +330,38 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
     orderBy: { expiresAt: 'asc' },
   })
 
+  // Si no se puede calcular, el saldo llega igual y sin el campo: la app vende como antes y el máximo lo frena el SERVIDOR.
+  const packsAtLimit = await paquetesEnSuMaximo(venueId, customerId).catch(err => {
+    logger.warn('[CREDIT PACK] No se pudo calcular packsAtLimit', { venueId, customerId, error: (err as Error).message })
+    return undefined
+  })
   return {
     customer,
     purchases: purchases.filter(p => p.itemBalances.length > 0),
-    packsAtLimit: await paquetesEnSuMaximo(venueId, customerId),
+    ...(packsAtLimit ? { packsAtLimit } : {}),
   }
 }
 
+// ponytail: un negocio con más paquetes con máximo que esto no pinta en gris los de más; el SERVIDOR igual frena al entregar.
+const PAQUETES_CON_MAXIMO_TOPE = 200
+
 /**
  * hz:e681e423:D2: los paquetes con máximo por clienta que ésta ya alcanzó (sin contar los devueltos, igual que `grantPackInTx`).
- * La ficha los pinta en gris ANTES de que la cajera cobre. Campo nuevo: las apps viejas lo ignoran.
+ * La ficha los pinta en gris ANTES de que la cajera cobre. Campo nuevo: las apps viejas lo ignoran. Primero los paquetes CON
+ * máximo del negocio (pocos: ofertas de bienvenida) y sólo de ésos se cuentan sus compras (Codex r2 #7).
  */
 async function paquetesEnSuMaximo(venueId: string, customerId: string): Promise<string[]> {
+  const conMaximo = await prisma.creditPack.findMany({
+    where: { venueId, maxPerCustomer: { not: null } },
+    select: { id: true, maxPerCustomer: true },
+    orderBy: { id: 'asc' },
+    take: PAQUETES_CON_MAXIMO_TOPE,
+  })
+  if (conMaximo.length === 0) return []
   const compras = await prisma.creditPackPurchase.groupBy({
     by: ['creditPackId'],
-    where: { venueId, customerId, status: { not: CreditPurchaseStatus.REFUNDED } },
+    where: { venueId, customerId, creditPackId: { in: conMaximo.map(p => p.id) }, status: { not: CreditPurchaseStatus.REFUNDED } },
     _count: { _all: true },
-  })
-  if (compras.length === 0) return []
-  const ids = compras.map(c => c.creditPackId)
-  const conMaximo = await prisma.creditPack.findMany({
-    where: { id: { in: ids }, venueId, maxPerCustomer: { not: null } },
-    select: { id: true, maxPerCustomer: true },
-    take: ids.length,
   })
   const cuantas = new Map(compras.map(c => [c.creditPackId, c._count._all]))
   return conMaximo.filter(p => (cuantas.get(p.id) ?? 0) >= (p.maxPerCustomer ?? Infinity)).map(p => p.id)

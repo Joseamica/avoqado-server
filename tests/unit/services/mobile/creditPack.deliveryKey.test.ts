@@ -34,6 +34,8 @@ describe('Venta en persona con llave de entrega', () => {
       creditTransaction: { create: jest.fn().mockResolvedValue({}) },
       customer: { update: jest.fn().mockResolvedValue({}) },
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'prod-1' }]) },
+      staffVenue: { findFirst: jest.fn().mockResolvedValue({ staffId: 'persona-1' }) },
+      activityLog: { create: jest.fn().mockResolvedValue({}) },
     }
   }
 
@@ -209,8 +211,18 @@ describe('Venta en persona con llave de entrega', () => {
   // hz:e681e423:D2: lo que YA se cobró en una venta del carrito (con su llave) se entrega aunque pase el máximo por clienta o el
   // paquete se haya apagado; queda escrito en el movimiento y en la bitácora. Lo que no trae ese respaldo sigue con la regla.
   describe('lo ya cobrado en la venta se entrega (hz:e681e423:D2)', () => {
-    it('🔴 pasa el máximo por clienta: se entrega y el movimiento y la bitácora lo dicen', async () => {
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ staffId: 'persona-1' } as any)
+    const fotoVigente = {
+      v: 1 as const,
+      creditPackId: 'pack-1',
+      name: 'Paquete 10',
+      price: '1500.00',
+      currency: 'MXN',
+      validityDays: null,
+      items: [{ productId: 'prod-1', quantity: 10 }],
+    }
+    const bitacora = () => tx.activityLog.create.mock.calls.map(c => c[0].data)
+
+    it('🔴 pasa el máximo por clienta: se entrega y el movimiento y la bitácora lo dicen, en la MISMA transacción', async () => {
       prismaMock.creditPack.findUnique.mockResolvedValue({ ...pack, maxPerCustomer: 1 } as any)
       tx.creditPackPurchase.count.mockResolvedValue(1)
 
@@ -219,15 +231,26 @@ describe('Venta en persona con llave de entrega', () => {
       expect(tx.creditPackPurchase.count).toHaveBeenCalled() // la decisión se toma DENTRO de la transacción
       expect(tx.creditPackPurchase.create).toHaveBeenCalled()
       expect(tx.creditTransaction.create.mock.calls[0][0].data.reason).toMatch(/máximo de 1/)
-      expect(mockLogAction).toHaveBeenCalledWith(
+      // Codex r2 #5: si el proceso muere después de guardar, el reintento sale por la llave; la bitácora no puede quedar afuera.
+      expect(bitacora()).toEqual([
         expect.objectContaining({
           action: 'CREDIT_PACK_PAID_DELIVERED_OVER_RULE',
           entity: 'CreditPackPurchase',
+          entityId: 'purchase-1',
           venueId: 'venue-1',
           staffId: 'persona-1', // la persona, no su asignación al negocio
           data: expect.objectContaining({ maximo: 1, deliveryKey: 'llave-1' }),
         }),
-      )
+      ])
+      expect(mockLogAction).not.toHaveBeenCalled()
+    })
+
+    it('🔴 si la bitácora no se puede escribir, no se entrega (la cola reintenta)', async () => {
+      prismaMock.creditPack.findUnique.mockResolvedValue({ ...pack, maxPerCustomer: 1 } as any)
+      tx.creditPackPurchase.count.mockResolvedValue(1)
+      tx.activityLog.create.mockRejectedValue(new Error('se cayó la base'))
+
+      await expect(vender({ deliveryKey: 'llave-1', cobradoEnOrden: true })).rejects.toThrow('se cayó la base')
     })
 
     it('🔴 paquete apagado y sin foto: se entrega el vigente y queda escrito', async () => {
@@ -237,15 +260,35 @@ describe('Venta en persona con llave de entrega', () => {
 
       expect(tx.creditItemBalance.create.mock.calls[0][0].data).toMatchObject({ productId: 'prod-1', originalQuantity: 10 })
       expect(tx.creditTransaction.create.mock.calls[0][0].data.reason).toMatch(/apagado/)
-      expect(mockLogAction).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'CREDIT_PACK_PAID_DELIVERED_OVER_RULE', data: expect.objectContaining({ apagado: true }) }),
-      )
+      expect(bitacora()).toEqual([expect.objectContaining({ data: expect.objectContaining({ apagado: true }) })])
+    })
+
+    it('🔴 Codex r2 #3: apagado CON foto vigente también queda escrito', async () => {
+      prismaMock.creditPack.findUnique.mockResolvedValue({ ...pack, active: false } as any)
+
+      await expect(vender({ deliveryKey: 'llave-1', cobradoEnOrden: true, foto: fotoVigente })).resolves.toBeTruthy()
+
+      expect(tx.creditTransaction.create.mock.calls[0][0].data.reason).toMatch(/apagado/)
+      expect(bitacora()).toEqual([expect.objectContaining({ data: expect.objectContaining({ apagado: true }) })])
+    })
+
+    it('🔴 Codex r2 #3: máximo Y apagado a la vez: los dos quedan escritos', async () => {
+      prismaMock.creditPack.findUnique.mockResolvedValue({ ...pack, active: false, maxPerCustomer: 1 } as any)
+      tx.creditPackPurchase.count.mockResolvedValue(1)
+
+      await vender({ deliveryKey: 'llave-1', cobradoEnOrden: true, foto: fotoVigente })
+
+      const reason = tx.creditTransaction.create.mock.calls[0][0].data.reason
+      expect(reason).toMatch(/apagado/)
+      expect(reason).toMatch(/máximo de 1/)
+      expect(bitacora()).toEqual([expect.objectContaining({ data: expect.objectContaining({ apagado: true, maximo: 1 }) })])
     })
 
     it('dentro de la regla no deja marca ni bitácora', async () => {
       await vender({ deliveryKey: 'llave-1', cobradoEnOrden: true })
 
       expect(tx.creditTransaction.create.mock.calls[0][0].data.reason).toBeUndefined()
+      expect(tx.activityLog.create).not.toHaveBeenCalled()
       expect(mockLogAction).not.toHaveBeenCalled()
     })
 
@@ -269,6 +312,12 @@ describe('Venta en persona con llave de entrega', () => {
 
       await expect(vender({ deliveryKey: 'llave-1' })).rejects.toMatchObject({ statusCode: 400 })
     })
+
+    it('desde la ficha, sin foto y apagado, el rechazo de siempre', async () => {
+      prismaMock.creditPack.findUnique.mockResolvedValue({ ...pack, active: false } as any)
+
+      await expect(vender({ deliveryKey: 'llave-1' })).rejects.toMatchObject({ statusCode: 400 })
+    })
   })
 
   // hz:e681e423:D2: la ficha pinta en gris lo que esta clienta ya no puede comprar, ANTES de que la cajera cobre.
@@ -276,34 +325,52 @@ describe('Venta en persona con llave de entrega', () => {
     it('packsAtLimit: los paquetes con máximo que ya alcanzó, sin contar los devueltos', async () => {
       const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([] as any)
-      prismaMock.creditPackPurchase.groupBy.mockResolvedValue([
-        { creditPackId: 'pack-tope-1', _count: { _all: 1 } },
-        { creditPackId: 'pack-tope-3', _count: { _all: 2 } },
-        { creditPackId: 'pack-libre', _count: { _all: 5 } },
-      ] as any)
       prismaMock.creditPack.findMany.mockResolvedValue([
         { id: 'pack-tope-1', maxPerCustomer: 1 },
         { id: 'pack-tope-3', maxPerCustomer: 3 },
+      ] as any)
+      prismaMock.creditPackPurchase.groupBy.mockResolvedValue([
+        { creditPackId: 'pack-tope-1', _count: { _all: 1 } },
+        { creditPackId: 'pack-tope-3', _count: { _all: 2 } },
       ] as any)
 
       const r = await getCustomerCreditsById('venue-1', 'cust-1')
 
       expect(r.packsAtLimit).toEqual(['pack-tope-1'])
-      expect(prismaMock.creditPackPurchase.groupBy).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { venueId: 'venue-1', customerId: 'cust-1', status: { not: 'REFUNDED' } } }),
-      )
+      // Codex r2 #7: primero los paquetes CON máximo del negocio (pocos, con tope); sólo de ésos se cuentan sus compras.
       expect(prismaMock.creditPack.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue-1', maxPerCustomer: { not: null } }) }),
+        expect.objectContaining({ where: { venueId: 'venue-1', maxPerCustomer: { not: null } }, take: expect.any(Number) }),
+      )
+      expect(prismaMock.creditPackPurchase.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            venueId: 'venue-1',
+            customerId: 'cust-1',
+            creditPackId: { in: ['pack-tope-1', 'pack-tope-3'] },
+            status: { not: 'REFUNDED' },
+          },
+        }),
       )
     })
 
-    it('sin compras no consulta paquetes', async () => {
+    it('sin paquetes con máximo no cuenta compras', async () => {
       const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([] as any)
-      prismaMock.creditPackPurchase.groupBy.mockResolvedValue([] as any)
+      prismaMock.creditPack.findMany.mockResolvedValue([] as any)
 
       expect((await getCustomerCreditsById('venue-1', 'cust-1')).packsAtLimit).toEqual([])
-      expect(prismaMock.creditPack.findMany).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackPurchase.groupBy).not.toHaveBeenCalled()
+    })
+
+    it('🔴 Codex r2 #7: si no se puede calcular, el saldo llega igual (sin el campo: la app vende como antes)', async () => {
+      const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([{ id: 'compra-1', itemBalances: [{ id: 'b' }] }] as any)
+      prismaMock.creditPack.findMany.mockRejectedValue(new Error('tiempo agotado'))
+
+      const r = await getCustomerCreditsById('venue-1', 'cust-1')
+
+      expect(r.purchases).toHaveLength(1)
+      expect(r.packsAtLimit).toBeUndefined()
     })
   })
 })
