@@ -443,8 +443,9 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
       for (const s of [cliente, base]) s.on('error', () => undefined)
       cliente.on('data', d => {
         if (cortado) return
-        if (!preparada) {
-          preparada = d.includes('SELECT 2 FROM pg_sleep')
+        // Su segundo viaje empieza con `Bind` ('B'): otra cosa (un ROLLBACK porque Prisma venció antes) pasa de largo y la prueba falla abajo.
+        if (!preparada || d[0] !== 'B'.charCodeAt(0)) {
+          preparada ||= d.includes('SELECT 2 FROM pg_sleep')
           return void base.write(d)
         }
         cortado = true
