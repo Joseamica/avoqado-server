@@ -14,6 +14,17 @@ import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
 import { cancelAreaTicket, issueAreaTicket } from '@/services/mobile/areaTicketV7.mobile.service'
 import prisma from '@/utils/prismaClient'
 
+/** Espera a que `cuantos` procesos estén frenados por la transacción `pid`; si no llegan, la prueba falla (no hubo cruce que probar). */
+async function esperarFrenadosPor(pid: number, cuantos: number): Promise<void> {
+  for (let i = 0; i < 500; i++) {
+    const [{ frenados }] = await prisma.$queryRaw<Array<{ frenados: number }>>`
+      SELECT count(*)::int AS frenados FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`
+    if (frenados >= cuantos) return
+    await new Promise(listo => setTimeout(listo, 10))
+  }
+  throw new Error(`No se frenaron ${cuantos} procesos detrás de la transacción de la prueba`)
+}
+
 /**
  * hz:090f52b0:D3 — un vale que cobra OTRA caja baja el inventario al emitirse aunque el negocio tenga «Consumir al pagar» (NONE, el
  * default): Avoqado nunca ve ese cobro, así que no hay un «después» en el que bajarlo. Como en la venta (D14, D16), si no alcanza el vale
@@ -22,6 +33,7 @@ import prisma from '@/utils/prismaClient'
 describe('Vale de caja externa con «Consumir al pagar»', () => {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const externo = `ext-none-${suffix}`
+  const externo2 = `ext-none-2-${suffix}`
   const nativo = `nat-none-${suffix}`
   let organizationId: string
   let venueId: string
@@ -136,6 +148,7 @@ describe('Vale de caja externa con «Consumir al pagar»', () => {
     await prisma.terminal.createMany({
       data: [
         { deviceUid: externo, fulfillmentAreaId: externa.id, name: 'Externa' },
+        { deviceUid: externo2, fulfillmentAreaId: externa.id, name: 'Externa 2' },
         { deviceUid: nativo, fulfillmentAreaId: propia.id, name: 'Propia' },
       ].map(t => ({ ...t, venueId, type: TerminalType.POS_ANDROID, status: TerminalStatus.ACTIVE, canIssueAreaTickets: true })),
     })
@@ -245,38 +258,44 @@ describe('Vale de caja externa con «Consumir al pagar»', () => {
     expect(await existencia(inventoryId)).toBe('8.000')
   })
 
-  it('varias terminales emiten el mismo producto a la vez: salen todos los vales y baja lo de todos', async () => {
+  it('dos terminales emiten el mismo producto a la vez: salen todos los vales y baja lo de todos', async () => {
     const { productId, inventoryId } = await pieza('Galleta', 2)
-    const vales = await Promise.all(Array.from({ length: 4 }, () => emitir(productId, '1')))
-    expect(new Set(vales.map(v => v.id)).size).toBe(4)
+    // Las cuatro llegan a la misma fila mientras está tomada; al soltarla, tres chocan (40001) y se repiten.
+    let vales!: Promise<Awaited<ReturnType<typeof emitir>>[]>
+    await prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${inventoryId} FOR UPDATE`
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        vales = Promise.all([externo, externo2, externo, externo2].map(deviceUid => emitir(productId, '1', { deviceUid })))
+        vales.catch(() => undefined)
+        await esperarFrenadosPor(pid, 1)
+        await new Promise(listo => setTimeout(listo, 300))
+      },
+      { timeout: 15_000 },
+    )
+    expect(new Set((await vales).map(v => v.id)).size).toBe(4)
     expect(await existencia(inventoryId)).toBe('-2.000')
   })
 
   it('si se traba con una venta que tomó primero el lote (40P01), la emisión se repite sola y las dos restan (Codex r1 #3)', async () => {
     const crema = await insumo('Crema', 1000)
     const producto = await conReceta('Postre', crema, 100)
-    // La venta normal toma el lote y luego el insumo; el vale, al revés. El vale espera primero, así que Postgres lo elige a él.
-    let tomado!: () => void
-    const loteTomado = new Promise<void>(listo => (tomado = listo))
-    const venta = prisma.$transaction(
+    let vale!: ReturnType<typeof emitir>
+    // La venta normal toma el lote y luego el insumo; el vale, al revés. El vale espera primero y por 300 ms: Postgres lo elige a él.
+    await prisma.$transaction(
       async tx => {
         await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE "rawMaterialId" = ${crema} FOR UPDATE`
-        tomado()
-        for (let i = 0; i < 100; i++) {
-          const [{ esperando }] = await prisma.$queryRaw<Array<{ esperando: bigint }>>`
-            SELECT count(*) AS esperando FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"StockBatch"%'`
-          if (esperando > 0n) break
-          await new Promise(listo => setTimeout(listo, 10))
-        }
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        vale = emitir(producto, '1')
+        vale.catch(() => undefined)
+        await esperarFrenadosPor(pid, 1)
+        await new Promise(listo => setTimeout(listo, 300))
         await tx.rawMaterial.update({ where: { id: crema }, data: { currentStock: { decrement: 50 } } })
         await tx.stockBatch.updateMany({ where: { rawMaterialId: crema }, data: { remainingQuantity: { decrement: 50 } } })
       },
       { timeout: 15_000 },
     )
-    await loteTomado
-    const [vale] = await Promise.all([emitir(producto, '1'), venta])
-    expect(vale.settlementRoute).toBe('EXTERNAL')
+    expect((await vale).settlementRoute).toBe('EXTERNAL')
     expect(await saldo(crema)).toBe('850.000')
   })
 

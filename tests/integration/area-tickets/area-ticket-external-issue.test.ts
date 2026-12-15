@@ -390,7 +390,25 @@ describe('Emisión en un área con ruta externa', () => {
         deviceUid: externalIssueDeviceUid,
         lines: [{ clientLineId: 'l1', productId, quantity: '1' }],
       }
-      const [a, b] = await Promise.all([issueAreaTicket(venueId, input), issueAreaTicket(venueId, input)])
+      // Los dos llegan a la última pieza mientras su fila está tomada: ninguno vio todavía el vale del otro (Codex r2 #3).
+      let envios!: Promise<Awaited<ReturnType<typeof issueAreaTicket>>[]>
+      await prisma.$transaction(
+        async tx => {
+          await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${externalInventoryId} FOR UPDATE`
+          envios = Promise.all([issueAreaTicket(venueId, input), issueAreaTicket(venueId, input)])
+          envios.catch(() => undefined)
+          let frenados = 0
+          for (let i = 0; i < 500 && frenados < 2; i++) {
+            await new Promise(listo => setTimeout(listo, 10))
+            ;[{ frenados }] = await prisma.$queryRaw<Array<{ frenados: number }>>`
+              SELECT count(*)::int AS frenados FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"Inventory"%'`
+          }
+          if (frenados < 2) throw new Error('Los dos envíos no llegaron a la vez a la última pieza')
+        },
+        { timeout: 15_000 },
+      )
+      const [a, b] = await envios
       expect(b.id).toBe(a.id)
       const { currentStock } = await prisma.inventory.findUniqueOrThrow({ where: { id: externalInventoryId } })
       expect(currentStock.toFixed(3)).toBe('0.000')
