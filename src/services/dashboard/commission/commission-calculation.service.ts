@@ -1255,102 +1255,8 @@ export async function getVenueCommissionStats(venueId: string): Promise<{
   }
 }
 
-/**
- * Get commissions for multiple payments in a single query
- *
- * @param paymentIds - Array of Payment IDs to look up
- * @param venueId - Venue ID for tenant isolation
- * @returns Map of paymentId to commission data
- */
-export async function getCommissionsByPaymentIds(
-  paymentIds: string[],
-  venueId: string,
-): Promise<
-  Record<
-    string,
-    {
-      id: string
-      staffId: string
-      staffName: string
-      netCommission: number
-      effectiveRate: number
-      baseAmount: number
-      status: string
-      calculatedAt: Date
-      configName: string
-    }
-  >
-> {
-  if (paymentIds.length === 0) return {}
-
-  const calculations = await prisma.commissionCalculation.findMany({
-    where: {
-      paymentId: { in: paymentIds },
-      venueId,
-      status: { not: CommissionCalcStatus.VOIDED },
-    },
-    include: {
-      staff: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-        },
-      },
-      config: {
-        select: {
-          name: true,
-        },
-      },
-    },
-  })
-
-  const result: Record<
-    string,
-    {
-      id: string
-      staffId: string
-      staffName: string
-      netCommission: number
-      effectiveRate: number
-      baseAmount: number
-      status: string
-      calculatedAt: Date
-      configName: string
-    }
-  > = {}
-  for (const calc of calculations) {
-    if (calc.paymentId) {
-      result[calc.paymentId] = {
-        id: calc.id,
-        staffId: calc.staffId,
-        staffName: `${calc.staff.firstName} ${calc.staff.lastName}`,
-        netCommission: decimalToNumber(calc.netCommission),
-        effectiveRate: decimalToNumber(calc.effectiveRate),
-        baseAmount: decimalToNumber(calc.baseAmount),
-        status: calc.status,
-        calculatedAt: calc.calculatedAt,
-        configName: calc.config.name,
-      }
-    }
-  }
-  return result
-}
-
-/**
- * Get commission calculation for a specific payment
- *
- * Returns the commission record associated with a payment, including
- * staff information for display in the payment detail view.
- *
- * @param paymentId - Payment ID to look up
- * @param venueId - Venue ID for tenant isolation
- * @returns Commission calculation with staff info, or null if no commission exists
- */
-export async function getCommissionByPaymentId(
-  paymentId: string,
-  venueId: string,
-): Promise<{
+/** Una comisión de un cobro, como la enseña el panel. */
+interface ComisionDelCobro {
   id: string
   staffId: string
   staffName: string
@@ -1360,44 +1266,73 @@ export async function getCommissionByPaymentId(
   status: string
   calculatedAt: Date
   configName: string
-} | null> {
-  const calculation = await prisma.commissionCalculation.findFirst({
-    where: {
-      paymentId,
-      venueId,
-      status: { not: CommissionCalcStatus.VOIDED },
-    },
+}
+
+/** La comisión completa de un cobro: los campos de siempre, sumados, y cada comisión por separado en `breakdown`. */
+type ResumenDeComisionDelCobro = ComisionDelCobro & { breakdown: ComisionDelCobro[] }
+
+/**
+ * Comisión de varios cobros en una sola consulta, por id de cobro.
+ *
+ * Un cobro puede generar VARIAS comisiones (un esquema por categoría, o una liga de pago con varias personas): se suman
+ * (hz:b315a89d:D2: antes la última fila pisaba a las demás).
+ */
+export async function getCommissionsByPaymentIds(
+  paymentIds: string[],
+  venueId: string,
+): Promise<Record<string, ResumenDeComisionDelCobro>> {
+  if (paymentIds.length === 0) return {}
+
+  const calculations = await prisma.commissionCalculation.findMany({
+    where: { paymentId: { in: paymentIds }, venueId, status: { not: CommissionCalcStatus.VOIDED } },
     include: {
-      staff: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-        },
-      },
-      config: {
-        select: {
-          name: true,
-        },
-      },
+      staff: { select: { id: true, firstName: true, lastName: true } },
+      config: { select: { name: true } },
     },
+    orderBy: [{ calculatedAt: 'asc' }, { id: 'asc' }],
   })
 
-  if (!calculation) {
-    return null
+  const porCobro = new Map<string, typeof calculations>()
+  for (const calc of calculations) {
+    if (calc.paymentId) porCobro.set(calc.paymentId, [...(porCobro.get(calc.paymentId) ?? []), calc])
   }
 
-  return {
-    id: calculation.id,
-    staffId: calculation.staffId,
-    staffName: `${calculation.staff.firstName} ${calculation.staff.lastName}`,
-    netCommission: decimalToNumber(calculation.netCommission),
-    effectiveRate: decimalToNumber(calculation.effectiveRate),
-    baseAmount: decimalToNumber(calculation.baseAmount),
-    status: calculation.status,
-    calculatedAt: calculation.calculatedAt,
-    configName: calculation.config.name,
+  const result: Record<string, ResumenDeComisionDelCobro> = {}
+  for (const [paymentId, filas] of porCobro) {
+    const breakdown = filas.map(calc => ({
+      id: calc.id,
+      staffId: calc.staffId,
+      staffName: `${calc.staff.firstName} ${calc.staff.lastName}`,
+      netCommission: decimalToNumber(calc.netCommission),
+      effectiveRate: decimalToNumber(calc.effectiveRate),
+      baseAmount: decimalToNumber(calc.baseAmount),
+      status: calc.status as string,
+      calculatedAt: calc.calculatedAt,
+      configName: calc.config.name,
+    }))
+    if (breakdown.length === 1) {
+      result[paymentId] = { ...breakdown[0], breakdown }
+      continue
+    }
+    const neto = filas.reduce((total, calc) => total.plus(calc.netCommission), new Prisma.Decimal(0))
+    const base = filas.reduce((total, calc) => total.plus(calc.baseAmount), new Prisma.Decimal(0))
+    result[paymentId] = {
+      ...breakdown[0],
+      staffName: [...new Set(breakdown.map(c => c.staffName))].join(', '),
+      configName: [...new Set(breakdown.map(c => c.configName))].join(', '),
+      netCommission: neto.toNumber(),
+      baseAmount: base.toNumber(),
+      effectiveRate: base.isZero() ? breakdown[0].effectiveRate : neto.div(base).toDecimalPlaces(4).toNumber(),
+      status: (breakdown.find(c => c.status === CommissionCalcStatus.CALCULATED) ?? breakdown[0]).status,
+      breakdown,
+    }
   }
+  return result
+}
+
+/** Comisión de UN cobro, para su pantalla de detalle; null si no generó. */
+export async function getCommissionByPaymentId(paymentId: string, venueId: string): Promise<ResumenDeComisionDelCobro | null> {
+  return (await getCommissionsByPaymentIds([paymentId], venueId))[paymentId] ?? null
 }
 
 // ============================================
