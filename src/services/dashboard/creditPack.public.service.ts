@@ -28,7 +28,7 @@ import { UNLIMITED_LATE_CANCEL_MARK, renglonesVivos, vigenciaAlEntregar } from '
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
-import { bloquearSaldosPorId } from '@/services/reservation/creditRedemption.service'
+import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
@@ -1085,15 +1085,12 @@ export async function refundCreditsForReservation(
         SELECT status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
       if (rows[0]?.status !== onlyIfReservationStatus) return true
     }
-    // hz:433063d4:D18: todos los saldos por id y después sus compras, releídas bajo candado: si el paquete se devolvió mientras esta
-    // cancelación esperaba, su clase ya no regresa. Una compra agotada sí la recibe y se reactiva, como siempre.
-    await bloquearSaldosPorId(
+    // hz:433063d4:D18: las compras se releen bajo candado: si el paquete se devolvió mientras esta cancelación esperaba, su clase ya no
+    // regresa. Una compra agotada sí la recibe y se reactiva, como siempre.
+    const compras = await bloquearSaldosYComprasPorId(
       conexion,
       redeems.flatMap(t => t.creditItemBalanceId ?? []),
     )
-    const compras = await conexion.$queryRaw<{ id: string; status: CreditPurchaseStatus }[]>`
-      SELECT id, status FROM "CreditPackPurchase"
-      WHERE id IN (${Prisma.join(redeems.map(t => t.creditPackPurchaseId))}) ORDER BY id FOR UPDATE`
     const devueltas = new Set(compras.filter(c => c.status === CreditPurchaseStatus.REFUNDED).map(c => c.id))
     for (const tx of redeems) {
       // D679 (regla 7): un Ilimitado regresa siempre completo; si fue en la ventana tardía, la falta queda anotada en el reason.

@@ -25,6 +25,7 @@ import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
+import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { cancelReservation } from './reservation.dashboard.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
@@ -788,15 +789,19 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
 
       // Canceló el negocio, no la clienta: cada quien recupera su clase aunque la política diga otra cosa, y dentro de esta
       // transacción, para que un fallo deje la clase sin cancelar y se pueda reintentar (D14, 2-nov-2026).
-      // hz:433063d4:D18: los saldos de TODAS las reservas, por id, antes de devolver la primera (como el canje de varios saldos): reserva por
-      // reserva se cruzaba con quien ya los toma ordenados.
-      if (canceladas.length > 1)
-        await tx.$queryRaw`
-          SELECT id FROM "CreditItemBalance"
-           WHERE id IN (SELECT t."creditItemBalanceId" FROM "CreditTransaction" t
-                         WHERE t."venueId" = ${venueId} AND t.type = 'REDEEM'
-                           AND t."reservationId" IN (${Prisma.join(canceladas.map(r => r.id))}))
-           ORDER BY id FOR UPDATE`
+      // hz:433063d4:D18: los saldos y las compras de TODAS las reservas, antes de devolver la primera: reserva por reserva se cruzaban con
+      // otra clase de las mismas clientas, y esta transacción no se reintenta. Las reservas ya van tomadas: no puede llegar otro canje.
+      if (canceladas.length > 1) {
+        const canjes = await tx.creditTransaction.findMany({
+          where: { venueId, type: 'REDEEM', reservationId: { in: canceladas.map(r => r.id) } },
+          select: { creditItemBalanceId: true },
+          take: canceladas.length * 50, // una reserva tiene pocos canjes (uno por servicio); el tope sólo cuida la consulta
+        })
+        await bloquearSaldosYComprasPorId(
+          tx,
+          canjes.flatMap(c => c.creditItemBalanceId ?? []),
+        )
+      }
       let creditsRefunded = 0
       for (const reserva of canceladas) {
         const devolucion = await refundCreditsForReservation(

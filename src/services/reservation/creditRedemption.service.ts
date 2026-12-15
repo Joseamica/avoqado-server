@@ -222,12 +222,22 @@ export async function exigirCreditoDeLosServicios(
 }
 
 /**
- * hz:433063d4:D18: los saldos de una operación que toca varios, todos de una vez y por id, ANTES de recorrerlos en su propio orden: así no
- * se cruza con otro canje, otra cancelación ni el retiro de un paquete. Siempre saldos primero y después sus compras.
+ * hz:433063d4:D18: los candados de toda operación que toca varios saldos, ANTES de escribir nada y de recorrerlos en su propio orden: todos
+ * los saldos en un lote por id y luego todas sus compras en otro. Así no se cruza con otro canje, otra cancelación ni el retiro de un
+ * paquete. 🔴 Las compras no se dejan para después: guardar un `CreditTransaction` toma la suya (`FOR KEY SHARE`, por la llave foránea), y
+ * tomarlas una por una en otro orden es un interbloqueo. Devuelve el estado de cada compra ya bajo su candado.
  */
-export async function bloquearSaldosPorId(tx: Prisma.TransactionClient, balanceIds: string[]): Promise<void> {
-  if (balanceIds.length === 0) return
-  await tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id IN (${Prisma.join(balanceIds)}) ORDER BY id FOR UPDATE`
+export async function bloquearSaldosYComprasPorId(
+  tx: Prisma.TransactionClient,
+  balanceIds: string[],
+): Promise<{ id: string; status: CreditPurchaseStatus }[]> {
+  if (balanceIds.length === 0) return []
+  const ids = Prisma.join(balanceIds)
+  await tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id IN (${ids}) ORDER BY id FOR UPDATE`
+  return tx.$queryRaw<{ id: string; status: CreditPurchaseStatus }[]>`
+    SELECT id, status FROM "CreditPackPurchase"
+    WHERE id IN (SELECT "creditPackPurchaseId" FROM "CreditItemBalance" WHERE id IN (${ids}))
+    ORDER BY id FOR UPDATE`
 }
 
 export async function redeemCreditsForReservation(
@@ -284,7 +294,7 @@ export async function redeemCreditsForReservation(
   })
   let pagoConIlimitado = false
 
-  if (args.balanceIds.length > 1) await bloquearSaldosPorId(tx, args.balanceIds)
+  if (args.balanceIds.length > 1) await bloquearSaldosYComprasPorId(tx, args.balanceIds)
 
   let totalCreditsUsed = 0
   const saldos: SaldoDespuesDelCanje[] = []
@@ -342,6 +352,8 @@ export async function redeemCreditsForReservation(
       pagoConIlimitado = true
     }
 
+    // hz:433063d4:D18: un paquete devuelto quedó en 0; lo que hay que decir es que ya no está activo, no «Disponibles: 0».
+    if (purchase?.status === CreditPurchaseStatus.REFUNDED) validarCompra()
     if (balance.remainingQuantity < args.creditsPerBalance) {
       throw new BadRequestError(textos.noAlcanza(balance.remainingQuantity, args.creditsPerBalance))
     }

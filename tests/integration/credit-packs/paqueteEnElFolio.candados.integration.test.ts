@@ -35,6 +35,7 @@ import { createRefund } from '@/services/mobile/refund.mobile.service'
 import { adjustItemBalance, redeemItemManually, refundPurchase } from '@/services/dashboard/creditPack.dashboard.service'
 import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { llaveDelCasoDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
@@ -54,15 +55,15 @@ async function limpiarPaquetes(venueId: string) {
   await prisma.creditPackItem.deleteMany({ where: { creditPack: { venueId } } })
 }
 
-/** Espera a que otra sesión esté detenida en un candado cuya consulta nombre `texto`. Se pregunta desde la transacción que lo tiene. */
-async function esperarBloqueado(tx: Prisma.TransactionClient, texto: string) {
+/** Espera a que `cuantas` sesiones estén detenidas en un candado cuya consulta nombre `texto`. Se pregunta desde la transacción que lo tiene. */
+async function esperarBloqueado(tx: Prisma.TransactionClient, texto: string, cuantas = 1) {
   const limite = Date.now() + 10_000
   while (Date.now() < limite) {
     await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`
     const [{ n }] = await tx.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM pg_stat_activity
       WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE ${`%${texto}%`}`
-    if (n >= 1) return
+    if (n >= cuantas) return
     await new Promise(r => setTimeout(r, 50))
   }
   throw new Error(`nadie llegó a esperar el candado de ${texto}`)
@@ -360,13 +361,20 @@ describe('los demás candados', () => {
 
   /** Una compra de la clienta con un saldo por producto. */
   async function compra(
-    o: { clases?: number; productos?: string[]; status?: CreditPurchaseStatus; restan?: number; orderItemId?: string } = {},
+    o: {
+      clases?: number
+      productos?: string[]
+      status?: CreditPurchaseStatus
+      restan?: number
+      orderItemId?: string
+      customerId?: string
+    } = {},
   ) {
     const clases = o.clases ?? 3
     const c = await prisma.creditPackPurchase.create({
       data: {
         venueId,
-        customerId: clienta,
+        customerId: o.customerId ?? clienta,
         creditPackId: packId,
         amountPaid: D(1000),
         status: o.status ?? 'ACTIVE',
@@ -381,13 +389,14 @@ describe('los demás candados', () => {
       },
       include: { itemBalances: true },
     })
-    return { id: c.id, saldos: c.itemBalances.map(b => b.id) }
+    const saldoDe = (productId: string) => c.itemBalances.find(b => b.productId === productId)!.id
+    return { id: c.id, quien: c.customerId, saldos: c.itemBalances.map(b => b.id), saldoDe }
   }
   const restan = async (balanceId: string) =>
     (await prisma.creditItemBalance.findUniqueOrThrow({ where: { id: balanceId } })).remainingQuantity
   const estado = async (purchaseId: string) => (await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: purchaseId } })).status
 
-  async function reserva(classSessionId?: string) {
+  async function reserva(classSessionId?: string, quien = clienta) {
     const startsAt = new Date(Date.now() + 48 * 3_600_000)
     const endsAt = new Date(startsAt.getTime() + 3_600_000)
     return prisma.reservation.create({
@@ -399,14 +408,14 @@ describe('los demás candados', () => {
         blockedEndsAt: endsAt,
         duration: 60,
         status: 'CONFIRMED',
-        customerId: clienta,
+        customerId: quien,
         productId: yoga,
         classSessionId,
       },
       select: { id: true, confirmationCode: true, startsAt: true },
     })
   }
-  const canjear = (r: { id: string; confirmationCode: string }, balanceIds: string[]) =>
+  const canjear = (r: { id: string; confirmationCode: string }, balanceIds: string[], quien = clienta) =>
     prisma.$transaction(
       tx =>
         redeemCreditsForReservation(tx, {
@@ -415,7 +424,7 @@ describe('los demás candados', () => {
           confirmationCode: r.confirmationCode,
           balanceIds,
           creditsPerBalance: 1,
-          customerId: clienta,
+          customerId: quien,
         }),
       { timeout: 20_000 },
     )
@@ -445,6 +454,39 @@ describe('los demás candados', () => {
     )
     return { visto, resultado: await enCurso }
   }
+  /**
+   * La carrera, con orden fijo: otra transacción tiene una fila (`tomar`); llega `primera` y se forma, llega `segunda` y se forma, y entonces
+   * se suelta. Si sus candados se cruzan, Postgres mata a una de las dos (40P01); ninguna se reintenta sola.
+   */
+  async function enFila(
+    tomar: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    primera: () => Promise<unknown>,
+    segunda: () => Promise<unknown>,
+  ) {
+    const enCurso: ReturnType<typeof asentar>[] = []
+    await prisma.$transaction(
+      async tx => {
+        await tomar(tx)
+        for (const operacion of [primera, segunda]) {
+          enCurso.push(asentar(operacion()))
+          await esperarBloqueado(tx, 'Credit', enCurso.length)
+        }
+      },
+      { timeout: 30_000 },
+    )
+    return Promise.all(enCurso)
+  }
+  const tomarSaldo = (id: string) => (tx: Prisma.TransactionClient) =>
+    tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id = ${id} FOR UPDATE`
+  const tomarCompra = (id: string) => (tx: Prisma.TransactionClient) =>
+    tx.$queryRaw`SELECT id FROM "CreditPackPurchase" WHERE id = ${id} FOR UPDATE`
+  async function clase(productId: string) {
+    const startsAt = new Date(Date.now() + 48 * 3_600_000)
+    return prisma.classSession.create({
+      data: { venueId, productId, startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000), duration: 60, capacity: 10 },
+    })
+  }
+
   /** «Retirar el paquete» llegó primero: la compra queda devuelta (a propósito sin tocar el saldo: aquí sólo la compra puede frenar). */
   const marcarDevuelta = (purchaseId: string) => (tx: Prisma.TransactionClient) =>
     tx.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: 'REFUNDED' } })
@@ -712,16 +754,101 @@ describe('los demás candados', () => {
 
     it('cancelar una CLASE toma por id los saldos de todas sus reservas antes de devolver la primera', async () => {
       const { primero, segundo } = await dosSaldos()
-      const startsAt = new Date(Date.now() + 48 * 3_600_000)
-      const clase = await prisma.classSession.create({
-        data: { venueId, productId: yoga, startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000), duration: 60, capacity: 10 },
-      })
-      for (const saldo of [segundo, primero]) await canjear(await reserva(clase.id), [saldo])
-      const { visto, resultado } = await mientrasEspera(primero, () => cancelClassSession(venueId, clase.id), segundoLibre(segundo))
+      const { id } = await clase(yoga)
+      for (const saldo of [segundo, primero]) await canjear(await reserva(id), [saldo])
+      const { visto, resultado } = await mientrasEspera(primero, () => cancelClassSession(venueId, id), segundoLibre(segundo))
       expect(visto).toBe(true)
       expect(resultado).toMatchObject({ ok: true, valor: { status: 'CANCELLED' } })
       expect([await restan(primero), await restan(segundo)]).toEqual([3, 3])
     })
+  })
+
+  // Guardar un movimiento de créditos toma su compra (FOR KEY SHARE, por la llave foránea) y choca con quien la tiene FOR UPDATE: todas las
+  // compras de una operación se toman de una vez y por id, justo después de sus saldos.
+  describe('las compras también, en un solo lote por id', () => {
+    /** Dos compras de Yoga y Pilates; `primera` es la de id menor. */
+    async function dosCompras(otraClienta = clienta) {
+      const productos = [yoga, pilates]
+      const compras = [await compra({ productos }), await compra({ productos, customerId: otraClienta })]
+      const [primera, segunda] = compras.sort((a, b) => (a.id < b.id ? -1 : 1))
+      return { primera, segunda }
+    }
+    const saldosDe = async (...compras: Array<{ saldos: string[] }>) => Promise.all(compras.flatMap(c => c.saldos).map(restan))
+
+    it('se cancelan a la vez la clase de Yoga y la de Pilates de las mismas dos clientas: las dos se cancelan', async () => {
+      const berta = (await prisma.customer.create({ data: { venueId, firstName: 'Berta' } })).id
+      const { primera, segunda } = await dosCompras(berta)
+      const [deYoga, dePilates] = [await clase(yoga), await clase(pilates)]
+      // En cada clase reservaron en orden distinto: sus compras se recorrían cruzadas.
+      for (const c of [primera, segunda]) await canjear(await reserva(deYoga.id, c.quien), [c.saldoDe(yoga)], c.quien)
+      for (const c of [segunda, primera]) await canjear(await reserva(dePilates.id, c.quien), [c.saldoDe(pilates)], c.quien)
+
+      const r = await enFila(
+        tomarCompra(primera.id),
+        () => cancelClassSession(venueId, deYoga.id),
+        () => cancelClassSession(venueId, dePilates.id),
+      )
+
+      expect(r.map(x => x.error)).toEqual([null, null])
+      expect(r).toMatchObject([{ valor: { status: 'CANCELLED' } }, { valor: { status: 'CANCELLED' } }])
+      expect(await saldosDe(primera, segunda)).toEqual([3, 3, 3, 3])
+    })
+
+    it('«Reembolsar compra» de un paquete de dos productos mientras se cancela una reserva suya: pasan las dos', async () => {
+      const p = await compra({ productos: [yoga, pilates] })
+      const segundo = [...p.saldos].sort()[1]
+      const res = await reserva()
+      await canjear(res, [segundo])
+
+      const r = await enFila(
+        tomarSaldo(segundo),
+        () => cancelar(res),
+        () => refundPurchase(venueId, p.id, staffVenueId, 'ya no la quiere'),
+      )
+
+      expect(r.map(x => x.error)).toEqual([null, null])
+      expect([...(await saldosDe(p)), await estado(p.id)]).toEqual([0, 0, 'REFUNDED'])
+    })
+
+    it('un canje de dos paquetes mientras se cancela otra reserva de los mismos dos: pasan los dos', async () => {
+      const { primera, segunda } = await dosCompras()
+      const anterior = await reserva()
+      await canjear(anterior, [primera.saldoDe(pilates), segunda.saldoDe(pilates)])
+      const nueva = await reserva()
+
+      const r = await enFila(
+        tomarCompra(primera.id),
+        () => cancelar(anterior),
+        () => canjear(nueva, [segunda.saldoDe(yoga), primera.saldoDe(yoga)]),
+      )
+
+      expect(r.map(x => x.error)).toEqual([null, null])
+      expect([await restan(primera.saldoDe(yoga)), await restan(segunda.saldoDe(yoga))]).toEqual([2, 2])
+      expect([await restan(primera.saldoDe(pilates)), await restan(segunda.saldoDe(pilates))]).toEqual([3, 3])
+    })
+  })
+
+  it('cambiar de clase una reserva de un paquete ya devuelto: dice que ya no está activo, no «Disponibles: 0», y no cambia nada', async () => {
+    const p = await compra()
+    const [vieja, nueva] = [await clase(yoga), await clase(yoga)]
+    const r = await reserva(vieja.id)
+    await canjear(r, p.saldos)
+    await refundPurchase(venueId, p.id, staffVenueId, 'ya no la quiere')
+
+    await expect(
+      rescheduleClassReservation({
+        venueId,
+        reservationId: r.id,
+        newClassSessionId: nueva.id,
+        rescheduledBy: staffId,
+        audiencia: 'PERSONAL',
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, message: 'Los creditos ya no estan activos' })
+    expect(await prisma.reservation.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({
+      status: 'CONFIRMED',
+      classSessionId: vieja.id,
+    })
+    expect(await restan(p.saldos[0])).toBe(0)
   })
 
   describe('«Reembolsar compra»', () => {

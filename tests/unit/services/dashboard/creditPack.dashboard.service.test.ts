@@ -1581,7 +1581,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith({
         where: { id: 'purchase-123', venueId: 'venue-123' },
-        include: { itemBalances: { orderBy: { id: 'asc' } }, orderItem: { select: { order: { select: { orderNumber: true } } } } },
+        include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
       })
     })
 

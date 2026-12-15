@@ -16,6 +16,7 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
+import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { UNLIMITED_LATE_CANCEL_MARK, UNLIMITED_QUANTITY, errorIlimitado, marcaDelRenglon } from '@/services/credits/ilimitado'
 
 /** Lo que pide el panel por renglón (D679): un Ilimitado no trae cantidad; el editor viejo no trae `unlimited`. */
@@ -663,8 +664,7 @@ export async function adjustItemBalance(venueId: string, balanceId: string, quan
 export async function refundPurchase(venueId: string, purchaseId: string, staffId: string, reason: string) {
   const purchase = await prisma.creditPackPurchase.findFirst({
     where: { id: purchaseId, venueId },
-    // Por id: sus saldos se toman en el mismo orden que el canje, la cancelación y el retiro del paquete.
-    include: { itemBalances: { orderBy: { id: 'asc' } }, orderItem: { select: { order: { select: { orderNumber: true } } } } },
+    include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
   })
 
   if (!purchase) throw new NotFoundError('Compra no encontrada')
@@ -679,6 +679,10 @@ export async function refundPurchase(venueId: string, purchaseId: string, staffI
   const ilimitadosAnulados = purchase.itemBalances.filter(b => b.unlimited && b.remainingQuantity > 0).length
 
   const result = await prisma.$transaction(async tx => {
+    await bloquearSaldosYComprasPorId(
+      tx,
+      purchase.itemBalances.map(b => b.id),
+    )
     // Zero out all balances
     for (const balance of purchase.itemBalances) {
       if (balance.remainingQuantity > 0) {
