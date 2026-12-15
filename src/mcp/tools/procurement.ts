@@ -16,7 +16,13 @@ import {
 } from '@/services/dashboard/supplier.service'
 import prisma from '@/utils/prismaClient'
 import { CreateSupplierSchema, costoQueSeGuarda } from '@/schemas/dashboard/inventory.schema'
-import { getPurchaseOrders, getPurchaseOrder } from '@/services/dashboard/purchaseOrder.service'
+import {
+  cerrarLoQueFalta,
+  getPurchaseOrders,
+  getPurchaseOrder,
+  type VistaPreviaDelCierre,
+} from '@/services/dashboard/purchaseOrder.service'
+import { pendientesDe } from '@/services/shared/cerrarLoQueFalta'
 import { pedidoEnOrdenesAbiertas } from '@/services/dashboard/purchaseOrderOnOrder.service'
 import { getPurchaseOrderWithReview, resendAutoReorderEmail, resendBlockMessages } from '@/services/dashboard/autoReorderDispatch.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
@@ -660,6 +666,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             presentationFactor?: unknown
             quantityOrdered: unknown
             quantityReceived: unknown
+            quantityOrderedOriginal?: unknown
             receiveStatus: string
             unitPrice: unknown
             total: unknown
@@ -709,11 +716,93 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             baseUnitsPerPurchaseUnit: it.presentationFactor != null ? num(it.presentationFactor) : null,
             quantityOrdered: num(it.quantityOrdered),
             quantityReceived: num(it.quantityReceived),
+            // «Cerrar lo que falta» (hz:5e629f81:D1): lo pedido al principio (null si nunca se cerró) y cuánto se cerró sin llegar.
+            quantityOrderedOriginal: num(it.quantityOrderedOriginal),
+            quantityClosed: it.quantityOrderedOriginal == null ? 0 : Number(it.quantityOrderedOriginal) - Number(it.quantityOrdered),
             receiveStatus: it.receiveStatus, // PENDING | PARTIAL | RECEIVED …
             unitPrice: num(it.unitPrice), // pesos
             total: num(it.total), // pesos
           })),
         },
+      })
+    },
+  )
+
+  // «Cerrar lo que falta» (hz:5e629f81:D1): el proveedor ya no va a mandar lo que falta de una orden «Parcial». Dos pasos: la vista
+  // previa dice qué renglones y cómo queda el total; la confirmación cierra EXACTAMENTE eso (renglones, versión y número de operación
+  // de la vista previa, firmados en el previewToken), nunca vuelve a resolver «todos».
+  server.tool(
+    'close_purchase_order_remaining',
+    'Close what is still missing on a partially received purchase order when the supplier will not send the rest: each chosen line keeps only what arrived, the order total goes down to what arrived and the order becomes received; stock does not change and the supplier report keeps what was originally ordered. Preview first (omit itemIds to preview every pending line), then pass confirm:true with the itemIds, version, operationId and previewToken from that preview. Amounts in pesos.',
+    {
+      venueId: z.string().cuid(),
+      purchaseOrderId: z.string().cuid(),
+      itemIds: z.array(z.string().cuid()).min(1).max(1000).optional(),
+      version: z.string().datetime().optional(),
+      operationId: z.string().uuid().optional(),
+      previewToken: z.string().optional(),
+      confirm: z.boolean().optional(),
+    },
+    async ({ venueId, purchaseOrderId, itemIds, version, operationId, previewToken, confirm }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory:update', venueId)
+      guard.requirePermission('mcp:write', venueId)
+      const gate = await planGateMessage(venueId, ...INVENTORY_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const tool = 'close_purchase_order_remaining'
+      // Como `resend_purchase_order_email`: `confirm` sin la vista previa firmada vuelve a enseñar la vista previa.
+      if (confirm && previewToken) {
+        const args = { venueId, purchaseOrderId, itemIds: [...(itemIds ?? [])].sort(), version, operationId }
+        if (!itemIds || !version || !operationId || !validConfirmation(previewToken, scope, tool, args)) {
+          return text({ ok: false, error: 'Falta la vista previa de este cierre o ya venció. Pide la vista previa otra vez.' })
+        }
+        const order = (await cerrarLoQueFalta(venueId, purchaseOrderId, { itemIds, version, operationId }, scope.staffId)) as {
+          id: string
+          orderNumber: string
+          status: string
+          total: unknown
+        }
+        await auditMcpWrite(scope, {
+          venueId,
+          action: 'PURCHASE_ORDER_REMAINDER_CLOSED',
+          entity: 'PurchaseOrder',
+          entityId: purchaseOrderId,
+          data: { itemIds },
+        })
+        return text({ ok: true, purchaseOrderId, orderNumber: order.orderNumber, status: order.status, total: num(order.total) })
+      }
+
+      const po = await getPurchaseOrder(venueId, purchaseOrderId)
+      if (!po) return text({ ok: false, error: `No encontré la orden de compra "${purchaseOrderId}" en este local.` })
+      const items = (po as unknown as { items: Parameters<typeof pendientesDe>[0]['items'] }).items
+      const elegidos = itemIds ?? pendientesDe({ items } as Parameters<typeof pendientesDe>[0]).map(i => i.id)
+      if (elegidos.length === 0) return text({ ok: false, error: 'Esta orden no tiene renglones pendientes por cerrar.' })
+      const { vistaPrevia } = (await cerrarLoQueFalta(venueId, purchaseOrderId, {
+        itemIds: elegidos,
+        version: po.updatedAt.toISOString(),
+        dryRun: true,
+      })) as { vistaPrevia: VistaPreviaDelCierre }
+      const key = randomUUID()
+      const args = { venueId, purchaseOrderId, itemIds: [...vistaPrevia.itemIds].sort(), version: vistaPrevia.version, operationId: key }
+      const pesos = (n: number) => `$${n.toFixed(2)}`
+      return text({
+        ok: false,
+        requiresConfirmation: true,
+        purchaseOrderId,
+        itemIds: args.itemIds,
+        version: args.version,
+        operationId: key,
+        previewToken: issueConfirmation(scope, tool, args),
+        preview: [
+          `${po.orderNumber} · Cerrar lo que falta:`,
+          ...vistaPrevia.renglones.map(r =>
+            r.tipo === 'descartado'
+              ? `${r.nombre}: ya marcado, no se paga (${pesos(r.importeAntes)} → ${pesos(r.importeDespues)})`
+              : `${r.nombre}: ${r.pedido} → ${r.recibido} ${r.unidad} (se cierra ${r.cerrado})`,
+          ),
+          `Total: ${pesos(vistaPrevia.totalAntes)} → ${pesos(vistaPrevia.totalDespues)}`,
+        ].join('\n'),
       })
     },
   )

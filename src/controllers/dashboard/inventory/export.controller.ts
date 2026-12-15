@@ -62,6 +62,7 @@ type PurchaseOrderExportLine = {
   product: { name: string | null; sku: string | null } | null
   quantityOrdered: unknown
   quantityReceived: unknown
+  quantityOrderedOriginal?: unknown
   unit: string | null
   unitPrice: unknown
   total: unknown
@@ -293,6 +294,12 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
       { id: 'sku', label: 'Clave', value: r => r.rawMaterial?.sku ?? r.product?.sku ?? '' },
       { id: 'quantityOrdered', label: 'Cantidad pedida', value: r => Number(r.quantityOrdered) || 0 },
       { id: 'quantityReceived', label: 'Cantidad recibida', value: r => Number(r.quantityReceived) || 0 },
+      // Lo que se cerró con «Cerrar lo que falta» (hz:5e629f81:D1): lo pedido al principio menos lo pedido que quedó.
+      {
+        id: 'quantityClosed',
+        label: 'Cantidad cerrada',
+        value: r => (r.quantityOrderedOriginal == null ? 0 : Number(r.quantityOrderedOriginal) - Number(r.quantityOrdered) || 0),
+      },
       { id: 'unit', label: 'Unidad', value: r => r.unit ?? '' },
       { id: 'unitPrice', label: 'Precio unitario', value: r => Number(r.unitPrice) || 0 },
       { id: 'lineTotal', label: 'Importe del renglón', value: r => Number(r.total) || 0 },

@@ -22,6 +22,7 @@ import {
   importeDelRenglon,
   updatePurchaseOrderStatusBasedOnItems,
   yaEntroMercanciaEnTx,
+  exigirSinMercanciaParaCancelar,
 } from '../dashboard/purchaseOrder.service'
 import { recalcularRecetasDeInsumosSinEsperar } from '../dashboard/costRecalculationTrigger.service'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -428,6 +429,11 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
 
   const updated = await prisma.$transaction(async tx => {
     if (po.status === 'REJECTED' && newStatus === 'DRAFT') await apartarFolio(tx, venueId)
+    // Cancelar una orden que ya recibió mercancía: el mismo candado que el panel (hz:5e629f81:D1), con la orden bloqueada.
+    if (newStatus === 'CANCELLED') {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
+      await exigirSinMercanciaParaCancelar(tx, poId)
+    }
     return tx.purchaseOrder.update({
       where: { id: poId, venueId, status: po.status },
       data: updateData,
@@ -561,19 +567,42 @@ export async function receiveStock(
       // Con número de envío o con lo que vio, lo recibido de cada renglón se lee bajo el candado.
       const bajoCandado = new Map<string, Prisma.Decimal>()
       const cerrados = new Set<string>()
+      // Renglones a los que alguien ya les cerró lo que faltaba (hz:5e629f81:D1), con lo pedido que les quedó.
+      const yaCerrados = new Map<string, Prisma.Decimal>()
       const ultimas = new Map<string, { at: Date; cantidad: Prisma.Decimal }>()
       // También sin «vi»: la última entrega de cada renglón decide «¿Son otras?» (los renglones sin «vi» no preguntan, como `develop`).
       if (enviados.length) {
         const filas = await tx.purchaseOrderItem.findMany({
           where: { purchaseOrderId: poId, id: { in: enviados } },
-          select: { id: true, quantityReceived: true, receiveStatus: true, lastReceiptAt: true, lastReceiptQuantity: true },
+          select: {
+            id: true,
+            quantityReceived: true,
+            receiveStatus: true,
+            lastReceiptAt: true,
+            lastReceiptQuantity: true,
+            quantityOrdered: true,
+            quantityOrderedOriginal: true,
+          },
           take: enviados.length,
         })
         filas.forEach(f => {
           bajoCandado.set(f.id, new Prisma.Decimal(f.quantityReceived))
+          if (f.quantityOrderedOriginal != null) yaCerrados.set(f.id, new Prisma.Decimal(f.quantityOrdered))
           if (renglonCerradoSinMercancia(f)) cerrados.add(f.id)
           if (f.lastReceiptAt && f.lastReceiptQuantity) ultimas.set(f.id, { at: f.lastReceiptAt, cantidad: f.lastReceiptQuantity })
         })
+      }
+      // Lo que se manda a un renglón al que ya le cerraron lo que faltaba no cabe: «La orden cambió» (la tablet 2.25.70+ suelta su
+      // envío en duda y recarga), con o sin «vi». Va justo después de la constancia (un envío que sí entró antes del cierre contesta
+      // «ya entró») y ANTES del cruce, del estado (con todo cerrado la orden ya dice «Recibida») y de «¿Son otras?», que con la misma
+      // cantidad preguntaría por algo que ya no puede entrar (hz:5e629f81:D1, Codex r1 #2 y r2 #1).
+      if (
+        items.some(i => {
+          const pedido = enviado(i) ? yaCerrados.get(i.itemId) : undefined
+          return pedido && bajoCandado.get(i.itemId)!.plus(i.receivedQuantity).greaterThan(pedido)
+        })
+      ) {
+        throw ordenCambio()
       }
       // Sólo «vi» decide un cruce (dirección 1, como `changeFromQuantity` de Shopify): si otra recepción movió un renglón desde que
       // quien captura vio «Ya recibidos», «La orden cambió» sin escribir nada y sin constancia (una copia atrasada trae el mismo «vi»

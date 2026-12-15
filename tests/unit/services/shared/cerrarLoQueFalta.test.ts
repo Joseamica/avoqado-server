@@ -119,7 +119,7 @@ describe('calcularCierre (hz:5e629f81:D1)', () => {
     expect(cierre.cabeceraDespues.taxAmount.toFixed(2)).toBe('8.00')
   })
 
-  it('lo ya «Dañado» también deja de contar: queda $116, lo mismo que ya enseñaba la ficha (Codex r1 #5)', () => {
+  it('lo ya «Dañado», si se elige, deja de contar: queda $116, lo mismo que ya enseñaba la ficha (Codex r1 #5)', () => {
     const items = [
       renglon({ id: 'a', pedido: 2, recibido: 1, precio: 100, ivaCompra: 'IVA_16' }),
       renglon({ id: 'b', pedido: 1, recibido: 0, precio: 100, ivaCompra: 'EXENTO', receiveStatus: PurchaseOrderItemStatus.DAMAGED }),
@@ -128,7 +128,10 @@ describe('calcularCierre (hz:5e629f81:D1)', () => {
     const orden = { ...base, taxAmount: d('32.00'), taxRate: d('0.1067'), total: base.subtotal.add(32) }
     expect(ordenPorRenglon(orden)).toBe(true)
 
-    const cierre = calcularCierre(orden, ['a'])
+    // Sin elegirlo no se toca: quien piensa corregir el «Dañado» lo deja fuera (Codex r2 #3).
+    expect(calcularCierre(orden, ['a']).renglones.map(r => r.id)).toEqual(['a'])
+
+    const cierre = calcularCierre(orden, ['a', 'b'])
 
     const b = cierre.renglones.find(r => r.id === 'b')!
     expect(b.tipo).toBe('descartado')
@@ -152,9 +155,13 @@ describe('calcularCierre (hz:5e629f81:D1)', () => {
   it('una orden armada desde el CFDI (tasa 0 con IVA) se niega en llano (Codex r1 #7)', () => {
     const items = [renglon({ id: 'x', pedido: 10, recibido: 4, precio: 100 })]
     const orden = cabecera(items, 0, { taxAmount: d(160), total: d(1160) })
-    expect(() => calcularCierre(orden, ['x'])).toThrow(
-      'Esta orden se armó desde la factura del proveedor: su impuesto no se puede recalcular aquí.',
-    )
+    expect(() => calcularCierre(orden, ['x'])).toThrow('No se puede cerrar lo que falta de esta orden: su impuesto no sale de su tasa')
+  })
+
+  it('un centavo de IVA del XML no pasa como «sale de su tasa» (Codex r2 #5)', () => {
+    const items = [renglon({ id: 'g', pedido: 1, recibido: 1, precio: '0.06' }), renglon({ id: 'e', pedido: 1, recibido: 0, precio: 1 })]
+    const orden = cabecera(items, 0, { taxAmount: d('0.01'), total: d('1.07') })
+    expect(() => calcularCierre(orden, ['e'])).toThrow('su impuesto no sale de su tasa')
   })
 
   it('un segundo cierre no pisa lo pedido al principio', () => {
@@ -169,13 +176,13 @@ describe('calcularCierre (hz:5e629f81:D1)', () => {
     expect(() => calcularCierre(cabecera(items, 0.16), ['lleno'])).toThrow('Ese renglón ya no está pendiente.')
   })
 
-  it('pendientesDe sólo trae lo que todavía espera mercancía', () => {
+  it('pendientesDe trae lo que espera mercancía y lo ya descartado, nunca lo completo', () => {
     const items = [
       renglon({ id: 'lleno', pedido: 10, recibido: 10, precio: 1 }),
       renglon({ id: 'medio', pedido: 10, recibido: 4, precio: 1 }),
       renglon({ id: 'nada', pedido: 10, recibido: 0, precio: 1 }),
       renglon({ id: 'roto', pedido: 10, recibido: 0, precio: 1, receiveStatus: PurchaseOrderItemStatus.DAMAGED }),
     ]
-    expect(pendientesDe(cabecera(items, 0)).map(i => i.id)).toEqual(['medio', 'nada'])
+    expect(pendientesDe(cabecera(items, 0)).map(i => i.id)).toEqual(['medio', 'nada', 'roto'])
   })
 })

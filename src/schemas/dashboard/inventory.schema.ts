@@ -748,6 +748,29 @@ export const UpdatePurchaseOrderFeesSchema = z.object({
   }),
 })
 
+// «Cerrar lo que falta» (hz:5e629f81:D1): los renglones pendientes que se cierran y la versión de la orden que se vio. Con `dryRun`
+// sólo se calcula la vista previa; sin él, el número de operación es obligatorio (un reintento no cierra dos veces).
+export const CerrarLoQueFaltaSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+    purchaseOrderId: z.string().cuid(),
+  }),
+  body: z
+    .object({
+      itemIds: z
+        .array(z.string().cuid('El renglón no es válido'), { invalid_type_error: 'Indica los renglones que se cierran' })
+        .min(1, 'Elige al menos un renglón para cerrar')
+        .max(1000, 'Puedes cerrar hasta 1,000 renglones a la vez'),
+      version: z.string().datetime({ message: 'La versión de la orden no es válida' }),
+      dryRun: z.boolean().optional(),
+      operationId: purchaseOrderOperationId,
+    })
+    .refine(b => b.dryRun === true || Boolean(b.operationId), {
+      message: 'Falta el número de la operación del cierre',
+      path: ['operationId'],
+    }),
+})
+
 export const UpdatePurchaseOrderItemStatusSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),

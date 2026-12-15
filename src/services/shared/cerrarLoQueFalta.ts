@@ -50,7 +50,7 @@ export type RenglonCerrado = {
   id: string
   nombre: string
   unidad: string
-  /** pendiente: la persona lo eligió · descartado: ya estaba «Dañado» o «No se tramitará» y entra siempre (Codex r1 #5). */
+  /** pendiente: todavía esperaba mercancía · descartado: ya estaba «Dañado» o «No se tramitará» (Codex r1 #5, r2 #3). */
   tipo: 'pendiente' | 'descartado'
   receiveStatusNuevo: PurchaseOrderItemStatus
   pedidoAntes: Decimal
@@ -69,10 +69,9 @@ export type Cierre = {
   cabeceraDespues: Cabecera & { taxRate: Decimal }
 }
 
-const UN_CENTAVO = new Decimal('0.01')
-
 export const TEXTO_NO_PENDIENTE = 'Ese renglón ya no está pendiente.'
-export const TEXTO_CABECERA_DEL_CFDI = 'Esta orden se armó desde la factura del proveedor: su impuesto no se puede recalcular aquí.'
+export const TEXTO_CABECERA_DEL_CFDI =
+  'No se puede cerrar lo que falta de esta orden: su impuesto no sale de su tasa (vino de la factura del proveedor o se capturó a mano).'
 
 const esPendiente = (i: RenglonParaCerrar) =>
   (i.receiveStatus === PurchaseOrderItemStatus.PENDING || i.receiveStatus === PurchaseOrderItemStatus.RECEIVED) &&
@@ -82,9 +81,12 @@ const esDescartado = (i: RenglonParaCerrar) =>
   (i.receiveStatus === PurchaseOrderItemStatus.DAMAGED || i.receiveStatus === PurchaseOrderItemStatus.NOT_PROCESSED) &&
   new Decimal(i.quantityOrdered).greaterThan(new Decimal(i.quantityReceived))
 
-/** Los renglones que todavía esperan mercancía: los que la persona puede cerrar. */
+/**
+ * Lo que se puede cerrar: lo que todavía espera mercancía y lo ya marcado «Dañado» o «No se tramitará» (la ficha ya no lo cuenta en el
+ * total; al cerrarlo, la cabecera dice lo mismo). Cada uno es una casilla: quien piensa corregir un «Dañado» lo deja fuera (Codex r2 #3).
+ */
 export function pendientesDe(orden: OrdenParaCerrar): RenglonParaCerrar[] {
-  return orden.items.filter(esPendiente)
+  return orden.items.filter(i => esPendiente(i) || esDescartado(i))
 }
 
 export function calcularCierre(orden: OrdenParaCerrar, itemIds: string[]): Cierre {
@@ -96,8 +98,8 @@ export function calcularCierre(orden: OrdenParaCerrar, itemIds: string[]): Cierr
 
   const renglones: RenglonCerrado[] = []
   const nuevos = orden.items.map(item => {
-    const tipo = elegidos.has(item.id) ? 'pendiente' : esDescartado(item) ? 'descartado' : null
-    if (!tipo) return item
+    if (!elegidos.has(item.id)) return item
+    const tipo = esDescartado(item) ? 'descartado' : 'pendiente'
     // Siempre lo recibido: un descartado tiene recibido 0, y así ningún renglón queda con más recibido que pedido.
     const recibido = new Decimal(item.quantityReceived)
     const importeDespues = importeDelRenglon({ unitPrice: item.unitPrice, quantityOrdered: recibido })
@@ -138,11 +140,10 @@ export function calcularCierre(orden: OrdenParaCerrar, itemIds: string[]): Cierr
     )
     cabeceraDespues = { subtotal: t.subtotal, taxAmount: t.taxAmount, commission: t.commission, total: t.totalAmount, taxRate: t.taxRate }
   } else {
-    // D51: el IVA y la comisión guardados tienen que salir de sus tasas (a un centavo, por las órdenes de antes del redondeo). Una orden
-    // armada desde el CFDI guarda el IVA del XML con la tasa en 0 (y a veces mezcla tasas o IEPS): prorratearlo lo trasladaría al
-    // artículo equivocado (Codex r1 #7), así que no se recalcula aquí.
-    const saleDeSuTasa = (guardado: Decimal, tasa: Decimal) =>
-      new Decimal(guardado).sub(importeDeTasa(cabeceraAntes.subtotal, tasa)).abs().lessThanOrEqualTo(UN_CENTAVO)
+    // D51: el IVA y la comisión guardados tienen que salir EXACTOS de sus tasas sobre el subtotal guardado. Una orden armada desde el
+    // CFDI guarda el IVA del XML con la tasa en 0 (y a veces mezcla tasas o IEPS): prorratearlo lo trasladaría al artículo equivocado
+    // (Codex r1 #7), y con un centavo de tolerancia una de $0.06 + $0.01 de IVA del XML pasaba (r2 #5). No se recalcula aquí.
+    const saleDeSuTasa = (guardado: Decimal, tasa: Decimal) => new Decimal(guardado).equals(importeDeTasa(cabeceraAntes.subtotal, tasa))
     if (!saleDeSuTasa(cabeceraAntes.taxAmount, orden.taxRate) || !saleDeSuTasa(cabeceraAntes.commission, orden.commissionRate)) {
       throw new AppError(TEXTO_CABECERA_DEL_CFDI, 400, true, 'PURCHASE_ORDER_HEADER_NOT_DERIVABLE')
     }

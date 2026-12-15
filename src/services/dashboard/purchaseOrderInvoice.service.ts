@@ -107,7 +107,10 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
   const supplierTaxId = order.supplier?.taxId?.toUpperCase().trim()
   const supplierMatches = supplierTaxId ? supplierTaxId === expense.proveedorRfc.toUpperCase().trim() : null
 
-  const orderLines: OrderLineForMatch[] = order.items.map(item => ({
+  // Un renglón con lo pedido en 0 (se cerró con «Cerrar lo que falta» sin que llegara nada) ni casa ni cuenta como «sin facturar»
+  // (hz:5e629f81:D1, Codex r1 #8).
+  const vigentes = order.items.filter(item => new Decimal(item.quantityOrdered).greaterThan(0))
+  const orderLines: OrderLineForMatch[] = vigentes.map(item => ({
     id: item.id,
     totalCents: Math.round(Number(item.total) * 100),
     quantity: Number(item.quantityOrdered),
@@ -124,7 +127,7 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
   const knownCodes: Record<string, string> = {}
   const claimed = new Set<string>()
   for (const [code, target] of knownMaterials) {
-    const item = order.items.find(
+    const item = vigentes.find(
       i =>
         !claimed.has(i.id) &&
         ((target.rawMaterialId && i.rawMaterialId === target.rawMaterialId) || (target.productId && i.productId === target.productId)),
@@ -267,6 +270,56 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
   })
 
   return invoice
+}
+
+/**
+ * Tras «Cerrar lo que falta» (hz:5e629f81:D1), el veredicto de cada factura de la orden se vuelve a decidir con el total nuevo, con las
+ * MISMAS ligas que ya tenía cada línea: no se vuelve a casar por importe (Codex r2 #6: una leche de $100 casaba con la harina que
+ * bajó a $100) ni se toca qué artículo es cada línea. Lo cubierto se cuenta con todas las facturas de la orden hasta ésa (r2 #7: con
+ * dos facturas, la segunda marcaba «sin facturar» lo que cubrió la primera), y un renglón con lo pedido en 0 no cuenta. Se llama con
+ * la orden bloqueada; aquí se bloquean sus facturas (orden → facturas, como al subir una).
+ */
+export async function reconciliarFacturasDeLaOrdenEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  purchaseOrderId: string,
+): Promise<void> {
+  const bloqueadas = await tx.$queryRaw<{ id: string }[]>(
+    Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE "purchaseOrderId" = ${purchaseOrderId} AND "venueId" = ${venueId} ORDER BY id FOR UPDATE`,
+  )
+  if (bloqueadas.length === 0) return
+
+  const orden = await tx.purchaseOrder.findFirstOrThrow({
+    where: { id: purchaseOrderId, venueId },
+    select: { total: true, supplier: { select: { taxId: true } }, items: { select: { id: true, quantityOrdered: true } } },
+  })
+  const facturas = await tx.purchaseOrderInvoice.findMany({
+    where: { purchaseOrderId, venueId },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    include: { lines: { select: { purchaseOrderItemId: true } } },
+    take: bloqueadas.length,
+  })
+  const supplierTaxId = orden.supplier?.taxId?.toUpperCase().trim()
+  const vigentes = orden.items.filter(item => new Decimal(item.quantityOrdered).greaterThan(0)).map(item => item.id)
+
+  let yaFacturado = 0
+  const cubiertos = new Set<string>()
+  for (const factura of facturas) {
+    for (const linea of factura.lines) if (linea.purchaseOrderItemId) cubiertos.add(linea.purchaseOrderItemId)
+    const verdict = decideMatchVerdict({
+      supplierMatches: supplierTaxId ? supplierTaxId === factura.emisorRfc.toUpperCase().trim() : null,
+      invoiceTotalCents: factura.totalCents,
+      orderTotalCents: Math.round(Number(orden.total) * 100),
+      previousInvoicesTotalCents: yaFacturado,
+      unmatchedConceptos: factura.lines.filter(linea => !linea.purchaseOrderItemId).length,
+      unmatchedOrderItemIds: vigentes.filter(id => !cubiertos.has(id)),
+    })
+    await tx.purchaseOrderInvoice.update({
+      where: { id: factura.id },
+      data: { matchStatus: verdict.status, matchNotes: verdict.notes as unknown as object },
+    })
+    yaFacturado += factura.totalCents
+  }
 }
 
 /**
