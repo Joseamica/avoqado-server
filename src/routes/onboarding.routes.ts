@@ -979,4 +979,28 @@ if (onboardingController.requiresBaseSubscriptionPlan()) {
   )
 }
 
+/**
+ * POST /api/v1/onboarding/organizations/:organizationId/v2/start-local-trial
+ *
+ * Planes libres B5 (E1): termina el alta con la prueba gratis sin tarjeta de un plan de la oferta v2, en la misma transacción. La
+ * ruta existe siempre: la decide el interruptor `PLANES_LIBRES_LISTOS` dentro del servicio (apagado → 409 PLANES_LIBRES_APAGADO).
+ *
+ * @openapi
+ * /api/v1/onboarding/organizations/{organizationId}/v2/start-local-trial:
+ *   post:
+ *     tags: [Onboarding]
+ *     summary: Termina el alta con la prueba gratis sin tarjeta de un plan (planes libres)
+ *     responses:
+ *       200: { description: "{ yaExistia, prueba: { id, planId, startsAt, endsAt } }" }
+ *       403: { description: ORG_OWNER_REQUIRED }
+ *       409: { description: "PLANES_LIBRES_APAGADO · PLAN_FUERA_DE_VENTA · PLAN_SIN_PRUEBA_LOCAL · ONBOARDING_ALREADY_COMPLETED · TERMS_NOT_ACCEPTED · PLAN_ACTIVATION_IN_PROGRESS · HYBRID_ACTIVATION_PENDING" }
+ */
+router.post(
+  '/organizations/:organizationId/v2/start-local-trial',
+  authenticateTokenMiddleware,
+  requireOnboardingOrgOwner,
+  validateRequest(onboardingController.StartLocalTrialSchema),
+  onboardingController.startLocalTrialController,
+)
+
 export default router

@@ -53,7 +53,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     opts: {
       cantidad?: number
       kilos?: number
-      real?: { insumo?: number | null; piezas?: { cantidad: number; costo: number | null } }
+      real?: { insumo?: number | null; loteId?: string; piezas?: { cantidad: number; costo: number | null } }
       areaTicketLineId?: string
     } = {},
   ) => {
@@ -123,6 +123,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
           previousStock: N(100),
           newStock: N(99),
           costImpact: opts.real.insumo === null ? null : N(-opts.real.insumo),
+          batchId: opts.real.loteId,
           postingLineId: linea.id,
           reference: o.id,
           createdAt: DAY,
@@ -328,6 +329,7 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     if (!n?.venueId) return
     const venueId = n.venueId
     await prisma.rawMaterialMovement.deleteMany({ where: { venueId } })
+    await prisma.stockBatch.deleteMany({ where: { venueId } })
     await prisma.inventoryPostingLine.deleteMany({ where: { posting: { venueId } } })
     await prisma.inventoryPosting.deleteMany({ where: { venueId } })
     await prisma.rawMaterial.deleteMany({ where: { venueId } })
@@ -413,6 +415,43 @@ describe('costo de lo vendido por categoría (Postgres real)', () => {
     }
     // Por producto, la concha usa su costo real (9.50), no su receta de hoy (2 × 99).
     expect(cents(producto.items.find(i => i.productName === 'Concha')!.cost)).toBe(950)
+  })
+
+  // hz:77bc0e80:D41 (F1b, requisito 11): con lotes en centavos, una pizca de un lote que SÍ costó sale en $0.00. Eso es su costo real;
+  // tomarlo por «sin costo» cambiaba el renglón entero a la receta de hoy. Va al final: agrega ventas a este negocio.
+  it('🔴 una salida de $0.00 de un lote con costo es costo real; sin lote o de un lote regalado, sigue siendo «falta»', async () => {
+    const especias = (await prisma.menuCategory.create({ data: { venueId: n.venueId, name: `Especias ${s}`, slug: `esp-${s}` } as any })).id
+    const lote = async (costo: string) =>
+      (
+        await prisma.stockBatch.create({
+          data: {
+            venueId: n.venueId,
+            rawMaterialId,
+            batchNumber: `ESP-${costo}-${s}`,
+            initialQuantity: N(1),
+            remainingQuantity: N(1),
+            unit: Unit.KILOGRAM,
+            costPerUnit: N(costo),
+            receivedDate: DAY,
+          },
+          select: { id: true },
+        })
+      ).id
+    const [conCosto, regalado] = [await lote('4'), await lote('0')]
+    const vender = async (nombre: string, real: { insumo: number; loteId?: string }) =>
+      venta(nombre, await producto(nombre, especias, { receta: 50, inventario: InventoryMethod.RECIPE }), 100, { real })
+    await vender('Pizca', { insumo: 0, loteId: conCosto })
+    await vender('Sin lote', { insumo: 0 })
+    await vender('De regalo', { insumo: 0, loteId: regalado })
+
+    const r = await getSalesByItem(n.venueId, { startDate: FROM_ISO, endDate: TO_ISO, incluirCosto: true })
+    const costo = (nombre: string) => {
+      const i = r.items.find(x => x.productName === nombre)!
+      return [cents(i.cost), cents(i.estimatedCost), i.itemsWithoutCost]
+    }
+    expect(costo('Pizca')).toEqual([0, 0, 0])
+    expect(costo('Sin lote')).toEqual([5000, 5000, 0])
+    expect(costo('De regalo')).toEqual([5000, 5000, 0])
   })
 })
 

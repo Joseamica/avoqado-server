@@ -125,14 +125,16 @@ export function creditoDelRegreso(
   return { importe: d(fondo.valor), cantidad: queda }
 }
 
-// El interruptor. Lo fija T11 una sola vez al arrancar, con la fila `lotes` de `ValuationSwitch`: con `loadedAt`, prendido. Vive en
-// memoria porque se lee en cada salida y no cambia mientras corre el proceso. Sale APAGADO: sin carga, todo es la regla de hoy.
-let interruptor: { prendido: boolean; loadedAt: Date | null } = { prendido: false, loadedAt: null }
+// El interruptor en memoria: lo único que este proceso SABE de la fila `lotes` de `ValuationSwitch`. «Prendido» no cambia nunca más;
+// «apagado» sólo quiere decir «no me ha constado que esté prendido», así que nadie calcula con él: quien toca lotes o su costo pregunta
+// con `modoDeLotesEnTx` (`modoDeLotes.ts`). Aparte de él, sólo lo lee `/health`. Lo vigila `escritoresDeLotes.test.ts`.
+type Interruptor = { prendido: boolean; loadedAt: Date | null }
+let interruptor: Interruptor = { prendido: false, loadedAt: null }
 
 export function fijarInterruptorDeLotes(loadedAt: Date | null): void {
   interruptor = { prendido: loadedAt !== null, loadedAt }
 }
 
-export function interruptorDeLotes(): { prendido: boolean; loadedAt: Date | null } {
+export function interruptorDeLotes(): Interruptor {
   return { ...interruptor }
 }

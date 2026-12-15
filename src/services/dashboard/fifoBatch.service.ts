@@ -8,7 +8,8 @@ import { withDeadlockRetry, withSerializableRetry } from '../../utils/serializab
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { assertPostingFence, PostingFence } from '../inventory/postingFence'
 import { COSTO_POR_UNIDAD_MAXIMO, DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
-import { centavos, importeInicial, interruptorDeLotes, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
+import { centavos, importeInicial, repartirEntrada, tomarDelLote } from '../inventory/importeDelLote'
+import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
 import logger from '../../config/logger'
 
 /** Un insumo que ya no está en el negocio (borrado, archivado o de otra sucursal). Se lee en el panel y en el POS. */
@@ -381,7 +382,8 @@ export async function createStockBatch(
   opts?: { skipAudit?: boolean },
 ): Promise<any> {
   // Quien ya leyó el interruptor lo pasa; si no (una carga o una prueba que empieza aquí), ésta es la única lectura.
-  const batch = await crearLoteEnTx(venueId, rawMaterialId, { ...data, prendido: data.prendido ?? interruptorDeLotes().prendido }, client)
+  const prendido = data.prendido ?? (await modoDeLotesEnTx(client)).prendido
+  const batch = await crearLoteEnTx(venueId, rawMaterialId, { ...data, prendido }, client)
 
   if (!opts?.skipAudit) {
     void logAction({
@@ -502,40 +504,6 @@ export async function crearLoteEnTx(venueId: string, rawMaterialId: string, data
 }
 
 /**
- * Get active batches for a raw material ordered by FIFO (oldest first)
- */
-export async function getActiveBatchesFIFO(venueId: string, rawMaterialId: string, prendido = false): Promise<any[]> {
-  const batches = await prisma.stockBatch.findMany({
-    // Con los lotes con importe prendidos, el lector de prueba (`allocateStockFIFO`) reparte con R1 y necesita el importe de cada
-    // lote; apagado la consulta es la de hoy (la columna está en el `omit` global).
-    ...(prendido ? { omit: { remainingValue: false } } : {}),
-    where: {
-      venueId,
-      rawMaterialId,
-      status: BatchStatus.ACTIVE,
-      remainingQuantity: {
-        gt: 0,
-      },
-    },
-    orderBy: {
-      receivedDate: 'asc', // FIFO: oldest first
-    },
-    include: {
-      rawMaterial: {
-        select: {
-          id: true,
-          name: true,
-          sku: true,
-          unit: true,
-        },
-      },
-    },
-  })
-
-  return batches
-}
-
-/**
  * Type for locked stock batch (row-level locking)
  * Used with PostgreSQL FOR UPDATE to prevent race conditions
  */
@@ -574,7 +542,7 @@ async function lockBatchesForAllocation(
   tx: Prisma.TransactionClient,
   rawMaterialId: string,
   venueId: string,
-  prendido = false,
+  prendido: boolean,
 ): Promise<LockedStockBatch[]> {
   // venueId en el WHERE: aislamiento multi-tenant a nivel de la función, no
   // solo del caller HTTP — un rawMaterialId ajeno no debe bloquear ni deducir
@@ -613,7 +581,7 @@ export async function lockBatchesForFEFOAllocation(
   tx: Prisma.TransactionClient,
   rawMaterialId: string,
   venueId: string,
-  prendido = false,
+  prendido: boolean,
 ): Promise<LockedStockBatch[]> {
   return tx.$queryRaw<LockedStockBatch[]>`
     SELECT id, "remainingQuantity", "costPerUnit", "receivedDate", "batchNumber", unit${importeEnElCandado(prendido)}
@@ -633,7 +601,7 @@ export function lockWasteBatchesInTx(
   rawMaterialId: string,
   order: BatchAllocationOrder,
   // Sólo agrega el importe a las columnas del MISMO candado: no cambia qué filas bloquea ni en qué orden.
-  prendido = false,
+  prendido: boolean,
 ): Promise<LockedStockBatch[]> {
   return order === 'FEFO'
     ? lockBatchesForFEFOAllocation(tx, rawMaterialId, venueId, prendido)
@@ -713,34 +681,6 @@ export function calculateFIFOAllocations(
 }
 
 /**
- * Allocate quantity from batches using FIFO method (legacy - without locking)
- *
- * ⚠️ WARNING: This function queries batches WITHOUT locking.
- * Use for read-only operations (cost calculations, reports).
- * For actual inventory deduction, use deductStockFIFO which includes locking.
- *
- * @deprecated Use deductStockFIFO for write operations
- */
-export async function allocateStockFIFO(venueId: string, rawMaterialId: string, quantityNeeded: number): Promise<AsignacionDeLote[]> {
-  // L4: prendido, el lector de prueba reparte con la misma R1 que la salida real, para que el costo que anticipa sea el que saldrá.
-  const { prendido } = interruptorDeLotes()
-  const batches = await getActiveBatchesFIFO(venueId, rawMaterialId, prendido)
-
-  if (batches.length === 0) {
-    throw new AppError(`No active batches available for raw material ${rawMaterialId}`, 400)
-  }
-
-  const result = calculateFIFOAllocations(batches, quantityNeeded, prendido)
-
-  // Check if we could fulfill the entire quantity
-  if (result.remainingToAllocate.greaterThan(0)) {
-    throw new AppError(`Insufficient stock. Needed: ${quantityNeeded}, Available: ${result.totalAvailable.toNumber()}`, 400)
-  }
-
-  return result.allocations
-}
-
-/**
  * Deduct stock from batches using FIFO with row-level locking
  *
  * ✅ WORLD-CLASS PATTERN: Prevents race conditions using PostgreSQL row-level locks
@@ -804,6 +744,8 @@ export async function deductStockFIFO(
     faltanteEnNegativo?: boolean
     /** Lotes con importe: el interruptor que quien llama ya leyó para su operación (T10); sin él, se lee aquí como hoy. */
     prendido?: boolean
+    /** El modo con que quien llama revisó lo capturado antes de abrir esta transacción: si ya es otro, no se escribe nada. */
+    alRevisar?: boolean
   },
 ): Promise<any[]> {
   return await withSerializableRetry(
@@ -876,6 +818,7 @@ export async function deductStockFIFOInTx(
      * mismo reparto antes de llamar aquí): así el reporte y sus movimientos nunca salen con reglas distintas. Si no viene, se lee aquí.
      */
     prendido?: boolean
+    alRevisar?: boolean
   },
   // Con el default, todo llamador que no lo pase conserva el orden FIFO de siempre.
   allocationOrder: BatchAllocationOrder = 'FIFO',
@@ -898,7 +841,7 @@ export async function deductStockFIFOInTx(
   // y sólo el reparto pone primero `primeroElLote`.
   // El interruptor de los lotes con importe se lee UNA vez por operación (hz:77bc0e80:D41): candado, reparto, lotes y faltante usan
   // el mismo valor. Un reintento de la tx vuelve a entrar aquí y lo relee, junto con los lotes.
-  const prendido = metadata.prendido ?? interruptorDeLotes().prendido
+  const prendido = metadata.prendido ?? (await modoDeLotesEnTx(tx, metadata.alRevisar)).prendido
   const bloqueados = await lockWasteBatchesInTx(tx, venueId, rawMaterialId, allocationOrder, prendido)
   const primero = metadata.primeroElLote
   const lockedBatches = primero ? [...bloqueados.filter(b => b.id === primero), ...bloqueados.filter(b => b.id !== primero)] : bloqueados
@@ -1115,7 +1058,6 @@ export async function getBatchesForRawMaterial(
  */
 export async function markExpiredBatches(venueId?: string): Promise<number> {
   const now = new Date()
-  const { prendido } = interruptorDeLotes()
 
   // Entry read of the batch-expiration cron — retried on transient connection
   // errors per .claude/rules/cron-jobs.md.
@@ -1147,6 +1089,7 @@ export async function markExpiredBatches(venueId?: string): Promise<number> {
     // Un cruce con otra transacción del mismo insumo (40P01) la repite completa (hz:a66e7173:D1, «A»): sólo escribe en la base.
     const didExpire = await withDeadlockRetry(
       async tx => {
+        const { prendido } = await modoDeLotesEnTx(tx)
         // Claim condicional: si otro proceso ya lo expiró (o lo agotó una venta
         // concurrente), no tocamos el stock dos veces.
         const claimed = await tx.stockBatch.updateMany({
@@ -1247,7 +1190,6 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
   if (!trimmedReason) {
     throw new AppError('Escribe por qué se retiene el lote: es lo que un auditor va a leer.', 400)
   }
-  const { prendido } = interruptorDeLotes()
 
   const batch = await prisma.stockBatch.findFirst({
     where: {
@@ -1270,6 +1212,7 @@ export async function quarantineBatch(venueId: string, batchId: string, reason: 
   // Un cruce residual (40P01) repite la transacción completa (hz:a66e7173:D1, «A»): sólo escribe en la base; el registro va después.
   const updatedBatch = await withDeadlockRetry(
     async tx => {
+      const { prendido } = await modoDeLotesEnTx(tx)
       // Insumo primero y el lote después, sin esperar (`bloquearLotesSinEsperar`, Codex D14 r4 #1). Antes tomaba el lote y luego
       // el insumo, al revés que liberar: con una lectura vieja («activo») retener y liberar el mismo lote se esperaban entre sí.
       // El saldo bajo candado es el de verdad: una venta de otro lote en medio no se borra (Codex D14 r2 #1).
@@ -1389,7 +1332,6 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
   if (!trimmedReason) {
     throw new AppError('Escribe por qué se libera el lote: es lo que un auditor va a leer.', 400)
   }
-  const { prendido } = interruptorDeLotes()
 
   const batch = await prisma.stockBatch.findFirst({ where: { id: batchId, venueId } })
 
@@ -1404,6 +1346,7 @@ export async function releaseBatchFromQuarantine(venueId: string, batchId: strin
   // Un cruce residual (40P01) repite la transacción completa (hz:a66e7173:D1, «A»): sólo escribe en la base; el registro va después.
   const { updated, estadoResultante, regresoAlInventario } = await withDeadlockRetry(
     async tx => {
+      const { prendido } = await modoDeLotesEnTx(tx)
       // Candado del INSUMO primero (Codex D14 r2 #1 y r3 #1). Ojo: quienes le suman a un lote retenido van al revés, lote → insumo
       // (la reversa de una venta, `reverseSalePosting.service.ts`, y la recepción de un traslado, `interVenueTransfer.service.ts`);
       // si se cruzan con esto, Postgres corta a uno (40P01) y `withDeadlockRetry` lo repite completo. La venta normal no toca un
@@ -1563,90 +1506,5 @@ export async function getBatchStatistics(venueId: string, rawMaterialId?: string
       quarantined: quarantinedBatches,
     },
     totalRemainingQuantity: totalValue._sum.remainingQuantity?.toNumber() || 0,
-  }
-}
-
-/**
- * Calculate weighted average cost across all active batches for a raw material
- */
-export async function calculateWeightedAverageCost(venueId: string, rawMaterialId: string): Promise<number> {
-  const activeBatches = await getActiveBatchesFIFO(venueId, rawMaterialId)
-
-  if (activeBatches.length === 0) {
-    return 0
-  }
-
-  let totalCost = new Decimal(0)
-  let totalQuantity = new Decimal(0)
-
-  for (const batch of activeBatches) {
-    const batchValue = batch.remainingQuantity.mul(batch.costPerUnit)
-    totalCost = totalCost.add(batchValue)
-    totalQuantity = totalQuantity.add(batch.remainingQuantity)
-  }
-
-  if (totalQuantity.equals(0)) {
-    return 0
-  }
-
-  return totalCost.div(totalQuantity).toNumber()
-}
-
-/**
- * Get the costing method for a venue from its settings
- */
-export async function getVenueCostingMethod(venueId: string): Promise<'FIFO' | 'WEIGHTED_AVERAGE' | 'STANDARD_COST'> {
-  const settings = await prisma.venueSettings.findUnique({
-    where: { venueId },
-    select: { costingMethod: true },
-  })
-
-  return settings?.costingMethod || 'FIFO'
-}
-
-/**
- * Calculate cost impact for a quantity using the venue's costing method.
- * `quantity` MUST be expressed in the raw material's storage unit. If callers
- * have a recipe-side quantity in a different unit (e.g. KILOGRAM for a GRAM
- * raw material), convert with toRawMaterialUnit() first — otherwise STANDARD_COST
- * and WEIGHTED_AVERAGE silently return 1000× wrong totals.
- */
-export async function calculateCostImpact(
-  venueId: string,
-  rawMaterialId: string,
-  quantity: number,
-  costingMethod?: 'FIFO' | 'WEIGHTED_AVERAGE' | 'STANDARD_COST',
-): Promise<Decimal> {
-  // Get costing method from venue settings if not provided
-  const method = costingMethod || (await getVenueCostingMethod(venueId))
-
-  const rawMaterial = await prisma.rawMaterial.findUnique({
-    where: { id: rawMaterialId },
-  })
-
-  if (!rawMaterial) {
-    throw new AppError('Raw material not found', 404)
-  }
-
-  switch (method) {
-    case 'FIFO': {
-      // For FIFO, we need to allocate from batches to get actual costs
-      const allocations = await allocateStockFIFO(venueId, rawMaterialId, quantity)
-      return allocations.reduce((sum, alloc) => sum.add(alloc.costImpact), new Decimal(0))
-    }
-
-    case 'WEIGHTED_AVERAGE': {
-      // Calculate weighted average cost across all active batches
-      const avgCost = await calculateWeightedAverageCost(venueId, rawMaterialId)
-      return new Decimal(quantity).mul(avgCost)
-    }
-
-    case 'STANDARD_COST': {
-      // Use the standard cost from raw material
-      return new Decimal(quantity).mul(rawMaterial.costPerUnit)
-    }
-
-    default:
-      throw new AppError(`Unknown costing method: ${method}`, 400)
   }
 }

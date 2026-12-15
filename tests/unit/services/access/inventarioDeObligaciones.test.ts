@@ -94,6 +94,7 @@ describe('inventarioDeObligaciones', () => {
     const r = await inventarioDeObligaciones('cven1')
 
     expect(r.vivas.map(v => v.subscriptionId).sort()).toEqual(['s_hermana', 's_otro'])
+    expect(r.clientes).toContain('cus_viejo') // quien da cobertura local revisa también sus facturas (Codex b1b r33 #2)
     expect(mockList).toHaveBeenCalledWith(expect.objectContaining({ customer: 'cus_viejo' }), expect.anything())
   })
 

@@ -15,7 +15,8 @@ import prisma from '@/utils/prismaClient'
 import { adjustStock, createRawMaterial } from '@/services/dashboard/rawMaterial.service'
 import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
 import { registrarProduccion } from '@/services/inventory/produccion.service'
-import { fijarInterruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
+import { repartirEntrada } from '@/services/inventory/importeDelLote'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
 
@@ -42,7 +43,7 @@ describe('lotes con importe · entradas (T5)', () => {
     await prisma.staffVenue.create({ data: { staffId, venueId, role: 'MANAGER', active: true } })
   })
 
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
@@ -127,7 +128,7 @@ describe('lotes con importe · entradas (T5)', () => {
     })
 
     it('prendido: importe $10.00 en el lote y en el movimiento; muestra $10 ÷ 3 = 3.33333333 (I1)', async () => {
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
       const rm = await insumo({ saldo: '0', costo: '3.3333' })
 
       await ajustar(rm, 3)
@@ -165,7 +166,7 @@ describe('lotes con importe · entradas (T5)', () => {
     })
 
     it('prendido: importe centavos(7 × 1.235) = $8.65 en el lote y en el movimiento (I1)', async () => {
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
 
       const { id } = await alta()
 
@@ -193,7 +194,7 @@ describe('lotes con importe · entradas (T5)', () => {
     })
 
     it('prendido: importe centavos(3 × 0.335) = $1.01 en el lote y en el movimiento (I1)', async () => {
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
       const rm = await insumo({ saldo: '0', costo: '0.335', unidad: Unit.PIECE, hechoAqui: true })
 
       await producir(rm)
@@ -221,7 +222,7 @@ describe('lotes con importe · entradas (T5)', () => {
     })
 
     it('prendido: la deuda se lleva $6.00, el lote guarda $24.00 por sus 8 kg y el movimiento lleva los $30.00 (I1)', async () => {
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
       const rm = await insumo({ saldo: '-2', costo: '3' })
 
       await ajustar(rm, 10)

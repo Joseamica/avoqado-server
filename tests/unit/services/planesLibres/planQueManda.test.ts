@@ -1,0 +1,610 @@
+import { prismaMock } from '@tests/__helpers__/setup'
+import logger from '@/config/logger'
+import {
+  GRACIA_DIAS,
+  cobroEnCursoSiVencio,
+  contratosNuevosQueMandan,
+  finDeCobertura,
+  hayObligacionLocal,
+  planQueManda,
+  sigueEnSuPlan,
+  tomarCandadoDeObligaciones,
+  tomarCandadosDelPlan,
+} from '@/services/planesLibres/planQueManda'
+import { definicionV2DePrueba, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
+
+// Medianoche de la Ciudad de México (America/Mexico_City, sin horario de verano) = 06:00 UTC.
+const D = (iso: string) => new Date(iso)
+const DIC_1 = D('2026-12-01T06:00:00.000Z')
+const DIC_31 = D('2026-12-31T06:00:00.000Z')
+const ENE_1 = D('2027-01-01T06:00:00.000Z')
+const MAR_31 = D('2027-03-31T06:00:00.000Z')
+const ahora = D('2026-12-15T12:00:00.000Z')
+const v = 'cvenue000000000000000000a'
+
+const prueba = (o: Record<string, unknown> = {}) => ({
+  id: 'clocal00000000000000prueba',
+  venueId: v,
+  tipo: 'PRUEBA',
+  prorrogaDe: null,
+  planId: 'BASICO_2',
+  ofertaNumero: 2,
+  featureCodes: ['LOYALTY_PROGRAM', 'RESERVATIONS'],
+  seatCap: 3,
+  startsAt: DIC_1,
+  endsAt: DIC_31,
+  endedAt: null,
+  ...o,
+})
+
+const hibrido = (o: Record<string, unknown> = {}) => ({
+  id: 'chybrid0000000000000000001',
+  venueId: v,
+  stripeSubscriptionId: 'sub_1',
+  planId: 'BASICO_2',
+  ofertaNumero: 2,
+  planTier: null,
+  featureCodes: [] as string[],
+  seatCap: 3,
+  endedAt: null,
+  paidThrough: D('2027-06-01T06:00:00.000Z'),
+  grants: [] as { id: string }[],
+  ...o,
+})
+
+const periodo = (o: Record<string, unknown> = {}) => ({
+  id: 'cperiod0000000000000000001',
+  venueId: v,
+  stripeSubscriptionId: 'sub_1',
+  startsAt: DIC_1,
+  endsAt: ENE_1,
+  composition: [{ contractId: 'chybrid0000000000000000001', itemId: 'si_1', featureCodes: [], priceId: 'price_x', amount: '578.84' }],
+  revertidoAt: null,
+  ...o,
+})
+
+const sqlDe = (llamada: unknown[]) => (llamada[0] as string[]).join('?')
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  prismaMock.contratoLocal.findMany.mockReset().mockResolvedValue([])
+  prismaMock.hybridContract.findMany.mockReset().mockResolvedValue([])
+  prismaMock.hybridPaymentPeriod.findMany.mockReset().mockResolvedValue([])
+  prismaMock.venueFeature.findMany.mockReset().mockResolvedValue([])
+  prismaMock.venue.findMany.mockReset().mockResolvedValue([])
+  prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(punteroA('cv2', 2, definicionV2DePrueba()) as never)
+  prismaMock.planOfferVersion.findFirst
+    .mockReset()
+    .mockResolvedValue({ id: 'cv2', number: 2, status: 'PUBLISHED', definition: definicionV2DePrueba() } as never)
+})
+
+describe('planQueManda', () => {
+  it('sin nada, manda Gratis', async () => {
+    const p = await planQueManda(v, ahora)
+    expect(p).toMatchObject({ fuente: 'NINGUNO', tipo: null, contratoId: null, planId: 'FREE', planName: 'Gratis', baseTier: 'FREE' })
+    expect([p.rango, p.finDeCobertura, p.finDeGracia]).toEqual([0, null, null])
+    // Sólo afirma lo suyo: las funciones y el tope de Gratis los deciden `elPlanIncluye` y `getVenueSeatCap`.
+    expect([p.featureCodes, p.seatCap]).toEqual([null, null])
+  })
+
+  it('prueba BASICO_2 del 1-dic al 31-dic: cobertura 31-dic, gracia 3-ene', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.tipo, p.planId, p.seatCap]).toEqual(['LOCAL', 'PRUEBA', 'BASICO_2', 3])
+    expect(p).toMatchObject({ contratoId: 'clocal00000000000000prueba', planName: 'Básico', rango: 1, baseTier: 'FREE' })
+    expect(p.featureCodes).toEqual(['LOYALTY_PROGRAM', 'RESERVATIONS'])
+    expect(p.finDeCobertura!.toISOString()).toBe('2026-12-31T06:00:00.000Z')
+    expect(p.finDeGracia!.toISOString()).toBe('2027-01-03T06:00:00.000Z')
+    expect(GRACIA_DIAS).toBe(3)
+  })
+
+  it('un prepago que empieza donde termina la prueba alarga la cobertura', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba(),
+      prueba({ id: 'clocal0000000000000prepago', tipo: 'PREPAGO', startsAt: DIC_31, endsAt: MAR_31 }),
+    ])
+    const p = await planQueManda(v, ahora)
+    expect([p.tipo, p.contratoId]).toEqual(['PRUEBA', 'clocal00000000000000prueba'])
+    expect(p.finDeCobertura!.toISOString()).toBe('2027-03-31T06:00:00.000Z')
+    expect((await finDeCobertura(v, ahora))!.toISOString()).toBe('2027-03-31T06:00:00.000Z')
+  })
+
+  it('un prepago que empieza un día después NO la alarga', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba(),
+      prueba({ id: 'clocal0000000000000prepago', tipo: 'PREPAGO', startsAt: ENE_1, endsAt: MAR_31 }),
+    ])
+    expect((await finDeCobertura(v, ahora))!.toISOString()).toBe('2026-12-31T06:00:00.000Z')
+  })
+
+  it('en la gracia sigue en su plan; un minuto después del fin de la gracia, no', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    const enLaGracia = D('2027-01-03T05:59:00.000Z')
+    expect(await sigueEnSuPlan(v, enLaGracia)).toBe(true)
+    expect((await planQueManda(v, enLaGracia)).planId).toBe('BASICO_2')
+    const despues = D('2027-01-03T06:01:00.000Z')
+    expect(await sigueEnSuPlan(v, despues)).toBe(false)
+    expect(await finDeCobertura(v, despues)).toBeNull()
+    expect((await planQueManda(v, despues)).fuente).toBe('NINGUNO')
+  })
+
+  it('cortesía PRO sobre prepago BASICO_2: manda PRO; fila clásica PLAN_PRO + prueba BASICO_2: manda PRO (CLASICO)', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ id: 'clocal0000000000000prepago', tipo: 'PREPAGO' }),
+      prueba({
+        id: 'clocal000000000000cortesia',
+        tipo: 'CORTESIA',
+        planId: 'PRO',
+        featureCodes: [...REPARTO_V1.PRO],
+        seatCap: null,
+        endsAt: D('2026-12-20T06:00:00.000Z'),
+      }),
+    ])
+    const cortesia = await planQueManda(v, ahora)
+    expect([cortesia.fuente, cortesia.tipo, cortesia.planId, cortesia.baseTier, cortesia.seatCap]).toEqual([
+      'LOCAL',
+      'CORTESIA',
+      'PRO',
+      'PRO',
+      null,
+    ])
+    // La cobertura es la unión: la cortesía cabe dentro del prepago.
+    expect(cortesia.finDeCobertura!.toISOString()).toBe('2026-12-31T06:00:00.000Z')
+
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }])
+    const clasico = await planQueManda(v, ahora)
+    expect(clasico).toMatchObject({ fuente: 'CLASICO', tipo: null, contratoId: null, planId: 'PRO', planName: 'Pro', baseTier: 'PRO' })
+    // Sólo afirma lo suyo: con CLASICO, funciones y tope los decide la regla de hoy («conservan los que pagan», getVenueSeatCap).
+    expect([clasico.rango, clasico.featureCodes, clasico.seatCap]).toEqual([2, null, null])
+    // La fila clásica se lee con la regla única de acceso, en la ventana de `ahora`.
+    expect(prismaMock.venueFeature.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: { in: [v] }, active: true, suspendedAt: null }) }),
+    )
+  })
+
+  it('un contrato híbrido clásico (sin planId) de Premium con concesión viva manda como CLASICO', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    prismaMock.hybridContract.findMany.mockResolvedValue([
+      hibrido({ planId: null, ofertaNumero: null, planTier: 'PREMIUM', grants: [{ id: 'g1' }] }),
+    ])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId, p.rango]).toEqual(['CLASICO', 'PREMIUM', 3])
+    // Sin concesión viva no cuenta.
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido({ planId: null, ofertaNumero: null, planTier: 'PREMIUM', grants: [] })])
+    expect((await planQueManda(v, ahora)).planId).toBe('BASICO_2')
+  })
+
+  it('sin una v2 publicada, PRO clásico gana a un plan de rango 1 por el orden FREE < PRO < PREMIUM', async () => {
+    prismaMock.planOfferPointer.findUnique.mockResolvedValue(null)
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }])
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId, p.rango]).toEqual(['CLASICO', 'PRO', 1])
+  })
+
+  it('el tope de contratos híbridos conserva los más nuevos (id descendente)', async () => {
+    await planQueManda(v, ahora)
+    expect(prismaMock.hybridContract.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { id: 'desc' }, take: expect.any(Number) }),
+    )
+  })
+
+  it('un contrato con endedAt no cuenta', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ endedAt: D('2026-12-10T06:00:00.000Z') })])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId, p.finDeCobertura]).toEqual(['NINGUNO', 'FREE', null])
+    expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: { in: [v] }, endedAt: null }) }),
+    )
+  })
+
+  it('Básico v2 pagado con las mismas funciones que Gratis (cero concesiones) manda por su periodo y su tope de 3', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo()])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.tipo, p.contratoId, p.planId, p.seatCap]).toEqual([
+      'HIBRIDO',
+      'SUSCRIPCION',
+      'chybrid0000000000000000001',
+      'BASICO_2',
+      3,
+    ])
+    expect(p.featureCodes).toEqual([])
+    expect(p.finDeCobertura!.toISOString()).toBe('2027-01-01T06:00:00.000Z')
+    expect(prismaMock.capabilityGrant.findMany).not.toHaveBeenCalled()
+  })
+
+  it('un periodo de otro contrato de la misma suscripción no cuenta para éste', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ composition: [{ contractId: 'cotro', amount: '1' }] })])
+    expect((await planQueManda(v, ahora)).fuente).toBe('NINGUNO')
+  })
+
+  it('una PRORROGA da acceso pero no mueve finDeCobertura', async () => {
+    const diez = D('2027-01-10T12:00:00.000Z')
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba(),
+      prueba({
+        id: 'clocal000000000000prorroga',
+        tipo: 'PRORROGA',
+        prorrogaDe: 'clocal00000000000000prueba',
+        startsAt: DIC_31,
+        endsAt: D('2027-01-15T06:00:00.000Z'),
+      }),
+    ])
+    const p = await planQueManda(v, diez)
+    expect([p.fuente, p.tipo, p.planId]).toEqual(['LOCAL', 'PRORROGA', 'BASICO_2'])
+    expect([p.finDeCobertura, p.finDeGracia]).toEqual([null, null])
+    expect(await sigueEnSuPlan(v, diez)).toBe(false)
+    // Al terminar la prórroga (sin gracia), ya no da acceso.
+    expect((await planQueManda(v, D('2027-01-15T06:00:00.000Z'))).fuente).toBe('NINGUNO')
+  })
+
+  it('un planId que no existe en su versión: registra el error y manda Gratis', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ planId: 'NO_EXISTE' })])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId]).toEqual(['NINGUNO', 'FREE'])
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('planQueManda'), expect.objectContaining({ planId: 'NO_EXISTE' }))
+  })
+
+  it('un periodo híbrido v2 con revertidoAt no cuenta aunque paidThrough siga adelante (r4 #9)', async () => {
+    prismaMock.hybridContract.findMany.mockResolvedValue([hibrido()])
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([periodo({ revertidoAt: D('2026-12-05T06:00:00.000Z') })])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId, p.finDeCobertura]).toEqual(['NINGUNO', 'FREE', null])
+    expect(prismaMock.hybridPaymentPeriod.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: { in: [v] }, revertidoAt: null }) }),
+    )
+  })
+})
+
+describe('contratosNuevosQueMandan', () => {
+  const modelos = () =>
+    Object.values(prismaMock).flatMap((m: any) =>
+      m && typeof m === 'object' ? Object.values(m).filter((f: any) => jest.isMockFunction(f)) : jest.isMockFunction(m) ? [m] : [],
+    ) as jest.Mock[]
+  const consultas = () => modelos().reduce((n, f) => n + f.mock.calls.length, 0)
+
+  it('sin contratos nuevos, una sola consulta y mapa vacío', async () => {
+    jest.clearAllMocks()
+    const mapa = await contratosNuevosQueMandan(['cv1', 'cv2'], ahora)
+    expect(mapa.size).toBe(0)
+    expect(consultas()).toBe(1)
+    expect(prismaMock.venue.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('sólo aparecen los negocios donde manda un contrato nuevo', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([{ id: v }])
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    const mapa = await contratosNuevosQueMandan([v, 'cotro'], ahora)
+    expect([...mapa.keys()]).toEqual([v])
+    expect(mapa.get(v)).toMatchObject({ fuente: 'LOCAL', planId: 'BASICO_2', seatCap: 3 })
+
+    // Si lo clásico gana, decide el lector de hoy: no aparece.
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PREMIUM' } }])
+    expect((await contratosNuevosQueMandan([v], ahora)).size).toBe(0)
+  })
+
+  it('sin negocios, ninguna consulta', async () => {
+    jest.clearAllMocks()
+    expect((await contratosNuevosQueMandan([], ahora)).size).toBe(0)
+    expect(consultas()).toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// I-1: una sola escala de rango, la de la vigente
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** La v2 de prueba con otros rangos (en orden creciente, como exige el esquema). */
+const conRangos = (rangos: Record<string, number>) => {
+  const d = definicionV2DePrueba()
+  return { ...d, planes: d.planes.map(p => ({ ...p, rango: rangos[p.id] ?? p.rango })) }
+}
+/** La vigente (puntero) y las versiones por número que leen los contratos. `vigente: null` = sin puntero (el respaldo v1). */
+const conVersiones = (vigente: { numero: number; def: unknown } | null, porNumero: Record<number, unknown>) => {
+  prismaMock.planOfferPointer.findUnique.mockResolvedValue(
+    (vigente ? punteroA(`cv${vigente.numero}`, vigente.numero, vigente.def) : null) as never,
+  )
+  prismaMock.planOfferVersion.findFirst.mockImplementation((async (args: { where: { number: number } }) => {
+    const def = porNumero[args.where.number]
+    return def ? { id: `cv${args.where.number}`, number: args.where.number, status: 'SUPERSEDED', definition: def } : null
+  }) as never)
+}
+const ESPARCIDA = { FREE: 0, BASICO_2: 10, PRO: 20, PREMIUM: 30 }
+
+describe('planQueManda · una sola escala de rango (I-1)', () => {
+  it('(a) un Básico congelado con rango alto en su versión NO le gana a una fila clásica PLAN_PRO: se mide en la vigente', async () => {
+    conVersiones({ numero: 3, def: definicionV2DePrueba() }, { 2: conRangos(ESPARCIDA) })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId, p.rango]).toEqual(['CLASICO', 'PRO', 2])
+  })
+
+  it('(b) un PREMIUM local congelado en la v1 le gana a PLAN_PRO aunque la vigente metiera un plan debajo de Pro (sin empate)', async () => {
+    conVersiones({ numero: 2, def: definicionV2DePrueba() }, { 1: versionUno() })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba({ tipo: 'CORTESIA', planId: 'PREMIUM', ofertaNumero: 1, featureCodes: [...REPARTO_V1.PREMIUM], seatCap: null }),
+    ])
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId, p.rango, p.baseTier]).toEqual(['LOCAL', 'PREMIUM', 3, 'PREMIUM'])
+  })
+
+  it('(c) dos contratos nuevos de versiones distintas se comparan en la escala de la vigente', async () => {
+    conVersiones({ numero: 3, def: definicionV2DePrueba() }, { 1: versionUno(), 2: conRangos(ESPARCIDA) })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([
+      prueba(), // BASICO_2 de la v2 (rango 10 allá, 1 en la vigente)
+      prueba({ id: 'clocal000000000000cortesia', tipo: 'CORTESIA', planId: 'PRO', ofertaNumero: 1, featureCodes: [...REPARTO_V1.PRO] }),
+    ])
+    const p = await planQueManda(v, ahora)
+    expect([p.contratoId, p.planId, p.rango]).toEqual(['clocal000000000000cortesia', 'PRO', 2])
+    // Sus funciones y su tope siguen siendo los de su versión.
+    expect([p.featureCodes, p.seatCap]).toEqual([[...REPARTO_V1.PRO], 3])
+  })
+
+  it('(d) un id que la vigente no trae cae al rango de su baseTier en la vigente', async () => {
+    // Sin puntero: la vigente es el respaldo v1 (FREE 0 < PRO 1 < PREMIUM 2), que no conoce BASICO_2.
+    const d = conRangos({ FREE: 0, PRO: 20, BASICO_2: 25, PREMIUM: 30 })
+    conVersiones(null, { 2: { ...d, planes: [...d.planes].sort((a, b) => a.rango - b.rango) } })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()])
+    const p = await planQueManda(v, ahora)
+    expect([p.fuente, p.planId, p.baseTier, p.rango]).toEqual(['LOCAL', 'BASICO_2', 'PRO', 1])
+    // Y por eso empata con una fila clásica PLAN_PRO, que no termina: manda lo clásico.
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: v, feature: { code: 'PLAN_PRO' } }])
+    expect((await planQueManda(v, ahora)).fuente).toBe('CLASICO')
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// I-2: por lote, consultas fijas y la misma regla que un negocio
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('contratosNuevosQueMandan · por lote (I-2)', () => {
+  const modelos = () =>
+    Object.values(prismaMock).flatMap((m: any) =>
+      m && typeof m === 'object' ? Object.values(m).filter((f: any) => jest.isMockFunction(f)) : jest.isMockFunction(m) ? [m] : [],
+    ) as jest.Mock[]
+  const consultas = () => modelos().reduce((n, f) => n + f.mock.calls.length, 0)
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `cvenue${String(i).padStart(19, '0')}`)
+
+  /** N negocios, cada uno con una prueba local y un híbrido v2 pagado; consultas que hizo el lote. */
+  const medir = async (n: number) => {
+    const negocios = ids(n)
+    prismaMock.venue.findMany.mockResolvedValue(negocios.map(id => ({ id })) as never)
+    prismaMock.contratoLocal.findMany.mockResolvedValue(negocios.map((id, i) => prueba({ id: `clocal${i}`, venueId: id })) as never)
+    prismaMock.hybridContract.findMany.mockResolvedValue(
+      negocios.map((id, i) => hibrido({ id: `chyb${i}`, venueId: id, stripeSubscriptionId: `sub_${i}` })) as never,
+    )
+    prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue(
+      negocios.map((id, i) =>
+        periodo({ id: `cper${i}`, venueId: id, stripeSubscriptionId: `sub_${i}`, composition: [{ contractId: `chyb${i}` }] }),
+      ) as never,
+    )
+    jest.clearAllMocks()
+    const mapa = await contratosNuevosQueMandan(negocios, ahora)
+    return { tamano: mapa.size, consultas: consultas() }
+  }
+
+  it('40 negocios con contratos hacen las mismas consultas que 2', async () => {
+    const dos = await medir(2)
+    const cuarenta = await medir(40)
+    expect([dos.tamano, cuarenta.tamano]).toEqual([2, 40])
+    expect(cuarenta.consultas).toBe(dos.consultas)
+    expect(prismaMock.contratoLocal.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('un negocio y el lote deciden igual (tabla de casos por los dos caminos)', async () => {
+    type Filas = { locales?: object[]; hibridos?: object[]; periodos?: object[]; filas?: object[] }
+    const casos: Record<string, (id: string) => Filas> = {
+      'prueba sola': id => ({ locales: [prueba({ venueId: id })] }),
+      'prueba + PLAN_PRO': id => ({ locales: [prueba({ venueId: id })], filas: [{ venueId: id, feature: { code: 'PLAN_PRO' } }] }),
+      'híbrido v2 pagado': id => ({
+        hibridos: [hibrido({ id: `h-${id}`, venueId: id, stripeSubscriptionId: `s-${id}` })],
+        periodos: [periodo({ venueId: id, stripeSubscriptionId: `s-${id}`, composition: [{ contractId: `h-${id}` }] })],
+      }),
+      'cortesía PRO sobre prepago': id => ({
+        locales: [
+          prueba({ id: `p-${id}`, venueId: id, tipo: 'PREPAGO' }),
+          prueba({ id: `c-${id}`, venueId: id, tipo: 'CORTESIA', planId: 'PRO', featureCodes: [...REPARTO_V1.PRO], seatCap: null }),
+        ],
+      }),
+      'plan que su versión no trae': id => ({ locales: [prueba({ venueId: id, planId: 'NO_EXISTE' })] }),
+      'híbrido clásico PREMIUM con concesión + prueba': id => ({
+        locales: [prueba({ venueId: id })],
+        hibridos: [hibrido({ id: `hc-${id}`, venueId: id, planId: null, ofertaNumero: null, planTier: 'PREMIUM', grants: [{ id: 'g' }] })],
+      }),
+      'periodo revertido': id => ({
+        hibridos: [hibrido({ id: `hr-${id}`, venueId: id, stripeSubscriptionId: `r-${id}` })],
+        periodos: [
+          periodo({ venueId: id, stripeSubscriptionId: `r-${id}`, composition: [{ contractId: `hr-${id}` }], revertidoAt: DIC_1 }),
+        ],
+      }),
+    }
+    const montar = (f: Filas) => {
+      prismaMock.contratoLocal.findMany.mockResolvedValue((f.locales ?? []) as never)
+      prismaMock.hybridContract.findMany.mockResolvedValue((f.hibridos ?? []) as never)
+      prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue((f.periodos ?? []) as never)
+      prismaMock.venueFeature.findMany.mockResolvedValue((f.filas ?? []) as never)
+    }
+    const negocios = Object.keys(casos).map((_, i) => `ccaso${String(i).padStart(20, '0')}`)
+    const uno = new Map<string, Awaited<ReturnType<typeof planQueManda>>>()
+    for (const [i, filas] of Object.values(casos).entries()) {
+      montar(filas(negocios[i]))
+      uno.set(negocios[i], await planQueManda(negocios[i], ahora))
+    }
+    const todas = Object.values(casos).map((filas, i) => filas(negocios[i]))
+    montar({
+      locales: todas.flatMap(f => f.locales ?? []),
+      hibridos: todas.flatMap(f => f.hibridos ?? []),
+      periodos: todas.flatMap(f => f.periodos ?? []),
+      filas: todas.flatMap(f => f.filas ?? []),
+    })
+    prismaMock.venue.findMany.mockResolvedValue(negocios.map(id => ({ id })) as never)
+    const lote = await contratosNuevosQueMandan(negocios, ahora)
+    for (const [i, nombre] of Object.keys(casos).entries()) {
+      const solo = uno.get(negocios[i])!
+      const esperado = solo.fuente === 'LOCAL' || solo.fuente === 'HIBRIDO' ? solo : undefined
+      expect([nombre, lote.get(negocios[i])]).toEqual([nombre, esperado])
+    }
+    // La tabla cubre los dos lados: casos que aparecen y casos que deja al lector de hoy.
+    expect(lote.size).toBeGreaterThan(0)
+    expect(lote.size).toBeLessThan(negocios.length)
+  })
+})
+
+// F2 + C11 (Codex b1b r1 #11): los topes son del lote; si una lectura llena el suyo, se grita, nunca se corta en silencio.
+describe('leerLote · tope lleno', () => {
+  it('50 locales para 1 negocio (llena 50 × 1) → 🚨 con la tabla y el tamaño del lote', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue(
+      Array.from({ length: 50 }, (_, i) => prueba({ id: `clocal${i}`, startsAt: DIC_1, endsAt: DIC_31 })) as never,
+    )
+    await planQueManda(v, ahora)
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('🚨'),
+      expect.objectContaining({ tabla: 'ContratoLocal', take: 50, negociosEnElLote: 1 }),
+    )
+  })
+
+  it('debajo del tope no grita', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba()] as never)
+    await planQueManda(v, ahora)
+    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('llenó su tope'), expect.anything())
+  })
+})
+
+describe('hayObligacionLocal', () => {
+  it('un prepago futuro y uno en su gracia cuentan; una PRORROGA y uno con endedAt, no', async () => {
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ tipo: 'PREPAGO', startsAt: ENE_1, endsAt: MAR_31 })])
+    expect(await hayObligacionLocal(v, ahora)).toBe(true)
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ tipo: 'PREPAGO' })])
+    expect(await hayObligacionLocal(v, D('2027-01-02T06:00:00.000Z'))).toBe(true)
+    expect(await hayObligacionLocal(v, D('2027-01-03T06:00:00.000Z'))).toBe(false)
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ tipo: 'PRORROGA', startsAt: ENE_1, endsAt: MAR_31 })])
+    expect(await hayObligacionLocal(v, ahora)).toBe(false)
+    prismaMock.contratoLocal.findMany.mockResolvedValue([prueba({ tipo: 'PREPAGO', endedAt: D('2026-12-10T06:00:00.000Z') })])
+    expect(await hayObligacionLocal(v, ahora)).toBe(false)
+  })
+})
+
+describe('candados del plan', () => {
+  const tx = () => {
+    const llamadas: string[] = []
+    const t: { $queryRaw: jest.Mock; $executeRaw: jest.Mock; libre: boolean } = {
+      $executeRaw: jest.fn(() => Promise.resolve(0)),
+      $queryRaw: jest.fn((s: string[], ..._valores: unknown[]) => {
+        llamadas.push(sqlDe([s]))
+        const sql = llamadas.at(-1)!
+        if (sql.includes('current_setting')) return Promise.resolve([{ previo: '0' }])
+        return Promise.resolve(sql.includes('pg_try_advisory_xact_lock') ? [{ tomado: t.libre }] : [])
+      }),
+      libre: true,
+    }
+    return { t, llamadas }
+  }
+
+  it('obligaciones → invitaciones pendientes FOR UPDATE → seat-cap, en ese orden', async () => {
+    const { t, llamadas } = tx()
+    expect(await tomarCandadosDelPlan(t as never, v, { esperar: false })).toBe(true)
+    expect(llamadas).toHaveLength(3)
+    expect(llamadas[0]).toContain('pg_try_advisory_xact_lock(hashtext(')
+    expect(t.$queryRaw.mock.calls[0][1]).toBe(`stripe-obligaciones:${v}`)
+    expect(llamadas[1]).toBe('SELECT "id" FROM "Invitation" WHERE "venueId" = ? AND "status" = \'PENDING\' FOR UPDATE')
+    expect(t.$queryRaw.mock.calls[1][1]).toBe(v)
+    expect(llamadas[2]).toContain('pg_advisory_xact_lock(hashtext(k))')
+    expect(t.$queryRaw.mock.calls[2][1]).toEqual([`seat-cap:${v}`])
+  })
+
+  it('sin esperar y ocupado: false y no toma nada más', async () => {
+    const { t, llamadas } = tx()
+    t.libre = false
+    expect(await tomarCandadosDelPlan(t as never, v, { esperar: false })).toBe(false)
+    expect(llamadas).toHaveLength(1)
+  })
+
+  it('esperando, la misma llave con pg_advisory_xact_lock', async () => {
+    const { t, llamadas } = tx()
+    expect(await tomarCandadoDeObligaciones(t as never, v, { esperar: true })).toBe(true)
+    const i = llamadas.findIndex(l => l.includes('advisory'))
+    expect(llamadas[i]).toContain('pg_advisory_xact_lock(hashtext(')
+    expect(llamadas[i]).not.toContain('pg_try')
+    expect(t.$queryRaw.mock.calls[i][1]).toBe(`stripe-obligaciones:${v}`)
+  })
+
+  // F1 (revisión final del bloque B): la espera tiene tope propio (como grantTrialForVenue/assignCompPlan) y vencerla es un 409, nunca un 500.
+  const txConTope = (fallaEn?: string) => {
+    const orden: string[] = []
+    const t = {
+      $executeRaw: jest.fn((s: string[]) => {
+        orden.push(sqlDe([s]))
+        return Promise.resolve(0)
+      }),
+      $queryRaw: jest.fn((s: string[], ..._valores: unknown[]) => {
+        const sql = sqlDe([s])
+        orden.push(sql)
+        if (fallaEn && sql.includes(fallaEn))
+          return Promise.reject(Object.assign(new Error('lock timeout'), { code: 'P2010', meta: { code: '55P03' } }))
+        if (sql.includes('current_setting')) return Promise.resolve([{ previo: '7s' }])
+        return Promise.resolve(sql.includes('pg_try_advisory_xact_lock') ? [{ tomado: true }] : [])
+      }),
+    }
+    return { t, orden }
+  }
+
+  // R5 (Codex b1b r2 #5): el tope de 15 s es SÓLO para sus candados; al terminar se devuelve el valor previo, para que lo que sigue en la
+  // transacción (el CAS de la conversión, que puede esperar a la limpieza de otra pestaña) espere como antes de la ola.
+  it('esperando: lee el lock_timeout previo, pone 15 s, toma el candado y devuelve el previo', async () => {
+    const { t, orden } = txConTope()
+    await tomarCandadoDeObligaciones(t as never, v, { esperar: true })
+    expect(orden[0]).toContain("current_setting('lock_timeout')")
+    expect(orden[1]).toBe("SET LOCAL lock_timeout = '15s'")
+    expect(orden[2]).toContain('pg_advisory_xact_lock(hashtext(')
+    expect(orden[3]).toContain("set_config('lock_timeout', ?, true)")
+    expect(t.$queryRaw.mock.calls.at(-1)![1]).toBe('7s')
+  })
+
+  it('R5: los tres candados del plan esperando, con UN tope de 15 s que se devuelve DESPUÉS del tercero', async () => {
+    const { t, orden } = txConTope()
+    await tomarCandadosDelPlan(t as never, v, { esperar: true })
+    expect(orden[0]).toContain("current_setting('lock_timeout')")
+    expect(orden[1]).toBe("SET LOCAL lock_timeout = '15s'")
+    expect(orden.slice(2, 5).map(o => (o.includes('Invitation') ? 'inv' : o.includes('hashtext(k)') ? 'seat' : 'oblig'))).toEqual([
+      'oblig',
+      'inv',
+      'seat',
+    ])
+    expect(orden[5]).toContain("set_config('lock_timeout', ?, true)")
+    expect(orden).toHaveLength(6)
+  })
+
+  it('R5b: un P2028 (se agotó el plazo de la transacción esperando) también es 409 COBRO_EN_CURSO; un AppError pasa tal cual', () => {
+    const p2028 = Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+    expect(cobroEnCursoSiVencio(p2028)).toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+    const otro = Object.assign(new Error('x'), { code: 'P2002' })
+    expect(cobroEnCursoSiVencio(otro)).toBe(otro)
+  })
+
+  it('esperando y la espera vence (55P03): 409 COBRO_EN_CURSO con su texto', async () => {
+    const { t } = txConTope('pg_advisory_xact_lock(hashtext(?))')
+    await expect(tomarCandadoDeObligaciones(t as never, v, { esperar: true })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'COBRO_EN_CURSO',
+      message: 'Hay un cobro en curso en este negocio. Intenta de nuevo en un minuto.',
+    })
+  })
+
+  it('esperando, la espera de las invitaciones vence: también 409 COBRO_EN_CURSO', async () => {
+    const { t } = txConTope('"Invitation"')
+    await expect(tomarCandadosDelPlan(t as never, v, { esperar: true })).rejects.toMatchObject({ statusCode: 409, code: 'COBRO_EN_CURSO' })
+  })
+
+  it('sin esperar: ni SET LOCAL ni nada nuevo (la forma de hoy)', async () => {
+    const { t, orden } = txConTope()
+    await tomarCandadoDeObligaciones(t as never, v, { esperar: false })
+    expect(t.$executeRaw).not.toHaveBeenCalled()
+    expect(orden).toHaveLength(1)
+  })
+})

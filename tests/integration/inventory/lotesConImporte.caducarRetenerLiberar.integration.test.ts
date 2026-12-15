@@ -15,7 +15,7 @@ import { BatchStatus, Prisma, RawMaterialMovementType, Unit, UnitType } from '@p
 
 import prisma from '@/utils/prismaClient'
 import { markExpiredBatches, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
-import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
 
@@ -35,7 +35,7 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
     ).id
   })
 
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
@@ -123,7 +123,7 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
     ['apagado = hoy', false],
     ['prendido', true],
   ])('%s', (_nombre, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
     it('caducar: la merma lleva todo el importe y el lote lo conserva como registro', async () => {
       const { rm, batchId } = await insumoConLote({ prendido, caduca: new Date(Date.now() - DIA) })
@@ -217,7 +217,7 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
 
   it('prendido: un lote sin importe (lo tocó el código apagado) se retiene y se libera con su importe inicial', async () => {
     const { batchId } = await insumoConLote({ prendido: false })
-    fijarInterruptorDeLotes(new Date())
+    await ponerModoDeLotes(new Date())
 
     await quarantineBatch(venueId, batchId, 'Empaque roto')
     expect(txt((await elLote(batchId)).remainingValue)).toBe('10')
@@ -236,7 +236,7 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
 
   it('prendido: caducar un lote sin importe guarda su importe inicial y la merma lo lleva completo', async () => {
     const { rm, batchId } = await insumoConLote({ prendido: false, caduca: new Date(Date.now() - DIA) })
-    fijarInterruptorDeLotes(new Date())
+    await ponerModoDeLotes(new Date())
 
     await markExpiredBatches(venueId)
 
@@ -248,7 +248,7 @@ describe('lotes con importe · caducar, retener y liberar (T4)', () => {
 
   it('prendido: liberar con una deuda que se come todo el lote lo deja agotado con $0 y todo el importe paga la deuda', async () => {
     const { rm, batchId } = await insumoConLote({ prendido: true })
-    fijarInterruptorDeLotes(new Date())
+    await ponerModoDeLotes(new Date())
     await quarantineBatch(venueId, batchId, 'Empaque roto')
     // Mientras estaba retenido se vendieron 5 kg sin lote: el saldo quedó en −5 (D14) y los 3 kg liberados no alcanzan.
     await prisma.rawMaterial.update({ where: { id: rm }, data: { currentStock: N(-5) } })
