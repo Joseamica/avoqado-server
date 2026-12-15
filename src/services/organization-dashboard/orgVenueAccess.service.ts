@@ -51,7 +51,11 @@ const conservarSuPin =
       SELECT sv."staffId", sv."venueId", sv.pin, sv.active, sv."deactivatedBySeatCap" AS suspendida FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
       WHERE sv."staffId" IN (${Prisma.join(ids)}) AND v."organizationId" = ${orgId}
       ORDER BY sv.id FOR UPDATE OF sv`
-    const personas = await tx.staff.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } })
+    const personas = await tx.staff.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, firstName: true, lastName: true },
+      take: ids.length,
+    })
     const nombres = new Map(personas.map(p => [p.id, `${p.firstName} ${p.lastName}`.trim()]))
 
     const conservados = grants
