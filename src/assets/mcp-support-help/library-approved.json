@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T19:27:28.572Z",
-  "approvedHash": "b3dc8afe4edcbfaa28a63fae3fc333d7422b0fcdb65a3b2d008ed8e5612615e7",
+  "approvedAt": "2026-12-15T21:38:19.558Z",
+  "approvedHash": "6509b98e15d6db3523f173aaf0edf575751b6f7227001c9a542a5aec80278099",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -78,7 +78,7 @@
       "gateKind": "FEATURE"
     },
     "android/clientes/crear-cliente": {
-      "sha256": "2beb6795868ad023302ca71e5b4de2edaeb44b167c112aa90c038391368a9373",
+      "sha256": "1014ad360b59214192c961a73c337d15ada9351b7659c2c642f4401f8b2bd4b6",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -154,7 +154,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/agregar-y-probar-impresora": {
-      "sha256": "61d0babf19fe7139b28e74d1adaa67bfdb0657e06b8b957c95520934f41078ab",
+      "sha256": "b8ba866d9c19c41798ce885308da76b1e143826970667d3fbc0460c93d0931c3",
       "requiredPermissions": []
     },
     "android/impresoras/la-comanda-no-sale": {
@@ -230,7 +230,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/ajustar-sellos": {
-      "sha256": "9e4c91899b15daa07f8e1d39c01d606328f8b0eb87483c5a3c333dba72a05b2c",
+      "sha256": "2915a8ff0394fcab88bafc35f9aa738a59028e3a94fd0010e177ac23346983a6",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -257,7 +257,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "52b72c46834ed6ade002151332a9c5c0d3f79178f34a3ef0310c5959248fadd1",
+      "sha256": "e845922d00f64729af1d9b337b13e503551aad7dcbe94c642ec3af7a7809e94a",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -797,6 +797,16 @@
         "cfdi:view",
         "cfdi:issue",
         "orders:read"
+      ],
+      "featureCode": "CFDI",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/facturas/productos-con-clave-generica-del-sat": {
+      "sha256": "96fe4fc410d1d5c491bfee8aac4803d53d76cadf6533fb07574baf3922a0efe3",
+      "requiredPermissions": [
+        "cfdi:view",
+        "menu:read",
+        "menu:update"
       ],
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
@@ -1372,7 +1382,7 @@
       "requiredPermissions": []
     },
     "tpv/caja/abrir-y-cerrar-caja": {
-      "sha256": "12b4b8ba2dd87b8dc9eaed8cfeb3c55d06256bb23912fdfe377843bb540cc64b",
+      "sha256": "8909d17446088efde785c005d14fd80e98fe44ec677aafb14a0b2b2afa58f1e5",
       "requiredPermissions": [
         "tpv-shifts:create",
         "tpv-shifts:close"
@@ -1649,7 +1659,7 @@
       "gateKind": "FEATURE"
     },
     "windows/clientes/crear-cliente": {
-      "sha256": "d196e30ce38bc0a4d43475c8f7339bf4b15956338d7f6c24ffaf000dc73057c1",
+      "sha256": "7aff10a3ae059168ca24dbe2ccb9d8c81191e1420bcc3b3bc6a36e64f722ec0b",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -1725,7 +1735,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/agregar-y-probar-impresora": {
-      "sha256": "aa08617ee0b5a7690f5741b14b3b98a4b218575f9fa827d62bff18eaba53a57c",
+      "sha256": "7d2580f6d3ff3a9f369d36c5348cacb35f4e17f8b2d46ea1d9b452ec0be2faeb",
       "requiredPermissions": []
     },
     "windows/impresoras/la-comanda-no-sale": {
@@ -1801,7 +1811,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/ajustar-sellos": {
-      "sha256": "2c58b55ca4f51f853f931a33ba55c4a5f516a0d3a2797ffa80bc8778ed3bd574",
+      "sha256": "233e7b009ca04a1feb0fd5086e92512f3755740b45ccfd5b0a48e7ca860e1cb4",
       "requiredPermissions": [
         "customers:read",
         "loyalty:read",
@@ -1811,7 +1821,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "116d4b8d72bf87df1bcb2dec8a5a49e886e68ee76ffeb19ebcaa05b955b4b433",
+      "sha256": "0c0d3e48ddb568ec8a89b4bae2a1edc384da6ce3160af147874e88c7690a90db",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -1819,7 +1829,7 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/premio-dice-agrega-producto": {
-      "sha256": "9bf250b0a78fb612b2c2ff310eb7ccf2eaee1ffd437e4af12ff5a27a59e3b932",
+      "sha256": "5366f6645e466dbf8549848be6f517c36dbc5f8aa3e763776f9642657ea6ed73",
       "requiredPermissions": [
         "loyalty:read"
       ],
