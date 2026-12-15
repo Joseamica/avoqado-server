@@ -365,6 +365,34 @@ describe('Extra ligado a un platillo del menú', () => {
     expect('cost' in (prismaMock.modifier.update.mock.calls[1][0] as any).data).toBe(false)
   })
 
+  // hz:090f52b0:D2, Codex r2 #4: el tope del costo mira lo que se GUARDA. Al pasar de insumo a platillo con la cantidad vieja en la
+  // petición, el costo del insumo viejo (200,000 × $10) no se guarda: se guarda el del platillo, y eso no es un rechazo.
+  it('pasar de insumo caro a platillo con la cantidad vieja en la petición guarda el costo del platillo, sin rechazo', async () => {
+    prismaMock.modifier.findFirst.mockResolvedValue({
+      id: params.modifierId,
+      name: 'Papas',
+      rawMaterialId: RAW_MATERIAL_ID,
+      linkedProductId: null,
+      quantityPerUnit: new Prisma.Decimal('200000'),
+    } as any)
+    prismaMock.rawMaterial.findUnique.mockResolvedValue({ avgCostPerUnit: new Prisma.Decimal('10') } as any)
+    await updateModifier(
+      params.venueId,
+      params.modifierGroupId,
+      params.modifierId,
+      parseEdicion({ rawMaterialId: null, linkedProductId: PAPAS_ID, quantityPerUnit: 200000, unit: 'GRAM' }),
+    )
+    expect((prismaMock.modifier.update.mock.calls[0][0] as any).data.cost.toString()).toBe('12.5')
+  })
+
+  it('hz:090f52b0:D2: ligar un platillo cuyo costo no cabe en el extra da un aviso claro y no escribe', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ ...papas, cost: new Prisma.Decimal('1000000') } as any)
+    await expect(
+      createModifier(params.venueId, params.modifierGroupId, parseAlta({ name: 'Papas', price: 25, linkedProductId: PAPAS_ID })),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'MODIFIER_COST_TOO_LARGE' })
+    expect(prismaMock.modifier.create).not.toHaveBeenCalled()
+  })
+
   it('la ficha del extra devuelve el platillo ligado con lo que la pantalla necesita para avisar', async () => {
     prismaMock.modifier.findFirst.mockResolvedValue({ id: params.modifierId } as any)
     await getModifierById(params.venueId, params.modifierGroupId, params.modifierId)

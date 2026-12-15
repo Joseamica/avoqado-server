@@ -8,7 +8,7 @@ requiredPermissions:
   - venues:update
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 322ac7ffe32e321992ab5b38e3add90c8b1b6408
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 browserTested: 2026-11-28
 keywords:
   - redondeo
@@ -30,7 +30,7 @@ El redondeo sólo cambia lo que se cobra **en efectivo** en el POS (Android y Wi
 
 ## Pasos
 
-1. En *Configuración*, en *Este local*, entra a *Información del local* › *Información Básica*. La tarjeta *Redondeo de efectivo* está debajo de *PIN de gerente*.
+1. En *Configuración*, en *Esta sucursal*, entra a *Información de la sucursal* › *Información Básica*. La tarjeta *Redondeo de efectivo* está debajo de *PIN de gerente*.
 2. Elige una opción: *Apagado* (se cobra exacto), *Hacia abajo* ($39.92 → $39.50), *Al más cercano* ($39.92 → $40.00) o *Hacia arriba* ($39.92 → $40.00).
 3. Revisa la vista previa: dice cuántos de tus cobros en efectivo de los últimos 30 días tenían centavos y cuánto habría sido la diferencia con esa opción. Es aproximada.
 4. Toca el *Guardar* de la tarjeta (no el de arriba de la página). Si sale «Redondeo de efectivo guardado», ya quedó; el POS lo toma solo al actualizar su configuración.
@@ -39,7 +39,7 @@ El redondeo sólo cambia lo que se cobra **en efectivo** en el POS (Android y Wi
 
 - En el POS, debajo de *Efectivo* sale una línea gris como «Redondeo +$0.08 · al $0.50 más cercano», y al terminar «Venta $39.92 · Redondeo +$0.08».
 - En el corte de caja del POS, en el turno de caja del panel, en el detalle del pago y en el *Resumen de ventas* sale *Redondeo de efectivo* aparte: el cajón tiene la venta más ese ajuste.
-- El recibo digital trae el total exacto, el renglón *Redondeo* y lo pagado en efectivo.
+- El ticket digital trae el total exacto, el renglón *Redondeo* y lo pagado en efectivo.
 
 ## Problemas frecuentes
 

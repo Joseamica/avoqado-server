@@ -1,13 +1,13 @@
 {
   "pagina": "android/mesas/tiempos-cocina-y-liberar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "19e09d27fcd1d12b9ace8d8d6d6a741a72916675",
-  "version": "2.25.55",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 764,
+      "linea": 805,
       "cita": "label = \"Servicio y entregas\","
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 297,
+      "linea": 310,
       "cita": "preparationRepository?.refreshCapabilities(it)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 771,
+      "linea": 812,
       "cita": "label = \"Pantalla de cocina\","
     },
     {
@@ -55,13 +55,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 567,
+      "linea": 594,
       "cita": "repository.act(venueId, listOf(row), action, quantity, from, reason, withPaper = false, fromKitchen = true)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
-      "linea": 99,
+      "linea": 101,
       "cita": "fun terminadaEnCocina(comanda: KDSOrder): Boolean ="
     },
     {
@@ -73,25 +73,25 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
-      "linea": 275,
+      "linea": 307,
       "cita": "const val TERMINAR_COMANDA = \"Terminar comanda\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
-      "linea": 255,
+      "linea": 287,
       "cita": "const val RECIENTES = \"Recientes\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
-      "linea": 259,
+      "linea": 291,
       "cita": "const val DESHACER = \"Deshacer\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 907,
+      "linea": 977,
       "cita": "kdsRepository.recall(id, terminadaEn)"
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 971,
+      "linea": 1043,
       "cita": "text = if (perProduct) \"Ver preparación y liberar\" else \"¡MARCHAR!\","
     },
     {
@@ -136,17 +136,17 @@
     {
       "afirmacion": "Preparar, Marcar listo y Liberar se guardan en la tablet antes de la red (cola KDS_ITEM_PROGRESS)",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/KitchenPreparationRepository.kt",
-      "linea": 391
+      "linea": 411
     },
     {
       "afirmacion": "La comanda sale de la pantalla con lo que la tablet guardó (proyección local)",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
-      "linea": 107
+      "linea": 109
     },
     {
       "afirmacion": "Recientes necesita internet",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
-      "linea": 210
+      "linea": 241
     },
     {
       "afirmacion": "Con el interruptor apagado al subir, lo liberado sin red se rechaza (KITCHEN_RELEASE_DISABLED)",

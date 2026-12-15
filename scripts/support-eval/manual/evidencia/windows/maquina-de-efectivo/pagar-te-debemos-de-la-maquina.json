@@ -1,13 +1,13 @@
 {
   "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "e7d51ad0634df24ba3522a7364884567fd82009d",
-  "version": "rama feat/maquina-de-efectivo-1a en e7d51ad0 (árbol 2.25.56, sin publicar; sale en 2.25.57 o después)",
+  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
+  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/maquina/ui/MaquinaDeEfectivoSheet.kt",
-      "linea": 167,
+      "linea": 131,
       "cita": "Text(\"Lo que la máquina les debe a clientes\", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)"
     },
     {
@@ -25,20 +25,20 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 702,
+      "linea": 741,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1058,
-      "cita": "text = \"Egreso\","
+      "linea": 1101,
+      "cita": "text = \"Retiro\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt",
       "linea": 52,
-      "cita": "val title = if (isPayIn) \"Registrar ingreso\" else \"Registrar egreso\""
+      "cita": "val title = if (isPayIn) \"Registrar entrada de efectivo\" else \"Registrar retiro de efectivo\""
     },
     {
       "paso": 3,
@@ -61,13 +61,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 391,
+      "linea": 440,
       "cita": "title = \"Autorizar retiro\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/maquina/ui/MaquinaDeEfectivoSheet.kt",
-      "linea": 168,
+      "linea": 132,
       "cita": "Nota(\"Se paga con un retiro de caja, con el folio en la nota.\")"
     }
   ],
@@ -98,12 +98,12 @@
     {
       "afirmacion": "Con permiso: «Retiro registrado. Se subirá al servidor cuando vuelva la conexión.»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 825
+      "linea": 1254
     },
     {
       "afirmacion": "Con PIN de gerente y sin red: RETIRO_SIN_RED",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 821
+      "linea": 1250
     },
     {
       "afirmacion": "El PIN de gerente necesita red",
@@ -115,17 +115,17 @@
     {
       "ruta": "Caja sólo para cajero, gerente, administrador y dueño",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 329
+      "linea": 402
     },
     {
       "ruta": "El concepto es obligatorio",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 443
+      "linea": 577
     },
     {
       "ruta": "«Sólo un gerente puede retirar efectivo…»",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 823
+      "linea": 1252
     },
     {
       "ruta": "La lista de deudas sólo trae PAGADO y CANCELADO (un GUARDADO no sale)",
@@ -135,27 +135,27 @@
     {
       "ruta": "Comprobante de diferencia o de la máquina",
       "archivo": "app/src/main/java/com/avoqado/pos/maquina/MaquinaDeEfectivo.kt",
-      "linea": 200
+      "linea": 211
     },
     {
       "ruta": "Botón «Imprimir comprobante»",
       "archivo": "app/src/main/java/com/avoqado/pos/maquina/ui/MaquinaDeEfectivoSheet.kt",
-      "linea": 181
+      "linea": 145
     },
     {
       "ruta": "«Ver más (N)»",
       "archivo": "app/src/main/java/com/avoqado/pos/maquina/ui/MaquinaDeEfectivoSheet.kt",
-      "linea": 188
+      "linea": 152
     },
     {
       "ruta": "«Movimientos» de la caja (cada egreso con su concepto)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1118
+      "linea": 1161
     },
     {
       "ruta": "«Revisar en el panel»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutModels.kt",
-      "linea": 234
+      "linea": 245
     },
     {
       "ruta": "«Se canceló el cobro» sin monto (GUARDADO)",

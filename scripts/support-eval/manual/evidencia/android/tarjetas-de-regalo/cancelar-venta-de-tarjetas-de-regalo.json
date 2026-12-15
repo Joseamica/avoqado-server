@@ -1,19 +1,19 @@
 {
   "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "78e5372f37ed7791d86fc1fe621d4a073e5a09ff",
+  "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337",
   "version": "2.25.58",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 596,
-      "cita": "label = \"Pedidos\","
+      "linea": 631,
+      "cita": "label = \"Cuentas\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 298,
+      "linea": 299,
       "cita": "pedido.esCuentaDeTarjetas && pedido.orderPaymentStatus == PaymentStatus.PAID && !cobrando"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 145,
+      "linea": 162,
       "cita": "fun cancelarVentaConfirmacion(n: String, k: Int, xCents: Int) = if (k == 1) \"Venta #$n: se cancela su tarjeta (${formatMoneyFromCents(xCents)})\" else \"Venta #$n: se cancelan juntas sus $k tarjetas (${formatMoneyFromCents(xCents)})\""
     },
     {
@@ -56,19 +56,19 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
       "linea": 68,
-      "cita": "}) { Text(\"Devolver completo · ${pago.methodDescription} · ${formatMoney(pago.remainingRefundable)}\") }"
+      "cita": "}) { Text(\"Reembolsar completo · ${pago.methodDescription} · ${formatMoney(pago.remainingRefundable)}\") }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 92,
-      "cita": "const val DEVUELVE_COMPLETO = \"Ahora devuelve completo cada cobro de esta venta.\""
+      "linea": 96,
+      "cita": "const val DEVUELVE_COMPLETO = \"Ahora reembolsa completo cada cobro de esta venta.\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
       "linea": 68,
-      "cita": "}) { Text(\"Devolver completo · ${pago.methodDescription} · ${formatMoney(pago.remainingRefundable)}\") }"
+      "cita": "}) { Text(\"Reembolsar completo · ${pago.methodDescription} · ${formatMoney(pago.remainingRefundable)}\") }"
     },
     {
       "paso": 5,
@@ -79,8 +79,8 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 88,
-      "cita": "const val COMPROBE_NO_DEVUELTO = \"Comprobé que la devolución NO se hizo\""
+      "linea": 92,
+      "cita": "const val COMPROBE_NO_DEVUELTO = \"Comprobé que el reembolso NO se hizo\""
     }
   ],
   "permisos": [
@@ -92,7 +92,7 @@
     {
       "permiso": "giftCards:manage",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 275
+      "linea": 334
     },
     {
       "permiso": "payments:refund",

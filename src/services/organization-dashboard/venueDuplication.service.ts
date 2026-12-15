@@ -6,6 +6,7 @@
  * Se copia: las 16 columnas permitidas de `Venue`, `VenueSettings`, `VenueModule`, `VenuePaymentConfig` (mismas cuentas
  * de cobro), `VenuePricingStructure`, `VenueRoleConfig`, `VenueRolePermission` y las filas OWNER/ADMIN activas de la
  * modelo cuyo staff sigue activo en la organización (con su `PermissionSet` clonado). El supervisor entra como MANAGER.
+ * Con tope de usuarios (Gratis), quien no cabe se copia apagado (`apagarAQuienNoCabe`).
  * No se copia: conexiones (Google, Stripe), `VenueFeature`, `VenueCommission` ni nada transaccional.
  */
 import { NotificationChannel, NotificationType, OrgRole, Prisma, PrismaClient, StaffRole, VenueStatus } from '@prisma/client'
@@ -17,6 +18,8 @@ import * as notificationService from '../dashboard/notification.service'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import { nombreChoca } from './venueDuplication.rules'
 import { candadosDePuestos } from '../../lib/permisosDelRol'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { getVenueSeatCap } from '../access/seatCap.service'
 
 export const VENUE_DUPLICATED = 'VENUE_DUPLICATED'
 
@@ -73,6 +76,8 @@ export interface DuplicateVenueResult {
   venueId: string
   slug: string
   name: string
+  /** A cuántas personas copió apagadas el tope de usuarios del plan; vuelven con «Volver a activarlas» en Equipo. */
+  seatCapSuspended: number
 }
 
 export async function getVenueDuplicationOptions(orgId: string): Promise<{
@@ -107,7 +112,9 @@ export async function getVenueDuplicationOptions(orgId: string): Promise<{
 export async function duplicateVenue(input: DuplicateVenueInput): Promise<DuplicateVenueResult> {
   const { orgId, templateVenueId, actorStaffId, idempotencyKey } = input
 
-  const resultado = await prisma.$transaction(
+  // hz:4f44541a:D9 (Codex r3, #3): se repite entera si Postgres la elige como víctima de un bloqueo mutuo (borrar la cuenta de
+  // la persona o «Eliminar mi cuenta» toman la ficha antes que la membresía). El cuerpo sólo toca la base: el aviso va después.
+  const resultado = await withDeadlockRetry(
     async tx => {
       // Un duplicado a la vez por organización: el doble clic espera aquí y luego ve la bitácora del primero.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`venue-duplication:${orgId}`}))::text`
@@ -122,14 +129,14 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
           data: { path: ['idempotencyKey'], equals: idempotencyKey },
         },
         orderBy: { createdAt: 'desc' },
-        select: { entityId: true },
+        select: { entityId: true, data: true },
       })
       if (previa?.entityId) {
         const hecha = await tx.venue.findFirst({
           where: { id: previa.entityId, organizationId: orgId },
           select: { id: true, slug: true, name: true },
         })
-        if (hecha) return { venue: hecha, modelo: null }
+        if (hecha) return { venue: hecha, modelo: null, apagadas: (previa.data as { seatCapSuspended?: number }).seatCapSuspended ?? 0 }
       }
 
       if (!(await new ModuleService(tx as unknown as PrismaClient).isModuleEnabledForOrganization(orgId, MODULE_CODES.VENUE_DUPLICATION))) {
@@ -163,6 +170,30 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       if (featureActiva || contratoSinTerminar || concesionViva) {
         throw new BadRequestError('Esta tienda tiene un plan contratado; para duplicarla habla con Avoqado', 'TEMPLATE_HAS_PAID_PLAN')
       }
+
+      // hz:4f44541a:D9 (Codex r2, #2): las fichas que se revisan y se copian (las del supervisor y las OWNER/ADMIN de la modelo) se
+      // apartan ANTES de leerlas. Si la dueña desactiva a una de esas personas en «Usuarios» a la vez, una operación espera a la otra:
+      // o la persona ya está apagada y aquí se rechaza o no se copia, o la baja ve también la tienda nueva. Sin esto quedaba apagada
+      // en sus tiendas y prendida en la nueva.
+      // Antes, sus membresías de la organización (Codex r3, #1): SOPORTE las saca de la organización apagando primero la membresía y
+      // leyendo después la lista de tiendas; sin esto, la tienda nueva quedaba fuera de su lista y la persona, prendida en ella.
+      // Mismo orden que «Desactivar» y que «Removido de organización»: membresía y luego fichas. También la de quien la crea
+      // (Codex r4): si es dueña de la organización recibe ficha OWNER en la tienda nueva aunque no tenga ficha en la modelo.
+      await tx.$queryRaw`
+        SELECT so.id FROM "StaffOrganization" so
+        WHERE so."organizationId" = ${orgId}
+          AND (so."staffId" = ${actorStaffId} OR so."staffId" IN (
+            SELECT sv."staffId" FROM "StaffVenue" sv
+            WHERE sv.active AND (sv."staffId" = ${input.supervisorStaffId} OR (sv."venueId" = ${modelo.id} AND sv.role IN ('OWNER', 'ADMIN')))))
+        ORDER BY so.id
+        FOR SHARE`
+      await tx.$queryRaw`
+        SELECT sv.id FROM "StaffVenue" sv
+        JOIN "Venue" v ON v.id = sv."venueId"
+        WHERE v."organizationId" = ${orgId} AND sv.active
+          AND (sv."staffId" = ${input.supervisorStaffId} OR (sv."venueId" = ${modelo.id} AND sv.role IN ('OWNER', 'ADMIN')))
+        ORDER BY sv.id
+        FOR SHARE OF sv`
 
       const supervisor = await tx.staff.findFirst({
         // Misma regla que ofrece `getVenueDuplicationOptions`: MANAGER activo de alguna tienda de la organización.
@@ -215,7 +246,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       })
 
       await copiarConfiguracion(tx, modelo.id, venue.id)
-      await copiarGente(tx, orgId, modelo.id, venue.id, supervisor.id, actorStaffId)
+      const apagadas = await copiarGente(tx, orgId, modelo.id, venue.id, supervisor.id, actorStaffId)
 
       // Esperada y sin try/catch: es la llave del reintento; si falla, la tienda no queda.
       await tx.activityLog.create({
@@ -226,16 +257,21 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
           staffId: actorStaffId,
           venueId: venue.id,
           organizationId: orgId,
-          data: { templateVenueId: modelo.id, organizationId: orgId, idempotencyKey, name: venue.name },
+          data: { templateVenueId: modelo.id, organizationId: orgId, idempotencyKey, name: venue.name, seatCapSuspended: apagadas },
         },
       })
-      return { venue, modelo: modelo.name }
+      return { venue, modelo: modelo.name, apagadas }
     },
-    { maxWait: 10_000, timeout: 30_000 },
+    { etiqueta: 'venue-duplication', maxWait: 10_000, timeout: 30_000 },
   )
 
   if (resultado.modelo !== null) await avisarASuperadmins(actorStaffId, resultado.venue, resultado.modelo)
-  return { venueId: resultado.venue.id, slug: resultado.venue.slug, name: resultado.venue.name }
+  return {
+    venueId: resultado.venue.id,
+    slug: resultado.venue.slug,
+    name: resultado.venue.name,
+    seatCapSuspended: resultado.apagadas,
+  }
 }
 
 const slugTomado = (e: unknown) =>
@@ -322,7 +358,7 @@ async function copiarConfiguracion(tx: Prisma.TransactionClient, desde: string, 
     })
 }
 
-/** OWNER/ADMIN activos de la modelo que siguen activos en la organización, con su PermissionSet clonado; más el supervisor. */
+/** OWNER/ADMIN activos de la modelo que siguen activos en la organización, con su PermissionSet clonado; más el supervisor. Devuelve a cuántos apagó el tope. */
 async function copiarGente(
   tx: Prisma.TransactionClient,
   orgId: string,
@@ -330,7 +366,7 @@ async function copiarGente(
   hacia: string,
   supervisorId: string,
   actorId: string,
-): Promise<void> {
+): Promise<number> {
   const filas = await tx.staffVenue.findMany({
     where: {
       venueId: desde,
@@ -375,7 +411,45 @@ async function copiarGente(
   }
   // Si el supervisor ya entra como OWNER/ADMIN, se queda con ese rol.
   if (!data.some(f => f.staffId === supervisorId)) data.push({ staffId: supervisorId, venueId: hacia, role: StaffRole.MANAGER })
-  await tx.staffVenue.createMany({ data })
+  const filasNuevas = await apagarAQuienNoCabe(tx, hacia, data, { supervisorId, actorId })
+  await tx.staffVenue.createMany({ data: filasNuevas })
+  return filasNuevas.filter(f => f.active === false).length
+}
+
+/**
+ * El tope de usuarios de la tienda nueva (hz:fcd47470:D1), con la regla de `executeSeatReconciliation` (founder, 27-sep): nadie se
+ * pierde; quien no cabe queda apagado con la marca del tope y la dueña lo prende en Equipo cuando haya lugar. Orden: la dueña que la
+ * crea, el supervisor que eligió, las demás OWNER, y luego quien entró más recientemente. Aquí sí se corta a una OWNER que no
+ * cabe: la tienda es nueva (no pierde nada que tuviera) y quien la crea, o el supervisor y una OWNER, siempre entran.
+ * Sin `lockSeatCap`: la tienda nace en esta transacción y nadie más la ve. El tope se lee con `tx` por lo mismo.
+ */
+async function apagarAQuienNoCabe(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  data: Prisma.StaffVenueCreateManyInput[],
+  quien: { supervisorId: string; actorId: string },
+): Promise<Prisma.StaffVenueCreateManyInput[]> {
+  const tope = await getVenueSeatCap(venueId, tx)
+  if (tope === null || data.length <= tope) return data
+  const entradas = await tx.staff.findMany({
+    where: { id: { in: data.map(f => f.staffId) } },
+    select: { id: true, lastLoginAt: true },
+    take: data.length,
+  })
+  const entro = new Map(entradas.map(p => [p.id, p.lastLoginAt?.getTime() ?? 0]))
+  const lugar = (f: Prisma.StaffVenueCreateManyInput) =>
+    f.role === StaffRole.OWNER && f.staffId === quien.actorId
+      ? 0
+      : f.staffId === quien.supervisorId
+        ? 1
+        : f.role === StaffRole.OWNER
+          ? 2
+          : 3
+  const enOrden = [...data].sort(
+    (a, b) => lugar(a) - lugar(b) || entro.get(b.staffId)! - entro.get(a.staffId)! || a.staffId.localeCompare(b.staffId),
+  )
+  const ahora = new Date()
+  return enOrden.map((f, i) => (i < tope ? f : { ...f, active: false, endDate: ahora, deactivatedBySeatCap: true }))
 }
 
 /** Después del commit; nunca lanza (patrón de `notifySuperadminsNewKycSubmission`). */

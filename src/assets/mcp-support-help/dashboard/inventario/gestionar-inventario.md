@@ -32,7 +32,7 @@ keywords:
 
 ## Antes de empezar
 
-Inventario combina varias piezas: existencias actuales, ingredientes, recetas, proveedores, órdenes de compra, conteos y movimientos. Antes de ajustar stock, identifica si el artículo se controla por cantidad directa o por receta. Cambiar inventario sin revisar el método puede producir diferencias en reportes de costo o disponibilidad.
+Inventario combina varias piezas: existencias actuales, ingredientes, recetas, proveedores, órdenes de compra, conteos y movimientos. Antes de ajustar stock, identifica si el producto se controla por cantidad directa o por receta. Cambiar inventario sin revisar el método puede producir diferencias en reportes de costo o disponibilidad.
 
 También confirma que estás trabajando en la sucursal correcta. El stock es local: una misma materia prima puede tener existencias diferentes por ubicación.
 
@@ -42,7 +42,7 @@ También confirma que estás trabajando en la sucursal correcta. El stock es loc
 2. Usa **Ingredientes** para mantener materias primas, unidades y costos.
 3. Usa **Recetas** para relacionar productos de venta con ingredientes.
 4. Entra a **Historial** para auditar movimientos recientes.
-5. Revisa **Pedidos** y **Proveedores** cuando necesites abastecimiento.
+5. Revisa **Órdenes de compra** y **Proveedores** cuando necesites abastecimiento.
 6. Usa **Conteos** y **Transferencias** para seguimiento operativo cuando estén disponibles.
 
 ## Problemas frecuentes

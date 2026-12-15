@@ -14,13 +14,16 @@ import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCa
 import { organizationDashboardService } from '../../services/organization-dashboard/organizationDashboard.service'
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { PIN_TAPADO } from '../../services/dashboard/team.dashboard.service'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole } from '@prisma/client'
 import { canAssignRole, ROLE_HIERARCHY } from '../../lib/permissions'
 import { validateRequest } from '../../middlewares/validation'
 import { updateOrgTpvDefaultsSchema } from '../../schemas/dashboard/tpv.schema'
 import { PIN_ERROR_MESSAGE, motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import { revisarCambioDeSucursales } from '../../services/organization-dashboard/reglasDeSucursalesDeUnaPersona'
+import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCap.service'
 
 const router = Router({ mergeParams: true })
 
@@ -650,7 +653,8 @@ router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: Nex
         slug: v.venue.slug,
         role: v.role,
         active: v.active,
-        pin: v.pin || null,
+        // El número no viaja en la lista (hz:4f44541a:D2, rumbo B): sólo dice si hay PIN. Se ve con «Mostrar», abajo.
+        pin: v.pin ? PIN_TAPADO : null,
       })),
     }))
 
@@ -737,23 +741,81 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
       return res.status(400).json({ success: false, error: 'validation', message: 'El campo active debe ser booleano' })
     }
 
-    // Get all org venue IDs
-    const orgVenues = await prisma.venue.findMany({
-      where: { organizationId: orgId },
-      select: { id: true },
-    })
-    const orgVenueIds = orgVenues.map(v => v.id)
-
-    // Update active status on ALL StaffVenue records. Fuera del SUPERADMIN, nunca una ficha SUPERADMIN: si soporte la asciende
-    // justo mientras se guarda, la revisión de rango ya pasó y esto es lo que la deja prendida (hz:4f44541a:D1, Codex r4).
-    const result = await prisma.staffVenue.updateMany({
-      where: {
-        staffId,
-        venueId: { in: orgVenueIds },
-        ...((await esSuperadminDeLaSesion(authContext)) ? {} : { role: { not: StaffRole.SUPERADMIN } }),
+    // Update active status on ALL StaffVenue records of the org, con candado (hz:4f44541a:D9). La puerta (`personaDeEstaOrg`) leyó
+    // membresía y rango ANTES; si SOPORTE asciende una ficha a SUPERADMIN o saca a la persona de la organización entre la puerta y
+    // aquí, la escritura dejaba una baja a medias o prendía a quien ya no es de la organización. Ahora se toman la membresía (FOR
+    // SHARE) y las fichas de la org (FOR UPDATE), en el mismo orden que «Removido de organización» de SOPORTE, se vuelve a mirar con
+    // ELLAS y se escriben exactamente ésas. Así soporte espera, o la dueña recibe el 404 o el 403: siempre uno de los dos órdenes.
+    //
+    // Las fichas se vuelven a leer hasta que no aparezca otra (Codex r2 de D9): si se esperó a otra operación sobre una de ellas
+    // (aceptar una invitación «a todas las sucursales»), su lectura no veía la ficha nueva que ésa creó en otra sucursal; una lectura
+    // nueva ya ve todo lo que guardó. Por eso se buscan por la organización de su sucursal, no por una lista de tiendas leída antes
+    // (una tienda recién duplicada cuenta). Y si Postgres la elige como víctima de un bloqueo mutuo con «Eliminar mi cuenta» o la
+    // baja del equipo del CRM (que toman la ficha antes que la membresía), se repite entera.
+    const esSuper = await esSuperadminDeLaSesion(authContext)
+    const result = await withDeadlockRetry(
+      async tx => {
+        const [miembro] = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+          SELECT "isActive" FROM "StaffOrganization" WHERE "staffId" = ${staffId} AND "organizationId" = ${orgId}
+          FOR SHARE`
+        if (!miembro?.isActive) return 'YA_NO_ES_MIEMBRO' as const
+        // Prender cuenta el tope (abajo). Su candado va ANTES de apartar las fichas, en el orden de los demás (membresía → tope →
+        // fichas: aceptar, dar sucursales, «Activo» de la ficha); al revés se trababa con ellos (hz:6aeee04e:D1, Codex r1 #5). Se
+        // toma sobre las sucursales donde hoy tiene una ficha apagada; una que aparezca en la relectura se suma abajo.
+        if (active) {
+          const apagadas = await tx.$queryRaw<Array<{ venueId: string }>>`
+            SELECT sv."venueId" FROM "StaffVenue" sv
+            JOIN "Venue" v ON v.id = sv."venueId"
+            WHERE sv."staffId" = ${staffId} AND v."organizationId" = ${orgId} AND NOT sv.active`
+          await lockSeatCap(
+            tx,
+            apagadas.map(f => f.venueId),
+          )
+        }
+        const tomarFichas = () => tx.$queryRaw<Array<{ id: string; role: StaffRole; active: boolean; venueId: string }>>`
+          SELECT sv.id, sv.role, sv.active, sv."venueId" FROM "StaffVenue" sv
+          JOIN "Venue" v ON v.id = sv."venueId"
+          WHERE sv."staffId" = ${staffId} AND v."organizationId" = ${orgId}
+          ORDER BY sv.id
+          FOR UPDATE OF sv`
+        let fichas = await tomarFichas()
+        // ponytail: a la 5.ª vuelta sigue con lo último leído (cinco operaciones creándole fichas a la vez); si pasa, candado por persona.
+        for (let vuelta = 0; vuelta < 5; vuelta += 1) {
+          const otraVez = await tomarFichas()
+          const mismas = otraVez.length === fichas.length && otraVez.every((f, i) => f.id === fichas[i].id)
+          fichas = otraVez
+          if (mismas) break
+        }
+        // Fuera del SUPERADMIN, nunca una ficha SUPERADMIN, prendida o apagada (D4 y D1, Codex r4).
+        if (!esSuper && fichas.some(f => f.role === StaffRole.SUPERADMIN)) return 'RANGO_MAYOR' as const
+        // Prender ocupa un lugar del plan en cada sucursal donde estaba apagada: se cuenta bajo el candado del tope, como invitar y
+        // «Activo» de la ficha (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se prende ninguna.
+        // ponytail: si la relectura trae una ficha apagada que la prelectura no vio, su candado se toma tarde (fuera de orden); un
+        // cruce ahí sale 40P01 y withDeadlockRetry lo repite.
+        if (active) {
+          const ganan = fichas.filter(f => !f.active && f.role !== StaffRole.SUPERADMIN).map(f => f.venueId)
+          if (ganan.length) {
+            await lockSeatCap(tx, ganan)
+            await assertCanAddSeatsBulk(ganan, { db: tx })
+          }
+        }
+        // Prender o apagar a mano quita la marca de «suspendida por cupo» (como «Equipo» de la sucursal): si no, al volver a un plan
+        // de pago esa sucursal le devolvía el acceso a quien la dueña dio de baja (Codex r5 de D9).
+        const { count } = await tx.staffVenue.updateMany({
+          where: { id: { in: fichas.map(f => f.id) } },
+          data: { active, deactivatedBySeatCap: false },
+        })
+        // Dentro de la transacción (Codex r3 de D9, #2): si esta lectura falla, no queda guardado nada y la dueña no ve «error»
+        // sobre algo que sí se guardó.
+        const cuenta = active ? await tx.staff.findUnique({ where: { id: staffId }, select: { active: true } }) : null
+        return { count, accountActive: active ? (cuenta?.active ?? null) : null }
       },
-      data: { active },
-    })
+      { etiqueta: 'org-team' },
+    )
+    if (result === 'YA_NO_ES_MIEMBRO') {
+      return res.status(404).json({ success: false, error: 'not_found', message: 'Esta persona ya no es parte de esta organización.' })
+    }
+    if (result === 'RANGO_MAYOR') return res.status(403).json(RANGO_MAYOR)
 
     // 🔴 Este botón gobierna las MEMBRESÍAS de esta organización, nunca `Staff.active`.
     // Y no es un olvido: la misma persona puede trabajar en otras organizaciones, así que
@@ -762,17 +824,12 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
     // cuando la cuenta está desactivada a nivel plataforma: mientras callaba, un operador
     // apretó este botón creyendo que resolvía un «Pin Incorrecto» que sólo soporte podía
     // resolver (Asana 1218125347443126).
-    let accountActive: boolean | null = null
-    let warning: string | null = null
-    if (active) {
-      const cuenta = await prisma.staff.findUnique({ where: { id: staffId }, select: { active: true } })
-      accountActive = cuenta?.active ?? null
-      if (accountActive === false) {
-        warning =
-          'Las sucursales quedaron activas, pero la cuenta de este usuario está desactivada a nivel plataforma y no podrá iniciar sesión ' +
+    const { accountActive } = result
+    const warning =
+      accountActive === false
+        ? 'Las sucursales quedaron activas, pero la cuenta de este usuario está desactivada a nivel plataforma y no podrá iniciar sesión ' +
           '(la terminal dirá «Pin Incorrecto» aunque el PIN sea correcto). Reactivar la cuenta lo hace soporte de Avoqado.'
-      }
-    }
+        : null
 
     logAction({
       staffId: authContext?.userId || null,
@@ -893,7 +950,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
         return res.status(409).json({
           success: false,
           error: 'open_shift',
-          message: `Este usuario tiene un corte de caja abierto en: ${venueNames}. Debe cerrar su turno antes de ser reasignado.`,
+          message: `Este usuario tiene un corte de caja abierto en: ${venueNames}. Debe cerrar su caja antes de ser reasignado.`,
         })
       }
     }
@@ -908,14 +965,42 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // upsert no lo repone (no puede: no sabe cuál era, y adivinar uno sería peor). El PIN
     // no se inventa aquí — se REPORTA, para que la pantalla lo pida en el momento en vez de
     // dejar una membresía muda con la que nadie puede entrar a la terminal.
+    // Cada sucursal que se le da ocupa un lugar de su plan: se cuenta y se escribe bajo el candado del tope, como invitar
+    // (hz:6aeee04e:D1). Si una está llena, 403 SEAT_CAP_REACHED y no se le da ninguna.
+    // Sin sucursales que dar no se abre transacción (Codex r1 #7: una vacía podía esperar conexión y dar 500 al sólo quitar).
+    // ponytail: 15 s para ~40 sucursales en serie (la org más grande hoy); si una org pasa de cien, escribirlas en lote.
+    const filas = !toAdd.length
+      ? []
+      : await withDeadlockRetry(
+          async tx => {
+            await lockSeatCap(tx, toAdd)
+            // Con el candado: la que mientras tanto ya quedó activa (otra pestaña guardó lo mismo) ya tiene su lugar y no se cuenta
+            // otra vez (Codex r1 #4).
+            const yaActivas = await tx.staffVenue.findMany({
+              where: { staffId, venueId: { in: toAdd }, active: true },
+              select: { venueId: true },
+              take: toAdd.length,
+            })
+            const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
+            const escritas = []
+            for (const addVenueId of toAdd) {
+              escritas.push(
+                await tx.staffVenue.upsert({
+                  where: { staffId_venueId: { staffId, venueId: addVenueId } },
+                  update: { active: true, role: defaultRole },
+                  create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
+                }),
+              )
+            }
+            return escritas
+          },
+          // Un bloqueo mutuo con «Desactivar»/«Activar» (apartan las fichas en otro orden) se repite (Codex r2 #2 y #3).
+          { etiqueta: 'org-team', timeout: 15_000 },
+        )
     const addedWithoutPin: Array<{ venueId: string; venueName: string }> = []
-    for (const addVenueId of toAdd) {
-      const fila = await prisma.staffVenue.upsert({
-        where: { staffId_venueId: { staffId, venueId: addVenueId } },
-        update: { active: true, role: defaultRole },
-        create: { staffId, venueId: addVenueId, role: defaultRole, active: true },
-      })
-
+    for (const [i, addVenueId] of toAdd.entries()) {
+      const fila = filas[i]
       const venueName = orgVenues.find(v => v.id === addVenueId)?.name || addVenueId
       if (!fila?.pin) {
         addedWithoutPin.push({ venueId: addVenueId, venueName })
@@ -932,12 +1017,15 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     }
 
     // Remove (deactivate) venue assignments. pin: null frees the PIN for reuse —
-    // the @@unique([venueId, pin]) counts inactive rows too.
+    // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
+    // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
     for (const removeVenueId of toRemove) {
-      await prisma.staffVenue.update({
-        where: { staffId_venueId: { staffId, venueId: removeVenueId } },
-        data: { active: false, pin: null },
+      // updateMany: si mientras tanto borraron esa ficha no queda nada que quitar; `update` daba 500 con las altas ya hechas (hz:fcd47470:D2).
+      const { count } = await prisma.staffVenue.updateMany({
+        where: { staffId, venueId: removeVenueId },
+        data: { active: false, pin: null, deactivatedBySeatCap: false },
       })
+      if (count === 0) continue
 
       const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
       logAction({
@@ -963,6 +1051,60 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
             : null,
       },
     })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/**
+ * POST /dashboard/organizations/:orgId/team/:staffId/venues/:venueId/pin/mostrar
+ * «Mostrar» el PIN de una persona en UNA sucursal (hz:4f44541a:D2, rumbo B): la lista ya no lo trae. Es POST a propósito:
+ * «Ver como» no pasa (impersonationGuard) y `personaDeEstaOrg` revisa el rango (el PIN de un superadmin sólo lo ve otro).
+ * Cada «Mostrar» queda en la bitácora ANTES de entregar el número: si no se guarda, no sale el PIN (Codex p1 #4). La fila es
+ * «clasificada» (HUMAN, con `actorStaffId` y `organizationId`, que la base no deja borrar): quién vio el PIN no se pierde
+ * aunque un día se borre su cuenta (Codex r1 #4).
+ */
+router.post('/team/:staffId/venues/:venueId/pin/mostrar', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { orgId, staffId, venueId } = req.params
+    const authContext = (req as any).authContext
+    const pideUnSuperadmin = await esSuperadminDeLaSesion(authContext)
+    // La misma lectura vuelve a exigir lo que revisó la puerta: si SOPORTE la saca de la organización o la asciende a
+    // superadmin en ese instante, no sale el PIN (Codex p1 #5).
+    const ficha = await prisma.staffVenue.findFirst({
+      where: {
+        staffId,
+        venueId,
+        venue: { organizationId: orgId },
+        staff: {
+          organizations: { some: { organizationId: orgId, isActive: true } },
+          ...(pideUnSuperadmin ? {} : { venues: { none: { role: StaffRole.SUPERADMIN } } }),
+        },
+      },
+      select: { pin: true, venue: { select: { name: true } } },
+    })
+    if (!ficha) {
+      return res
+        .status(404)
+        .json({ success: false, error: 'not_found', message: 'Esta persona no tiene ficha en esa sucursal de tu organización.' })
+    }
+    if (!ficha.pin) return res.json({ success: true, data: { pin: null } })
+
+    const quienLoVio = authContext.userId as string
+    await prisma.activityLog.create({
+      data: {
+        organizationId: orgId,
+        venueId,
+        actorType: 'HUMAN',
+        staffId: quienLoVio,
+        actorStaffId: quienLoVio,
+        action: 'PIN_REVEALED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { orgId, venueId, venueName: ficha.venue?.name ?? null },
+      },
+    })
+    res.json({ success: true, data: { pin: ficha.pin } })
   } catch (error) {
     next(error)
   }

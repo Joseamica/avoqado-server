@@ -764,7 +764,8 @@ export async function getSupplierPerformance(venueId: string, supplierId: string
 
   for (const po of completedOrders) {
     for (const item of po.items) {
-      const ordered = new Decimal(item.quantityOrdered)
+      // Lo pedido al principio: una orden cerrada con «Cerrar lo que falta» sigue contando lo que no llegó (hz:5e629f81:D1).
+      const ordered = new Decimal(item.quantityOrderedOriginal ?? item.quantityOrdered)
       if (ordered.lessThanOrEqualTo(0)) continue
       const received = new Decimal(item.quantityReceived ?? 0)
       const credited = Decimal.min(received, ordered) // the per-line cap
@@ -781,7 +782,9 @@ export async function getSupplierPerformance(venueId: string, supplierId: string
   // because "on time but incomplete" is no good to operate with.
   const otifOrders = ratableOrders.filter(po => {
     const onTime = new Date(po.receivedDate!) <= new Date(po.expectedDeliveryDate!)
-    const complete = po.items.every(i => new Decimal(i.quantityReceived ?? 0).greaterThanOrEqualTo(new Decimal(i.quantityOrdered)))
+    const complete = po.items.every(i =>
+      new Decimal(i.quantityReceived ?? 0).greaterThanOrEqualTo(new Decimal(i.quantityOrderedOriginal ?? i.quantityOrdered)),
+    )
     return onTime && complete
   })
   const otifRate = ratableOrders.length > 0 ? (otifOrders.length / ratableOrders.length) * 100 : null

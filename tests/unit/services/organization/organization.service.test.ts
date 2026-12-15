@@ -444,7 +444,7 @@ describe('Organization Service', () => {
       phone: '555-1111',
       employeeCode: 'PT-001',
       createdAt: new Date('2025-01-01'),
-      venues: [{ venueId: 'v-a', role: 'CASHIER', venue: { name: 'Venue A', slug: 'venue-a' } }],
+      venues: [{ id: 'sv-a', venueId: 'v-a', role: 'CASHIER', active: false, venue: { name: 'Venue A', slug: 'venue-a' } }],
     }
 
     it('only queries CURRENT members (StaffOrganization.isActive = true)', async () => {
@@ -488,6 +488,23 @@ describe('Organization Service', () => {
         employeeCode: 'PT-001',
         venues: [{ venueId: 'v-a', venueName: 'Venue A', venueSlug: 'venue-a', role: 'CASHIER' }],
       })
+    })
+
+    // hz:279511ec:D1 — la ficha de «Equipo» de la organización necesita el id de la asignación y si está activa para
+    // enseñar el puesto editable y «Desactivar/Activar»; antes sólo los daba el reporte de white-label (403 sin módulo).
+    it('incluye por sucursal el id de la asignación (staffVenueId) y si está activa', async () => {
+      prismaMock.staff.findMany.mockResolvedValue([MEMBER])
+
+      const result = await getOrganizationTeam(ORG_ID)
+
+      expect(prismaMock.staff.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            venues: expect.objectContaining({ select: expect.objectContaining({ id: true, active: true }) }),
+          }),
+        }),
+      )
+      expect(result[0].venues[0]).toMatchObject({ venueId: 'v-a', staffVenueId: 'sv-a', active: false })
     })
   })
 })

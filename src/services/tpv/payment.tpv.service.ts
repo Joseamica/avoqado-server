@@ -2895,6 +2895,9 @@ export async function getPayments(
             status: true,
             total: true,
             table: true,
+            // «Origen» en la TPV: `source` TPV + `type` TAKEOUT es una venta de «Cobrar»; sin ellos la app no lo sabe.
+            source: true,
+            type: true,
           },
         },
         // Include allocations for tip information
@@ -3851,7 +3854,7 @@ export async function recordOrderPayment(
   // los snapshots — no colándose con un `method` a medias.
   const classicMethod = paymentData.method
   if (paymentData.tenderTypeId != null || classicMethod == null) {
-    throw new BadRequestError('Esta ruta de cobro no acepta tipos de pago del catálogo. Usa el punto de venta.')
+    throw new BadRequestError('Esta ruta de cobro no acepta formas de pago del catálogo. Usa el punto de venta.')
   }
 
   // Codex R6-1: la afiliación DEFINITIVA se resuelve ANTES de deduplicar (por llave o por referencia) y es la que viaja en
@@ -6184,7 +6187,7 @@ export async function recordFastPayment(
         // Propina prohibida en un tipo configurado sin propina (Uber Eats ya la cobró en
         // su app). El POS no debería ofrecerla, pero la frontera no confía en la UI.
         if (resolvedTender && !resolvedTender.tenderCaptureTip && tipAmount > 0) {
-          throw new BadRequestError(`El tipo de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
+          throw new BadRequestError(`La forma de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
         }
 
         const effectiveMethod = (resolvedTender?.method ?? paymentData.method) as PaymentMethod
@@ -6852,6 +6855,9 @@ export async function recordFastPayment(
 
   return conRedondeo({
     ...payment,
+    // Campo ADITIVO: el número de la venta, que en un Pago rápido lo pone el SERVIDOR; la terminal lo imprime en el ticket.
+    // Un reintento que devuelve el cobro ya registrado no lo trae: ese ticket sale sin folio, como antes.
+    orderNumber: fastOrder.orderNumber,
     digitalReceipt: digitalReceipt
       ? {
           id: digitalReceipt.id,

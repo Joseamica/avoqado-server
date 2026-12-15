@@ -36,7 +36,7 @@ Haz cambios desde la sucursal correcta. Si administras varias ubicaciones, evita
 
 ## Pasos
 
-1. Abre **Configuración** y, en **Este local**, entra a **Información del local**.
+1. Abre **Configuración** y, en **Esta sucursal**, entra a **Información de la sucursal**.
 2. En **Información Básica** revisa nombre, dirección y datos visibles.
 3. Entra a **Contacto e Imágenes** o **Documentación** si necesitas actualizar contacto, identidad o archivos del local.
 4. Abre **Configuración > Integraciones** para revisar conexiones como **Pagos online**, **Google Business Profile** u otros servicios.
@@ -45,7 +45,7 @@ Haz cambios desde la sucursal correcta. Si administras varias ubicaciones, evita
 
 ## Problemas frecuentes
 
-Si no puedes editar, tu usuario no tiene rol administrativo. Si una integración no conecta, revisa credenciales y permisos externos. Si un cambio no se refleja, refresca datos o confirma que editaste el local correcto. Si el ajuste afecta pagos, valida después con una transacción de prueba o con soporte.
+Si no puedes editar, tu puesto no tiene el permiso **Editar datos de la sucursal** (nombre, dirección, contacto, logo y colores): el dueño o un administrador te lo da en **Configuración > Roles y permisos**. Si sale «Para cambiar el nombre y la dirección necesitas el permiso «Editar datos de la sucursal»…», es ese permiso. El giro, la zona horaria, las ventas y el correo sólo los cambia el dueño o un administrador. Si una integración no conecta, revisa credenciales y permisos externos. Si un cambio no se refleja, refresca datos o confirma que editaste el local correcto. Si el ajuste afecta pagos, valida después con una transacción de prueba o con soporte.
 
 ## Cambios que requieren más cuidado
 

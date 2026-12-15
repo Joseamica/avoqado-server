@@ -33,6 +33,11 @@ import { parseDbDateRange } from '../../utils/datetime'
 import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import {
+  RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
+  isReservationPrepaymentTenderKind,
+} from '../reservation/reservationPrepaymentPredicates'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 
 /** SAT c_FormaPago codes accepted for a tender type. '99 Por definir' is excluded on purpose. */
 const VALID_SAT_FORMA_PAGO = new Set([
@@ -214,8 +219,8 @@ export async function listTenderTypes(venueId: string) {
 
 export async function createTenderType(venueId: string, input: CreateTenderTypeInput, performedBy?: string) {
   const name = input.name?.trim().replace(/\s+/g, ' ')
-  if (!name) throw new BadRequestError('El nombre del tipo de pago es requerido.')
-  if (name.length > 80) throw new BadRequestError('El nombre del tipo de pago no puede exceder 80 caracteres.')
+  if (!name) throw new BadRequestError('El nombre de la forma de pago es requerido.')
+  if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   validateSatFormaPago(input.satFormaPago)
   validateCommission(input.commissionPercent)
 
@@ -261,7 +266,7 @@ export async function createTenderType(venueId: string, input: CreateTenderTypeI
     })
   } catch (error) {
     if (isUniqueViolation(error)) {
-      throw new ConflictError(`Ya existe un tipo de pago llamado "${name}" en este negocio.`)
+      throw new ConflictError(`Ya existe una forma de pago llamada "${name}" en este negocio.`)
     }
     throw error
   }
@@ -295,19 +300,26 @@ export async function updateTenderType(
   performedBy?: string,
 ) {
   const existing = await prisma.venueTenderType.findFirst({ where: { id: tenderTypeId, venueId } })
-  if (!existing) throw new NotFoundError('Tipo de pago no encontrado.')
+  if (!existing) throw new NotFoundError('Forma de pago no encontrada.')
   // Cambio de producto (spec 2026-10-20 §6.2): el «Crédito de cambio» tampoco; su rama va antes para dejar intacta la de regalo.
   if (isExchangeCreditTenderKind(existing.systemKind)) {
     throw new BadRequestError(
-      'El tipo de pago «Crédito de cambio» lo administra Avoqado: no se puede editar ni apagar.',
+      'La forma de pago «Crédito de cambio» la administra Avoqado: no se puede editar ni apagar.',
       'EXCHANGE_CREDIT_TENDER_NOT_ALLOWED',
     )
   }
   // Saldo a favor (spec 2026-10-30 §5.3; S8b): el destino de las devoluciones a saldo, con su propio texto (no el de tarjetas).
   if (esMedioDeSaldoAFavor(existing.systemKind)) {
     throw new BadRequestError(
-      'El tipo de pago «Saldo a favor» lo administra Avoqado: no se puede editar ni apagar. Sólo lo usan las devoluciones que se abonan al saldo de un cliente.',
+      'La forma de pago «Saldo a favor» la administra Avoqado: no se puede editar ni apagar. Sólo lo usan los reembolsos que se abonan al saldo de un cliente.',
       'STORE_CREDIT_TENDER_NOT_ALLOWED',
+    )
+  }
+  // hz:fa9494ad:D14: «Pagado en línea» (el anticipo de una reserva aplicado a su cuenta), con su propio texto.
+  if (isReservationPrepaymentTenderKind(existing.systemKind)) {
+    throw new BadRequestError(
+      'El tipo de pago «Pagado en línea» lo administra Avoqado: no se puede editar ni apagar. Sólo lo usa la cuenta de una reservación que ya se pagó en línea.',
+      RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
     )
   }
   // R4: un tender que administra Avoqado (systemKind) no se edita, no se apaga y no se muestra en el POS por decisión
@@ -315,7 +327,7 @@ export async function updateTenderType(
   if (existing.systemKind != null) {
     throw new GiftCardError(
       'GIFT_CARD_TENDER_NOT_ALLOWED',
-      'El tipo de pago «Tarjeta de regalo» lo administra Avoqado: no se puede editar ni apagar. Para dejar de vender tarjetas, apaga la función en Ajustes › Tarjetas de regalo.',
+      'La forma de pago «Tarjeta de regalo» la administra Avoqado: no se puede editar ni apagar. Para dejar de vender tarjetas, apaga la función en Ajustes › Tarjetas de regalo.',
       400,
     )
   }
@@ -323,14 +335,14 @@ export async function updateTenderType(
   const touchesMoney = MONEY_SEMANTIC_FIELDS.some(field => input[field] !== undefined)
   if (existing.isSystem && touchesMoney) {
     throw new BadRequestError(
-      'Los tipos de pago del sistema (Efectivo, Tarjetas, Transferencia) no se pueden renombrar ni cambiar su semántica de dinero. Crea un tipo personalizado si necesitas otro comportamiento.',
+      'Las formas de pago del sistema (Efectivo, Tarjetas, Transferencia) no se pueden renombrar ni cambiar su semántica de dinero. Crea una forma de pago personalizada si necesitas otro comportamiento.',
     )
   }
 
   if (input.name !== undefined) {
     const name = input.name?.trim()
-    if (!name) throw new BadRequestError('El nombre del tipo de pago es requerido.')
-    if (name.length > 80) throw new BadRequestError('El nombre del tipo de pago no puede exceder 80 caracteres.')
+    if (!name) throw new BadRequestError('El nombre de la forma de pago es requerido.')
+    if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   }
   validateSatFormaPago(input.satFormaPago)
   validateCommission(input.commissionPercent)
@@ -359,7 +371,7 @@ export async function updateTenderType(
       data,
     })
     if (result.count === 0) {
-      throw new ConflictError('El tipo de pago cambió mientras lo editabas. Recarga la lista e intenta de nuevo.')
+      throw new ConflictError('La forma de pago cambió mientras la editabas. Recarga la lista e intenta de nuevo.')
     }
     const fresh = await tx.venueTenderType.findFirst({ where: { id: tenderTypeId, venueId } })
     if (touchesMoney && fresh) {
@@ -444,7 +456,7 @@ export async function resolveTenderForCharge(
     where: { id: tenderTypeId, venueId },
     select: { id: true, baseMethod: true, active: true, showOnPos: true, revision: true, name: true, systemKind: true },
   })
-  if (!tender) throw new NotFoundError('Tipo de pago no encontrado en este negocio.')
+  if (!tender) throw new NotFoundError('Forma de pago no encontrada en este negocio.')
   // Cambio de producto (spec 2026-10-20 §6.2): el crédito de cambio nunca es un medio de cobro; la operación de Cambio lo resuelve
   // aparte (`resolveExchangeCreditTenderInTx`). Ningún cobro manual —en vivo o reproducido de la cola— lo puede usar.
   if (isExchangeCreditTenderKind(tender.systemKind)) {
@@ -453,8 +465,15 @@ export async function resolveTenderForCharge(
   // Saldo a favor (S8b): el medio STORE_CREDIT sólo es el destino de una devolución; la clienta gasta su saldo con «Pagar con saldo».
   if (esMedioDeSaldoAFavor(tender.systemKind)) {
     throw new BadRequestError(
-      'El saldo a favor no es un tipo de pago: el cliente lo gasta con «Pagar con saldo» y el código que le llega a su teléfono.',
+      'El saldo a favor no es una forma de pago: el cliente lo gasta con «Pagar con saldo» y el código que le llega a su teléfono.',
       'STORE_CREDIT_TENDER_NOT_ALLOWED',
+    )
+  }
+  // hz:fa9494ad:D14: «Pagado en línea» sólo lo aplica el sistema al abrir la cuenta de la llegada de una reserva ya pagada.
+  if (isReservationPrepaymentTenderKind(tender.systemKind)) {
+    throw new BadRequestError(
+      '«Pagado en línea» no es un tipo de pago que se escoja: el sistema lo pone solo cuando la clienta ya pagó al reservar.',
+      RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
     )
   }
   // R4 / Review Focus 2: el saldo de una tarjeta de regalo sólo se cobra por «Pagar con saldo» (prueba de posesión,
@@ -471,14 +490,14 @@ export async function resolveTenderForCharge(
   // cobrando con un tipo apagado indefinidamente. Apagar un tipo tiene que surtir
   // efecto en el siguiente cobro, no cuando al POS se le ocurra refrescar.
   if (mode === 'online' && !tender.active) {
-    throw new BadRequestError(`El tipo de pago "${tender.name}" está desactivado. Refresca los tipos de pago en el punto de venta.`)
+    throw new BadRequestError(`La forma de pago "${tender.name}" está desactivada. Refresca las formas de pago en el punto de venta.`)
   }
   // hz:8ad87344:D2 (founder: «a»): esconderlo del punto de venta no sube la revisión, así que un POS con la lista vieja lo seguía
   // registrando. Todo cobro en vivo que llega aquí lo manda el POS (Cobrar, el Cambio; la terminal no acepta tipos y el panel no
   // pasa por aquí); la venta sin red ya ocurrió y se honra, como con `active`.
   if (mode === 'online' && tender.showOnPos === false) {
     throw new BadRequestError(
-      `El tipo de pago "${tender.name}" ya no está disponible en el punto de venta. Refresca los tipos de pago y elige otro.`,
+      `La forma de pago "${tender.name}" ya no está disponible en el punto de venta. Refresca las formas de pago y elige otra.`,
     )
   }
 
@@ -489,7 +508,7 @@ export async function resolveTenderForCharge(
   // exista, el reducer no acepta tenders — ver sync.mobile.service.)
   if (mode === 'online' && tender.revision !== expectedRevision) {
     throw new BadRequestError(
-      `El tipo de pago "${tender.name}" cambió (versión ${expectedRevision} → ${tender.revision}). Refresca los tipos de pago en el punto de venta e intenta de nuevo.`,
+      `La forma de pago "${tender.name}" cambió (versión ${expectedRevision} → ${tender.revision}). Refresca las formas de pago en el punto de venta e intenta de nuevo.`,
     )
   }
 
@@ -500,7 +519,7 @@ export async function resolveTenderForCharge(
     // Referencia fabricada o de otro venue: NO se adivina con la revisión vigente,
     // porque eso aplicaría una comisión que el cajero nunca vio.
     throw new BadRequestError(
-      `El tipo de pago cambió o no existe la versión ${expectedRevision}. Refresca los tipos de pago en el punto de venta e intenta de nuevo.`,
+      `La forma de pago cambió o no existe la versión ${expectedRevision}. Refresca las formas de pago en el punto de venta e intenta de nuevo.`,
     )
   }
 
@@ -586,7 +605,8 @@ export async function getTenderCommissionsReport(
     tenderTypeId: { not: null },
     status: 'COMPLETED' as const,
     createdAt: { gte: from, lte: to },
-    AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+    // hz:fa9494ad:D14: «Pagado en línea» y su reverso tampoco son un tipo de pago del día: lo pagó la clienta al reservar.
+    AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
   }
   // 🔴 `{ not: 'REFUND' }`, NO `'REGULAR'`: la venta rápida del mostrador se guarda como
   // `FAST`, y es justo donde más se usan los tipos propios. Filtrar por REGULAR mostraba

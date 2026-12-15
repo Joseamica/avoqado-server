@@ -346,6 +346,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   publish_hybrid_campaign: 'write',
   publish_plan_offer: 'write',
   purchase_order_detail: 'read',
+  close_purchase_order_remaining: 'write',
   resend_purchase_order_email: 'write',
   quarantine_batch: 'write',
   quote_hybrid_purchase: 'write',
@@ -358,6 +359,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   collect_sims_from_supervisor: 'write',
   receipt_layout: 'read',
   service_courses: 'read',
+  reactivate_seat_cap_suspended_users: 'write',
   receive_inter_venue_transfer: 'write',
   recent_orders: 'read',
   record_manual_payment: 'write',
@@ -711,6 +713,9 @@ export function configureToolCatalog(server: McpServer, scope: McpScope, profile
             'expectedLastProductions',
             // Precio de un proveedor (`set_supplier_price`, hz:b3f543f2:D2, Codex r1 #1): se cambia la tarifa que se VIO.
             'expectedPricingId',
+            // «Volver a activarlas» (`reactivate_seat_cap_suspended_users`, hz:4f44541a:D13, Codex c3 #2): vuelven SÓLO las personas
+            // que la vista previa nombró, aunque después se libere más lugar. Sólo esa herramienta lo devuelve arriba.
+            'staffVenueIds',
           ]) {
             // `null` es un valor que se VIO (sin cartilla): esos campos se atan por presencia. Los demás siguen con `!= null`, para
             // no atar un `null` que el esquema de otra herramienta no acepta.

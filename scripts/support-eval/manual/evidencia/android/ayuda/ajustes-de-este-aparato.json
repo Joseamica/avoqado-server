@@ -1,0 +1,143 @@
+{
+  "pagina": "android/ayuda/ajustes-de-este-aparato",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d",
+  "version": "2.25.80",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 834,
+      "cita": "label = \"Ajustes\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 20,
+      "cita": "ESTE_APARATO(\"Este aparato\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt",
+      "linea": 18,
+      "cita": "HARDWARE(GrupoDelPanel.OPERACION.titulo),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 280,
+      "cita": "titulo = \"Aspecto\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/PreferenciasDelAparato.kt",
+      "linea": 17,
+      "cita": "SISTEMA(\"Como el sistema\"), CLARO(\"Claro\"), OSCURO(\"Oscuro\")"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 290,
+      "cita": "titulo = \"Lado del carrito\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/LadoDelCarrito.kt",
+      "linea": 23,
+      "cita": "carritoALaIzquierda) LayoutDirection.Rtl else LayoutDirection.Ltr"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 300,
+      "cita": "titulo = \"Sonidos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 36,
+      "cita": "const val SONAR = \"Sonar si no se cobra la tarjeta\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 296,
+      "cita": ".takeIf { ctx.esTablet },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SonidoDeNoCobro.kt",
+      "linea": 24,
+      "cita": "if (!preferencias.ajustes.value.sonarSiNoSeCobra) return"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 310,
+      "cita": "titulo = \"Escáner con la cámara\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 38,
+      "cita": "const val ESCANER = \"Abrir el escáner con la cámara\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
+      "linea": 84,
+      "cita": "manualTitle: String = \"Escanea con pistola o escribe el código\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
+      "linea": 360,
+      "cita": "{ Text(\"Usar cámara\") }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/scanner/BarcodeScannerView.kt",
+      "linea": 73,
+      "cita": "lectorIntegrado -> ArranqueDelEscaner.LECTOR_INTEGRADO"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/PaginasDelAparato.kt",
+      "linea": 32,
+      "cita": "const val NO_SE_GUARDO = \"No se pudo guardar en este aparato. Revisa que tenga espacio libre y vuelve a intentarlo.\""
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG del laboratorio del Alien (tablet)",
+    "version": "2.25.79-dev, copia de QA com.avoqado.pos.algoqa compilada en 55278caea (rama feat/ajustes-rapidos-aparato), contra el SERVIDOR local del 3000",
+    "apkSha256": "1c5a99dbb225b52e714c490dee622029c3f3df521f095b2b113481f6070dddf4",
+    "fecha": "2026-12-14",
+    "fotos": [
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/57-samsung-a-cinco-toques-izquierda.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/59-samsung-a-sonido-tras-2-y-3-toques.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/60-samsung-a-cobrar-carrito-izquierda.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/61-samsung-a-escaner-pagina.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/63-samsung-a-cambio-escaner-sin-camara.png",
+      "docs/audit/2026-12-13-ajustes-del-pos-rapido/aparato/67-samsung-a-aspecto-claro.png"
+    ],
+    "filasCreadas": [
+      "Una venta en efectivo de $25.00 en la sucursal de QA de la base local (ORD-0000000000132), para abrir «Cambio»"
+    ]
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

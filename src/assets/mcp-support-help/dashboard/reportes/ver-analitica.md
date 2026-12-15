@@ -42,14 +42,14 @@ Antes de sacar conclusiones, revisa que el rango de fechas y la sucursal sean co
 4. Revisa **Ventas netas**, **Ventas brutas**, **Transacciones**, **Venta media** y sus variaciones contra el período anterior.
 5. Identifica picos, caídas o patrones que necesiten seguimiento.
 6. Para comparar por hora, día, semana o mes, abre **Reportes > Resumen de Ventas** (la comparación de periodos depende de tu plan: https://avoqado.io/pricing).
-7. Cruza hallazgos con **Ventas > Pedidos**.
+7. Cruza hallazgos con **Ventas > Historial de ventas**.
 8. Usa las gráficas para decidir dónde investigar, no como única fuente de conciliación.
 
 ## Problemas frecuentes
 
 Si buscas **Analítica** o **Gráficas (Home)** en el menú y no aparecen, es normal: ya no se usan. Abre **Inicio** para ver cómo vas contra el período anterior, o **Reportes > Resumen de Ventas**.
 
-Si las gráficas no cargan, revisa permisos y rango de fechas. Si un número no coincide con ventas del día, confirma si la métrica usa ventas netas, brutas o total cobrado. Si hay una caída inesperada, compara contra pedidos, pagos, horarios y cambios de menú antes de asumir un error.
+Si las gráficas no cargan, revisa permisos y rango de fechas. Si un número no coincide con ventas del día, confirma si la métrica usa ventas netas, brutas o total cobrado. Si hay una caída inesperada, compara contra el historial de ventas, pagos, horarios y cambios de menú antes de asumir un error.
 
 Para decisiones comerciales, compara al menos dos periodos similares antes de cambiar precios, horarios o promociones.
 

@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.53
 sourceRepo: avoqado-android
-sourceRef: 78e5372f37ed7791d86fc1fe621d4a073e5a09ff
+sourceRef: 6eff35a3f7f15b01f03394eaac2589673478b337
 deviceTested: 2026-11-25
 keywords:
   - cambiar destino de la tarjeta
@@ -21,7 +21,7 @@ keywords:
 
 ## Antes de empezar
 
-Es en la pantalla *Tarjetas de regalo* de la venta (al terminar de cobrarla, toca *Entregar tarjeta de regalo*; o en *Más* › *Pedidos*, abre la venta pagada que dice *Tarjetas de regalo*). *Cambiar destino* pide el permiso de administrar tarjetas de regalo (de fábrica, gerente, administrador y dueño). Repone el código: el de antes deja de servir.
+Es en la pantalla *Tarjetas de regalo* de la venta (al terminar de cobrarla, toca *Entregar tarjeta de regalo*; o en *Más* › *Cuentas*, abre la venta pagada que dice *Tarjetas de regalo*). *Cambiar destino* pide el permiso de administrar tarjetas de regalo (de fábrica, gerente, administrador y dueño). Repone el código: el de antes deja de servir.
 
 ## Pasos
 

@@ -1,20 +1,77 @@
 import prisma from '@/utils/prismaClient'
-import { StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import { upsertVenueAssignment } from '@/services/superadmin/staff.superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { isDeadlockError } from '@/utils/serializableRetry'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
-import { BadRequestError, ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { pinQueConserva, type KeepsPin } from '@/services/organization-dashboard/pinQueConserva'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 
 export interface VenueAccessGrant {
   staffId: string
   role: StaffRole
   pin?: string
+  /** La pantalla prometió «Conserva su PIN»: si al guardar ya no hay uno, se rechaza en vez de dar el acceso sin PIN. */
+  keepPin?: boolean
+  /** Interno: nombre de quien conserva su PIN (no lo escribió quien da el acceso). Para decir de quién es si choca (hz:c2c36bfb:D1). */
+  conservaElPinDe?: string
 }
+
+/** Completa el lote con lo leído DENTRO de la transacción, antes de escribir. Se repite si la transacción se repite. */
+export type PrepararAccesos = (tx: Prisma.TransactionClient, grants: VenueAccessGrant[]) => Promise<VenueAccessGrant[]>
 
 export interface GrantResult {
   staffId: string
   role: StaffRole
   pin: string | null
+}
+
+/**
+ * Una transacción con todas las asignaciones, con la red de «Dar acceso» (D8) y de «Asignar a sucursal» del SUPERADMIN (D11).
+ * Devuelve quién soltó el PIN de cada persona (bajas conservan su ficha y, antes, su PIN; la llave única (venueId, pin) las cuenta).
+ */
+export async function upsertAssignmentsAtomically(
+  venueId: string,
+  grants: VenueAccessGrant[],
+  preparar?: PrepararAccesos,
+): Promise<Map<string, string>> {
+  const freedPinByStaffId = new Map<string, string>()
+  const otorgar = () =>
+    prisma.$transaction(async tx => {
+      freedPinByStaffId.clear()
+      for (const g of preparar ? await preparar(tx, grants) : grants) {
+        const result = await upsertVenueAssignment(tx, g.staffId, venueId, g.role, g.pin).catch(error => {
+          throw g.conservaElPinDe && error instanceof ConflictError
+            ? new ConflictError(`El PIN de ${g.conservaElPinDe} ya lo usa otra persona en esta sucursal. Escríbele uno nuevo.`)
+            : error
+        })
+        if (result?.freedPin) {
+          freedPinByStaffId.set(g.staffId, result.freedPin.staffId)
+        }
+      }
+    })
+  // Doble clic (dos POST a la vez): los dos leen «no existe» y el segundo choca con una llave única de la ficha al crearla (P2002,
+  // antes un 500). Visto en la base: la del PIN en la sucursal (venueId, pin), que el upsert no cubre; puede ser también la de
+  // persona + sucursal. Se repite UNA vez la transacción entera: ya encuentra la ficha y la actualiza, igual que un segundo clic
+  // después del primero; si el PIN lo tomó otra persona, la revisión de arriba da su 409. Si vuelve a chocar, 409 con un motivo
+  // que el panel pinta tal cual (hz:4f44541a:D8). Igual con un bloqueo mutuo (40P01: dos lotes con las mismas personas en orden
+  // distinto, Codex r1 #1). El plazo vencido (P2028: un lote esperó al otro, o no hubo conexión a tiempo) NO se repite: pudo
+  // vencer con el COMMIT ya hecho y repetir agrega carga cuando ya falta (Codex r3 #3 y #4); se dice tal cual, sin 500.
+  const codigo = (e: unknown) => (e as { code?: unknown } | null)?.code
+  const esChoque = (e: unknown) => codigo(e) === 'P2002' || isDeadlockError(e)
+  const sinPlazo = (e: unknown) =>
+    codigo(e) === 'P2028'
+      ? new ServiceUnavailableError('No se pudo guardar a tiempo. Revisa la lista antes de volver a intentar: puede que sí haya quedado.')
+      : e
+  await otorgar().catch(async error => {
+    if (!esChoque(error)) throw sinPlazo(error)
+    await otorgar().catch(otraVez => {
+      throw esChoque(otraVez)
+        ? new ConflictError('Alguien más cambió este acceso al mismo tiempo. Revisa la lista y vuelve a intentarlo.')
+        : sinPlazo(otraVez)
+    })
+  })
+  return freedPinByStaffId
 }
 
 /**
@@ -29,7 +86,12 @@ export interface GrantResult {
  * the standalone "Dar acceso a una persona" action. Each upsert independently
  * re-checks staff ∈ org + PIN uniqueness (see upsertVenueAssignment).
  */
-export async function grantVenueAccessBatch(venueId: string, grants: VenueAccessGrant[], actor: TerminalActor): Promise<GrantResult[]> {
+export async function grantVenueAccessBatch(
+  venueId: string,
+  grants: VenueAccessGrant[],
+  actor: TerminalActor,
+  preparar?: PrepararAccesos,
+): Promise<GrantResult[]> {
   if (grants.length === 0) {
     throw new BadRequestError('Selecciona al menos una persona')
   }
@@ -44,18 +106,18 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
     throw new BadRequestError('Dos personas tienen el mismo PIN. Cada PIN debe ser distinto.')
   }
 
-  // A grant may free a PIN still held by a DEACTIVATED row (bajas keep their row and,
-  // historically, their PIN — the DB unique (venueId, pin) counts them). Track who got
-  // freed so the audit trail says it explicitly.
-  const freedPinByStaffId = new Map<string, string>()
-  await prisma.$transaction(async tx => {
-    for (const g of grants) {
-      const result = await upsertVenueAssignment(tx, g.staffId, venueId, g.role, g.pin)
-      if (result?.freedPin) {
-        freedPinByStaffId.set(g.staffId, result.freedPin.staffId)
-      }
-    }
-  })
+  const conservaron = new Set<string>()
+  const freedPinByStaffId = await upsertAssignmentsAtomically(
+    venueId,
+    grants,
+    preparar &&
+      (async (tx, lote) => {
+        const listos = await preparar(tx, lote)
+        conservaron.clear()
+        listos.forEach(g => g.conservaElPinDe && conservaron.add(g.staffId))
+        return listos
+      }),
+  )
 
   for (const g of grants) {
     const freedPinFromStaffId = freedPinByStaffId.get(g.staffId)
@@ -65,7 +127,13 @@ export async function grantVenueAccessBatch(venueId: string, grants: VenueAccess
       action: 'STAFF_VENUE_ACCESS_GRANTED',
       entity: 'StaffVenue',
       entityId: g.staffId,
-      data: { grantedStaffId: g.staffId, role: g.role, viaPin: !!g.pin, ...(freedPinFromStaffId ? { freedPinFromStaffId } : {}) },
+      data: {
+        grantedStaffId: g.staffId,
+        role: g.role,
+        viaPin: !!g.pin,
+        ...(conservaron.has(g.staffId) ? { pinKept: true } : {}),
+        ...(freedPinFromStaffId ? { freedPinFromStaffId } : {}),
+      },
       ipAddress: actor.ipAddress,
       userAgent: actor.userAgent,
     })
@@ -82,7 +150,10 @@ export interface AccessCandidate {
   currentRoleAtSource: StaffRole | null
   alreadyAtDestination: boolean
   currentRoleAtDestination: StaffRole | null
+  /** Sólo el asistente del superadmin. La dueña recibe siempre null: el PIN de otra persona no se ve sin «Mostrar» (hz:c2c36bfb:D1). */
   suggestedPin: string | null
+  /** Sólo para la dueña: si al dar acceso sin escribir un PIN la persona conserva el suyo. */
+  keepsPin?: KeepsPin
   rolesHeld: StaffRole[]
 }
 
@@ -138,7 +209,14 @@ export async function listVenueAccessCandidates(
             ...(sourceVenueId ? [{ venueId: sourceVenueId }] : []),
           ],
         },
-        select: { venueId: true, role: true, pin: true, active: true, venue: { select: { organizationId: true } } },
+        select: {
+          venueId: true,
+          role: true,
+          pin: true,
+          active: true,
+          deactivatedBySeatCap: true,
+          venue: { select: { organizationId: true } },
+        },
       },
     },
     orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
@@ -163,7 +241,18 @@ export async function listVenueAccessCandidates(
       alreadyAtDestination: !!destRow,
       // El puesto del destino se precarga sólo si la sucursal sigue siendo de esta organización (Codex r3 #1).
       currentRoleAtDestination: destRow && destRow.venue?.organizationId === venue.organizationId ? destRow.role : null,
-      suggestedPin: sourceRow?.pin ?? mostCommon(pins),
+      ...(ancla
+        ? {
+            suggestedPin: null,
+            keepsPin: pinQueConserva(
+              s.venues
+                .filter(v => v.venue?.organizationId === venue.organizationId)
+                .map(v => ({ ...v, suspendida: v.deactivatedBySeatCap })),
+              destVenueId,
+              sourceVenueId,
+            ).keepsPin,
+          }
+        : { suggestedPin: sourceRow?.pin ?? mostCommon(pins) }),
       rolesHeld: [...new Set(deEstaOrg.map(v => v.role))],
     }
   })

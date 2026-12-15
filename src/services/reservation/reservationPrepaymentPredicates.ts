@@ -1,0 +1,55 @@
+// src/services/reservation/reservationPrepaymentPredicates.ts
+/**
+ * Predicados PUROS del medio de sistema «Pagado en línea» (hz:fa9494ad:D14), sin un solo import: los usan módulos que no pueden
+ * cargar Prisma al cargarse (misma razón que `giftCardPredicados`).
+ */
+
+/** ¿El medio es el de sistema «Pagado en línea» (`systemKind = RESERVATION_PREPAYMENT`)? */
+export function isReservationPrepaymentTenderKind(systemKind: string | null | undefined): boolean {
+  return systemKind === 'RESERVATION_PREPAYMENT'
+}
+
+/**
+ * Los pagos sin el reverso de «Deshacer llegada» (un REFUND con el medio «Pagado en línea»): no le regresó dinero a nadie (el anticipo
+ * vuelve a la reserva), así que no cuenta como devolución en `refundState`/`refundedAmount`. Una devolución real sigue. Una sola regla
+ * para el MCP (`find_order`, órdenes recientes) y el panel (detalle y lista de cuentas); quien la use debe leer `tenderType.systemKind`.
+ */
+export const sinReversoDelAnticipo = <P extends { type: string | null; tenderType?: { systemKind: string | null } | null }>(
+  pagos: readonly P[],
+): P[] => pagos.filter(p => !(p.type === 'REFUND' && isReservationPrepaymentTenderKind(p.tenderType?.systemKind)))
+
+/** Lo que ve quien intenta devolver, mover o cobrar con ese pago desde la caja, la terminal, el panel o el MCP. */
+export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
+  'Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.'
+
+/**
+ * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe y sin devolución pedida, hecha o
+ * fallida. Una sola regla para quien abre la cuenta (la llegada) y para quien no debe abrirla por otro lado (la venta del POS).
+ */
+export function reservaTraeAnticipoPorAplicar(reserva: {
+  depositStatus: string | null
+  depositAmount: { toString(): string } | number | null
+  refundStatus: string | null
+}): boolean {
+  return reserva.depositStatus === 'PAID' && reserva.refundStatus === null && Number(reserva.depositAmount ?? 0) > 0
+}
+
+/** Prefijo de la llave del reverso que «Deshacer llegada» escribe sobre el anticipo de la cuenta (+ id de la cuenta). La lee el
+ *  detector de anticipos sin aplicar de la bandeja de casos: si cambia aquí, cambia en los dos. */
+export const PREFIJO_DEL_DESHACER_DEL_ANTICIPO = 'resdep-undo:'
+
+/**
+ * hz:fa9494ad:D14 (Codex c4 #2): filtro de `Order` para «¿ya hubo cuenta en ESTA llegada?». La cuenta que «Deshacer llegada» anuló
+ * (lleva su reverso) es de una llegada anterior: no cuenta, y el reintento de la llegada vigente sí abre la suya. Una cuenta que el
+ * negocio canceló después sigue contando (no se reabre).
+ */
+export const whereCuentaNoAnuladaPorElDeshacer = (venueId: string) => ({
+  payments: { none: { venueId, idempotencyKey: { startsWith: PREFIJO_DEL_DESHACER_DEL_ANTICIPO } } },
+})
+
+export const MENSAJE_LA_RESERVA_TRAE_ANTICIPO =
+  'Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.'
+export const RESERVATION_PREPAYMENT_NEEDS_CHECK_IN = 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN'
+
+export const RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION = 'RESERVATION_PREPAYMENT_REFUND_VIA_RESERVATION'
+export const RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED = 'RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED'

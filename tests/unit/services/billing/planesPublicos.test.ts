@@ -124,9 +124,10 @@ describe('planesPublicos', () => {
 
 describe('A7: planes libres en la respuesta pública', () => {
   // La huella (sha256) del JSON de hoy, tomada con el código de antes de A7: con la v1 la respuesta no cambia ni un byte.
+  // Se volvió a tomar en hz:abdd85a0:D2 (fase 2): CASH_RECONCILIATION se llama «Conteo de efectivo en cada corte», como en el panel.
   const huella = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex')
-  const HUELLA_DEL_RESPALDO = 'e40b5a229c52c7fb235be86cd29b4b6115f4915089c503241ffc09e2465e4046'
-  const HUELLA_DE_LA_V1_DEL_EDITOR = 'fda30bc220a49d92689a0da3c81b08caf878f5cb11a05af5812a81a8a941421c'
+  const HUELLA_DEL_RESPALDO = 'd34bd8fda7907c8822ac6e686b25be6b54fb11c2b33e4ef93658f4fa135a50d7'
+  const HUELLA_DE_LA_V1_DEL_EDITOR = '07de45e02fcf1324269869e23417a4e1230975881cc16683e46056e1565bf7c1'
 
   it('🔴 con la v1 (o sin versiones) la respuesta es idéntica byte a byte a la de hoy, y no trae `planes`', async () => {
     const respaldo = await planesPublicos()

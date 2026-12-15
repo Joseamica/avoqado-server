@@ -1,3 +1,10 @@
+import {
+  isReservationPrepaymentTenderKind,
+  sinReversoDelAnticipo,
+  MENSAJE_LA_RESERVA_TRAE_ANTICIPO,
+  RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
+  reservaTraeAnticipoPorAplicar,
+} from '@/services/reservation/reservationPrepaymentPredicates'
 import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
@@ -738,6 +745,8 @@ export interface OrderDetailResponse {
     total: number
     /** Venta por peso: kilos pesados (unitPrice = precio por kg). Null on normal lines. */
     weightQuantity: number | null
+    /** hz:a5bfa5e4:D6 (aditivo): categoría vigente del producto (la del ruteo de la comanda). null = importe libre. */
+    categoryId?: string | null
     notes: string | null
     modifiers: Array<{
       id: string
@@ -769,6 +778,8 @@ export interface OrderDetailResponse {
     processedBy: string | null
     /** 1b Q28 (aditivo): el cobro es saldo de tarjeta de regalo (las apps lo nombran «Tarjeta de regalo»). */
     esSaldoDeTarjeta?: boolean
+    /** hz:89bb2e77:D1 (aditivo): el nombre de la forma de pago del negocio («Vales»), como en Ventas; null = basta con `method`. */
+    tenderLabel?: string | null
   }>
   /**
    * Promociones vendidas en esta cuenta — ADITIVO (2026-08-18).
@@ -810,10 +821,21 @@ export interface OrderDetailResponse {
   refundedAmount: number
   /** 1b S-1, Q27, Q49 (aditivos): los mismos de `OrderSummaryResponse`. */
   esCuentaDeTarjetas?: boolean
+  /**
+   * hz:fa9494ad:D14, aditivo: lo «Pagado en línea» al reservar que esta cuenta trae aplicado, en CENTAVOS (0 si no trae o si la llegada se
+   * deshizo). Ese pago NO viaja en `payments`: la caja instalada sólo ofrece «Cobrar» si ahí no hay ningún COMPLETED, y el saldo
+   * (`preBillBalance`) ya lo descuenta. No se devuelve ni se cobra desde la caja.
+   */
+  pagadoEnLineaCents?: number
   cobrosConSaldo?: number
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
   payLater?: boolean | null
+  /**
+   * hz:a5bfa5e4:D6 (aditivo): `Order.externalId`. Una venta que nació de un abono con saldo trae `giftpay:<llave>`: la caja que la deja
+   * pagada manda su comanda con el folio que arma este SERVIDOR al liquidar (`sale:<externalId>`).
+   */
+  externalId?: string | null
 }
 
 /**
@@ -827,6 +849,18 @@ function cobrosConSaldoVivos(
   if (orden.status === 'CANCELLED') return 0
   return pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind)).length
 }
+
+/**
+ * hz:89bb2e77:D1: cómo se llama la forma de pago en el ticket del cliente. Manda el nombre del catálogo. Sin catálogo, el POS guarda la
+ * tarjeta de otra terminal como `OTHER` con este `externalSource`: sale con el texto de su botón. Cualquier otro `externalSource` es texto
+ * interno («Conciliación turno noche») o un código (`UBER_EATS`, `DASHBOARD_MANUAL`) y no va al papel (Codex r6 #2).
+ */
+const nombreDelPago = (p: { method: string; tenderLabel?: string | null; externalSource?: string | null }): string | null =>
+  p.tenderLabel?.trim() || (p.method === 'OTHER' && p.externalSource === 'Tarjeta (terminal externa)' ? 'Tarjeta (otra terminal)' : null)
+
+/** hz:fa9494ad:D14: ¿el pago es el anticipo «Pagado en línea» de la reserva (o su reverso de «Deshacer llegada»)? */
+const esAnticipoEnLinea = (p: { tenderType?: { systemKind: string | null } | null }): boolean =>
+  isReservationPrepaymentTenderKind(p.tenderType?.systemKind)
 
 // MARK: - Service Functions
 
@@ -928,7 +962,8 @@ export async function listOrders(venueId: string, input: ListOrdersInput) {
   const data: OrderSummaryResponse[] = orders.map((order: any) => {
     // Mismo resumen que usan los cuatro canales de cobro: una sola definición de
     // "cuánto se devolvió" para que la lista no pueda contradecir al detalle.
-    const refunds = summarizeRefunds(order.payments ?? [])
+    // hz:fa9494ad:D14 (c3 #5): el reverso de «Deshacer llegada» no es una devolución (el saldo de abajo sí cuenta todas las filas).
+    const refunds = summarizeRefunds(sinReversoDelAnticipo<any>(order.payments ?? []))
     return {
       id: order.id,
       orderNumber: order.orderNumber,
@@ -1297,7 +1332,7 @@ async function juzgarDescuentoDeCuentaEnTx(
   }
   if (yaUsado) {
     throw new ForbiddenError(
-      'El código del gerente para este descuento ya se usó en otra venta (también si se anuló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
+      'El código del gerente para este descuento ya se usó en otra venta (también si se canceló). Quita el descuento y vuelve a ponerlo para que el gerente lo autorice otra vez.',
       DESCUENTO_DE_CUENTA_SIN_AUTORIZACION,
     )
   }
@@ -2178,8 +2213,12 @@ export async function prepararVentaDeMostrador(
   if (input.reservationId) {
     const reservation = await prisma.reservation.findFirst({
       where: { id: input.reservationId, venueId },
-      select: { id: true },
+      select: { id: true, depositStatus: true, depositAmount: true, refundStatus: true },
     })
+    // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre sólo su llegada, que lo aplica. Creada aquí,
+    // «Llegó» la devolvería con el total completo.
+    if (reservation && reservaTraeAnticipoPorAplicar(reservation))
+      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
     if (reservation) {
       linkedReservationId = reservation.id
     } else {
@@ -2317,6 +2356,18 @@ export async function crearVentaDeMostradorEnTx(
     if (existente) return { existente }
     // D9: si el POS ya devolvió esta venta a «Carritos guardados» (cerró su llave), la cuenta no nace.
     await rechazarSiLaLlaveSeCerroEnTx(tx, venueId, externalId)
+  }
+  // hz:fa9494ad:D14 (Codex c2 #1): el anticipo se vuelve a leer bajo el MISMO candado de la fila de la reserva que toman su pago
+  // (`registrarCobroDelDeposito`), la llegada y «Deshacer llegada», antes que la mesa (como la llegada). La lectura de afuera pudo
+  // verlo pendiente y pagarse después: aquí, o se ve pagado (409) o el pago espera a que esta cuenta exista.
+  if (linkedReservationId) {
+    await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${linkedReservationId} AND "venueId" = ${venueId} FOR UPDATE`
+    const reserva = await tx.reservation.findFirst({
+      where: { id: linkedReservationId, venueId },
+      select: { depositStatus: true, depositAmount: true, refundStatus: true },
+    })
+    if (reserva && reservaTraeAnticipoPorAplicar(reserva))
+      throw new ConflictError(MENSAJE_LA_RESERVA_TRAE_ANTICIPO, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN)
   }
   // 🔴 D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 aprueba sólo si sigue ACTIVO, y queda tomado hasta confirmar (como en
   // Mesas). En línea, 403; de la cola nunca se rechaza: entra como «sin aprobación» (D4 r5), sin su firma.
@@ -3439,6 +3490,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
               id: true,
               name: true,
               price: true,
+              categoryId: true,
             },
           },
           modifiers: {
@@ -3468,6 +3520,9 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
           reopenedTipAmount: true,
           // 1b Q27/Q28: qué cobro es saldo de tarjeta.
           tenderType: { select: { systemKind: true } },
+          // hz:89bb2e77:D1: el nombre de la forma de pago, para el ticket final.
+          tenderLabel: true,
+          externalSource: true,
           // Rappi 2b: lo cobrado por cuenta de Rappi (sólo alimenta `deliveryCashBreakdown`; no se serializa en `payments[]`).
           thirdPartyCashAmount: true,
           processedBy: {
@@ -3592,6 +3647,9 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       // Venta por peso: kilos pesados (unitPrice = precio por kg) — the POS
       // check panel / reprint shows "0.435 kg × $420.00/kg". Null on normal lines.
       weightQuantity: item.weightQuantity != null ? Number(item.weightQuantity) : null,
+      // hz:a5bfa5e4:D6 (aditivo): la categoría VIGENTE del producto, la misma con que este SERVIDOR rutea la comanda. La caja que arma
+      // la comanda de una cuenta guardada la usa en vez de la de su catálogo (puede ir atrasado o vacío). null = importe libre.
+      categoryId: item.product?.categoryId ?? null,
       notes: item.notes || null,
       modifiers: item.modifiers || [],
       // TABLE_SERVICE check panel (modelo Square): el POS agrupa los enviados
@@ -3609,7 +3667,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
     })),
-    payments: (flattenedOrder.payments || []).map((p: any) => ({
+    payments: (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)).map((p: any) => ({
       id: p.id,
       amount: Number(p.amount),
       tipAmount: Number(p.tipAmount),
@@ -3618,6 +3676,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       createdAt: p.createdAt,
       processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
       esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+      tenderLabel: nombreDelPago(p),
     })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
@@ -3638,10 +3697,16 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     refundedAmount: Number(balance.refundedAmount),
     esCuentaDeTarjetas: tieneRenglonDeTarjeta(flattenedOrder.items),
     cobrosConSaldo: cobrosConSaldoVivos(flattenedOrder, flattenedOrder.payments || []),
+    // hz:fa9494ad:D14: el anticipo y su reverso (importe negativo) se netean; deshecha la llegada, queda en 0.
+    pagadoEnLineaCents: Math.max(
+      0,
+      completados.filter(esAnticipoEnLinea).reduce((suma: number, p: any) => suma + pesosToCents(Number(p.amount)), 0),
+    ),
     esDeMesa: flattenedOrder.tableId != null,
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
+    externalId: flattenedOrder.externalId ?? null,
   }
 }
 
@@ -6533,7 +6598,7 @@ export async function registrarAbonoEnTx(
   }
 
   if (resolvedTender && !resolvedTender.tenderCaptureTip && tipDecimal > 0) {
-    throw new BadRequestError(`El tipo de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
+    throw new BadRequestError(`La forma de pago "${resolvedTender.tenderLabel}" no acepta propina.`)
   }
   // Redondeo de efectivo: si el servidor recortó el cobro (otro aparato abonó en el mismo instante), el cajón recibe lo retenido + r,
   // nunca menos de 0; el `r` que se guarda es ése (asiento, cortes y conciliación leen la misma cifra).
@@ -8359,8 +8424,10 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput
-  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
+export interface PayGiftCardOnNewOrderInput extends Omit<
+  CreateOrderInput,
+  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
+> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion
@@ -9596,6 +9663,12 @@ export async function cancelOrderInTransaction(
   await opcionesDeGuardia?.comprobarBajoElCandado?.(tx)
   // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
   if (opcionesDeGuardia?.esperado) await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
+  // hz:95925cb6:D1: la misma anulación otra vez (respuesta perdida; la app, la TPV o la cola la repiten). Corre todo lo que REPARA y es
+  // idempotente (comandas que volvieron a cocina, la mesa que aún la señala, vales, canjes, sobres, Rappi y el cobro vivo siguen con
+  // su guarda), pero no reescribe la cuenta (ni pisa su motivo) y `publishCancelledOrder` no repite su bitácora, sus referidos ni su
+  // ORDER_UPDATED. Quien quiere el 409 lo pide con `rechazarYaCancelada` (el panel, la limpieza).
+  const anterior = scope.orders.find(o => o.id === orderId)
+  const yaEstabaCancelada = anterior?.status === 'CANCELLED' || anterior?.status === 'DELETED'
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
@@ -9604,14 +9677,19 @@ export async function cancelOrderInTransaction(
   // 🔴 LEALTAD (hz:a8104ac8:D1): el premio de sellos y los puntos canjeados vuelven al cliente, como al quitar el descuento.
   // S9: en una cuenta de folio, sus beneficios regresan y su fila queda como cortesía (`publishCancelledOrder` despierta el pase).
   const canjes = await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId, orderId, staffId: performedBy, camino: 'cancelOrder' })
-  const removed = await tx.order.update({
-    where: { id: orderId },
-    // hz:e82938e1:D38: la anulación ya retiró las comandas (arriba); la marca de «por mandar a cocina» se va con ella. Si se quedaba y el
-    // dinero ya capturado reabría la cuenta antes del barrido (cada minuto), el barrido armaba la comanda de una cancelada reabierta, y
-    // la regla S1 dice que no vuelve a la cocina. Un folio de la tienda que revive la vuelve a poner él (`revivirFolioSaldadoEnTx`).
-    data: { status: 'CANCELLED', kitchenPendingAt: null, ...(reason ? { specialRequests: `Cancelada: ${reason}` } : {}) },
-    select: { tableId: true },
-  })
+  // La marca de «por mandar a cocina» sí se limpia si quedó puesta (p. ej. una cuenta unida a otra con su ronda pendiente, D38).
+  if (yaEstabaCancelada)
+    await tx.order.updateMany({ where: { id: orderId, venueId, kitchenPendingAt: { not: null } }, data: { kitchenPendingAt: null } })
+  const removed = yaEstabaCancelada
+    ? { tableId: anterior?.tableId ?? null }
+    : await tx.order.update({
+        where: { id: orderId },
+        // hz:e82938e1:D38: la anulación ya retiró las comandas (arriba); la marca de «por mandar a cocina» se va con ella. Si se quedaba y el
+        // dinero ya capturado reabría la cuenta antes del barrido (cada minuto), el barrido armaba la comanda de una cancelada reabierta, y
+        // la regla S1 dice que no vuelve a la cocina. Un folio de la tienda que revive la vuelve a poner él (`revivirFolioSaldadoEnTx`).
+        data: { status: 'CANCELLED', kitchenPendingAt: null, ...(reason ? { specialRequests: `Cancelada: ${reason}` } : {}) },
+        select: { tableId: true },
+      })
   // Spec § 5.1.8: una cuenta de tarjetas cancelada ANTES de cobrarse deja sus sobres DEACTIVATED sin activarse.
   // Para cualquier otra cuenta es una consulta que no encuentra sobres.
   await desactivarSobresPendientesDeCuentaEnTx(tx, { venueId, orderId, staffId: performedBy ?? null })
@@ -9639,6 +9717,7 @@ export async function cancelOrderInTransaction(
     affectedRefs,
     valesSoltados,
     clientasConPremio: canjes?.clientasConPremio,
+    yaEstabaCancelada,
   }
 }
 
@@ -9646,9 +9725,11 @@ export async function publishCancelledOrder(
   venueId: string,
   // `valesSoltados` es opcional: «Regresar saldo y cancelar» publica una cuenta de tarjetas, que nunca trae vales (Codex r4 #1).
   // `clientasConPremio` (S9) también: quien no anula un folio no lo trae.
-  result: Omit<Awaited<ReturnType<typeof cancelOrderInTransaction>>, 'valesSoltados' | 'clientasConPremio'> & {
+  result: Omit<Awaited<ReturnType<typeof cancelOrderInTransaction>>, 'valesSoltados' | 'clientasConPremio' | 'yaEstabaCancelada'> & {
     valesSoltados?: ValesSoltados | null
     clientasConPremio?: string[]
+    /** hz:95925cb6:D1: opcional, como los dos de arriba («Regresar saldo y cancelar» publica su propia anulación). */
+    yaEstabaCancelada?: boolean
   },
   staffId?: string,
   reason?: string,
@@ -9669,19 +9750,8 @@ export async function publishCancelledOrder(
   } = {},
 ): Promise<void> {
   const { orderId, table } = result
-  logger.info(`✅ [ORDER.MOBILE] Order ${orderId} cancelled`)
-  if (!opciones.sinReferidos) {
-    const { onOrderCancelled } = await import('@/services/referrals/referralRefund.service')
-    await onOrderCancelled({ orderId, venueId })
-  }
   const broadcastingService = socketManager.getBroadcastingService()
-  if (result.hadBoundTable && table) {
-    logger.info(
-      table.currentOrderId
-        ? `✅ [ORDER.MOBILE] Table ${table.number} repointed to sibling check after cancellation`
-        : `✅ [ORDER.MOBILE] Table ${table.number} released after order cancellation`,
-    )
-  } else {
+  const avisarMesasReconciliadas = () => {
     for (const row of result.tables) {
       logger.info(`✅ [TABLE SERVICE] Table ${row.number} reconciled after order removal`)
       if (broadcastingService)
@@ -9695,6 +9765,30 @@ export async function publishCancelledOrder(
           waiter: null,
         })
     }
+  }
+  // hz:95925cb6:D1: ya estaba anulada; su bitácora, sus referidos y su ORDER_UPDATED salieron con la primera anulación. Sólo se avisa
+  // el estado de la mesa que la transacción acaba de reconciliar (la que todavía la señalaba, p. ej. tras «Cancelada» en el panel).
+  // Lo que la repetición sí hizo de nuevo (vales que seguían retenidos, premios que regresaron) deja su constancia, como la primera.
+  if (result.yaEstabaCancelada) {
+    avisarMesasReconciliadas()
+    const { auditarValesSoltados } = await import('./areaTicketV7.mobile.service')
+    auditarValesSoltados({ venueId, orderId, staffId, soltados: result.valesSoltados })
+    despertarPasesTrasCommit(venueId, result.clientasConPremio)
+    return
+  }
+  logger.info(`✅ [ORDER.MOBILE] Order ${orderId} cancelled`)
+  if (!opciones.sinReferidos) {
+    const { onOrderCancelled } = await import('@/services/referrals/referralRefund.service')
+    await onOrderCancelled({ orderId, venueId })
+  }
+  if (result.hadBoundTable && table) {
+    logger.info(
+      table.currentOrderId
+        ? `✅ [ORDER.MOBILE] Table ${table.number} repointed to sibling check after cancellation`
+        : `✅ [ORDER.MOBILE] Table ${table.number} released after order cancellation`,
+    )
+  } else {
+    avisarMesasReconciliadas()
   }
   if (!opciones.bitacoraEnLaTx) {
     const { logAction } = await import('../dashboard/activity-log.service')

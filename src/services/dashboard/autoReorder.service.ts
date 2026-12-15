@@ -11,6 +11,7 @@ import { calcularTotalesPorRenglon, importeDelRenglon, type IvaCompra } from '..
 import { venueStartOfDay } from '../../utils/datetime'
 import { zonaDelCalculo } from '../../utils/sanitizeTimezone'
 import { utcTs } from '../../utils/sqlDates'
+import { salidaCancelada } from '../inventory/costoDelRegreso'
 import { ConcurrencyLimiter } from '../../utils/concurrencyLimiter'
 import { retry } from '../../utils/retry'
 import { isModelLockTimeoutError, isRetryableDbError, isSerializationFailure } from '../../utils/serializableRetry'
@@ -399,7 +400,10 @@ export function findReorderBlockers(
     FROM "PurchaseOrderItem" i
     JOIN "PurchaseOrder" po ON po.id = i."purchaseOrderId"
     WHERE po."venueId" = ${venueId} AND i."rawMaterialId" = ANY(${materialIds}::text[])
-      AND (po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
+      -- Una orden abierta frena sólo un renglón que sigue esperando mercancía, como «ya pedido» (hz:5e629f81:D1): uno completo, uno
+      -- «Dañado»/«No se tramitará» o uno cerrado con «Cerrar lo que falta» ya no va a llegar.
+      AND ((po.status = ANY(${OPEN_PO_STATUSES}::"PurchaseOrderStatus"[])
+          AND i."quantityOrdered" > i."quantityReceived" AND i."receiveStatus" NOT IN ('DAMAGED', 'NOT_PROCESSED'))
         OR (po.status = 'REJECTED' AND po."rejectedAt" >= ${utcTs(cortePorRechazo)}))
       ${excludeOrderId ? Prisma.sql`AND po.id <> ${excludeOrderId}` : Prisma.empty}
     GROUP BY i."rawMaterialId"
@@ -477,12 +481,14 @@ export async function getReorderSuggestions(
   const days30 = Math.max(1, daysFrom(start30))
   const usage = materialIds.length
     ? await db.$queryRaw<{ rawMaterialId: string; used90: Decimal; used30: Decimal | null }[]>`
-        SELECT "rawMaterialId", SUM(ABS(quantity)) AS "used90",
-          SUM(ABS(quantity)) FILTER (WHERE "createdAt" >= ${utcTs(start30)}) AS "used30"
-        FROM "RawMaterialMovement"
-        WHERE "venueId" = ${venueId} AND type = 'USAGE' AND "rawMaterialId" = ANY(${materialIds}::text[])
-          AND "createdAt" BETWEEN ${utcTs(start90)} AND ${utcTs(asOf)}
-        GROUP BY "rawMaterialId"
+        SELECT rmm."rawMaterialId", SUM(ABS(rmm.quantity)) AS "used90",
+          SUM(ABS(rmm.quantity)) FILTER (WHERE rmm."createdAt" >= ${utcTs(start30)}) AS "used30"
+        FROM "RawMaterialMovement" rmm
+        WHERE rmm."venueId" = ${venueId} AND rmm.type = 'USAGE' AND rmm."rawMaterialId" = ANY(${materialIds}::text[])
+          AND rmm."createdAt" BETWEEN ${utcTs(start90)} AND ${utcTs(asOf)}
+          -- Una venta cancelada (su insumo ya regresó) no es demanda: no infla lo que se sugiere pedir (hz:7dc9092c:D6).
+          AND NOT ${salidaCancelada('rmm')}
+        GROUP BY rmm."rawMaterialId"
       `
     : []
   const usageByMaterial = new Map(usage.map(row => [row.rawMaterialId, row]))

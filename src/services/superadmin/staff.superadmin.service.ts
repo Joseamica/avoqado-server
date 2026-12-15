@@ -1,13 +1,15 @@
-import { OrgRole, Prisma, StaffRole } from '@prisma/client'
+import { InvitationStatus, OrgRole, Prisma, StaffRole } from '@prisma/client'
 import { cerrarSesionesDeStaff, revokeAllSessions } from '@/utils/passwordChangeGuard'
 import bcrypt from 'bcryptjs'
 
 import logger from '../../config/logger'
 import prisma from '@/utils/prismaClient'
-import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { mismoCorreo } from '@/utils/mismoNombre'
+import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { logAction } from '../dashboard/activity-log.service'
 import { deleteOrRetainStaffWithH1Provenance } from './staffDeletion.service'
 import { cerrarSesionesNuevasPorCambioDeContrasena } from '@/utils/passwordChangeGuard'
+import { upsertAssignmentsAtomically } from '../dashboard/venue-access.service'
 
 // ===========================================
 // TYPES
@@ -418,28 +420,75 @@ export async function removeFromOrganization(staffId: string, organizationId: st
   }
 
   // Soft delete: deactivate membership and all venue assignments in this org
-  await prisma.$transaction(async tx => {
-    await tx.staffOrganization.update({
-      where: { staffId_organizationId: { staffId, organizationId } },
-      data: { isActive: false, leftAt: new Date() },
-    })
+  const invitacionesCanceladas = await prisma.$transaction(
+    async tx => {
+      // hz:4f44541a:D13: PRIMERO sus invitaciones pendientes de esta organización (como el CRM al sacar del equipo): aceptarlas
+      // la regresaba a la organización. Va antes que la membresía y las fichas, el mismo orden de aceptar una invitación
+      // (la invitación con FOR UPDATE, luego la ficha) y del tope del plan: si la persona la está aceptando en este instante,
+      // esto la espera y las fichas de abajo ya ven la que dejó; si esto va primero, aceptar ve la invitación revocada.
+      const persona = await tx.staff.findUnique({ where: { id: staffId }, select: { email: true } })
+      let invitacionesCanceladas = 0
+      if (persona) {
+        // De esta organización o de una de sus tiendas (una invitación a una tienda que SOPORTE trasladó aquí guarda la
+        // organización de antes); sin importar mayúsculas, sucursal ni puesto (Codex p1 #2 y #3).
+        const candidatas = await tx.invitation.findMany({
+          where: {
+            status: InvitationStatus.PENDING,
+            email: mismoCorreo(persona.email),
+            OR: [{ organizationId }, { venue: { organizationId } }],
+          },
+          select: { id: true, email: true, organizationId: true, permissions: true },
+          take: 500, // ponytail: tope holgado; una persona no junta 500 invitaciones pendientes en una organización
+        })
+        // Prisma escribe «sin importar mayúsculas» como ILIKE, donde «_» y «%» son comodines: aquí se queda sólo su correo
+        // exacto (Codex c2 #1). La de OTRA organización, sólo si aceptarla daría esta tienda: «a todas las tiendas» da las de
+        // su propia organización, no la que se trasladó aquí (Codex c1 #1).
+        const suCorreo = persona.email.toLowerCase()
+        const ids = candidatas
+          .filter(i => i.email.toLowerCase() === suCorreo)
+          .filter(
+            i =>
+              i.organizationId === organizationId || (i.permissions as { inviteToAllVenues?: boolean } | null)?.inviteToAllVenues !== true,
+          )
+          .map(i => i.id)
+        if (ids.length > 0) {
+          // La sentencia aparta cada invitación y vuelve a mirar PENDING: si se está aceptando, espera y ya no la toca.
+          invitacionesCanceladas = (
+            await tx.invitation.updateMany({
+              where: { id: { in: ids }, status: InvitationStatus.PENDING },
+              data: { status: InvitationStatus.REVOKED },
+            })
+          ).count
+        }
+      }
 
-    // Deactivate all venue assignments for venues in this org
-    const orgVenues = await tx.venue.findMany({
-      where: { organizationId },
-      select: { id: true },
-    })
-    const venueIds = orgVenues.map(v => v.id)
-
-    if (venueIds.length > 0) {
-      // pin: null — the PIN goes back to the venue on deactivation; a retained PIN
-      // blocks reuse forever via the @@unique([venueId, pin]) that counts inactive rows.
-      await tx.staffVenue.updateMany({
-        where: { staffId, venueId: { in: venueIds }, active: true },
-        data: { active: false, endDate: new Date(), pin: null },
+      await tx.staffOrganization.update({
+        where: { staffId_organizationId: { staffId, organizationId } },
+        data: { isActive: false, leftAt: new Date() },
       })
-    }
-  })
+
+      // Deactivate all venue assignments for venues in this org
+      const orgVenues = await tx.venue.findMany({
+        where: { organizationId },
+        select: { id: true },
+      })
+      const venueIds = orgVenues.map(v => v.id)
+
+      if (venueIds.length > 0) {
+        // pin: null — the PIN goes back to the venue on deactivation; a retained PIN
+        // blocks reuse forever via the @@unique([venueId, pin]) that counts inactive rows.
+        // También la suspendida por cupo, y se le quita la marca: si no, volver a un plan de pago la prendía (hz:4f44541a:D13).
+        // Su endDate no se mueve: la base conserva la primera fecha de baja (disparador StaffVenue_sella_baja, D19).
+        await tx.staffVenue.updateMany({
+          where: { staffId, venueId: { in: venueIds }, OR: [{ active: true }, { deactivatedBySeatCap: true }] },
+          data: { active: false, endDate: new Date(), pin: null, deactivatedBySeatCap: false },
+        })
+      }
+      return invitacionesCanceladas
+    },
+    // Espera a una aceptación en curso, que tiene hasta 30 s (invitation.service.ts), sin vencer antes (Codex c1 #4).
+    { timeout: 40_000 },
+  )
 
   logger.info(`[STAFF-SUPERADMIN] Removed staff from org`, { staffId, organizationId })
 
@@ -449,7 +498,7 @@ export async function removeFromOrganization(staffId: string, organizationId: st
     action: 'STAFF_ROLE_REMOVED',
     entity: 'Staff',
     entityId: staffId,
-    data: { organizationId, role: membership.role },
+    data: { organizationId, role: membership.role, invitacionesCanceladas },
   })
 
   return getStaffById(staffId)
@@ -520,7 +569,15 @@ export async function upsertVenueAssignment(
       // A deactivated person still holds this PIN (bajas keep the row). Their PIN
       // has no function anymore — free it so the venue can reuse it. Same client/tx
       // as the upsert, so a failure rolls back both.
-      await client.staffVenue.update({ where: { id: pinHolder.id }, data: { pin: null } })
+      // Guarded write (D12): if another request reactivated that row since we read it, it is
+      // an ACTIVE holder now — count 0 → same 409 as when the requests run one after the other.
+      const { count } = await client.staffVenue.updateMany({
+        where: { id: pinHolder.id, active: false, pin },
+        data: { pin: null },
+      })
+      if (count === 0) {
+        throw new ConflictError('Este PIN ya está en uso en esta sucursal')
+      }
       freedPin = { staffVenueId: pinHolder.id, staffId: pinHolder.staffId }
     }
   }
@@ -548,10 +605,29 @@ export async function upsertVenueAssignment(
 }
 
 export async function assignToVenue(staffId: string, venueId: string, role: StaffRole, pin?: string, performedBy?: string) {
-  // Delegates the validation + upsert to the tx-aware helper (passing the global
-  // prisma client; PrismaClient is assignable to Prisma.TransactionClient), then
-  // returns the hydrated staff for the existing superadmin assign route.
-  const { freedPin } = await upsertVenueAssignment(prisma, staffId, venueId, role, pin)
+  // hz:4f44541a:D11: liberar el PIN de una ficha inactiva y asignar van en UNA transacción, con la misma red que «Dar acceso»
+  // (un reintento ante choque o bloqueo mutuo, 409 si vuelve a chocar, 503 si vence el plazo). Antes iba con el cliente global:
+  // si el upsert chocaba, el PIN ya liberado se quedaba liberado y el soporte veía un 500.
+  let freedPinByStaffId: Map<string, string>
+  try {
+    freedPinByStaffId = await upsertAssignmentsAtomically(venueId, [{ staffId, role, pin }])
+  } catch (error) {
+    // Plazo vencido (503): pudo vencer con el COMMIT ya hecho. Sin guardar quién lo intentó, una asignación que sí quedó no
+    // tendría rastro en la bitácora (Codex r1 #3): se anota con su PROPIA acción, para que nadie lea «Rol asignado» de algo que quizá no se
+    // guardó (Codex r2).
+    if (error instanceof ServiceUnavailableError) {
+      void logAction({
+        staffId: performedBy ?? null,
+        venueId,
+        action: 'STAFF_ROLE_ASSIGN_UNCONFIRMED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { venueId, role },
+      })
+    }
+    throw error
+  }
+  const freedPin = freedPinByStaffId.has(staffId) ? { staffId: freedPinByStaffId.get(staffId) } : null
 
   logger.info(`[STAFF-SUPERADMIN] Assigned staff to venue`, { staffId, venueId, role })
 
@@ -604,7 +680,12 @@ export async function updateVenueAssignment(
     data: {
       ...(data.role !== undefined && { role: data.role }),
       ...(data.pin !== undefined && { pin: data.pin }),
-      ...(data.active !== undefined && { active: data.active, ...(data.active === false && { endDate: new Date() }) }),
+      // Prender o apagar a mano quita la marca de «suspendida por cupo», como «Equipo» de la sucursal (hz:4f44541a:D13).
+      ...(data.active !== undefined && {
+        active: data.active,
+        deactivatedBySeatCap: false,
+        ...(data.active === false && { endDate: new Date() }),
+      }),
     },
   })
 
@@ -634,9 +715,10 @@ export async function removeFromVenue(staffId: string, venueId: string, performe
     throw new NotFoundError('El usuario no está asignado a esta sucursal')
   }
 
+  // Una baja a mano quita la marca de «suspendida por cupo»: si no, volver a un plan de pago la prendía (hz:4f44541a:D13).
   await prisma.staffVenue.update({
     where: { staffId_venueId: { staffId, venueId } },
-    data: { active: false, endDate: new Date(), pin: null },
+    data: { active: false, endDate: new Date(), pin: null, deactivatedBySeatCap: false },
   })
 
   logger.info(`[STAFF-SUPERADMIN] Removed staff from venue`, { staffId, venueId })

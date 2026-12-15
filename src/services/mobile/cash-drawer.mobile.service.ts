@@ -875,7 +875,7 @@ async function terminarElTurnoDeEsteCierre(
     await new Promise(r => setTimeout(r, 250))
     turno = await estado()
   }
-  if (turno !== 'CLOSED') throw new InternalServerError('El turno de esta caja todavía se está cerrando; vuelve a intentar')
+  if (turno !== 'CLOSED') throw new InternalServerError('Esta caja todavía se está cerrando; vuelve a intentar')
 }
 
 /**

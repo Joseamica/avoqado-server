@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reservaciones/confirmar-o-cancelar-reservacion",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9",
-  "version": "develop (rama fix/reagendar-clase, sin publicar; hz:ea4f509b:D2)",
+  "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa",
+  "version": "develop + rama fix/d2-fase2-dashboard (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 827,
+      "linea": 833,
       "cita": "\"confirmSuccess\": \"Reservación confirmada\","
     },
     {
@@ -145,7 +145,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 826,
+      "linea": 832,
       "cita": "\"cancelSuccess\": \"Reservación cancelada\","
     }
   ],
@@ -249,7 +249,7 @@
     {
       "ruta": "Problema: reglas de Cancelación del negocio",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 565
+      "linea": 571
     },
     {
       "ruta": "Problema: o la devolución puede fallar",
