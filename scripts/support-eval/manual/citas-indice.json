@@ -8516,7 +8516,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -8610,7 +8610,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -8718,6 +8718,10 @@
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
+      {
+        "pagina": "tpv/caja/abrir-y-cerrar-caja",
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
+      },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
@@ -9460,7 +9464,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -9470,10 +9474,14 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt": [
+      {
+        "pagina": "tpv/caja/abrir-y-cerrar-caja",
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
+      },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
         "sourceRef": "81cc9983b24beb0bcdb85c907a361d3806383999"
@@ -9482,13 +9490,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -9498,7 +9506,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -9816,7 +9824,7 @@
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
