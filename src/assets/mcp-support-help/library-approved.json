@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T17:25:07.115Z",
-  "approvedHash": "86f95b5d9d8c9efb15d5e510927291e9504e812fe9cc741f44c9bef76494fe05",
+  "approvedAt": "2026-12-14T22:02:12.365Z",
+  "approvedHash": "a0bb9cc9d2a74280048d104179918d978277a999cc4d933b852a9288acbd0ad6",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -1472,7 +1472,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "9bc0036a83e8872f363c2d41d7d0245eb1222083550db16b622203df345f16e4",
+      "sha256": "393f2db662e325b42dce44b16c0f2fab4e5c537926f81a94ebdecdfc9996a9eb",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1480,7 +1480,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "569c98cd1fa0f7bb7099b301c05e3ecb39462b1c77324f8ecae99b36d411f237",
+      "sha256": "b481a4bdfcb40d1fb6c1f9a0f3ba48eb280bf717576503de3d092080da314bc0",
       "requiredPermissions": [
         "discounts:apply"
       ],
