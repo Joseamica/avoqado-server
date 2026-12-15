@@ -84,7 +84,7 @@ async function clienteConCombo() {
 }
 
 /** La venta de mostrador de la caja nueva, cobrada con tarjeta al momento. */
-function ventaDeCaja(c: Awaited<ReturnType<typeof clienteConCombo>>, productos: string[], externalId: string) {
+function ventaDeCaja(c: Awaited<ReturnType<typeof clienteConCombo>>, productos: string[], externalId: string, extra: object = {}) {
   return {
     staffId,
     orderType: 'TAKEOUT',
@@ -96,7 +96,9 @@ function ventaDeCaja(c: Awaited<ReturnType<typeof clienteConCombo>>, productos: 
     stampRewardPartsAware: true,
     stampRewardComboAware: true,
     stampRewardExpectedDiscount: 13500,
+    stampRewardExpectedTotal: 5000,
     metodoDePago: 'CARD',
+    ...extra,
   } as any
 }
 
@@ -109,16 +111,29 @@ const premioDe = (id: string) => prisma.stampReward.findUniqueOrThrow({ where: {
 const descuentosDe = (orderId: string) => prisma.orderDiscount.count({ where: { orderId } })
 
 describe('S5 · petición guardada del combo · Postgres real', () => {
-  it('(a) combo rechazado dentro del savepoint: la venta nace, la petición queda RECHAZADO con código y motivo, el premio sigue PENDING', async () => {
+  it('🔴 Codex rumbo A r5 #6: una caja que sabe de combos y no manda el total que vio la clienta ⇒ 400, sin venta y el premio intacto', async () => {
     const c = await clienteConCombo()
-    const r = await createOrderWithItems(venueId, ventaDeCaja(c, [pan, jugo], `${SUF}-a`))
+    const llave = `${SUF}-sin-total`
+    await expect(
+      createOrderWithItems(venueId, ventaDeCaja(c, [pan, cafe, jugo], llave, { stampRewardExpectedTotal: null })),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'STAMP_REWARD_UPDATE_APP' })
+    expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
+    expect((await premioDe(c.rewardId)).status).toBe('PENDING')
+  })
+
+  it('(a) una caja publicada que no sabe de combos: la venta nace sin él, la petición queda RECHAZADO con código y motivo, el premio sigue PENDING', async () => {
+    const c = await clienteConCombo()
+    const r = await createOrderWithItems(
+      venueId,
+      ventaDeCaja(c, [pan, jugo], `${SUF}-a`, { stampRewardComboAware: undefined, stampRewardExpectedTotal: null }),
+    )
 
     // La caja recibe el porqué (`reason`; este código no está en la lista que viaja como `code`) y el saldo definitivo SIN el premio.
     expect(r.stampReward).toMatchObject({ applied: false, amountDueCents: 14000 })
     expect(typeof r.stampReward?.reason).toBe('string')
     expect(await prisma.order.count({ where: { id: r.id, venueId } })).toBe(1)
     const guardada = await peticionDe(r.id)
-    expect(guardada).toMatchObject({ rewardId: c.rewardId, metodo: 'CARD', resultado: 'RECHAZADO', codigo: 'STAMP_REWARD_MISSING_PARTS' })
+    expect(guardada).toMatchObject({ rewardId: c.rewardId, metodo: 'CARD', resultado: 'RECHAZADO', codigo: 'STAMP_REWARD_UPDATE_APP' })
     expect(typeof guardada?.motivo).toBe('string')
     expect((await premioDe(c.rewardId)).status).toBe('PENDING')
     expect(await descuentosDe(r.id)).toBe(0)

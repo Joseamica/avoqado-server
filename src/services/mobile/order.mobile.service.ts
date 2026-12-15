@@ -9136,7 +9136,8 @@ async function revisarEfectivoDelComboEnTx(
  * 🔴 DINERO. S4 (r6 #5): el premio de una venta NUEVA, dentro de la transacción que la crea. Un combo se canjea aquí siempre (nunca
  * después del commit: no existe una venta con combo sin canjear que otra caja pueda cobrar):
  * - con el total de D7, por `canjearYRevisarTotalEnTx` (un «no» deshace la venta entera con 409 `ORDER_TOTAL_CHANGED`);
- * - sin él, bajo un SAVEPOINT: un «no» 4xx deshace sólo el canje y la venta nace sin el combo, con el porqué.
+ * - sin él, una caja que sabe de combos no crea nada (Codex rumbo A r5 #6): nadie habría comparado lo cobrado con la venta;
+ * - la réplica de la cola y la caja que no sabe de combos, bajo un SAVEPOINT: la venta nace sin el combo, con el porqué.
  * Con efectivo, después del canje, lo recibido tiene que alcanzar (`STAMP_COMBO_CASH_SHORT`, que deshace todo). «Ya pagó de otra forma»
  * sigue la misma regla (dirección B, 15-dic): la caja manda el total de D7 y, si cambió, no nace nada; la cajera lo arregla ahí mismo.
  * Un premio de una parte sin el total de D7 ni versión sigue su canje de hoy, después del commit (`null`).
@@ -9176,6 +9177,9 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
     return { revisado, amountDueCents: await guardarPeticionDelComboEnTx(tx, venueId, orderId, input, input.metodoDePago ?? null) }
   }
   if (!combo && generacionEsperada === undefined) return null
+  if (combo && !origen.replica && origen.comboAware) {
+    throw new BadRequestError('Actualiza la app para canjear este premio', 'STAMP_REWARD_UPDATE_APP')
+  }
 
   const { canjearPremioEnTx } = await import('../wallet/redeemStampReward.service')
   const descuentoEsperado = descuentoEsperadoDelPremio(input.stampRewardExpectedDiscount, 'PARTES', origen.replica)

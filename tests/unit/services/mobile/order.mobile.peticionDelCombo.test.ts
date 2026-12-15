@@ -99,9 +99,14 @@ const nadaSeQuema = () => {
 }
 
 describe('S5 · la petición guardada al crear la venta', () => {
+  /** La caja que sabe de combos manda siempre el total que vio la clienta (Codex rumbo A r5 #6). */
+  const revision = (esperadoCents: number) => ({ rewardId: 'rw1', esperadoCents })
+  /** Sin el total sólo llega la caja publicada que no sabe de combos (y la réplica de la cola): su venta nace sin él. */
+  const deCajaVieja = (extra: Partial<CreateOrderInput> = {}) => entrada({ stampRewardComboAware: false, ...extra })
+
   it('crear venta con un combo guarda la petición CANJEADO con montoCents y metodo en la misma transacción', async () => {
-    saldos(60)
-    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)
+    saldos(195, 60, 60)
+    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision(6000), entrada(), VENTA)
 
     expect(peticionEscrita()).toEqual({
       rewardId: 'rw1',
@@ -113,17 +118,17 @@ describe('S5 · la petición guardada al crear la venta', () => {
     })
     expect(prismaMock.order.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: 'o1', venueId: 'v1' } })
     expect(canjearPremioMock.mock.calls[0][0]).toBe(tx)
-    expect(r).toMatchObject({ revisadoSinTotal: true, amountDueCents: 6000 })
+    expect(r).toMatchObject({ amountDueCents: 6000 })
   })
 
   it('con «Usar sin …» la petición guarda la elección y la caja canjea con ella', async () => {
-    saldos(150)
+    saldos(195, 150, 150)
     const sinPartes = [{ productId: 'p-cafe' }]
     await canjearPremioDeLaVentaNuevaEnTx(
       tx,
       'v1',
       'o1',
-      null,
+      revision(15000),
       entrada({ stampRewardSkipParts: sinPartes, stampRewardExpectedDiscount: 4500 }),
       VENTA,
     )
@@ -134,8 +139,8 @@ describe('S5 · la petición guardada al crear la venta', () => {
   })
 
   it('con «Se calcula al cobrar» guarda montoCents null y gasta lo que calcula', async () => {
-    saldos(60)
-    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada({ stampRewardExpectedDiscount: null }), VENTA)
+    saldos(195, 60, 60)
+    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision(6000), entrada({ stampRewardExpectedDiscount: null }), VENTA)
 
     expect(canjearPremioMock.mock.calls[0][4]).not.toHaveProperty('descuentoEsperado')
     expect(peticionEscrita()).toMatchObject({ montoCents: null, resultado: 'CANJEADO' })
@@ -146,7 +151,7 @@ describe('S5 · la petición guardada al crear la venta', () => {
     saldos(195)
     canjearPremioMock.mockRejectedValue(new BadRequestError('Este premio no se puede usar sin una parte', 'STAMP_REWARD_SKIP_INVALID'))
 
-    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada({ stampRewardExpectedDiscount: null }), VENTA)
+    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, deCajaVieja({ stampRewardExpectedDiscount: null }), VENTA)
 
     expect(peticionEscrita()).toEqual({
       rewardId: 'rw1',
@@ -175,7 +180,7 @@ describe('S5 · la petición guardada al crear la venta', () => {
     canjearPremioMock.mockRejectedValue(
       new BadRequestError('El premio ahora descuenta $100.00: revisa el cobro', 'STAMP_REWARD_AMOUNT_CHANGED'),
     )
-    const creacion = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)
+    const creacion = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, deCajaVieja(), VENTA)
     const guardada = leerPeticionGuardada(peticionEscrita())!
     jest.clearAllMocks()
     ventaGuardada = { ...CUENTA, subtotal: 195, status: 'PENDING', paymentStatus: 'PENDING' }
@@ -200,7 +205,7 @@ describe('S5 · la petición guardada al crear la venta', () => {
     canjearPremioMock.mockRejectedValue(
       new BadRequestError('El premio ahora descuenta $100.00: revisa el cobro', 'STAMP_REWARD_AMOUNT_CHANGED', { discount: 100 }),
     )
-    const creacion = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, entrada(), VENTA)
+    const creacion = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, deCajaVieja(), VENTA)
     expect((creacion as any).comboRechazado).toMatchObject({ discount: 100 })
     expect(peticionEscrita()).toMatchObject({ resultado: 'RECHAZADO', descuento: 100 })
     const guardada = leerPeticionGuardada(peticionEscrita())!
@@ -210,13 +215,6 @@ describe('S5 · la petición guardada al crear la venta', () => {
     // Una fila guardada antes de este campo responde como antes, sin `discount`.
     const { descuento: _sin, ...vieja } = guardada as any
     expect(await reintento(vieja, entrada())).not.toHaveProperty('discount')
-  })
-
-  it('con el total de D7, el combo canjeado también guarda su petición y lo que falta', async () => {
-    saldos(195, 60, 60)
-    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', { rewardId: 'rw1', esperadoCents: 6000 }, entrada(), VENTA)
-    expect(peticionEscrita()).toMatchObject({ resultado: 'CANJEADO', montoCents: 13500 })
-    expect(r).toMatchObject({ amountDueCents: 6000 })
   })
 
   it('un premio de una parte con comboAware sigue el reintento de hoy', async () => {
@@ -362,12 +360,12 @@ describe('S5 · el reintento con la misma llave', () => {
       { conPropinaDeOrden: true, venueId: 'v1', usuario: 'staff-1' },
     )
     expect(input.stampRewardExpectedDiscount).toBeNull()
-    saldos(60)
+    saldos(195, 60, 60)
     await canjearPremioDeLaVentaNuevaEnTx(
       tx,
       'v1',
       'o1',
-      null,
+      { rewardId: 'rw1', esperadoCents: 6000 },
       { ...entrada(), stampRewardExpectedDiscount: input.stampRewardExpectedDiscount },
       VENTA,
     )
