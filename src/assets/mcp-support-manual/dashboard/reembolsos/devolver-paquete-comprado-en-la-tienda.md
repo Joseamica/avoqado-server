@@ -9,7 +9,7 @@ requiredPermissions:
   - creditPacks:delete
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 21d19b6511facbebfde8761481cfb10fd29836ad
+sourceRef: 7f61ba178eb06badf85d5fbd2a4d372b2b159858
 keywords:
   - la clienta quiere que le devuelva el paquete
   - devolver paquete
@@ -66,7 +66,8 @@ Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolv
 - «La clienta acaba de usar una clase: revisa el importe.»: cambiaron sus clases mientras tenías la hoja abierta. Revisa el importe que sale ahora y vuelve a tocar.
 - «Mientras capturabas se registró otra devolución: revísala.»: otra persona o la terminal devolvió algo de este folio. Revisa la lista antes de devolver.
 - «A este paquete sólo le quedan $… por devolver.»: el importe pasa de lo que le queda al paquete; baja el importe.
-- «La terminal ya devolvió dinero de este folio: resuélvelo en el caso del folio.»: si ya salió dinero del folio, trae el caso «Paquete sin respaldo» y se resuelve ahí (guía de retirar un paquete devuelto en la terminal). Si es esta devolución la que dejaría sin dinero al paquete, no hay caso: devuelve menos.
+- «La terminal ya devolvió dinero de este folio: resuélvelo en el caso del folio.»: la venta trae el aviso «Paquete sin respaldo» y se resuelve ahí (guía de retirar un paquete devuelto en la terminal). Después vuelve a devolver.
+- «Esta devolución le quitaría su dinero a otro paquete de este folio. Devuelve hasta $…, o retira antes el otro paquete.»: el folio trae dos paquetes y lo que pides dejaría sin dinero al otro. Devuelve a lo más el importe que dice, o usa *Retirar el paquete* en el otro si la clienta ya no lo va a usar.
 - «Te falta el permiso para devolver efectivo de la caja» o «Para devolver en efectivo necesitas el permiso «Reembolsar en efectivo un cobro que no fue en efectivo».»: ese destino pide otro permiso; elige otro destino o pídelo a un gerente.
 - «Este cobro no se devuelve así: vuelve a abrir «Devolver paquete» y elige uno de sus destinos.»: cierra la hoja, ábrela otra vez y elige uno de los destinos que ofrece.
 - «Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio.»: Avoqado no devuelve a una tarjeta de la terminal; hazlo en la terminal y retira el paquete.

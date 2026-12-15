@@ -87,12 +87,12 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 281
+      "linea": 291
     },
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 282
+      "linea": 292
     }
   ],
   "plan": [],
@@ -101,7 +101,7 @@
     {
       "ruta": "«Ya se devolvió por fuera» sólo para cobros con tarjeta (PACK_EXTERNAL_CARD_ONLY) y con comprobante único por cobro (PACK_EXTERNAL_DUPLICATE)",
       "archivo": "avoqado-server/src/services/creditPacks/erroresDelPaquete.ts",
-      "linea": 30
+      "linea": 34
     }
   ],
   "aparato": {

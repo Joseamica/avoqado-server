@@ -10522,7 +10522,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/erroresDelPaquete.ts": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad"
+        "sourceRef": "7f61ba178eb06badf85d5fbd2a4d372b2b159858"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -10532,7 +10532,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/puertaDelPaquete.ts": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad"
+        "sourceRef": "7f61ba178eb06badf85d5fbd2a4d372b2b159858"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -11664,7 +11664,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad"
+        "sourceRef": "7f61ba178eb06badf85d5fbd2a4d372b2b159858"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/customers.json": [
@@ -11808,7 +11808,7 @@
     "avoqado-web-dashboard:src/locales/es/orders.json": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad"
+        "sourceRef": "7f61ba178eb06badf85d5fbd2a4d372b2b159858"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -12120,7 +12120,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad"
+        "sourceRef": "7f61ba178eb06badf85d5fbd2a4d372b2b159858"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -12822,13 +12822,13 @@
     "avoqado-web-dashboard:src/pages/Order/components/PackRefundSheet.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad"
+        "sourceRef": "7f61ba178eb06badf85d5fbd2a4d372b2b159858"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/components/sections/ItemsSection.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "21d19b6511facbebfde8761481cfb10fd29836ad"
+        "sourceRef": "7f61ba178eb06badf85d5fbd2a4d372b2b159858"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [

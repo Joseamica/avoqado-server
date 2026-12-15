@@ -55,7 +55,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-server/src/services/creditPacks/entregaDelFolio.ts",
-      "linea": 19,
+      "linea": 21,
       "cita": "export async function alQuedarPagadaEnTx("
     },
     {
