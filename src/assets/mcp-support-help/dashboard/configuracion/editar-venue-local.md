@@ -36,8 +36,8 @@ Algunos campos afectan canales públicos o procesos operativos. Por ejemplo, im�
 1. Abre **Configuración** y, en **Esta sucursal**, entra a **Información de la sucursal**.
 2. Entra a **Información Básica** para revisar nombre, dirección y datos generales.
 3. Usa **Contacto e Imágenes** para actualizar teléfono, correo, identidad visual o medios visibles.
-4. Usa **Documentación** para cargar archivos fiscales, KYC o documentos requeridos.
-5. Abre **Configuración > Integraciones** para revisar conexiones como **Google Business Profile** u otros servicios.
+4. Usa **Documentación** para cargar archivos fiscales, KYC o documentos requeridos (sólo el dueño o un administrador).
+5. Abre **Configuración > Integraciones** para revisar conexiones como **Google Business Profile** u otros servicios (sólo el dueño o un administrador).
 6. Guarda cada cambio y valida en la vista donde impacta: cliente, pagos, reservaciones o reportes.
 
 ## Problemas frecuentes

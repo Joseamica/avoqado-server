@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T00:51:27.284Z",
-  "approvedHash": "8add57dff242774d3b8d21072f5a0da5782fea6c81251d81b43b0ed983ed534f",
+  "approvedAt": "2026-12-15T01:39:53.039Z",
+  "approvedHash": "17895888c8d8247f4771d8c394fbd3faea745f0ec59b9e6d2ae12f6541a0912d",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -716,7 +716,7 @@
       ]
     },
     "dashboard/configuracion/editar-venue-local": {
-      "sha256": "927da1e3fc5178558bbe061aed17675eb85c1695f6954cadc3d00d41d38d1742",
+      "sha256": "baad0c0080c17aad286a75c87e5a667a984ae11884b340b92806d629834cffe9",
       "requiredPermissions": [],
       "anyPermissions": [
         "venues:edit-info",
