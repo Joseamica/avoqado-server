@@ -5,10 +5,12 @@
  */
 import { baseSinPaqueteCents, esRenglonDePaquete } from '@/services/shared/baseSinPaquete'
 import {
+  capacidadRestante,
   cuentaLlena,
   importesDeLasFilas,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
+  renglonParaLaBase,
   repartosDeLaOrden,
   type FilaParaReparto,
   type RenglonParaReparto,
@@ -75,6 +77,34 @@ describe('baseSinPaquete — la base única «lo que no es paquete»', () => {
   })
 })
 
+describe('baseSinPaquete por renglonParaLaBase = el lugar que el reparto les da a los renglones', () => {
+  // Folio con shake $100, un combo (renglón de promoción: total $80 YA neto, discountAmount $20), una cortesía de la terminal
+  // (total bruto $50, su espejo la cubre) y el paquete de $1,000.
+  const combo = rp('combo', 80, null, { orderPromotionId: 'op', discountAmount: 20 })
+  const cortesia = rp('cort', 50, 'p-cort', { isCortesia: true, discountAmount: 50 })
+  const renglones = [shake, combo, cortesia, paquete]
+  const lugarSinPaquete = (filas: FilaParaReparto[]) => {
+    const lugar = capacidadRestante(renglones, filas)
+    return renglones.filter(x => !esRenglonDePaquete(x)).reduce((s, x) => s + (lugar.get(x.id) ?? 0), 0)
+  }
+  it('sin filas: $180 los dos (el combo no resta dos veces su promoción y la cortesía no cuenta)', () => {
+    expect(baseSinPaqueteCents(renglones.map(renglonParaLaBase))).toBe(18000)
+    expect(baseSinPaqueteCents(renglones.map(renglonParaLaBase))).toBe(lugarSinPaquete([]))
+  })
+  it('con un cupón de cuenta y un % de categoría ya aplicados: la base menos sus importes = el lugar que les queda', () => {
+    const cupon = fila('cupon', 30, nuevoRepartoDeCuenta({ conPromociones: true }))
+    const deCategoria = fila(
+      'cat',
+      10,
+      nuevoRepartoDirigido(10, { shake: 10 }, { espejo: false, ambito: { productos: [], categorias: ['c1'] } }),
+      { type: 'PERCENTAGE', value: 10 },
+    )
+    const filas = [cupon, deCategoria]
+    expect(baseSinPaqueteCents(renglones.map(renglonParaLaBase), 3000 + 1000)).toBe(14000)
+    expect(baseSinPaqueteCents(renglones.map(renglonParaLaBase), 3000 + 1000)).toBe(lugarSinPaquete(filas))
+  })
+})
+
 describe('el descuento de cuenta no toca el renglón del paquete', () => {
   it('fijo de $200 en shake $100 + paquete $1,000: el shake recibe $100 y el paquete $0', () => {
     const filas = [fila('fijo', 200, nuevoRepartoDeCuenta({ conPromociones: false }))]
@@ -83,7 +113,6 @@ describe('el descuento de cuenta no toca el renglón del paquete', () => {
     // Topado en lo que no es paquete: la cabecera no le quita nada al paquete.
     expect(r.montosRederivados.get('fijo')).toBe(100)
     expect(r.descuento).toBe(100)
-    expect(r.descuento * 100).toBeLessThanOrEqual(baseSinPaqueteCents([{ totalCents: 10000, discountCents: 0 }]))
     expect(r.renglonesDe('fijo')).toEqual({ shake: 10000 })
   })
   it('10 % de la cuenta: el shake recibe $10 y el paquete $0', () => {

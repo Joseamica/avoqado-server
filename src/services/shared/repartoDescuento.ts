@@ -132,6 +132,17 @@ export function aportacionCents(r: RenglonParaReparto): number {
 }
 
 /**
+ * hz:433063d4:D18: la ÚNICA entrada de `baseSinPaqueteCents` (`baseSinPaquete.ts`). Lleva al renglón con la regla de `aportacionCents`
+ * —la misma que da su lugar en el reparto—: una promoción cuenta su total (ya neto), una cortesía 0 y los demás total − su descuento
+ * propio. Así la base que topa a un escritor es la misma que re-deriva el recálculo. Uso: `baseSinPaqueteCents(renglones.map(renglonParaLaBase), …)`.
+ */
+export const renglonParaLaBase = (r: RenglonParaReparto): { creditPackId: string | null; totalCents: number; discountCents: number } => ({
+  creditPackId: r.creditPackId ?? null,
+  totalCents: aportacionCents(r),
+  discountCents: 0,
+})
+
+/**
  * Proporcional a `peso`, sin pasar `tope`; lo que un renglón no puede tomar va a los demás con lugar. Si no cabe, lo que cabe.
  * Precondición: `montoCents` y cada `tope` son centavos enteros (ver la cabecera del módulo).
  */
