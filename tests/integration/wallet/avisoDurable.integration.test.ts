@@ -478,7 +478,9 @@ it.each([false, true])(
     }
   },
 )
-it('no comienza otro pase después del presupuesto de sesenta segundos', async () => {
+// hz:797e1cc9:D1 · Codex r5-r7: antes los pases iban uno tras otro con un presupuesto común de 60 s y un pase lento le quitaba
+// el turno a otro. Ahora van todos a la vez, cada uno con su plazo: aunque cada uno tarde 31 s, los tres reciben su aviso.
+it('todos los pases se avisan aunque cada uno tarde: sin presupuesto común', async () => {
   const s = await conPase()
   await prisma.walletPass.create({
     data: {
@@ -508,9 +510,9 @@ it('no comienza otro pase después del presupuesto de sesenta segundos', async (
     now += 31000
   })
   try {
-    expect(await avisos.notifyCustomerPassUpdated(venueId, s.c.id)).toMatchObject({ failed: true })
-    expect(remoto.historia).toHaveLength(2)
-    expect((await filas(s.c.id)).some(r => r.intentos === 1 && r.reclamadoPor === null)).toBe(true)
+    expect(await avisos.notifyCustomerPassUpdated(venueId, s.c.id)).toEqual({ notified: 3 })
+    expect(remoto.historia).toHaveLength(3)
+    expect(await filas(s.c.id)).toEqual([])
   } finally {
     reloj.mockRestore()
   }
