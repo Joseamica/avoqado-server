@@ -13,6 +13,9 @@ const mockOnlineOrderFindFirst = jest.fn()
 const mockVenueSettingsFindUnique = jest.fn()
 /** Codex r2 #2: el vínculo del crédito de un Cambio con su raíz (`origenDelDinero`). */
 const mockLinkFindFirst = jest.fn()
+/** hz:3a184f5b:D4: lo que le queda al cobro, con la misma cuenta que la confirmación (`centavosQueLeQuedanAlCobro`). */
+const mockQuedan = jest.fn()
+const mockPaymentFindUnique = jest.fn()
 
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -28,12 +31,20 @@ jest.mock('@/mcp/guard', () => ({
   }),
 }))
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...a: unknown[]) => mockAudit(...(a as [])) }))
-jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ issueRefund: (...a: unknown[]) => mockIssue(...(a as [])) }))
+jest.mock('@/services/dashboard/refund.dashboard.service', () => ({
+  issueRefund: (...a: unknown[]) => mockIssue(...(a as [])),
+  centavosQueLeQuedanAlCobro: (...a: unknown[]) => mockQuedan(...(a as [])),
+}))
 jest.mock('@/services/exchanges/exchangeTx', () => ({ chainRefundSemanticsInTx: (...a: unknown[]) => mockChain(...a) }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    payment: { findFirst: (...a: unknown[]) => mockPaymentFindFirst(...(a as [])), findMany: jest.fn(), groupBy: jest.fn() },
+    payment: {
+      findFirst: (...a: unknown[]) => mockPaymentFindFirst(...(a as [])),
+      findUnique: (...a: unknown[]) => mockPaymentFindUnique(...(a as [])),
+      findMany: jest.fn(),
+      groupBy: jest.fn(),
+    },
     onlineOrder: { findFirst: (...a: unknown[]) => mockOnlineOrderFindFirst(...(a as [])) },
     venue: { findUnique: jest.fn() },
     venueSettings: { findUnique: (...a: unknown[]) => mockVenueSettingsFindUnique(...(a as [])) },
@@ -72,7 +83,62 @@ beforeAll(() => {
     scope,
   )
 })
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  // Por defecto el cobro está entero ($450) y la llave es nueva.
+  mockQuedan.mockResolvedValue(45000)
+  mockPaymentFindUnique.mockResolvedValue(null)
+})
+
+describe('hz:3a184f5b:D4: la vista previa mide lo que LE QUEDA al cobro, no su total original', () => {
+  beforeEach(() => mockVenueSettingsFindUnique.mockResolvedValue({ storeCreditOnly: false }))
+
+  it('cobro de $450 con $400 ya devueltos: pedir $100 se rechaza desde la vista previa con el texto de la confirmación', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o1' })
+    mockQuedan.mockResolvedValueOnce(5000)
+    const body = parse(await call(base))
+    expect(body).toMatchObject({ ok: false, error: 'No se puede devolver $100.00: de este cobro sólo quedan $50.00 por devolver.' })
+    expect(body.requiresConfirmation).toBeUndefined()
+    expect(mockQuedan).toHaveBeenCalledWith(expect.anything(), { venueId: 'v1', paymentId: 'pay-1' })
+    expect(mockIssue).not.toHaveBeenCalled()
+  })
+
+  it('lo que sí cabe da la vista previa y dice cuánto queda', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o1' })
+    mockQuedan.mockResolvedValueOnce(10000)
+    const body = parse(await call(base))
+    expect(body).toMatchObject({ ok: false, requiresConfirmation: true, preview: { payment: { remainingRefundable: 100 } } })
+    expect(body.message).toContain('De este cobro quedan $100.00 por devolver.')
+    // Sólo se mira la llave para rechazar.
+    expect(mockPaymentFindUnique).not.toHaveBeenCalled()
+  })
+
+  it('un cobro entero no agrega la línea de lo que queda', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o1' })
+    const body = parse(await call(base))
+    expect(body.preview.payment.remainingRefundable).toBe(450)
+    expect(body.message).not.toContain('quedan')
+  })
+
+  it('Codex r1 #2: si la llave ya se escribió (su confirmación terminó mientras medíamos), no se rechaza: la confirmación contesta lo escrito', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o1' })
+    mockQuedan.mockResolvedValueOnce(0)
+    mockPaymentFindUnique.mockResolvedValueOnce({ id: 'r-ya' })
+    expect(parse(await call(base))).toMatchObject({ requiresConfirmation: true })
+    expect(mockPaymentFindUnique).toHaveBeenCalledWith({
+      where: { venueId_idempotencyKey: { venueId: 'v1', idempotencyKey: 'mcp-test-payment-001' } },
+      select: { id: true },
+    })
+  })
+
+  it('al confirmar no se mide aquí: lo mide el servicio bajo su candado, después de reconocer la llave', async () => {
+    mockPaymentFindFirst.mockResolvedValueOnce({ ...completedPayment, orderId: 'o1' })
+    mockIssue.mockResolvedValueOnce({ refundId: 'r1', amount: 100, remainingRefundable: 0, status: 'COMPLETED' })
+    await call({ ...base, confirm: true })
+    expect(mockQuedan).not.toHaveBeenCalled()
+    expect(mockIssue).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('issue_refund con «Sólo saldo a favor» prendido', () => {
   const soloSaldo = () => mockVenueSettingsFindUnique.mockResolvedValue({ storeCreditOnly: true })
