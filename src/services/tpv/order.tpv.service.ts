@@ -1370,6 +1370,7 @@ async function autorizadorDelDescuentoEnTx(
     {
       venta: input.externalId?.trim() || null,
       cuadra: valor => cubreElImporte(valor, importe.descuentoCents, importe.subtotalCents),
+      soloAtada: true,
     },
     que.permiso,
   )

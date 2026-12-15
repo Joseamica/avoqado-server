@@ -27,9 +27,14 @@ function concedenHoy(): string[] {
   return [...universo].filter(p => evaluatePermissionList([p], 'orders:read') || evaluatePermissionList([p], 'payments:read')).sort()
 }
 
+// Lo que la concedía CUANDO se aplicó y hoy ya no: desde 4d (Codex código r1 #2) `tpv-orders:comp` dejó de implicar `orders:read`
+// (era alias de `orders:comp`). La migración ya corrió: que lo trajera no dio nada de más, porque ese nombre también daba cuentas.
+const CONCEDIA_AL_APLICARSE = ['tpv-orders:comp']
+
 describe('migración: los conjuntos de permisos que hoy leen cuentas conservan el historial de todo el equipo', () => {
   it('la lista del SQL es exactamente la que concede orders:read o payments:read según el evaluador', () => {
-    expect(listaDelSql()).toEqual(concedenHoy())
+    expect(listaDelSql()).toEqual([...new Set([...concedenHoy(), ...CONCEDIA_AL_APLICARSE])].sort())
+    for (const p of CONCEDIA_AL_APLICARSE) expect(concedenHoy()).not.toContain(p)
   })
 
   it('incluye los comodines que el evaluador acepta (*:read no concede orders:read-all por sí solo)', () => {

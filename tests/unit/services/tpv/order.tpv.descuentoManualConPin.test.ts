@@ -82,6 +82,7 @@ describe('createOrderWithItems (TPV) — descuento a mano con el PIN de un geren
     const [, venue, token, etiqueta, orderId, , juicio] = reclamar.mock.calls[0]
     expect([venue, token, etiqueta, orderId]).toEqual([VENUE, TOKEN, 'manual', 'order-1'])
     expect(juicio.venta).toBe(VENTA)
+    expect(juicio.soloAtada).toBe(true) // Codex código r1 #3: el PIN de cuenta del POS (sin venta) no sirve aquí
     // $10 de rebaja = 1000 centavos: lo cubre un PIN de $10, no uno de $9.99.
     expect(juicio.cuadra({ tipo: 'm', n: 1000 })).toBe(true)
     expect(juicio.cuadra({ tipo: 'm', n: 999 })).toBe(false)

@@ -4,7 +4,7 @@
  * `orders:comp`. Así desmarcar «Cortesía» la apaga en el panel, el POS y las dos terminales, y nunca se ve un botón que da 403.
  */
 import { StaffRole } from '@prisma/client'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, hasPermission } from '@/lib/permissions'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 import { PERMISOS_FUERA_DEL_CATALOGO, conNombresViejosDeLaTerminal, listaDeLaTpv, type FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -43,6 +43,19 @@ describe('cortesía: la terminal sigue a la ruta (`orders:comp`)', () => {
     const lista = conNombresViejosDeLaTerminal(listaDeLaTpv(StaffRole.MANAGER, exacta(['orders:read', 'tpv-orders:comp'])))
     expect(lista).not.toContain('orders:comp')
     expect(lista).not.toContain('tpv-orders:comp')
+  })
+
+  // Codex código r1 #2: un conjunto que conserva el nombre viejo oculto (el editor no lo enseña) y al que el dueño le apagó
+  // «Cortesía» no la regala por la puerta de atrás: ni en la ruta, ni en la lista que baja a las terminales.
+  it('el nombre viejo guardado en un conjunto no concede la cortesía', () => {
+    const conjunto = ['orders:read', 'tpv-orders:comp']
+    expect(evaluatePermissionList(conjunto, 'orders:comp')).toBe(false)
+    expect(hasPermission(StaffRole.WAITER, conjunto, 'orders:comp')).toBe(false)
+  })
+
+  it('el gerente de fábrica tiene la cortesía directa, sin el nombre viejo', () => {
+    expect(hasPermission(StaffRole.MANAGER, null, 'orders:comp')).toBe(true)
+    expect(evaluatePermissionList(['tpv-orders:comp'], 'orders:read')).toBe(false)
   })
 
   it('el editor enseña una sola casilla de cortesía y el nombre viejo sigue conocido', () => {

@@ -394,7 +394,8 @@ export function cubreElImporte(valor: ValorDelPin, discountCents: number, subtot
 }
 
 /** D21: lo que la venta dice de sí misma para juzgar una llave atada: su carrito y si el valor de la llave cubre lo que escribe. */
-export type VentaDelPin = { venta: string | null; cuadra: (valor: ValorDelPin) => boolean }
+/** `soloAtada` (4d, Codex código r1 #3): «Cobrar» de la TPV sólo acepta la llave atada; la de cuenta (sin venta ni importe) no le sirve. */
+export type VentaDelPin = { venta: string | null; cuadra: (valor: ValorDelPin) => boolean; soloAtada?: true }
 
 /** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
 export type ReclamoDelPinDeCuenta =
@@ -432,7 +433,9 @@ export async function reclamarPinDeCuentaEnTx(
   const vigente = { token: t, venueId, permission: permiso, expiresAt: { gt: ahora } }
   const llave = (await tx.permissionOverride.findFirst({ where: vigente, select: { operationKey: true } }))?.operationKey
   if (!llave) return { reclamado: false, yaUsado: false }
-  if (llave !== llaveDelDescuentoDeCuenta(etiqueta)) {
+  if (llave === llaveDelDescuentoDeCuenta(etiqueta)) {
+    if (venta?.soloAtada) return { reclamado: false, yaUsado: false, noCuadra: true }
+  } else {
     const atada = leerLlaveDeVenta(llave)
     // De OTRO descuento (o de otra operación): no es de éste, como si no lo trajera.
     if (atada?.etiqueta !== etiqueta) return { reclamado: false, yaUsado: false }

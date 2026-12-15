@@ -654,12 +654,10 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   'tpv-kiosk:enable': ['tpv-kiosk:enable', 'tpv:read', 'tpv-terminal:settings'],
 
   // Orders - TPV-specific actions
-  // 'tpv-orders:comp' implies 'orders:comp' so users granted the TPV-level
-  // permission (via dashboard role editor) automatically pass route gates that
-  // still check the data-level 'orders:comp' (e.g. POST /orders/:id/comp).
-  // Without this, venues whose ADMIN custom perms list individual orders perms
-  // instead of the 'orders:*' wildcard get 403 on cortesía/anulación. Same for void.
-  'tpv-orders:comp': ['tpv-orders:comp', 'orders:comp', 'orders:read', 'orders:update'],
+  // 4d (hz:a3cf9914:D28): `tpv-orders:comp` ya NO concede `orders:comp`. La cortesía es `orders:comp` (la casilla «Cortesía»); el
+  // nombre viejo sólo SALE hacia las terminales instaladas cuando la lista trae el nuevo (`conNombresViejosDeLaTerminal`). Guardado
+  // en una lista (p. ej. un conjunto que lo conserva oculto) no concede nada: apagar «Cortesía» la apaga (Codex código r1 #2).
+  // Medido en producción el 15-dic: 0 conjuntos; las 66 listas de puesto con el viejo ya traen el nuevo. Same for void (below).
   'tpv-orders:void': ['tpv-orders:void', 'orders:void', 'orders:read', 'orders:update'],
   'tpv-orders:discount': ['tpv-orders:discount', 'orders:read', 'orders:update', 'discounts:read', 'discounts:apply'],
 
@@ -1186,7 +1184,8 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'features:write',
     'role-config:read', // Can view custom role display names
     // TPV-specific permissions
-    'tpv-orders:comp', // Can comp items
+    'orders:comp', // Cortesía (4d): el nombre de su ruta. Antes llegaba por la dependencia del nombre viejo de abajo.
+    'tpv-orders:comp', // Nombre viejo: sólo para las terminales instaladas (`conNombresViejosDeLaTerminal`)
     'tpv-orders:void', // Can void items
     'tpv-orders:discount', // Can apply custom discounts
     'tpv-tables:assign',
