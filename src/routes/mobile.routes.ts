@@ -120,6 +120,7 @@ import { checkAnyPermission, checkPermission } from '../middlewares/checkPermiss
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
 import { PAYMENT_OWNERSHIP_OVERRIDES, checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
+import { conClave } from '../middlewares/simCustodyIdempotency.middleware'
 import { validateVenueAccess, requireVenueMembership } from '../middlewares/validateVenueAccess.middleware'
 import {
   noInstrumentPinRateLimiter,
@@ -1973,9 +1974,15 @@ router.get('/venues/:venueId/customers', authenticateTokenMiddleware, checkPermi
  *   post:
  *     tags: [Mobile - Customers]
  *     summary: Create a new customer
+ *     description: >
+ *       `Idempotency-Key` opcional: con la misma llave y el mismo cuerpo contesta lo que ya hizo (mismo cliente), sin pedir otro PIN.
  *     security:
  *       - BearerAuth: []
  *     parameters:
+ *       - in: header
+ *         name: Idempotency-Key
+ *         schema:
+ *           type: string
  *       - in: path
  *         name: venueId
  *         required: true
@@ -2003,6 +2010,7 @@ router.get('/venues/:venueId/customers', authenticateTokenMiddleware, checkPermi
 router.post(
   '/venues/:venueId/customers',
   authenticateTokenMiddleware,
+  conClave, // hz:95925cb6:D3: antes del permiso, para que repetir no pida otro PIN de gerente
   checkPermission('customers:create'),
   customerController.createCustomer,
 )
@@ -3976,10 +3984,12 @@ router.get(
 /**
  * POST /api/v1/mobile/venues/:venueId/customers/:customerId/stamps/adjust
  * Ajuste manual de sellos desde el POS (deja la cartilla abierta en `stampsEarned`; 409 si cambió).
+ * `Idempotency-Key` opcional: con la misma llave y el mismo cuerpo contesta el ajuste que ya hizo.
  */
 router.post(
   '/venues/:venueId/customers/:customerId/stamps/adjust',
   authenticateTokenMiddleware,
+  conClave, // hz:95925cb6:D3: antes del permiso, para que repetir no pida otro PIN de gerente
   checkFeatureAccess('LOYALTY_PROGRAM'),
   checkPermission('loyalty:adjust'),
   validateRequest(AdjustStampsSchema),
