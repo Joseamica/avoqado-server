@@ -581,7 +581,9 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
         faltanteCents: 90000,
         conservadoVentaCents: 10000,
         pideCents: 100000,
-        evidencia: [{ refundPaymentId: r.id, amountCents: 100000, at: expect.any(String), terminal: 'Terminal 2', last4: '4242' }],
+        evidencia: [
+          { refundPaymentId: r.id, amountCents: 100000, at: expect.any(String), terminal: 'Terminal 2', last4: '4242', origen: 'TERMINAL' },
+        ],
       })
       expect(e.avisos).toEqual([])
       // Sin payments:read el caso (dinero del folio) no se enseña.

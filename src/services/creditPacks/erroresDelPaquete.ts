@@ -25,7 +25,7 @@ const TABLA = {
   PACK_PURCHASE_IN_FOLIO: [400, 'Esta compra se pagó en el folio {folio}: devuélvela con «Devolver paquete».'],
   PACK_ALREADY_REFUNDED: [409, 'Este paquete ya se devolvió.'],
   PACK_CLASSES_CHANGED: [409, 'La clienta acaba de usar una clase: revisa el importe.'],
-  PACK_RULE_BROKEN: [409, 'La terminal ya devolvió dinero de este folio: resuélvelo en el caso del folio.'],
+  PACK_RULE_BROKEN: [409, 'Ya salió dinero de este paquete: resuélvelo en el caso del folio.'],
   PACK_OTHER_PACK_SHORT: [
     409,
     'Esta devolución le quitaría su dinero a otro paquete de este folio. Devuelve hasta ${n}, o retira antes el otro paquete.',

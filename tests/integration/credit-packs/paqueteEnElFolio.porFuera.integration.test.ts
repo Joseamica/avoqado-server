@@ -694,6 +694,34 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
       expect(await casoDe(f)).toMatchObject({ resolvedAt: null, amount: D(200) })
     })
 
+    it('el caso que abrió la captura la enseña como evidencia, con quién la registró; la de la terminal, con su origen; la pura propina, no', async () => {
+      const f = await t.folio({ shake: true, cobros: [tarjeta(600, { tipAmount: D(40) }), { pesos: 500 }] })
+      const [soloPropina] = bien(await capturar(f, { propina: 1000 })).refundPaymentIds
+      const [porFuera] = bien(await capturar(f, { loDemas: 30000, propina: 2000 })).refundPaymentIds
+      const visto = await hoja(f)
+      expect(visto.devolucionesDelFolio.map(d => d.refundPaymentId)).toEqual([soloPropina, porFuera])
+      const laDeFuera = {
+        refundPaymentId: porFuera,
+        amountCents: 32000,
+        at: expect.any(String),
+        terminal: null,
+        last4: null,
+        origen: 'POR_FUERA',
+        quien: 'Lupita Prueba',
+      }
+      expect(visto.caso).toEqual({ faltanteCents: 20000, conservadoVentaCents: 80000, pideCents: 100000, evidencia: [laDeFuera] })
+      // «Devolver paquete» manda al caso sin culpar a la terminal.
+      rechazo(await sinTocar(f, () => puerta(f, { centavos: 10000, cobro: 1 })), 409, 'PACK_RULE_BROKEN', {
+        message: 'Ya salió dinero de este paquete: resuélvelo en el caso del folio.',
+      })
+
+      const r = await terminal(f, 10000)
+      expect((await hoja(f)).caso!.evidencia).toEqual([
+        laDeFuera,
+        { refundPaymentId: r.id, amountCents: 10000, at: expect.any(String), terminal: 'Terminal 2', last4: '4242', origen: 'TERMINAL' },
+      ])
+    })
+
     it('la captura que retira el paquete deja en 0 lo que el negocio había absorbido', async () => {
       const f = await t.folio({ shake: true, cobros: [tarjeta(1100)] })
       await terminal(f, 50000)
@@ -749,7 +777,13 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
         const caso = (await casoDe(f))!
         expect(caso).toMatchObject({ id: abierto.id, resolvedAt: null, resolvedBy: null, amount: D(200), dueAt, escalatedAt })
         expect((caso.observedState as any).historial).toEqual([])
-        expect((await hoja(f)).caso).toMatchObject({ faltanteCents: 20000, conservadoVentaCents: 80000, pideCents: 100000 })
+        const visto = (await hoja(f)).caso!
+        expect(visto).toMatchObject({ faltanteCents: 20000, conservadoVentaCents: 80000, pideCents: 100000 })
+        // Los dos asientos de la captura bajaron lo conservado: el del paquete A también.
+        expect(visto.evidencia.map(e => [e.origen, e.amountCents])).toEqual([
+          ['TERMINAL', 60000],
+          ...[comprobante.paquetes, comprobante.loDemas].flatMap(c => (c ? [['POR_FUERA', c]] : [])),
+        ])
       }
     })
   })

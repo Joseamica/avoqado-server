@@ -74,7 +74,16 @@ export type EstadoDelPaqueteEnElFolio = {
     faltanteCents: number
     conservadoVentaCents: number
     pideCents: number
-    evidencia: Array<{ refundPaymentId: string; amountCents: number; at: string; terminal: string | null; last4: string | null }>
+    evidencia: Array<{
+      refundPaymentId: string
+      amountCents: number
+      at: string
+      terminal: string | null
+      last4: string | null
+      origen?: 'TERMINAL' | 'POR_FUERA'
+      /** Quién la registró; sólo en las de fuera. */
+      quien?: string | null
+    }>
   }
   avisos: Array<{ id: string; amountCents: number; at: string }>
   /** Todas las de la cuenta: la hoja las manda de vuelta como `devolucionesDelFolioVistas`. */
@@ -173,6 +182,7 @@ function leerDevolucion(fila: Prisma.PaymentGetPayload<{ select: typeof SELECT_D
     fila,
     originalPaymentId: datos.originalPaymentId,
     deLaPuerta: datos.dePaquete !== undefined,
+    porFuera: datos.dePaquete === 'POR_FUERA',
     ventaCents,
     amountCents: ventaCents + Math.abs(pesosACentavos(fila.tipAmount)),
     at: fila.createdAt.toISOString(),
@@ -390,15 +400,16 @@ export async function estadoDelPaqueteEnElFolio(p: {
                 faltanteCents: estado.faltanteCents,
                 conservadoVentaCents: estado.conservadoVentaCents,
                 pideCents: estado.pideCents,
-                // Las devoluciones de la terminal que bajaron lo conservado (la pura propina no lo baja).
+                // Las que bajaron lo conservado sin pasar por el tope: la terminal y «Ya se devolvió por fuera» (la pura propina no lo baja).
                 evidencia: completadas
-                  .filter(d => d.deLaTerminal && d.ventaCents > 0)
+                  .filter(d => (d.deLaTerminal || d.porFuera) && d.ventaCents > 0)
                   .map(d => ({
                     refundPaymentId: d.fila.id,
                     amountCents: d.amountCents,
                     at: d.at,
                     terminal: d.fila.terminal?.name ?? null,
                     last4: ultimosCuatro(d.fila.maskedPan),
+                    ...(d.porFuera ? { origen: 'POR_FUERA' as const, quien: d.quien } : { origen: 'TERMINAL' as const }),
                   })),
               }
             : null,

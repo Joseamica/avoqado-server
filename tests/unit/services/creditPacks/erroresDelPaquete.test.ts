@@ -32,6 +32,13 @@ describe('errorDePaquete', () => {
     })
   })
 
+  it('PACK_RULE_BROKEN: el texto exacto, sin culpar a la terminal (el dinero pudo salir por fuera)', () => {
+    expect(errorDePaquete('PACK_RULE_BROKEN')).toMatchObject({
+      statusCode: 409,
+      message: 'Ya salió dinero de este paquete: resuélvelo en el caso del folio.',
+    })
+  })
+
   it('sin variables, details queda vacío (como hasta hoy)', () => {
     const e = errorDePaquete('PACK_MONEY_RESERVED')
     expect(e.statusCode).toBe(400)
