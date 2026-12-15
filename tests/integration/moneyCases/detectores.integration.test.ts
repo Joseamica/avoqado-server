@@ -369,14 +369,17 @@ describe('De punta a punta: un sobrepago real', () => {
     expect(await leer(orderId)).toEqual([expect.objectContaining({ monto: new Prisma.Decimal('50') })])
   })
 
-  // Una devolución normal (no reabre) no cambia el exceso: la foto sigue valiendo y el caso se abre por los mismos $50. Si ese dinero
-  // ya volvió al cliente, quien lo revisa lo cierra «Devuelto» (costo aceptado, direccion.md parada 4).
-  it('🔴 a REFUND that reopens nothing keeps the snapshot valid: the case opens with the same amount', async () => {
+  // Una devolución normal (no reabre) no baja el exceso, pero el caso la tiene que decir: la foto de antes no se inserta y la corrida
+  // siguiente lo abre por los mismos $50, con lo devuelto en el detalle. Si era el exceso, quien lo revisa lo cierra «Devuelto».
+  it('🔴 a REFUND that reopens nothing: the next run opens the case with the same amount and says what was refunded', async () => {
     const orderId = await sobrepago()
     const foto = await leer(orderId)
     await devolver(orderId, 50, null)
 
-    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 1, actualizados: 0 })
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    const conDevolucion = await leer(orderId)
+    expect(conDevolucion).toEqual([expect.objectContaining({ detalle: expect.stringContaining('otras_devoluciones=50.00') })])
+    await expect(abrirCasosDelVigilante(conDevolucion)).resolves.toEqual({ abiertos: 1, actualizados: 0 })
     const [caso] = await prisma.moneyAnomaly.findMany({
       where: { venueId: sucursal, resolvedAt: null, expectedState: { path: ['orderId'], equals: orderId } },
       take: 2,

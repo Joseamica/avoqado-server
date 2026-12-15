@@ -107,14 +107,16 @@ export const restaDeUnaDevolucionSql = (p: string) =>
         ELSE ABS(COALESCE(${p}."reopenedAmount", 0)) END`
 
 /**
- * La cuenta que compara SOBREPAGO en una orden (alias `o`): lo cobrado sin propina, cuántos cobros, lo que restan sus devoluciones y lo
- * que debe. Hay exceso si cobrado − resta > cuenta. Vive una sola vez porque la leen la regla del vigilante y la relectura bajo el
- * candado: si contaran distinto, la relectura dejaría pasar una foto vieja o frenaría una vigente (Codex c-r12 #3 y c-r13 #3).
+ * La cuenta que compara SOBREPAGO en una orden (alias `o`): lo cobrado sin propina, cuántos cobros, lo que restan sus devoluciones,
+ * todo lo devuelto y lo que debe. Hay exceso si cobrado − resta > cuenta; `devuelto` no decide, sólo se le dice a quien revisa.
+ * Vive una sola vez porque la leen la regla del vigilante y la relectura bajo el candado: si contaran distinto, la relectura dejaría
+ * pasar una foto vieja o frenaría una vigente (Codex c-r12 #3 y c-r13 #3).
  */
 export const cuentaDelSobrepagoSql = (o: string) =>
   `(SELECT SUM(p.amount) FILTER (WHERE p.type <> 'REFUND') AS cobrado,
            COUNT(*) FILTER (WHERE p.type <> 'REFUND') AS n,
            COALESCE(SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND'), 0) AS resta,
+           COALESCE(SUM(ABS(p.amount)) FILTER (WHERE p.type = 'REFUND'), 0) AS devuelto,
            (${baseQueDebeCubrirseSql(o)}) AS cuenta
     FROM "Payment" p WHERE p."orderId" = ${o}.id AND p.status = 'COMPLETED')`
 
@@ -123,7 +125,8 @@ export const detalleDelSobrepagoSql = (pg: string) =>
   `'cobrado=' || ROUND(${pg}.cobrado::numeric, 2) ||
    CASE WHEN ${pg}.resta > 0 THEN ' menos_devuelto=' || ROUND(${pg}.resta::numeric, 2) ELSE '' END ||
    ' cuenta=' || ROUND(${pg}.cuenta::numeric, 2) ||
-   ' exceso=' || ROUND((${pg}.cobrado - ${pg}.resta - ${pg}.cuenta)::numeric, 2) || ' cobros=' || ${pg}.n`
+   ' exceso=' || ROUND((${pg}.cobrado - ${pg}.resta - ${pg}.cuenta)::numeric, 2) || ' cobros=' || ${pg}.n ||
+   CASE WHEN ${pg}.devuelto > ${pg}.resta THEN ' otras_devoluciones=' || ROUND((${pg}.devuelto - ${pg}.resta)::numeric, 2) ELSE '' END`
 
 /**
  * La consulta de casos sobre el CTE del vigilante (`v` + `w`, de `buildWatchdogSql`). Las órdenes triadas se pasan desde el

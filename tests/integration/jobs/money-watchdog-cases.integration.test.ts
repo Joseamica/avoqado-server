@@ -201,11 +201,17 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
 
     // Costo aceptado (direccion.md, parada 4): el exceso devuelto con una devolución normal sigue saliendo; quien lo revisa lo
     // cierra «Devuelto». Es un caso de más, nunca uno perdido.
-    it('$30 de más devueltos con una devolución normal (no reabre): el caso sí sale, por $30', async () => {
+    it('$30 de más devueltos con una devolución normal (no reabre): el caso sí sale, por $30, y su detalle dice lo devuelto', async () => {
       await cuenta()
       await cobro('p1', 130)
       await devolucion('r1', 30, null, '2026-12-09 13:00:00')
-      expect(await casos()).toEqual([expect.objectContaining({ check: 'SOBREPAGO', monto: '30.00' })])
+      expect(await casos()).toEqual([
+        expect.objectContaining({
+          check: 'SOBREPAGO',
+          monto: '30.00',
+          detalle: 'cobrado=130.00 cuenta=100.00 exceso=30.00 cobros=1 otras_devoluciones=30.00',
+        }),
+      ])
     })
 
     // Codex c-r12 #1: la app de reparto quita un artículo, baja el total de la cuenta (reprecio) y deja su ajuste como REFUND
@@ -217,15 +223,17 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
       expect(await casos()).toEqual([])
     })
 
-    // La relectura bajo el candado compara el detalle: una devolución que no cambia la cuenta no lo cambia; una que reabre, sí.
-    it('el detalle es el mismo tras una devolución que no reabre y otro tras una que reabre', async () => {
+    // Un caso ya abierto se pone al día solo cuando la cajera devuelve: quien lo revisa ve que el dinero ya volvió.
+    it('un caso abierto se pone al día con la devolución que entró después', async () => {
       await cuenta()
-      await cobro('p1', 150)
+      await cobro('p1', 130)
       const [fila] = await casos()
-      await devolucion('r1', 10, null, '2026-12-09 13:00:00')
-      expect((await casos())[0].detalle).toBe(fila.detalle)
-      await devolucion('r2', 10, 10, '2026-12-09 14:00:00')
-      expect((await casos())[0].detalle).not.toBe(fila.detalle)
+      await caso({ id: 'm1', llave: fila.llave, monto: 30, cobro: 'p1', detalle: fila.detalle })
+      expect(await casos()).toEqual([])
+      await devolucion('r1', 30, null, '2026-12-09 13:00:00')
+      expect(await casos()).toEqual([
+        expect.objectContaining({ caso_abierto: 'm1', monto: '30.00', detalle: expect.stringContaining('otras_devoluciones=30.00') }),
+      ])
     })
   })
 
