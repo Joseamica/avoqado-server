@@ -17,6 +17,7 @@ import {
   createInterVenueTransfer,
   dispatchInterVenueTransfer,
   getInterVenueTransfer,
+  getSuppliedByArea,
   getTransferRemission,
   listTransferDestinationAreas,
   receiveInterVenueTransfer,
@@ -488,5 +489,69 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
     await expect(listTransferDestinationAreas(deOtraOrg.id, tienda)).rejects.toMatchObject({ statusCode: 404 })
     await prisma.venue.delete({ where: { id: deOtraOrg.id } })
     await prisma.organization.delete({ where: { id: otraOrg.id } })
+  })
+
+  describe('lo surtido por área', () => {
+    const DIA = { from: '2026-12-10', to: '2026-12-10' }
+    /** Mueve la salida del traslado a ese instante. */
+    const salioEl = (id: string, instante: string) =>
+      prisma.interVenueTransfer.update({ where: { id }, data: { dispatchedAt: new Date(instante) } })
+
+    it('suma lo que salió por tienda, área e insumo, y el total es el de las remisiones', async () => {
+      const uno = await huevoEnTresPresentaciones(400)
+      await despachar(uno.traslado.id, [
+        { itemId: uno.kilo.id, presentationQuantity: 50.5 },
+        { itemId: uno.cono.id, presentationQuantity: 2 },
+        // Salieron 2 de 3: cuenta lo que salió, no lo pedido.
+        { itemId: uno.caja.id, presentationQuantity: 2, shortfallReason: 'Sólo había dos' },
+      ])
+      // Otra entrega del mismo huevo: la misma área escrita distinto, 20 kg de «caja» en kilos, y un renglón sin precio ni área.
+      const sal = await insumo('Sal', 10, [])
+      const dos = await surtir([
+        { ...uno.par, presentationName: 'caja', presentationQuantity: 1, destinationArea: ' pastelería ' },
+        { ...sal, quantity: 4 },
+      ])
+      const [caja, deSal] = dos.items
+      const despachado = await despachar(dos.id, [
+        { itemId: caja.id, quantity: 20, shortfallReason: 'Caja abierta' },
+        { itemId: deSal.id, quantity: 4 },
+      ])
+      expect(despachado!.totalAmount).toBe('546.45')
+      await salioEl(uno.traslado.id, '2026-12-10T18:00:00Z')
+      await salioEl(dos.id, '2026-12-10T19:00:00Z')
+
+      const reporte = await getSuppliedByArea(almacen, DIA)
+      const visto = reporte.areas.map(a => [a.area, a.amount, a.missingPrice, a.items.map(i => [i.name, i.quantity, i.unit, i.amount])])
+      expect(visto).toEqual([
+        ['Cafetería', '1767.50', false, [['Huevo', '50.5', 'KILOGRAM', '1767.50']]],
+        ['Cocina', '120.00', false, [['Huevo', '3.66', 'KILOGRAM', '120.00']]],
+        // 43.92 + 20 kg; $1,200.00 + $546.45.
+        ['Pastelería', '1746.45', false, [['Huevo', '63.92', 'KILOGRAM', '1746.45']]],
+        [null, null, true, [['Sal', '4', 'KILOGRAM', null]]],
+      ])
+      expect(reporte.areas.every(a => a.destinationVenueId === tienda)).toBe(true)
+      // 3,087.50 de la primera remisión + 546.45 de la segunda.
+      expect([reporte.totalAmount, reporte.missingPrice]).toEqual(['3633.95', true])
+    })
+
+    it('el día es el de la sucursal que surte; lo que no ha salido y lo de otras sucursales no cuenta', async () => {
+      const { traslado, kilo, cono, caja } = await huevoEnTresPresentaciones()
+      expect((await getSuppliedByArea(almacen, { from: '2026-12-05', to: '2026-12-05' })).areas).toEqual([])
+      await despachar(traslado.id, [
+        { itemId: kilo.id, presentationQuantity: 50.5 },
+        { itemId: cono.id, presentationQuantity: 2 },
+        { itemId: caja.id, presentationQuantity: 3 },
+      ])
+      // Las 11:30 p.m. del 5 en México ya son el 6 en UTC.
+      await salioEl(traslado.id, '2026-12-06T05:30:00Z')
+      expect((await getSuppliedByArea(almacen, { from: '2026-12-05', to: '2026-12-05' })).totalAmount).toBe('3687.50')
+      expect((await getSuppliedByArea(almacen, { from: '2026-12-06', to: '2026-12-06' })).areas).toEqual([])
+      // La tienda recibió, no surtió.
+      expect(await getSuppliedByArea(tienda, { from: '2026-12-05', to: '2026-12-05' })).toMatchObject({
+        areas: [],
+        totalAmount: null,
+        missingPrice: false,
+      })
+    })
   })
 })

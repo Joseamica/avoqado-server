@@ -12,12 +12,13 @@ import {
   createInterVenueTransfer,
   dispatchInterVenueTransfer,
   getInterVenueTransfer,
+  getSuppliedByArea,
   listInterVenueTransfers,
   receiveInterVenueTransfer,
   rejectInterVenueTransfer,
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
-import { presentationQuantity } from '@/schemas/dashboard/interVenueTransfer.schema'
+import { diaDelReporte, presentationQuantity } from '@/schemas/dashboard/interVenueTransfer.schema'
 
 const CANTIDAD_BASE = 'Cantidad en la unidad base del insumo (kg, pz…). Manda ésta o presentationQuantity, nunca las dos'
 const itemQuantity = z.object({
@@ -69,6 +70,23 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
       const gate = await inventoryGate(venueId)
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       return text({ ok: true, transfer: await getInterVenueTransfer(venueId, transferId) })
+    },
+  )
+
+  server.tool(
+    'supplied_by_area',
+    'Lo que esta sucursal (el almacén) surtió a las demás en un periodo, por tienda, área e insumo: cantidad en la unidad del insumo e importe a precio de surtido, en pesos con IVA. Cuenta lo que salió, no lo pedido. missingPrice = algún renglón salió sin precio, así que el importe no lo incluye. El importe no es el costo del inventario ni una venta.',
+    {
+      venueId: z.string().describe('La sucursal que surte'),
+      from: diaDelReporte.describe('Primer día, AAAA-MM-DD, en la hora de la sucursal. Sin fechas: los últimos 30 días'),
+      to: diaDelReporte.describe('Último día, incluido'),
+    },
+    async ({ venueId, from, to }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('inventory-transfers:read', venueId)
+      const gate = await inventoryGate(venueId)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      return text({ ok: true, ...(await getSuppliedByArea(venueId, { from, to })) })
     },
   )
 

@@ -47,6 +47,7 @@ import {
   ResolveInterVenueTransferVarianceSchema,
   TransferActionSchema,
   TransferDecisionSchema,
+  SuppliedByAreaSchema,
   TransferDestinationAreasSchema,
 } from '../../schemas/dashboard/interVenueTransfer.schema'
 
@@ -1922,6 +1923,12 @@ router.get(
   checkPermission('inventory-transfers:request'),
   validateRequest(TransferDestinationAreasSchema),
   interVenueTransferController.listDestinationAreas,
+)
+router.get(
+  '/inter-venue-transfers/supplied-by-area',
+  checkPermission('inventory-transfers:read'),
+  validateRequest(SuppliedByAreaSchema),
+  interVenueTransferController.suppliedByArea,
 )
 router.get(
   '/inter-venue-transfers/:transferId/remission',

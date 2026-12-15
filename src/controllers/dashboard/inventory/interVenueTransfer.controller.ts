@@ -52,6 +52,15 @@ export async function listDestinationAreas(req: Request, res: Response, next: Ne
   }
 }
 
+export async function suppliedByArea(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { from, to } = req.query as { from?: string; to?: string }
+    res.json({ success: true, data: await transferService.getSuppliedByArea(req.params.venueId, { from, to }) })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function createTransfer(req: Request, res: Response, next: NextFunction) {
   try {
     const data = await transferService.createInterVenueTransfer(req.params.venueId, req.body, staffId(req))

@@ -44,6 +44,17 @@ export const TransferDestinationAreasSchema = z.object({
   query: z.object({ destinationVenueId: id }),
 })
 
+export const diaDelReporte = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha debe ir como AAAA-MM-DD')
+  .optional()
+
+/** «Lo surtido por área»: días de la sucursal que surte, los dos incluidos. */
+export const SuppliedByAreaSchema = z.object({
+  params: z.object({ venueId: id }),
+  query: z.object({ from: diaDelReporte, to: diaDelReporte }),
+})
+
 export const CreateInterVenueTransferSchema = z.object({
   params: z.object({ venueId: id }),
   body: z

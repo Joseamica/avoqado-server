@@ -508,6 +508,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   import_supplier_invoice_xml: 'write',
   identify_supplier_invoice_line: 'write',
   supplier_invoice_inventory: 'write',
+  supplied_by_area: 'read',
   tables_status: 'read',
   tender_commissions: 'read',
   terminal_checkout_screens: 'read',

@@ -4,6 +4,7 @@ import type { McpScope } from '@/mcp/scope'
 
 const mockList = jest.fn()
 const mockGet = jest.fn()
+const mockSurtido = jest.fn()
 const mockCreate = jest.fn()
 const mockApprove = jest.fn()
 const mockReject = jest.fn()
@@ -17,6 +18,7 @@ const mockAudit = jest.fn()
 jest.mock('@/services/dashboard/interVenueTransfer.service', () => ({
   listInterVenueTransfers: (...args: unknown[]) => mockList(...(args as [])),
   getInterVenueTransfer: (...args: unknown[]) => mockGet(...(args as [])),
+  getSuppliedByArea: (...args: unknown[]) => mockSurtido(...(args as [])),
   createInterVenueTransfer: (...args: unknown[]) => mockCreate(...(args as [])),
   approveInterVenueTransfer: (...args: unknown[]) => mockApprove(...(args as [])),
   rejectInterVenueTransfer: (...args: unknown[]) => mockReject(...(args as [])),
@@ -156,5 +158,18 @@ describe('surtir en presentación', () => {
   it('media milésima de caja no pasa', () => {
     const args = { venueId: 'v1', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', presentationQuantity: 0.0005 }] }
     expect(entra('dispatch_inter_venue_transfer', args).success).toBe(false)
+  })
+
+  it('lo surtido por área: pasa los días tal cual, rechaza una fecha mal escrita y respeta el plan', async () => {
+    mockSurtido.mockResolvedValue({ totalAmount: '3687.50', missingPrice: false, areas: [] })
+    const r = parse(await call('supplied_by_area', { venueId: 'v1', from: '2026-12-01', to: '2026-12-15' }))
+    expect(mockSurtido).toHaveBeenCalledWith('v1', { from: '2026-12-01', to: '2026-12-15' })
+    expect(r).toMatchObject({ ok: true, totalAmount: '3687.50' })
+    expect(z.object(entradas.get('supplied_by_area')!).safeParse({ venueId: 'v1', from: '1/12/2026' }).success).toBe(false)
+
+    mockPlanGate.mockResolvedValue('Pide el plan')
+    expect(parse(await call('supplied_by_area', { venueId: 'v1' }))).toMatchObject({ ok: false, planRequired: true })
+    expect(mockSurtido).toHaveBeenCalledTimes(1)
+    await expect(call('supplied_by_area', { venueId: 'ajena' })).rejects.toThrow('out of scope')
   })
 })

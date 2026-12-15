@@ -14,6 +14,7 @@ import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withSerializableRetry } from '@/utils/serializableRetry'
 import { utcTs } from '@/utils/sqlDates'
+import { parseDbDateRange, zonaValida } from '@/utils/datetime'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { costoPromedioAlEntrar, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
@@ -696,6 +697,81 @@ export async function listTransferDestinationAreas(contextVenueId: string, desti
     if (nombre && !areas.has(llave)) areas.set(llave, nombre)
   }
   return [...areas.values()].slice(0, AREAS_SUGERIDAS)
+}
+
+/** Grupos (tienda × área × insumo) que caben en el reporte. Más que esto se rechaza: nunca un total a medias. */
+const GRUPOS_DEL_REPORTE = 2000
+
+/**
+ * «Lo surtido por área» (hz:5e629f81:D4): lo que SALIÓ de esta sucursal en esos días, por tienda, área e insumo, con su importe. Mismas
+ * reglas que la remisión (`renglonDeLaRemision`): lo despachado, cada renglón a centavos y el total como suma de renglones. `missingPrice`
+ * = algún renglón salió sin precio de surtido, así que el importe no lo cuenta. Sin fechas: los últimos 30 días.
+ */
+export async function getSuppliedByArea(sourceVenueId: string, filters: { from?: string; to?: string }) {
+  const venue = await prisma.venue.findUnique({ where: { id: sourceVenueId }, select: { timezone: true } })
+  if (!venue) throw new AppError('No se encontró la sucursal', 404)
+  const { from, to } = parseDbDateRange(filters.from, filters.to, zonaValida(venue.timezone), 30)
+  const grupos = await prisma.$queryRaw<
+    Array<{
+      destinationVenueId: string
+      destinationVenueName: string
+      area: string | null
+      rawMaterialId: string
+      name: string
+      unit: Unit
+      quantity: Decimal
+      amount: Decimal | null
+      missingPrice: boolean
+    }>
+  >`
+    SELECT t."destinationVenueId", v.name AS "destinationVenueName", MIN(i."destinationArea") AS area,
+           m.id AS "rawMaterialId", m.name, i.unit, SUM(i."quantityDispatched") AS quantity,
+           SUM(ROUND(CASE WHEN i."presentationQuantityDispatched" IS NOT NULL
+                          THEN i."presentationQuantityDispatched" * i."unitPrice"
+                          ELSE i."quantityDispatched" * i."unitPrice" / i."presentationFactor" END, 2)) AS amount,
+           BOOL_OR(i."unitPrice" IS NULL) AS "missingPrice"
+    FROM "InterVenueTransferItem" i
+    JOIN "InterVenueTransfer" t ON t.id = i."transferId"
+    JOIN "Venue" v ON v.id = t."destinationVenueId"
+    JOIN "RawMaterial" m ON m.id = i."sourceRawMaterialId"
+    WHERE t."sourceVenueId" = ${sourceVenueId}
+      AND t."dispatchedAt" BETWEEN ${utcTs(from)} AND ${utcTs(to)}
+      AND i."quantityDispatched" > 0
+    GROUP BY t."destinationVenueId", v.name, LOWER(i."destinationArea"), m.id, m.name, i.unit
+    ORDER BY v.name, t."destinationVenueId", LOWER(i."destinationArea") NULLS LAST, m.name, m.id
+    LIMIT ${GRUPOS_DEL_REPORTE + 1}`
+  if (grupos.length > GRUPOS_DEL_REPORTE) throw new AppError('Es demasiado para un solo reporte. Elige menos días.', 400)
+
+  const suma = (importes: Array<Decimal | null>) => {
+    const conPrecio = importes.filter((i): i is Decimal => i !== null)
+    return conPrecio.length === 0 ? null : conPrecio.reduce((a, b) => a.add(b), new Decimal(0)).toFixed(2)
+  }
+  const porArea = new Map<string, typeof grupos>()
+  for (const g of grupos) {
+    const llave = `${g.destinationVenueId}|${g.area?.toLowerCase() ?? ''}`
+    porArea.set(llave, [...(porArea.get(llave) ?? []), g])
+  }
+  return {
+    from,
+    to,
+    totalAmount: suma(grupos.map(g => g.amount)),
+    missingPrice: grupos.some(g => g.missingPrice),
+    areas: [...porArea.values()].map(delArea => ({
+      destinationVenueId: delArea[0].destinationVenueId,
+      destinationVenueName: delArea[0].destinationVenueName,
+      area: delArea[0].area,
+      amount: suma(delArea.map(g => g.amount)),
+      missingPrice: delArea.some(g => g.missingPrice),
+      items: delArea.map(g => ({
+        rawMaterialId: g.rawMaterialId,
+        name: g.name,
+        unit: g.unit,
+        quantity: g.quantity.toString(),
+        amount: g.amount?.toFixed(2) ?? null,
+        missingPrice: g.missingPrice,
+      })),
+    })),
+  }
 }
 
 export async function approveInterVenueTransfer(sourceVenueId: string, transferId: string, staffId: string) {
