@@ -20,9 +20,24 @@ describe('estaEnLaCarpetaDelNegocio', () => {
   })
   it('la foto que subió el panel (sin prefijo de ambiente, por nombre o por id) también es suya (Codex r10)', () => {
     expect(estaEnLaCarpetaDelNegocio(url('venues/studio-bloom/productos/a.jpg'), 'studio-bloom')).toBe(true)
-    expect(estaEnLaCarpetaDelNegocio(url('venues/cvenue000000000000000000a/services/a.jpg'), 'studio-bloom', 'cvenue000000000000000000a')).toBe(true)
+    expect(
+      estaEnLaCarpetaDelNegocio(url('venues/cvenue000000000000000000a/services/a.jpg'), 'studio-bloom', 'cvenue000000000000000000a'),
+    ).toBe(true)
     expect(estaEnLaCarpetaDelNegocio(url('venues/testarudo/productos/a.jpg'), 'studio-bloom', 'cvenue000000000000000000a')).toBe(false)
-    expect(estaEnLaCarpetaDelNegocio(url('venues/cotro0000000000000000000a/services/a.jpg'), 'studio-bloom', 'cvenue000000000000000000a')).toBe(false)
+    expect(
+      estaEnLaCarpetaDelNegocio(url('venues/cotro0000000000000000000a/services/a.jpg'), 'studio-bloom', 'cvenue000000000000000000a'),
+    ).toBe(false)
+  })
+  it('hz:a3cf9914:D31: con subcarpetas, sólo las de la marca; un documento de la misma sucursal no cuenta', () => {
+    const marca = ['logos/', 'branding/', 'hero/']
+    expect(estaEnLaCarpetaDelNegocio(url(buildStoragePath('venues/studio-bloom/logos/a.png')), 'studio-bloom', undefined, marca)).toBe(true)
+    expect(estaEnLaCarpetaDelNegocio(url('venues/studio-bloom/hero/a.png'), 'studio-bloom', undefined, marca)).toBe(true)
+    expect(estaEnLaCarpetaDelNegocio(url(buildStoragePath('venues/studio-bloom/kyc/INE.pdf')), 'studio-bloom', undefined, marca)).toBe(
+      false,
+    )
+    expect(estaEnLaCarpetaDelNegocio(url(buildStoragePath('venues/studio-bloom/documents/a.pdf')), 'studio-bloom', undefined, marca)).toBe(
+      false,
+    )
   })
   it('KYC u otra carpeta del bucket, una URL que no es de Firebase o vacía: no es suyo', () => {
     expect(estaEnLaCarpetaDelNegocio(url(buildStoragePath('kyc/x.pdf')), 'studio-bloom')).toBe(false)
