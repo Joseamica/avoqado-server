@@ -1630,7 +1630,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -1638,7 +1638,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/domain/EntradaDeTarjetas.kt": [
@@ -1676,7 +1676,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
@@ -1708,7 +1708,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
@@ -2545,6 +2545,16 @@
         "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/CotizacionDelCombo.kt": [
+      {
+        "pagina": "android/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
+        "pagina": "windows/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt": [
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -2552,25 +2562,29 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt": [
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
+        "pagina": "windows/lealtad/aplicar-premio-de-sellos",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt": [
@@ -2580,7 +2594,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt": [
@@ -3528,7 +3542,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
@@ -3548,11 +3562,11 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt": [
@@ -3565,6 +3579,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
         "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
       },
@@ -3575,6 +3593,10 @@
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -3696,7 +3718,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -3748,7 +3770,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -3818,7 +3840,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -3885,12 +3907,16 @@
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
       },
       {
+        "pagina": "windows/lealtad/aplicar-premio-de-sellos",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -4253,8 +4279,20 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
       {
+        "pagina": "android/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
         "pagina": "windows/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
+      },
+      {
+        "pagina": "windows/lealtad/aplicar-premio-de-sellos",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
+        "pagina": "windows/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/domain/UpsellAcceptor.kt": [
@@ -4334,7 +4372,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4382,7 +4420,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -4390,7 +4428,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
@@ -4416,7 +4454,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -4444,7 +4482,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -4516,7 +4554,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -4576,7 +4614,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -4584,7 +4622,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -4623,6 +4661,10 @@
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
+        "pagina": "android/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
@@ -4643,6 +4685,10 @@
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
       {
+        "pagina": "windows/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
         "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
       },
@@ -4661,8 +4707,16 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       },
       {
+        "pagina": "android/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
         "pagina": "windows/lealtad/canjear-puntos",
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
+      },
+      {
+        "pagina": "windows/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/MenuDelAparato.kt": [
@@ -10180,13 +10234,13 @@
     "avoqado-web-dashboard:avoqado-server/src/jobs/jobSchedules.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/loyalty-reconciliation.job.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/nightly-sales-summary.job.ts": [
@@ -10286,7 +10340,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -10642,7 +10696,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/manualPayment.service.ts": [
@@ -10883,6 +10937,12 @@
         "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/beneficios.service.ts": [
+      {
+        "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -11045,16 +11105,22 @@
         "sourceRef": "32252c7b2eafbd2fb0feea360ad9d6d62a0b6c84"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/wallet/redeemStampReward.service.ts": [
+      {
+        "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/selloDeLlegada.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/stampLedger.service.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/utils/diaDeNegocio.ts": [
@@ -11212,7 +11278,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -11794,7 +11860,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/menu.json": [
@@ -12040,7 +12106,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",
@@ -12674,19 +12740,19 @@
     "avoqado-web-dashboard:src/pages/Loyalty/WalletCardDesigner.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/ReglasDeSellos.tsx": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/components/useCatalogoDeSellos.ts": [
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/Categories.tsx": [
@@ -13420,7 +13486,7 @@
       },
       {
         "pagina": "dashboard/clientes/configurar-tarjeta-de-sellos",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "89963b174b0a16e2402d95facebcce340dcabc76"
       },
       {
         "pagina": "dashboard/clientes/crear-o-editar-grupo-de-clientes",

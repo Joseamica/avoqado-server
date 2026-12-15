@@ -205,7 +205,9 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },
-  'src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': {
+  // Rumbo A del combo (hz:ca384958:D3): la fila del premio salió de canjearPremioEnTx sin cambiarla; la escriben el canje y su
+  // simulacro de la cotización, con el candado de la cuenta ya tomado (orderFiscalWriters, «El canje del premio: la cadena»).
+  'src/services/wallet/redeemStampReward.service.ts#escribirLaFilaDelPremioEnTx': {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDirigido(', 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },

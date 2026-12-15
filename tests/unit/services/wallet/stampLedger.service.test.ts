@@ -728,6 +728,89 @@ describe('qué da sello y la parte del premio', () => {
     ])
   })
 
+  describe('combo (hz:ca384958:D3)', () => {
+    const combo = [
+      { tipo: 'PRODUCTO', productId: 'pan' },
+      { tipo: 'CATEGORIA', categoryId: 'cat-cafe' },
+    ]
+    const llenarCartilla = () => {
+      prismaMock.stampCard.findFirst.mockResolvedValueOnce({ id: 'sc7', cycle: 1, stampsRequired: 7, stampsEarned: 6 } as any)
+      prismaMock.stampCard.update.mockResolvedValue({ stampsEarned: 7, stampsRequired: 7 } as any)
+    }
+
+    it('nace con las dos partes del combo, en orden y con la foto de su categoría', async () => {
+      mockConfig({ stampRewardType: 'FREE_PRODUCT', stampRewardParts: combo })
+      llenarCartilla()
+      prismaMock.product.findMany
+        .mockResolvedValueOnce([{ id: 'pan', name: 'Pan' }] as any) // nombres de los productos
+        .mockResolvedValueOnce([{ id: 'americano' }, { id: 'latte' }] as any) // foto de la categoría
+      prismaMock.menuCategory.findMany.mockResolvedValueOnce([{ id: 'cat-cafe', name: 'Cafés' }] as any)
+
+      expect(await grantStamp('v1', 'c1', 'o1')).toMatchObject({ granted: true, completed: true })
+      expect(prismaMock.stampReward.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            parts: [
+              { tipo: 'PRODUCTO', productId: 'pan', nombre: 'Pan' },
+              { tipo: 'CATEGORIA', categoryId: 'cat-cafe', nombre: 'Cafés', productIds: ['americano', 'latte'] },
+            ],
+          }),
+        }),
+      )
+    })
+
+    it('"2 de Cafés" congela dos partes iguales y lee la foto una sola vez', async () => {
+      const dos = [
+        { tipo: 'CATEGORIA', categoryId: 'cat-cafe' },
+        { tipo: 'CATEGORIA', categoryId: 'cat-cafe' },
+      ]
+      prismaMock.menuCategory.findMany.mockResolvedValueOnce([{ id: 'cat-cafe', name: 'Cafés' }] as any)
+      prismaMock.product.findMany.mockResolvedValueOnce([{ id: 'americano' }] as any)
+      const partes = await partesDeLaConfigEnTx(prismaMock, 'v1', { ...CONFIG_SELLOS, stampRewardParts: dos } as any)
+      const una = { tipo: 'CATEGORIA', categoryId: 'cat-cafe', nombre: 'Cafés', productIds: ['americano'] }
+      expect(partes).toEqual([una, una])
+      expect(prismaMock.product.findMany).toHaveBeenCalledTimes(1) // sólo la foto: no hay partes de producto
+      expect(prismaMock.menuCategory.findMany).toHaveBeenCalledTimes(1)
+    })
+
+    it('con combo guardado pero otro tipo de premio, no hay partes', async () => {
+      expect(
+        await partesDeLaConfigEnTx(prismaMock, 'v1', { ...CONFIG_SELLOS, stampRewardType: 'PERCENTAGE', stampRewardParts: combo } as any),
+      ).toBeNull()
+    })
+
+    it('un producto o categoría que ya no tiene fila se congela con la etiqueta del programa', async () => {
+      prismaMock.product.findMany.mockResolvedValueOnce([] as any).mockResolvedValueOnce([] as any)
+      prismaMock.menuCategory.findMany.mockResolvedValueOnce([] as any)
+      expect(await partesDeLaConfigEnTx(prismaMock, 'v1', { ...CONFIG_SELLOS, stampRewardParts: combo } as any)).toEqual([
+        { tipo: 'PRODUCTO', productId: 'pan', nombre: 'Un café gratis' },
+        { tipo: 'CATEGORIA', categoryId: 'cat-cafe', nombre: 'Un café gratis', productIds: [] },
+      ])
+    })
+
+    it('la reactivación de un premio cancelado congela el combo de hoy', async () => {
+      mockConfig({ stampRewardType: 'FREE_PRODUCT', stampRewardParts: combo })
+      llenarCartilla()
+      prismaMock.stampReward.findUnique.mockResolvedValueOnce({ id: 'rw-viejo', status: 'CANCELLED' } as any)
+      prismaMock.stampReward.update.mockResolvedValue({ id: 'rw-viejo' } as any)
+      prismaMock.product.findMany.mockResolvedValueOnce([{ id: 'pan', name: 'Pan' }] as any).mockResolvedValueOnce([] as any)
+      prismaMock.menuCategory.findMany.mockResolvedValueOnce([{ id: 'cat-cafe', name: 'Cafés' }] as any)
+
+      await grantStamp('v1', 'c1', 'o1')
+      expect(prismaMock.stampReward.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'rw-viejo' },
+          data: expect.objectContaining({
+            parts: [
+              { tipo: 'PRODUCTO', productId: 'pan', nombre: 'Pan' },
+              { tipo: 'CATEGORIA', categoryId: 'cat-cafe', nombre: 'Cafés', productIds: [] },
+            ],
+          }),
+        }),
+      )
+    })
+  })
+
   it('el premio que nace congela su parte (producto con su nombre)', async () => {
     mockConfig({ stampRewardType: 'FREE_PRODUCT', stampRewardProductId: 'americano' })
     prismaMock.stampCard.findFirst.mockResolvedValueOnce({ id: 'sc7', cycle: 1, stampsRequired: 7, stampsEarned: 6 } as any)
