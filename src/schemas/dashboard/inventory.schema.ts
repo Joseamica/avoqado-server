@@ -758,7 +758,7 @@ export const CerrarLoQueFaltaSchema = z.object({
   body: z
     .object({
       itemIds: z
-        .array(z.string().cuid('El renglón no es válido'), { invalid_type_error: 'Indica los renglones que se cierran' })
+        .array(existingId('El renglón no es válido'), { invalid_type_error: 'Indica los renglones que se cierran' })
         .min(1, 'Elige al menos un renglón para cerrar')
         .max(1000, 'Puedes cerrar hasta 1,000 renglones a la vez'),
       version: z.string().datetime({ message: 'La versión de la orden no es válida' }),

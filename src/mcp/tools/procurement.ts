@@ -30,6 +30,7 @@ import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceIn
 import { PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
+import { existingId } from '@/schemas/common/existingId.schema'
 
 // Procurement (suppliers + purchase orders) is part of inventory — gate it exactly like the
 // other inventory READ tools: the PREMIUM INVENTORY_TRACKING feature. Reads, so venue-scoped
@@ -740,7 +741,7 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
-      itemIds: z.array(z.string().cuid()).min(1).max(1000).optional(),
+      itemIds: z.array(existingId()).min(1).max(1000).optional(),
       version: z.string().datetime().optional(),
       operationId: z.string().uuid().optional(),
       previewToken: z.string().optional(),
