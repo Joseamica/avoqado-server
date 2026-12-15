@@ -29,7 +29,7 @@ keywords:
 
 El reporte de promociones viene con las promociones del plan **Pro** y se abre desde **Reportes** (pide permiso para ver reportes). Cuenta los combos, paquetes y 2x1 que armaste en **Combos y paquetes**, dentro de la sección del menú (**Menú** o **Catálogo**, según tu giro).
 
-Cada promoción cuenta como un renglón. Los productos que la integran aparecen por separado en **Ventas por artículo**, marcados con el nombre del combo: son dos vistas del mismo dinero, no se suman.
+Cada promoción cuenta como un renglón. Los productos que la integran aparecen por separado en **Ventas por producto**, marcados con el nombre del combo: son dos vistas del mismo dinero, no se suman.
 
 ## Pasos
 
@@ -45,5 +45,5 @@ Cada promoción cuenta como un renglón. Los productos que la integran aparecen 
 - **«Sin promociones vendidas en este período»:** no se vendió ninguna promoción en esas fechas; amplía el periodo.
 - **«… venta(s) quedaron marcadas para revisión…»:** la promoción estaba archivada o fuera de vigencia al registrarse, así que entraron a precio de lista. El renglón dice cuántas.
 - **«No se pudo cargar el reporte de promociones»:** recarga la página. Si se repite, pide que lo revise una persona del equipo de Avoqado.
-- **Los números no cuadran con Ventas por artículo:** ahí cada producto del combo sale por separado. No sumes los dos reportes.
+- **Los números no cuadran con Ventas por producto:** ahí cada producto del combo sale por separado. No sumes los dos reportes.
 - **Descuento otorgado** es la diferencia entre el **Precio de lista** y lo que se cobró por la promoción.

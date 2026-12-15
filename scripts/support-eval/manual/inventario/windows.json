@@ -1410,8 +1410,8 @@
       "tipo": "accion",
       "nombre": "Modo",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:523",
-      "quienLaVe": "Todos los que entran (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); elige en «Modo de punto de venta» para este dispositivo (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67). El modo decide qué pestaña va primero y si se ve Mesas (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38-46).",
-      "paginas": []
+      "quienLaVe": "Todos los que entran (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); elige en «Modo de punto de venta» para este dispositivo (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67). El modo decide qué pestaña va primero y si se ve Mesas (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38-46). Cambiarlo pide tpv-terminal:settings y, sin él, el código de un encargado si el PIN de gerente está prendido (app/src/main/java/com/avoqado/pos/settings/domain/CambioDeModo.kt:13).",
+      "paginas": ["windows/ayuda/cambiar-modo-del-aparato"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/cambiar-papel-del-aparato-en-vales",

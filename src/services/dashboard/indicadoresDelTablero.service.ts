@@ -6,7 +6,9 @@
  *   periodo un cobro que la tarjeta «Transacciones» de la misma pantalla también cuenta (las reglas de `basic-metrics`:
  *   completado, no devolución, por su hora real, sin crédito de cambio). Un abono a una mesa que todavía debe no es orden (es
  *   «Sin cobrar»); el reparto que el negocio no ha aceptado tampoco. Precedente del 18-oct: «órdenes» = cuentas COBRADAS. Los
- *   cobros del QR anterior no traen cuenta: suman transacciones y no órdenes.
+ *   cobros del QR anterior no traen cuenta: suman transacciones y no órdenes. Al revés, una cuenta pagada sólo con «Pagado en
+ *   línea» (el anticipo de una reserva, hz:fa9494ad:D14) es venta y cuenta como orden, pero no suma transacción: ese cobro no
+ *   es dinero nuevo y «Transacciones» no lo cuenta.
  * - Artículos: los renglones que siguen en la cuenta (un renglón retirado se conserva para auditoría y no cuenta).
  * - Comensales: sólo cuentas de MESA de verdad (sin las fichas de barra, «Sin mesa»). La venta de mostrador («Cobrar») guarda 1
  *   sin preguntar (Codex r1 #6, r2 #5).

@@ -78,7 +78,7 @@ const NO_ES_MEDIO_DE_SISTEMA = {
       OR: [
         { tenderTypeId: null },
         { tenderType: { is: { systemKind: null } } },
-        { tenderType: { is: { systemKind: { notIn: ['GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT'] } } } },
+        { tenderType: { is: { systemKind: { notIn: ['GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT', 'RESERVATION_PREPAYMENT'] } } } },
       ],
     },
     { NOT: { amount: 0, tipAmount: 0 } },
@@ -162,10 +162,11 @@ describe('buildPaymentSqlClause · medios de sistema (D12)', () => {
     expect(buildPaymentSqlClause('OTHER', undefined, 'p')).toContain(`AND NOT (p."amount" = 0 AND p."tipAmount" = 0)`)
   })
 
-  it('todo filtro de método excluye saldo de regalo, saldo a favor y crédito de cambio, con el alias que le pasen', () => {
+  // hz:fa9494ad:D14: y «Pagado en línea» (el anticipo de una reserva), que tampoco es dinero de ese día.
+  it('todo filtro de método excluye saldo de regalo, saldo a favor, crédito de cambio y «Pagado en línea», con el alias que le pasen', () => {
     for (const [m, ct] of [['CASH'], ['OTHER'], ['CARD'], ['CARD', 'AMEX']] as Array<[PaymentMethodFilter, CardTypeFilter?]>) {
       expect(buildPaymentSqlClause(m, ct, 'p')).toContain(
-        `NOT EXISTS (SELECT 1 FROM "VenueTenderType" ms_t WHERE ms_t."venueId" = p."venueId" AND ms_t.id = p."tenderTypeId" AND ms_t."systemKind" IN ('GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT'))`,
+        `NOT EXISTS (SELECT 1 FROM "VenueTenderType" ms_t WHERE ms_t."venueId" = p."venueId" AND ms_t.id = p."tenderTypeId" AND ms_t."systemKind" IN ('GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT', 'RESERVATION_PREPAYMENT'))`,
       )
       expect(buildPaymentSqlClause(m, ct)).toContain(`ms_t."venueId" = "Payment"."venueId"`)
     }

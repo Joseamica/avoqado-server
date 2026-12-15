@@ -160,6 +160,16 @@
       "ruta": "Antes: con el plan Gratis el reporte enseña sólo hoy",
       "archivo": "avoqado-server/src/routes/dashboard/reports.routes.ts",
       "linea": 107
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): cada canal resta lo «Pagado en línea» de su Neto cobrado",
+      "archivo": "avoqado-server/src/services/dashboard/salesSummaryCanales.ts",
+      "linea": 464
+    },
+    {
+      "ruta": "Problema (D14): Depósitos de reservas cuenta el depósito el día en que se pagó",
+      "archivo": "avoqado-server/src/services/dashboard/salesSummaryCobradoPorAdelantado.ts",
+      "linea": 64
     }
   ],
   "aparato": {

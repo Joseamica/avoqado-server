@@ -341,3 +341,25 @@ describe('loadOrderForCfdiFromDb · por qué no se factura (D11)', () => {
     expect(maMock).not.toHaveBeenCalled()
   })
 })
+
+// hz:fa9494ad:D14 (hallazgo #11): una cuenta con «Pagado en línea» no se factura todavía. Sin el veto, una cuenta mixta (tarjeta +
+// anticipo) pasaba con el comercio de la tarjeta y facturaba también lo que se pagó en línea, sin un tratamiento fiscal decidido.
+describe('«Pagado en línea» (anticipo de una reserva) ⇒ no se factura todavía', () => {
+  const anticipo = { ...transferencia, method: 'OTHER', amount: D(50), tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } }
+
+  it('🔴 cuenta mixta (tarjeta + anticipo) ⇒ PAGADO_EN_LINEA antes de elegir el comercio', async () => {
+    orderMock.mockResolvedValue(anOrder({ payments: [{ ...tarjeta, amount: D(66) }, anticipo] }))
+    const { bundle, motivo } = await cargar()
+    expect(bundle).toBeNull()
+    expect(motivo?.code).toBe('PAGADO_EN_LINEA')
+    expect(motivo?.texto).toContain('Pagado en línea')
+    sinEfectivo(motivo)
+    expect(cfgMock).not.toHaveBeenCalled()
+  })
+
+  it('sólo el anticipo ⇒ el mismo motivo, no el genérico de «tipo de pago sin RFC»', async () => {
+    orderMock.mockResolvedValue(anOrder({ payments: [{ ...anticipo, amount: D(116) }] }))
+    emisorMock.mockResolvedValue([unEmisor()])
+    expect((await cargar()).motivo?.code).toBe('PAGADO_EN_LINEA')
+  })
+})

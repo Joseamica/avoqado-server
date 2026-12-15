@@ -2632,30 +2632,6 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
 }
 
 /**
- * Generate billing portal URL for customer to update payment method
- * @param customerId - Stripe customer ID
- * @param returnUrl - Optional return URL after leaving Stripe portal (should include venue slug)
- * @returns Billing portal URL
- */
-export async function generateBillingPortalUrl(customerId: string, returnUrl?: string): Promise<string> {
-  try {
-    const session = await stripe.billingPortal.sessions.create({
-      customer: customerId,
-      return_url: returnUrl || billingPageUrl(),
-      ...configuracionDelPortal(),
-    })
-    return session.url
-  } catch (error) {
-    logger.error('❌ Failed to generate billing portal URL', {
-      customerId,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    })
-    // Fallback: Return the provided URL or dashboard
-    return returnUrl || billingPageUrl()
-  }
-}
-
-/**
  * 🔴 D6 (5-nov-2026): de dónde viene un negocio cuyo cobro falló.
  * - `RECURRENTE`: ya pagó con dinero alguna vez (una factura pagada con `amount_paid > 0`) → 7 días de gracia.
  * - `TRAS_PRUEBA`: sólo tiene la factura de $0 con la que Stripe abre una prueba (o un primer mes 100 % gratis) → 4 días
@@ -2925,13 +2901,9 @@ export async function handlePaymentFailure(
     suspended: updateData.suspendedAt !== undefined,
   })
 
-  // Generate billing portal URL for customer to update payment method
-  // Build venue-aware return URL
-  const returnUrl = billingPageUrl(venueFeature.venue.slug)
-
-  const billingPortalUrl = venueFeature.venue.stripeCustomerId
-    ? await generateBillingPortalUrl(venueFeature.venue.stripeCustomerId, returnUrl)
-    : returnUrl
+  // hz:025bca09:D1: los correos llevan a «Plan y facturación» (pide los permisos de facturación), como los del plan. Antes era una
+  // sesión del portal de Stripe: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+  const billingPortalUrl = billingPageUrl(venueFeature.venue.slug)
 
   // Send appropriate notification based on attempt count
   switch (attemptCount) {

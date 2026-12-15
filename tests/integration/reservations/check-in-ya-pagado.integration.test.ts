@@ -143,6 +143,9 @@ describe('D20 0a — check-in de una reserva ya pagada (integration, real DB)', 
       await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
       await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
       await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+      await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
+      await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
+      await step(() => prisma.payment.deleteMany({ where: { venueId } }))
       await step(() => prisma.orderItemModifier.deleteMany({ where: { orderItem: { order: { venueId } } } }))
       await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
       await step(() => prisma.order.deleteMany({ where: { venueId } }))
@@ -359,11 +362,13 @@ describe('D20 0a — check-in de una reserva ya pagada (integration, real DB)', 
     expect(Number(order.total)).toBe(0)
   })
 
-  it('regresión: el depósito en línea NO se aplica en este bloque (la cuenta queda como hoy)', async () => {
+  // hz:fa9494ad:D14: el depósito en línea ya SÍ se aplica (como pago, no como renglón). Detalle en `check-in-anticipo-en-linea`.
+  it('el depósito en línea entra como PAGO: el renglón sigue a precio de lista y sólo falta la diferencia', async () => {
     const r = await mkReservation({ depositAmount: new Prisma.Decimal(80), depositStatus: 'PAID', depositPaidAt: new Date() })
-    const { order } = await cuentaDe((await llegada(r.id)).orderId!)
+    const { order, falta } = await cuentaDe((await llegada(r.id)).orderId!)
     expect(Number(order.total)).toBe(200)
     expect(order.items[0].notes).toBeNull()
+    expect(falta).toBe(120)
   })
 
   it('regresión: reserva sin nada pagado sigue igual (PENDIENTE a precio de lista, sin rastro de prepago)', async () => {
