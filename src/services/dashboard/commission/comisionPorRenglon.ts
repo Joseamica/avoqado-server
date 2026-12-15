@@ -27,8 +27,13 @@ import {
 } from './commission-utils'
 import { COMISION_POR_RENGLON, type CobroDeLaOrden, type OtroCobro } from './repartoPorCobro'
 
-/** De un renglón, en un cobro: los centavos que comisionó, los que valía entonces para ese esquema y las piezas que tenía. */
-type Parte = [base: number, valia: number, piezas: number]
+/**
+ * De un renglón, en un cobro: los centavos que comisionó; y cómo estaba el renglón entonces: los centavos que valía para ese esquema, sus
+ * piezas y los centavos que pagaba el cliente por él.
+ */
+type Parte = [base: number, valia: number, piezas: number, precio: number]
+/** Lo que paga el cliente: con IVA y con sus descuentos. */
+const LO_QUE_PAGA: OpcionesDeBase = { includeTax: true, includeDiscount: false }
 /** Lo que un cobro le comisionó a un esquema, con sus opciones de ese día. `configId: null` = renglones que ningún esquema cobra. */
 export type ParteDeEsquema = OpcionesDeBase & { configId: string | null; renglones: Record<string, Parte> }
 
@@ -85,6 +90,16 @@ export async function comisionarPorRenglon(
       )
     return valuada.get(clave)!
   }
+  const precios = valeParaTerminos(LO_QUE_PAGA)
+  /** ¿La cuenta es la misma que vio ese cobro? Los mismos renglones, piezas e importes. */
+  const sinCambios = (suyas: ParteDeEsquema[]) => {
+    const renglones = suyas.flatMap(e => Object.entries(e.renglones))
+    return (
+      renglones.length === piezas.size && renglones.every(([id, [, , pz, precio]]) => piezas.get(id) === pz && precios.get(id) === precio)
+    )
+  }
+  /** `null` mientras no se lee lo guardado; `true` si todos los otros cobros guardaron sus renglones y alguno vio otra cuenta. */
+  let laCuentaCambio: boolean | null = null
 
   /**
    * La parte de este cobro en los renglones de un esquema. La cuenta es la de siempre (`baseDelCobro`); lo que cambia es cómo se cuenta lo que
@@ -138,23 +153,19 @@ export async function comisionarPorRenglon(
     }
 
     const enSusFilas = configId ? await alreadyCommissionedItemBase(payment.orderId, configId, db, true) : 0
-    const total = suma(vale.values()) / 100
-    const tope = Math.max(0, enSusFilas - noLeCuenta / 100)
-    let base = baseDelCobro(enLaOrden, total, tope, otros)
-    // Si la cuenta cambió entre dos cobros, la parte proporcional de TODA la cuenta topa con lo ya comisionado y lo que sobra se le quedaría al
-    // último (Codex r5 #1): este cobro se reparte sobre lo que FALTA, del dinero y de cada esquema. Si no cambió es el mismo número, salvo los
-    // centavos de los redondeos anteriores, y manda el de siempre.
-    if (otros.length > 0 && cobros.every(o => guardado!.has(o.id))) {
+    // En centavos enteros: un resto en binario (0.1 + 0.2) no puede decidir un centavo.
+    const total = suma(vale.values())
+    const tope = Math.round(enSusFilas * 100) - noLeCuenta
+    laCuentaCambio ??= cobros.every(o => guardado!.has(o.id)) && cobros.some(o => !sinCambios(guardado!.get(o.id)!))
+    let base: number
+    if (laCuentaCambio) {
+      // La parte proporcional de TODA la cuenta toparía con lo ya comisionado y lo que sobra se le quedaría al último cobro (Codex r5 #1): éste
+      // se reparte sobre lo que FALTA, del dinero y de cada esquema. Igual para todos los esquemas, o un centavo cambia de persona (r6 #2).
       const cobrado = otros.reduce((s, o) => s.plus(o.monto), new Prisma.Decimal(0))
-      const llevado = otros.reduce((s, o) => s.plus(o.base ?? 0), new Prisma.Decimal(0)).toNumber()
-      const deLoQueFalta = baseDelCobro(
-        { ...enLaOrden, totalOrden: enLaOrden.totalOrden.minus(cobrado) },
-        total - llevado,
-        tope - llevado,
-        [],
-      )
-      if (Math.abs(deLoQueFalta - base) > 0.01 * otros.length + 1e-6) base = deLoQueFalta
-    }
+      const llevado = suma(otros.map(o => Math.round(Number(o.base ?? 0) * 100)))
+      const deLoQueFalta = { ...enLaOrden, totalOrden: enLaOrden.totalOrden.minus(cobrado) }
+      base = baseDelCobro(deLoQueFalta, (total - llevado) / 100, (tope - llevado) / 100, [])
+    } else base = baseDelCobro(enLaOrden, total / 100, Math.max(0, tope) / 100, otros)
     const ids = [...vale.keys()]
     // A lo que falta de cada renglón: un cobro nunca vuelve a pagar un renglón que otro ya pagó entero.
     const partes = repartirProporcional(
@@ -165,15 +176,14 @@ export async function comisionarPorRenglon(
       configId,
       includeTax: opciones.includeTax,
       includeDiscount: opciones.includeDiscount,
-      renglones: Object.fromEntries(ids.map((id, i) => [id, [partes[i], vale.get(id)!, piezas.get(id)!]])),
+      renglones: Object.fromEntries(ids.map((id, i) => [id, [partes[i], vale.get(id)!, piezas.get(id)!, precios.get(id)!]])),
     }
   }
 
   const partes: ParteDeEsquema[] = []
   for (const { config, suyos } of esquemas) partes.push(await parteDelEsquema(config.id, config, suyos))
   // Para que devolver un artículo que nadie comisionó no le quite nada a los demás. Se mide en lo que pagó el cliente.
-  if (sinEsquema && orden.lines.some(sinEsquema))
-    partes.push(await parteDelEsquema(null, { includeTax: true, includeDiscount: false }, sinEsquema))
+  if (sinEsquema && orden.lines.some(sinEsquema)) partes.push(await parteDelEsquema(null, LO_QUE_PAGA, sinEsquema))
   await db.paymentEffect.createMany({
     data: [
       {
@@ -249,13 +259,17 @@ export async function fraccionesPorArticulos(
   let enArticulos = dec(0)
   const porEsquema = esquemas.map(({ configId, renglones }) => {
     let [total, regreso] = [dec(0), dec(0)]
-    for (const [renglon, [base, valia, piezas]] of Object.entries(renglones)) {
+    for (const [renglon, [base, valia, piezas, precio]] of Object.entries(renglones)) {
       total = total.plus(base)
       const d = devuelto.get(renglon)
       if (!d || base === 0 || d.piezas.lte(0)) continue
       // Este cobro pagó `piezas × base / valia` piezas del renglón; si regresaron más, las demás las pagó otro cobro.
-      regreso = regreso.plus(Exacto.min(base, d.piezas.mul(valia).div(piezas)))
-      enArticulos = enArticulos.plus(d.cents.mul(Exacto.min(1, dec(piezas).mul(base).div(d.piezas.mul(valia)))))
+      const suyo = Exacto.min(base, d.piezas.mul(valia).div(piezas))
+      regreso = regreso.plus(suyo)
+      // Y por ellas puso `precio × suyo / valia`: si se devuelve más dinero (las pagó entre varios, o el renglón subió después), lo demás no es
+      // de este artículo. El centavo que sobra al partir un renglón entre sus piezas no cuenta como «más».
+      const puso = suyo.mul(precio).div(valia)
+      enArticulos = enArticulos.plus(d.cents.minus(puso).gt(d.piezas) ? puso : d.cents)
     }
     return { configId, total, regreso }
   })

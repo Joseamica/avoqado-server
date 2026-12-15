@@ -547,6 +547,30 @@ describe('D1 · devolver por artículos revierte la comisión de SU categoría (
     expect(await queda(orderId, m.configId, delPostre)).toEqual(['10.00', '0.00'])
   })
 
+  it('🔴 el artículo subió de precio (se quitó un descuento) después del cobro: de lo devuelto sólo cuenta lo que ese cobro puso (Codex r6 #1)', async () => {
+    await mundoCafeYPostre('d1-sube')
+    const orderId = await orden(m, {
+      subtotal: 300,
+      discountAmount: 150,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 200 },
+      ],
+      dirigidos: [
+        { monto: 50, renglon: 0 },
+        { monto: 100, renglon: 1 },
+      ],
+    })
+    const p1 = await cobrar(orderId, 120) // $40 de café y $80 de postre
+    await prisma.orderDiscount.deleteMany({ where: { orderId } })
+    await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 0, total: 300 } })
+    await cobrar(orderId, 180)
+    const [idCafe] = await idsDe(orderId)
+    const devolucion = await devolverArticulos(p1, [{ orderItemId: idCafe }]) // $100
+    // Los $40 de café que puso este cobro, y los otros $60 sobre sus $80 de postre.
+    expect([await baseDe(devolucion, m.configId), await baseDe(devolucion, delPostre)]).toEqual(['-40.00', '-60.00'])
+  })
+
   it('🔴 devolver desde un cobro un artículo que ese cobro no pagó cuenta como importe', async () => {
     await mundoCafeYPostre('d1-otro-cobro')
     const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: cafe, precio: 100 }] })
@@ -626,6 +650,26 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
       ['4.55', '45.45'],
       ['5.45', '54.55'],
     ])
+  })
+
+  it('🔴 la cuenta cambió: todos los esquemas se reparten con la misma regla y ni un centavo cambia de persona (Codex r6 #2)', async () => {
+    await mundoCafeYPostre('d2-centavo')
+    const pan = await categoria(m)
+    const delPan = await otroEsquema(m, [pan])
+    const orderId = await orden(m, {
+      subtotal: 200,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 100 },
+      ],
+    })
+    await cobrar(orderId, 5)
+    await agregarRenglon(m, orderId, { categoryId: pan, precio: 1 })
+    const p2 = await cobrar(orderId, 129, { staffId: m.bea })
+    const p3 = await cobrar(orderId, 67, { staffId: m.owner })
+    const bases = async (pago: string) =>
+      (await Promise.all([m.configId, delPostre, delPan].map(c => baseDe(pago, c)))).reduce((s, b) => s + Math.round(Number(b) * 100), 0)
+    expect([await bases(p2), await bases(p3)]).toEqual([12_900, 6_700])
   })
 
   it('si el postre YA estaba en la cuenta y ese abono no comisionó por la persona, su parte no pasa a nadie más', async () => {
@@ -851,9 +895,9 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
       {
         esquemas: [
           { configId: delPostre, ...opciones, renglones: {} },
-          { configId: m.configId, ...opciones, renglones: { [idCafe]: [5_000, 10_000, 2] } },
+          { configId: m.configId, ...opciones, renglones: { [idCafe]: [5_000, 10_000, 2, 10_000] } },
           // Sin esquema: lo que pagó el cobro de eso, para que devolverlo no le quite nada a los demás.
-          { configId: null, ...opciones, renglones: { [idOtra]: [1_500, 3_000, 1] } },
+          { configId: null, ...opciones, renglones: { [idOtra]: [1_500, 3_000, 1, 3_000] } },
         ],
       },
     ])
