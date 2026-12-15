@@ -24,6 +24,7 @@ export const grantVenueAccessSchema = z.object({
           staffId: id('ID de usuario inválido'),
           role: z.nativeEnum(StaffRole, { errorMap: () => ({ message: 'Rol inválido' }) }),
           pin: pinNuevoSchema.optional(),
+          keepPin: z.boolean().optional(), // la pantalla dijo «Conserva su PIN» (sólo la ruta de la dueña; hz:c2c36bfb:D1)
         }),
       )
       .min(1, 'Selecciona al menos una persona'),

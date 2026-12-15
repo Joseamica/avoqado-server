@@ -9,7 +9,7 @@ import {
 } from '@/services/dashboard/venue-access.service'
 import { pinQueConserva } from '@/services/organization-dashboard/pinQueConserva'
 import type { TerminalActor } from '@/services/dashboard/terminals.superadmin.service'
-import { BadRequestError, ForbiddenError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 
 /**
  * Org-scoped wrappers around the venue-access service. Every venue touched by an
@@ -29,22 +29,24 @@ async function assertVenueInOrg(venueId: string, orgId: string) {
  * «Conserva su PIN» (hz:c2c36bfb:D1): a quien va sin PIN escrito se le deja el suyo, sin que el número viaje al panel. Todo se lee y
  * se escribe en la misma transacción y con candado, en el orden de los demás (sucursales → membresías → fichas): si soporte traslada
  * la sucursal, o alguien cambia ese PIN o da de baja a la persona a la vez, uno espera al otro y nunca se copia un valor viejo.
+ * La sucursal va con FOR KEY SHARE: choca con el traslado (FOR UPDATE) y no con sus cambios de diario, como el ajuste de cupos,
+ * que toma las fichas primero (Codex r1 #5).
  */
 const conservarSuPin =
   (orgId: string, venueId: string, sourceVenueId?: string): PrepararAccesos =>
   async (tx, grants) => {
     const sedes = [...new Set([venueId, ...(sourceVenueId ? [sourceVenueId] : [])])]
     const suyas = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "Venue" WHERE id IN (${Prisma.join(sedes)}) AND "organizationId" = ${orgId} ORDER BY id FOR SHARE`
+      SELECT id FROM "Venue" WHERE id IN (${Prisma.join(sedes)}) AND "organizationId" = ${orgId} ORDER BY id FOR KEY SHARE`
     if (suyas.length !== sedes.length) throw new ForbiddenError('La sucursal no pertenece a esta organización')
 
     const ids = grants.filter(g => !g.pin).map(g => g.staffId)
     if (ids.length === 0) return grants
-    await tx.$queryRaw`
+    const miembros = await tx.$queryRaw<Array<{ staffId: string }>>`
       SELECT "staffId" FROM "StaffOrganization" WHERE "organizationId" = ${orgId} AND "staffId" IN (${Prisma.join(ids)})
       ORDER BY "staffId" FOR SHARE`
     const fichas = await tx.$queryRaw<Array<{ staffId: string; venueId: string; pin: string | null; active: boolean }>>`
-      SELECT sv."staffId", sv."venueId", sv.pin, sv.active FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
+      SELECT sv."staffId", sv."venueId", sv.pin, (sv.active OR sv."deactivatedBySeatCap") AS active FROM "StaffVenue" sv JOIN "Venue" v ON v.id = sv."venueId"
       WHERE sv."staffId" IN (${Prisma.join(ids)}) AND v."organizationId" = ${orgId}
       ORDER BY sv.id FOR UPDATE OF sv`
     const personas = await tx.staff.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } })
@@ -62,8 +64,14 @@ const conservarSuPin =
         if (keepsPin === 'SEVERAL') {
           throw new BadRequestError(`${nombre} usa un PIN distinto en cada sucursal. Escríbele el que va a usar aquí.`)
         }
+        if (g.keepPin && keepsPin === 'NO') throw new ConflictError(`${nombre} ya no tiene un PIN que conservar. Escríbele uno.`)
         return { staffId: g.staffId, role: g.role, pin, ...(keepsPin === 'YES' ? { conservaElPinDe: nombre } : {}) }
       })
+    // Quien no tenía ficha en el destino la estrena AQUÍ, con `create`: si otro se la crea a la vez, choca (P2002), la transacción se
+    // repite y entonces ya se ve su PIN. Con el puro upsert se lo pisaba (Codex r1 #1).
+    const conFicha = new Set(fichas.filter(f => f.venueId === venueId).map(f => f.staffId))
+    const nuevas = conservados.filter(g => !conFicha.has(g.staffId) && miembros.some(m => m.staffId === g.staffId))
+    if (nuevas.length) await tx.staffVenue.createMany({ data: nuevas.map(g => ({ staffId: g.staffId, venueId, role: g.role })) })
     // Los conservados van primero: si uno ESCRITO choca con ellos, el aviso es el genérico y no confirma de quién es ese número.
     return [...conservados, ...grants.filter(g => g.pin)]
   }

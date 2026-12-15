@@ -8,7 +8,7 @@ import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { grantVenueAccessForOrg, listVenueAccessCandidatesForOrg } from '@/services/organization-dashboard/orgVenueAccess.service'
-import { enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 const tag = `d1pin${randomUUID().slice(0, 8)}`
 const ORG = cuid()
@@ -43,11 +43,16 @@ const enDestino = (nombre: string, venueId = v.destino) =>
     where: { staffId_venueId: { staffId: s[nombre], venueId } },
     select: { pin: true, active: true, role: true },
   })
-const dar = (nombres: string[], extra: { pin?: string; origen?: string; destino?: string } = {}) =>
+const dar = (nombres: string[], extra: { pin?: string; origen?: string; destino?: string; keepPin?: boolean } = {}) =>
   grantVenueAccessForOrg(
     ORG,
     extra.destino ?? v.destino,
-    nombres.map(n => ({ staffId: s[n], role: 'CASHIER' as const, ...(extra.pin ? { pin: extra.pin } : {}) })),
+    nombres.map(n => ({
+      staffId: s[n],
+      role: 'CASHIER' as const,
+      ...(extra.pin ? { pin: extra.pin } : {}),
+      ...(extra.keepPin ? { keepPin: true } : {}),
+    })),
     { staffId: s.duena },
     'OWNER',
     extra.origen,
@@ -64,7 +69,22 @@ beforeAll(async () => {
     data: [ORG, OTRA].map((id, i) => ({ id, name: `${tag} ${i}`, email: `${tag}-${i}@example.com`, phone: '5500000000' })),
   })
   for (const n of ['a', 'b', 'destino', 'traslado']) v[n] = await sucursal(n)
-  for (const n of ['duena', 'mismo', 'varios', 'sin', 'apagada', 'yaesta', 'ocupa', 'choca', 'carrera', 'mudanza']) await persona(n)
+  for (const n of [
+    'duena',
+    'mismo',
+    'varios',
+    'sin',
+    'apagada',
+    'yaesta',
+    'ocupa',
+    'choca',
+    'carrera',
+    'mudanza',
+    'cruzada',
+    'suspendida',
+    'libre',
+  ])
+    await persona(n)
   await ficha('mismo', v.a, '4101')
   await ficha('mismo', v.b, '4101')
   await ficha('varios', v.a, '4201')
@@ -77,6 +97,10 @@ beforeAll(async () => {
   await ficha('choca', v.a, '4601')
   await ficha('carrera', v.a, '4701')
   await ficha('mudanza', v.a, '4801')
+  await ficha('cruzada', v.a, '4901')
+  await ficha('libre', v.a, '4971')
+  const { id } = await ficha('suspendida', v.destino, '4951', false)
+  await prisma.staffVenue.update({ where: { id }, data: { deactivatedBySeatCap: true } })
 })
 
 afterAll(async () => {
@@ -133,6 +157,21 @@ it('si su PIN ya lo usa otra persona ahí, dice de quién y no guarda a nadie de
   expect(await enDestino('mudanza')).toBeNull()
 })
 
+it('a quien el plan suspendió se le guarda su PIN a propósito: vuelve con él (Codex r1 #3)', async () => {
+  expect((await listVenueAccessCandidatesForOrg(ORG, v.destino)).find(c => c.staffId === s.suspendida)?.keepsPin).toBe('YES')
+  await dar(['suspendida'])
+  expect(await enDestino('suspendida')).toMatchObject({ pin: '4951', active: true })
+})
+
+it('🔴 la pantalla prometió «Conserva su PIN» y ya no hay: lo dice y no guarda (Codex r1 #4)', async () => {
+  await prisma.staffVenue.deleteMany({ where: { staffId: s.sin, venueId: v.destino } })
+  await expect(dar(['sin'], { keepPin: true })).rejects.toMatchObject({
+    statusCode: 409,
+    message: 'sin Prueba ya no tiene un PIN que conservar. Escríbele uno.',
+  })
+  expect(await enDestino('sin')).toBeNull()
+})
+
 it('una sucursal de origen de otra organización → 403', async () => {
   const ajena = await sucursal('ajena', OTRA)
   v.ajena = ajena
@@ -153,6 +192,31 @@ it('🔴 si alguien le cambia el PIN a la vez, espera y copia el nuevo', async (
   expect((await enDestino('carrera'))?.pin).toBe('4799')
 })
 
+it('🔴 si soporte le crea la ficha con otro PIN a la vez, se queda el de soporte (Codex r1 #1)', async () => {
+  let acceso: Promise<unknown> = Promise.resolve()
+  await prisma.$transaction(
+    async tx => {
+      await tx.staffVenue.create({ data: { staffId: s.cruzada, venueId: v.destino, role: 'WAITER', pin: '4999' } })
+      acceso = enEspera(dar(['cruzada']))
+      await esperaA(tx, /INSERT INTO[\s\S]*"StaffVenue"/)
+    },
+    { timeout: 20_000 },
+  )
+  await acceso
+  expect((await enDestino('cruzada'))?.pin).toBe('4999')
+})
+
+it('un cambio cualquiera de la sucursal (ajuste de cupos, horario…) no la detiene (Codex r1 #5)', async () => {
+  await prisma.$transaction(
+    async tx => {
+      await tx.venue.update({ where: { id: v.destino }, data: { city: 'Otra' } })
+      await aTiempo(dar(['libre']), 8_000, 'dar acceso se quedó esperando el cambio de la sucursal')
+    },
+    { timeout: 20_000 },
+  )
+  expect((await enDestino('libre'))?.pin).toBe('4971')
+})
+
 it('🔴 si soporte traslada la sucursal a la vez, no se da acceso en la otra organización', async () => {
   let acceso: Promise<unknown> = Promise.resolve()
   await prisma.staffOrganization.create({ data: { staffId: s.mudanza, organizationId: OTRA, role: 'MEMBER', isActive: true } })
@@ -160,7 +224,7 @@ it('🔴 si soporte traslada la sucursal a la vez, no se da acceso en la otra or
     async tx => {
       await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${v.traslado} FOR UPDATE`
       acceso = enEspera(dar(['mudanza'], { destino: v.traslado }))
-      await esperaA(tx, /"Venue"[\s\S]*FOR SHARE/)
+      await esperaA(tx, /"Venue"[\s\S]*FOR KEY SHARE/)
       await tx.venue.update({ where: { id: v.traslado }, data: { organizationId: OTRA } })
     },
     { timeout: 20_000 },

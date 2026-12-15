@@ -5,7 +5,8 @@ export type KeepsPin = 'YES' | 'SEVERAL' | 'NO'
 
 /**
  * «Conserva su PIN» (hz:c2c36bfb:D1): qué PIN le queda a alguien en la sucursal `destVenueId` si al darle acceso no se escribe uno.
- * `fichas` = las suyas en ESTA organización. Orden: el que ya tiene ahí (sin `pin`: no se toca la ficha) → el de la sucursal de donde
+ * `fichas` = las suyas en ESTA organización; `active` = activa o suspendida por el tope del plan, que guarda su PIN a propósito para
+ * cuando regrese (seatReconciliation). Orden: el que ya tiene ahí (sin `pin`: no se toca la ficha) → el de la sucursal de donde
  * viene la terminal → el único que usa en todas. Con varios distintos no se adivina: entraría con uno que no es el que teclea.
  * `pin: ''` = sin PIN, explícito: si su ficha del destino estaba apagada, no revive el viejo. Uno de 8 ya no se guarda en ningún lado.
  */

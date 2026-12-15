@@ -11,6 +11,8 @@ export interface VenueAccessGrant {
   staffId: string
   role: StaffRole
   pin?: string
+  /** La pantalla prometió «Conserva su PIN»: si al guardar ya no hay uno, se rechaza en vez de dar el acceso sin PIN. */
+  keepPin?: boolean
   /** Interno: nombre de quien conserva su PIN (no lo escribió quien da el acceso). Para decir de quién es si choca (hz:c2c36bfb:D1). */
   conservaElPinDe?: string
 }
@@ -207,7 +209,14 @@ export async function listVenueAccessCandidates(
             ...(sourceVenueId ? [{ venueId: sourceVenueId }] : []),
           ],
         },
-        select: { venueId: true, role: true, pin: true, active: true, venue: { select: { organizationId: true } } },
+        select: {
+          venueId: true,
+          role: true,
+          pin: true,
+          active: true,
+          deactivatedBySeatCap: true,
+          venue: { select: { organizationId: true } },
+        },
       },
     },
     orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
@@ -233,7 +242,16 @@ export async function listVenueAccessCandidates(
       // El puesto del destino se precarga sólo si la sucursal sigue siendo de esta organización (Codex r3 #1).
       currentRoleAtDestination: destRow && destRow.venue?.organizationId === venue.organizationId ? destRow.role : null,
       ...(ancla
-        ? { suggestedPin: null, keepsPin: pinQueConserva(deEstaOrg, destVenueId, sourceVenueId).keepsPin }
+        ? {
+            suggestedPin: null,
+            keepsPin: pinQueConserva(
+              s.venues
+                .filter(v => v.venue?.organizationId === venue.organizationId)
+                .map(v => ({ ...v, active: v.active || v.deactivatedBySeatCap })),
+              destVenueId,
+              sourceVenueId,
+            ).keepsPin,
+          }
         : { suggestedPin: sourceRow?.pin ?? mostCommon(pins) }),
       rolesHeld: [...new Set(deEstaOrg.map(v => v.role))],
     }
