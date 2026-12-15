@@ -1064,37 +1064,48 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
   }
 
   // Update staff venue. `endDate` lo sella la base al apagar `active` y lo limpia al reactivar (trigger `StaffVenue_sella_baja`, D19).
-  const updatedStaffVenue = await prisma.staffVenue
-    .update({
-      where: {
-        id: teamMemberId,
-        // Sólo si sigue con el rol que se revisó: si alguien lo ascendió mientras tanto, no se pisa (Codex r2 #3, hz:4f44541a:D3).
-        ...(updates.callerRole ? { role: existingStaffVenue.role } : {}),
-        // Ni si mientras tanto la hicieron superadmin o dueña de la organización (fuera de esta ficha, que no cambia; Codex r4 #3).
-        ...(updates.callerRole && updates.callerRole !== StaffRole.SUPERADMIN
-          ? {
-              staff: {
-                venues: { none: FILA_DE_SUPERADMIN },
-                ...(!canAssignRole(updates.callerRole, StaffRole.OWNER)
-                  ? {
-                      organizations: { none: { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: venueId } } } } },
-                    }
-                  : {}),
-              },
-            }
-          : {}),
-        ...(updates.expectedState ? { venueId, ...updates.expectedState } : {}),
-      },
-      data: {
-        ...(updates.role && { role: updates.role }),
-        // Prender o apagar a mano quita la marca de «suspendida por cupo»: la decisión ya es del dueño.
-        ...(updates.active !== undefined && { active: updates.active, deactivatedBySeatCap: false }),
-        ...(pinToStore !== undefined && { pin: pinToStore }),
-      },
-      include: {
-        staff: true,
-        permissionSet: { select: { id: true, name: true } },
-      },
+  // Prender a mano a alguien apagado ocupa un lugar del plan: se cuenta y se escribe bajo el candado del tope, como invitar y
+  // «Volver a activarlas» (hz:4f44541a:D15). La ficha se vuelve a leer ya con el candado: lo leído arriba pudo cambiar.
+  const updatedStaffVenue = await prisma
+    .$transaction(async tx => {
+      if (updates.active === true) {
+        await lockSeatCap(tx, [venueId])
+        const ahora = await tx.staffVenue.findFirst({ where: { id: teamMemberId, venueId }, select: { active: true, role: true } })
+        if (ahora && !ahora.active && (updates.role ?? ahora.role) !== StaffRole.SUPERADMIN) await assertCanAddSeat(venueId)
+      }
+      return tx.staffVenue.update({
+        where: {
+          id: teamMemberId,
+          // Sólo si sigue con el rol que se revisó: si alguien lo ascendió mientras tanto, no se pisa (Codex r2 #3, hz:4f44541a:D3).
+          ...(updates.callerRole ? { role: existingStaffVenue.role } : {}),
+          // Ni si mientras tanto la hicieron superadmin o dueña de la organización (fuera de esta ficha, que no cambia; Codex r4 #3).
+          ...(updates.callerRole && updates.callerRole !== StaffRole.SUPERADMIN
+            ? {
+                staff: {
+                  venues: { none: FILA_DE_SUPERADMIN },
+                  ...(!canAssignRole(updates.callerRole, StaffRole.OWNER)
+                    ? {
+                        organizations: {
+                          none: { role: OrgRole.OWNER, isActive: true, organization: { venues: { some: { id: venueId } } } },
+                        },
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(updates.expectedState ? { venueId, ...updates.expectedState } : {}),
+        },
+        data: {
+          ...(updates.role && { role: updates.role }),
+          // Prender o apagar a mano quita la marca de «suspendida por cupo»: la decisión ya es del dueño.
+          ...(updates.active !== undefined && { active: updates.active, deactivatedBySeatCap: false }),
+          ...(pinToStore !== undefined && { pin: pinToStore }),
+        },
+        include: {
+          staff: true,
+          permissionSet: { select: { id: true, name: true } },
+        },
+      })
     })
     .catch(error => {
       if (updates.expectedState && error?.code === 'P2025')

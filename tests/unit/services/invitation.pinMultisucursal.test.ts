@@ -219,6 +219,15 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     expect(mockStaffVenueUpdateMany).not.toHaveBeenCalled()
   })
 
+  it('D15: reactivar una ficha existente también toma el candado del tope (no se cruza con un «Activar» a mano)', async () => {
+    const { lockSeatCap, assertCanAddSeatsBulk } = jest.requireMock('../../../src/services/access/seatCap.service')
+    mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { active: false, pin: '7777' })])
+    await aceptar()
+    expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-1'])
+    // Sólo se cuenta un lugar NUEVO: la ficha que vuelve ocupa el que su invitación ya reservaba.
+    expect(assertCanAddSeatsBulk).not.toHaveBeenCalled()
+  })
+
   it('(e) principal con PIN nuevo: se escribe', async () => {
     mockStaffVenueFindMany.mockResolvedValue([fila('venue-1', { pin: '4821' })])
     await aceptar('9090')

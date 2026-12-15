@@ -6,6 +6,7 @@ import { formatInVenueTimezone, venueEndOfDay, venueStartOfDay } from '../../uti
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { buildStoragePath, uploadFileToStorage } from '../storage.service'
 import { comisionesPorCalcular } from '../payments/comisionPorCalcular'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 import logger from '../../config/logger'
 
 /**
@@ -212,6 +213,8 @@ export async function loadDepositCandidates(
       method: { notIn: [PaymentMethod.CASH, PaymentMethod.CRYPTOCURRENCY] },
       createdAt: { gte: from, lte: to },
       order: { status: { not: OrderStatus.CANCELLED } },
+      // hz:fa9494ad:D14: «Pagado en línea» tampoco llega al banco el día de la llegada: el cliente lo pagó en línea al reservar.
+      AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
     },
     select: {
       id: true,

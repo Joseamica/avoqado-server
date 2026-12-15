@@ -7,6 +7,7 @@
 
 import prisma from '../../utils/prismaClient'
 import { VerificationStatus, TerminalStatus, TransactionStatus, VenueStatus } from '@prisma/client'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 
 export interface SuperadminDashboardSummary {
   venues: {
@@ -58,7 +59,8 @@ export async function getSuperadminDashboardSummary(): Promise<SuperadminDashboa
     }),
     prisma.staff.count(),
     prisma.payment.aggregate({
-      where: { createdAt: { gte: since24h } },
+      // hz:fa9494ad:D14 (c3 #6): «Pagado en línea» y su reverso no son pagos de hoy (la clienta pagó al reservar).
+      where: { AND: [{ createdAt: { gte: since24h } }, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT] },
       _count: { _all: true },
       _sum: { amount: true },
     }),

@@ -1294,6 +1294,12 @@
       "etiqueta": "enTxDelKiosco",
       "cantidad": 1
     },
+    "src/services/reservation/checkIn.service.ts#abrirOrden": {
+      "etiqueta": "abrirOrden",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:fa9494ad:D14: la cuenta de la llegada nace con el anticipo pagado en línea ya aplicado; cerrar esa cuenta (settleStandalonePaymentInTx) pide una transacción que también repita el 40P01."
+    },
     "src/services/dashboard/fifoBatch.service.ts#deductStockFIFO": {
       "etiqueta": "deductStockFIFO",
       "cantidad": 1,
