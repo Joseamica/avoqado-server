@@ -10,8 +10,20 @@ import prisma from '@/utils/prismaClient'
 import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 
 export async function ponerModoDeLotes(loadedAt: Date | null): Promise<void> {
-  await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = ${loadedAt}, "boletoHasta" = null WHERE id = 'lotes'`
+  await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = null WHERE id = 'lotes:hora'`
+  await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = ${loadedAt} WHERE id = 'lotes'`
   fijarInterruptorDeLotes(null)
+}
+
+/** La víspera: hasta cuándo se puede cargar (carga en los 10 minutos de antes). `null` es arrepentirse. Igual que en producción. */
+export const ponerBoletoDeLotes = (intervalo: string | null, db: Pick<Prisma.TransactionClient, '$executeRaw'> = prisma) =>
+  db.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = clock_timestamp() + ${intervalo}::interval WHERE id = 'lotes:hora'`
+
+/** La marca de la carga y la hora de la víspera, cada una en su fila. */
+export async function filaDeLotes(): Promise<{ loadedAt: Date | null; boletoHasta: Date | null }> {
+  const [fila] = await prisma.$queryRaw<Array<{ loadedAt: Date | null; boletoHasta: Date | null }>>`
+    SELECT i."loadedAt", h."boletoHasta" FROM "ValuationSwitch" i JOIN "ValuationSwitch" h ON h.id = 'lotes:hora' WHERE i.id = 'lotes'`
+  return fila
 }
 
 /** Siembra lo que una base ya cargada no deja escribir (un lote sin importe, de antes de la carga) y la deja como estaba. */
@@ -52,6 +64,6 @@ export async function alguienEspera(): Promise<boolean> {
   return n > 0
 }
 
-/** Toma la fila del interruptor como la carga. */
-export const tomarLaFilaDeLotes = (tx: Prisma.TransactionClient) =>
-  tx.$queryRaw`SELECT id FROM "ValuationSwitch" WHERE id = 'lotes' FOR UPDATE`
+/** Cierra las dos tablas como la carga. */
+export const cerrarComoLaCarga = (tx: Prisma.TransactionClient) =>
+  tx.$executeRaw`LOCK TABLE "ValuationSwitch", "StockBatch" IN EXCLUSIVE MODE`

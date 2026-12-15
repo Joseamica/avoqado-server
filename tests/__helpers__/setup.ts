@@ -798,6 +798,7 @@ jest.mock('@/utils/prismaClient', () => ({
 // `cargaDelEncendido.test.ts` y en todas las integraciones de lotes.
 jest.mock('@/services/inventory/modoDeLotes', () => ({
   __esModule: true,
+  ...jest.requireActual('@/services/inventory/modoDeLotes'),
   modoDeLotesEnTx: jest.fn(async () => jest.requireActual('@/services/inventory/importeDelLote').interruptorDeLotes()),
 }))
 

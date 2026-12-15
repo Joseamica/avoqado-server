@@ -31,7 +31,7 @@ import { acquireRecipeCostGraphVenueLockV1, lockRecipeCostGraphsForRawMaterialUp
 import type { PostingFence } from '../inventory/postingFence'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 import { centavos } from '../inventory/importeDelLote'
-import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
 
@@ -758,7 +758,11 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
  * `regreso`: lo que regresa por un reembolso con «Reabastecer» (`restockItem`). Entra en un lote al costo con que salió por su
  * renglón (no al de hoy) y el movimiento queda ligado a la línea del vale CUSTOMER_RETURN: el costo de ventas sólo lo suma (D33).
  */
-export async function adjustStock(
+export function adjustStock(...a: Parameters<typeof ajustarUnaVez>): Promise<RawMaterial> {
+  return repetirSiCambioElModo(() => ajustarUnaVez(...a))
+}
+
+async function ajustarUnaVez(
   venueId: string,
   rawMaterialId: string,
   data: AdjustStockDto,
@@ -769,8 +773,8 @@ export async function adjustStock(
   if (movementType === RawMaterialMovementType.TRANSFER_OUT || movementType === RawMaterialMovementType.TRANSFER_IN) {
     throw new AppError('Los movimientos de traslado solo pueden generarse desde el flujo de traslados entre sucursales', 400)
   }
-  // Lotes con importe (hz:77bc0e80:D41): este modo sólo revisa decimales y topes ANTES de abrir la transacción; el dinero usa el que
-  // lee cada transacción (la salida FIFO, o la de la entrada de abajo).
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan decimales y topes ANTES de abrir la transacción. La transacción (la
+  // salida FIFO, o la entrada de abajo) lo compara con el suyo: si ya es otro, no escribe nada y se empieza de nuevo.
   const { prendido: revisar } = await modoDeLotesEnTx(prisma)
   const rawMaterial = await prisma.rawMaterial.findFirst({
     where: { id: rawMaterialId, venueId },
@@ -807,6 +811,7 @@ export async function adjustStock(
       reason: data.reason,
       reference: data.reference,
       createdBy: staffId,
+      alRevisar: revisar,
     })
 
     // Fetch updated raw material
@@ -835,7 +840,7 @@ export async function adjustStock(
     // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa (hz:a66e7173:D1): sólo escribe en la base.
     const { batch, updated } = await withDeadlockRetry(
       async tx => {
-        const { prendido, loadedAt } = await modoDeLotesEnTx(tx)
+        const { prendido, loadedAt } = await modoDeLotesEnTx(tx, revisar)
         // E15/E16, prendido: el ajuste que agrega por un reembolso (con renglón, o sin él con la referencia del reembolso) es un
         // regreso de esa venta. Apagado no se busca nada: es lo de hoy.
         const ventaDelRegreso =

@@ -58,7 +58,7 @@ import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRece
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
 import { utcTs } from '../../utils/sqlDates'
 import { centavos, conTarifa, tomarDelLote, valorDeLaEntrega } from '../inventory/importeDelLote'
-import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { ivaDeCompraDelProducto } from '../shared/ivaDeCompra'
 import { calcularCierre, type Cierre, type OrdenParaCerrar } from '../shared/cerrarLoQueFalta'
@@ -1573,7 +1573,11 @@ function assertInvoicePurchaseApproved(
     throw new AppError('La compra preparada desde XML debe ser autorizada antes de recibir mercancía.', 409)
 }
 
-export async function receivePurchaseOrder(
+export function receivePurchaseOrder(...a: Parameters<typeof recibirOrdenUnaVez>): Promise<PurchaseOrder> {
+  return repetirSiCambioElModo(() => recibirOrdenUnaVez(...a))
+}
+
+async function recibirOrdenUnaVez(
   venueId: string,
   purchaseOrderId: string,
   data: ReceivePurchaseOrderDto,
@@ -1627,7 +1631,8 @@ export async function receivePurchaseOrder(
   const excedeLoOrdenado = (renglon: (typeof data.items)[number], insumo: { name: string }) =>
     new AppError(`Cannot receive ${renglon.quantityReceived} of ${insumo.name}. Total would exceed ordered quantity.`, 400)
 
-  // Lotes con importe (hz:77bc0e80:D41): este modo sólo revisa decimales ANTES de abrir la transacción; el dinero usa el de adentro.
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan los decimales ANTES de abrir la transacción, que lo compara con el suyo:
+  // si ya es otro, no escribe nada y se empieza de nuevo.
   const { prendido: revisarDecimales } = await modoDeLotesEnTx(prisma)
 
   // Validate EVERY line first (pure reads) so nothing is written when any
@@ -1692,7 +1697,7 @@ export async function receivePurchaseOrder(
   const { batches: createdBatches, autoOrderChanged } = await withDeadlockRetry(
     async tx => {
       // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos sus renglones.
-      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx, revisarDecimales)
       // 🔴 La orden se bloquea SIEMPRE (hz:a66e7173:D1): es el mismo candado con que entran el renglón, «Recibir todo», «No
       // recibido», la factura y el POS. Sin él, esta ruta validaba «no excede lo ordenado» con una lectura de ANTES de la
       // transacción y, si «Recibir todo» entraba en medio, creaba otras 5 en lotes y kardex sobre una orden de 5.

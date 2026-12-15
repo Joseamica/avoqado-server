@@ -82,6 +82,34 @@ describe('modoDeLotesEnTx: lo que usa quien toca lotes', () => {
   })
 })
 
+describe('lo capturado se revisa antes de abrir la transacción: si el modo cambió en medio, se revisa otra vez', () => {
+  const { modoDeLotesEnTx, repetirSiCambioElModo } =
+    jest.requireActual<typeof import('@/services/inventory/modoDeLotes')>('@/services/inventory/modoDeLotes')
+  const tx = (loadedAt: Date | null) => ({ $queryRaw: jest.fn().mockResolvedValue([{ loadedAt }]) }) as never
+
+  it('🔴 revisado apagado y la base ya dice prendido: repite la operación UNA vez, con el modo nuevo', async () => {
+    const revisadoCon: boolean[] = []
+    const operacion = async () => {
+      const { prendido } = interruptorDeLotes()
+      revisadoCon.push(prendido)
+      await modoDeLotesEnTx(tx(CARGADA), prendido)
+      return 'hecho'
+    }
+    expect(await repetirSiCambioElModo(operacion)).toBe('hecho')
+    expect(revisadoCon).toEqual([false, true])
+  })
+
+  it('si el modo es el mismo, corre una sola vez; y cualquier otro error sale igual, sin repetir', async () => {
+    const bien = jest.fn(async () => modoDeLotesEnTx(tx(null), false))
+    expect(await repetirSiCambioElModo(bien)).toEqual({ prendido: false, loadedAt: null })
+    expect(bien).toHaveBeenCalledTimes(1)
+    const falla = new Error('no alcanza la existencia')
+    const mal = jest.fn().mockRejectedValue(falla)
+    await expect(repetirSiCambioElModo(mal)).rejects.toBe(falla)
+    expect(mal).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('la tarea de cada minuto', () => {
   const cargar = jest.spyOn(carga, 'cargarSiYaEsHora')
   afterEach(() => cargar.mockReset())

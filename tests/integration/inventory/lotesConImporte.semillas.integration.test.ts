@@ -22,7 +22,7 @@ import { seedDemoVenue } from '@/services/onboarding/demoSeed.service'
 import { sembrarNegociosDemo } from '@/services/demo/negociosDemo.service'
 import { centavos, importeInicial } from '@/services/inventory/importeDelLote'
 import { sembrarLoteEnSuTransaccion, type LoteDeSemilla, type MovimientoDeSemilla } from '@/services/inventory/loteDeSemilla'
-import { alguienEspera, compuerta, hasta, ponerModoDeLotes, tomarLaFilaDeLotes } from '@tests/__helpers__/modoDeLotes'
+import { alguienEspera, cerrarComoLaCarga, compuerta, hasta, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(180_000)
 
@@ -365,7 +365,7 @@ describe('lotes con importe · semillas y demos (T9b, E24)', () => {
     const cargaTomada = compuerta()
     const carga = prisma.$transaction(
       async tx => {
-        await tomarLaFilaDeLotes(tx)
+        await cerrarComoLaCarga(tx)
         cargaTomada.abrir()
         await suelta.promesa
         await tx.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp() WHERE id = 'lotes'`

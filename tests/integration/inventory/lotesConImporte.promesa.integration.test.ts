@@ -15,7 +15,7 @@
  * Acto 2 · el encendido (`cargarSiYaEsHora`, la de la tarea de cada minuto; la víspera es el UPDATE a mano de `ponerBoleto`)
  *   3. La carga falla a media carga: nada cambió (ningún lote con importe, `loadedAt` nulo, memoria apagada); una venta escribe como hoy.
  *   4. Alguien se arrepiente antes de la hora (quita el boleto): no carga y sigue apagado.
- *   5. Alguien se arrepiente justo cuando la carga empieza: la carga lo espera, ya no tiene boleto y no carga.
+ *   5. Alguien se arrepiente justo cuando la carga empieza: la carga no pasa hasta que termina, ya no tiene boleto y no carga.
  *   6. La carga, con otra instancia en el mismo minuto: carga una sola vez. Cada lote viejo queda con su importe inicial (A $10.00, B
  *      $10.00; y D $1.01 y no $1.00, que separa las dos ramas de la carga) y un proceso nuevo arranca prendido sin recalcular.
  *
@@ -75,7 +75,7 @@ import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { logWaste } from '@/services/shared/inventoryWaste.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
-import { alguienEspera, compuerta, hasta } from '@tests/__helpers__/modoDeLotes'
+import { alguienEspera, compuerta, filaDeLotes, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(120_000)
@@ -112,21 +112,10 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
   let traslado: { id: string; itemId: string }
 
   /** La víspera: hasta cuándo se puede cargar. `null` es arrepentirse. */
-  const ponerBoleto = async (db: Pick<Prisma.TransactionClient, '$executeRaw'> = prisma, minutos: number | null = 5) =>
-    expect(
-      await db.$executeRaw`
-        UPDATE "ValuationSwitch" SET "boletoHasta" = clock_timestamp() + make_interval(mins => ${minutos}::int)
-         WHERE id = 'lotes' AND "loadedAt" IS NULL`,
-    ).toBe(1)
-  const filaLotes = async () =>
-    (
-      await prisma.$queryRaw<Array<{ loadedAt: Date | null; boletoHasta: Date | null }>>`
-        SELECT "loadedAt", "boletoHasta" FROM "ValuationSwitch" WHERE id = 'lotes'`
-    )[0]
-  async function dejarComoEstaba() {
-    await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = NULL, "boletoHasta" = NULL WHERE id = 'lotes'`
-    fijarInterruptorDeLotes(null)
-  }
+  const ponerBoleto = async (db?: Pick<Prisma.TransactionClient, '$executeRaw'>, intervalo: string | null = '5 minutes') =>
+    expect(await ponerBoletoDeLotes(intervalo, db)).toBe(1)
+  const filaLotes = filaDeLotes
+  const dejarComoEstaba = () => ponerModoDeLotes(null)
 
   // ── escena ────────────────────────────────────────────────────────────────
 
@@ -440,7 +429,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
   })
 
   it('4 · alguien se arrepiente antes de la hora (quita el boleto): no carga y sigue apagado', async () => {
-    await ponerBoleto(prisma, null)
+    await ponerBoleto(undefined, null)
     const { cargar, interruptores } = conEspia()
     expect(await cargarSiYaEsHora(prisma, { interruptores })).toBe(false)
     expect(cargar).not.toHaveBeenCalled()
@@ -448,7 +437,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
   })
 
-  it('5 · alguien se arrepiente justo cuando la carga empieza: la carga lo espera, ya no tiene boleto y no carga', async () => {
+  it('5 · alguien se arrepiente justo cuando la carga empieza: la carga no pasa hasta que termina, ya no tiene boleto y no carga', async () => {
     await ponerBoleto()
     const quitado = compuerta()
     const soltar = compuerta()
@@ -514,7 +503,7 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     expect(cargar).toHaveBeenCalledTimes(1)
 
     const fila = await filaLotes()
-    expect(fila).toEqual({ loadedAt: expect.any(Date), boletoHasta: null })
+    expect(fila.loadedAt).toEqual(expect.any(Date))
     expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: fila.loadedAt })
     expect(await qv(lote.A)).toEqual(['1.000', esperado[lote.A]])
     expect(await qv(lote.B)).toEqual(['3.000', esperado[lote.B]])

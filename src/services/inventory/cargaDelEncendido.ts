@@ -2,12 +2,15 @@
  * El encendido de «lotes con importe» (hz:77bc0e80:D41, F1 y F1b). El modo (apagado o prendido) lo dice la BASE, en
  * `ValuationSwitch`.
  *
- *  - Quien toca lotes lee el modo al empezar su transacción (`modoDeLotesEnTx`), con la fila tomada `FOR SHARE`. La carga la toma `FOR
- *    UPDATE`: espera a quien va a medias, y quien llega mientras carga la espera y calcula ya con la cuenta nueva.
+ *  - Quien toca lotes lee el modo en su transacción antes de calcular (`modoDeLotesEnTx`), con la fila tomada `FOR SHARE`. La carga cierra
+ *    las dos tablas un instante: quien llega entonces la espera y calcula ya con la cuenta nueva.
+ *  - 🔴 La carga nunca le estorba a nadie: si alguien va a medias con un lote o con el modo, se rinde a los 300 ms, no cambia nada y lo
+ *    intenta un segundo después.
  *  - Al arrancar, el servidor sólo LEE (`fijarModoAlArrancar`): para `/health`, y para no arrancar si la base trae cargado algo que
  *    esta versión no conoce.
  *  - La carga corre con el servidor vivo, sin reiniciar: la tarea de cada minuto (`src/jobs/encendido-de-lotes.job.ts`) llama a
- *    `cargarSiYaEsHora`, y sólo carga en los 10 minutos antes de `boletoHasta`, la hora que alguien escribió la víspera.
+ *    `cargarSiYaEsHora`, y sólo carga en los 10 minutos antes de la hora que alguien escribió la víspera en la fila `lotes:hora`. Va en
+ *    su propia fila para que escribirla, en horario de venta, no toque la que leen las ventas.
  *  - Si algún escritor olvidara leer el modo, la base rechaza (40001) mover la cantidad de un lote sin su importe (migración
  *    `20261215200000_lotes_la_base_exige_el_importe`): falla en voz alta en vez de descuadrar.
  *
@@ -16,6 +19,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 
 import logger from '@/config/logger'
+import { isDeadlockError, isRetryableDbError } from '@/utils/serializableRetry'
 import { fijarInterruptorDeLotes } from './importeDelLote'
 
 type Tx = Prisma.TransactionClient
@@ -108,41 +112,61 @@ export async function fijarModoAlArrancar(prisma: Base, interruptores = INTERRUP
   }
 }
 
-/** READ COMMITTED explícito: cada sentencia ve lo que confirmó quien tenía la fila mientras se esperaba. */
+/** READ COMMITTED explícito: cada sentencia ve lo que confirmó quien iba a medias mientras se esperaba. */
 const TRANSACCION_DE_LA_CARGA = {
-  timeout: 60_000,
+  timeout: 10_000,
   maxWait: 10_000,
   isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
 } as const
 
-/** La fila de un interruptor y si ya es hora, con el reloj de la BASE: los 10 minutos antes de que venza el boleto. */
+/** Intentos por minuto de la tarea cuando alguien va a medias, y la pausa entre uno y otro. */
+const INTENTOS = 20
+const PAUSA_MS = 1_000
+
+/** La fila de un interruptor y si ya es hora, con el reloj de la BASE: los 10 minutos antes de que venza su boleto (`<id>:hora`). */
 async function leerFila(db: Pick<Tx, '$queryRaw'>, id: string) {
   const [fila] = await db.$queryRaw<Array<{ loadedAt: Date | null; esHora: boolean | null }>>`
-    SELECT "loadedAt",
-           clock_timestamp() >= "boletoHasta" - interval '10 minutes' AND clock_timestamp() < "boletoHasta" AS "esHora"
-      FROM "ValuationSwitch" WHERE id = ${id}`
+    SELECT i."loadedAt",
+           clock_timestamp() >= h."boletoHasta" - interval '10 minutes' AND clock_timestamp() < h."boletoHasta" AS "esHora"
+      FROM "ValuationSwitch" i LEFT JOIN "ValuationSwitch" h ON h.id = i.id || ':hora'
+     WHERE i.id = ${id}`
   return fila
 }
 
 /** Carga UN interruptor, todo o nada. Devuelve su `loadedAt` (el de otra instancia si ganó) o `null` si ya no era hora. */
 async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (tx: Tx) => Promise<void>): Promise<Date | null> {
   return prisma.$transaction(async tx => {
-    // Mientras tiene la fila del interruptor, quien mueva un lote espera: si a su vez tiene que esperar a alguien más de 10 s, se rinde
-    // y lo intenta al minuto siguiente.
-    await tx.$executeRaw`SET LOCAL lock_timeout = '10s'`
-    await tx.$queryRaw`SELECT id FROM "ValuationSwitch" WHERE id = ${i.id} FOR UPDATE`
+    // 🔴 Dos esperas de a lo más 300 ms, todas aquí, y ya no espera a nadie. Son menos que el segundo con que Postgres busca bloqueos
+    // mutuos (`deadlock_timeout`): en un cruce la que se rinde es siempre la carga, nunca una venta. EXCLUSIVE deja leer, y frena a quien
+    // lee el modo o toma un lote lo que dura la carga (56 ms con 1,000 lotes).
+    await tx.$executeRaw`SET LOCAL lock_timeout = '300ms'`
+    await tx.$executeRaw`SET LOCAL statement_timeout = '3s'`
+    await tx.$executeRaw`LOCK TABLE "ValuationSwitch", "StockBatch" IN EXCLUSIVE MODE`
     const fila = await leerFila(tx, i.id)
     if (fila?.loadedAt) return fila.loadedAt
     if (!fila?.esHora) return null
     await i.cargar(tx)
     if (antesDeConfirmar) await antesDeConfirmar(tx)
-    const confirmada = await tx.$queryRaw<Array<{ loadedAt: Date }>>`
-      UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp(), "boletoHasta" = null
-       WHERE id = ${i.id} AND "loadedAt" IS NULL AND "boletoHasta" > clock_timestamp()
-      RETURNING "loadedAt"`
-    if (confirmada.length !== 1) throw new Error(`Lotes con importe: el boleto de «${i.id}» venció mientras cargaba: se deshizo`)
-    return confirmada[0].loadedAt
+    if (!(await leerFila(tx, i.id))?.esHora)
+      throw new Error(`Lotes con importe: el boleto de «${i.id}» venció mientras cargaba: se deshizo`)
+    // La hora es la de ESTE proceso, la misma con que Prisma pone el `createdAt` de los movimientos: un regreso decide si su venta es de
+    // antes comparando las dos. Con el reloj de la base, unos milisegundos de diferencia podían cruzarlas.
+    const loadedAt = new Date()
+    await tx.valuationSwitch.update({ where: { id: i.id }, data: { loadedAt } })
+    return loadedAt
   }, TRANSACCION_DE_LA_CARGA)
+}
+
+/** La carga, sin estorbar: si alguien va a medias se rinde, no cambió nada, y lo intenta un segundo después. */
+async function cargarSinEstorbar(...a: Parameters<typeof cargar>): Promise<Date | null> {
+  for (let intento = 1; ; intento++) {
+    try {
+      return await cargar(...a)
+    } catch (error) {
+      if (intento >= INTENTOS || !(isRetryableDbError(error) || isDeadlockError(error))) throw error
+      await new Promise(listo => setTimeout(listo, PAUSA_MS))
+    }
+  }
 }
 
 /**
@@ -159,7 +183,7 @@ export async function cargarSiYaEsHora(
   let todos = true
   for (const i of o.interruptores ?? INTERRUPTORES_DEL_BINARIO) {
     const fila = await leerFila(prisma, i.id)
-    const loadedAt = fila?.loadedAt ?? (fila?.esHora ? await cargar(prisma, i, o.antesDeConfirmar) : null)
+    const loadedAt = fila?.loadedAt ?? (fila?.esHora ? await cargarSinEstorbar(prisma, i, o.antesDeConfirmar) : null)
     if (!loadedAt) {
       todos = false
       continue

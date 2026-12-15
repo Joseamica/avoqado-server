@@ -744,6 +744,8 @@ export async function deductStockFIFO(
     faltanteEnNegativo?: boolean
     /** Lotes con importe: el interruptor que quien llama ya leyó para su operación (T10); sin él, se lee aquí como hoy. */
     prendido?: boolean
+    /** El modo con que quien llama revisó lo capturado antes de abrir esta transacción: si ya es otro, no se escribe nada. */
+    alRevisar?: boolean
   },
 ): Promise<any[]> {
   return await withSerializableRetry(
@@ -816,6 +818,7 @@ export async function deductStockFIFOInTx(
      * mismo reparto antes de llamar aquí): así el reporte y sus movimientos nunca salen con reglas distintas. Si no viene, se lee aquí.
      */
     prendido?: boolean
+    alRevisar?: boolean
   },
   // Con el default, todo llamador que no lo pase conserva el orden FIFO de siempre.
   allocationOrder: BatchAllocationOrder = 'FIFO',
@@ -838,7 +841,7 @@ export async function deductStockFIFOInTx(
   // y sólo el reparto pone primero `primeroElLote`.
   // El interruptor de los lotes con importe se lee UNA vez por operación (hz:77bc0e80:D41): candado, reparto, lotes y faltante usan
   // el mismo valor. Un reintento de la tx vuelve a entrar aquí y lo relee, junto con los lotes.
-  const prendido = metadata.prendido ?? (await modoDeLotesEnTx(tx)).prendido
+  const prendido = metadata.prendido ?? (await modoDeLotesEnTx(tx, metadata.alRevisar)).prendido
   const bloqueados = await lockWasteBatchesInTx(tx, venueId, rawMaterialId, allocationOrder, prendido)
   const primero = metadata.primeroElLote
   const lockedBatches = primero ? [...bloqueados.filter(b => b.id === primero), ...bloqueados.filter(b => b.id !== primero)] : bloqueados

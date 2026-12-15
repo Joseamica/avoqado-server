@@ -5,18 +5,23 @@
  * La carga corre con el servidor vivo, así que puede caer en medio de cualquier operación. Lo que se exige es que dé lo mismo que haber
  * pasado una después de la otra, sin descuadrar, sin interbloqueo y sin que la operación falle:
  *
- *  a. La operación ya movió sus lotes y no ha confirmado: la carga la ESPERA, y queda igual que «operación apagada y después la carga».
+ *  a. La operación ya movió sus lotes y no ha confirmado: la carga SE RINDE (con la operación todavía abierta), lo vuelve a intentar sola,
+ *     y queda igual que «operación apagada y después la carga».
  *  b. La carga ya calculó y no ha confirmado: la operación la ESPERA, y queda igual que «la carga y después la operación prendida».
- *  c. La operación ya empezó su transacción y todavía no lee el modo: la carga pasa SIN esperarla (no tiene tomado ningún lote; si lo
- *     tuviera, se trabarían) y la operación queda igual que en b.
+ *  c. La operación ya empezó su transacción y todavía no lee el modo: la carga pasa y la operación queda igual que en b. Si ya tenía lotes
+ *     tomados (el cobro de vales los toma antes de leer el modo), la carga se rinde y queda igual que en a.
+ *  d. La operación ya leyó «apagado» y todavía no toca sus lotes: la carga se rinde y queda igual que en a.
+ *
+ * Quién espera a quién se comprueba por conexión (`pg_blocking_pids`), no «alguien espera». Y la carga corre como si fuera OTRO proceso:
+ * nunca avisa a la memoria de éste, así que la operación sólo puede enterarse por la base.
  *
  * «Igual» es la foto completa: cada lote (cantidad, importe, estado y costo que se muestra) y cada movimiento (tipo, cantidad, costo y
- * crédito), contra la misma operación sin cruce. Los importes de cada operación se comprueban en sus propias pruebas.
- *
- * El vale por área no está: sembrar su cobro cuesta más que lo que añade, y lee el modo con la misma función al empezar.
+ * crédito), contra la misma operación sin cruce. Y la hora de cada movimiento queda del lado de la carga con que se calculó: de ahí sale
+ * si un regreso es de una venta «de antes». Los importes de cada operación se comprueban en sus propias pruebas.
  */
 import { randomUUID } from 'node:crypto'
 import {
+  AreaTicketInventoryReservationMode,
   BatchStatus,
   FeatureCategory,
   InterVenueTransferMode,
@@ -26,6 +31,8 @@ import {
   PurchaseOrderStatus,
   RawMaterialCategory,
   RawMaterialMovementType,
+  TerminalStatus,
+  TerminalType,
   Unit,
   UnitType,
 } from '@prisma/client'
@@ -33,7 +40,13 @@ import {
 import prisma from '@/utils/prismaClient'
 import { markExpiredBatches, quarantineBatch, releaseBatchFromQuarantine } from '@/services/dashboard/fifoBatch.service'
 import { adjustStock, createRawMaterial } from '@/services/dashboard/rawMaterial.service'
-import { receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
+import {
+  receiveAllItems,
+  receiveNoItems,
+  receivePurchaseOrder,
+  updatePurchaseOrderItemStatus,
+} from '@/services/dashboard/purchaseOrder.service'
+import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
 import { restockOrderItems } from '@/services/dashboard/inventoryRestock.service'
 import { logWaste } from '@/services/shared/inventoryWaste.service'
 import { confirmStockCount, createStockCount, updateStockCount } from '@/services/mobile/inventory.mobile.service'
@@ -43,23 +56,34 @@ import {
   receiveInterVenueTransfer,
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
-import { cargarSiYaEsHora } from '@/services/inventory/cargaDelEncendido'
+import { cargarSiYaEsHora, INTERRUPTORES_DEL_BINARIO } from '@/services/inventory/cargaDelEncendido'
 import { applyCustomerReturnPosting, applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
-import { registrarProduccion } from '@/services/inventory/produccion.service'
+import { deshacerProduccion, registrarProduccion } from '@/services/inventory/produccion.service'
 import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
-import { aTiempo, enEspera } from '@tests/__helpers__/candadosDePostgres'
-import { alguienEspera, compuerta, hasta, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import {
+  addTicketToCheckout,
+  createAreaTicketCheckout,
+  issueAreaTicket,
+  materializeAreaTicketCheckout,
+} from '@/services/mobile/areaTicketV7.mobile.service'
+import { recordOrderPayment, retomarCobroDeValesAtorado } from '@/services/tpv/payment.tpv.service'
+import { aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { compuerta, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 /** Para parar una operación justo donde importa: el momento en que SU transacción lee el modo. */
-const mockGancho: { alLeer: ((tx: unknown) => Promise<void>) | null; leyo: WeakSet<object> } = { alLeer: null, leyo: new WeakSet() }
+type Pausa = ((tx: unknown) => Promise<void>) | null
+const mockGancho: { alLeer: Pausa; yaLeido: Pausa; leyo: WeakSet<object> } = { alLeer: null, yaLeido: null, leyo: new WeakSet() }
 jest.mock('@/services/inventory/modoDeLotes', () => {
   const real = jest.requireActual('@/services/inventory/modoDeLotes')
   return {
-    modoDeLotesEnTx: async (tx: object) => {
+    ...real,
+    modoDeLotesEnTx: async (tx: object, alRevisar?: boolean) => {
       if (mockGancho.alLeer) await mockGancho.alLeer(tx)
       mockGancho.leyo.add(tx)
-      return real.modoDeLotesEnTx(tx)
+      const modo = await real.modoDeLotesEnTx(tx, alRevisar)
+      if (mockGancho.yaLeido) await mockGancho.yaLeido(tx)
+      return modo
     },
   }
 })
@@ -72,6 +96,14 @@ const DIA = 86_400_000
 
 /** Una operación lista para correr: los insumos que se fotografían y lo que se cruza con la carga. */
 type Escena = { insumos: string[]; correr: () => Promise<unknown> }
+/** `tomaLotesAntes`: bloquea sus lotes antes de leer el modo. `sinMovimientos`: sólo le pone costo a algo, no mueve existencia. */
+type Rasgos = { tomaLotesAntes?: true; sinMovimientos?: true }
+
+/** La carga de otro proceso: escribe en la base y no le avisa a la memoria de éste. */
+const DE_OTRO_PROCESO = INTERRUPTORES_DEL_BINARIO.map(i => ({ ...i, fijar: () => undefined }))
+
+const pidDe = async (tx: Pick<Prisma.TransactionClient, '$queryRaw'>) =>
+  Number((await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`)[0].pid)
 
 describe('la carga del encendido cruzada con cada operación de lotes', () => {
   let orgId: string, venueId: string, otroVenueId: string, categoryId: string, staffId: string
@@ -82,7 +114,9 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     orgId = (await prisma.organization.create({ data: { name: `Org cruces ${tag()}`, email: `cru-${tag()}@t.mx`, phone: '5555555555' } }))
       .id
     const venue = (nombre: string) =>
-      prisma.venue.create({ data: { organizationId: orgId, name: `${nombre} ${tag()}`, slug: `vcru-${tag()}`, status: 'ACTIVE' } })
+      prisma.venue.create({
+        data: { organizationId: orgId, name: `${nombre} ${tag()}`, slug: `vcru-${tag()}`, status: 'ACTIVE', seatCapExempt: true },
+      })
     venueId = (await venue('Cruces A')).id
     otroVenueId = (await venue('Cruces B')).id
     categoryId = (await prisma.menuCategory.create({ data: { venueId, name: 'Cat', slug: `ccru-${tag()}` } })).id
@@ -96,11 +130,24 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     await prisma.venueFeature.createMany({
       data: [venueId, otroVenueId].map(v => ({ venueId: v, featureId: feature.id, monthlyPrice: 0 })),
     })
+    // Para el vale: el aparato del área que lo emite y la caja que lo cobra.
+    const area = await prisma.fulfillmentArea.create({ data: { venueId, name: `Cocina ${tag()}`, fulfillmentMode: 'HOLD_UNTIL_PAID' } })
+    const aparato = { venueId, type: TerminalType.POS_ANDROID, status: TerminalStatus.ACTIVE }
+    await prisma.terminal.createMany({
+      data: [
+        { ...aparato, name: 'Cocina', deviceUid: `area-${venueId}`, fulfillmentAreaId: area.id, canIssueAreaTickets: true },
+        { ...aparato, name: 'Caja', deviceUid: `caja-${venueId}`, canCheckoutAreaTickets: true },
+      ],
+    })
+    await prisma.venueAreaTicketSettings.create({
+      data: { venueId, enabled: true, inventoryReservationMode: AreaTicketInventoryReservationMode.HOLD_AVAILABLE_STOCK },
+    })
   })
 
   beforeEach(() => ponerModoDeLotes(null))
   afterEach(async () => {
     mockGancho.alLeer = null
+    mockGancho.yaLeido = null
     jest.restoreAllMocks()
     await ponerModoDeLotes(null)
   })
@@ -114,9 +161,18 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     await prisma.inventoryWasteReport.deleteMany({ where: { venueId: venues } })
     await prisma.inventoryPostingLine.deleteMany({ where: { posting: { venueId: venues } } })
     await prisma.inventoryPosting.deleteMany({ where: { venueId: venues } })
+    await prisma.areaTicketFulfillment.deleteMany({ where: { fulfillmentArea: { venueId } } })
+    await prisma.areaTicketPaymentAttempt.deleteMany({ where: { checkoutSession: { venueId } } })
+    await prisma.paymentAllocation.deleteMany({ where: { payment: { venueId } } })
     await prisma.payment.deleteMany({ where: { venueId: venues } })
+    await prisma.areaTicketInventoryReservation.deleteMany({ where: { venueId } })
     await prisma.orderItem.deleteMany({ where: { order: { venueId: venues } } })
+    await prisma.areaTicket.deleteMany({ where: { venueId } })
+    await prisma.areaTicketCheckoutSession.deleteMany({ where: { venueId } })
     await prisma.order.deleteMany({ where: { venueId: venues } })
+    await prisma.terminal.deleteMany({ where: { venueId } })
+    await prisma.fulfillmentArea.deleteMany({ where: { venueId } })
+    await prisma.venueAreaTicketSettings.deleteMany({ where: { venueId } })
     await prisma.recipeLine.deleteMany({ where: { recipe: { product: { venueId: venues } } } })
     await prisma.recipe.deleteMany({ where: { product: { venueId: venues } } })
     await prisma.lowStockAlert.deleteMany({ where: { venueId: venues } })
@@ -177,9 +233,9 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
   const ajustar = (rm: string, quantity: number) =>
     adjustStock(venueId, rm, { quantity, type: RawMaterialMovementType.ADJUSTMENT, reason: 'prueba' } as any, staffId)
 
-  /** Una venta de un platillo que lleva 1 kg del insumo, con su vale listo para descontar. */
-  async function venta(rm: string) {
-    const producto = await prisma.product.create({
+  /** Un platillo que lleva 1 kg del insumo. */
+  async function platillo(rm: string) {
+    const { id } = await prisma.product.create({
       data: {
         venueId,
         categoryId,
@@ -191,20 +247,26 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
         recipe: { create: { totalCost: N(1), lines: { create: [{ rawMaterialId: rm, quantity: N(1), unit: Unit.KILOGRAM }] } } },
       },
     })
+    return id
+  }
+
+  /** Una venta de ese platillo, con su vale de inventario listo para descontar. */
+  async function venta(rm: string) {
+    const productId = await platillo(rm)
     const order = await prisma.order.create({
       data: { venueId, orderNumber: `CRU-${tag()}`, subtotal: N(100), taxAmount: N(0), total: N(100) },
     })
     const item = await prisma.orderItem.create({
-      data: { orderId: order.id, productId: producto.id, quantity: 1, unitPrice: N(100), taxAmount: N(0), total: N(100) },
+      data: { orderId: order.id, productId, quantity: 1, unitPrice: N(100), taxAmount: N(0), total: N(100) },
     })
     const vale = await prisma.$transaction(tx =>
       createSalePostingInTx(tx, {
         venueId,
         orderId: order.id,
-        items: [{ id: item.id, productId: producto.id, quantity: 1, modifiers: [] as any }],
+        items: [{ id: item.id, productId, quantity: 1, modifiers: [] as any }],
       }),
     )
-    return { orderId: order.id, itemId: item.id, productId: producto.id, descontar: () => applySalePosting(vale.id) }
+    return { orderId: order.id, itemId: item.id, productId, descontar: () => applySalePosting(vale.id) }
   }
 
   async function compra(rm: string) {
@@ -249,7 +311,54 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     return { id: t.id, items, despachar: () => dispatchInterVenueTransfer(venueId, t.id, { idempotencyKey: randomUUID(), items }, staffId) }
   }
 
-  const OPERACIONES: Array<[string, () => Promise<Escena>]> = [
+  /**
+   * Un vale de un platillo de 1 kg, ya armado en la caja; devuelve su cobro en la terminal. El cierre del cobro es SERIALIZABLE y no se
+   * repite solo: si choca, el dinero queda registrado y el barrido de cada minuto lo termina (`retomarCobroDeValesAtorado`).
+   */
+  async function vale(rm: string) {
+    const k = tag()
+    const productId = await platillo(rm)
+    const emitido = await issueAreaTicket(venueId, {
+      idempotencyKey: `vale-${k}`,
+      deviceUid: `area-${venueId}`,
+      staffId,
+      lines: [{ clientLineId: `linea-${k}`, productId, quantity: '1' }],
+    })
+    const caja = { deviceUid: `caja-${venueId}`, staffId }
+    const sesion = await createAreaTicketCheckout(venueId, { idempotencyKey: `sesion-${k}`, ...caja })
+    await addTicketToCheckout(venueId, sesion.id, emitido.code, { idempotencyKey: `suma-${k}`, ...caja })
+    const armada = await materializeAreaTicketCheckout(venueId, sesion.id, {
+      idempotencyKey: `arma-${k}`,
+      ...caja,
+      source: 'AVOQADO_ANDROID',
+      normalItems: [],
+    })
+    const orderId = armada.order!.id
+    const cobro = {
+      venueId,
+      amount: Math.round(Number(armada.order!.total) * 100),
+      tip: 0,
+      status: 'COMPLETED',
+      method: 'CASH',
+      source: 'TPV',
+      splitType: 'FULLPAYMENT',
+      tpvId: `tpv-${venueId}`,
+      staffId,
+      paidProductsId: [],
+      idempotencyKey: `cobro-${k}`,
+      currency: 'MXN',
+      isInternational: false,
+    }
+    return async () => {
+      await recordOrderPayment(venueId, orderId, cobro as never, staffId)
+      const { status } = await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: sesion.id }, select: { status: true } })
+      if (status !== 'PAID') await retomarCobroDeValesAtorado(venueId, orderId)
+      const fin = await prisma.areaTicketCheckoutSession.findUniqueOrThrow({ where: { id: sesion.id }, select: { status: true } })
+      expect(fin.status).toBe('PAID')
+    }
+  }
+
+  const OPERACIONES: Array<[string, () => Promise<Escena>, Rasgos?]> = [
     [
       'ajuste que quita',
       async () => {
@@ -383,6 +492,7 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
         const correr = () => resolveInterVenueTransferVariance(otroVenueId, t.id, { idempotencyKey: randomUUID(), items }, staffId)
         return { insumos: [origen.rm, destino.rm], correr }
       },
+      { sinMovimientos: true },
     ],
     [
       'recepción de una compra',
@@ -391,6 +501,31 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
         const { poId, renglon } = await compra(rm)
         const datos = { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: renglon, quantityReceived: 3 }] } as any
         return { insumos: [rm], correr: () => receivePurchaseOrder(venueId, poId, datos, staffId) }
+      },
+    ],
+    [
+      'recepción de una compra en el POS',
+      async () => {
+        const { rm } = await insumo(3)
+        const { poId, renglon } = await compra(rm)
+        return { insumos: [rm], correr: () => receiveStock(poId, venueId, [{ itemId: renglon, receivedQuantity: 3 }], staffId) }
+      },
+    ],
+    [
+      '«recibir todo» de una compra',
+      async () => {
+        const { rm } = await insumo(3)
+        const { poId } = await compra(rm)
+        return { insumos: [rm], correr: () => receiveAllItems(venueId, poId, {} as any, staffId) }
+      },
+    ],
+    [
+      'compra ya recibida que se marca «no llegó»',
+      async () => {
+        const { rm } = await insumo(3)
+        const { poId } = await compra(rm)
+        await receiveAllItems(venueId, poId, {} as any, staffId)
+        return { insumos: [rm], correr: () => receiveNoItems(venueId, poId, {} as any, staffId) }
       },
     ],
     [
@@ -417,6 +552,25 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
         const datos = { idempotencyKey: `prod-${tag()}`, items: [{ rawMaterialId: rm, quantity: 1 }] }
         return { insumos: [rm], correr: () => registrarProduccion(venueId, staffId, datos) }
       },
+    ],
+    [
+      'deshacer una producción',
+      async () => {
+        const { rm } = await insumo(3, { hechoAqui: true })
+        const hecha = await registrarProduccion(venueId, staffId, {
+          idempotencyKey: `prod-${tag()}`,
+          items: [{ rawMaterialId: rm, quantity: 1 }],
+        })
+        return { insumos: [rm], correr: () => deshacerProduccion(venueId, staffId, hecha.runId) }
+      },
+    ],
+    [
+      'cobro de un vale en la terminal',
+      async () => {
+        const { rm } = await insumo(3)
+        return { insumos: [rm], correr: await vale(rm) }
+      },
+      { tomaLotesAntes: true },
     ],
     [
       'conteo del POS que quita',
@@ -466,7 +620,24 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           take: 20,
         })
+        // Lo despachado hacia otra sucursal y lo que se perdió en el camino: también valen dinero.
+        const despachos = await prisma.interVenueTransferAllocation.findMany({
+          where: { sourceBatch: { rawMaterialId: id } },
+          select: {
+            quantityDispatched: true,
+            quantityReceived: true,
+            valueDispatched: true,
+            item: { select: { varianceLines: { select: { quantity: true, costImpact: true }, take: 5 } } },
+          },
+          take: 5,
+        })
         return {
+          despachos: despachos.map(d => [
+            txt(d.quantityDispatched),
+            txt(d.quantityReceived),
+            txt(d.valueDispatched),
+            d.item.varianceLines.map(v => [txt(v.quantity), txt(v.costImpact)]),
+          ]),
           existencia: txt(rm.currentStock),
           lotes: lotes.map(l => [txt(l.remainingQuantity), txt(l.remainingValue), l.status, txt(l.costPerUnit)]),
           movimientos: movimientos.map(m => [
@@ -481,9 +652,27 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     )
   }
 
-  async function cargar(antesDeConfirmar?: () => Promise<void>): Promise<void> {
-    await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = clock_timestamp() + interval '5 minutes' WHERE id = 'lotes'`
-    expect(await cargarSiYaEsHora(prisma, { antesDeConfirmar })).toBe(true)
+  const cargar = async (antesDeConfirmar?: (tx: Prisma.TransactionClient) => Promise<void>): Promise<void> => {
+    await ponerBoletoDeLotes('5 minutes')
+    expect(await cargarSiYaEsHora(prisma, { interruptores: DE_OTRO_PROCESO, antesDeConfirmar })).toBe(true)
+  }
+
+  const idsDe = async (insumos: string[]) =>
+    new Set(
+      (await prisma.rawMaterialMovement.findMany({ where: { rawMaterialId: { in: insumos } }, select: { id: true }, take: 50 })).map(
+        m => m.id,
+      ),
+    )
+
+  /** Los movimientos que escribió la operación, por la regla con que se decide si su venta es de antes de la carga. */
+  async function ladoDeLaCarga(insumos: string[], habia: Set<string>) {
+    const [{ loadedAt }] = await prisma.$queryRaw<Array<{ loadedAt: Date }>>`SELECT "loadedAt" FROM "ValuationSwitch" WHERE id = 'lotes'`
+    const suyos = await prisma.rawMaterialMovement.findMany({
+      where: { rawMaterialId: { in: insumos }, id: { notIn: [...habia] } },
+      select: { createdAt: true },
+      take: 50,
+    })
+    return [...new Set(suyos.map(m => (m.createdAt < loadedAt ? 'de antes' : 'nueva')))]
   }
 
   /** La operación y después la carga, sin cruzarse. */
@@ -505,23 +694,36 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
     return f
   }
 
-  // ── los tres cruces ───────────────────────────────────────────────────────
+  /** Con `pid` abierto y sin soltar nada: la carga lo espera, se rinde sin él, y no cargó. */
+  async function laCargaSeRinde(pid: number) {
+    const esperando = (ms: number) => esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /LOCK TABLE "ValuationSwitch"/, ms })
+    expect(await esperando(5_000)).not.toBeNull()
+    expect(await hasta(async () => (await esperando(1)) === null, 2_000)).toBe(true)
+    const [{ loadedAt }] = await prisma.$queryRaw<Array<{ loadedAt: Date | null }>>`
+      SELECT "loadedAt" FROM "ValuationSwitch" WHERE id = 'lotes'`
+    expect(loadedAt).toBeNull()
+  }
 
-  describe.each(OPERACIONES)('%s', (_nombre, sembrar) => {
-    it('a · ya movió sus lotes y no ha confirmado: la carga la espera y queda como «primero la operación»', async () => {
+  // ── los cuatro cruces ───────────────────────────────────────────────────────
+
+  describe.each(OPERACIONES)('%s', (_nombre, sembrar, rasgos = {}) => {
+    it('a · ya movió sus lotes y no ha confirmado: la carga se rinde, vuelve sola y queda como «primero la operación»', async () => {
       const esperado = await primeroLaOperacion(sembrar)
       const e = await sembrar()
+      const habia = await idsDe(e.insumos)
 
       // La transacción que leyó el modo se queda esperando antes de confirmar, con todos sus candados.
-      const [llego, seguir] = [compuerta(), compuerta()]
+      let llego!: (pid: number) => void
+      const pid = new Promise<number>(r => (llego = r))
+      const seguir = compuerta()
       const original = prisma.$transaction.bind(prisma) as (...a: unknown[]) => Promise<unknown>
       const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((cuerpo: unknown, opciones?: object) => {
         if (typeof cuerpo !== 'function') return original(cuerpo, opciones)
         return original(
-          async (tx: object) => {
+          async (tx: Prisma.TransactionClient) => {
             const r = await cuerpo(tx)
             if (mockGancho.leyo.has(tx)) {
-              llego.abrir()
+              llego(await pidDe(tx))
               await seguir.promesa
             }
             return r
@@ -530,11 +732,12 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
         )
       }) as never)
       const operacion = enEspera(e.correr())
-      await aTiempo(llego.promesa, 10_000, 'la operación no llegó a confirmar')
-      espia.mockRestore()
-      const carga = enEspera(cargar())
+      let carga: Promise<void> | undefined
       try {
-        expect(await hasta(alguienEspera, 5_000)).toBe(true)
+        const suyo = await aTiempo(pid, 10_000, 'la operación no llegó a confirmar')
+        espia.mockRestore()
+        carga = enEspera(cargar())
+        await laCargaSeRinde(suyo)
       } finally {
         seguir.abrir()
       }
@@ -542,23 +745,28 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
       await carga
 
       expect(await foto(e.insumos)).toEqual(esperado)
+      expect(await ladoDeLaCarga(e.insumos, habia)).toEqual(rasgos.sinMovimientos ? [] : ['de antes'])
     })
 
     it('b · la carga ya calculó y no ha confirmado: la operación la espera y queda como «primero la carga»', async () => {
       const esperado = await primeroLaCarga(sembrar)
       const e = await sembrar()
+      const habia = await idsDe(e.insumos)
 
-      const [cargo, seguir] = [compuerta(), compuerta()]
+      let llego!: (pid: number) => void
+      const pid = new Promise<number>(r => (llego = r))
+      const seguir = compuerta()
       const carga = enEspera(
-        cargar(async () => {
-          cargo.abrir()
+        cargar(async tx => {
+          llego(await pidDe(tx))
           await seguir.promesa
         }),
       )
-      await aTiempo(cargo.promesa, 10_000, 'la carga no llegó a calcular')
+      const suyo = await aTiempo(pid, 10_000, 'la carga no llegó a calcular')
       const operacion = enEspera(e.correr())
       try {
-        expect(await hasta(alguienEspera, 5_000)).toBe(true)
+        const espera = await esperarBloqueado(prisma, { bloqueadoPor: [suyo], consulta: /ValuationSwitch|StockBatch/, ms: 5_000 })
+        expect(espera).not.toBeNull()
       } finally {
         seguir.abrir()
       }
@@ -566,29 +774,113 @@ describe('la carga del encendido cruzada con cada operación de lotes', () => {
       await operacion
 
       expect(await foto(e.insumos)).toEqual(esperado)
+      expect(await ladoDeLaCarga(e.insumos, habia)).toEqual(rasgos.sinMovimientos ? [] : ['nueva'])
     })
 
-    it('c · empezó y todavía no lee el modo: la carga pasa sin esperarla y queda como «primero la carga»', async () => {
-      const esperado = await primeroLaCarga(sembrar)
+    it('c · empezó y todavía no lee el modo: la carga pasa y queda como «primero la carga» (o se rinde, si ya tomó lotes)', async () => {
+      const esperado = await (rasgos.tomaLotesAntes ? primeroLaOperacion : primeroLaCarga)(sembrar)
       const e = await sembrar()
+      const habia = await idsDe(e.insumos)
 
-      const [llego, seguir] = [compuerta(), compuerta()]
+      let llego!: (pid: number) => void
+      const pid = new Promise<number>(r => (llego = r))
+      const seguir = compuerta()
       mockGancho.alLeer = async tx => {
         if (tx === prisma) return // la revisión de antes de la transacción: aquí importa la de adentro
         mockGancho.alLeer = null
-        llego.abrir()
+        llego(await pidDe(tx as Prisma.TransactionClient))
         await seguir.promesa
       }
       const operacion = enEspera(e.correr())
-      await aTiempo(llego.promesa, 10_000, 'la operación no llegó a leer el modo en su transacción')
+      let carga: Promise<void> | undefined
       try {
-        await aTiempo(cargar(), 4_000, 'la carga esperó a una operación que todavía no leía el modo: se trabarían')
+        const suyo = await aTiempo(pid, 10_000, 'la operación no llegó a leer el modo en su transacción')
+        carga = enEspera(cargar())
+        if (rasgos.tomaLotesAntes) await laCargaSeRinde(suyo)
+        else await aTiempo(carga, 4_000, 'la carga esperó a una operación que todavía no leía el modo')
       } finally {
         seguir.abrir()
       }
       await operacion
+      await carga
 
       expect(await foto(e.insumos)).toEqual(esperado)
+      expect(await ladoDeLaCarga(e.insumos, habia)).toEqual(rasgos.sinMovimientos ? [] : [rasgos.tomaLotesAntes ? 'de antes' : 'nueva'])
+    })
+
+    it('d · ya leyó el modo y todavía no toca sus lotes: la carga se rinde, vuelve sola y queda como «primero la operación»', async () => {
+      const esperado = await primeroLaOperacion(sembrar)
+      const e = await sembrar()
+      const habia = await idsDe(e.insumos)
+
+      let llego!: (pid: number) => void
+      const pid = new Promise<number>(r => (llego = r))
+      const seguir = compuerta()
+      mockGancho.yaLeido = async tx => {
+        if (tx === prisma) return
+        mockGancho.yaLeido = null
+        llego(await pidDe(tx as Prisma.TransactionClient))
+        await seguir.promesa
+      }
+      const operacion = enEspera(e.correr())
+      let carga: Promise<void> | undefined
+      try {
+        const suyo = await aTiempo(pid, 10_000, 'la operación no llegó a leer el modo en su transacción')
+        carga = enEspera(cargar())
+        await laCargaSeRinde(suyo)
+      } finally {
+        seguir.abrir()
+      }
+      await operacion
+      await carga
+
+      expect(await foto(e.insumos)).toEqual(esperado)
+      expect(await ladoDeLaCarga(e.insumos, habia)).toEqual(rasgos.sinMovimientos ? [] : ['de antes'])
     })
   })
+
+  // ── lo capturado se revisó con el modo viejo ──────────────────────────────
+
+  it.each([
+    [
+      'ajuste del panel',
+      async () => {
+        const { rm } = await insumo(3)
+        const datos = { quantity: -1.0004, type: RawMaterialMovementType.ADJUSTMENT, reason: 'Ajuste' } as any
+        return { insumos: [rm], correr: () => adjustStock(venueId, rm, datos, staffId) }
+      },
+    ],
+    [
+      'recepción del panel',
+      async () => {
+        const { rm } = await insumo(3)
+        const { poId, renglon } = await compra(rm)
+        const datos = { receivedDate: new Date().toISOString(), items: [{ purchaseOrderItemId: renglon, quantityReceived: 1.0004 }] } as any
+        return { insumos: [rm], correr: () => receivePurchaseOrder(venueId, poId, datos, staffId) }
+      },
+    ],
+    [
+      'recepción del POS',
+      async () => {
+        const { rm } = await insumo(3)
+        const { poId, renglon } = await compra(rm)
+        return { insumos: [rm], correr: () => receiveStock(poId, venueId, [{ itemId: renglon, receivedQuantity: 1.0004 }], staffId) }
+      },
+    ],
+  ] as Array<[string, () => Promise<Escena>]>)(
+    '🔴 %s con 4 decimales, revisado apagado y la carga entra antes de su transacción: se revisa otra vez y se rechaza igual que prendido, sin escribir nada',
+    async (_nombre, sembrar) => {
+      const e = await sembrar()
+      const antes = (await foto(e.insumos)).map(f => [f.existencia, f.movimientos])
+      // La primera lectura es la revisión (fuera de la transacción); la carga entra entre ella y la de adentro.
+      mockGancho.alLeer = async tx => {
+        if (tx === prisma) return
+        mockGancho.alLeer = null
+        await cargar()
+      }
+      await expect(e.correr()).rejects.toMatchObject({ statusCode: 400 })
+      expect(mockGancho.alLeer).toBeNull() // sí llegó a su transacción, y ahí entró la carga
+      expect((await foto(e.insumos)).map(f => [f.existencia, f.movimientos])).toEqual(antes)
+    },
+  )
 })

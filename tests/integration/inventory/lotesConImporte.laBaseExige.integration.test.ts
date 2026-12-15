@@ -13,7 +13,7 @@ import { cargarSiYaEsHora } from '@/services/inventory/cargaDelEncendido'
 import { fijarInterruptorDeLotes, interruptorDeLotes } from '@/services/inventory/importeDelLote'
 import { isSerializationFailure } from '@/utils/serializableRetry'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
-import { alguienEspera, compuerta, hasta } from '@tests/__helpers__/modoDeLotes'
+import { alguienEspera, compuerta, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(120_000)
 
@@ -48,12 +48,8 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
     )[0]
 
   const prender = () => prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp() WHERE id = 'lotes'`
-  const ponerBoleto = () =>
-    prisma.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = clock_timestamp() + interval '5 minutes' WHERE id = 'lotes'`
-  const apagar = async () => {
-    await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = NULL, "boletoHasta" = NULL WHERE id = 'lotes'`
-    fijarInterruptorDeLotes(null)
-  }
+  const ponerBoleto = () => ponerBoletoDeLotes('5 minutes')
+  const apagar = () => ponerModoDeLotes(null)
   /** Lo rechaza como conflicto de serialización: lo reconocen los reintentos que ya existen. */
   const rechaza = async (escritura: Promise<unknown>) => {
     const error = await escritura.then(
@@ -256,33 +252,26 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
     },
   )
 
-  it('quien ya tiene el lote tomado y lo mueve mientras la carga lo espera: Postgres corta a uno y nada queda descuadrado', async () => {
+  it('🔴 quien ya tiene el lote tomado lo mueve mientras la carga lo espera: la carga se rinde, él entra y la carga lo suma después', async () => {
     const id = await lote(10, 2)
     await ponerBoleto()
     const tomado = compuerta()
     const mover = compuerta()
-    const venta = prisma
-      .$transaction(
-        async tx => {
-          await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${id} FOR UPDATE`
-          tomado.abrir()
-          await mover.promesa
-          await tx.stockBatch.update({ where: { id }, data: { remainingQuantity: N(7) } })
-        },
-        { timeout: 60_000 },
-      )
-      .then(
-        () => true,
-        () => false,
-      )
+    const venta = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${id} FOR UPDATE`
+        tomado.abrir()
+        await mover.promesa
+        await tx.stockBatch.update({ where: { id }, data: { remainingQuantity: N(7) } })
+      },
+      { timeout: 60_000 },
+    )
     await aTiempo(tomado.promesa, 20_000, 'la venta no tomó el lote')
-    const carga = cargarSiYaEsHora(prisma).catch(() => false)
+    const carga = cargarSiYaEsHora(prisma)
     expect(await hasta(alguienEspera)).toBe(true)
     mover.abrir()
-    const [vendio, cargo] = [await venta, await carga]
-    expect(vendio && cargo).toBe(false) // uno de los dos cayó…
-    if (!cargo) expect(await cargarSiYaEsHora(prisma)).toBe(true) // …y al minuto siguiente la carga entra
-    const { rq, rv } = await leer(id)
-    expect(N(rv!).toFixed(2)).toBe(N(rq).mul(2).toFixed(2))
+    await venta
+    expect(await carga).toBe(true)
+    expect(await leer(id)).toEqual({ rq: '7.000', rv: '14.00' })
   })
 })

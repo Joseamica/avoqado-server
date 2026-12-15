@@ -33,7 +33,7 @@ import { motivoDeRenglonDeCompraInvalido, motivoDeUnidadDelRenglon } from '../sh
 import type { UpdatePurchaseOrderItemStatusDto } from '../../schemas/dashboard/inventory.schema'
 import { Prisma, PurchaseOrderItemStatus, PurchaseOrderStatus } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
-import { modoDeLotesEnTx } from '../inventory/modoDeLotes'
+import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 
 // Sin orden, Postgres devuelve al final el renglón recién actualizado y quien recibe tecleando por posición se equivoca de
 // producto (hz:8a5afd58:D3). El id es cuid: orden de captura, el mismo que usa el panel.
@@ -495,7 +495,11 @@ interface ReceiveItem {
  * movement commit atomically, and over-receiving beyond quantityOrdered is
  * rejected.
  */
-export async function receiveStock(
+export function receiveStock(...a: Parameters<typeof recibirUnaVez>): ReturnType<typeof recibirUnaVez> {
+  return repetirSiCambioElModo(() => recibirUnaVez(...a))
+}
+
+async function recibirUnaVez(
   poId: string,
   venueId: string,
   items: ReceiveItem[],
@@ -551,7 +555,8 @@ export async function receiveStock(
     throw new BadRequestError('La cantidad recibida lleva a lo más 3 decimales.')
   }
   const firma = llave ? firmaDeLaRecepcion(items) : ''
-  // Lotes con importe (hz:77bc0e80:D41): este modo sólo revisa decimales ANTES de abrir la transacción; el dinero usa el de adentro.
+  // Lotes con importe (hz:77bc0e80:D41): con este modo se revisan los decimales ANTES de abrir la transacción, que lo compara con el suyo:
+  // si ya es otro, no escribe nada y se empieza de nuevo.
   const { prendido: revisarDecimales } = await modoDeLotesEnTx(prisma)
   // T10, prendido: sin número de envío ni «vi», más de 3 decimales se rechaza antes de la transacción (con ellos ya se rechazaba).
   if (!conPrecondicion) {
@@ -566,7 +571,7 @@ export async function receiveStock(
       const asientos: LogActionParams[] = []
       const insumos = new Set<string>()
       // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento, para todos los renglones.
-      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx)
+      const { prendido: lotesConImporte } = await modoDeLotesEnTx(tx, revisarDecimales)
       // 🔴 La orden se bloquea y su estado se revisa otra vez (hz:a66e7173:D1): si «No recibido» la canceló mientras este escaneo
       // esperaba, la mercancía no se mete sobre una orden cancelada. El reintento de UNA tablet lo frena el número de envío
       // (`Idempotency-Key`).

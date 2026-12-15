@@ -21,8 +21,9 @@ import {
   type InterruptorConocido,
 } from '@/services/inventory/cargaDelEncendido'
 import { fijarInterruptorDeLotes, importeInicial, interruptorDeLotes, tomarDelLote } from '@/services/inventory/importeDelLote'
-import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
-import { alguienEspera, compuerta, hasta, tomarLaFilaDeLotes } from '@tests/__helpers__/modoDeLotes'
+import { modoDeLotesEnTx } from '@/services/inventory/modoDeLotes'
+import { aTiempo, enEspera } from '@tests/__helpers__/candadosDePostgres'
+import { alguienEspera, compuerta, filaDeLotes, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(120_000)
 
@@ -45,16 +46,9 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
   let n = 0
   const tag = () => `${Date.now()}-${++n}`
 
-  /** La víspera: hasta cuándo se puede cargar. Sólo carga en los 10 minutos de antes. */
-  const boletoEn = (intervalo: string) =>
-    prisma.$executeRaw`UPDATE "ValuationSwitch" SET "boletoHasta" = clock_timestamp() + ${intervalo}::interval WHERE id = 'lotes' AND "loadedAt" IS NULL`
+  const boletoEn = (intervalo: string) => ponerBoletoDeLotes(intervalo)
   const ponerBoleto = async () => expect(await boletoEn('5 minutes')).toBe(1)
-
-  const filaLotes = async () =>
-    (
-      await prisma.$queryRaw<Array<{ loadedAt: Date | null; boletoHasta: Date | null }>>`
-        SELECT "loadedAt", "boletoHasta" FROM "ValuationSwitch" WHERE id = 'lotes'`
-    )[0]
+  const filaLotes = filaDeLotes
 
   // ── siembra y lecturas ───────────────────────────────────────────────────
 
@@ -120,9 +114,8 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
   let foto: Array<{ id: string; rv: string | null }> = []
 
   async function dejarComoEstaba() {
-    await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = NULL, "boletoHasta" = NULL WHERE id = 'lotes'`
-    await prisma.$executeRaw`DELETE FROM "ValuationSwitch" WHERE id = 'deuda'`
-    fijarInterruptorDeLotes(null)
+    await prisma.$executeRaw`DELETE FROM "ValuationSwitch" WHERE id IN ('deuda', 'deuda:hora')`
+    await ponerModoDeLotes(null)
   }
 
   beforeAll(async () => {
@@ -258,7 +251,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(await cargarSiYaEsHora(prisma)).toBe(true)
 
     const fila = await filaLotes()
-    expect(fila).toEqual({ loadedAt: expect.any(Date), boletoHasta: null })
+    expect(fila.loadedAt).toEqual(expect.any(Date))
     expect(interruptorDeLotes()).toEqual({ prendido: true, loadedAt: fila.loadedAt })
 
     // Cada lote: el número escrito a mano, y el mismo que da `importeInicial` con sus movimientos ligados.
@@ -307,7 +300,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
           const vencio = async () =>
             (
               await tx.$queryRaw<Array<{ vencio: boolean }>>`
-                SELECT clock_timestamp() > "boletoHasta" AS vencio FROM "ValuationSwitch" WHERE id = 'lotes'`
+                SELECT clock_timestamp() > "boletoHasta" AS vencio FROM "ValuationSwitch" WHERE id = 'lotes:hora'`
             )[0].vencio
           expect(await hasta(vencio, 15_000)).toBe(true)
         },
@@ -320,15 +313,15 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
   })
 
-  it('un boleto que vence mientras la carga espera la fila: la vigencia se mide ya con ella tomada (clock_timestamp), no carga', async () => {
+  it('🔴 con alguien a medias la carga se rinde sin cambiar nada, lo vuelve a intentar sola, y si mientras vence su hora ya no carga', async () => {
     const id = await lote({ rq: '2', cpu: '3' })
-    await boletoEn('2 seconds')
-    // Alguien tiene la fila (sin cambiar nada) mientras la carga lo espera y el boleto vence.
+    await boletoEn('3 seconds')
+    // Alguien va a medias: ya leyó el modo en su transacción y no ha confirmado.
     const tomado = compuerta()
     const soltar = compuerta()
     const otro = prisma.$transaction(
       async tx => {
-        await tomarLaFilaDeLotes(tx)
+        await modoDeLotesEnTx(tx)
         tomado.abrir()
         await soltar.promesa
       },
@@ -337,13 +330,17 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     const { cargar, interruptores } = conEspia()
     let carga: Promise<boolean> = Promise.resolve(true)
     try {
-      await aTiempo(tomado.promesa, 20_000, 'no se tomó la fila')
-      carga = cargarSiYaEsHora(prisma, { interruptores })
-      expect(await hasta(alguienEspera)).toBe(true)
+      await aTiempo(tomado.promesa, 20_000, 'nadie leyó el modo')
+      carga = enEspera(cargarSiYaEsHora(prisma, { interruptores }))
+      // Espera, se rinde, y otra vez: al menos dos intentos antes de que venza la hora.
+      for (let vez = 0; vez < 2; vez++) {
+        expect(await hasta(alguienEspera, 5_000)).toBe(true)
+        expect(await hasta(async () => !(await alguienEspera()), 1_000)).toBe(true)
+      }
       const vencio = async () =>
         (
           await prisma.$queryRaw<Array<{ vencio: boolean }>>`
-            SELECT clock_timestamp() > "boletoHasta" AS vencio FROM "ValuationSwitch" WHERE id = 'lotes'`
+            SELECT clock_timestamp() > "boletoHasta" AS vencio FROM "ValuationSwitch" WHERE id = 'lotes:hora'`
         )[0].vencio
       expect(await hasta(vencio, 15_000)).toBe(true)
     } finally {
@@ -354,6 +351,30 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(await carga).toBe(false)
     expect(cargar).not.toHaveBeenCalled()
     expect(await importe(id)).toBeNull()
+  })
+
+  it('🔴 un lote tomado por alguien que no ha leído el modo tampoco se traba: la carga se rinde y la otra sigue sin error', async () => {
+    const id = await lote({ rq: '2', cpu: '3' })
+    await ponerBoleto()
+    const tomado = compuerta()
+    const seguir = compuerta()
+    // Primero el lote y después el modo: el orden del cobro de vales. Con una carga que esperara, uno de los dos moriría por cruce.
+    const otro = prisma.$transaction(
+      async tx => {
+        await tx.$queryRaw`SELECT id FROM "StockBatch" WHERE id = ${id} FOR UPDATE`
+        tomado.abrir()
+        await seguir.promesa
+        return (await modoDeLotesEnTx(tx)).prendido
+      },
+      { timeout: 30_000 },
+    )
+    await aTiempo(tomado.promesa, 20_000, 'nadie tomó el lote')
+    const carga = enEspera(cargarSiYaEsHora(prisma))
+    expect(await hasta(alguienEspera, 5_000)).toBe(true) // la carga, por la tabla de lotes, con la del interruptor ya cerrada
+    seguir.abrir()
+    expect(await otro).toBe(false)
+    expect(await carga).toBe(true)
+    expect(await importe(id)).toBe('6.00')
   })
 
   it('la carga de la fila `deuda` no cambia ningún lote: el de 1,000 g por $4.00 con 500 g que salieron de 1 en 1 sigue en $2.50', async () => {
@@ -374,7 +395,8 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     // `lotes` ya cargada; `deuda` a su hora.
     await prisma.$executeRaw`UPDATE "ValuationSwitch" SET "loadedAt" = clock_timestamp() WHERE id = 'lotes'`
     await prisma.$executeRaw`
-      INSERT INTO "ValuationSwitch" (id, "boletoHasta") VALUES ('deuda', clock_timestamp() + interval '5 minutes')`
+      INSERT INTO "ValuationSwitch" (id, "boletoHasta")
+      VALUES ('deuda', NULL), ('deuda:hora', clock_timestamp() + interval '5 minutes')`
     const { cargar, interruptores } = conEspia()
     const cargarDeuda = jest.fn(async (_tx: Prisma.TransactionClient) => undefined)
     const fijarDeuda = jest.fn((_loadedAt: Date | null) => undefined)
@@ -385,9 +407,8 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(cargar).not.toHaveBeenCalled()
     expect(cargarDeuda).toHaveBeenCalledTimes(1)
     expect(await importe(id)).toBe('2.50')
-    const deuda = await prisma.$queryRaw<Array<{ loadedAt: Date | null; boletoHasta: Date | null }>>`
-      SELECT "loadedAt", "boletoHasta" FROM "ValuationSwitch" WHERE id = 'deuda'`
-    expect(deuda).toEqual([{ loadedAt: expect.any(Date), boletoHasta: null }])
+    const deuda = await prisma.$queryRaw<Array<{ loadedAt: Date | null }>>`SELECT "loadedAt" FROM "ValuationSwitch" WHERE id = 'deuda'`
+    expect(deuda).toEqual([{ loadedAt: expect.any(Date) }])
     expect(fijarDeuda).toHaveBeenCalledWith(deuda[0].loadedAt)
   })
 

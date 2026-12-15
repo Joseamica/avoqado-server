@@ -9,11 +9,12 @@
 --     "StockBatch_z_olvida_el_importe" (todo UPDATE, al final) la borra siempre: vale para UNA fila de UN update.
 --   · El rechazo sale con 40001 (conflicto de serialización), el que los reintentos del código ya reconocen: al repetir, el proceso lee
 --     el modo nuevo. Un escritor que olvide el importe falla siempre, en vez de descuadrar.
---   · Es la red de seguridad, no el camino: quien mueve lotes lee el modo al empezar su transacción (`modoDeLotesEnTx`), antes de
---     bloquear un lote, y calcula ya con él.
---   · Sólo quien escribe sin importe lee el interruptor, y lo lee FOR SHARE: la carga lo toma FOR UPDATE, así que espera a quien ya
---     escribió con la cuenta vieja y no ha confirmado, y quien llega a media carga la espera y la ve hecha. En REPEATABLE READ y
---     SERIALIZABLE, donde la foto puede ser de antes, Postgres contesta 40001 por su cuenta.
+--   · Es la red de seguridad, no el camino: quien mueve lotes lee el modo en su transacción (`modoDeLotesEnTx`) y calcula ya con él.
+--   · Sólo quien escribe sin importe lee el interruptor, y lo lee FOR SHARE: la carga cierra la tabla del interruptor, así que no entra
+--     mientras alguien que escribió con la cuenta vieja no haya confirmado, y quien llega a media carga la espera y la ve hecha. En
+--     REPEATABLE READ y SERIALIZABLE, donde la foto puede ser de antes, Postgres contesta 40001 por su cuenta.
+--   · La hora de la carga ("boletoHasta") va en su propia fila, `lotes:hora`: se escribe la víspera, en horario de venta, y no debe
+--     cambiar la fila que leen las ventas (una transacción SERIALIZABLE con la foto de antes saldría con 40001).
 -- ponytail: mientras no se carga, cada salida de lote toma ese candado compartido (no se estorban entre sí). F2, al borrar el camino
 -- viejo, vuelve "remainingValue" NOT NULL y quita la lectura del interruptor.
 -- Reversión (no se ejecuta):
@@ -24,6 +25,7 @@
 --   DROP FUNCTION IF EXISTS "loteOlvidaElImporte"();
 --   DROP FUNCTION IF EXISTS "loteExigeElImporte"();
 --   DROP FUNCTION IF EXISTS "loteNombraElImporte"();
+--   DELETE FROM "ValuationSwitch" WHERE id = 'lotes:hora';
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -85,5 +87,7 @@ DROP TRIGGER IF EXISTS "StockBatch_z_olvida_el_importe" ON "StockBatch";
 CREATE TRIGGER "StockBatch_z_olvida_el_importe"
 BEFORE UPDATE ON "StockBatch"
 FOR EACH ROW EXECUTE FUNCTION "loteOlvidaElImporte"();
+
+INSERT INTO "ValuationSwitch" (id) VALUES ('lotes:hora') ON CONFLICT (id) DO NOTHING;
 
 COMMIT;

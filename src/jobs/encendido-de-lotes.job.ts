@@ -8,7 +8,7 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
 
 /**
  * Lotes con importe (hz:77bc0e80:D41, F1b). Cada minuto mira si los lotes ya guardan su importe. Apagado y sin hora autorizada, es una
- * lectura por llave y nada más; a su hora (los 10 minutos antes de `ValuationSwitch.boletoHasta`) hace la carga, con el servidor vivo; ya
+ * lectura por llave y nada más; a su hora (los 10 minutos antes de `boletoHasta`, en la fila `lotes:hora`) hace la carga, con el servidor vivo; ya
  * prendido, se detiene. Si una carga falla no cambió nada: avisa con 🚨 y la repite al minuto siguiente, hasta que venza la hora.
  */
 export class EncendidoDeLotesJob {
