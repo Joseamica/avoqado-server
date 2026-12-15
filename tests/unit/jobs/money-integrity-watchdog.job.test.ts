@@ -12,7 +12,7 @@
  *  3. el resumen reporta el total REAL por tipo, no el tope de la lista.
  */
 import prisma from '@/utils/prismaClient'
-import { restaDeUnaDevolucionSql } from '@/services/moneyCases/casosDelVigilante'
+import { cuentaDelSobrepagoSql, restaDeUnaDevolucionSql } from '@/services/moneyCases/casosDelVigilante'
 import logger from '@/config/logger'
 import {
   MoneyIntegrityWatchdogJob,
@@ -115,7 +115,8 @@ describe('money-integrity-watchdog · la forma de las consultas', () => {
   it('🔴 «sobrepago» mira también las cuentas con devolución y les resta lo reabierto', () => {
     const r = regla('SOBREPAGO')
     expect(r).not.toContain(`NOT EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND')`)
-    expect(r).toContain(`SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND')`)
+    expect(r).toContain(cuentaDelSobrepagoSql('o'))
+    expect(cuentaDelSobrepagoSql('o')).toContain(`SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND')`)
     // Y el ajuste de una app de reparto (bajó el total de la cuenta) resta completo (Codex c-r12 #1).
     expect(restaDeUnaDevolucionSql('p')).toContain(`p."processorData"->>'provenance' = 'PROVIDER_ADJUSTMENT' THEN ABS(p.amount)`)
     expect(r).toContain(`SUM(p.amount) FILTER (WHERE p.type <> 'REFUND')`)

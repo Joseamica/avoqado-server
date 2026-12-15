@@ -54,8 +54,6 @@ const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): Candi
   llave_abierta: null,
   monto_abierto: null,
   ya_atendido: null,
-  // Sin fila de orden, su huella vigente también es null.
-  huella: null,
   ...extra,
 })
 
@@ -338,7 +336,7 @@ describe('De punta a punta: un sobrepago real', () => {
   it('🔴 a REFUND that reopens money after the snapshot makes it stale: no case is inserted', async () => {
     const orderId = await sobrepago()
     const foto = await leer(orderId)
-    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null, huella: expect.any(String) })])
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null })])
     await devolver(orderId, 50, 50)
 
     await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
@@ -347,8 +345,8 @@ describe('De punta a punta: un sobrepago real', () => {
   })
 
   // Codex c-r12 #3: SOPORTE mueve a su cuenta correcta un cobro que NO es el último, justo entre la foto y la escritura. El último cobro
-  // es el mismo, pero la huella de la cuenta cambió: la foto vieja no se inserta y la corrida siguiente ya no ve exceso.
-  it('🔴 a payment moved to another account after the snapshot makes it stale (same last payment, new fingerprint)', async () => {
+  // es el mismo, pero su cuenta ya es otra: la foto vieja no se inserta y la corrida siguiente ve sólo lo que queda.
+  it('🔴 a payment moved to another account after the snapshot makes it stale (same last payment, other account)', async () => {
     const orderId = await sobrepago()
     const mal = await cobrar(orderId, 40, 200)
     const foto = await leer(orderId)
@@ -420,8 +418,6 @@ describe('De punta a punta: un sobrepago real', () => {
       llave_abierta: null,
       monto_abierto: null,
       ya_atendido: null,
-      // La huella vigente de esta cuenta, la misma que la foto del vigilante (con la devolución parcial ya dentro).
-      huella: (await leer(orderId))[0].huella,
     }
     await expect(abrirCasosDelVigilante([sinVale])).resolves.toEqual({ abiertos: 1, actualizados: 0 })
     expect(await abiertosDe(orderId)).toBe(1)

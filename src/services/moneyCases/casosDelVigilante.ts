@@ -16,6 +16,7 @@ import {
 import { abrirCasosDeDepositosRechazados } from './depositosRechazados'
 import { abrirCasosDeCobrosEnSucursalSinVentas } from './cobrosEnSucursalSinVentas'
 import { abrirCasosDeAnticiposSinAplicar } from './anticiposSinAplicar'
+import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -74,18 +75,13 @@ export interface CandidatoDelVigilante {
   monto_abierto: Prisma.Decimal | string | null
   /** Sobrepago: la suma de los casos YA cerrados de la orden (texto con 2 decimales), que el monto ya descuenta. */
   ya_atendido: string | null
-  /** La huella de la cuenta al tomar la foto (`huellaDeLaCuentaSql`): si cambió al escribir, la foto ya no vale. Null si no hay orden. */
-  huella: string | null
 }
 
 /** La única regla cuyo monto es acumulado: el caso que sigue a uno cerrado lleva sólo lo que falta atender. */
 const CATEGORIA_SOBREPAGO = 'WATCHDOG_OVERPAYMENT'
 
-/**
- * Las reglas que el vigilante apaga cuando la orden tiene una devolución (REFUND): sólo PROPINA NO CUADRA (la propina de un reembolso
- * descuadra por diseño). SOBREPAGO ya las mira y les resta lo reabierto (hz:80ad6cb1:D2, founder 14-dic «A»).
- */
-const EXCLUYEN_DEVOLUCIONES = new Set(['WATCHDOG_TIP_MISMATCH'])
+/** La única regla que el vigilante apaga si la orden tiene una devolución (REFUND): la propina de un reembolso descuadra por diseño. */
+const CATEGORIA_PROPINA = 'WATCHDOG_TIP_MISMATCH'
 
 const literal = (s: string) => `'${s.replace(/'/g, "''")}'`
 
@@ -111,16 +107,23 @@ export const restaDeUnaDevolucionSql = (p: string) =>
         ELSE ABS(COALESCE(${p}."reopenedAmount", 0)) END`
 
 /**
- * La huella de una cuenta: sus totales y cuántos cobros y devoluciones COMPLETED tiene, con sus importes. Si cambia entre la foto y
- * la escritura (un cobro movido a otra cuenta, una devolución que reabre, un ajuste de la plataforma), el monto de la foto ya no es el
- * de hoy aunque el último cobro sea el mismo: no se escribe y la corrida siguiente decide (Codex r5 #3, c-r12 #3; hz:80ad6cb1:D2).
+ * La cuenta que compara SOBREPAGO en una orden (alias `o`): lo cobrado sin propina, cuántos cobros, lo que restan sus devoluciones y lo
+ * que debe. Hay exceso si cobrado − resta > cuenta. Vive una sola vez porque la leen la regla del vigilante y la relectura bajo el
+ * candado: si contaran distinto, la relectura dejaría pasar una foto vieja o frenaría una vigente (Codex c-r12 #3 y c-r13 #3).
  */
-const huellaDeLaCuentaSql = (orden: string) =>
-  `(SELECT concat_ws(':', o2.subtotal, o2."discountAmount", o2."serviceChargeAmount", o2."taxAmount", pp.n, pp.importe, pp.reabierto)
-    FROM "Order" o2,
-    LATERAL (SELECT COUNT(*) AS n, COALESCE(SUM(p.amount), 0) AS importe, COALESCE(SUM(p."reopenedAmount"), 0) AS reabierto
-             FROM "Payment" p WHERE p."orderId" = o2.id AND p.status = 'COMPLETED') pp
-    WHERE o2.id = ${orden})`
+export const cuentaDelSobrepagoSql = (o: string) =>
+  `(SELECT SUM(p.amount) FILTER (WHERE p.type <> 'REFUND') AS cobrado,
+           COUNT(*) FILTER (WHERE p.type <> 'REFUND') AS n,
+           COALESCE(SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND'), 0) AS resta,
+           (${baseQueDebeCubrirseSql(o)}) AS cuenta
+    FROM "Payment" p WHERE p."orderId" = ${o}.id AND p.status = 'COMPLETED')`
+
+/** El detalle de un SOBREPAGO (alias `pg` = `cuentaDelSobrepagoSql`): todos sus números, para quien lo revisa y para la relectura. */
+export const detalleDelSobrepagoSql = (pg: string) =>
+  `'cobrado=' || ROUND(${pg}.cobrado::numeric, 2) ||
+   CASE WHEN ${pg}.resta > 0 THEN ' menos_devuelto=' || ROUND(${pg}.resta::numeric, 2) ELSE '' END ||
+   ' cuenta=' || ROUND(${pg}.cuenta::numeric, 2) ||
+   ' exceso=' || ROUND((${pg}.cobrado - ${pg}.resta - ${pg}.cuenta)::numeric, 2) || ' cobros=' || ${pg}.n`
 
 /**
  * La consulta de casos sobre el CTE del vigilante (`v` + `w`, de `buildWatchdogSql`). Las órdenes triadas se pasan desde el
@@ -140,7 +143,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
     c AS (
       SELECT w."check", ${categoria} AS category, w.venue, w.venue_id, w.order_id, w.detalle,
              ROUND(w.monto::numeric, 2) AS monto, o."orderNumber" AS order_number,
-             ${ultimoCobroSql('w.order_id')} AS ultimo_cobro, ${huellaDeLaCuentaSql('w.order_id')} AS huella
+             ${ultimoCobroSql('w.order_id')} AS ultimo_cobro
       FROM w LEFT JOIN "Order" o ON o.id = w.order_id
       WHERE w."check" IN (${reglas.map(([check]) => literal(check)).join(', ')}) ${sinTriadas}
     ),
@@ -159,7 +162,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
       GROUP BY 1
     ),
     k AS (
-      SELECT c."check", c.category, c.venue, c.venue_id, c.order_id, c.order_number, c.detalle, c.ultimo_cobro, c.huella,
+      SELECT c."check", c.category, c.venue, c.venue_id, c.order_id, c.order_number, c.detalle, c.ultimo_cobro,
              c.monto - COALESCE(t.ya_atendido, 0) AS monto,
              CASE WHEN t.ya_atendido > 0 THEN ROUND(t.ya_atendido, 2)::text END AS ya_atendido,
              'vigilante:' || c.order_id || ':' || c.ultimo_cobro AS llave, a.id AS caso_abierto, a.llave AS llave_abierta,
@@ -169,7 +172,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
       LEFT JOIN atendidos t ON c.category = ${literal(CATEGORIA_SOBREPAGO)} AND t.order_id = c.order_id
     )
     SELECT "check", category, venue, venue_id, order_id, order_number, detalle, monto, ultimo_cobro, llave, caso_abierto,
-           llave_abierta, monto_abierto, ya_atendido, huella
+           llave_abierta, monto_abierto, ya_atendido
     FROM k
     WHERE (caso_abierto IS NULL
            AND (ya_atendido IS NULL OR monto > 0)
@@ -249,21 +252,25 @@ export async function abrirCasosDelVigilante(
     // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
     // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
     // Codex r5 #3 / r6: en PROPINA, también si la orden ya tiene una devolución (REFUND): el vigilante la deja fuera en esa regla.
-    // Y si cambió la huella de la cuenta (un cobro movido, una devolución que reabre, un ajuste de la plataforma), el monto de la foto
-    // ya no es el de hoy (hz:80ad6cb1:D2). Las demás reglas siguen valiendo con una devolución parcial.
+    // En SOBREPAGO se vuelve a sacar su cuenta: si un cobro se movió a otra orden, una devolución reabrió saldo o la app de reparto
+    // ajustó el total, su detalle ya es otro y el monto de la foto no es el de hoy (hz:80ad6cb1:D2). Las demás reglas siguen valiendo
+    // con una devolución parcial.
     const vigentes = await db.$queryRawUnsafe<
-      Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean; huella: string | null }>
+      Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean; sobrepago: string | null }>
     >(
       `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
               EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada,
-              ${huellaDeLaCuentaSql('o.id')} AS huella
+              (SELECT ${detalleDelSobrepagoSql('pg')} FROM "Order" ord, LATERAL ${cuentaDelSobrepagoSql('ord')} pg
+               WHERE ord.id = o.id) AS sobrepago
        FROM unnest($1::text[]) AS o(id)`,
       [...new Set(nuevos.map(c => c.order_id))],
     )
     const vigente = new Map(vigentes.map(v => [v.order_id, v]))
     nuevos = nuevos.filter(c => {
       const v = vigente.get(c.order_id)
-      return !!v && v.ultimo_cobro === c.ultimo_cobro && v.huella === c.huella && !(v.reembolsada && EXCLUYEN_DEVOLUCIONES.has(c.category))
+      if (!v || v.ultimo_cobro !== c.ultimo_cobro) return false
+      if (c.category === CATEGORIA_SOBREPAGO) return v.sobrepago === c.detalle
+      return !(v.reembolsada && c.category === CATEGORIA_PROPINA)
     })
   }
 

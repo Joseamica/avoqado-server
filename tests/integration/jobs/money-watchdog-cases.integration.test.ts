@@ -217,14 +217,15 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
       expect(await casos()).toEqual([])
     })
 
-    it('la huella de la cuenta viaja con la foto (para que la relectura bajo el candado la compare)', async () => {
+    // La relectura bajo el candado compara el detalle: una devolución que no cambia la cuenta no lo cambia; una que reabre, sí.
+    it('el detalle es el mismo tras una devolución que no reabre y otro tras una que reabre', async () => {
       await cuenta()
       await cobro('p1', 150)
       const [fila] = await casos()
-      expect(fila.huella).toEqual(expect.any(String))
       await devolucion('r1', 10, null, '2026-12-09 13:00:00')
-      const [otra] = await casos()
-      expect(otra.huella).not.toBe(fila.huella)
+      expect((await casos())[0].detalle).toBe(fila.detalle)
+      await devolucion('r2', 10, 10, '2026-12-09 14:00:00')
+      expect((await casos())[0].detalle).not.toBe(fila.detalle)
     })
   })
 

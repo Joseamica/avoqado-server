@@ -18,7 +18,8 @@ import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-int
 import {
   abrirCasosPorDetectores,
   buildAbrirCasosSql,
-  restaDeUnaDevolucionSql,
+  cuentaDelSobrepagoSql,
+  detalleDelSobrepagoSql,
   type CandidatoDelVigilante,
 } from '../services/moneyCases/casosDelVigilante'
 
@@ -42,7 +43,7 @@ import {
  * ── Calibración (verificada contra producción 2026-08-03, NO cambiar a ciegas) ────────────────
  * Estas convenciones son la diferencia entre una alarma útil y 1,465 falsos positivos:
  *  • `Order.paidAmount` = Σ(Payment.amount) + Σ(Payment.tipAmount)  → la propina SÍ va incluida.
- *  • Las órdenes con REEMBOLSO no cuadran por diseño (el cobro original permanece) → se excluyen.
+ *  • En PROPINA, las órdenes con REEMBOLSO no cuadran por diseño (el cobro original permanece) → se excluyen. SOBREPAGO sí las mira.
  *  • Los venues demo/seed traen datos sembrados con otras convenciones → se excluyen.
  *  • `Order.total` incluye la propina en el camino TPV; los seeds la omiten. Por eso NO validamos
  *    la fórmula del total: solo que no sea NEGATIVO, que es el bug real.
@@ -267,21 +268,11 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    devolución no resta (18-ago): el exceso devuelto así sigue saliendo y quien lo revisa lo cierra «Devuelto» (un caso
         --    de más, nunca uno perdido). Antes se dejaban fuera y nadie las vigilaba.
         SELECT 'SOBREPAGO', v.name, o.id,
-               'cobrado=' || ROUND(pg.cobrado::numeric, 2) ||
-               CASE WHEN pg.resta > 0 THEN ' menos_devuelto=' || ROUND(pg.resta::numeric, 2) ELSE '' END ||
-               ' cuenta=' || ROUND(pg.cuenta::numeric, 2) ||
-               ' exceso=' || ROUND((pg.cobrado - pg.resta - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n,
+               ${detalleDelSobrepagoSql('pg')},
                v.id, pg.cobrado - pg.resta - pg.cuenta
         FROM "Order" o
         JOIN "Venue" v ON v.id = o."venueId"
-        JOIN LATERAL (
-          SELECT SUM(p.amount) FILTER (WHERE p.type <> 'REFUND') AS cobrado,
-                 COUNT(*) FILTER (WHERE p.type <> 'REFUND') AS n,
-                 COALESCE(SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND'), 0) AS resta,
-                 (${baseQueDebeCubrirseSql('o')}) AS cuenta
-          FROM "Payment" p
-          WHERE p."orderId" = o.id AND p.status = 'COMPLETED'
-        ) pg ON TRUE
+        JOIN LATERAL ${cuentaDelSobrepagoSql('o')} pg ON TRUE
         WHERE pg.cobrado - pg.resta > pg.cuenta + 0.01
           AND ${REAL_VENUES}
 
