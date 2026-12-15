@@ -1,6 +1,7 @@
 import { InvitationStatus, Prisma, StaffRole } from '@prisma/client'
 import { ventanaDeAccesoWhere } from './ventanaDeAcceso'
 import prisma from '@/utils/prismaClient'
+import { utcTs } from '@/utils/sqlDates'
 import { ForbiddenError } from '@/errors/AppError'
 import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 // Imported from the dependency-free module, NOT from basePlan.service: several suites mock
@@ -150,7 +151,7 @@ async function invitationsOfActiveMembers(
   const rows = await db.$queryRaw<Array<{ venueId: string; n: number }>>`
     SELECT i."venueId", COUNT(*)::int AS n FROM "Invitation" i
     WHERE i."venueId" = ANY(${venueIds}::text[]) AND i."status" = 'PENDING' AND i."role" <> 'SUPERADMIN'
-      AND i."expiresAt" > ${now.toISOString()}::timestamp
+      AND i."expiresAt" > ${utcTs(now)}
       ${excludeInvitationId ? Prisma.sql`AND i."id" <> ${excludeInvitationId}` : Prisma.empty}
       AND EXISTS (
         SELECT 1 FROM "StaffVenue" sv JOIN "Staff" s ON s."id" = sv."staffId"
