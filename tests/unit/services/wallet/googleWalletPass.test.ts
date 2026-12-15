@@ -137,30 +137,42 @@ describe('googleWalletPass', () => {
     })
   })
 
-  it('🔴 409: el objeto que ya existía se refresca con lo de hoy (pudo nacer con otro avance o sin el contador de premios)', async () => {
+  it('🔴 409: el objeto que ya existía se refresca por la COLA de avisos, nunca escribiéndolo directo (hz:797e1cc9:D1)', async () => {
+    // Pudo nacer antes, con otro avance o sin el contador de premios. Un PATCH directo con lo leído aquí podía llegar tarde y
+    // pisar un canje (Codex código r2 · 1); la cola relee al enviar, reintenta y va uno a la vez por clienta.
     prismaMock.walletPass.findFirst.mockResolvedValue(null)
     prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
     prismaMock.walletPass.update.mockResolvedValue({} as any)
-    prismaMock.stampReward.count.mockResolvedValue(1)
-    prismaMock.stampReward.findMany.mockResolvedValue([{ rewardLabel: 'Café gratis' }] as any)
+    prismaMock.walletPassOutbox.create.mockResolvedValue({} as any)
     insertObject.mockRejectedValueOnce({ code: 409 })
 
     await issueGooglePass('v1', 'c1')
 
-    expect(patchObject).toHaveBeenCalledWith({
-      resourceId: '338.pass-wp-1',
-      requestBody: expect.objectContaining({ secondaryLoyaltyPoints: { label: 'PREMIOS', balance: { string: '1' } } }),
+    expect(patchObject).not.toHaveBeenCalled()
+    expect(prismaMock.walletPassOutbox.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ venueId: 'v1', customerId: 'c1', motivo: 'RELECTURA' }),
     })
   })
 
-  it('409 y el refresco falla: la clienta guarda su tarjeta igual (el siguiente aviso la corrige)', async () => {
+  it('409 y el aviso no se guarda: tampoco se da por guardado el id (el siguiente «Guardar» lo vuelve a intentar)', async () => {
     prismaMock.walletPass.findFirst.mockResolvedValue(null)
     prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
     prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.walletPassOutbox.create.mockRejectedValueOnce(new Error('base caída'))
     insertObject.mockRejectedValueOnce({ code: 409 })
-    patchObject.mockRejectedValueOnce(new Error('Google caído'))
 
-    await expect(issueGooglePass('v1', 'c1')).resolves.toMatchObject({ googleObjectId: '338.pass-wp-1' })
+    await expect(issueGooglePass('v1', 'c1')).rejects.toThrow('base caída')
+    expect(prismaMock.$transaction).toHaveBeenCalled()
+  })
+
+  it('sin 409 (pase nuevo) no se encola nada: el objeto recién creado ya trae lo de hoy', async () => {
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+
+    await issueGooglePass('v1', 'c1')
+
+    expect(prismaMock.walletPassOutbox.create).not.toHaveBeenCalled()
   })
 
   it('🔴 idempotente: un pase que ya existe se devuelve, no se crea otro', async () => {

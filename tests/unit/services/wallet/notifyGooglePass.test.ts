@@ -203,6 +203,12 @@ describe('H10 · el pase muestra el premio ya ganado', () => {
     await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({ pendingRewards: 0, rewardLabel: 'Postre gratis' })
   })
 
+  it('con 50 premios o más, el número sale del conteo completo (la lectura trae a lo más 50)', async () => {
+    prismaMock.stampReward.count.mockResolvedValue(51)
+    prismaMock.stampReward.findMany.mockResolvedValue(Array.from({ length: 50 }, () => ({ rewardLabel: 'Café gratis' })) as any)
+    await expect(getStampCardStatusParaElPase('v1', 'c1')).resolves.toMatchObject({ pendingRewards: 51, rewardLabel: 'Café gratis' })
+  })
+
   it('la huella de Google no cambia por el premio siguiente: el objeto sólo lleva el premio ganado', async () => {
     prismaMock.stampReward.count.mockResolvedValue(1)
     prismaMock.stampReward.findMany.mockResolvedValue([{ rewardLabel: 'Café gratis' }] as any)

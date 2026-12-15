@@ -9,6 +9,7 @@ import { getStampCardStatusParaElPase } from './stampLedger.service'
 import { buildLoyaltyClass, googleClassId } from './googleClassBuilder.service'
 import { buildLoyaltyObject, googleObjectId } from './googleObjectBuilder.service'
 import { googleWalletAvailable, googleWalletCredentials, issuerId, walletBaseUrl, walletClient } from './googleWalletClient'
+import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
 
 /**
  * Emisión de la tarjeta de Google — espejo de `walletPass.service.ts` + `issuePass.service.ts`
@@ -143,6 +144,7 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     baseUrl: walletBaseUrl() as string,
     content: stamps,
   }) as any
+  let yaExistia = false
   try {
     await client.loyaltyobject.insert({ requestBody: objeto })
   } catch (error: any) {
@@ -155,21 +157,17 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     const codigo = error?.code ?? error?.response?.status
     if (codigo !== 409) throw error
     logger.info('El objeto de Google ya existía; se reusa', { objectId, venueId, customerId })
-    // hz:797e1cc9:D1 · Codex código r1 · 3: el que existe pudo nacer antes (con otro avance o sin el contador de premios).
-    // Se refresca con lo de hoy. De mejor esfuerzo: si falla, la clienta guarda su tarjeta igual y el siguiente aviso la corrige.
-    try {
-      await client.loyaltyobject.patch({ resourceId: objectId, requestBody: objeto })
-    } catch (errorDelRefresco: any) {
-      logger.warn('No se pudo refrescar el objeto de Google que ya existía', {
-        objectId,
-        venueId,
-        customerId,
-        error: errorDelRefresco?.message,
-      })
-    }
+    yaExistia = true
   }
 
-  await prisma.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })
+  // hz:797e1cc9:D1 · Codex código r1 · 3 y r2 · 1-2: el objeto que ya existía pudo nacer antes (con otro avance o sin el contador
+  // de premios). Se refresca por la COLA de avisos, la misma de cada sello (reintentos, relectura y uno a la vez por clienta),
+  // nunca escribiéndolo aquí directo: un refresco directo con lo leído arriba podía llegar tarde y pisar un canje. El id y el
+  // aviso van en la misma transacción: si el aviso no se guarda, el id tampoco, y el siguiente «Guardar» lo vuelve a intentar.
+  await prisma.$transaction(async tx => {
+    await tx.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })
+    if (yaExistia) await encolarAvisoDeTarjetaEnTx(tx, { venueId, customerId, motivo: 'RELECTURA' })
+  })
 
   return { id: pass.id, serialNumber: pass.serialNumber, qrToken: pass.qrToken, googleObjectId: objectId }
 }
