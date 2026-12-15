@@ -199,7 +199,7 @@ Parcialmente** para siempre, o se cancelaba con la mercancía ya dentro y su gas
 2. Toca los tres puntos **…** y luego **Cerrar lo que falta**. En una orden a la que ya le llegó algo, esta opción aparece en lugar de
    **Cancelar pedido**.
 3. La ventana enseña cada renglón que falta, ya marcado: «llegaron 9 de 10 kg · se cierra 1 kg», o «no llegó nada» si no llegó nada.
-   También salen los renglones que marcaste **Dañado** o **No se tramitará**; desmárcalos si todavía los vas a corregir.
+   También salen, sin casilla, los renglones que marcaste **Dañado** o **No se tramitará**: se cierran junto con lo demás.
 4. Abajo verás **Total de la orden**, antes y después (por ejemplo «$510.40 → $354.96»). Mientras se calcula dice «Calculando…».
 5. Toca **Cerrar lo que falta**. Al terminar verás «Listo: la orden quedó en $354.96.».
 
@@ -208,8 +208,9 @@ queda **Recibida**. El reorden automático vuelve a poder pedir ese insumo, y de
 lo que llegó, ya entró. En la ficha el renglón dice «pediste 10 (1 cerrado)», y el reporte del proveedor sigue contando lo que no
 llegó. Si ya subiste la factura del proveedor, se vuelve a revisar contra el total nuevo.
 
-Si lo que faltaba llega después, regístralo en una orden nueva: la cerrada ya no lo acepta. Una orden que se armó desde la factura del
-proveedor, o cuyo impuesto se capturó a mano, no se puede cerrar así: la ventana te lo dice.
+Si lo que faltaba llega después, regístralo en una orden nueva: la cerrada ya no lo acepta. Lo que marcaste **Dañado** o **No se
+tramitará** también se cierra y deja de contar en el total; si lo vas a corregir, hazlo antes de cerrar. Si la ventana dice que el
+impuesto de la orden no sale de su tasa (pasa con algunas órdenes armadas desde la factura del proveedor), esa orden no se puede cerrar así.
 
 ## Problemas frecuentes
 

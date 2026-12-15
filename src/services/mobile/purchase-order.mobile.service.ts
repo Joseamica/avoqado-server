@@ -432,6 +432,12 @@ export async function updateStatus(poId: string, venueId: string, newStatus: str
     // Cancelar una orden que ya recibió mercancía: el mismo candado que el panel (hz:5e629f81:D1), con la orden bloqueada.
     if (newStatus === 'CANCELLED') {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${poId} AND "venueId" = ${venueId} FOR UPDATE`)
+      // Con la orden bloqueada se decide con su estado de ahora: si otra persona la recibió o la cerró mientras tanto, la respuesta es
+      // la misma que si la petición hubiera llegado después (Codex r3 #11).
+      const vigente = await tx.purchaseOrder.findFirst({ where: { id: poId, venueId }, select: { status: true } })
+      if (vigente && vigente.status !== po.status && !(VALID_TRANSITIONS[vigente.status] || []).includes(newStatus)) {
+        throw new BadRequestError(`No se puede cambiar de ${vigente.status} a ${newStatus}`)
+      }
       await exigirSinMercanciaParaCancelar(tx, poId)
     }
     return tx.purchaseOrder.update({

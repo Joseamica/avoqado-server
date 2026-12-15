@@ -11,7 +11,7 @@
  * user is looking at.
  */
 import { NextFunction, Request, Response } from 'express'
-import { PurchaseOrderStatus } from '@prisma/client'
+import { Prisma, PurchaseOrderStatus } from '@prisma/client'
 import * as rawMaterialService from '../../../services/dashboard/rawMaterial.service'
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as supplierService from '../../../services/dashboard/supplier.service'
@@ -298,7 +298,11 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
       {
         id: 'quantityClosed',
         label: 'Cantidad cerrada',
-        value: r => (r.quantityOrderedOriginal == null ? 0 : Number(r.quantityOrderedOriginal) - Number(r.quantityOrdered) || 0),
+        // Con Decimal y a 3 decimales, como la columna: 0.300 − 0.100 en flotante daba 0.19999999999999998 (Codex r3 #8).
+        value: r =>
+          r.quantityOrderedOriginal == null
+            ? 0
+            : Number(new Prisma.Decimal(String(r.quantityOrderedOriginal)).sub(String(r.quantityOrdered)).toFixed(3)),
       },
       { id: 'unit', label: 'Unidad', value: r => r.unit ?? '' },
       { id: 'unitPrice', label: 'Precio unitario', value: r => Number(r.unitPrice) || 0 },

@@ -718,7 +718,10 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
             quantityReceived: num(it.quantityReceived),
             // «Cerrar lo que falta» (hz:5e629f81:D1): lo pedido al principio (null si nunca se cerró) y cuánto se cerró sin llegar.
             quantityOrderedOriginal: num(it.quantityOrderedOriginal),
-            quantityClosed: it.quantityOrderedOriginal == null ? 0 : Number(it.quantityOrderedOriginal) - Number(it.quantityOrdered),
+            quantityClosed:
+              it.quantityOrderedOriginal == null
+                ? 0
+                : Number(new Decimal(String(it.quantityOrderedOriginal)).sub(String(it.quantityOrdered)).toFixed(3)),
             receiveStatus: it.receiveStatus, // PENDING | PARTIAL | RECEIVED …
             unitPrice: num(it.unitPrice), // pesos
             total: num(it.total), // pesos
@@ -757,19 +760,15 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         if (!itemIds || !version || !operationId || !validConfirmation(previewToken, scope, tool, args)) {
           return text({ ok: false, error: 'Falta la vista previa de este cierre o ya venció. Pide la vista previa otra vez.' })
         }
-        const order = (await cerrarLoQueFalta(venueId, purchaseOrderId, { itemIds, version, operationId }, scope.staffId)) as {
-          id: string
-          orderNumber: string
-          status: string
-          total: unknown
-        }
-        await auditMcpWrite(scope, {
+        // La bitácora la escribe el servicio en la MISMA transacción del cierre, con el origen del MCP; un reintento con el mismo número
+        // devuelve lo guardado sin escribir otra (Codex r3 #6: antes la herramienta agregaba una segunda fila en cada confirmación).
+        const order = (await cerrarLoQueFalta(
           venueId,
-          action: 'PURCHASE_ORDER_REMAINDER_CLOSED',
-          entity: 'PurchaseOrder',
-          entityId: purchaseOrderId,
-          data: { itemIds },
-        })
+          purchaseOrderId,
+          { itemIds, version, operationId },
+          scope.staffId,
+          await mcpProvenance(scope),
+        )) as { id: string; orderNumber: string; status: string; total: unknown }
         return text({ ok: true, purchaseOrderId, orderNumber: order.orderNumber, status: order.status, total: num(order.total) })
       }
 

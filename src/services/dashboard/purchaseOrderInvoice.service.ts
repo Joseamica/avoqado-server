@@ -301,6 +301,7 @@ export async function reconciliarFacturasDeLaOrdenEnTx(
   })
   const supplierTaxId = orden.supplier?.taxId?.toUpperCase().trim()
   const vigentes = orden.items.filter(item => new Decimal(item.quantityOrdered).greaterThan(0)).map(item => item.id)
+  const vigente = new Set(vigentes)
 
   let yaFacturado = 0
   const cubiertos = new Set<string>()
@@ -311,7 +312,8 @@ export async function reconciliarFacturasDeLaOrdenEnTx(
       invoiceTotalCents: factura.totalCents,
       orderTotalCents: Math.round(Number(orden.total) * 100),
       previousInvoicesTotalCents: yaFacturado,
-      unmatchedConceptos: factura.lines.filter(linea => !linea.purchaseOrderItemId).length,
+      // Una línea ligada a un renglón que se cerró en 0 cobra algo que no llegó: cuenta como por revisar (Codex r3 #1).
+      unmatchedConceptos: factura.lines.filter(linea => !linea.purchaseOrderItemId || !vigente.has(linea.purchaseOrderItemId)).length,
       unmatchedOrderItemIds: vigentes.filter(id => !cubiertos.has(id)),
     })
     await tx.purchaseOrderInvoice.update({

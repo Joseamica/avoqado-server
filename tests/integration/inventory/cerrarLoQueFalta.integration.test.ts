@@ -256,6 +256,33 @@ describe('la factura del proveedor ya subida se vuelve a revisar con el total nu
     expect((await prisma.purchaseOrderInvoice.findUniqueOrThrow({ where: { id: f.id } })).matchStatus).toBe('MATCHED')
   })
 
+  it('una factura que cobra el azúcar que se cerró en 0 no queda «Cuadra», aunque el total coincida (Codex r3 #1)', async () => {
+    const e = await escenario()
+    const f = await prisma.purchaseOrderInvoice.create({
+      data: {
+        purchaseOrderId: e.poId,
+        venueId: e.venueId,
+        supplierId: e.supplierId,
+        uuid: randomUUID(),
+        emisorRfc: 'AAA010101AAA',
+        emisorNombre: 'Proveedor de QA',
+        fechaEmision: new Date(),
+        subtotalCents: 30600,
+        ivaCents: 4896,
+        totalCents: 35496,
+        matchStatus: 'PARTIAL',
+        lines: {
+          create: [
+            { descripcion: 'Harina', cantidad: D(6), valorUnitarioCents: 3433, importeCents: 20600, purchaseOrderItemId: e.renglonHarina },
+            { descripcion: 'Azucar', cantidad: D(5), valorUnitarioCents: 2000, importeCents: 10000, purchaseOrderItemId: e.renglonAzucar },
+          ],
+        },
+      },
+    })
+    await cerrarTodo(e)
+    expect((await prisma.purchaseOrderInvoice.findUniqueOrThrow({ where: { id: f.id } })).matchStatus).toBe('LINES_MISMATCH')
+  })
+
   it('una línea que no casó al subirla no se liga por importe: sigue por revisar (Codex r2 #6)', async () => {
     const e = await escenario()
     const f = await factura(e, null, 'LINES_MISMATCH')
@@ -327,6 +354,28 @@ describe('lo que leen lo cerrado (hz:5e629f81:D1)', () => {
       code: 'RECEIVE_ORDER_CHANGED',
     })
     expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: e.harina.id } })).currentStock).toEqual(D(9))
+  })
+
+  it('con toda la orden ya «Recibida», un envío con número y sin «vi» también contesta «La orden cambió» (Codex r3)', async () => {
+    const e = await escenario()
+    await cerrar(e, [e.renglonHarina, e.renglonAzucar])
+    await expect(
+      receiveStock(e.poId, e.venueId, [{ itemId: e.renglonHarina, receivedQuantity: 1 }], e.staffId, randomUUID()),
+    ).rejects.toMatchObject({ code: 'RECEIVE_ORDER_CHANGED' })
+  })
+
+  it('el reintento de una entrega que SÍ entró antes del cierre contesta «ya entró», sin sumar nada (Codex r3)', async () => {
+    const e = await escenario({ recibidoHarina: 8 })
+    const llave = randomUUID()
+    const entrega = [{ itemId: e.renglonHarina, receivedQuantity: 1, quantityReceivedBefore: 8 }]
+    await receiveStock(e.poId, e.venueId, entrega, e.staffId, llave)
+    const stock = (await prisma.rawMaterial.findUniqueOrThrow({ where: { id: e.harina.id } })).currentStock
+    const version = (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: e.poId } })).updatedAt.toISOString()
+    await cerrarLoQueFalta(e.venueId, e.poId, { itemIds: [e.renglonHarina, e.renglonAzucar], version, operationId: randomUUID() })
+
+    await expect(receiveStock(e.poId, e.venueId, entrega, e.staffId, llave)).resolves.toBeTruthy()
+    expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: e.harina.id } })).currentStock).toEqual(stock)
+    expect((await leerOrden(e.poId)).items.find(i => i.id === e.renglonHarina)!.quantityReceived).toEqual(D(9))
   })
 
   it('el reporte del proveedor sigue contando 9 de 10 kg de harina', async () => {

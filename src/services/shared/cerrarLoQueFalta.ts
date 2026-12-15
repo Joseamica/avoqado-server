@@ -50,7 +50,7 @@ export type RenglonCerrado = {
   id: string
   nombre: string
   unidad: string
-  /** pendiente: todavía esperaba mercancía · descartado: ya estaba «Dañado» o «No se tramitará» (Codex r1 #5, r2 #3). */
+  /** pendiente: la persona lo eligió · descartado: ya estaba «Dañado» o «No se tramitará» y entra siempre (Codex r1 #5, r3 #2). */
   tipo: 'pendiente' | 'descartado'
   receiveStatusNuevo: PurchaseOrderItemStatus
   pedidoAntes: Decimal
@@ -81,12 +81,9 @@ const esDescartado = (i: RenglonParaCerrar) =>
   (i.receiveStatus === PurchaseOrderItemStatus.DAMAGED || i.receiveStatus === PurchaseOrderItemStatus.NOT_PROCESSED) &&
   new Decimal(i.quantityOrdered).greaterThan(new Decimal(i.quantityReceived))
 
-/**
- * Lo que se puede cerrar: lo que todavía espera mercancía y lo ya marcado «Dañado» o «No se tramitará» (la ficha ya no lo cuenta en el
- * total; al cerrarlo, la cabecera dice lo mismo). Cada uno es una casilla: quien piensa corregir un «Dañado» lo deja fuera (Codex r2 #3).
- */
+/** Lo que todavía espera mercancía: lo que la persona elige cerrar. */
 export function pendientesDe(orden: OrdenParaCerrar): RenglonParaCerrar[] {
-  return orden.items.filter(i => esPendiente(i) || esDescartado(i))
+  return orden.items.filter(esPendiente)
 }
 
 export function calcularCierre(orden: OrdenParaCerrar, itemIds: string[]): Cierre {
@@ -98,8 +95,10 @@ export function calcularCierre(orden: OrdenParaCerrar, itemIds: string[]): Cierr
 
   const renglones: RenglonCerrado[] = []
   const nuevos = orden.items.map(item => {
-    if (!elegidos.has(item.id)) return item
-    const tipo = esDescartado(item) ? 'descartado' : 'pendiente'
+    // Lo ya «Dañado» o «No se tramitará» entra SIEMPRE: la ficha ya lo resta del total y la cabecera no; dejarlo fuera guardaba $216
+    // mientras la ficha decía $116 (Codex r3 #2). Quien lo va a corregir lo hace antes de cerrar (la ventana lo dice).
+    const tipo = elegidos.has(item.id) ? 'pendiente' : esDescartado(item) ? 'descartado' : null
+    if (!tipo) return item
     // Siempre lo recibido: un descartado tiene recibido 0, y así ningún renglón queda con más recibido que pedido.
     const recibido = new Decimal(item.quantityReceived)
     const importeDespues = importeDelRenglon({ unitPrice: item.unitPrice, quantityOrdered: recibido })

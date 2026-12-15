@@ -2043,14 +2043,19 @@ export async function cancelPurchaseOrder(
 // proveedor. La cuenta vive en `shared/cerrarLoQueFalta.ts` (la misma para la vista previa y el cierre).
 
 export const TEXTO_SIN_MERCANCIA_PARA_CERRAR = 'Sólo se puede cerrar lo que falta de una orden que ya recibió mercancía.'
+export const TEXTO_NADA_PENDIENTE_POR_CERRAR = 'Esta orden ya no tiene nada pendiente por cerrar. Actualiza la página para ver su estado.'
 
 type OrdenConRenglones = NonNullable<Awaited<ReturnType<typeof getPurchaseOrder>>> & {
   items: Array<Prisma.PurchaseOrderItemGetPayload<{ include: { rawMaterial: true; product: true } }>>
 }
 
 function ordenParaCerrar(orden: OrdenConRenglones): OrdenParaCerrar {
-  // Sólo se cierra lo que falta de una orden que YA recibió algo: sin mercancía, lo que corresponde es «Cancelar orden».
-  if (orden.status !== PurchaseOrderStatus.PARTIAL || !orden.items.some(i => new Decimal(i.quantityReceived).greaterThan(0))) {
+  // Sólo se cierra lo que falta de una orden «Parcial» que YA recibió algo: sin mercancía, lo que corresponde es «Cancelar orden». Si
+  // otra persona ya la completó o la cerró, el texto lo dice (Codex r3 #5: antes decía «sin mercancía» de una orden que sí la tenía).
+  if (orden.status !== PurchaseOrderStatus.PARTIAL) {
+    throw new AppError(TEXTO_NADA_PENDIENTE_POR_CERRAR, 400, true, 'PURCHASE_ORDER_NOTHING_TO_CLOSE')
+  }
+  if (!orden.items.some(i => new Decimal(i.quantityReceived).greaterThan(0))) {
     throw new AppError(TEXTO_SIN_MERCANCIA_PARA_CERRAR, 400, true, 'PURCHASE_ORDER_NOTHING_TO_CLOSE')
   }
   return {
@@ -2126,6 +2131,8 @@ function vistaPrevia(version: Date, itemIds: string[], cierre: Cierre): VistaPre
 }
 
 export type CerrarLoQueFaltaDto = { itemIds: string[]; version: string; dryRun?: boolean; operationId?: string }
+/** De dónde vino el cierre, para la bitácora (el MCP pasa su `mcpProvenance`; el panel, nada). */
+type OrigenDelCierre = Record<string, unknown>
 
 /**
  * Vista previa (`dryRun`, sin candado ni escritura) o cierre. El cierre va por `savePurchaseOrder` (el mismo número con el mismo
@@ -2137,6 +2144,7 @@ export async function cerrarLoQueFalta(
   purchaseOrderId: string,
   data: CerrarLoQueFaltaDto,
   staffId?: string,
+  origen?: OrigenDelCierre,
 ): Promise<{ vistaPrevia: VistaPreviaDelCierre } | PurchaseOrder> {
   const itemIds = [...new Set(data.itemIds)].sort()
 
@@ -2207,6 +2215,7 @@ export async function cerrarLoQueFalta(
               })),
               totalAntes: cierre.cabeceraAntes.total.toFixed(2),
               totalDespues: despues.total.toFixed(2),
+              ...(origen ?? {}),
             },
           },
         ],

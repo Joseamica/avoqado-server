@@ -110,7 +110,7 @@ describe('close_purchase_order_remaining (hz:5e629f81:D1)', () => {
     expect(mockCerrar.mock.calls[0][2]).toMatchObject({ dryRun: true, version: VERSION })
   })
 
-  it('con confirm y lo de la vista previa: cierra eso mismo, sin dryRun, y deja su rastro', async () => {
+  it('con confirm y lo de la vista previa: cierra eso mismo, sin dryRun, con el origen del MCP en la bitácora', async () => {
     const preview = parse(await call({ venueId: VENUE, purchaseOrderId: PO }))
     mockCerrar.mockClear()
 
@@ -127,13 +127,15 @@ describe('close_purchase_order_remaining (hz:5e629f81:D1)', () => {
     )
 
     expect(out).toMatchObject({ ok: true, status: 'RECEIVED', total: 354.96 })
+    // La bitácora la escribe el servicio, con el origen del MCP; la herramienta no agrega otra fila (Codex r3 #6).
     expect(mockCerrar).toHaveBeenCalledWith(
       VENUE,
       PO,
       { itemIds: preview.itemIds, version: VERSION, operationId: preview.operationId },
       's1',
+      { source: 'customer-mcp' },
     )
-    expect(mockAudit).toHaveBeenCalledWith(scope, expect.objectContaining({ action: 'PURCHASE_ORDER_REMAINDER_CLOSED', entityId: PO }))
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 
   it('con confirm pero otros renglones que los de la vista previa: no cierra', async () => {

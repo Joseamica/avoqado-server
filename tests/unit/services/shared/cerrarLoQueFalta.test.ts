@@ -119,7 +119,7 @@ describe('calcularCierre (hz:5e629f81:D1)', () => {
     expect(cierre.cabeceraDespues.taxAmount.toFixed(2)).toBe('8.00')
   })
 
-  it('lo ya «Dañado», si se elige, deja de contar: queda $116, lo mismo que ya enseñaba la ficha (Codex r1 #5)', () => {
+  it('lo ya «Dañado», entra siempre y deja de contar: queda $116, lo mismo que ya enseñaba la ficha (Codex r1 #5)', () => {
     const items = [
       renglon({ id: 'a', pedido: 2, recibido: 1, precio: 100, ivaCompra: 'IVA_16' }),
       renglon({ id: 'b', pedido: 1, recibido: 0, precio: 100, ivaCompra: 'EXENTO', receiveStatus: PurchaseOrderItemStatus.DAMAGED }),
@@ -128,10 +128,9 @@ describe('calcularCierre (hz:5e629f81:D1)', () => {
     const orden = { ...base, taxAmount: d('32.00'), taxRate: d('0.1067'), total: base.subtotal.add(32) }
     expect(ordenPorRenglon(orden)).toBe(true)
 
-    // Sin elegirlo no se toca: quien piensa corregir el «Dañado» lo deja fuera (Codex r2 #3).
-    expect(calcularCierre(orden, ['a']).renglones.map(r => r.id)).toEqual(['a'])
-
-    const cierre = calcularCierre(orden, ['a', 'b'])
+    const cierre = calcularCierre(orden, ['a'])
+    // Un descartado no se elige: entra solo (Codex r3 #2).
+    expect(() => calcularCierre(orden, ['a', 'b'])).toThrow('Ese renglón ya no está pendiente.')
 
     const b = cierre.renglones.find(r => r.id === 'b')!
     expect(b.tipo).toBe('descartado')
@@ -176,13 +175,13 @@ describe('calcularCierre (hz:5e629f81:D1)', () => {
     expect(() => calcularCierre(cabecera(items, 0.16), ['lleno'])).toThrow('Ese renglón ya no está pendiente.')
   })
 
-  it('pendientesDe trae lo que espera mercancía y lo ya descartado, nunca lo completo', () => {
+  it('pendientesDe sólo trae lo que todavía espera mercancía', () => {
     const items = [
       renglon({ id: 'lleno', pedido: 10, recibido: 10, precio: 1 }),
       renglon({ id: 'medio', pedido: 10, recibido: 4, precio: 1 }),
       renglon({ id: 'nada', pedido: 10, recibido: 0, precio: 1 }),
       renglon({ id: 'roto', pedido: 10, recibido: 0, precio: 1, receiveStatus: PurchaseOrderItemStatus.DAMAGED }),
     ]
-    expect(pendientesDe(cabecera(items, 0)).map(i => i.id)).toEqual(['medio', 'nada', 'roto'])
+    expect(pendientesDe(cabecera(items, 0)).map(i => i.id)).toEqual(['medio', 'nada'])
   })
 })
