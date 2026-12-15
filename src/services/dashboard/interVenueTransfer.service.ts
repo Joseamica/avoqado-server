@@ -531,7 +531,7 @@ export async function createInterVenueTransfer(contextVenueId: string, input: Cr
     ])
     if (seenPairs.has(pair)) {
       throw new AppError(
-        `«${source.name}» está repetido con la misma presentación y la misma área. Junta las cantidades en un solo renglón.`,
+        `«${source.name}» está repetido${presentacion || destinationArea ? ' con la misma presentación y la misma área' : ''}. Junta las cantidades en un solo renglón.`,
         400,
       )
     }
