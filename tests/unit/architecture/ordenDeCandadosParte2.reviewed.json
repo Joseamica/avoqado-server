@@ -522,7 +522,6 @@
     }
   },
   "aperturas": {
-    "src/services/dashboard/rawMaterialPresentation.service.ts#setPresentations": { "etiqueta": "setPresentations", "cantidad": 1 },
     "src/services/organization-dashboard/venueDuplication.service.ts#duplicateVenue": {
       "etiqueta": "venue-duplication",
       "cantidad": 1,

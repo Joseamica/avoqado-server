@@ -5,6 +5,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { areUnitsCompatible, convertUnit } from '../../utils/unitConversion'
+import { fitsInventory } from '../../utils/productPresentations'
 import { applyItemReceiveStatusInTx, apartarFolio } from './purchaseOrder.service'
 import { costosDeLaEntrada } from './fifoBatch.service'
 import { recalcularRecetasDeInsumosSinEsperar } from './costRecalculationTrigger.service'
@@ -130,6 +131,10 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     const presentation = line.presentationName
       ? presentations.find(p => p.rawMaterialId === line.rawMaterialId && p.name === line.presentationName)
       : null
+    if (line.presentationName && !orderItem && !presentation)
+      throw new BadRequestError(
+        `La presentación "${line.presentationName}" de "${target.name}" ya no existe. Vuelve a identificar el renglón.`,
+      )
     const factor = orderItem?.presentationFactor ?? presentation?.factorToBase ?? null
     if (line.presentationName && (!factor || !factor.isFinite() || factor.lte(0)))
       throw new BadRequestError(`Configura la presentación "${line.presentationName}" de "${target.name}" antes de recibir.`)
@@ -153,10 +158,14 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     // El XML timbrado del proveedor no se puede corregir (hz:b269897f:D1): la conversión de unidad (125.5 g → 0.1255 kg) se redondea
     // a los 3 decimales del inventario (la mitad hacia arriba, como la columna) y el renglón vale exacto el importe del CFDI
     // (`costAmount`), nunca la cantidad redondeada por el precio: 1,000.4 g a $1 el gramo quedan 1.000 kg por $1,000.40. Con
-    // presentación igual, como la orden hecha a mano (hz:2f62da98:D1): una caja de 21.9044 kg entra como 21.904.
+    // presentación no: lo recibido se vuelve a dividir entre el factor y contaría otras cajas (Codex r1 #3).
     const convertida = factor ? quantity.mul(factor) : convertUnit(quantity, unit, baseUnit)
-    const baseQuantity = convertida.isFinite() ? convertida.toDecimalPlaces(3) : convertida
-    if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.gt('999999999.999'))
+    if (factor && !fitsInventory(quantity, factor))
+      throw new BadRequestError(
+        `Con la presentación "${line.presentationName}", la cantidad de "${target.name}" da más de 3 decimales. Identifica el renglón con otra o ajusta su equivalencia en el insumo.`,
+      )
+    const baseQuantity = convertida.isFinite() && !factor ? convertida.toDecimalPlaces(3) : convertida
+    if (!baseQuantity.isFinite() || baseQuantity.lte(0) || baseQuantity.decimalPlaces() > 3 || baseQuantity.gt('999999999.999'))
       throw new BadRequestError(
         `La cantidad convertida de "${target.name}" excede la precisión del inventario. Usa una unidad base adecuada.`,
       )
@@ -171,13 +180,17 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
     // r3 #6 y #7) y redondeados como sus columnas: el del lote y el de compra a 8 decimales, el del movimiento a 4. Lo que pasa aquí
     // no truena al confirmar (0.5 g a $600 serían $1,200,000 el kilo; 1,000,000.4 g a $1 el gramo, un movimiento de $1,000,000.40).
     if (line.rawMaterial) {
-      const entra = costosDeLaEntrada({ unit, unitPrice, presentationFactor: factor }, baseUnit, quantity, baseQuantity)
+      const entra = costosDeLaEntrada(
+        { unit, unitPrice, presentationFactor: factor },
+        baseUnit,
+        factor ? baseQuantity.div(factor) : quantity,
+        baseQuantity,
+      )
       if (
         [entra.costoDelLote, entra.costoDeCompra ?? 0].some(c =>
           new Decimal(c).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(COSTO_POR_UNIDAD_MAXIMO),
         ) ||
-        // Con lotes con importe, el movimiento guarda el importe exacto del renglón y no precio × cantidad (Codex r1 #6).
-        Decimal.max(entra.costImpact.toDecimalPlaces(4), costAmount).gt('999999.9999')
+        entra.costImpact.toDecimalPlaces(4).gt('999999.9999')
       )
         throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
     }

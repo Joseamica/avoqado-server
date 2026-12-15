@@ -549,37 +549,26 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/El costo de "Harina" excede la precisión del inventario/)
   })
 
-  it('🔴 una caja de 0.0005 kg a $600 se sigue frenando en la revisión, por su costo: serían $1,200,000 el kilo (Codex r1 #3)', async () => {
+  it('🔴 con presentación no se redondea: una caja de 0.0005 kg se sigue rechazando en la revisión (Codex r1 #3)', async () => {
     conRenglon({ cantidad: dec(1), presentationName: 'caja', rawMaterial: enKilos }, 60000)
     prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(0.0005) }])
-    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/El costo de "Harina" excede la precisión del inventario/)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/da más de 3 decimales/)
   })
 
-  // hz:2f62da98:D1: antes se rechazaba aquí, y la orden hecha a mano con la misma caja sí se recibía.
-  it('💰 3 cajas de 21.9044 kg por $1,500: entran 65.713 kg y el renglón vale $1,500', async () => {
-    conRenglon({ cantidad: dec(3), presentationName: 'caja', purchaseUnit: 'KILOGRAM', claveUnidad: 'XBX', rawMaterial: enKilos }, 150000)
-    prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(21.9044) }])
-    const p = await previewSupplierInvoiceInventory('venue', 'inv')
-    expect(p.lines[0]).toMatchObject({
-      quantity: '3',
-      baseQuantity: '65.713',
-      costAmount: '1500',
-      unitPrice: '500',
-      presentationFactor: '21.9044',
-    })
+  // hz:2f62da98:D1 y D2: el aviso dice qué hacer; antes pedía configurar una presentación que ya no existe.
+  it('la presentación que ya no existe pide volver a identificar el renglón', async () => {
+    conRenglon({ cantidad: dec(3), presentationName: 'Caja', rawMaterial: enKilos }, 150000)
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(
+      'La presentación "Caja" de "Harina" ya no existe. Vuelve a identificar el renglón.',
+    )
   })
 
-  // Codex r1 #6: el precio redondeado daba $999,999.9999 y pasaba; con lotes con importe, la entrada guarda el millón exacto y no cabe.
-  it('🔴 un renglón de $1,000,000 se frena en la revisión aunque su precio redondeado dé un poco menos', async () => {
-    conRenglon({ cantidad: dec(10089), presentationName: 'caja', rawMaterial: enKilos }, 100000000)
-    prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(0.5004) }])
-    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/El costo de "Harina" excede la precisión del inventario/)
-  })
-
-  it('una caja que al convertir queda en 0 se rechaza: no hay nada que meter', async () => {
-    conRenglon({ cantidad: dec(1), presentationName: 'caja', rawMaterial: enKilos }, 100)
-    prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(0.0004) }])
-    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/La cantidad convertida de "Harina"/)
+  it('la que da más de 3 decimales dice cuál es y cómo seguir', async () => {
+    conRenglon({ cantidad: dec(3), presentationName: 'Caja', rawMaterial: enKilos }, 150000)
+    prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'Caja', factorToBase: dec(21.9044) }])
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(
+      /Con la presentación "Caja", la cantidad de "Harina" da más de 3 decimales/,
+    )
   })
 
   it('una conversión que redondea a 0 se sigue rechazando con «excede la precisión del inventario»', async () => {

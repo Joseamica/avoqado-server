@@ -1,6 +1,7 @@
 import { Prisma, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { areUnitsCompatible } from '../../utils/unitConversion'
+import { fitsInventory } from '../../utils/productPresentations'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import logger from '../../config/logger'
@@ -404,9 +405,25 @@ export async function registerSupplierInvoice(params: RegisterSupplierInvoicePar
       )
     : new Map<string, KnownSupplierCode>()
 
+  // Lo aprendido guarda el nombre de la presentación: si la renombraron o la borraron, o con esta cantidad no cabe en el inventario, el
+  // renglón queda por identificar desde ahora y no falla hasta «Revisar» (hz:2f62da98:D1 y D2).
+  const conPresentacion = [...knownMaterials.values()].filter(k => k.rawMaterialId && k.presentationName)
+  const presentaciones = conPresentacion.length
+    ? await prisma.rawMaterialPresentation.findMany({
+        where: { venueId, OR: conPresentacion.map(k => ({ rawMaterialId: k.rawMaterialId!, name: k.presentationName! })) },
+        take: conPresentacion.length,
+      })
+    : []
+  const sirve = (known: KnownSupplierCode, cantidad: number) => {
+    const p = presentaciones.find(x => x.rawMaterialId === known.rawMaterialId && x.name === known.presentationName)
+    return !!p && fitsInventory(cantidad, p.factorToBase)
+  }
+
   let unidentifiedLines = 0
   const lines = conceptos.map(concepto => {
-    const known = concepto.supplierItemCode ? knownMaterials.get(concepto.supplierItemCode) : null
+    const aprendido = concepto.supplierItemCode ? knownMaterials.get(concepto.supplierItemCode) : null
+    const usaPresentacion = !!aprendido?.presentationName && aprendido.claveUnidad === concepto.claveUnidad
+    const known = aprendido && usaPresentacion && !sirve(aprendido, concepto.cantidad) ? null : aprendido
     if (!known) unidentifiedLines += 1
     return {
       purchaseOrderItemId: null,
@@ -496,7 +513,7 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
     throw new BadRequestError('Un renglón es un insumo O un producto: exactamente uno de los dos.')
   }
 
-  const { line, updated } = await prisma.$transaction(async tx => {
+  const { line, updated, purchaseFields } = await prisma.$transaction(async tx => {
     // Same invoice lock as preparation: an identification cannot slip in after the order is sealed.
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE id = ${invoiceId} AND "venueId" = ${venueId} FOR UPDATE`)
     const line = await tx.purchaseOrderInvoiceLine.findFirst({
@@ -506,6 +523,7 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
         supplierItemCode: true,
         descripcion: true,
         claveUnidad: true,
+        cantidad: true,
         purchaseUnit: true,
         presentationName: true,
         invoice: { select: { id: true, supplierId: true, inventoryPreparedAt: true, inventoryReceivedAt: true } },
@@ -514,10 +532,6 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
     if (!line) throw new NotFoundError('Renglón de factura no encontrado en este negocio')
     if (line.invoice.inventoryPreparedAt || line.invoice.inventoryReceivedAt)
       throw new ConflictError('La factura ya preparó una orden. Revisa su autorización antes de cambiarla.')
-    // Factura → insumo: mientras alguien renombra sus presentaciones se espera aquí, y la de abajo ya se lee con el nombre nuevo
-    // (hz:2f62da98:D2).
-    if (rawMaterialId)
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR SHARE`)
     const target = rawMaterialId
       ? await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId }, select: { id: true, unit: true } })
       : await tx.product.findFirst({ where: { id: productId!, venueId }, select: { id: true, unit: true } })
@@ -529,6 +543,10 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
       const presentation = await tx.rawMaterialPresentation.findFirst({ where: { venueId, rawMaterialId, name: presentationName } })
       if (!presentation || new Decimal(presentation.factorToBase).lte(0))
         throw new BadRequestError('La presentación no existe o tiene un factor inválido. Configúrala en el insumo.')
+      if (!fitsInventory(line.cantidad, presentation.factorToBase))
+        throw new BadRequestError(
+          `Con la presentación "${presentationName}", la cantidad de esta factura da más de 3 decimales. Elige otra o ajusta su equivalencia en el insumo.`,
+        )
       purchaseUnit = target.unit
     } else if (purchaseUnit && invoicePurchaseUnit(line.claveUnidad) && purchaseUnit !== invoicePurchaseUnit(line.claveUnidad)) {
       throw new BadRequestError('La unidad de compra no coincide con el XML. Usa una presentación explícita para otra equivalencia.')
@@ -548,28 +566,25 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
       where: { id: line.id, invoiceId },
       data: { rawMaterialId, productId, ...(hasPurchaseFields ? { purchaseUnit, presentationName } : {}) },
     })
-    // Aprender, si hay con qué: código del proveedor + proveedor conocido. En la misma transacción: afuera, un renombrado que
-    // entraba en medio dejaba lo aprendido con el nombre viejo (hz:2f62da98:D2).
-    if (line.supplierItemCode && line.invoice.supplierId) {
-      await tx.supplierItemCode.upsert({
-        where: { venueId_supplierId_code: { venueId, supplierId: line.invoice.supplierId, code: line.supplierItemCode } },
-        create: {
-          venueId,
-          supplierId: line.invoice.supplierId,
-          code: line.supplierItemCode,
-          rawMaterialId,
-          productId,
-          lastDescription: line.descripcion,
-          ...purchaseFields,
-          createdById: actorId ?? null,
-        },
-        update: { rawMaterialId, productId, lastDescription: line.descripcion, ...purchaseFields },
-      })
-    }
-    return { line, updated }
+    return { line, updated, purchaseFields }
   })
 
+  // Aprender, si hay con qué: código del proveedor + proveedor conocido.
   if (line.supplierItemCode && line.invoice.supplierId) {
+    await prisma.supplierItemCode.upsert({
+      where: { venueId_supplierId_code: { venueId, supplierId: line.invoice.supplierId, code: line.supplierItemCode } },
+      create: {
+        venueId,
+        supplierId: line.invoice.supplierId,
+        code: line.supplierItemCode,
+        rawMaterialId,
+        productId,
+        lastDescription: line.descripcion,
+        ...purchaseFields,
+        createdById: actorId ?? null,
+      },
+      update: { rawMaterialId, productId, lastDescription: line.descripcion, ...purchaseFields },
+    })
     logAction({
       staffId: actorId ?? undefined,
       venueId,

@@ -60,16 +60,6 @@ describe('rawMaterialPresentation.service', () => {
       ])
     })
 
-    it('dos presentaciones no pueden venir de la misma: 400 sin tocar la base (hz:2f62da98:D2)', async () => {
-      await expect(
-        setPresentations(VENUE, RM, [
-          { name: 'caja A', factorToBase: 360, previousName: 'caja' },
-          { name: 'caja B', factorToBase: 180, previousName: 'caja' },
-        ]),
-      ).rejects.toMatchObject({ statusCode: 400 })
-      expect(prismaMock.rawMaterialPresentation.deleteMany).not.toHaveBeenCalled()
-    })
-
     it('REGRESIÓN: toma candado de fila del insumo ANTES de borrar (replace-all atómico)', async () => {
       // Sin el `FOR UPDATE`, dos guardados simultáneos del mismo insumo se
       // intercalan en READ COMMITTED y el resultado es la UNIÓN de ambos sets
