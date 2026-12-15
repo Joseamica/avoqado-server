@@ -36,6 +36,8 @@ export const venueSlugGateSchema = z.object({ params: slugParams.passthrough() }
 const cartItem = z.object({
   productId: safeId('Producto inválido').optional(),
   creditPackId: safeId('Paquete inválido').optional(),
+  // Opaco (la cotización lo da). Que falte o no sea el vigente lo dice el servicio: 409 PACK_CHANGED.
+  packVersion: z.string().max(64, 'Versión del paquete inválida').optional(),
   quantity: z
     .number()
     .int('La cantidad debe ser un número entero')

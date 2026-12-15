@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { esTratamientoGlobal } from '@/services/fiscal/globalPorTratamiento'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
@@ -101,6 +102,38 @@ export async function paquetesVendiblesEnTienda(
     out.set(pack.id, { pack, snapshotBase })
   }
   return out
+}
+
+/**
+ * `packVersion`: la huella corta de lo que la clienta compra (precio, moneda, vigencia y renglones: producto, cantidad e Ilimitado). El
+ * nombre y los datos fiscales no entran. Sale de la foto, así que la que se compara al pedir es la de la foto que guarda el folio.
+ */
+export const versionDelPaquete = (foto: CreditPackSnapshot): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        foto.price,
+        foto.currency,
+        foto.validityDays,
+        // Un producto va una sola vez por foto: con él basta para ordenar.
+        foto.items.map(i => [i.productId, i.quantity, i.unlimited === true] as const).sort(([a], [b]) => (a < b ? -1 : 1)),
+      ]),
+    )
+    .digest('hex')
+    .slice(0, 16)
+
+/** `packContents`: lo que trae, para enseñarlo. `sessions` suma los renglones que no son Ilimitados; `null` si todos lo son. */
+export function contenidoDelPaquete(foto: CreditPackSnapshot): {
+  sessions: number | null
+  unlimited: boolean
+  validityDays: number | null
+} {
+  const contadas = foto.items.filter(i => !i.unlimited)
+  return {
+    sessions: contadas.length > 0 ? contadas.reduce((s, i) => s + i.quantity, 0) : null,
+    unlimited: contadas.length < foto.items.length,
+    validityDays: foto.validityDays,
+  }
 }
 
 /** ¿El carrito (o los paquetes de una cotización guardada) trae un paquete? */

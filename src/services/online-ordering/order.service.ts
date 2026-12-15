@@ -58,8 +58,8 @@ import { getAcceptingStatus } from './presence.service'
 import { buildVenueContact, getSettings, type VenueContact } from './settings.service'
 import { quoteCart, toPublicQuote, type CartItemInput, type PricedLine, type PricedPackLine, type QuoteResult } from './quote.service'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
-import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
-import { traePaquete } from './paqueteDeLaTienda'
+import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
 import { chargeMerchant, cardOnlineAvailable } from './card/merchant'
@@ -247,8 +247,8 @@ export interface CreateOnlineOrderResult {
  * puede cambiarlo) y del cliente solo (otro carrito del mismo total pasaría). Renglones en el orden recibido; las opciones de
  * cada renglón ordenadas por id (sin cantidad = 1); nota recortada; nombre y teléfono tal como se guardan en la cuenta.
  * S11 (E4): la elección de beneficios entra sólo si trae algo (normalizada, al final): una huella sin beneficios es la de hoy.
- * Paquete en el folio (hz:433063d4:D18): un renglón de paquete agrega su `creditPackId` al final; sin paquetes, la huella es la de
- * hoy, byte por byte (`huellaSinPaquetes.test.ts`).
+ * Paquete en el folio (hz:433063d4:D18): un renglón de paquete agrega al final su `creditPackId` y la versión que la clienta confirmó; sin
+ * paquetes, la huella es la de hoy, byte por byte (`huellaSinPaquetes.test.ts`).
  */
 export function onlineOrderRequestHash(r: {
   venueId: string
@@ -273,7 +273,7 @@ export function onlineOrderRequestHash(r: {
       modifiers: (i.modifiers ?? [])
         .map(m => ({ modifierId: m.modifierId, quantity: m.quantity ?? 1 }))
         .sort((a, b) => (a.modifierId === b.modifierId ? a.quantity - b.quantity : a.modifierId < b.modifierId ? -1 : 1)),
-      ...(i.creditPackId ? { creditPackId: i.creditPackId } : {}),
+      ...(i.creditPackId ? { creditPackId: i.creditPackId, packVersion: i.packVersion } : {}),
     })),
     customer: { name: r.customerName, phone: r.customerPhone },
     ...(beneficios ? { beneficios } : {}),
@@ -953,8 +953,9 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
   }
   /** Codex r3: el rechazo definitivo se guarda y la transacción CONFIRMA devolviéndolo; se lanza después del commit. */
   const saveRejection = async (tx: Prisma.TransactionClient, error: AppError) => {
-    // S11 (R1'): un `PRICE_CHANGED` es la decisión de la llave para todos; los demás rechazos, por identidad, como hoy.
-    if (error.code === 'PRICE_CHANGED') {
+    // S11 (R1'): un `PRICE_CHANGED` es la decisión de la llave para todos (y, hz:433063d4:D18, un `PACK_CHANGED`); los demás rechazos, por
+    // identidad, como hoy.
+    if (error.code === 'PRICE_CHANGED' || error.code === 'PACK_CHANGED') {
       return guardarDecisionDePrecio(tx, { venueId: input.venueId, idempotencyKey: input.idempotencyKey, requestHash, error, now })
     }
     await tx.idempotencyRequest.create({
@@ -1032,6 +1033,11 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
 
     // 4. Cotizar en el servidor (única fuente de verdad) y exigir el total que vio el comensal (R5).
     quote = await prepararPedido({ venueId: input.venueId, items: input.items, now, customerId })
+    // Paquete en el folio (hz:433063d4:D18): lo que va a recibir tiene que ser lo que confirmó. Va antes que el total: menos clases al mismo
+    // precio, o un paquete que sube lo que otro renglón baja, no cambian el total. La versión sale de la foto que guarda la cuenta.
+    if (quote.packs?.some(p => input.items[p.lineIndex].packVersion !== versionDelPaquete(p.snapshot))) {
+      throw await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, null, 'PACK_CHANGED')
+    }
     // S11 (P2-4): sin sesión el precio es el de lista, como hoy; una elección sin sesión es una sesión que se cerró entre cotizar y pedir.
     // Con sesión, el precio lo decide el canje estricto dentro de la transacción (R2).
     if (!customerId && eleccion) throw sinSesion(quote)
@@ -1278,21 +1284,27 @@ export async function crearCuentaEnTx(
 /** Lo que confirma la transacción de crear: el folio (o su repetición) y lo de después del commit. */
 type Creado = { r: Resultado; cerrado?: CierreEnCero | null; premio?: boolean }
 
-/** S11: el `PRICE_CHANGED` de un canje que cambió entre cotizar y pedir, con la recotización (tolerante, S10) y lo descartado. */
+/**
+ * S11: el `PRICE_CHANGED` de un canje que cambió entre cotizar y pedir, con la recotización (tolerante, S10) y lo descartado. También el
+ * `PACK_CHANGED` (hz:433063d4:D18): la misma cotización CON beneficios, o la tienda dejaría de mandar lo que la clienta eligió.
+ */
 async function precioCambiadoConBeneficios(
   venueId: string,
   items: CartItemInput[],
   customerId: string | null,
   eleccion: EleccionDeBeneficios | null,
   cual: BeneficioElegido | null,
+  code: 'PRICE_CHANGED' | 'PACK_CHANGED' = 'PRICE_CHANGED',
 ): Promise<ConflictError> {
   const q = await cotizarConBeneficios(venueId, items, { customerId, eleccion })
   const descartados = cual ? [cual] : null
   return new ConflictError(
-    cual
-      ? 'Uno de tus beneficios ya no está disponible. Revisa el nuevo total antes de confirmar.'
-      : 'El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.',
-    'PRICE_CHANGED',
+    code === 'PACK_CHANGED'
+      ? textoDePaquete(code)
+      : cual
+        ? 'Uno de tus beneficios ya no está disponible. Revisa el nuevo total antes de confirmar.'
+        : 'El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.',
+    code,
     { quote: { ...toPublicQuote(q), ...(descartados ? { descartados } : {}) }, ...(descartados ? { descartados } : {}) },
   )
 }

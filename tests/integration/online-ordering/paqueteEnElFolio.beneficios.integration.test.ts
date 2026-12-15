@@ -145,12 +145,23 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
       .post(`/venues/${SLUG}/ordering/quote`)
       .set('Authorization', `Bearer ${c.sesion}`)
       .send({ items, ...(beneficios ? { beneficios } : {}) })
-  const pedir = (c: Clienta, items: unknown[], expectedTotal: string, beneficios?: Record<string, unknown>) =>
+  /** El carrito como lo manda la tienda: el paquete con el `packVersion` de la cotización que la clienta tiene en pantalla. */
+  const visto = async (c: Clienta, items: Array<Record<string, unknown>>) => {
+    const { packs = [] } = (await cotizar(c, items)).body.data
+    return items.map(i => (i.creditPackId && !i.packVersion ? { ...i, packVersion: packs[0]?.packVersion } : i))
+  }
+  const pedir = async (c: Clienta, items: Array<Record<string, unknown>>, expectedTotal: string, beneficios?: Record<string, unknown>) =>
     request(app)
       .post(`/venues/${SLUG}/ordering/orders`)
       .set('Idempotency-Key', randomUUID().replace(/-/g, ''))
       .set('Authorization', `Bearer ${c.sesion}`)
-      .send({ paymentMode: 'PAY_AT_PICKUP', customer: { name: 'Ana' }, items, expectedTotal, ...(beneficios ? { beneficios } : {}) })
+      .send({
+        paymentMode: 'PAY_AT_PICKUP',
+        customer: { name: 'Ana' },
+        items: await visto(c, items),
+        expectedTotal,
+        ...(beneficios ? { beneficios } : {}),
+      })
 
   const renglonDelShake = (orderId: string) => prisma.orderItem.findFirstOrThrow({ where: { orderId, productId: shakeId } })
   const renglonDelPaquete = (orderId: string) => prisma.orderItem.findFirstOrThrow({ where: { orderId, creditPackId: packId } })
@@ -323,6 +334,36 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
     expect(premio.status).toBe('REDEEMED')
     expect(await repartoDe(orderId, { id: premio.orderDiscountId! })).toEqual({ [(await renglonDelShake(orderId)).id]: 1000 })
     expect((await renglonDelPaquete(orderId)).discountAmount.toFixed(2)).toBe('0.00')
+  })
+
+  it('el paquete cambió con un premio elegido → PACK_CHANGED con la cotización CON el premio; al confirmar, el folio lo lleva', async () => {
+    const c = await clienta({ premio: { tipo: 'PERCENTAGE', valor: 10 } })
+    const items = await visto(c, [shake, paquete])
+    await prisma.creditPackItem.updateMany({ where: { creditPackId: packId }, data: { quantity: 5 } })
+    try {
+      const r = await pedir(c, items, '1090.00', { premioId: c.premioId })
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({ code: 'PACK_CHANGED', final: true })
+      // La MISMA que da /quote con el premio: sin él, la tienda dejaría de mandarlo.
+      expect(r.body.details).toEqual({ quote: (await cotizar(c, [shake, paquete], { premioId: c.premioId })).body.data })
+      expect(r.body.details.quote).toMatchObject({
+        ok: true,
+        total: 1090,
+        beneficios: { calculados: true },
+        aplicados: [{ tipo: 'PREMIO', monto: 10 }],
+        descartados: [],
+        packs: [{ lineIndex: 1, packContents: { sessions: 5, unlimited: false, validityDays: 30 } }],
+      })
+      expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })).status).toBe('PENDING')
+
+      const [{ packVersion }] = r.body.details.quote.packs
+      const confirmado = await pedir(c, [shake, { ...paquete, packVersion }], '1090.00', { premioId: c.premioId })
+      expect(confirmado.status).toBe(201)
+      expect((await cuenta(confirmado.body.data.orderId)).total.toFixed(2)).toBe('1090.00')
+      expect((await prisma.stampReward.findUniqueOrThrow({ where: { id: c.premioId! } })).status).toBe('REDEEMED')
+    } finally {
+      await prisma.creditPackItem.updateMany({ where: { creditPackId: packId }, data: { quantity: 10 } })
+    }
   })
 
   it('«Producto gratis» sin producto asignado no elige el paquete al ofrecer ni al canjear', async () => {

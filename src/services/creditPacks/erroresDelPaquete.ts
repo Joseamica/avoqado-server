@@ -12,6 +12,7 @@ const TABLA = {
   PACK_NOT_FOR_LATER: [400, 'Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.'],
   PACK_UNAVAILABLE: ['issue', 'Este paquete ya no está a la venta.'],
   PACK_DUPLICATE: ['issue', 'Este paquete ya está en tu carrito.'],
+  PACK_CHANGED: [409, 'El paquete de tu pedido cambió. Revísalo antes de confirmar.'],
   PACK_LINE_LOCKED: [400, 'El paquete se cobra a su precio: no lleva descuento.'],
   PACK_MONEY_RESERVED: [
     400,

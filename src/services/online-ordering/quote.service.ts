@@ -15,7 +15,7 @@ import {
   type VisibleProduct,
 } from './menu.service'
 import { getSettings } from './settings.service'
-import { paquetesVendiblesEnTienda } from './paqueteDeLaTienda'
+import { contenidoDelPaquete, paquetesVendiblesEnTienda, versionDelPaquete } from './paqueteDeLaTienda'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import type { BeneficioAplicado, BeneficioElegido, OfertaDeBeneficios, QuoteConBeneficios } from './beneficios.service'
@@ -28,6 +28,8 @@ export interface CartModifierInput {
 export interface CartItemInput {
   productId?: string
   creditPackId?: string
+  /** Sólo al pedir y sólo en un paquete: el `packVersion` de la cotización que la clienta confirmó. */
+  packVersion?: string
   quantity: number
   modifiers?: CartModifierInput[]
   note?: string | null
@@ -322,7 +324,16 @@ export interface PublicQuote {
     lineIndex?: number
   }>
   /** Paquete en el folio (hz:433063d4:D18), opcional: sólo si el carrito trae paquetes. Sin la foto. */
-  packs?: Array<{ lineIndex: number; creditPackId: string; name: string; unitPrice: number; lineTotal: number }>
+  packs?: Array<{
+    lineIndex: number
+    creditPackId: string
+    name: string
+    unitPrice: number
+    lineTotal: number
+    /** Opaco: la tienda lo regresa tal cual al pedir; si ya no es el vigente, 409 `PACK_CHANGED`. */
+    packVersion?: string
+    packContents?: ReturnType<typeof contenidoDelPaquete>
+  }>
   subtotal: number
   /** S10: con sesión y beneficios calculados, el total CON beneficios (el que la caja cobraría); si no, el de siempre. */
   total: number
@@ -387,6 +398,8 @@ function toPublicQuoteBase(q: QuoteResult, total: Prisma.Decimal): PublicQuote {
             name: p.name,
             unitPrice: n(p.unitPrice),
             lineTotal: n(p.lineTotal),
+            packVersion: versionDelPaquete(p.snapshot),
+            packContents: contenidoDelPaquete(p.snapshot),
           })),
         }
       : {}),

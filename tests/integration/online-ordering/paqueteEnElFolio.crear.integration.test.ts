@@ -18,9 +18,11 @@ import { StripeConnectProvider } from '@/services/payments/providers/stripe-conn
 import { confirmCardAuthorization } from '@/services/online-ordering/card/confirm.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from '@/services/online-ordering/order.service'
-import { quoteCart } from '@/services/online-ordering/quote.service'
+import * as cotizador from '@/services/online-ordering/quote.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
+
+const { quoteCart } = cotizador
 
 // Aquí se piden más de 5 folios por minuto desde la misma IP: el tope de la ruta no es lo que se prueba.
 jest.mock('express-rate-limit', () => ({
@@ -92,15 +94,27 @@ describe('Paquete en el folio: crear el folio con el renglón del paquete (integ
   /** «Nadie» con una caja que cobra folios vista hace un momento (la tienda abierta para pedir). */
   const cajaViva = (data: Prisma.OnlineOrderingSettingsUpdateInput = {}) =>
     prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { lastToPayPollAt: new Date(), ...data } })
-  const pedir = (
+  const cotizar = async (items: unknown[]) =>
+    (await request(app).post(`/venues/${SLUG}/ordering/quote`).set('Authorization', `Bearer ${sesion}`).send({ items })).body.data
+  /** El carrito como lo manda la tienda: cada paquete con el `packVersion` de la cotización que la clienta tiene en pantalla. */
+  const visto = async (items: Array<Record<string, unknown>>) => {
+    const { packs = [] } = await cotizar(items)
+    return items.map(i =>
+      i.creditPackId ? { ...i, packVersion: packs.find((p: any) => p.creditPackId === i.creditPackId)?.packVersion } : i,
+    )
+  }
+  const pedir = async (
     body: Record<string, unknown>,
     o: { conSesion?: boolean; key?: string } = {},
   ): Promise<request.Response & { key: string }> => {
     const key = o.key ?? llave()
     const r = request(app).post(`/venues/${SLUG}/ordering/orders`).set('Idempotency-Key', key)
-    return ((o.conSesion ?? true) ? r.set('Authorization', `Bearer ${sesion}`) : r)
-      .send({ paymentMode: 'PAY_AT_PICKUP', customer: { name: 'Ana' }, ...body })
-      .then(res => Object.assign(res, { key }))
+    const res = await ((o.conSesion ?? true) ? r.set('Authorization', `Bearer ${sesion}`) : r).send({
+      paymentMode: 'PAY_AT_PICKUP',
+      customer: { name: 'Ana' },
+      ...body,
+    })
+    return Object.assign(res, { key })
   }
   const renglones = (orderId: string) => prisma.orderItem.findMany({ where: { orderId }, orderBy: { sequence: 'asc' }, take: 10 })
   const cuentasDelNegocio = () => prisma.order.count({ where: { venueId: venueId! } })
@@ -291,7 +305,7 @@ describe('Paquete en el folio: crear el folio con el renglón del paquete (integ
   })
 
   it('folio con shake + paquete: el renglón del paquete nace con su foto firmada por la sesión', async () => {
-    const r = await pedir({ items: [shake, paquete], expectedTotal: '1100.00' })
+    const r = await pedir({ items: await visto([shake, paquete]), expectedTotal: '1100.00' })
     expect(r.status).toBe(201)
     expect(r.body.data).toMatchObject({ replay: false, total: '1100.00' })
     const orderId = r.body.data.orderId
@@ -321,14 +335,14 @@ describe('Paquete en el folio: crear el folio con el renglón del paquete (integ
   })
 
   it('carrito [paquete, shake]: el paquete nace con sequence 0 y el shake con 1; [shake, paquete] al revés', async () => {
-    const a = await pedir({ items: [paquete, shake], expectedTotal: '1100.00' })
+    const a = await pedir({ items: await visto([paquete, shake]), expectedTotal: '1100.00' })
     expect(a.status).toBe(201)
     expect((await renglones(a.body.data.orderId)).map(l => [l.sequence, l.creditPackId ? 'paquete' : 'shake', l.externalId])).toEqual([
       [0, 'paquete', `web:${a.key}-0`],
       [1, 'shake', `web:${a.key}-1`],
     ])
     await cajaViva()
-    const b = await pedir({ items: [shake, paquete], expectedTotal: '1100.00' })
+    const b = await pedir({ items: await visto([shake, paquete]), expectedTotal: '1100.00' })
     expect(b.status).toBe(201)
     expect((await renglones(b.body.data.orderId)).map(l => [l.sequence, l.creditPackId ? 'paquete' : 'shake', l.externalId])).toEqual([
       [0, 'shake', `web:${b.key}-0`],
@@ -399,32 +413,164 @@ describe('Paquete en el folio: crear el folio con el renglón del paquete (integ
     }
   })
 
-  it('precio cambiado entre cotizar y pedir → PRICE_CHANGED', async () => {
-    await prisma.creditPack.update({ where: { id: packId }, data: { price: new Prisma.Decimal(1200) } })
+  it('precio del shake cambiado entre cotizar y pedir, con el paquete igual → PRICE_CHANGED, como siempre', async () => {
+    const items = await visto([shake, paquete])
+    await prisma.product.update({ where: { id: shakeId }, data: { price: new Prisma.Decimal(120) } })
     try {
       const antes = await cuentasDelNegocio()
-      const r = await pedir({ items: [shake, paquete], expectedTotal: '1100.00' })
+      const r = await pedir({ items, expectedTotal: '1100.00' })
       expect(r.status).toBe(409)
-      expect(r.body).toMatchObject({ code: 'PRICE_CHANGED' })
+      expect(r.body).toMatchObject({ code: 'PRICE_CHANGED', final: true, details: { quote: { total: 1120 } } })
       expect(await cuentasDelNegocio()).toBe(antes)
     } finally {
-      await prisma.creditPack.update({ where: { id: packId }, data: { price: new Prisma.Decimal(1000) } })
+      await prisma.product.update({ where: { id: shakeId }, data: { price: new Prisma.Decimal(100) } })
     }
   })
 
   it('reintento con la misma llave y el mismo carrito → el mismo folio; otro paquete con esa llave → choca', async () => {
-    const primero = await pedir({ items: [shake, paquete], expectedTotal: '1100.00' })
+    const items = await visto([shake, paquete])
+    const primero = await pedir({ items, expectedTotal: '1100.00' })
     expect(primero.status).toBe(201)
     await cajaViva()
-    const otraVez = await pedir({ items: [shake, paquete], expectedTotal: '1100.00' }, { key: primero.key })
+    const otraVez = await pedir({ items, expectedTotal: '1100.00' }, { key: primero.key })
     expect(otraVez.status).toBe(200)
     expect(otraVez.body.data).toMatchObject({ replay: true, orderId: primero.body.data.orderId })
     await cajaViva()
-    const otro = await pedir({ items: [shake, { creditPackId: otroPackId, quantity: 1 }], expectedTotal: '1100.00' }, { key: primero.key })
+    const otro = await pedir(
+      { items: await visto([shake, { creditPackId: otroPackId, quantity: 1 }]), expectedTotal: '1100.00' },
+      { key: primero.key },
+    )
     expect(otro.status).toBe(409)
     expect(otro.body).toMatchObject({ code: 'IDEMPOTENCY_KEY_CONFLICT' })
     expect(await prisma.order.count({ where: { venueId: venueId!, externalId: `web:${primero.key}` } })).toBe(1)
     expect(await prisma.creditPackLineTitular.count({ where: { orderItem: { orderId: primero.body.data.orderId } } })).toBe(1)
+  })
+
+  describe('la clienta confirma el paquete que recibe (packVersion)', () => {
+    const TEXTO = 'El paquete de tu pedido cambió. Revísalo antes de confirmar.'
+    /** El dueño deja el paquete en `clases` de cada producto, al mismo precio. */
+    const dejarEn = (clases: number) => prisma.creditPackItem.updateMany({ where: { creditPackId: packId }, data: { quantity: clases } })
+    const clasesDelFolio = async (orderId: string) =>
+      ((await prisma.orderItem.findFirstOrThrow({ where: { orderId, creditPackId: packId } })).creditPackSnapshot as any).items.map(
+        (i: any) => i.quantity,
+      )
+    const decisiones = (key: string) =>
+      prisma.idempotencyRequest.findMany({ where: { organizationId: `venue:${venueId}`, idempotencyKey: key }, take: 5 })
+
+    afterEach(async () => {
+      await dejarEn(10)
+      await prisma.creditPack.update({ where: { id: packId }, data: { price: new Prisma.Decimal(1000), name: '10 clases' } })
+      await prisma.product.update({ where: { id: shakeId }, data: { price: new Prisma.Decimal(100) } })
+    })
+
+    it('10 clases → 5 al mismo precio: PACK_CHANGED con la cotización nueva y nada escrito; al confirmar lo nuevo, recibe 5', async () => {
+      const items = await visto([shake, paquete])
+      await dejarEn(5)
+      const antes = await cuentasDelNegocio()
+      const r = await pedir({ items, expectedTotal: '1100.00' })
+      expect(r.status).toBe(409)
+      const quote = await cotizar([shake, paquete])
+      expect(r.body).toEqual({ success: false, code: 'PACK_CHANGED', error: TEXTO, final: true, details: { quote } })
+      expect(quote).toMatchObject({ ok: true, total: 1100 })
+      expect(quote.packs[0].packContents).toEqual({ sessions: 10, unlimited: false, validityDays: 30 })
+      expect(quote.packs[0].packVersion).not.toBe(items[1].packVersion)
+      expect(await cuentasDelNegocio()).toBe(antes)
+
+      const confirmado = await pedir({
+        items: [shake, { ...paquete, packVersion: r.body.details.quote.packs[0].packVersion }],
+        expectedTotal: '1100.00',
+      })
+      expect(confirmado.status).toBe(201)
+      expect(await clasesDelFolio(confirmado.body.data.orderId)).toEqual([5, 5])
+    })
+
+    it('el paquete sube $50 y el shake baja $50 (mismo total) → PACK_CHANGED', async () => {
+      const items = await visto([shake, paquete])
+      await prisma.creditPack.update({ where: { id: packId }, data: { price: new Prisma.Decimal(1050) } })
+      await prisma.product.update({ where: { id: shakeId }, data: { price: new Prisma.Decimal(50) } })
+      const antes = await cuentasDelNegocio()
+      const r = await pedir({ items, expectedTotal: '1100.00' })
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({ code: 'PACK_CHANGED', details: { quote: { total: 1100, packs: [{ lineTotal: 1050 }] } } })
+      expect(await cuentasDelNegocio()).toBe(antes)
+    })
+
+    it('cambió el precio del paquete y con él el total → PACK_CHANGED (la versión se compara antes que el total)', async () => {
+      const items = await visto([shake, paquete])
+      await prisma.creditPack.update({ where: { id: packId }, data: { price: new Prisma.Decimal(1200) } })
+      const r = await pedir({ items, expectedTotal: '1100.00' })
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({ code: 'PACK_CHANGED', error: TEXTO, details: { quote: { total: 1300 } } })
+    })
+
+    it('sólo cambió el nombre → pasa', async () => {
+      const items = await visto([shake, paquete])
+      await prisma.creditPack.update({ where: { id: packId }, data: { name: 'Diez clases' } })
+      expect((await pedir({ items, expectedTotal: '1100.00' })).status).toBe(201)
+    })
+
+    it('sin packVersion → PACK_CHANGED; con uno que no es texto → 400 del validador', async () => {
+      const antes = await cuentasDelNegocio()
+      const r = await pedir({ items: [shake, paquete], expectedTotal: '1100.00' })
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({ code: 'PACK_CHANGED', error: TEXTO, details: { quote: { ok: true, total: 1100 } } })
+      expect((await pedir({ items: [shake, { ...paquete, packVersion: 7 }], expectedTotal: '1100.00' })).status).toBe(400)
+      expect(await cuentasDelNegocio()).toBe(antes)
+    })
+
+    it('el pedido ya se creó y el paquete cambió después: el reintento con la misma llave recibe SU folio', async () => {
+      const items = await visto([shake, paquete])
+      const primero = await pedir({ items, expectedTotal: '1100.00' })
+      expect(primero.status).toBe(201)
+      await dejarEn(5)
+      const otraVez = await pedir({ items, expectedTotal: '1100.00' }, { key: primero.key })
+      expect(otraVez.status).toBe(200)
+      expect(otraVez.body.data).toMatchObject({ replay: true, orderId: primero.body.data.orderId })
+      expect(await clasesDelFolio(primero.body.data.orderId)).toEqual([10, 10])
+      expect(await decisiones(primero.key)).toEqual([])
+    })
+
+    it('el rechazo es LA decisión de la llave, como PRICE_CHANGED: aunque el paquete regrese a lo de antes, esa llave nunca crea', async () => {
+      const items = await visto([shake, paquete])
+      await dejarEn(5)
+      const antes = await cuentasDelNegocio()
+      const r = await pedir({ items, expectedTotal: '1100.00' })
+      expect(r.body).toMatchObject({ code: 'PACK_CHANGED', final: true })
+      await dejarEn(10)
+      const otraVez = await pedir({ items, expectedTotal: '1100.00' }, { key: r.key })
+      expect(otraVez.status).toBe(409)
+      expect(otraVez.body).toEqual(r.body)
+      expect(await decisiones(r.key)).toEqual([
+        expect.objectContaining({ actorStaffId: 'llave', endpoint: 'POST /public/ordering/orders#precio', responseStatus: 409 }),
+      ])
+      // Otra versión, u otra persona (sin sesión), con esa llave: es otra solicitud.
+      for (const otra of [
+        await pedir({ items: [shake, { ...paquete, packVersion: 'otra' }], expectedTotal: '1100.00' }, { key: r.key }),
+        await pedir({ items, expectedTotal: '1100.00' }, { key: r.key, conSesion: false }),
+      ]) {
+        expect(otra.status).toBe(409)
+        expect(otra.body).toMatchObject({ code: 'IDEMPOTENCY_KEY_CONFLICT' })
+      }
+      expect(await cuentasDelNegocio()).toBe(antes)
+    })
+
+    it('el dueño lo cambia justo después de comparar: el folio guarda la foto comparada (no se lee otra vez)', async () => {
+      const items = await visto([shake, paquete])
+      const real = cotizador.quoteCart
+      const espia = jest.spyOn(cotizador, 'quoteCart').mockImplementationOnce(async (...args) => {
+        const q = await real(...args)
+        await dejarEn(5)
+        return q
+      })
+      try {
+        const r = await pedir({ items, expectedTotal: '1100.00' })
+        expect(r.status).toBe(201)
+        expect(espia).toHaveBeenCalledTimes(1)
+        expect(await clasesDelFolio(r.body.data.orderId)).toEqual([10, 10])
+      } finally {
+        espia.mockRestore()
+      }
+    })
   })
 
   it('borrador de tarjeta, confirmar y «Pagar en línea» con paquete → PACK_PAY_AT_COUNTER', async () => {

@@ -336,7 +336,17 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     ])
     expect(r.status).toBe(200)
     expect(r.body.data).toMatchObject({ ok: true, issues: [], subtotal: 1100, total: 1100 })
-    expect(r.body.data.packs).toEqual([{ lineIndex: 1, creditPackId: packId, name: '10 clases', unitPrice: 1000, lineTotal: 1000 }])
+    expect(r.body.data.packs).toEqual([
+      {
+        lineIndex: 1,
+        creditPackId: packId,
+        name: '10 clases',
+        unitPrice: 1000,
+        lineTotal: 1000,
+        packVersion: expect.stringMatching(/^[0-9a-f]{16}$/),
+        packContents: { sessions: 20, unlimited: false, validityDays: 30 },
+      },
+    ])
   })
 
   it('POST /quote sin sesión → el aviso PACK_NEEDS_SESSION en el renglón del paquete', async () => {
@@ -358,6 +368,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
 
   it('POST /orders con sesión y un paquete → crea el folio (prepararPedido recibe la sesión)', async () => {
     await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { lastToPayPollAt: new Date() } })
+    const q = await cotizarPorLaRuta([{ creditPackId: packId, quantity: 1 }])
     const r = await request(app)
       .post(`/venues/${SLUG}/ordering/orders`)
       .set('Authorization', `Bearer ${sesion}`)
@@ -365,7 +376,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
       .send({
         items: [
           { productId: shakeId, quantity: 1 },
-          { creditPackId: packId, quantity: 1 },
+          { creditPackId: packId, quantity: 1, packVersion: q.body.data.packs[0].packVersion },
         ],
         paymentMode: 'PAY_AT_PICKUP',
         expectedTotal: '1100.00',
