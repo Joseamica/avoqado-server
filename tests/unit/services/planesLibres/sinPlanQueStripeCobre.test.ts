@@ -31,7 +31,7 @@ import { exigirQueStripeNoCobreUnPlan } from '@/services/planesLibres/sinPlanQue
 
 const V = 'cvenue000000000000000000a'
 const tx = prismaMock as never
-const sinNada = { vivas: [], detalle: {}, conCambiosProgramados: [] }
+const sinNada = { vivas: [], detalle: {}, conCambiosProgramados: [], clientes: ['cus_1'] }
 const sesion = (id: string, metadata: Record<string, string>) => ({ id, metadata })
 
 beforeEach(() => {
@@ -55,6 +55,7 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
 
   it('sin cliente de Stripe no lista compras (no crea uno) y aun así revisa lo ligado al negocio', async () => {
     prismaMock.venue.findUnique.mockResolvedValue({ stripeCustomerId: null, organization: null } as never)
+    mockInventario.mockResolvedValue({ ...sinNada, clientes: [] })
     await expect(exigirQueStripeNoCobreUnPlan(tx, V)).resolves.toBeUndefined()
     expect(mockList).not.toHaveBeenCalled()
     expect(mockInventario).toHaveBeenCalled()
@@ -104,6 +105,38 @@ describe('exigirQueStripeNoCobreUnPlan', () => {
     mockFacturas.mockResolvedValueOnce({ data: [{ id: 'in_1', subscription: 'sub_suelta' }], has_more: false })
     await rechaza('FACTURA_SIN_PAGAR')
     expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  // Codex b1b r33 #2: el negocio tuvo otro perfil de Stripe; su Pro de entonces está cancelado, pero la liga de esa factura se puede pagar.
+  it('🔴 una factura sin pagar en el perfil ANTERIOR de Stripe → 409 FACTURA_SIN_PAGAR, sin cerrar ligas de ese perfil', async () => {
+    mockInventario.mockResolvedValue({ ...sinNada, clientes: ['cus_1', 'cus_viejo'] })
+    mockList.mockImplementation(async (q: { customer: string }) => ({
+      data: q.customer === 'cus_viejo' ? [sesion('cs_vieja', { tierCode: 'PRO' })] : [],
+      has_more: false,
+    }))
+    mockFacturas.mockImplementation(async (q: { customer: string; status: string }) => ({
+      data: q.customer === 'cus_viejo' && q.status === 'open' ? [{ id: 'in_vieja', subscription: 'sub_cancelado' }] : [],
+      has_more: false,
+    }))
+    await rechaza('FACTURA_SIN_PAGAR')
+    expect(mockExpire).not.toHaveBeenCalled()
+  })
+
+  it('🔴 una liga de plan abierta en el perfil anterior también se cierra, y el inventario se vuelve a leer después', async () => {
+    mockInventario.mockResolvedValue({ ...sinNada, clientes: ['cus_1', 'cus_viejo'] })
+    mockList.mockImplementation(async (q: { customer: string }) => ({
+      data: q.customer === 'cus_viejo' ? [sesion('cs_vieja', { tierCode: 'PRO' })] : [],
+      has_more: false,
+    }))
+    await expect(exigirQueStripeNoCobreUnPlan(tx, V)).resolves.toBeUndefined()
+    expect(mockExpire.mock.calls.map(c => c[0])).toEqual(['cs_vieja'])
+    expect(mockInventario).toHaveBeenCalledTimes(2)
+    expect(mockInventario.mock.invocationCallOrder[1]).toBeGreaterThan(mockExpire.mock.invocationCallOrder[0])
+  })
+
+  it('con un solo perfil (lo normal) el inventario se lee una vez', async () => {
+    await exigirQueStripeNoCobreUnPlan(tx, V)
+    expect(mockInventario).toHaveBeenCalledTimes(1)
   })
 
   it('una factura sin suscripción (un cobro suelto) no lo impide; demasiadas para revisar → 503', async () => {

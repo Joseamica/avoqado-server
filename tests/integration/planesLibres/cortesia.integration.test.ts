@@ -36,6 +36,7 @@ const conUnPlanQueStripeCobra = () =>
     vivas: [{ subscriptionId: 'sub_suspendido', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }],
     detalle: {},
     conCambiosProgramados: [],
+    clientes: [],
   })
 
 const stamp = `${Date.now()}${process.pid}`

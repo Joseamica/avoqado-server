@@ -41,6 +41,7 @@ const conUnPlanQueStripeCobra = () =>
     vivas: [{ subscriptionId: 'sub_suspendido', proyecciones: [{ tipo: 'PLAN', tier: 'PRO' }] }],
     detalle: {},
     conCambiosProgramados: [],
+    clientes: [],
   })
 
 import jwt from 'jsonwebtoken'

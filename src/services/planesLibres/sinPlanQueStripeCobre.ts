@@ -70,19 +70,25 @@ export async function exigirQueStripeNoCobreUnPlan(
         ? new ConflictError('Tienes una compra sin confirmar. Retoma el mismo intento antes de terminar.', 'HYBRID_ACTIVATION_PENDING')
         : enCurso
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
-    // Las facturas sin pagar son una lectura: van ANTES de cerrar ligas (Codex b1b r14 #4: un rechazo no le cierra a la dueña la suya).
-    if (venue?.stripeCustomerId)
+    const cerrarLoDelCliente = async (customer: string) => {
+      // Las facturas sin pagar son una lectura: van ANTES de cerrar ligas (Codex b1b r14 #4: un rechazo no le cierra a la dueña la suya).
       for (const status of ['open', 'uncollectible', 'draft'] as const) {
         aTiempo()
-        const facturas = await stripe.invoices.list({ customer: venue.stripeCustomerId, status, limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)
+        const facturas = await stripe.invoices.list({ customer, status, limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)
         if (facturas.has_more) throw sinVerificar()
         if (facturas.data.some(f => subscriptionDe(f))) throw new ConflictError(MENSAJE_FACTURA_SIN_PAGAR, FACTURA_SIN_PAGAR)
       }
-    if (venue?.stripeCustomerId) {
-      const yaPagada = await expirarConfirmacionesAbiertas(venue.stripeCustomerId, aTiempo, esDePlan)
+      const yaPagada = await expirarConfirmacionesAbiertas(customer, aTiempo, esDePlan)
       if (yaPagada) throw yaPagada
     }
-    const { vivas, conCambiosProgramados } = await inventarioDeObligaciones(venueId, { limite })
+    if (venue?.stripeCustomerId) await cerrarLoDelCliente(venue.stripeCustomerId)
+    let inventario = await inventarioDeObligaciones(venueId, { limite })
+    // Codex b1b r33 #2: un perfil anterior de Stripe de este negocio (lo dice el inventario por sus suscripciones ligadas, también la
+    // cancelada) se revisa igual: la liga de su factura se puede pagar. El inventario se lee otra vez, ya con sus ligas cerradas.
+    const anteriores = inventario.clientes.filter(c => c !== venue?.stripeCustomerId)
+    for (const customer of anteriores) await cerrarLoDelCliente(customer)
+    if (anteriores.length) inventario = await inventarioDeObligaciones(venueId, { limite })
+    const { vivas, conCambiosProgramados } = inventario
     const conTarjeta = () => new ConflictError(MENSAJE_PLAN_CLASICO_CON_TARJETA, PLAN_CLASICO_CON_TARJETA)
     if (vivas.some(v => v.proyecciones.some(p => p.tipo === 'PLAN'))) throw conTarjeta()
     if (conCambiosProgramados.length || vivas.some(v => v.proyecciones.some(p => p.tipo === 'DESCONOCIDO')))
