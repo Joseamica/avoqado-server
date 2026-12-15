@@ -1,5 +1,6 @@
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import logger from '@/config/logger'
+import { cuentaPagadaYViva } from '@/services/creditPacks/entregaDelFolio'
 import { dineroDeLaCuenta } from '@/services/giftCards/giftCardLedger'
 import { FULL_PAYMENT_TOLERANCE } from '@/services/shared/orderBalance'
 
@@ -43,6 +44,7 @@ async function leerApartado(tx: Prisma.TransactionClient, p: Cuenta) {
     select: {
       orderNumber: true,
       paymentStatus: true,
+      status: true,
       items: {
         where: { creditPackId: { not: null } },
         orderBy: { id: 'asc' },
@@ -69,7 +71,7 @@ async function leerApartado(tx: Prisma.TransactionClient, p: Cuenta) {
       GROUP BY 1`)
     for (const f of filas) devuelto.set(f.orderItemId, Number(f.cents))
   }
-  const pagada = cuenta?.paymentStatus === 'PAID'
+  const pagada = cuentaPagadaYViva(cuenta)
   const renglones: RenglonApartado[] = lineas.map(l => ({
     orderItemId: l.id,
     name: l.productName ?? '',
@@ -78,7 +80,8 @@ async function leerApartado(tx: Prisma.TransactionClient, p: Cuenta) {
     compra: l.creditPackPurchase,
     retenido: pagada && !l.creditPackPurchase,
   }))
-  // Aparta el renglón entregado (compra viva) o retenido; una compra REFUNDED ya no da clases. Sin pagar no hay compra ni retenido.
+  // Aparta el renglón entregado (compra viva, aunque la cuenta ya no diga PAID: las clases existen) o retenido; una compra REFUNDED
+  // ya no da clases. Sin pagar, o anulada, no hay retenido: lo que no se entrega tampoco se aparta.
   const apartadoCents = renglones
     .filter(r => r.retenido || (r.compra !== null && r.compra.status !== 'REFUNDED'))
     .reduce((s, r) => s + Math.max(0, r.totalCents - r.devueltoPorLaPuertaCents), 0)
@@ -87,8 +90,10 @@ async function leerApartado(tx: Prisma.TransactionClient, p: Cuenta) {
 
 /**
  * Lo que le queda a cada renglón de paquete entregado o retenido cuya compra no está `REFUNDED`: su total menos lo devuelto de ese
- * renglón por renglones. **Retenido** = la cuenta está PAID y el renglón no tiene compra (se deduce de la cuenta y la compra, no del
- * caso `CREDIT_PACK_LINE_HELD`: si alguien cerrara ese caso, la protección no se pierde). Una cuenta todavía sin pagar aparta 0.
+ * renglón por renglones (sólo devoluciones COMPLETED, las mismas que resta `dineroDeLaCuenta`). **Retenido** = la cuenta está PAID y
+ * viva (`cuentaPagadaYViva`, la condición (1) de la entrega) y el renglón no tiene compra: se deduce de la cuenta y la compra, no del
+ * caso `CREDIT_PACK_LINE_HELD` (si alguien cerrara ese caso, la protección no se pierde). Una cuenta todavía sin pagar, o anulada,
+ * aparta 0 por sus renglones sin compra.
  */
 export async function apartadoDelPaqueteEnTx(
   tx: Prisma.TransactionClient,

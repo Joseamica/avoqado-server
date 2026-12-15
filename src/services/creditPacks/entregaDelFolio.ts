@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client'
+import { OrderStatus, PaymentStatus as OrderPaymentStatus, Prisma } from '@prisma/client'
 import { activarSobresDeCuentaPagadaEnTx, dineroDeLaCuenta } from '@/services/giftCards/giftCardLedger'
 import {
   CREDIT_PACK_LINE_HELD,
@@ -26,6 +26,14 @@ export async function alQuedarPagadaEnTx(
 }
 
 const centavos = (d: Prisma.Decimal | string | number) => new Prisma.Decimal(d).mul(100).toDecimalPlaces(0).toNumber()
+
+/**
+ * La condición (1) de la entrega: la cuenta está PAID y viva (una CANCELLED o DELETED que dice PAID nunca tuvo clases). La misma la
+ * usa lo apartado (`paqueteEnElFolio.ts`) para el renglón retenido: lo que no se entrega, tampoco se aparta.
+ */
+export function cuentaPagadaYViva<T extends { paymentStatus: OrderPaymentStatus; status: OrderStatus }>(c: T | null | undefined): c is T {
+  return !!c && c.paymentStatus === 'PAID' && c.status !== 'CANCELLED' && c.status !== 'DELETED'
+}
 
 export const MOTIVO_SIN_DINERO = 'el folio no conserva el dinero del paquete'
 export const MOTIVO_CON_DESCUENTO = 'el renglón del paquete trae descuento'
@@ -77,7 +85,7 @@ export async function entregarPaquetesSiProcedeEnTx(
     },
   })
   const resultado = { delivered: 0, held: 0 }
-  if (!cuenta || cuenta.paymentStatus !== 'PAID' || cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED') return resultado
+  if (!cuentaPagadaYViva(cuenta)) return resultado
   if (folio.requiresAcceptance !== false) return resultado
 
   const vivos = cuenta.items.filter(l => l.creditPackPurchase?.status !== 'REFUNDED')

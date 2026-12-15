@@ -140,7 +140,12 @@ async function cuentaConPaquete(o: { pagada?: boolean; compra?: 'ACTIVE' | 'REFU
 }
 
 /** Un cobro (positivo) o una devolución (negativa), COMPLETED; una devolución puede nombrar renglones (`refundedItems`). */
-async function movimiento(orderId: string, pesos: number, refundedItems?: Array<{ orderItemId: string; amountCents: number }>) {
+async function movimiento(
+  orderId: string,
+  pesos: number,
+  refundedItems?: Array<{ orderItemId: string; amountCents: number }>,
+  status: 'COMPLETED' | 'PENDING' | 'FAILED' = 'COMPLETED',
+) {
   await prisma.payment.create({
     data: {
       venueId,
@@ -149,7 +154,7 @@ async function movimiento(orderId: string, pesos: number, refundedItems?: Array<
       tipAmount: D(0),
       method: 'CASH',
       source: pesos < 0 ? 'OTHER' : 'POS',
-      status: 'COMPLETED',
+      status,
       type: pesos < 0 ? 'REFUND' : 'REGULAR',
       feePercentage: D(0),
       feeAmount: D(0),
@@ -206,9 +211,59 @@ describe('lo apartado de una cuenta', () => {
     await movimiento(c.orderId, -50) // por importe: no nombra renglones
     expect(await apartado(c.orderId)).toMatchObject({ apartadoCents: 70000, renglones: [{ devueltoPorLaPuertaCents: 30000 }] })
   })
+
+  it.each(['CANCELLED', 'DELETED'] as const)(
+    'un folio %s que dice PAID, con el renglón sin compra, no aparta y nunca abre «Paquete sin respaldo»',
+    async status => {
+      const c = await cuentaConPaquete({ pagada: true, shake: true })
+      await prisma.order.update({ where: { id: c.orderId }, data: { status } })
+      await movimiento(c.orderId, -1100) // ni con todo el dinero devuelto
+      expect(await apartado(c.orderId)).toMatchObject({ apartadoCents: 0, renglones: [{ compra: null, retenido: false }] })
+      expect(await enTx(c.orderId, tx => estadoDelPaqueteEnTx(tx, { venueId, orderId: c.orderId }))).toMatchObject({
+        apartadoCents: 0,
+        rota: false,
+      })
+      expect(await recalcular(c.orderId)).toBe('SIN_CAMBIO')
+      expect(await casoDe(c.orderId)).toHaveLength(0)
+    },
+  )
+
+  it('una compra viva sigue apartando su renglón aunque la cuenta ya no esté PAID', async () => {
+    const c = await cuentaConPaquete({ pagada: true, compra: 'ACTIVE' })
+    await prisma.order.update({ where: { id: c.orderId }, data: { paymentStatus: 'PARTIAL' } })
+    expect(await apartado(c.orderId)).toMatchObject({ apartadoCents: 100000, renglones: [{ retenido: false }] })
+  })
+
+  it('una devolución PENDING o FAILED que nombra el renglón no baja lo apartado (ni lo conservado)', async () => {
+    const c = await cuentaConPaquete({ pagada: true, compra: 'ACTIVE' })
+    await movimiento(c.orderId, -300, [{ orderItemId: c.linea!, amountCents: 30000 }], 'PENDING')
+    await movimiento(c.orderId, -200, [{ orderItemId: c.linea!, amountCents: 20000 }], 'FAILED')
+    expect(await apartado(c.orderId)).toMatchObject({ apartadoCents: 100000, renglones: [{ devueltoPorLaPuertaCents: 0 }] })
+    expect(await enTx(c.orderId, tx => estadoDelPaqueteEnTx(tx, { venueId, orderId: c.orderId }))).toMatchObject({
+      conservadoVentaCents: 100000,
+      rota: false,
+    })
+  })
 })
 
 describe('el caso de la cuenta (`CREDIT_PACK_UNBACKED`)', () => {
+  it('un caso abierto cuyo faltante crece actualiza su monto y conserva su plazo y su escalado', async () => {
+    const c = await cuentaConPaquete({ pagada: true, compra: 'ACTIVE', shake: true })
+    await movimiento(c.orderId, -1000)
+    expect(await recalcular(c.orderId)).toBe('ABIERTO')
+    const [abierto] = await casoDe(c.orderId)
+    const plazo = new Date(Date.now() - DIA)
+    const escalado = new Date(Date.now() - 1000)
+    await prisma.moneyAnomaly.update({ where: { id: abierto.id }, data: { dueAt: plazo, escalatedAt: escalado } })
+    await movimiento(c.orderId, -50)
+    expect(await recalcular(c.orderId)).toBe('SIN_CAMBIO')
+    const filas = await casoDe(c.orderId)
+    expect(filas).toHaveLength(1)
+    expect(filas[0]).toMatchObject({ id: abierto.id, resolvedAt: null, dueAt: plazo, escalatedAt: escalado })
+    expect(filas[0].amount!.toFixed(2)).toBe('950.00')
+    expect(filas[0].expectedState).toMatchObject({ conservadoVentaCents: 5000, apartadoCents: 100000 })
+  })
+
   it('el caso se abre con su llave y el faltante; se cierra al alcanzar; se reabre la MISMA fila con plazo nuevo, sin escalado y con historial', async () => {
     const c = await cuentaConPaquete({ pagada: true, compra: 'ACTIVE', shake: true })
     // En regla: no hay nada que abrir.
