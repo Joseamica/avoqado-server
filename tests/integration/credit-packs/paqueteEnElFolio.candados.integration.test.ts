@@ -29,6 +29,7 @@ jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn()
 import prisma from '@/utils/prismaClient'
 import { completeExchange, createExchange } from '@/services/exchanges/exchange.service'
 import { ExchangeCardSettlementJob } from '@/jobs/exchange-card-settlement.job'
+import { PaymentEffectsJob } from '@/jobs/payment-effects.job'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { editOrgSaleVerification } from '@/services/dashboard/sale-verification.org.dashboard.service'
 import { createRefund } from '@/services/mobile/refund.mobile.service'
@@ -38,6 +39,8 @@ import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.
 import { NO_SHOW_REFUND_REASON_PREFIX, rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
+import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
+import type { PaymentEffectClaim } from '@/services/tpv/paymentEffects.service'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { llaveDelCasoDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
@@ -185,6 +188,52 @@ describe('Cambio de producto', () => {
     expect(exchange).toMatchObject({ status: 'COMPLETED', returnedCents: 10_000, takenCents: 10_000 })
     expect(await prisma.creditPackPurchase.findFirstOrThrow({ where: { orderItemId: v.mil } })).toMatchObject({ status: 'ACTIVE' })
     expect(await prisma.moneyAnomaly.count({ where: { stripeEventId: llaveDelCasoDelPaquete(v.s.order.id) } })).toBe(0)
+  })
+
+  it('cambiar el shake por algo de $70: se van los puntos de los $30 devueltos y el sello se queda', async () => {
+    v = await venta({ paquete: true })
+    const { venueId, customer, order, products, payments, drawer } = v.s
+    await prisma.product.update({ where: { id: products[2].id }, data: { price: D(70) } })
+    // Cobrada en efectivo: los $30 salen de la gaveta.
+    await prisma.payment.update({
+      where: { id: payments[0].id },
+      data: { method: 'CASH', source: 'POS', fundsFlow: 'CASH_DRAWER', merchantAccountId: null, terminalId: null },
+    })
+    const premios = async () => ({
+      puntos: (await prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })).loyaltyPoints - customer.loyaltyPoints,
+      sellos: (await prisma.stampCard.aggregate({ where: { customerId: customer.id }, _sum: { stampsEarned: true } }))._sum.stampsEarned,
+    })
+    await awardLoyaltyForPaidOrder({ venueId, orderId: order.id, orderTotal: 1100, legacyCustomer: customer })
+    expect(await premios()).toEqual({ puntos: 100, sellos: 1 })
+
+    const { exchange } = await createExchange(
+      v.s.input(
+        v.s.body({
+          returned: [{ orderItemId: v.shake, quantity: 1, restock: false, reason: 'TASTE' }],
+          taken: [{ productId: products[2].id, quantity: 1 }],
+          settlement: { kind: 'PAYOUT', method: 'CASH', expectedDifferenceCents: -3000, cashDrawerSessionId: drawer.id },
+        }),
+      ),
+    )
+    expect(exchange).toMatchObject({ status: 'COMPLETED', returnedCents: 10_000, takenCents: 7_000 })
+    // Las reversas que encoló la diferencia, por el trabajador de producción.
+    const reversas = await prisma.paymentEffect.findMany({
+      where: { venueId, kind: { in: ['LOYALTY_POINTS_REVERSAL', 'STAMP_REVERSAL'] } },
+      take: 5,
+    })
+    expect(reversas.map(e => e.kind).sort()).toEqual(['LOYALTY_POINTS_REVERSAL', 'STAMP_REVERSAL'])
+    for (const { id } of reversas) {
+      const fila = await prisma.paymentEffect.update({
+        where: { id },
+        data: { status: 'PROCESSING', claimToken: cuid(), leaseUntil: new Date(Date.now() + 120_000), attempts: { increment: 1 } },
+      })
+      const job = new PaymentEffectsJob({
+        cron: { start: jest.fn(), stop: jest.fn() },
+        claim: async () => [fila as unknown as PaymentEffectClaim],
+      })
+      expect(await job.runNow()).toEqual({ applied: 1, failed: 0, skipped: 0 })
+    }
+    expect(await premios()).toEqual({ puntos: 70, sellos: 1 })
   })
 
   it('sin paquete: como hoy, el renglón de $1,000 sí se cambia', async () => {

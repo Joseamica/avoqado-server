@@ -8,13 +8,14 @@
 import express from 'express'
 import request from 'supertest'
 import { randomUUID } from 'node:crypto'
-import { Prisma } from '@prisma/client'
+import { Prisma, type IvaTratamiento } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { generateCustomerSession } from '@/jwt.service'
 import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.routes'
 import { quoteCart, toPublicQuote } from '@/services/online-ordering/quote.service'
 import { fromQuoteSnapshot, toQuoteSnapshot } from '@/services/online-ordering/order.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
+import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
 
 jest.mock('@/communication/sockets', () => ({
   __esModule: true,
@@ -81,6 +82,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
       })
     venueId = (await crearNegocio(SLUG)).id
     otroVenueId = (await crearNegocio(`${SLUG}-otro`)).id
+    await encenderIvaPorProducto(venueId)
     const category = await prisma.menuCategory.create({ data: { venueId, name: 'Bebidas', slug: `bebidas-${RUN}` } })
     shakeId = (
       await prisma.product.create({
@@ -88,7 +90,10 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
         select: { id: true },
       })
     ).id
-    const clase = (n: string, factura: { satProductKey?: string | null; satUnitKey?: string | null } = {}) =>
+    const clase = (
+      n: string,
+      factura: { satProductKey?: string | null; satUnitKey?: string | null; ivaTratamiento?: IvaTratamiento } = {},
+    ) =>
       prisma.product
         .create({
           data: {
@@ -109,6 +114,10 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     const pilates = await clase('pilates')
     const otraClave = await clase('otra-clave', { satProductKey: '86101700' })
     const sinUnidad = await clase('sin-unidad', { satUnitKey: null })
+    const otraUnidad = await clase('otra-unidad', { satUnitKey: 'ACT' })
+    const exenta = await clase('exenta', { ivaTratamiento: 'EXENTO' })
+    const frontera = await clase('frontera', { ivaTratamiento: 'IVA_8' })
+    const bloqueada = await clase('bloqueada', { ivaTratamiento: 'BLOQUEADO_03' })
     const paquete = (data: Partial<Prisma.CreditPackUncheckedCreateInput> & { productos?: string[] } = {}, venue: string = venueId!) => {
       const { productos = [yoga], ...resto } = data
       return prisma.creditPack
@@ -133,6 +142,10 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     noVendibles['otra moneda'] = await paquete({ currency: 'USD' })
     noVendibles['productos con distinta clave SAT'] = await paquete({ productos: [yoga, otraClave] })
     noVendibles['producto sin unidad'] = await paquete({ productos: [sinUnidad] })
+    noVendibles['productos con distinta unidad'] = await paquete({ productos: [yoga, otraUnidad] })
+    noVendibles['productos con distinto IVA'] = await paquete({ productos: [yoga, exenta] })
+    noVendibles['IVA del 8 %'] = await paquete({ productos: [frontera] })
+    noVendibles['IVA bloqueado'] = await paquete({ productos: [bloqueada] })
 
     customerId = (await prisma.customer.create({ data: { venueId, phone: TELEFONO, firstName: 'Ana' }, select: { id: true } })).id
     // La sesión que deja «Entrar» con el teléfono probado por WhatsApp.
@@ -252,6 +265,10 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     'otra moneda',
     'productos con distinta clave SAT',
     'producto sin unidad',
+    'productos con distinta unidad',
+    'productos con distinto IVA',
+    'IVA del 8 %',
+    'IVA bloqueado',
   ])('paquete %s → PACK_UNAVAILABLE en su renglón', async caso => {
     const q = await quoteCart(
       venueId!,
@@ -318,7 +335,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
       { creditPackId: packId, quantity: 1 },
     ])
     expect(r.status).toBe(200)
-    expect(r.body.data).toMatchObject({ ok: true, issues: [], subtotal: 1100 })
+    expect(r.body.data).toMatchObject({ ok: true, issues: [], subtotal: 1100, total: 1100 })
     expect(r.body.data.packs).toEqual([{ lineIndex: 1, creditPackId: packId, name: '10 clases', unitPrice: 1000, lineTotal: 1000 }])
   })
 

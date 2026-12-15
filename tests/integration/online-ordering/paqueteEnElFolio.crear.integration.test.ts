@@ -424,6 +424,7 @@ describe('Paquete en el folio: crear el folio con el renglón del paquete (integ
     expect(otro.status).toBe(409)
     expect(otro.body).toMatchObject({ code: 'IDEMPOTENCY_KEY_CONFLICT' })
     expect(await prisma.order.count({ where: { venueId: venueId!, externalId: `web:${primero.key}` } })).toBe(1)
+    expect(await prisma.creditPackLineTitular.count({ where: { orderItem: { orderId: primero.body.data.orderId } } })).toBe(1)
   })
 
   it('borrador de tarjeta, confirmar y «Pagar en línea» con paquete → PACK_PAY_AT_COUNTER', async () => {
@@ -433,6 +434,7 @@ describe('Paquete en el folio: crear el folio con el renglón del paquete (integ
     const enLinea = await pedir({ items: [shake, paquete], expectedTotal: '1100.00', paymentMode: 'CARD_ONLINE' })
     expect(enLinea.status).toBe(400)
     expect(enLinea.body).toMatchObject({ code: 'PACK_PAY_AT_COUNTER', error: texto })
+    const llaves = [enLinea.key]
     // El borrador de tarjeta de «Mi equipo».
     await cajaViva({ requiresAcceptance: true })
     try {
@@ -444,10 +446,11 @@ describe('Paquete en el folio: crear el folio con el renglón del paquete (integ
       })
       expect(borrador.status).toBe(400)
       expect(borrador.body).toMatchObject({ code: 'PACK_PAY_AT_COUNTER', error: texto })
+      llaves.push(borrador.key)
     } finally {
       await cajaViva({ requiresAcceptance: false })
     }
-    expect(await prisma.onlineOrderCharge.count({ where: { venueId: venueId!, idempotencyKey: { in: [enLinea.key] } } })).toBe(0)
+    expect(await prisma.onlineOrderCharge.count({ where: { venueId: venueId!, idempotencyKey: { in: llaves } } })).toBe(0)
     // Un borrador que trajera un paquete (no se puede crear; sembrado) no nace folio con tarjeta: la tarjeta apartada se libera.
     const q = await quoteCart(venueId!, [shake, paquete], { customerId })
     const c = await borradorSembrado(JSON.parse(JSON.stringify(toQuoteSnapshot(q))), '1100.00')

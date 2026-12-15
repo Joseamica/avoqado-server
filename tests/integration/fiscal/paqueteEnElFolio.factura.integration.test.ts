@@ -27,6 +27,7 @@ import { resolveFiscalProvider } from '@/services/fiscal/fiscalProvider.factory'
 import { ProviderHttpError } from '@/services/fiscal/providers/facturapi.provider'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from '@/services/online-ordering/order.service'
 import { quoteCart, type CartItemInput } from '@/services/online-ordering/quote.service'
+import { applyManualDiscount } from '@/services/tpv/discount.tpv.service'
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { encenderIvaPorProducto } from '../../__helpers__/iva-por-producto'
@@ -37,6 +38,8 @@ const MAYO = new Date('2026-05-15T12:00:00Z')
 const receptor = { rfc: 'EKU9003173C9', razonSocial: 'ESCUELA KEMPER URGATE', regimenFiscal: '601', codigoPostal: '64000', usoCfdi: 'G03' }
 const CLAVES_DEL_PAQUETE = { satProductKey: '91101504', satUnitKey: 'E48' }
 const CLAVES_DEL_SHAKE = { satProductKey: '50202306', satUnitKey: 'H87' }
+/** Las que toma un renglón sin producto: las de un restaurante (`sectorSatDefaults`), el giro de este negocio. */
+const CLAVES_DEL_GIRO = { satProductKey: '90101500', satUnitKey: 'E48' }
 const GENERICAS = { satProductKey: '01010101', satUnitKey: 'ACT' }
 const IVA_16 = [{ type: 'IVA', factor: 'Tasa', rate: 0.16, withholding: false }]
 const EXENTO = [{ type: 'IVA', factor: 'Exento', rate: 0, withholding: false }]
@@ -188,8 +191,8 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     await prisma.organization.deleteMany({ where: { id: fixture } })
   })
 
-  /** Un folio de la tienda, por su escritor real, cobrado completo en mayo con la terminal del negocio. */
-  async function folio(carrito: CartItemInput[]) {
+  /** Un folio de la tienda, por su escritor real, cobrado completo en mayo con la terminal del negocio. `antesDeCobrar`: lo que hace la caja. */
+  async function folio(carrito: CartItemInput[], antesDeCobrar?: (orderId: string) => Promise<unknown>) {
     const q = await quoteCart(venueId!, carrito, { customerId })
     expect(q.issues).toEqual([])
     const { orderId } = await prisma.$transaction(tx =>
@@ -204,6 +207,7 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
         paymentMode: 'PAY_AT_PICKUP',
       }),
     )
+    await antesDeCobrar?.(orderId)
     const { total } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } })
     return prisma.order.update({
       where: { id: orderId },
@@ -261,6 +265,40 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     expect(cfdi.totalCents).toBe(110000)
     expect(cfdi.subtotalCents + cfdi.taxCents).toBe(110000)
     expect((cfdi.entrada as any).renglones).toContainEqual({ orderItemId: renglonDelPaquete(o).id, tratamiento: 'IVA_16' })
+  })
+
+  it('con 10 % de descuento en la cuenta, el shake sale con sus $10 y el paquete con 0; el total es lo cobrado', async () => {
+    const o = await folio([shake, paquete], orderId => applyManualDiscount(venueId!, orderId, 'PERCENTAGE', 10, 'Diez', undefined))
+    expect((await facturar(o.id)).status).toBe('STAMPED')
+    expect(conceptos()).toHaveLength(2)
+    expect(conceptoDe('10 clases')).toMatchObject({ unitPriceCents: 100000, discountCents: 0, taxes: IVA_16 })
+    expect(conceptoDe('Shake')).toMatchObject({ unitPriceCents: 10000, discountCents: 1000, taxes: IVA_16 })
+    expect((await prisma.payment.findFirstOrThrow({ where: { orderId: o.id } })).amount.toFixed(2)).toBe('1090.00')
+    expect((await prisma.cfdi.findFirstOrThrow({ where: { orderId: o.id } })).totalCents).toBe(109000)
+  })
+
+  it('un renglón sin producto que no es paquete sale como siempre: sin claves de ninguna foto, en la del cliente y en la global', async () => {
+    const conImporteLibre = () =>
+      folio([shake], async orderId => {
+        await prisma.orderItem.create({
+          data: { orderId, productName: 'Importe libre', quantity: 1, unitPrice: 50, taxAmount: 0, total: 50, sequence: 1 },
+        })
+        await prisma.order.update({ where: { id: orderId }, data: { subtotal: 150, total: 150, remainingBalance: 150 } })
+      })
+    const enLaGlobal = await conImporteLibre()
+    const g = await laGlobal()
+    expect(g.totalCents).toBe(15000)
+    const real = (g.entrada as any).ordenes
+      .find((x: any) => x.orderId === enLaGlobal.id)
+      .conceptosReales.find((r: any) => r.descripcion === 'Importe libre')
+    expect(real).toMatchObject({ productId: null, precio: '50.000000', tratamiento: 'IVA_16' })
+    expect(real).not.toHaveProperty('satProductKey')
+    expect(real).not.toHaveProperty('satUnitKey')
+
+    const delCliente = await conImporteLibre()
+    expect((await facturar(delCliente.id)).status).toBe('STAMPED')
+    expect(conceptoDe('Importe libre')).toMatchObject({ ...CLAVES_DEL_GIRO, unitPriceCents: 5000, taxes: IVA_16 })
+    expect((await prisma.cfdi.findFirstOrThrow({ where: { orderId: delCliente.id } })).totalCents).toBe(15000)
   })
 
   it('un paquete exento se factura exento, y lo sigue siendo al reintentar tras un rechazo del PAC y tras cancelar la factura', async () => {

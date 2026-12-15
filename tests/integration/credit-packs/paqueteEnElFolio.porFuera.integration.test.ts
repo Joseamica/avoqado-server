@@ -672,9 +672,35 @@ describe('hz:433063d4:D18 · «Ya se devolvió por fuera» · por la app real y 
       bien(await capturar(f, { paquetes: 100000 }))
       expect((await compraDe(f.linea))!.customerId).toBe(titular)
     })
+
+    it('captura de un paquete retenido sin titular ni cliente → PACK_NO_TITULAR', async () => {
+      const f = await t.folio({ retenido: true, titular: null, cliente: null, cobros: [tarjeta(1000)] })
+      rechazo(await sinTocar(f, () => capturar(f, { paquetes: 100000 })), 409, 'PACK_NO_TITULAR', {
+        message: textoDePaquete('PACK_NO_TITULAR'),
+      })
+    })
   })
 
   describe('el caso de la cuenta', () => {
+    it('un comprobante de $300 sólo de «Lo demás» en un folio de $1,100 → el paquete conserva sus clases y su caso queda abierto con $200', async () => {
+      const f = await t.folio({ shake: true, cobros: [tarjeta(1100)] })
+      bien(await capturar(f, { loDemas: 30000 }))
+      expect(await compraDe(f.linea)).toMatchObject({ status: 'ACTIVE', itemBalances: [{ remainingQuantity: 10 }] })
+      expect(await casoDe(f)).toMatchObject({ resolvedAt: null, amount: D(200) })
+    })
+
+    it('la captura que retira el paquete deja en 0 lo que el negocio había absorbido', async () => {
+      const f = await t.folio({ shake: true, cobros: [tarjeta(1100)] })
+      await terminal(f, 50000)
+      await prisma.folioPackAbsorption.create({
+        data: { venueId: t.venueId, orderId: f.orderId, absorbedCents: 40000, faltanteVistoCents: 40000, staffId: t.staffId },
+      })
+      bien(await capturar(f, { paquetes: 50000 }))
+      expect((await compraDe(f.linea))!.status).toBe('REFUNDED')
+      expect((await prisma.folioPackAbsorption.findUniqueOrThrow({ where: { orderId: f.orderId } })).absorbedCents).toBe(0)
+      expect((await casoDe(f))!.resolvedAt).not.toBeNull()
+    })
+
     it('con la regla rota y el paquete ya retirado → sólo asienta y cierra el caso', async () => {
       const f = await t.folio({ paquetes: 2, cobros: [tarjeta(2000)] })
       const [a, b] = f.lineas
