@@ -190,17 +190,22 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
   describe('PATCH /team/:staffId/status', () => {
     beforeEach(() => {
       prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1', staffId: STAFF_ID } as any)
-      prismaMock.venue.findMany.mockResolvedValue([{ id: VENUE_A }, { id: VENUE_B }] as any)
+      // Exentas del tope de usuarios (desde hz:6aeee04e:D1 prender lo cuenta; el tope se prueba en equipoDeLaOrg).
+      prismaMock.venue.findMany.mockResolvedValue([
+        { id: VENUE_A, seatCapExempt: true },
+        { id: VENUE_B, seatCapExempt: true },
+      ] as any)
       prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 2 } as any)
-      // Los candados de la ruta (hz:4f44541a:D9): la membresía viva y sus dos fichas de la organización.
+      // Los candados de la ruta (hz:4f44541a:D9): la membresía viva y sus dos fichas (apagadas) de la organización.
       ;(prismaMock.$queryRaw as jest.Mock).mockImplementation((sql: any) => {
         const texto = Array.isArray(sql) ? sql.join('?') : ''
         if (/FROM "StaffOrganization"[\s\S]*FOR SHARE/.test(texto)) return Promise.resolve([{ isActive: true }])
         if (/FROM "StaffVenue"[\s\S]*FOR UPDATE/.test(texto))
           return Promise.resolve([
-            { id: 'sv-a', role: 'CASHIER' },
-            { id: 'sv-b', role: 'CASHIER' },
+            { id: 'sv-a', role: 'CASHIER', active: false, venueId: VENUE_A },
+            { id: 'sv-b', role: 'CASHIER', active: false, venueId: VENUE_B },
           ])
+        if (/FROM "StaffVenue"[\s\S]*NOT sv\.active/.test(texto)) return Promise.resolve([{ venueId: VENUE_A }, { venueId: VENUE_B }])
         return undefined
       })
     })
@@ -358,9 +363,10 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
       prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1', staffId: STAFF_ID } as any)
       // La persona sigue activa: desde la ronda 7 la ruta no le devuelve sucursales a alguien dado de baja.
       prismaMock.staff.findUnique.mockResolvedValue({ id: STAFF_ID, active: true } as any)
+      // Exentas del tope de usuarios (desde hz:6aeee04e:D1 darle sucursales lo cuenta; el tope se prueba en equipoDeLaOrg).
       prismaMock.venue.findMany.mockResolvedValue([
-        { id: VENUE_A, name: 'BAE CANDILES' },
-        { id: VENUE_B, name: 'BAE QUINTANA' },
+        { id: VENUE_A, name: 'BAE CANDILES', seatCapExempt: true },
+        { id: VENUE_B, name: 'BAE QUINTANA', seatCapExempt: true },
       ] as any)
       prismaMock.timeEntry.findMany.mockResolvedValue([] as any)
       prismaMock.shift.findMany.mockResolvedValue([] as any)
@@ -412,7 +418,9 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
 
       expect(res.status).toBe(200)
       expect(res.body.data.removed).toBe(1)
-      expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(expect.objectContaining({ data: { active: false, pin: null } }))
+      expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { active: false, pin: null, deactivatedBySeatCap: false } }),
+      )
     })
   })
 })

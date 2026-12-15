@@ -17,6 +17,7 @@ import { contabilidadPausada, contabilidadPausadaError, esExclusionContable } fr
 import logger from '../../config/logger'
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
 import { comisionesPorCalcular } from '../payments/comisionPorCalcular'
 
@@ -67,7 +68,7 @@ export interface GenerateResult {
   posted: number
   /** Ya estaban posteadas (idempotencia) — se omitieron. */
   alreadyPosted: number
-  /** Pagos omitidos por reglas (cancelados/cero/cripto/ajuste). */
+  /** Pagos omitidos por reglas (cancelados/cero/cripto/ajuste, fuera del alcance fiscal, «Pagado en línea»). */
   skipped: number
   /**
    * Tarjetas de regalo (spec §7, fase 1): cobros que el motor NO postea —la venta de una tarjeta, lo pagado con saldo y la devolución a
@@ -226,7 +227,8 @@ export const WHERE_PAGO_CONTABILIZABLE = {
 
 /**
  * ¿Este cobro es de tarjetas de regalo (venta de tarjetas o cobro con saldo) o una devolución a saldo a favor? Mismo criterio que
- * `WHERE_PAGO_PENDIENTE_DE_REVISION_CONTABLE` (la lista del contador; S8b la alineó).
+ * `WHERE_PAGO_PENDIENTE_DE_REVISION_CONTABLE` (la lista del contador; S8b la alineó). «Pagado en línea» no está aquí porque esa lista
+ * no tiene clase para él: el motor lo omite aparte (hz:fa9494ad:D14).
  * Saldo a favor (spec 2026-10-30 §5.3): la devolución a saldo también, porque `buildRefundLines` la llevaría contra el banco
  * (BANK_RECEIPT) y el dinero nunca salió de ahí; su póliza (pasivo del sobre) es la fase 2 de la contabilidad de tarjetas.
  */
@@ -381,6 +383,13 @@ export async function generatePoliciesForVenue(
       // venta con entrada a banco. Se cuentan y el contador los ve en «pendientes de revisión contable».
       if (esPendienteDeRevisionContable(p)) {
         base.pendientesDeRevision++
+        continue
+      }
+      // hz:fa9494ad:D14 (#12): «Pagado en línea» no entró al banco ese día (la póliza lo llevaría con entrada a banco) y la lista del
+      // contador no tiene clase para él: ni póliza ni pendiente, como el depósito de la reserva. Va después de las tarjetas: en una
+      // cuenta de tarjetas la lista sí lo enseña y cuenta allá.
+      if (isReservationPrepaymentTenderKind(p.tenderType?.systemKind)) {
+        base.skipped++
         continue
       }
       // Alcance fiscal configurable: merchant excluido o efectivo sin opt-in → no se postea a los libros

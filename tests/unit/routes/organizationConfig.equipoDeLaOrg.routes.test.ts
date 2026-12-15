@@ -99,6 +99,7 @@ const BASE = `/dashboard/organizations/${ORG}/team`
 const queryRawDeFabrica = (prismaMock.$queryRaw as jest.Mock).getMockImplementation()
 const esCandadoDeFichas = (sql: any) => Array.isArray(sql) && /FROM "StaffVenue"[\s\S]*FOR UPDATE/.test(sql.join('?'))
 const esCandadoDeMembresia = (sql: any) => Array.isArray(sql) && /FROM "StaffOrganization"[\s\S]*FOR SHARE/.test(sql.join('?'))
+const esPrelecturaDeApagadas = (sql: any) => Array.isArray(sql) && /FROM "StaffVenue"[\s\S]*NOT sv\.active/.test(sql.join('?'))
 /** Los candados de «Desactivar» (hz:4f44541a:D9) leen membresía y fichas de la base: aquí, de MIEMBROS y FICHAS. */
 const candadosDeLaTabla = (sql: any, ...valores: any[]) => {
   if (esCandadoDeMembresia(sql)) {
@@ -113,7 +114,17 @@ const candadosDeLaTabla = (sql: any, ...valores: any[]) => {
       FICHAS.filter(f => f.staffId === staffId && venueIds.includes(f.venueId)).map(f => ({
         id: `sv-${f.staffId}-${f.venueId}`,
         role: f.role,
+        active: f.active,
+        venueId: f.venueId,
       })),
+    )
+  }
+  if (esPrelecturaDeApagadas(sql)) {
+    // «Activar» lee antes, sin apartar, dónde tiene fichas apagadas para tomar ahí el candado del tope (hz:6aeee04e:D1).
+    const [staffId, orgId] = valores
+    const venueIds = orgId === ORG ? [VA, VB] : []
+    return Promise.resolve(
+      FICHAS.filter(f => f.staffId === staffId && venueIds.includes(f.venueId) && !f.active).map(f => ({ venueId: f.venueId })),
     )
   }
   return queryRawDeFabrica?.(sql, ...valores)
@@ -181,6 +192,8 @@ beforeEach(() => {
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
   prismaMock.staff.update.mockResolvedValue({} as any)
   prismaMock.activityLog.findMany.mockResolvedValue([] as any)
+  // Las dos tiendas en plan de pago (sin tope) salvo que la prueba diga otra cosa (hz:6aeee04e:D1).
+  prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: VA }, { venueId: VB }] as any)
   // Los candados de «Desactivar» (hz:4f44541a:D9) leen membresía y fichas de MIEMBROS y FICHAS.
   ;(prismaMock.$queryRaw as jest.Mock).mockImplementation(candadosDeLaTabla)
 })
@@ -618,5 +631,71 @@ describe('🔴 rango también en sucursales e ID interno (Codex r2 de D4)', () =
     expect(res.body.message).toBe('No puedes cambiar a alguien con un rol mayor al tuyo.')
     expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
     expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+// hz:6aeee04e:D1 — prender a alguien en toda la organización, o darle sucursales, ocupa un lugar del plan en cada sucursal
+// donde no estaba activa. Con una llena: 403 SEAT_CAP_REACHED y no se escribe nada.
+describe('el tope de usuarios del plan, desde «Usuarios» de la organización', () => {
+  const tiendaBEnGratis = () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue([{ venueId: VA }] as any) // A con plan de pago; B en Gratis
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 2 } }] as any) // B: 2 de 2
+    prismaMock.invitation.groupBy.mockResolvedValue([] as any)
+  }
+  const candadoDelTope = () =>
+    (prismaMock.$queryRaw as jest.Mock).mock.calls.find(([sql]) => Array.isArray(sql) && sql.join('?').includes('pg_advisory_xact_lock'))
+
+  it('«Activar» a quien está apagado en una tienda llena → 403 SEAT_CAP_REACHED y no prende ninguna ficha', async () => {
+    tiendaBEnGratis()
+    const res = await request(app()).patch(`${BASE}/ex-super-en-org/status`).set(como('super-1')).send({ active: true })
+
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('SEAT_CAP_REACHED')
+    expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    expect(candadoDelTope()?.slice(1)).toEqual([[`seat-cap:${VA}`, `seat-cap:${VB}`]]) // donde tiene fichas apagadas
+    expect(prismaMock.staffVenue.groupBy).toHaveBeenCalled() // y sólo cuenta B (A tiene plan; la de superadmin no cuenta)
+  })
+
+  it('el candado del tope va ANTES de apartar las fichas (orden de los demás: no se traba con dar sucursales; Codex r1 #5)', async () => {
+    tiendaBEnGratis()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)
+    await request(app()).patch(`${BASE}/ex-super-en-org/status`).set(como('super-1')).send({ active: true })
+
+    const llamadas = (prismaMock.$queryRaw as jest.Mock).mock.calls.map(([sql]) => sql)
+    const tope = llamadas.findIndex(sql => Array.isArray(sql) && sql.join('?').includes('pg_advisory_xact_lock'))
+    const fichas = llamadas.findIndex(esCandadoDeFichas)
+    const membresia = llamadas.findIndex(esCandadoDeMembresia)
+    expect(membresia).toBeLessThan(tope)
+    expect(tope).toBeLessThan(fichas)
+  })
+
+  it('regresión: con lugar libre sí lo prende', async () => {
+    tiendaBEnGratis()
+    prismaMock.staffVenue.groupBy.mockResolvedValue([{ venueId: VB, _count: { _all: 1 } }] as any)
+    const res = await request(app()).patch(`${BASE}/ex-super-en-org/status`).set(como('super-1')).send({ active: true })
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalled()
+  })
+
+  it('regresión: «Desactivar» nunca cuenta el tope', async () => {
+    tiendaBEnGratis()
+    const res = await request(app()).patch(`${BASE}/admin-b/status`).set(como('dueno-org')).send({ active: false })
+
+    expect(res.status).toBe(200)
+    expect(candadoDelTope()).toBeUndefined()
+  })
+
+  it('darle una tienda llena → 403 SEAT_CAP_REACHED y no se le da', async () => {
+    tiendaBEnGratis()
+    const res = await request(app())
+      .patch(`${BASE}/dueno-suc/venues`)
+      .set(como('dueno-org'))
+      .send({ venueIds: [VA, VB] })
+
+    expect(res.status).toBe(403)
+    expect(res.body.code).toBe('SEAT_CAP_REACHED')
+    expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
+    expect(candadoDelTope()?.slice(1)).toEqual([[`seat-cap:${VB}`]])
   })
 })

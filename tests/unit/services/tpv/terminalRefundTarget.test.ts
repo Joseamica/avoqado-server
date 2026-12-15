@@ -2,6 +2,7 @@ import {
   resolveTerminalRefundTarget,
   seDevuelveEnTerminal,
   sePuedeEscogerComoDevolver,
+  sinSaldoAFavorPorque,
   devolverConEfectivo,
 } from '@/services/tpv/terminalRefundTarget'
 
@@ -288,5 +289,32 @@ describe('sePuedeEscogerComoDevolver — crédito de cambio (spec cambio §6.7)'
 
   it('control: the same payment with a business tender (no system kind) can still choose', () => {
     expect(sePuedeEscogerComoDevolver({ ...conCredito, tenderSystemKind: null })).toBe(true)
+  })
+})
+
+// hz:fa9494ad:D14: el anticipo de una reserva, pagado en línea y aplicado a la cuenta de su llegada, sólo regresa por la reserva.
+describe('«Pagado en línea» (anticipo de una reserva): no se devuelve desde la caja', () => {
+  const pagadoEnLinea = {
+    method: 'OTHER',
+    source: 'OTHER',
+    externalSource: null,
+    tenderSatFormaPago: null,
+    fundsFlow: 'EXTERNAL_RECORDED',
+    tenderTypeId: 'tender-linea',
+    tenderCountsAsCash: false,
+    tenderSystemKind: 'RESERVATION_PREPAYMENT',
+  }
+
+  it('🔴 nunca se escoge devolverlo en efectivo ni por transferencia (el dinero está en el procesador en línea, no en la caja)', () => {
+    expect(sePuedeEscogerComoDevolver(pagadoEnLinea)).toBe(false)
+  })
+
+  it('🔴 tampoco a saldo a favor, y dice por qué', () => {
+    expect(sinSaldoAFavorPorque(pagadoEnLinea)).toMatch(/en línea/)
+  })
+
+  it('regresión: el mismo cobro con un medio propio del negocio SÍ se puede escoger y SÍ puede ir a saldo a favor', () => {
+    expect(sePuedeEscogerComoDevolver({ ...pagadoEnLinea, tenderSystemKind: null })).toBe(true)
+    expect(sinSaldoAFavorPorque({ ...pagadoEnLinea, tenderSystemKind: null })).toBeNull()
   })
 })

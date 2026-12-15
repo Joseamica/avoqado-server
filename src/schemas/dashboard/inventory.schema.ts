@@ -26,7 +26,7 @@ import {
 } from '../../services/shared/purchaseOrderAmounts'
 import { WASTE_KEY_PATTERN } from '../../services/shared/wasteKey'
 import { loQueVioEsValido, MENSAJE_LO_QUE_VIO } from '../../services/shared/llaveDeLaRecepcion'
-import { ClassLayoutConfigSchema, ProductBodyBase, noSeGuardaComoCero } from './menu.schema'
+import { CANTIDAD_NO_CABE, ClassLayoutConfigSchema, ProductBodyBase, cantidadCabeEnLaColumna, noSeGuardaComoCero } from './menu.schema'
 
 // D8 (S5): el IVA de compra de un insumo o de un renglón, con el mensaje en español que el panel enseña tal cual.
 const ivaCompraSchema = z.enum(IVAS_DE_COMPRA as [IvaCompra, ...IvaCompra[]], {
@@ -65,9 +65,13 @@ const dashboardWasteFields = {
 // POST /recipe 201, then six POST /recipe/lines 422 in a row). Reject at the
 // boundary using the same rounding the database applies.
 const recipeLineQuantity = () =>
-  z.number().positive().refine(noSeGuardaComoCero, {
-    message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
-  })
+  z
+    .number()
+    .positive()
+    .refine(noSeGuardaComoCero, {
+      message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del renglón, por ejemplo de kg a g)',
+    })
+    .refine(cantidadCabeEnLaColumna, { message: CANTIDAD_NO_CABE })
 
 // ==========================================
 // RAW MATERIAL SCHEMAS
