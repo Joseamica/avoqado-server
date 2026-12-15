@@ -886,7 +886,9 @@ export async function getStampCardStatusParaElPase(
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { rewardLabel: true },
   })
-  return ganado ? { ...conSiguiente, rewardLabel: ganado.rewardLabel } : conSiguiente
+  // hz:797e1cc9:D1 · Codex plan r1 · 3: si lo canjearon entre las dos lecturas, ya no hay premio por usar. Sin esto el pase diría
+  // «tienes 1 premio» con el premio de la configuración, que la clienta nunca ganó.
+  return ganado ? { ...conSiguiente, rewardLabel: ganado.rewardLabel } : { ...conSiguiente, pendingRewards: 0 }
 }
 
 export interface ReverseStampResult {
