@@ -3976,13 +3976,13 @@ export async function applyOrderDiscountInTransaction(
       subtotal: true,
       originSystem: true,
       customerId: true,
-      // hz:433063d4:D18: ¿trae un renglón de paquete? Sin él, ninguna lectura más.
-      items: CON_PAQUETE,
+      // hz:433063d4:D18: ¿trae un renglón de paquete? En esta misma consulta; sin él, ninguna lectura más.
+      _count: CON_PAQUETE,
     },
   })
   if (!order) throw new NotFoundError('Order not found')
   // hz:433063d4:D18: lo que no es paquete, en centavos, leído bajo el candado cuando se pide; `null` = la cuenta no trae paquete.
-  const sinPaqueteEnTx = async () => (order.items?.length ? baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null)
+  const sinPaqueteEnTx = async () => (order._count?.items ? baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null)
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)

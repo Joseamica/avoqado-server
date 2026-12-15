@@ -773,7 +773,10 @@ export async function devolverPaquete(
 
 // ── El caso de la cuenta: «Retirar el paquete», «El negocio absorbe» y «Entendido» ────────────────────────────────────────────────
 
-/** `YA_TIENE_DINERO`: no se actuó; la cuenta volvió a alcanzar (un cobro tardío, otro gerente) y su caso quedó cerrado. */
+/**
+ * `YA_TIENE_DINERO`: no se retiró ni se absorbió nada; la cuenta volvió a alcanzar (un cobro tardío, otro gerente) y su caso quedó
+ * cerrado. Ese mismo toque sí entrega los paquetes retenidos que ya alcanzan (`entregarPaquetesSiProcedeEnTx`).
+ */
 export type ResultadoDelCaso = { resultado: 'RETIRADO' | 'ABSORBIDO' | 'YA_TIENE_DINERO' }
 /** Lo que dice el caso de un paquete retenido que se entregó con ese toque. */
 const MOTIVO_DE_LA_ENTREGA: Record<ResultadoDelCaso['resultado'], string> = {

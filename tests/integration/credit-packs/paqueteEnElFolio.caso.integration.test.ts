@@ -36,7 +36,7 @@ import { entregarPaquetesSiProcedeEnTx, MOTIVO_CON_DESCUENTO, MOTIVO_SIN_DINERO 
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { llaveDelCasoDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import type { DecisionDelPaquete, EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
-import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
+import { redeemItemManually, updateCreditPack } from '@/services/dashboard/creditPack.dashboard.service'
 import { refundCreditsForReservation } from '@/services/dashboard/creditPack.public.service'
 import { abrirCasosDelVigilante, revisarCasosVencidosDelPaquete, type CandidatoDelVigilante } from '@/services/moneyCases/casosDelVigilante'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
@@ -492,7 +492,8 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
     expect((await casoDe(f))!.resolvedAt).not.toBeNull()
   })
 
-  it('dos paquetes, uno entregado y otro retenido + absorber → el retenido se entrega una vez y el otro no se toca', async () => {
+  /** Dos paquetes: A entregado (con una clase usada) y B retenido, porque la terminal devolvió el dinero de uno antes de entregarlo. */
+  async function unoEntregadoYOtroRetenido() {
     const f = await t.folio({ paquetes: 2, cobros: [tarjeta(2000)] })
     await enLaTienda(f)
     await usarUnaClase(f)
@@ -502,6 +503,11 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
     await terminal(f, 100000)
     await noche()
     expect(await held(f.lineas[1])).toMatchObject({ resolvedAt: null, observedState: { motivo: MOTIVO_SIN_DINERO } })
+    return f
+  }
+
+  it('dos paquetes, uno entregado y otro retenido + absorber → el retenido se entrega una vez y el otro no se toca', async () => {
+    const f = await unoEntregadoYOtroRetenido()
     const deA = async () => ({
       compra: await compraDe(f.linea),
       movimientos: await prisma.creditTransaction.count({ where: { creditPackPurchaseId: f.compraId! } }),
@@ -580,6 +586,69 @@ describe('hz:433063d4:D18 · «El negocio absorbe» un paquete retenido: la clie
     expect(await compraDe(f.linea)).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
     expect(await prisma.creditTransaction.count({ where: { creditPackPurchase: { orderItemId: f.linea } } })).toBe(0)
     expect(await held(f.linea)).toMatchObject({ resolvedAt: expect.any(Date), resolution: 'Retirado sin entregar: «Retirar el paquete»' })
+  })
+
+  // Retirar A toma sus saldos y su compra y, con ellos en la mano, entrega B (sus renglones, su compra, su caso y el `CreditPack`). Con
+  // quien usa las clases de A o edita ese paquete en el catálogo a la vez, ninguna se traba: una espera a la otra y las dos terminan.
+  describe('retirar A, ya entregado, entrega B retenido, a la vez que…', () => {
+    sinReintentoPorInterbloqueo()
+    const elPaquete = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "CreditPack" WHERE id = ${t.packId} FOR UPDATE`
+
+    it('…se usa una clase de A → gana una; la otra ve el cambio', async () => {
+      for (const primeroElRetiro of [true, false]) {
+        const f = await unoEntregadoYOtroRetenido()
+        const [a, b] = f.lineas
+        const vista = await abrir(f)
+        const retira = () => retirar(f, { vista, linea: a, delCaso: true })
+        const usa = () => asentar(usarUnaClase(f))
+        const r = await enFila(elSaldo(f.saldoId), primeroElRetiro ? [retira, usa] : [usa, retira])
+        const [gerente, clase] = primeroElRetiro ? r : [r[1], r[0]]
+        if (primeroElRetiro) {
+          contesta(gerente, 'RETIRADO')
+          expect(clase).toMatchObject({ ok: false, error: { message: 'No hay creditos disponibles para canjear' } })
+          expect(await compraDe(a)).toMatchObject({ status: 'REFUNDED', itemBalances: [{ remainingQuantity: 0 }] })
+          expect(await compraDe(b)).toMatchObject(entregada)
+          expect((await casoDe(f))!.resolvedAt).not.toBeNull()
+        } else {
+          rechazo(gerente, 409, 'PACK_CLASSES_CHANGED')
+          expect(clase).toEqual({ ok: true, error: null })
+          expect(await compraDe(a)).toMatchObject({ status: 'ACTIVE', itemBalances: [{ remainingQuantity: 8 }] })
+          expect(await compraDe(b)).toBeNull()
+          expect(await held(b)).toMatchObject({ resolvedAt: null })
+        }
+      }
+    })
+
+    it('…la DUEÑA edita ese paquete y le cambia el producto → las dos terminan; B se entrega como se vendió', async () => {
+      const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: t.yoga } })
+      const datos = { venueId: t.venueId, sku: `PI-${cuid()}`, name: 'Pilates', type: 'CLASS', categoryId, price: D(200) } as const
+      const pilates = (await prisma.product.create({ data: datos })).id
+      const editar = (productId: string) => updateCreditPack(t.venueId, t.packId, { items: [{ productId, quantity: 10 }] })
+      try {
+        for (const primeroElRetiro of [true, false]) {
+          const f = await unoEntregadoYOtroRetenido()
+          const [a, b] = f.lineas
+          // La primera venta en la tienda también escribe el `CreditPack` (`soldInStoreAt`): el candado más fuerte que toma la entrega.
+          await prisma.creditPack.update({ where: { id: t.packId }, data: { soldInStoreAt: null } })
+          await editar(t.yoga)
+          const vista = await abrir(f)
+          const retira = () => retirar(f, { vista, linea: a, delCaso: true })
+          const edita = () => asentar(editar(pilates))
+          const r = await enFila(elPaquete, primeroElRetiro ? [retira, edita] : [edita, retira])
+          const [gerente, duena] = primeroElRetiro ? r : [r[1], r[0]]
+          contesta(gerente, 'RETIRADO')
+          expect(duena).toEqual({ ok: true, error: null })
+          expect((await compraDe(a))!.status).toBe('REFUNDED')
+          expect(await compraDe(b)).toMatchObject({ ...entregada, itemBalances: [{ productId: t.yoga, remainingQuantity: 10 }] })
+          expect(await prisma.creditPack.findUniqueOrThrow({ where: { id: t.packId }, include: { items: true } })).toMatchObject({
+            soldInStoreAt: expect.any(Date),
+            items: [{ productId: pilates }],
+          })
+        }
+      } finally {
+        await editar(t.yoga)
+      }
+    })
   })
 
   describe('a la vez que la revisión nocturna', () => {

@@ -9,14 +9,14 @@ import { baseSinPaqueteCents } from './baseSinPaquete'
 import { filasDeLaOrden, renglonesParaReparto } from './repartoDescuentoTx'
 
 /**
- * La pregunta «¿la cuenta trae un renglón de paquete?» dentro de la lectura de la cuenta que el escritor ya hace (`items: CON_PAQUETE`):
- * sin paquete no cuesta una consulta más. Con un renglón, quien llama sigue con `baseSinPaqueteDeLaCuentaEnTx`.
+ * La pregunta «¿cuántos renglones de paquete trae la cuenta?» dentro de la lectura de la cuenta que el escritor ya hace
+ * (`_count: CON_PAQUETE`): un `_count` filtrado viaja como subconsulta de esa MISMA consulta, por el índice de `orderId`. Nunca con
+ * `items: {…}`: aquí no hay `relationJoins`, así que incluir la relación cuesta otra consulta en cada venta, con la cuenta bloqueada.
+ * Con un renglón, quien llama sigue con `baseSinPaqueteDeLaCuentaEnTx`.
  */
 export const CON_PAQUETE = {
-  where: { creditPackId: { not: null } },
-  select: { creditPackId: true },
-  take: 1,
-} as const satisfies Prisma.Order$itemsArgs
+  select: { items: { where: { creditPackId: { not: null } } } },
+} as const satisfies Prisma.OrderCountOutputTypeDefaultArgs
 
 /**
  * Lo que no es paquete, en centavos, de una cuenta ya leída: `baseSinPaqueteCents` con sus renglones y sus filas que no son espejo.

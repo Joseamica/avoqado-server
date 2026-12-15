@@ -1840,10 +1840,7 @@ export async function aplicarDescuentosDelMotorEnTx(
       continue
     }
 
-    const current = await tx.order.findUnique({
-      where: { id: orderId, venueId: order.venueId },
-      include: { orderDiscounts: true, items: CON_PAQUETE },
-    })
+    const current = await tx.order.findUnique({ where: { id: orderId, venueId: order.venueId }, include: { orderDiscounts: true } })
     if (!current) throw new NotFoundError('Order not found')
     // hz:b269897f:D16: cada uno con mínimo se mide contra lo que dejó el anterior del lote (la cuenta releída bajo el mismo candado),
     // como si la CAJERA los pusiera uno por uno; si ya no llega, no se pone.
@@ -1856,7 +1853,16 @@ export async function aplicarDescuentosDelMotorEnTx(
       }) < discount.compraMinima
     )
       continue
-    const outcome = await applyEvaluatedDiscount(tx, current, discount, audits, o.appliedById, undefined, usedDiscountIds)
+    // hz:433063d4:D18: los renglones de arriba dicen si trae paquete (el lote no agrega ni quita renglones, y la cuenta está bloqueada).
+    const outcome = await applyEvaluatedDiscount(
+      tx,
+      { ...current, items: order.items },
+      discount,
+      audits,
+      o.appliedById,
+      undefined,
+      usedDiscountIds,
+    )
 
     if (outcome.success) {
       applied.push(discount)
@@ -1929,8 +1935,8 @@ export async function applyManualDiscount(
   return prisma.$transaction(async tx => {
     // The remaining base below comes from THIS read, under the canonical Order lock.
     const tenant = await lockDiscountOrder(tx, orderId, venueId)
-    // hz:433063d4:D18: con la cuenta se lee si trae un renglón de paquete (sin él, ninguna lectura más).
-    const order = tenant ? await tx.order.findUnique({ where: { id: orderId, venueId: tenant }, include: { items: CON_PAQUETE } }) : null
+    // hz:433063d4:D18: en la misma consulta de la cuenta se lee si trae un renglón de paquete (sin él, ninguna lectura más).
+    const order = tenant ? await tx.order.findUnique({ where: { id: orderId, venueId: tenant }, include: { _count: CON_PAQUETE } }) : null
     if (!order) return orderNotFound(venueId)
     // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
     // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
@@ -1949,7 +1955,7 @@ export async function applyManualDiscount(
     const subtotal = Number(order.subtotal)
     const alreadyDiscounted = Number(order.discountAmount)
     // hz:433063d4:D18: con un paquete en la cuenta, lo que queda por descontar es a lo más lo que no es paquete (`null` sin paquete).
-    const sinPaquete = order.items?.length ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null
+    const sinPaquete = order._count?.items ? await baseSinPaqueteDeLaCuentaEnTx(tx, orderId) : null
     const remainingDiscountable = libreSinPaquete(Math.round(Math.max(0, subtotal - alreadyDiscounted) * 100) / 100, sinPaquete)
 
     if (remainingDiscountable <= 0) {

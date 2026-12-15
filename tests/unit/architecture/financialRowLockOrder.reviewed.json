@@ -265,7 +265,7 @@
     "src/services/creditPacks/entregaDelFolio.ts#entregarPaquetesSiProcedeEnTx#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
-      "reason": "hz:433063d4:D18: la entrega del folio reentra el candado de la MISMA cuenta que ya tomó el cobro que la saldó (o lo toma primero el barrido nocturno, antes de leer dinero o compras); sólo con un renglón de paquete en un folio, nunca en bucle."
+      "reason": "hz:433063d4:D18: la entrega del folio reentra el candado de la MISMA cuenta que ya tomó el cobro que la saldó o la puerta del folio (`decidirEnElFolio`: «Retirar el paquete» y «El negocio absorbe»), o lo toma primero el barrido nocturno, antes de leer dinero o compras; sólo con un renglón de paquete en un folio, nunca en bucle."
     },
     "src/jobs/playtelecomEventSimReassignment.job.ts#reassignEventSimSales#reassignEventSimSalesForRule": {
       "count": 1,

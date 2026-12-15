@@ -29,7 +29,7 @@ import { canjearPremioEnTx, premiosEnLaCuentaEnTx } from '@/services/wallet/rede
 import { puntosQueSeCanjean, redeemPointsToOrderInTransaction } from '@/services/mobile/loyalty.mobile.service'
 import { comoJson, nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { conservarDescuentoHistorico, sincronizarRepartos } from '@/services/shared/repartoDescuentoTx'
-import { baseDelCanjeDePuntos, baseSinPaqueteDeLaCuentaEnTx } from '@/services/shared/baseSinPaqueteTx'
+import { CON_PAQUETE, baseDelCanjeDePuntos, baseSinPaqueteDeLaCuentaEnTx } from '@/services/shared/baseSinPaqueteTx'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import { computeStoredOrderTotal } from '@/services/shared/orderBalance'
 import { devolverUsoDelDescuentoEnTx } from '@/services/shared/usoDelDescuento'
@@ -209,13 +209,13 @@ async function aplicarCuponEnTx(
       paidAmount: true,
       contratoDePrecio: true,
       status: true,
-      // hz:433063d4:D18: ¿trae paquete? En la misma lectura: sin paquete, el cupón no lee nada más.
-      items: { where: { creditPackId: { not: null } }, select: { id: true }, take: 1 },
+      // hz:433063d4:D18: ¿trae paquete? En esta misma consulta: sin paquete, el cupón no lee nada más.
+      _count: CON_PAQUETE,
     },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
   // Con paquete en el folio, el cupón (su mínimo y su monto) se mide sobre lo que no es paquete.
-  const sinPaquete = order.items?.length ? await baseSinPaqueteDeLaCuentaEnTx(tx, c.orderId) : null
+  const sinPaquete = order._count?.items ? await baseSinPaqueteDeLaCuentaEnTx(tx, c.orderId) : null
   const hoy = Math.round(Math.max(0, Number(order.subtotal) - Number(order.discountAmount)) * 100) / 100
   const queda = sinPaquete === null ? hoy : Math.min(hoy, sinPaquete / 100)
   const cupon = await cuponDeLaVenta(tx, c.venueId, c.codigo, queda, c.customerId)
