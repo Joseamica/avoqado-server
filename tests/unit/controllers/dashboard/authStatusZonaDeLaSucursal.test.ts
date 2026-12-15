@@ -19,6 +19,11 @@ jest.mock('@/services/dashboard/venueRoleConfig.dashboard.service', () => ({
 jest.mock('@/services/master-catalog/masterCatalogAccess.service', () => ({
   resolveMasterCatalogAccess: jest.fn(async () => ({ canRead: false })),
 }))
+// «Ver como» pregunta si quien actúa sigue siendo superadmin: aquí sí lo es (el caso contrario lo fija authStatus.verComo.rolVigente).
+jest.mock('@/services/access/rolVigente', () => ({
+  ...jest.requireActual('@/services/access/rolVigente'),
+  esSuperadminReal: jest.fn(async () => true),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -150,5 +155,32 @@ describe('/auth/status manda la zona horaria de cada sucursal (D4)', () => {
     const payload = await estado()
     expect(zonas(payload.allVenues)).toEqual({ cancun: 'America/Cancun', vacia: 'America/Mexico_City' })
     expect(zonas(payload.user.venues)).toEqual({ cancun: 'America/Cancun', vacia: 'America/Mexico_City' })
+  })
+})
+
+// hz:c2c36bfb:D3: el PIN de cada sucursal sale en la sesión porque «Mi cuenta» lo enseña a su dueña. En «Ver como» la sesión es
+// de OTRA persona: su PIN no debe llegar al navegador de soporte (lo identifica en la terminal) y nada lo registraba.
+describe('/auth/status y el PIN (hz:c2c36bfb:D3)', () => {
+  const conPin = () => {
+    const staff = staffCon('MANAGER', [sucursal('v1', 'America/Mexico_City')])
+    staff.venues[0].pin = '4321' as never
+    return staff
+  }
+
+  it('sesión propia: cada sucursal trae su PIN (regresión: «Mi cuenta» lo usa)', async () => {
+    db.staff.findUnique.mockResolvedValue(conPin())
+    const r = await estado()
+    expect(r.user.venues.find((v: any) => v.id === 'v1').pin).toBe('4321')
+  })
+
+  it('🔴 en «Ver como» el PIN de la persona suplantada NO sale (null)', async () => {
+    ;(jwt.verify as jest.Mock).mockReturnValue({
+      sub: 'staff-1',
+      act: { sub: 'staff-super', role: 'SUPERADMIN', mode: 'user', expiresAt: Math.floor(Date.now() / 1000) + 600, extensionsUsed: 0 },
+    })
+    db.staff.findUnique.mockResolvedValue(conPin())
+    const r = await estado()
+    expect(r.user.venues.find((v: any) => v.id === 'v1').pin).toBeNull()
+    expect(JSON.stringify(r)).not.toContain('4321')
   })
 })
