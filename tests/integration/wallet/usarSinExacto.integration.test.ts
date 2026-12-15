@@ -420,7 +420,9 @@ describe('hz:a029cb6b:D26 · cerrar un cobro con saldo en duda (Postgres real)',
     const antes = await premioDe(c.rewardId)
     const llave = `${SUF}-cerrada`.slice(-60)
 
-    expect(await cerrarCobroConSaldo(venueId, llave)).toBeNull()
+    expect(await cerrarCobroConSaldo(venueId, llave, staffId)).toBeNull()
+    expect(await cerrarCobroConSaldo(venueId, llave, staffId)).toBeNull() // «Reintentar» otra vez: sigue cerrada
+    reiniciarSellosParaPruebas() // Codex r2 #1: el SERVIDOR se reinicia (o contesta otro proceso) entre el cierre y el envío tardío
     await expect(pagarCombo(c, t.codigo, llave)).rejects.toMatchObject({ statusCode: 409, code: 'GIFT_CARD_PAYMENT_CLOSED' })
 
     expect(await saldoDe(t.id)).toBe('1000.00')
@@ -434,7 +436,7 @@ describe('hz:a029cb6b:D26 · cerrar un cobro con saldo en duda (Postgres real)',
     const llave = `${SUF}-ya-cobrada`.slice(-60)
     await pagarCombo(c, t.codigo, llave)
 
-    expect(await cerrarCobroConSaldo(venueId, llave)).toMatchObject({ amount: 100, orderRemaining: 0 })
+    expect(await cerrarCobroConSaldo(venueId, llave, staffId)).toMatchObject({ amount: 100, orderRemaining: 0 })
     expect(await pagarCombo(c, t.codigo, llave)).toMatchObject({ amount: 100, replay: true })
     expect(await saldoDe(t.id)).toBe('900.00')
   })
@@ -446,7 +448,7 @@ describe('hz:a029cb6b:D26 · cerrar un cobro con saldo en duda (Postgres real)',
       const llave = `${SUF}-carrera-${i}`.slice(-60)
       const [cobro, cierre] = await Promise.allSettled([
         pagarCombo(c, t.codigo, llave),
-        new Promise(r => setTimeout(r, i * 15)).then(() => cerrarCobroConSaldo(venueId, llave)),
+        new Promise(r => setTimeout(r, i * 15)).then(() => cerrarCobroConSaldo(venueId, llave, staffId)),
       ])
       if (cierre.status === 'rejected') throw cierre.reason
       const cobrado = cierre.value !== null

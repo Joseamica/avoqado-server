@@ -8336,8 +8336,12 @@ export async function getGiftCardPaymentByKey(venueId: string, idempotencyKey: s
  * quedó CERRADO: no se cobró ni se cobrará aunque el primer envío llegue tarde, y la venta puede volver al carrito. Si ya se cobró,
  * contesta ese cobro, igual que la consulta por llave.
  */
-export async function cerrarCobroConSaldo(venueId: string, idempotencyKey: string): Promise<PayGiftCardBalanceResult | null> {
-  const cerrada = await prisma.$transaction(tx => cerrarLlaveDeCobro(tx, venueId, idempotencyKey), ORDER_LOCK_WAIT_BUDGET)
+export async function cerrarCobroConSaldo(
+  venueId: string,
+  idempotencyKey: string,
+  staffId: string | null,
+): Promise<PayGiftCardBalanceResult | null> {
+  const cerrada = await prisma.$transaction(tx => cerrarLlaveDeCobro(tx, venueId, idempotencyKey, staffId), ORDER_LOCK_WAIT_BUDGET)
   if (cerrada) return null
   const cobro = await getGiftCardPaymentByKey(venueId, idempotencyKey)
   if (!cobro) throw new GiftCardError('IDEMPOTENCY_KEY_REUSED', 'Esta llave ya registró otro cobro.', 409)

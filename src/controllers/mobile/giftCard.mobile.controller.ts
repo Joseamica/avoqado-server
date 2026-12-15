@@ -210,7 +210,7 @@ export async function getPaymentByKey(req: Request, res: Response) {
 
 /** hz:a029cb6b:D26: `closed: true` = no se cobró ni se cobrará con esta llave (aunque el envío llegue tarde). */
 export async function closePaymentByKey(req: Request, res: Response) {
-  const payment = await cerrarCobroConSaldo(req.params.venueId, req.params.idempotencyKey)
+  const payment = await cerrarCobroConSaldo(req.params.venueId, req.params.idempotencyKey, staffDe(req))
   res.json({ success: true, data: payment ? { found: true, closed: false, payment } : { found: false, closed: true } })
 }
 

@@ -7,6 +7,7 @@
  *    se rechazan igual.
  *  - Q91: un rechazo definitivo queda sellado 10 min para esa llave: otro envío en ese lapso recibe el MISMO rechazo, aunque
  *    el saldo haya cambiado.
+ *  - D26 (hz:a029cb6b): un cobro en duda se CIERRA en la base (`cerrarLlaveDeCobro`); cerrado, ningún envío de esa llave cobra.
  *  - Q94: lo que NO se sella (se reintenta con la misma llave) es la tabla del contrato del índice, tal cual.
  *
  * ponytail: el sello es un Map en memoria de UNA instancia (sin Redis, `.claude/rules/una-sola-instancia.md`, punto 10); con varias
@@ -41,6 +42,15 @@ const cobroDeLaLlave = (tx: Prisma.TransactionClient, venueId: string, llave: st
   tx.payment.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: llave } }, select: { id: true } })
 
 /**
+ * hz:a029cb6b:D26: el cierre de una llave vive en la BASE (Codex r2 #1: en memoria se perdía al reiniciar o con dos procesos durante un
+ * despliegue). Una fila de `PosSyncIntent`, que ya es única por negocio y llave; sin vencimiento. No es un intent de la cola sin red.
+ */
+export const TIPO_CIERRE_DE_LLAVE = 'GIFT_PAY_CLOSED'
+const cierreDeLaLlave = (tx: Prisma.TransactionClient, venueId: string, llave: string) =>
+  tx.posSyncIntent.findFirst({ where: { venueId, idempotencyKey: llave, type: TIPO_CIERRE_DE_LLAVE }, select: { id: true } })
+const cobroCerrado = () => new GiftCardError('GIFT_CARD_PAYMENT_CLOSED', 'Este cobro se cerró sin cobrarse. Cobra otra vez.', 409)
+
+/**
  * LO PRIMERO dentro de la `$transaction`: (1) el candado de la llave —un segundo envío espera aquí a que el primero confirme o
  * se deshaga (≤ 15 s, `ORDER_LOCK_WAIT_BUDGET`); orden de candados: llave → Order → sobre → turno—; (2) el cobro de la llave;
  * (3) sin cobro y con sello vigente, el MISMO error sellado; (4) la hora de la base. `clock_timestamp()` y no `now()`: `now()`
@@ -52,6 +62,7 @@ export async function tomarLlaveDeCobro(tx: Prisma.TransactionClient, venueId: s
   if (!previo) {
     const sellado = rechazoSellado(venueId, llave)
     if (sellado) throw sellado
+    if (await cierreDeLaLlave(tx, venueId, llave)) throw cobroCerrado()
   }
   const [reloj] = await tx.$queryRaw<Array<{ ms: bigint }>>`SELECT (extract(epoch from clock_timestamp()) * 1000)::bigint AS ms`
   return { cobroPrevioId: previo?.id ?? null, ahora: new Date(Number(reloj.ms)) }
@@ -79,16 +90,21 @@ export function sellarSiEsDefinitivo(venueId: string, llave: string, err: unknow
 
 /**
  * 🔴 DINERO. hz:a029cb6b:D26: CIERRA la llave de un cobro en duda. Con el candado de la llave (espera al envío que esté a la mitad), si no
- * hay cobro la sella con un rechazo propio: el primer envío, si llega después, ya no cobra. `true` = cerrada; `false` = ya se cobró.
- * Sin esto, «no encontré el cobro» no prueba que no se vaya a cobrar.
- * ponytail: el sello es el mismo Map de una instancia y dura 10 min; un envío vivo no tarda tanto (el cliente corta antes). Si algún día
- * hay varias instancias, la tabla del encabezado.
+ * hay cobro guarda su cierre en la base: el primer envío, si llega después, ya no cobra. `true` = cerrada; `false` = ya se cobró.
+ * Sin esto, «no encontré el cobro» no prueba que no se vaya a cobrar. El candado se suelta al confirmar: quien espera ya ve el cierre.
  */
-export async function cerrarLlaveDeCobro(tx: Prisma.TransactionClient, venueId: string, llave: string): Promise<boolean> {
+export async function cerrarLlaveDeCobro(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  llave: string,
+  staffId: string | null,
+): Promise<boolean> {
   await candadoDeLaLlave(tx, venueId, llave)
   if (await cobroDeLaLlave(tx, venueId, llave)) return false
-  const error = new GiftCardError('GIFT_CARD_PAYMENT_CLOSED', 'Este cobro se cerró sin cobrarse. Cobra otra vez.', 409)
-  sellos.set(claveDe(venueId, llave), { error, venceEn: Date.now() + SELLO_DE_RECHAZO_MS })
+  if (!(await cierreDeLaLlave(tx, venueId, llave)))
+    await tx.posSyncIntent.create({
+      data: { venueId, deviceId: TIPO_CIERRE_DE_LLAVE, staffId, type: TIPO_CIERRE_DE_LLAVE, idempotencyKey: llave, status: 'ACKED' },
+    })
   return true
 }
 

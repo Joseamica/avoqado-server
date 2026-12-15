@@ -442,7 +442,7 @@ describe('recuperar un cobro por su llave (la app murió entre el toque y la res
     expect(cerrada.body).toEqual({ success: true, data: { found: false, closed: true } })
     const cobrada = await request(app).post(`${B}/gift-cards/payments/cobro-0003-abc/close`)
     expect(cobrada.body).toEqual({ success: true, data: { found: true, closed: false, payment: RESULTADO } })
-    expect(cerrarCobroConSaldo).toHaveBeenCalledWith('v1', 'cobro-0003-abc')
+    expect(cerrarCobroConSaldo).toHaveBeenCalledWith('v1', 'cobro-0003-abc', 'staff-1')
   })
 })
 

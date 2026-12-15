@@ -15,6 +15,7 @@ import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import {
   CODIGOS_REINTENTABLES,
   SELLO_DE_RECHAZO_MS,
+  cerrarLlaveDeCobro,
   rechazoSellado,
   reiniciarSellosParaPruebas,
   sellarSiEsDefinitivo,
@@ -154,6 +155,13 @@ describe('tomarLlaveDeCobro (Q91)', () => {
           return pago
         }),
       },
+      posSyncIntent: {
+        findFirst: jest.fn(async (): Promise<{ id: string } | null> => {
+          orden.push('cierre')
+          return null
+        }),
+        create: jest.fn(async () => ({})),
+      },
       $queryRaw: jest.fn(async () => {
         orden.push('reloj')
         return [{ ms: BigInt(RELOJ_DE_LA_BASE) }]
@@ -192,9 +200,31 @@ describe('tomarLlaveDeCobro (Q91)', () => {
     const { tx, orden } = txFalso(null)
     const r = await tomarLlaveDeCobro(tx as any, V, K)
     expect(r).toEqual({ cobroPrevioId: null, ahora: new Date(RELOJ_DE_LA_BASE) })
-    expect(orden).toEqual(['candado', 'payment', 'reloj'])
+    expect(orden).toEqual(['candado', 'payment', 'cierre', 'reloj'])
     const sql = (tx.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray])[0].join('?')
     expect(sql).toContain('clock_timestamp()')
     expect(sql).not.toMatch(/now\(\)/i)
+  })
+
+  it('🔴 hz:a029cb6b:D26: con la llave cerrada en la base ⇒ 409 GIFT_CARD_PAYMENT_CLOSED, aunque la memoria esté vacía', async () => {
+    const { tx } = txFalso(null)
+    tx.posSyncIntent.findFirst.mockResolvedValue({ id: 'cierre-1' })
+    await expect(tomarLlaveDeCobro(tx as any, V, K)).rejects.toMatchObject({ statusCode: 409, code: 'GIFT_CARD_PAYMENT_CLOSED' })
+  })
+
+  it('cerrarLlaveDeCobro: candado → sin cobro ⇒ guarda el cierre una vez; con cobro ⇒ no cierra nada', async () => {
+    const { tx, orden } = txFalso(null)
+    expect(await cerrarLlaveDeCobro(tx as any, V, K, 'staff-1')).toBe(true)
+    expect(orden).toEqual(['candado', 'payment', 'cierre'])
+    expect(tx.posSyncIntent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ venueId: V, idempotencyKey: K, type: 'GIFT_PAY_CLOSED', staffId: 'staff-1' }),
+    })
+    tx.posSyncIntent.findFirst.mockResolvedValue({ id: 'cierre-1' })
+    expect(await cerrarLlaveDeCobro(tx as any, V, K, 'staff-1')).toBe(true)
+    expect(tx.posSyncIntent.create).toHaveBeenCalledTimes(1)
+
+    const pagado = txFalso({ id: 'payment-9' })
+    expect(await cerrarLlaveDeCobro(pagado.tx as any, V, K, 'staff-1')).toBe(false)
+    expect(pagado.tx.posSyncIntent.create).not.toHaveBeenCalled()
   })
 })
