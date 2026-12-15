@@ -384,6 +384,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     canChooseRefundMethod: sePuedeEscogerComoDevolver(cobroParaDevolver),
     // Aditivo (tarjetas de regalo, 1a): la devolución de este cobro regresa al saldo de la tarjeta (las apps 1b lo dicen así).
     refundToGiftCardBalance: isGiftCardTenderKind(payment.tenderType?.systemKind),
+    // Aditivo (hz:d97109a2:D1): la marca de la lista, para que el detalle y la reimpresión digan «Tarjeta de regalo», no «Otro».
+    esSaldoDeTarjeta: isGiftCardTenderKind(payment.tenderType?.systemKind),
     // Aditivo (hz:fa9494ad:D14): por qué este cobro NO se devuelve desde la caja (hoy sólo el anticipo pagado en línea); null = sí.
     refundBlockedReason: isReservationPrepaymentTenderKind(payment.tenderType?.systemKind)
       ? MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
