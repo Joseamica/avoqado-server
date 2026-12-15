@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T03:32:08.976Z",
-  "approvedHash": "de9c7a525c08e7beff1936d6d10c38a509dc6ac81bab5d4d1911182e3a8b6355",
+  "approvedAt": "2026-12-15T04:19:24.797Z",
+  "approvedHash": "9f930c7e22325be03f038926d3a1035d98e025b8ba0081dd5ecb0b8fa86150fc",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -765,7 +765,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "1c0a8a311c55dd506fe9df88d6269777c83b60ffcf30bd7aa8d95ec0ccb4b208",
+      "sha256": "45a5226db2ef427add3771e25eccc8b041182a59515d2bca4daec5e7b6a7f4d2",
       "requiredPermissions": [
         "teams:invite"
       ]
