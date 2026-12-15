@@ -238,7 +238,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/reportes/dia-de-negocio",
@@ -254,7 +254,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/reportes/dia-de-negocio",
@@ -364,7 +364,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -380,7 +380,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -406,7 +406,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -426,7 +426,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -552,11 +552,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/presentation/PayInOutSheet.kt": [
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -888,7 +888,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -1000,7 +1000,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -1612,7 +1612,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -1620,7 +1620,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/domain/EntradaDeTarjetas.kt": [
@@ -1658,7 +1658,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
@@ -1690,7 +1690,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
@@ -2527,6 +2527,16 @@
         "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/CotizacionDelCombo.kt": [
+      {
+        "pagina": "android/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
+        "pagina": "windows/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt": [
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -2534,25 +2544,29 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt": [
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
+        "pagina": "windows/lealtad/aplicar-premio-de-sellos",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt": [
@@ -2562,7 +2576,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/loyalty/domain/SelloDeLaVenta.kt": [
@@ -2764,7 +2778,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -2896,7 +2910,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
@@ -3426,7 +3440,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/cobro/cobrar-en-efectivo",
@@ -3446,7 +3460,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/cobro/cobrar-en-efectivo",
@@ -3510,7 +3524,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
@@ -3530,11 +3544,11 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/CancelacionDeCobro.kt": [
@@ -3547,6 +3561,10 @@
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
       {
+        "pagina": "android/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
+      },
+      {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
         "sourceRef": "cbb8e3620ece246979440e4ddff1691358fb2e17"
       },
@@ -3557,6 +3575,10 @@
       {
         "pagina": "windows/cobro/cobro-sin-confirmar-en-la-terminal",
         "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
+      },
+      {
+        "pagina": "windows/lealtad/premio-dice-agrega-producto",
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -3678,7 +3700,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -3730,7 +3752,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -3800,7 +3822,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/lealtad/sello-que-no-se-sumo",
@@ -3868,7 +3890,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -3876,7 +3898,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/sello-que-no-se-sumo",
@@ -4240,7 +4262,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -4248,11 +4270,11 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/domain/UpsellAcceptor.kt": [
@@ -4332,7 +4354,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4380,7 +4402,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -4388,7 +4410,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/maquina-de-efectivo/cobrar-en-la-maquina-de-efectivo",
@@ -4414,7 +4436,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -4442,7 +4464,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -4514,7 +4536,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -4574,7 +4596,7 @@
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -4582,7 +4604,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -4622,7 +4644,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4646,7 +4668,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -4668,7 +4690,7 @@
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -4676,7 +4698,7 @@
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
-        "sourceRef": "7df5ea3daa28f5a8ff18c1fa72e2bd873becf959"
+        "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/MenuDelAparato.kt": [
@@ -5508,7 +5530,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -5636,7 +5658,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/crear-cliente",
@@ -7094,7 +7116,7 @@
       },
       {
         "pagina": "android/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "android/caja/reimprimir-un-retiro",
@@ -7278,7 +7300,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8158,7 +8180,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8214,7 +8236,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8280,7 +8302,7 @@
       },
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "fe633c73efa5ed25f67b2ae5a29a84bf6acffc6c"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",

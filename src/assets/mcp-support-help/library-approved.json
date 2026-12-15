@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T15:28:10.730Z",
-  "approvedHash": "478228fd31265dbe39c841804a0d6fe1282e95d1665fa9c5d5a82efdb981c633",
+  "approvedAt": "2026-12-15T19:27:28.572Z",
+  "approvedHash": "b3dc8afe4edcbfaa28a63fae3fc333d7422b0fcdb65a3b2d008ed8e5612615e7",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -45,7 +45,7 @@
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "9b5590733a18f6b8417b95ceb7687f15285188920e6b5e8f936a31617dccab87",
+      "sha256": "7488fd9b8d86a4c8a52f624d8083cc244f3dc67d3a5bbbe3ff6e09d87ac429d9",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -257,7 +257,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/premio-dice-agrega-producto": {
-      "sha256": "c65f58f14d3960e58e7f1490cfafb4268e9055a356687b8aa0c8250b949e3bfd",
+      "sha256": "52b72c46834ed6ade002151332a9c5c0d3f79178f34a3ef0310c5959248fadd1",
       "requiredPermissions": [
         "loyalty:read"
       ],
@@ -879,7 +879,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/gestionar-inventario-avanzado": {
-      "sha256": "7c15f14a52bb45828778d50040ce8e2d290b4963ec97b88b03d0acf85ee82ebf",
+      "sha256": "2fdcb316ed76a46c1e25032a5999b4cffcf12fb4e2658209ed52969acb696949",
       "requiredPermissions": [
         "inventory:update"
       ],
@@ -1622,7 +1622,7 @@
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "74bf3f2a70c4c1fad45354abcc2e33e0f58274d5718ce1eaca12c7e376ed7ef0",
+      "sha256": "c129d28873e611f578e8f1d086d540f4da3671f24ea9824a37566a7360924bd8",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1811,7 +1811,15 @@
       "gateKind": "FEATURE"
     },
     "windows/lealtad/aplicar-premio-de-sellos": {
-      "sha256": "163cd0bc58423b66e7cb0523023afa8a9acbbd884ca76e47c4017726ed6d5439",
+      "sha256": "116d4b8d72bf87df1bcb2dec8a5a49e886e68ee76ffeb19ebcaa05b955b4b433",
+      "requiredPermissions": [
+        "loyalty:read"
+      ],
+      "featureCode": "LOYALTY_PROGRAM",
+      "gateKind": "FEATURE"
+    },
+    "windows/lealtad/premio-dice-agrega-producto": {
+      "sha256": "9bf250b0a78fb612b2c2ff310eb7ccf2eaee1ffd437e4af12ff5a27a59e3b932",
       "requiredPermissions": [
         "loyalty:read"
       ],
