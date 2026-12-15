@@ -361,7 +361,24 @@
       "Vuelta 1 (av-db-25): Order cmwmkq4dg00yowaydcp7c8bxv — Mesa M1; Payment cmwml1jj80113waydtkhpn2yc — $90.00 con tarjeta; 4 intents rechazados (STALE_DEVICE_SEQUENCE), sin pago",
       "Vuelta 2 (base desechable, ya apagada): Order cmwms1qpx0068wawoy7qilry8 — Mesa M5, 2 Coca-Cola; Payments cmwms7njf006fwawoakwddkyk ($25 + $5 propina) y cmwms9v6v006ywawo2z1jwhaz ($25 + $5 propina), en efectivo"
     ],
-    "nota": "Vuelta 1 (av-db-25): *Pagar*, *Cómo dividir el cobro* con *Cuenta completa*, *Monto personalizado*, *Partes iguales* (*Dividir entre*, *Cobrando*) y *Por artículo* (*Efectivo no disponible*), *Propina (opcional)*; con *Tarjeta* cobró $90 sin sumar la propina escrita. El efectivo lo rechazó H1 (STALE_DEVICE_SEQUENCE). Vuelta 2: copia nueva contra el segundo servidor de QA (base nueva, sin secuencia previa del serial; la terminal se activó con su código y se prendió *Modo Restaurante*): Mesa M5 con 2 Coca-Cola → *Enviar ronda* → *Pagar · $50.00* → *Partes iguales* (2) con *Propina (opcional)* $5 → *Efectivo $25.00* → «Cobro registrado» (Cobrado $25, Propina $5) → *Cerrar* → «Restante $25.00» → *Cuenta completa* → *Efectivo* → «Cobro registrado» → *Cerrar* y la mesa queda libre. OJO (hallazgo H6): *Propina (opcional)* se quedó escrita después del primer cobro y el segundo también sumó $5 de propina; el servidor guardó $10 de propina en la cuenta."
+    "nota": "Vuelta 1 (av-db-25): *Pagar*, *Cómo dividir el cobro* con *Cuenta completa*, *Monto personalizado*, *Partes iguales* (*Dividir entre*, *Cobrando*) y *Por artículo* (*Efectivo no disponible*), *Propina (opcional)*; con *Tarjeta* cobró $90 sin sumar la propina escrita. El efectivo lo rechazó H1 (STALE_DEVICE_SEQUENCE). Vuelta 2: copia nueva contra el segundo servidor de QA (base nueva, sin secuencia previa del serial; la terminal se activó con su código y se prendió *Modo Restaurante*): Mesa M5 con 2 Coca-Cola → *Enviar ronda* → *Pagar · $50.00* → *Partes iguales* (2) con *Propina (opcional)* $5 → *Efectivo $25.00* → «Cobro registrado» (Cobrado $25, Propina $5) → *Cerrar* → «Restante $25.00» → *Cuenta completa* → *Efectivo* → «Cobro registrado» → *Cerrar* y la mesa queda libre. OJO (hallazgo H6): *Propina (opcional)* se quedó escrita después del primer cobro y el segundo también sumó $5 de propina; el servidor guardó $10 de propina en la cuenta.",
+    "repaso": {
+      "fecha": "2026-12-15",
+      "que": "«Tarjeta» en un toque, la cuenta que cambia o ya se cobró, servidor colgado, sin red, «Por artículo», y la mezcla de divisiones que no se registra (hz:59bd10f3:D1)",
+      "aparatos": [
+        {
+          "aparato": "PAX A910S",
+          "version": "2.24.1-sandbox, copia .sandbox.d2b2",
+          "apkSha256": "de560c667e11240c56a5c48fd02e1518fa2828dc81b5498af73cf2ee5353cbe9"
+        },
+        {
+          "aparato": "Nexgo N86",
+          "version": "2.24.1-nexgo, copia .sandbox.d2b2",
+          "apkSha256": "2e898c03c2dffee7420f239848a691d95f80d91b5fe2cbb65c767d2fac5f03d8"
+        }
+      ],
+      "reporte": "docs/audit/2026-12-15-mesas-tpv-tarjeta-directa/full-testing/report.md"
+    }
   },
   "codex": {
     "lote": 5,
