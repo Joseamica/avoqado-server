@@ -4819,8 +4819,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt": [
       {
+        "pagina": "android/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
+      },
+      {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
         "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+      },
+      {
+        "pagina": "windows/impresoras/agregar-y-probar-impresora",
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4864,11 +4872,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
@@ -4910,11 +4918,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/PrinterModels.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
@@ -4924,7 +4932,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -4934,21 +4942,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterSettingsSheet.kt": [
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/receiptlayout/ReceiptLayoutInterpreter.kt": [
@@ -5500,7 +5508,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
@@ -5624,7 +5632,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -5740,7 +5748,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5748,7 +5756,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDeAjustes.kt": [
@@ -5762,7 +5770,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/ayuda/ajustes-de-este-aparato",
@@ -5774,7 +5782,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -5804,7 +5812,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -5828,7 +5836,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -5882,7 +5890,7 @@
       },
       {
         "pagina": "android/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/clientes/pantalla-del-cliente",
@@ -5890,7 +5898,7 @@
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/personal/registrar-huellas",
@@ -7994,7 +8002,7 @@
     "avoqado-android:desktop/plataforma/src/main/java/android/bluetooth/BluetoothAdapter.java": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:desktop/plataforma/src/main/java/android/content/pm/PackageInfo.java": [
@@ -8332,7 +8340,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/giftcards/presentation/CompartirLiga.kt": [
@@ -8360,13 +8368,13 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/SunmiInnerPrinter.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/printing/data/UsbPrinterManager.kt": [
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
@@ -8508,7 +8516,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -8602,7 +8610,7 @@
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -8710,6 +8718,10 @@
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt": [
+      {
+        "pagina": "tpv/caja/abrir-y-cerrar-caja",
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
+      },
       {
         "pagina": "tpv/cobro/cobrar-sin-internet",
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
@@ -9452,7 +9464,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -9462,10 +9474,14 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CajaLocalPresentation.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt": [
+      {
+        "pagina": "tpv/caja/abrir-y-cerrar-caja",
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
+      },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
         "sourceRef": "81cc9983b24beb0bcdb85c907a361d3806383999"
@@ -9474,13 +9490,13 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftDialogs.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -9490,7 +9506,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
@@ -9808,7 +9824,7 @@
     "avoqado-tpv:avoqado-server/src/routes/tpv.routes.ts": [
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja",
-        "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449"
+        "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5"
       },
       {
         "pagina": "tpv/caja/abrir-y-cerrar-caja-anterior",
