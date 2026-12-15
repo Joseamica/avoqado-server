@@ -253,7 +253,7 @@
       "linea": 394
     },
     {
-      "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; «Por pagar» es el saldo del SERVIDOR",
+      "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
       "linea": 3676
     }
