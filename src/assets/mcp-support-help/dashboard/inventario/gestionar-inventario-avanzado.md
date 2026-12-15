@@ -71,6 +71,16 @@ keywords:
   - Editar tarifas no deja cambiar el IVA
   - no encuentro añadir impuesto en la orden
   - IVA estimado y total estimado de la orden
+  - pesar en báscula
+  - recibir pesando
+  - empaque vacío
+  - el cartón de la caja
+  - la báscula da menos que la nota
+  - la báscula da más que la nota
+  - se paga lo que dice la nota
+  - pedí cajas y me cobran por kilo
+  - no deja recibir de más
+  - no puedo pesar este renglón
   - la orden se quedó parcial
   - ya no llega lo que falta
   - el proveedor ya no va a mandar el resto
@@ -189,6 +199,42 @@ Orden Mínima de este proveedor». Si necesitas el insumo antes de juntar el mí
 El resultado del correo sólo cambia el aviso del correo. Para cancelar la compra, abre el pedido y toca **Cancelar pedido**.
 Si cancelas una automática confirmada, el diálogo dice «Si el proveedor ya recibió este pedido, avísale que lo cancelaste.» y
 «Su importe sigue contando para el tope del día en que se confirmó.» Cada día tiene su propio tope. También puedes hacer una compra manual.
+
+## Recibir pesando en báscula
+
+Sirve cuando el proveedor cobra por kilo (huevo, carne, fruta). Primero, en **Inventario > Ingredientes**, abre el insumo (tres puntos,
+**Editar**) y en **Presentaciones de compra y salida**, en la que compras (por ejemplo **Caja**), escribe **Empaque vacío**: lo que pesa
+el empaque solo (el cartón de la caja). Toca **Guardar presentaciones**, ahí mismo; el **Guardar** de arriba no guarda las
+presentaciones.
+
+1. Abre la orden en **Inventario > Órdenes de compra** y toca **Recibir** en el renglón.
+2. Toca **Pesar en báscula**. Si la orden va en cajas, escribe **Cuántas llegaron (Caja)**.
+3. Escribe lo que marca la báscula. Si pesas en partes, toca **Otra pesada**: se suman. Una que se quede en blanco se escribe o se
+   quita con la ✕.
+4. Revisa **Cartón total**, lo que pesa TODO el cartón. En cajas sale ya calculado («50 × 2 kilogramos por Caja, del ingrediente»);
+   corrígelo si hace falta. En un renglón en kilos escríbelo, o pon 0 si vino sin empaque.
+5. Escribe **Lo que dice la nota del proveedor**. En cajas es obligatoria; en kilos, opcional.
+6. La ventana dice cuántos kilos entran. Toca **Usar** (o **No pesar** para cerrar la báscula) y luego **Guardar**.
+
+Entra lo menor entre la nota y la báscula menos el cartón: lo que le pagas al proveedor. Si la báscula da más que la nota, lo de más no
+se paga ni entra; si da menos, se descuenta de la nota.
+
+Si la orden va **en cajas**, las cajas son las que cuentan para la orden y los kilos para el inventario y el dinero: entran los kilos
+pesados, no el estimado. Si llegaron todas las cajas, la orden queda **Recibida** aunque pesen menos. Si llegan menos cajas, las demás
+quedan pendientes; si ya no van a llegar, usa **Cerrar lo que falta** (abajo).
+
+- **Cartón total** sale en blanco: la presentación no tiene **Empaque vacío**, o cambió de contenido después de que hiciste la orden.
+  Escríbelo a mano.
+- Si cambias cuántas cajas llegaron, el cartón se vuelve a calcular: si lo habías corregido, corrígelo otra vez.
+- «Son más de las que faltan por recibir»: la orden no deja recibir de más. Si de verdad llegaron, corrige la orden.
+- **Recibir todo** no cambia lo que ya pesaste; si a ese renglón todavía le faltan, te lo dice y lo demás queda pendiente.
+- Al guardar, «Orden recibida exitosamente» sale sólo si ya no falta nada; si falta algo, sale «Recepción guardada. La orden todavía
+  tiene renglones por recibir.»; en lo demás, «Recepción guardada.»
+- «Este renglón ya tiene capturas de otra forma»: en un mismo renglón captura todo pesado o todo a mano. Toca **Deshacer** en el
+  renglón y vuelve a capturar.
+- Si no ves **Pesar en báscula**, el insumo no es por peso, el renglón está en una presentación sin equivalencia en kilos o su
+  equivalencia tiene tantos decimales que lo pedido no cabe en 3.
+- Desde la tablet las cajas se reciben sin pesar, al peso estimado de la orden.
 
 ## Cerrar lo que falta de una orden
 
