@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1cbd1b368daba63780a1cfc24ceb5a89752f9322",
+  "sourceRef": "df0e5e22e7e4ddda94e20d3ec1e3ed709be36dff",
   "version": "main",
   "pasos": [
     {
@@ -103,7 +103,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 656,
+      "linea": 661,
       "cita": "<Label>{t('services.form.categoryLabel')} *</Label>"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 684,
+      "linea": 689,
       "cita": "createNewLabel={term => `${term} (${t('services.form.createCategory', { defaultValue: 'Crear categoría' })})`}"
     },
     {
@@ -243,7 +243,7 @@
     {
       "ruta": "Antes: la opción sale cuando lo escrito no coincide con una categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 678
+      "linea": 683
     },
     {
       "ruta": "Problema: regla del nombre",
@@ -268,7 +268,7 @@
     {
       "ruta": "Problema: regla de la categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 660
+      "linea": 665
     },
     {
       "ruta": "Problema: texto de la categoría",
@@ -318,7 +318,7 @@
     {
       "ruta": "D5: al apagarlo, aviso de paquetes que dejan de venderse",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 594
+      "linea": 595
     },
     {
       "ruta": "D5: sólo cuenta los paquetes que hoy se venden",
