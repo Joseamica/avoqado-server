@@ -43,6 +43,10 @@ import { issueRefund, writeRefundInTx, type CobroBloqueado, type IssueRefundInpu
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { CREDIT_PACK_UNBACKED, llaveDelCasoDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import type { TxConReintento } from '@/utils/serializableRetry'
+import { issuePosRefund } from '@/services/storeCredit/storeCreditRefund.service'
+import * as libretaDeSaldos from '@/services/giftCards/giftCardLedger'
+import * as cajaDeLaGaveta from '@/services/shared/cashDrawerPosting'
+import * as turnos from '@/services/shared/paymentShiftClaim'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
 
 const express = require('express') as typeof import('express')
@@ -68,6 +72,7 @@ let organizationId = ''
 let staffId = ''
 let clienta = ''
 let packId = ''
+let yogaId = ''
 let shakeId = ''
 let pesasId = ''
 let promocionId = ''
@@ -84,10 +89,10 @@ beforeAll(async () => {
     prisma.product.create({ data: { venueId, sku: `${sku}-${cuid()}`, name, categoryId: categoria.id, price: D(price), ...extra } })
   shakeId = (await producto('SH', 'Shake', 100)).id
   pesasId = (await producto('PE', 'Pesas', 1000)).id
-  const yoga = (await producto('YO', 'Yoga', 200, { type: 'CLASS' })).id
+  yogaId = (await producto('YO', 'Yoga', 200, { type: 'CLASS' })).id
   packId = (
     await prisma.creditPack.create({
-      data: { venueId, name: '10 clases', price: D(1000), validityDays: 30, items: { create: [{ productId: yoga, quantity: 10 }] } },
+      data: { venueId, name: '10 clases', price: D(1000), validityDays: 30, items: { create: [{ productId: yogaId, quantity: 10 }] } },
     })
   ).id
   promocionId = (
@@ -620,6 +625,137 @@ describe('el contrato de la puerta (paquete, dePuerta, sinRecalcularPaquete)', (
     const segundo = await directo(f, { salesRefundCents: 1000, refundedItems: pk(1000), dePuerta: true })
     expect((await prisma.payment.findUniqueOrThrow({ where: { id: segundo.refundPaymentId } })).processorData).toMatchObject({
       refundedItems: [{ orderItemId: f.paquete, quantity: 0, amountCents: 1000 }],
+    })
+  })
+
+  /** Una clienta con su sobre de saldo a favor ya abierto: nace de devolverle $100 de otro folio sin paquete. */
+  async function clientaConSobre() {
+    const customerId = (
+      await prisma.customer.create({
+        data: { venueId, firstName: 'Eva', lastName: 'Prueba', phone: `55${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}` },
+      })
+    ).id
+    const otra = await folio({ paquete: false })
+    await issuePosRefund({
+      venueId,
+      paymentId: otra.cobros[0],
+      amount: 10000,
+      reason: 'RETURNED_GOODS',
+      staffId,
+      refundMethod: 'STORE_CREDIT',
+      customerId,
+      idempotencyKey: `abre-sobre-${randomUUID().slice(0, 12)}`,
+    })
+    return { customerId, sobre: await prisma.giftCard.findFirstOrThrow({ where: { venueId, customerId } }) }
+  }
+
+  it.each([
+    ['bloqueado', { status: 'BLOCKED' as const }, 'STORE_CREDIT_CARD_BLOCKED'],
+    ['que pasaría de su tope', { balance: D(9900) }, 'STORE_CREDIT_OVER_CAP'],
+  ])('a saldo a favor con el sobre %s → no queda nada: ni asiento, ni clase retirada, ni llave', async (_caso, data, code) => {
+    const { customerId, sobre } = await clientaConSobre()
+    await prisma.giftCard.update({ where: { id: sobre.id }, data })
+    const f = await folio()
+    const compra = await compraDe(f)
+    await prisma.creditItemBalance.create({
+      data: { creditPackPurchaseId: compra.id, productId: yogaId, originalQuantity: 10, remainingQuantity: 10 },
+    })
+    const llave = `puerta-${randomUUID()}`
+    // El gancho retira de verdad (clases y compra) y termina bien: lo que falla es el abono, que va DESPUÉS del asiento.
+    const gancho = jest.fn(async (tx: Prisma.TransactionClient) => {
+      await tx.creditItemBalance.updateMany({ where: { creditPackPurchaseId: compra.id }, data: { remainingQuantity: 0 } })
+      await tx.creditPackPurchase.update({ where: { id: compra.id }, data: { status: 'REFUNDED' } })
+    })
+
+    await expect(
+      issuePosRefund({
+        venueId,
+        paymentId: f.cobros[0],
+        reason: 'RETURNED_GOODS',
+        staffId,
+        refundMethod: 'STORE_CREDIT',
+        customerId,
+        idempotencyKey: llave,
+        paquete: { orderItemId: f.paquete!, amountCents: 70000, devolucionesDelFolioVistas: [], bajoCandado: gancho },
+      }),
+    ).rejects.toMatchObject({ code })
+
+    expect(gancho).toHaveBeenCalledTimes(1)
+    expect(await reembolsos(f)).toHaveLength(0)
+    expect(await prisma.payment.findFirst({ where: { venueId, idempotencyKey: llave } })).toBeNull()
+    expect((await compraDe(f)).status).toBe('ACTIVE')
+    expect(await prisma.creditItemBalance.findFirstOrThrow({ where: { creditPackPurchaseId: compra.id } })).toMatchObject({
+      remainingQuantity: 10,
+    })
+    const cobro = await prisma.payment.findUniqueOrThrow({ where: { id: f.cobros[0] } })
+    expect((cobro.processorData as Record<string, unknown> | null)?.refundedAmountCents).toBeUndefined()
+    expect(await prisma.giftCardActivity.count({ where: { giftCardId: sobre.id } })).toBe(1)
+  })
+
+  describe('el lugar del gancho: después del sobre y de la gaveta, antes del turno', () => {
+    afterEach(() => jest.restoreAllMocks())
+
+    /** Anota en qué orden corren las funciones REALES: el sobre y la gaveta cuando ya se tomaron; el turno, cuando se va a pedir. */
+    function espiarElOrden() {
+      const orden: string[] = []
+      const { prepararSobreDeSaldoAFavorEnTx } = libretaDeSaldos
+      const { cajaParaDevolverEnTx } = cajaDeLaGaveta
+      const { claimShiftForRefund } = turnos
+      jest.spyOn(libretaDeSaldos, 'prepararSobreDeSaldoAFavorEnTx').mockImplementation(async (...a) => {
+        const sobre = await prepararSobreDeSaldoAFavorEnTx(...a)
+        orden.push('sobre')
+        return sobre
+      })
+      jest.spyOn(cajaDeLaGaveta, 'cajaParaDevolverEnTx').mockImplementation(async (...a) => {
+        const caja = await cajaParaDevolverEnTx(...a)
+        orden.push('gaveta')
+        return caja
+      })
+      jest.spyOn(turnos, 'claimShiftForRefund').mockImplementation((...a) => {
+        orden.push('turno')
+        return claimShiftForRefund(...a)
+      })
+      return { orden, gancho: jest.fn(async () => void orden.push('gancho')) }
+    }
+
+    it('a saldo a favor: sobre → gancho → turno', async () => {
+      const { customerId } = await clientaConSobre()
+      const f = await folio()
+      const { orden, gancho } = espiarElOrden()
+
+      await issuePosRefund({
+        venueId,
+        paymentId: f.cobros[0],
+        reason: 'RETURNED_GOODS',
+        staffId,
+        refundMethod: 'STORE_CREDIT',
+        customerId,
+        idempotencyKey: `puerta-${randomUUID()}`,
+        paquete: { orderItemId: f.paquete!, amountCents: 70000, devolucionesDelFolioVistas: [], bajoCandado: gancho },
+      })
+
+      expect(orden).toEqual(['sobre', 'gancho', 'turno'])
+    })
+
+    it('una venta de la máquina de efectivo, que sale de la gaveta: gaveta → gancho → turno', async () => {
+      const f = await folio()
+      await prisma.payment.update({
+        where: { id: f.cobros[0] },
+        data: { method: 'CASH', source: 'POS', fundsFlow: 'EXTERNAL_RECORDED', merchantAccountId: null, cashMachineRef: 'QP-TOPE-1' },
+      })
+      const caja = await prisma.cashDrawerSession.create({
+        data: { venueId, openedByStaffId: staffId, openedByName: 'Caja', startingAmount: D(2000) },
+      })
+      const { orden, gancho } = espiarElOrden()
+      try {
+        await puerta(f, 70000, { gancho })
+      } finally {
+        await prisma.cashDrawerSession.update({ where: { id: caja.id }, data: { status: 'CLOSED' } })
+      }
+
+      expect(orden).toEqual(['gaveta', 'gancho', 'turno'])
+      const salidas = await prisma.cashDrawerEvent.findMany({ where: { sessionId: caja.id, type: 'PAY_OUT' }, take: 5 })
+      expect(salidas.map(e => cents(e.amount))).toEqual([70000])
     })
   })
 })
