@@ -288,11 +288,6 @@ export interface OpcionesDelCanje {
    * viene, el premio de HOY tiene que ser ese combo; si no coincide (o hoy es de una parte), `STAMP_REWARD_CHANGED`.
    */
   generacionEsperada?: Date
-  /**
-   * Codex rumbo A código r1 #2: el dinero entró POR FUERA de la caja: no se revisa que las partes dejadas («Usar sin …») de verdad falten
-   * (S4). Sólo lo pasa el alta de mostrador sin el total de D7, con combo, fuera de la cola y con `stampRewardPaidOutside`.
-   */
-  sinRevisarFaltantes?: boolean
 }
 
 export interface RedeemStampRewardOptions extends OpcionesDelCanje {
@@ -452,7 +447,7 @@ async function calcularElCanjeEnTx(tx: TxConReintento, venueId: string, orderId:
   const { descuento: calculo, base, cuenta } = await calcularDescuento(tx, venueId, order, reward, modo, restantes)
   if ('ilegible' in calculo) logger.error('Premio de sellos con partes ilegibles: no se canjea', { venueId, rewardId })
   const { discountAmount, renglonPremiadoId, pesos } = montoDelCanje(calculo, base)
-  if (restantes && !opciones.sinRevisarFaltantes) revisarQueFaltanEsas(base, reward, cuenta, partesSinUsarDe(opciones.origen) ?? [])
+  if (restantes) revisarQueFaltanEsas(base, reward, cuenta, partesSinUsarDe(opciones.origen) ?? [])
   // 🔴 Codex código r1 · H2: quien canjea ya cobró (o enseñó) un monto. Si la cuenta cambió entre su cálculo y este canje, el premio
   // NO se quema por otro número: la caja confirmaría un saldo que ya no cuadra y la cuenta quedaría debiendo la diferencia. Va antes
   // de escribir nada; la caja relee `discount` y vuelve a pedir el cobro.

@@ -106,13 +106,16 @@ export async function selectSections(client: OpenAI, input: SelectionInput, pric
 }
 /** Advertencias de permisos, plan y activación de una guía; las comparten la guía literal y la respuesta redactada. */
 export function supportWarnings(
-  s: Pick<VerifiedSection, 'requiredPermissions' | 'featureCode' | 'activationKey'>,
+  s: Pick<VerifiedSection, 'requiredPermissions' | 'anyPermissions' | 'featureCode' | 'activationKey'>,
   access: HelpAccess | null,
 ): string {
   if (!access) return 'Ayuda pública: tus permisos y funciones pueden variar.'
+  // access.permissions ya viene resuelta (getUserAccess): expandirla otra vez regala permisos que el panel niega.
+  const tiene = (p: string) => permissionListGrants(access.permissions, p)
+  // hz:a3cf9914:D31 (Codex r15 #5): requiredPermissions, todos; anyPermissions, al menos uno.
+  const faltaPermiso = s.requiredPermissions.some(p => !tiene(p)) || (!!s.anyPermissions?.length && !s.anyPermissions.some(tiene))
   return [
-    // access.permissions ya viene resuelta (getUserAccess): expandirla otra vez regala permisos que el panel niega.
-    s.requiredPermissions.some(p => !permissionListGrants(access.permissions, p)) ? 'Para realizarlo, pide acceso a tu administrador.' : '',
+    faltaPermiso ? 'Para realizarlo, pide acceso a tu administrador.' : '',
     s.featureCode && !access.features[s.featureCode]?.included ? 'Esta función no está incluida en tu plan; consúltalo en el panel.' : '',
     s.activationKey && !access.activations[s.activationKey] ? 'Esta función está apagada; revísala con tu administrador en el panel.' : '',
   ]
@@ -153,12 +156,16 @@ export function composeVerifiedGuides(
  */
 export function withSupportLink(
   body: string,
-  guides: Pick<VerifiedSection, 'requiredPermissions'>[],
+  guides: Pick<VerifiedSection, 'requiredPermissions' | 'anyPermissions'>[],
   access: HelpAccess | null,
   cap: number,
 ): string {
   const withLink = `${body}\n\n${SUPPORT_LINK}`
-  const invite = isSupportFreeTextEnabled() && !access && guides.some(s => s.requiredPermissions.length > 0) && withLink.length <= cap
+  const invite =
+    isSupportFreeTextEnabled() &&
+    !access &&
+    guides.some(s => s.requiredPermissions.length > 0 || !!s.anyPermissions?.length) &&
+    withLink.length <= cap
   return invite ? withLink : body
 }
 export function composeSupportAnswer(sections: VerifiedSection[], access: HelpAccess | null, notice = ''): string {

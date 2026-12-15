@@ -168,8 +168,6 @@ export async function payNewOrder(req: Request, res: Response) {
   const data = await conPermisoDelDescuentoDeCuenta(req, res, puedePedirDescuentoDeCuenta(lectura.input), cuenta =>
     payGiftCardOnNewOrder(venueId, {
       ...lectura.input,
-      // Codex rumbo A código r1 #2: el saldo se cobra aquí mismo; la marca «cobrado por fuera» no aplica.
-      stampRewardPaidOutside: undefined,
       ...deLaSesion,
       ...credencialDelDescuentoDeCuenta(req, cuenta),
       idempotencyKey,

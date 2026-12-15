@@ -38,6 +38,7 @@ import {
   cerrarCobroConSaldo,
   cotizarComboEnVentaNueva,
   createOrderWithItems,
+  payGiftCardBalanceOnOrder,
   payGiftCardOnNewOrder,
 } from '@/services/mobile/order.mobile.service'
 import { crearNegocioDePrueba, limpiarNegocioDePrueba } from '../giftCards/sembrarTarjetasDeRegalo'
@@ -313,88 +314,104 @@ describe('hz:a029cb6b:D26 · combo con tarjeta de regalo y un extra que subió c
 })
 
 /**
- * Codex rumbo A código r1 #2: el dinero ya entró POR FUERA de la caja («Ya pagó de otra forma» o un tipo de pago sin cajón) y la caja
- * marca `stampRewardPaidOutside`. Sin el total de D7, en efectivo exacto: el canje respeta «Usar sin Café» aunque el Café esté en la
- * venta (S4 no aplica: la clienta ya pagó lo que vio). La marca no afloja D7 ni la cola sin red.
+ * Dirección B (15-dic, hz:ca384958:D3): «Ya pagó de otra forma» (o un tipo de pago sin cajón) con un combo. La caja manda el total de D7,
+ * igual que en efectivo: si el SERVIDOR calcula otro, no nace nada y el premio queda intacto; la cajera, con la clienta enfrente, vuelve a
+ * cobrar. Viaja como CASH, con lo recibido igual al total que vio la clienta y el redondeo apagado.
  */
-describe('Codex rumbo A código r1 #2 · «Usar sin …» con el dinero cobrado por fuera (Postgres real)', () => {
-  /** Pan + Café + Jugo = $200; «sin Café» regala el Pan ($60) ⇒ $140, en efectivo exacto. */
-  const porFuera = (c: { rewardId: string; version: string }, llave: string, extra: Record<string, unknown> = {}) => ({
+describe('Dirección B · combo con el dinero cobrado por fuera (Postgres real)', () => {
+  /** Pan + Café + Jugo = $200; el combo completo regala $100 ⇒ la clienta debe $100. */
+  const porFuera = (c: { rewardId: string; version: string }, llave: string, totalCents: number, extra: Record<string, unknown> = {}) => ({
     ...usarSinCafe(c, [panId, cafeId, jugoId]),
+    stampRewardSkipParts: undefined,
+    stampRewardExpectedDiscount: 10000,
     externalId: llave,
     metodoDePago: 'CASH',
-    stampRewardCash: { receivedCents: 14000, tipCents: 0, roundingMode: 'OFF' },
-    stampRewardPaidOutside: true,
+    stampRewardCash: { receivedCents: totalCents, tipCents: 0, roundingMode: 'OFF' },
+    stampRewardExpectedTotal: totalCents,
     ...extra,
   })
   const filaDelPremio = (orderId: string) =>
     prisma.orderDiscount.findMany({ where: { orderId }, select: { name: true, amount: true }, take: 5 })
 
-  it('(a) con la marca: el Café está y la venta nace con el premio «(sin Café)» por el importe confirmado', async () => {
+  it('con el total que vio la clienta, la venta nace con el premio y debe justo lo que pagó', async () => {
     const c = await combo()
-    const r: any = await createOrderWithItems(venueId, porFuera(c, `${SUF}-fuera-a`) as never)
+    const r: any = await createOrderWithItems(venueId, porFuera(c, `${SUF}-fuera-a`, 10000) as never)
 
-    expect(r.stampReward).toMatchObject({ applied: true, amountDueCents: 14000 })
-    expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
-    const filas = await filaDelPremio(r.id)
-    expect(filas.map(f => ({ name: f.name, amount: f.amount.toFixed(2) }))).toEqual([{ name: 'Pan y café (sin Café)', amount: '60.00' }])
-  })
-
-  it('🔴 dirección A (e): con la marca y lo declarado MENOR que lo que debe, la venta nace igual (el dinero ya entró); sin la marca, 409', async () => {
-    // Combo completo: Pan + Café + Jugo = $200, regala $100 ⇒ debe $100; la caja declaró $90.
-    const completo = (c: { rewardId: string; version: string }, llave: string, extra: Record<string, unknown> = {}) =>
-      porFuera(c, llave, {
-        stampRewardSkipParts: undefined,
-        stampRewardExpectedDiscount: 10000,
-        stampRewardCash: { receivedCents: 9000, tipCents: 0, roundingMode: 'OFF' },
-        ...extra,
-      })
-    const c = await combo()
-    const r: any = await createOrderWithItems(venueId, completo(c, `${SUF}-fuera-e`) as never)
     expect(r.stampReward).toMatchObject({ applied: true, amountDueCents: 10000 })
     expect((await premioDe(c.rewardId)).status).toBe('REDEEMED')
-
-    const otro = await combo()
-    const antes = await premioDe(otro.rewardId)
-    const llave = `${SUF}-fuera-e2`
-    const error = await createOrderWithItems(venueId, completo(otro, llave, { stampRewardPaidOutside: undefined }) as never).catch(e => e)
-    expect(error).toMatchObject({ statusCode: 409, code: 'STAMP_COMBO_CASH_SHORT' })
-    expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
-    expect(await premioDe(otro.rewardId)).toEqual(antes)
+    expect((await filaDelPremio(r.id)).map(f => f.amount.toFixed(2))).toEqual(['100.00'])
   })
 
-  it('(b) el mismo cuerpo SIN la marca: como hoy, la venta nace sin el combo y con su motivo; el premio intacto', async () => {
-    const c = await combo()
-    const antes = await premioDe(c.rewardId)
-    const r: any = await createOrderWithItems(venueId, porFuera(c, `${SUF}-fuera-b`, { stampRewardPaidOutside: undefined }) as never)
+  it.each([
+    ['subió', 9000],
+    ['bajó', 11000],
+  ])(
+    '🔴 el total %s mientras la clienta pagaba ⇒ 409 ORDER_TOTAL_CHANGED: no nace nada y el premio queda intacto',
+    async (_que, pagado) => {
+      const c = await combo()
+      const antes = await premioDe(c.rewardId)
+      const llave = `${SUF}-fuera-b${pagado}`
 
-    expect(r.stampReward).toMatchObject({ applied: false, code: 'STAMP_REWARD_AMOUNT_CHANGED' })
-    expect(await premioDe(c.rewardId)).toEqual(antes)
-    expect(await filaDelPremio(r.id)).toEqual([])
-  })
+      await expect(createOrderWithItems(venueId, porFuera(c, llave, pagado as number) as never)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ORDER_TOTAL_CHANGED',
+      })
+      expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
+      expect(await premioDe(c.rewardId)).toEqual(antes)
 
-  it('(c) la marca con el total de D7: S4 sigue y da el 409 sin venta; el premio intacto', async () => {
+      // El segundo «Cobrar», ya con el total de hoy, crea UNA venta con su premio.
+      const r: any = await createOrderWithItems(venueId, porFuera(c, llave, 10000) as never)
+      expect(r.stampReward).toMatchObject({ applied: true, amountDueCents: 10000 })
+      expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(1)
+    },
+  )
+
+  it('🔴 «sin Café» con el Café en la venta ⇒ 409 sin venta; el premio intacto', async () => {
     const c = await combo()
     const antes = await premioDe(c.rewardId)
     const llave = `${SUF}-fuera-c`
 
-    const error = await createOrderWithItems(
-      venueId,
-      porFuera(c, llave, { metodoDePago: 'CARD', stampRewardCash: undefined, stampRewardExpectedTotal: 14000 }) as never,
-    ).catch(e => e)
-
-    expect(error).toMatchObject({ statusCode: 409 })
+    await expect(
+      createOrderWithItems(
+        venueId,
+        porFuera(c, llave, 14000, { stampRewardSkipParts: [{ productId: cafeId }], stampRewardExpectedDiscount: 6000 }) as never,
+      ),
+    ).rejects.toMatchObject({ statusCode: 409 })
     expect(await prisma.order.count({ where: { venueId, externalId: llave } })).toBe(0)
     expect(await premioDe(c.rewardId)).toEqual(antes)
   })
 
-  it('(d) la marca en una réplica de la cola: el combo pide red como hoy (STAMP_REWARD_NEEDS_NETWORK); el premio intacto', async () => {
+  it('en una réplica de la cola el combo pide red (STAMP_REWARD_NEEDS_NETWORK); el premio intacto', async () => {
     const c = await combo()
     const antes = await premioDe(c.rewardId)
-    const r: any = await createOrderWithItems(venueId, porFuera(c, `${SUF}-fuera-d`, { isOfflineReplay: true }) as never)
+    const r: any = await createOrderWithItems(venueId, porFuera(c, `${SUF}-fuera-d`, 10000, { isOfflineReplay: true }) as never)
 
     expect(r.stampReward).toMatchObject({ applied: false, code: 'STAMP_REWARD_NEEDS_NETWORK' })
     expect(await premioDe(c.rewardId)).toEqual(antes)
+  })
+
+  it('🔴 hz:a029cb6b:D26: un folio que YA trae su combo (reabierto en «Pedidos») se paga con saldo, sin volver a canjear el premio', async () => {
+    const c = await combo()
+    const venta: any = await createOrderWithItems(venueId, porFuera(c, `${SUF}-fuera-g`, 10000) as never)
+    expect(venta.stampReward).toMatchObject({ applied: true, amountDueCents: 10000 })
+    const t = await tarjeta(1000)
+    const canjeado = await premioDe(c.rewardId)
+    expect(canjeado.status).toBe('REDEEMED')
+    const cobro = () =>
+      payGiftCardBalanceOnOrder(venueId, venta.id, {
+        idempotencyKey: `${SUF}-folio-con-combo`.slice(-60),
+        proof: { kind: 'CODE', code: t.codigo },
+        amount: D(100),
+        tip: D(0),
+        staffId,
+        deviceId: null,
+      } as never)
+
+    await expect(cobro()).resolves.toMatchObject({ orderRemaining: 0 })
+    await expect(cobro()).resolves.toMatchObject({ orderRemaining: 0 }) // respuesta perdida: la misma llave no debita otra vez
+    expect(await saldoDe(t.id)).toBe('900.00')
+    expect(await prisma.payment.count({ where: { venueId, orderId: venta.id } })).toBe(1)
+    expect(await premioDe(c.rewardId)).toEqual(canjeado)
   })
 })
 

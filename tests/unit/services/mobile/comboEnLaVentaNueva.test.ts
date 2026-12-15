@@ -174,16 +174,27 @@ describe('S4 · efectivo del combo', () => {
     })
   })
 
-  it('🔴 dirección A: cobrado por fuera (`stampRewardPaidOutside`), la venta nace aunque lo declarado no cubra: el dinero ya entró', async () => {
-    saldos(50)
-    const cash = { receivedCents: 4999, tipCents: 0, roundingMode: 'OFF' as const }
-    const input = entrada({ metodoDePago: 'CASH', stampRewardPaidOutside: true, stampRewardCash: cash })
-    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input, VENTA)).resolves.toMatchObject({ revisadoSinTotal: true })
+  it('🔴 dirección B: «Ya pagó de otra forma» que no coincide con el total no crea la venta (como el efectivo), suba o baje', async () => {
+    const revision = { rewardId: 'rw1', esperadoCents: 6000 }
+    for (const debe of [80, 50]) {
+      saldos(195, debe)
+      // «Ya pagó de otra forma» viaja como CASH, con lo recibido igual al total que vio la clienta y el redondeo apagado.
+      const input = entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 6000, tipCents: 0, roundingMode: 'OFF' } })
+      await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', revision, input, VENTA)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ORDER_TOTAL_CHANGED',
+      })
+    }
+  })
 
-    // La marca sólo vale en línea: la réplica de la cola sigue con su revisión.
+  it('🔴 dirección B: una marca vieja de «pagado por fuera» en el cuerpo no apaga ninguna revisión', async () => {
     saldos(50)
-    const replica = entrada({ metodoDePago: 'CASH', stampRewardPaidOutside: true, stampRewardCash: cash, isOfflineReplay: true })
-    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, replica, VENTA)).rejects.toMatchObject({
+    const input = {
+      ...entrada({ metodoDePago: 'CASH', stampRewardCash: { receivedCents: 4999, tipCents: 0, roundingMode: 'OFF' } }),
+      stampRewardPaidOutside: true,
+    }
+    await expect(canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, input as never, VENTA)).rejects.toMatchObject({
+      statusCode: 409,
       code: 'STAMP_COMBO_CASH_SHORT',
     })
   })

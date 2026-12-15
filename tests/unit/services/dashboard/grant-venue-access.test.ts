@@ -2,7 +2,7 @@ import prisma from '@/utils/prismaClient'
 import { grantVenueAccessBatch } from '@/services/dashboard/venue-access.service'
 import * as staffSvc from '@/services/superadmin/staff.superadmin.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import AppError from '@/errors/AppError'
+import AppError, { ConflictError } from '@/errors/AppError'
 import { Prisma } from '@prisma/client'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -175,5 +175,48 @@ describe('grantVenueAccessBatch', () => {
     upsert.mockRejectedValueOnce(new Error('boom'))
     await expect(grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'MANAGER' as any }], actor as any)).rejects.toThrow('boom')
     expect(m.$transaction).toHaveBeenCalledTimes(1)
+  })
+})
+
+// hz:c2c36bfb:D1 — la ruta de la dueña prepara el lote DENTRO de la transacción («conserva su PIN»).
+describe('grantVenueAccessBatch · con `preparar`', () => {
+  const actor = { staffId: 'duena' } as any
+  const conservando = async (_tx: unknown, grants: any[]) =>
+    grants.map(g => (g.pin ? g : { ...g, pin: '2222', conservaElPinDe: 'Ana López' }))
+
+  it('escribe lo preparado; ni la respuesta ni la bitácora traen el PIN conservado', async () => {
+    const res = await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'WAITER' as any }], actor, conservando)
+
+    expect(upsert).toHaveBeenCalledWith(expect.anything(), 's1', 'venue-1', 'WAITER', '2222')
+    expect(res).toEqual([{ staffId: 's1', role: 'WAITER', pin: null }])
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ viaPin: false, pinKept: true }) }))
+    expect(JSON.stringify((logAction as jest.Mock).mock.calls)).not.toContain('2222')
+  })
+
+  it('🔴 si el PIN conservado ya lo usa otra persona ahí, dice de quién es y no guarda a nadie', async () => {
+    upsert.mockRejectedValue(new ConflictError('Este PIN ya está en uso en esta sucursal'))
+
+    await expect(grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'WAITER' as any }], actor, conservando)).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'El PIN de Ana López ya lo usa otra persona en esta sucursal. Escríbele uno nuevo.',
+    })
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('un PIN escrito que choca sigue con el aviso genérico', async () => {
+    upsert.mockRejectedValue(new ConflictError('Este PIN ya está en uso en esta sucursal'))
+
+    await expect(
+      grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'WAITER' as any, pin: '1234' }], actor, conservando),
+    ).rejects.toThrow('Este PIN ya está en uso en esta sucursal')
+  })
+
+  it('si la transacción se repite (dos a la vez), se vuelve a preparar', async () => {
+    const preparar = jest.fn(conservando)
+    upsert.mockRejectedValueOnce(Object.assign(new Error('choque'), { code: 'P2002' }))
+
+    await grantVenueAccessBatch('venue-1', [{ staffId: 's1', role: 'WAITER' as any }], actor, preparar)
+
+    expect(preparar).toHaveBeenCalledTimes(2)
   })
 })

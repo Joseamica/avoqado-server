@@ -403,6 +403,8 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   // ===========================
   'venues:read': ['venues:read'],
   'venues:update': ['venues:read', 'venues:update'],
+  // Sin `venues:read` (Codex r3 #1): lee SU sucursal por `verLaSucursal`; `venues:read` además abre la lista de toda la organización.
+  'venues:edit-info': ['venues:edit-info'],
 
   // ===========================
   // FEATURES - Venue Features
@@ -2144,7 +2146,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   'class-sessions': ['class-sessions:read-assigned'],
   'self-service': ['self-service:check-in'],
   settings: ['settings:read', 'settings:manage'],
-  venues: ['venues:read', 'venues:update'],
+  // «Editar datos de la sucursal» (hz:a3cf9914:D31): nombre, dirección, contacto, logo, portada y colores; lo demás sigue con venues:manage.
+  venues: ['venues:read', 'venues:update', 'venues:edit-info'],
   customers: [
     'customers:read',
     'customers:create',
