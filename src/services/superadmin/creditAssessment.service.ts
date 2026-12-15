@@ -1,4 +1,5 @@
 import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 import { CreditEligibility, CreditGrade, CreditOfferStatus, Prisma, TrendDirection } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
@@ -824,7 +825,8 @@ async function calculateVenueMetrics(venueId: string): Promise<VenueMetrics> {
       venueId,
       status: 'COMPLETED',
       createdAt: { gte: oneYearAgo },
-      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+      // hz:fa9494ad:D14: «Pagado en línea» se cobró al reservar; contarlo otra vez inflaría el volumen.
+      AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
     },
     select: {
       amount: true,

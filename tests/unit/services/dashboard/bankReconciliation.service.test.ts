@@ -19,6 +19,7 @@ import {
   type DepositCandidate,
   type ParsedBankLine,
 } from '../../../../src/services/dashboard/bankReconciliation.service'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../../../../src/services/reservation/reservationPrepaymentMarks'
 
 const p = prisma as unknown as {
   payment: { findMany: jest.Mock }
@@ -182,6 +183,13 @@ describe('bankReconciliation — loadDepositCandidates (pool + ventana)', () => 
     await loadDepositCandidates('v1', '2026-06-10', '2026-06-10', 'America/Mexico_City')
     const where = p.payment.findMany.mock.calls[0][0].where
     expect(where.method).toEqual({ notIn: [PaymentMethod.CASH, PaymentMethod.CRYPTOCURRENCY] })
+  })
+
+  it('🔴 hz:fa9494ad:D14 · «Pagado en línea» (y su reverso) no es un depósito que llegue al banco el día de la llegada', async () => {
+    await loadDepositCandidates('v1', '2026-06-10', '2026-06-10', 'America/Mexico_City')
+    const where = p.payment.findMany.mock.calls[0][0].where
+    expect(where).not.toHaveProperty('OR')
+    expect(where.AND).toEqual([WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT])
   })
 
   it('amplía SÓLO el borde inferior (el depósito llega T+1/T+2 DESPUÉS de la venta; no mete ventas post-periodo)', async () => {

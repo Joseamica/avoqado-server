@@ -9612,6 +9612,9 @@ enum TenderSystemKind {
   EXCHANGE_CREDIT
   /// Saldo a favor (spec 2026-10-30-saldo-a-favor §5.3): el destino de una devolución cuyo importe se abona al sobre del cliente.
   STORE_CREDIT
+  /// «Pagado en línea» (hz:fa9494ad:D14): el anticipo de una reserva, ya cobrado en línea, aplicado a la cuenta que abre su llegada.
+  /// No es dinero de la caja ni lo deposita Avoqado; sólo regresa a la tarjeta por la reserva.
+  RESERVATION_PREPAYMENT
 }
 
 /// El sobre (un regalo). El código nunca se guarda en claro: `codeHash` (HMAC) para buscar, `codeEnc` (AES-GCM) para
