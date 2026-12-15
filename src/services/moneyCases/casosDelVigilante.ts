@@ -15,6 +15,9 @@ import {
 } from '../shared/avisoDeTarjetaTardia'
 import { abrirCasosDeDepositosRechazados } from './depositosRechazados'
 import { abrirCasosDeCobrosEnSucursalSinVentas } from './cobrosEnSucursalSinVentas'
+import { CREDIT_PACK_UNBACKED, recalcularCasoDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
+import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 
 /**
  * Bandeja de casos de dinero (hz:38974bf4:D2): lo que el vigilante de dinero encuentra, además de gritar, queda como UN caso por
@@ -263,6 +266,8 @@ export async function escalarCasosVencidos(tx?: Prisma.TransactionClient): Promi
     `SELECT m.id, m.category, m."venueId", v.name AS "venueName", m.amount, m."dueAt"
      FROM "MoneyAnomaly" m LEFT JOIN "Venue" v ON v.id = m."venueId"
      WHERE m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
+       -- hz:433063d4:D18: «Paquete sin respaldo» se toma con su cuenta primero (revisarCasosVencidosDelPaquete), nunca en este lote.
+       AND m.category <> ${literal(CREDIT_PACK_UNBACKED)}
      ORDER BY m."dueAt", m.id
      LIMIT ${VENCIDOS_POR_CORRIDA}
      FOR UPDATE OF m SKIP LOCKED`,
@@ -277,6 +282,55 @@ export async function escalarCasosVencidos(tx?: Prisma.TransactionClient): Promi
     casos.map(c => c.id),
   )
   return casos.length
+}
+
+/**
+ * hz:433063d4:D18: los «Paquete sin respaldo» vencidos. Sus candidatos se leen SIN bloquear el caso; después, cada uno en su
+ * transacción y en el orden de `recordRefund` (la cuenta → la fila del caso): se recalcula con los números de ahora y, si ya no
+ * corresponde (un cobro tardío, el negocio absorbió), se cierra en vez de escalar. Si sigue roto (o la cuenta ya no existe), se escala
+ * como los demás, con la misma línea 🚨.
+ */
+export async function revisarCasosVencidosDelPaquete(): Promise<{ cerrados: number; escalados: number }> {
+  const vencidos = await prisma.$queryRawUnsafe<Array<{ id: string; venue_id: string | null; order_id: string | null }>>(
+    `SELECT m.id, m."venueId" AS venue_id, m."expectedState"->>'orderId' AS order_id
+     FROM "MoneyAnomaly" m
+     WHERE m.category = $1 AND m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
+     ORDER BY m."dueAt", m.id
+     LIMIT ${VENCIDOS_POR_CORRIDA}`,
+    CREDIT_PACK_UNBACKED,
+  )
+  let cerrados = 0
+  const escalados: unknown[] = []
+  for (const c of vencidos) {
+    try {
+      const r = await withDeadlockRetry(
+        async tx => {
+          const cuenta = c.venue_id && c.order_id ? { venueId: c.venue_id, orderId: c.order_id } : null
+          if (cuenta && (await lockExistingOrderForPayment(tx, cuenta))) {
+            const caso = await recalcularCasoDelPaqueteEnTx(tx, { ...cuenta, motivo: 'El vigilante revisó el caso vencido' })
+            if (caso === 'CERRADO') return 'CERRADO' as const
+          }
+          const [fila] = await tx.$queryRawUnsafe<Array<Record<string, unknown>>>(
+            `UPDATE "MoneyAnomaly" m SET "escalatedAt" = (now() AT TIME ZONE 'utc')
+             WHERE m.id = $1 AND m."resolvedAt" IS NULL AND m."escalatedAt" IS NULL AND m."dueAt" < (now() AT TIME ZONE 'utc')
+             RETURNING m.id, m.category, m."venueId", (SELECT v.name FROM "Venue" v WHERE v.id = m."venueId") AS "venueName",
+                       m.amount, m."dueAt"`,
+            c.id,
+          )
+          return fila ?? null
+        },
+        { etiqueta: 'revisarCasosVencidosDelPaquete', ...ORDER_LOCK_WAIT_BUDGET },
+      )
+      if (r === 'CERRADO') cerrados += 1
+      else if (r) escalados.push(r)
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] paquete sin respaldo vencido', { caso: c.id, error: mensaje(err) })
+    }
+  }
+  if (cerrados > 0) logger.info(`💰 [Casos de dinero] ${cerrados} «Paquete sin respaldo» ya no correspondía(n): cerrado(s) sin escalar`)
+  // BetterStack alerta sobre '🚨 [Money watchdog]'.
+  if (escalados.length > 0) logger.error('🚨 [Money watchdog] Casos de dinero vencidos', { casos: escalados })
+  return { cerrados, escalados: escalados.length }
 }
 
 /**
@@ -641,6 +695,11 @@ export async function abrirCasosPorDetectores(vigilante: CandidatoDelVigilante[]
   )
   // Las fuentes van DESPUÉS y cada una en su transacción corta: nunca retrasan ni revierten lo de arriba (Codex r5 #3).
   if (conCandado) {
+    try {
+      await revisarCasosVencidosDelPaquete()
+    } catch (err) {
+      logger.error('❌ [Casos de dinero] paquetes sin respaldo vencidos', { error: mensaje(err) })
+    }
     for (const [clave, nombre, abrir] of DETECTORES_DE_FUENTES) {
       try {
         porDetector[clave] = await abrir()

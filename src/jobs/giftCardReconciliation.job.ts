@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
 import { alQuedarPagadaEnTx, entregarPaquetesSiProcedeEnTx } from '../services/creditPacks/entregaDelFolio'
+import { CREDIT_PACK_UNBACKED, recalcularCasoDelPaqueteEnTx } from '../services/creditPacks/paqueteEnElFolio'
 import { recordGiftCardAnomaly } from '../services/giftCards/giftCardAnomaly'
 import { dineroDeLaCuenta, dineroSinRespaldoEnTexto, medirDineroSinRespaldo } from '../services/giftCards/giftCardLedger'
 import { sqlOrdenEsCuentaDeTarjetas } from '../services/giftCards/giftCardMarks'
@@ -21,8 +22,9 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  *
  * Sólo REPARA dos cosas, y van PRIMERO (r1 M2): la cuenta pagada con sobres PENDING, que se activa con la MISMA función que el cobro,
  * y (hz:433063d4:D18) el folio pagado con un renglón de paquete sin compra, que se entrega con la MISMA función que el cobro
- * (`entregarPaquetesSiProcedeEnTx`, sus cuatro condiciones y su candado). Todo lo demás se observa: reescribir dinero de noche, sin una
- * persona, es peor que avisar.
+ * (`entregarPaquetesSiProcedeEnTx`, sus cuatro condiciones y su candado). Además recalcula el caso «Paquete sin respaldo» de cada cuenta
+ * con su candado (no mueve dinero: lo cierra si un cobro tardío ya lo cubre). Todo lo demás se observa: reescribir dinero de noche, sin
+ * una persona, es peor que avisar.
  *
  * Lecturas acotadas POR PÁGINA: cada búsqueda devuelve a lo más `LIMITE` filas, con cursor por id (keyset); los cobros, los
  * reembolsos y las cuentas de las notas 1-2, de los últimos 7 días. r1 B-6: la corrida recorre TODAS las páginas de cada búsqueda
@@ -54,6 +56,10 @@ export interface SaldoDescuadrado {
 export interface CuentaDeTarjetas {
   orderId: string
   venueId: string
+}
+/** D18: un «Paquete sin respaldo» abierto (escalado o no) y la cuenta de la que es. */
+export interface CasoDelPaquete extends CuentaDeTarjetas {
+  caseId: string
 }
 export interface CobroSinCanje {
   paymentId: string
@@ -95,6 +101,9 @@ export interface GiftCardReconciliationResult {
   /** D18: folios pagados con algún renglón de paquete vivo sin compra (retenido o no), y los que esta corrida entregó. */
   foliosConPaquetePorEntregar: number
   foliosConPaqueteEntregados: number
+  /** D18: los «Paquete sin respaldo» abiertos que se recalcularon, y los que se cerraron porque ya no correspondían. */
+  casosDelPaqueteRevisados: number
+  casosDelPaqueteCerrados: number
   fallidas: number
   dryRun: boolean
   skipped: boolean
@@ -110,6 +119,9 @@ interface Dependencies {
   // D18: la segunda reparación. La búsqueda trae candidatas; la entrega decide con sus cuatro condiciones bajo el candado.
   buscarFoliosConPaquetePorEntregar: (o: Pagina) => Promise<CuentaDeTarjetas[]>
   entregarPaquetesDeFolio: (c: CuentaDeTarjetas) => Promise<{ delivered: number; held: number } | null>
+  // D18: el caso de la cuenta se recalcula con su candado (la cuenta → el caso, como la TPV); la búsqueda no bloquea nada.
+  buscarCasosDelPaqueteAbiertos: (o: Pagina) => Promise<CasoDelPaquete[]>
+  recalcularCasoDelPaquete: (c: CasoDelPaquete) => Promise<Awaited<ReturnType<typeof recalcularCasoDelPaqueteEnTx>> | null>
   buscarSaldosDescuadrados: (o: Pagina) => Promise<SaldoDescuadrado[]>
   buscarCobrosConSaldoSinCanje: (o: { desde: Date } & Pagina) => Promise<CobroSinCanje[]>
   buscarReembolsosSinReverso: (o: { desde: Date } & Pagina) => Promise<ReembolsoSinReverso[]>
@@ -124,7 +136,7 @@ interface Dependencies {
 }
 
 /** r1 B-6: la página que sigue a `despuesDe` (keyset por id). */
-const despuesDeId = (columna: 'g.id' | 'o.id' | 'p.id', despuesDe: string | null): Prisma.Sql =>
+const despuesDeId = (columna: 'g.id' | 'o.id' | 'p.id' | 'm.id', despuesDe: string | null): Prisma.Sql =>
   despuesDe === null ? Prisma.empty : Prisma.sql`AND ${Prisma.raw(columna)} > ${despuesDe}`
 
 /** r1 M1: la cuenta `o` se movió desde `desde`: un pago suyo creado o tocado, un sobre suyo desactivado o la Order misma tocada. */
@@ -241,6 +253,29 @@ async function entregarPaquetesDeFolioEnDb(c: CuentaDeTarjetas): Promise<{ deliv
     etiqueta: 'entregarPaquetesDeFolioEnDb',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
+}
+
+/** D18: los «Paquete sin respaldo» abiertos, escalados o no, por id (índice `category, resolvedAt`). */
+async function buscarCasosDelPaqueteAbiertosEnDb(o: Pagina): Promise<CasoDelPaquete[]> {
+  return prisma.$queryRaw<CasoDelPaquete[]>(Prisma.sql`
+    SELECT m.id AS "caseId", m."venueId" AS "venueId", m."expectedState"->>'orderId' AS "orderId"
+    FROM "MoneyAnomaly" m
+    WHERE m.category = ${CREDIT_PACK_UNBACKED} AND m."resolvedAt" IS NULL
+      AND m."venueId" IS NOT NULL AND m."expectedState"->>'orderId' IS NOT NULL
+      ${despuesDeId('m.id', o.despuesDe)}
+    ORDER BY m.id
+    LIMIT ${o.limite}`)
+}
+
+async function recalcularCasoDelPaqueteEnDb(c: CasoDelPaquete) {
+  return withDeadlockRetry(
+    async tx => {
+      // Cuenta primero (como la devolución de la terminal); el recálculo toma después la fila del caso por su llave.
+      if (!(await lockExistingOrderForPayment(tx, { venueId: c.venueId, orderId: c.orderId }))) return null
+      return recalcularCasoDelPaqueteEnTx(tx, { venueId: c.venueId, orderId: c.orderId, motivo: 'Revisión nocturna' })
+    },
+    { etiqueta: 'recalcularCasoDelPaqueteEnDb', ...ORDER_LOCK_WAIT_BUDGET },
+  )
 }
 
 async function buscarCobrosConSaldoSinCanjeEnDb(o: { desde: Date } & Pagina): Promise<CobroSinCanje[]> {
@@ -375,6 +410,8 @@ export const defaults: Dependencies = {
   activarCuenta: activarCuentaEnDb,
   buscarFoliosConPaquetePorEntregar: buscarFoliosConPaquetePorEntregarEnDb,
   entregarPaquetesDeFolio: entregarPaquetesDeFolioEnDb,
+  buscarCasosDelPaqueteAbiertos: buscarCasosDelPaqueteAbiertosEnDb,
+  recalcularCasoDelPaquete: recalcularCasoDelPaqueteEnDb,
   buscarSaldosDescuadrados: buscarSaldosDescuadradosEnDb,
   buscarCobrosConSaldoSinCanje: buscarCobrosConSaldoSinCanjeEnDb,
   buscarReembolsosSinReverso: buscarReembolsosSinReversoEnDb,
@@ -432,6 +469,8 @@ export class GiftCardReconciliationJob {
       cuentasEnCeroAbiertas: 0,
       foliosConPaquetePorEntregar: 0,
       foliosConPaqueteEntregados: 0,
+      casosDelPaqueteRevisados: 0,
+      casosDelPaqueteCerrados: 0,
       fallidas: 0,
       dryRun,
       skipped: false,
@@ -537,6 +576,18 @@ export class GiftCardReconciliationJob {
         },
         LIMITE_PAQUETES,
       )
+      // D18: el caso de cada cuenta con paquete, con los números de ahora (un cobro tardío lo cierra; una devolución lo actualiza).
+      await recorrer(
+        'casos-del-paquete',
+        despuesDe => this.d.buscarCasosDelPaqueteAbiertos({ despuesDe, limite: LIMITE_PAQUETES }),
+        c => c.caseId,
+        async c => {
+          r.casosDelPaqueteRevisados += 1
+          if (dryRun) return
+          if ((await this.d.recalcularCasoDelPaquete(c)) === 'CERRADO') r.casosDelPaqueteCerrados += 1
+        },
+        LIMITE_PAQUETES,
+      )
       await recorrer(
         'saldos',
         despuesDe => this.d.buscarSaldosDescuadrados({ despuesDe, limite: LIMITE }),
@@ -611,6 +662,7 @@ export class GiftCardReconciliationJob {
         r.saldosDescuadrados +
         r.cuentasPagadasConPendientes +
         r.foliosConPaquetePorEntregar +
+        r.casosDelPaqueteRevisados +
         r.cobrosSinCanje +
         r.reembolsosSinReverso +
         r.cancelacionesAtoradas +

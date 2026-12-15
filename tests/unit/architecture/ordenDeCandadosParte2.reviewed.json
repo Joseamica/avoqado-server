@@ -633,6 +633,14 @@
       "etiqueta": "entregarPaquetesDeFolioEnDb",
       "cantidad": 1
     },
+    "src/jobs/giftCardReconciliation.job.ts#recalcularCasoDelPaqueteEnDb": {
+      "etiqueta": "recalcularCasoDelPaqueteEnDb",
+      "cantidad": 1
+    },
+    "src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete": {
+      "etiqueta": "revisarCasosVencidosDelPaquete",
+      "cantidad": 1
+    },
     "src/mcp/tools/customers.ts#registerCustomerTools": {
       "etiqueta": "registerCustomerTools",
       "cantidad": 2,

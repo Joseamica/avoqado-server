@@ -23,6 +23,10 @@ jest.mock('@/services/giftCards/giftCardLedger', () => ({
   dineroSinRespaldoEnTexto: jest.fn(),
 }))
 jest.mock('@/services/giftCards/giftCardAnomaly', () => ({ recordGiftCardAnomaly: jest.fn() }))
+jest.mock('@/services/creditPacks/paqueteEnElFolio', () => ({
+  CREDIT_PACK_UNBACKED: 'CREDIT_PACK_UNBACKED',
+  recalcularCasoDelPaqueteEnTx: jest.fn(),
+}))
 jest.mock('@/services/shared/paymentShiftClaim', () => ({
   ORDER_LOCK_WAIT_BUDGET: { timeout: 15_000, maxWait: 5_000 },
   lockExistingOrderForPayment: jest.fn(),
@@ -33,6 +37,7 @@ import { scheduleJob } from '@/observability/jobContext'
 import { GiftCardReconciliationJob, defaults } from '@/jobs/giftCardReconciliation.job'
 import { DATABASE_JOB_SCHEDULES } from '@/jobs/jobSchedules'
 import { alQuedarPagadaEnTx, entregarPaquetesSiProcedeEnTx } from '@/services/creditPacks/entregaDelFolio'
+import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
 import { recordGiftCardAnomaly } from '@/services/giftCards/giftCardAnomaly'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
@@ -63,6 +68,8 @@ function job(over: Partial<ConstructorParameters<typeof GiftCardReconciliationJo
     activarCuenta: jest.fn().mockResolvedValue({ activated: ['gc9'] }),
     buscarFoliosConPaquetePorEntregar: jest.fn().mockResolvedValue([]),
     entregarPaquetesDeFolio: jest.fn().mockResolvedValue({ delivered: 1, held: 0 }),
+    buscarCasosDelPaqueteAbiertos: jest.fn().mockResolvedValue([]),
+    recalcularCasoDelPaquete: jest.fn().mockResolvedValue('SIN_CAMBIO'),
     buscarSaldosDescuadrados: jest.fn().mockResolvedValue([{ giftCardId: 'gc1', venueId: 'v1', balance: '300.00', libreta: '500.00' }]),
     buscarCobrosConSaldoSinCanje: jest.fn().mockResolvedValue([{ paymentId: 'pay1', venueId: 'v1', orderId: 'o2' }]),
     buscarReembolsosSinReverso: jest.fn().mockResolvedValue([{ refundPaymentId: 'ref1', venueId: 'v1', originalPaymentId: 'pay1' }]),
@@ -364,6 +371,52 @@ describe('GiftCardReconciliationJob', () => {
       ;(entregarPaquetesSiProcedeEnTx as jest.Mock).mockResolvedValue({ delivered: 1, held: 0 })
       await expect(defaults.entregarPaquetesDeFolio({ orderId: 'f1', venueId: 'v1' })).resolves.toEqual({ delivered: 1, held: 0 })
       expect(entregarPaquetesSiProcedeEnTx).toHaveBeenCalledWith(tx, { orderId: 'f1', venueId: 'v1' })
+    })
+  })
+
+  describe('D18: la pasada de casos «Paquete sin respaldo»', () => {
+    const caso = (n: number) => ({ caseId: `m${n}`, orderId: `o${n}`, venueId: 'v1' })
+
+    it('recalcula cada caso abierto (escalado o no), cuenta lo revisado y lo cerrado, en páginas de 100 por id', async () => {
+      const pagina = (n: number, desde: number) => Array.from({ length: n }, (_, i) => caso(desde + i))
+      const buscar = jest.fn().mockResolvedValueOnce(pagina(100, 0)).mockResolvedValueOnce(pagina(2, 100))
+      const recalcular = jest.fn(async (c: { caseId: string }) => (c.caseId === 'm101' ? 'CERRADO' : 'SIN_CAMBIO'))
+      const r = await job({ buscarCasosDelPaqueteAbiertos: buscar, recalcularCasoDelPaquete: recalcular as never }).runNow()
+      expect(buscar.mock.calls.map(c => c[0])).toEqual([
+        { despuesDe: null, limite: 100 },
+        { despuesDe: 'm99', limite: 100 },
+      ])
+      expect(recalcular).toHaveBeenCalledTimes(102)
+      expect(r).toMatchObject({ casosDelPaqueteRevisados: 102, casosDelPaqueteCerrados: 1, fallidas: 0 })
+    })
+
+    it('un caso que truena no frena a los demás; dryRun sólo cuenta', async () => {
+      const recalcular = jest.fn().mockRejectedValueOnce(new Error('candado')).mockResolvedValue('CERRADO')
+      const buscar = () => jest.fn().mockResolvedValue([caso(1), caso(2)])
+      const r = await job({ buscarCasosDelPaqueteAbiertos: buscar(), recalcularCasoDelPaquete: recalcular }).runNow()
+      expect(r).toMatchObject({ casosDelPaqueteRevisados: 2, casosDelPaqueteCerrados: 1, fallidas: 1 })
+      const seco = jest.fn()
+      const r2 = await job({ buscarCasosDelPaqueteAbiertos: buscar(), recalcularCasoDelPaquete: seco }).runNow({ dryRun: true })
+      expect(r2.casosDelPaqueteRevisados).toBe(2)
+      expect(seco).not.toHaveBeenCalled()
+    })
+
+    it('recalcularCasoDelPaqueteEnDb: la cuenta primero, después el caso (con la misma tx); sin cuenta, nada', async () => {
+      const tx = { soy: 'la tx del caso' }
+      const enTx = async (fn: (t: unknown) => unknown) => fn(tx)
+      ;(prisma.$transaction as jest.Mock).mockImplementationOnce(enTx).mockImplementationOnce(enTx)
+      ;(lockExistingOrderForPayment as jest.Mock).mockResolvedValueOnce(true)
+      ;(recalcularCasoDelPaqueteEnTx as jest.Mock).mockResolvedValue('CERRADO')
+      await expect(defaults.recalcularCasoDelPaquete(caso(1))).resolves.toBe('CERRADO')
+      expect(lockExistingOrderForPayment).toHaveBeenCalledWith(tx, { venueId: 'v1', orderId: 'o1' })
+      expect(recalcularCasoDelPaqueteEnTx).toHaveBeenCalledWith(tx, { venueId: 'v1', orderId: 'o1', motivo: 'Revisión nocturna' })
+      expect((lockExistingOrderForPayment as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        (recalcularCasoDelPaqueteEnTx as jest.Mock).mock.invocationCallOrder[0],
+      )
+      ;(recalcularCasoDelPaqueteEnTx as jest.Mock).mockClear()
+      ;(lockExistingOrderForPayment as jest.Mock).mockResolvedValueOnce(false)
+      await expect(defaults.recalcularCasoDelPaquete(caso(2))).resolves.toBeNull()
+      expect(recalcularCasoDelPaqueteEnTx).not.toHaveBeenCalled()
     })
   })
 

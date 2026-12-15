@@ -1579,6 +1579,9 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/jobs/giftCardReconciliation.job.ts#activarCuentaEnDb': 1,
   // hz:433063d4:D18: la pasada de paquetes de la misma revisión entrega un folio pagado bajo el candado de la cuenta, como el cobro.
   'src/jobs/giftCardReconciliation.job.ts#entregarPaquetesDeFolioEnDb': 1,
+  // hz:433063d4:D18: la revisión nocturna y el vigilante recalculan «Paquete sin respaldo» con la cuenta antes que el caso, como la TPV.
+  'src/jobs/giftCardReconciliation.job.ts#recalcularCasoDelPaqueteEnDb': 1,
+  'src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete': 1,
 }
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */
