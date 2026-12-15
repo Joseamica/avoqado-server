@@ -2,6 +2,7 @@
 import { ProductType, type Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { getAvailablePacks } from '@/services/dashboard/creditPack.public.service'
 import { appliesNow } from '@/services/mobile/menu.mobile.service'
 import {
   MAX_GROUPS_PER_PRODUCT,
@@ -16,6 +17,8 @@ import {
   MENU_MAX_OPTIONS_TOTAL,
   MENU_MAX_PRODUCTS_TOTAL,
 } from './constants'
+import { paquetesVendiblesEnTienda } from './paqueteDeLaTienda'
+import { getSettings } from './settings.service'
 
 /**
  * R17: tipos que la tienda no entrega. SERVICE incluido: cobrar aquí un paquete de clases («12 Clases Lagree») no da créditos.
@@ -124,9 +127,14 @@ export interface CategorySchedule {
   availableDays: string[]
 }
 
+/** Un paquete de clases como lo da `GET /venues/:slug/credit-packs` (el mismo servicio). */
+export type CreditPackPublic = Awaited<ReturnType<typeof getAvailablePacks>>[number]
+
 export interface PublicMenu {
   generatedAt: string
   truncated: boolean
+  /** Paquete en el folio (hz:433063d4:D18): sólo en «Nadie» y con paquetes vendibles; si no, el campo no va. */
+  paquetes?: CreditPackPublic[]
   categories: Array<{
     id: string
     name: string
@@ -564,6 +572,17 @@ function toPublicMenu(visible: VisibleMenu, now: Date): PublicMenu {
 }
 
 /**
+ * Los paquetes que la tienda vende: sólo en «Nadie» (el mismo valor con que la cotización decide `PACK_NADIE_ONLY`), y sólo los
+ * vendibles de `paquetesVendiblesEnTienda`, con la forma de `GET /credit-packs`. Entran al caché de 60 s; la cotización los revisa otra vez.
+ */
+async function paquetesDeLaCarta(venueId: string): Promise<CreditPackPublic[]> {
+  if ((await getSettings(venueId)).requiresAcceptance !== false) return []
+  const vendibles = await paquetesVendiblesEnTienda(prisma, venueId)
+  if (vendibles.size === 0) return []
+  return (await getAvailablePacks(venueId)).filter(p => vendibles.has(p.id))
+}
+
+/**
  * La carta para la tienda pública, con caché en memoria de 60 s por venue (una sola instancia, sin Redis). Una recarga que falla
  * no se guarda: la rechazan las peticiones que la esperaban y la siguiente vuelve a leer.
  */
@@ -574,8 +593,10 @@ export async function getPublicMenu(venueId: string, now: Date = new Date()): Pr
   if (enCurso) return enCurso
 
   const recarga: Promise<PublicMenu> = loadVisibleMenu(venueId, now)
-    .then(visible => {
+    .then(async visible => {
       const value = toPublicMenu(visible, now)
+      const paquetes = await paquetesDeLaCarta(venueId)
+      if (paquetes.length > 0) value.paquetes = paquetes
       if (recargas.get(venueId) === recarga) {
         cache.delete(venueId) // al final del orden: el primero del Map sigue siendo el guardado hace más
         cache.set(venueId, { at: now.getTime(), value })

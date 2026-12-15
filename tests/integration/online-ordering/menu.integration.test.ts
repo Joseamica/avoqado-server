@@ -301,4 +301,87 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       }
     })
   })
+
+  // Paquete en el folio (hz:433063d4:D18, Task 6): la carta trae los paquetes vendibles sólo en «Nadie».
+  describe('paquetes en la carta', () => {
+    let vendibleId: string
+    let conTopeId: string
+
+    const ajustes = (requiresAcceptance: boolean) =>
+      prisma.onlineOrderingSettings.upsert({
+        where: { venueId: venueId! },
+        create: { venueId: venueId!, enabled: true, requiresAcceptance },
+        update: { requiresAcceptance },
+      })
+    const cartaNueva = async () => {
+      clearPublicMenuCache()
+      return getPublicMenu(venueId!)
+    }
+
+    beforeAll(async () => {
+      const categoria = await prisma.menuCategory.findFirstOrThrow({ where: { venueId: venueId! }, select: { id: true } })
+      const clase = await prisma.product.create({
+        data: {
+          venueId: venueId!,
+          sku: `CLASE-${RUN}`,
+          name: 'Clase de prueba',
+          type: 'CLASS',
+          categoryId: categoria.id,
+          price: 200,
+          satProductKey: '86132000',
+          satUnitKey: 'E48',
+        },
+        select: { id: true },
+      })
+      const paquete = (name: string, o: Record<string, unknown> = {}) =>
+        prisma.creditPack
+          .create({
+            data: { venueId: venueId!, name, price: 1000, validityDays: 30, items: { create: [{ productId: clase.id, quantity: 10 }] }, ...o },
+            select: { id: true },
+          })
+          .then(p => p.id)
+      vendibleId = await paquete('10 clases')
+      conTopeId = await paquete('1 por clienta', { maxPerCustomer: 1 })
+    })
+
+    afterAll(async () => {
+      if (!venueId) return
+      await prisma.onlineOrderingSettings.deleteMany({ where: { venueId } })
+      await prisma.creditPackItem.deleteMany({ where: { creditPack: { venueId } } })
+      await prisma.creditPack.deleteMany({ where: { venueId } })
+    })
+
+    it('«Nadie» con un paquete vendible: la carta lo trae', async () => {
+      await ajustes(false)
+      const carta = await cartaNueva()
+      expect(carta.paquetes?.map(p => p.id)).toEqual([vendibleId])
+      // La misma forma que `GET /credit-packs`: nombre, precio, vigencia y renglones con su producto.
+      expect(carta.paquetes![0]).toMatchObject({
+        name: '10 clases',
+        validityDays: 30,
+        items: [expect.objectContaining({ quantity: 10, product: expect.objectContaining({ name: 'Clase de prueba' }) })],
+      })
+    })
+
+    it('«Mi equipo»: sin paquetes', async () => {
+      await ajustes(true)
+      expect('paquetes' in (await cartaNueva())).toBe(false)
+    })
+
+    it('paquete con maxPerCustomer: no sale', async () => {
+      await ajustes(false)
+      const carta = await cartaNueva()
+      expect(carta.paquetes?.map(p => p.id)).not.toContain(conTopeId)
+    })
+
+    it('«Nadie» sin ningún paquete vendible: el campo no va', async () => {
+      await ajustes(false)
+      await prisma.creditPack.updateMany({ where: { venueId: venueId! }, data: { active: false } })
+      try {
+        expect('paquetes' in (await cartaNueva())).toBe(false)
+      } finally {
+        await prisma.creditPack.updateMany({ where: { venueId: venueId! }, data: { active: true } })
+      }
+    })
+  })
 })
