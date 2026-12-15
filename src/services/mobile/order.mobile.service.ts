@@ -738,6 +738,8 @@ export interface OrderDetailResponse {
     total: number
     /** Venta por peso: kilos pesados (unitPrice = precio por kg). Null on normal lines. */
     weightQuantity: number | null
+    /** hz:a5bfa5e4:D6 (aditivo): categoría vigente del producto (la del ruteo de la comanda). null = importe libre. */
+    categoryId?: string | null
     notes: string | null
     modifiers: Array<{
       id: string
@@ -814,6 +816,11 @@ export interface OrderDetailResponse {
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
   payLater?: boolean | null
+  /**
+   * hz:a5bfa5e4:D6 (aditivo): `Order.externalId`. Una venta que nació de un abono con saldo trae `giftpay:<llave>`: la caja que la deja
+   * pagada manda su comanda con el folio que arma este SERVIDOR al liquidar (`sale:<externalId>`).
+   */
+  externalId?: string | null
 }
 
 /**
@@ -3439,6 +3446,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
               id: true,
               name: true,
               price: true,
+              categoryId: true,
             },
           },
           modifiers: {
@@ -3592,6 +3600,9 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       // Venta por peso: kilos pesados (unitPrice = precio por kg) — the POS
       // check panel / reprint shows "0.435 kg × $420.00/kg". Null on normal lines.
       weightQuantity: item.weightQuantity != null ? Number(item.weightQuantity) : null,
+      // hz:a5bfa5e4:D6 (aditivo): la categoría VIGENTE del producto, la misma con que este SERVIDOR rutea la comanda. La caja que arma
+      // la comanda de una cuenta guardada la usa en vez de la de su catálogo (puede ir atrasado o vacío). null = importe libre.
+      categoryId: item.product?.categoryId ?? null,
       notes: item.notes || null,
       modifiers: item.modifiers || [],
       // TABLE_SERVICE check panel (modelo Square): el POS agrupa los enviados
@@ -3642,6 +3653,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
+    externalId: flattenedOrder.externalId ?? null,
   }
 }
 
@@ -8359,8 +8371,10 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput
-  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
+export interface PayGiftCardOnNewOrderInput extends Omit<
+  CreateOrderInput,
+  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
+> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion
