@@ -75,6 +75,16 @@
       "permiso": "inventory-transfers:receive",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
       "linea": 1936
+    },
+    {
+      "permiso": "inventory:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
     }
   ],
   "plan": [

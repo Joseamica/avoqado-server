@@ -7,6 +7,8 @@ task: recibir-traslado
 requiredPermissions:
   - inventory-transfers:read
   - inventory-transfers:receive
+  - inventory:pos-section
+  - inventory:read
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android

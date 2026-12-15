@@ -13,7 +13,12 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { guardarCambiosDelPuesto, versionDeFabrica } from '@/services/dashboard/rolePermission.service'
+import {
+  guardarCambiosDelPuesto,
+  huellaDelCatalogoPara,
+  versionDeFabrica,
+  versionDelPuesto,
+} from '@/services/dashboard/rolePermission.service'
 import { getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
 import { SIN_PERMISOS, efectivosDeFila, filaConcede, type FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -29,7 +34,7 @@ const exacta = (lista: string[]): Fila => ({
   exactSince: new Date(reloj),
   updatedAt: new Date(reloj),
 })
-const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? versionDeFabrica(role)
+const version = (role: StaffRole) => versionDelPuesto(filas[role] ?? null, role)
 const persona = (corePermissions: string[], role: StaffRole = StaffRole.OWNER) => getUserAccess.mockResolvedValue({ role, corePermissions })
 
 const guardar = (
@@ -68,7 +73,8 @@ describe('guardarCambiosDelPuesto', () => {
     expect(r).toMatchObject({ role: StaffRole.WAITER, listaExacta: true, cambio: true })
     expect(filas.WAITER!.exactPermissions).toEqual(['menu:read', 'orders:read'])
     expect(filas.WAITER!.exactSince).toBeInstanceOf(Date)
-    expect(r.version).toBe(filas.WAITER!.updatedAt.toISOString())
+    expect(r.version).toBe(versionDelPuesto(filas.WAITER!, StaffRole.WAITER))
+    expect(r.version.startsWith(filas.WAITER!.updatedAt.toISOString() + '|')).toBe(true)
   })
 
   it('un puesto sin fila parte de lo que la fábrica concede hoy; las columnas viejas quedan en []', async () => {
@@ -150,6 +156,24 @@ describe('guardarCambiosDelPuesto', () => {
     expect(versionDeFabrica(StaffRole.MANAGER)).toMatch(/^fabrica:[0-9a-f]{12}$/)
     expect(versionDeFabrica(StaffRole.MANAGER)).toBe(versionDeFabrica(StaffRole.MANAGER))
     expect(versionDeFabrica(StaffRole.MANAGER)).not.toBe(versionDeFabrica(StaffRole.WAITER))
+  })
+
+  it('hz:a3cf9914:D28 (4c, Codex r3 #8): un puesto CON fila abierto antes de publicar (manda sólo su updatedAt) recibe 409 y no escribe', async () => {
+    // Una lista con `*:*` no la toca la migración: su `updatedAt` no cambia y antes el panel viejo pasaba con dependencias viejas.
+    filas.ADMIN = exacta(['*:*'])
+    const delPanelViejo = filas.ADMIN.updatedAt.toISOString()
+    await expect(guardar(StaffRole.ADMIN, { marcar: [], desmarcar: ['payments:read'] }, delPanelViejo)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'EDITOR_DESACTUALIZADO',
+    })
+    expect(prismaMock.venueRolePermission.upsert).not.toHaveBeenCalled()
+  })
+
+  it('hz:a3cf9914:D28 (4c, Codex r3 #8): la huella del catálogo no cambia por el orden en que se escribieron las claves', () => {
+    const deps = { 'b:uno': ['a:leer', 'a:ver'], 'a:dos': ['a:leer'] }
+    const alReves = { 'a:dos': ['a:leer'], 'b:uno': ['a:ver', 'a:leer'] }
+    expect(huellaDelCatalogoPara(['a:leer', 'a:ver', 'b:uno'], deps)).toBe(huellaDelCatalogoPara(['b:uno', 'a:ver', 'a:leer'], alReves))
+    expect(huellaDelCatalogoPara(['a:leer'], deps)).not.toBe(huellaDelCatalogoPara(['a:leer'], { ...deps, 'c:tres': ['a:leer'] }))
   })
 
   it('🔴 reintento tras respuesta perdida no revive lo que otro quitó', async () => {

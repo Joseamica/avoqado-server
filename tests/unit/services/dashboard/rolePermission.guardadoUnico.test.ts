@@ -18,6 +18,7 @@ import {
   getAllRolePermissions,
   guardarCambiosDelPuesto,
   versionDeFabrica,
+  versionDelPuesto,
 } from '@/services/dashboard/rolePermission.service'
 import { getEffectiveRolePermissions } from '@/lib/permissions'
 import type { FilaDeRol } from '@/lib/permisosDelRol'
@@ -56,7 +57,7 @@ const config = (role: StaffRole, datos: Partial<Config> = {}): Config => ({
   updatedAt: new Date(reloj),
   ...datos,
 })
-const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? versionDeFabrica(role)
+const version = (role: StaffRole) => versionDelPuesto(filas[role] ?? null, role)
 const versionApariencia = (role: StaffRole) => configs[role]?.updatedAt.toISOString() ?? 'fabrica'
 
 type Apariencia = { displayName?: string; description?: string; color?: string | null; showAsSeller?: boolean }

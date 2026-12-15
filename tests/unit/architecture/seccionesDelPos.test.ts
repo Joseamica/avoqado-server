@@ -9,7 +9,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { StaffRole } from '@prisma/client'
-import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList } from '@/lib/permissions'
+import { INDIVIDUAL_PERMISSIONS_BY_RESOURCE, evaluatePermissionList, resolvePermissions } from '@/lib/permissions'
 import { filaConcede, permisosConocidos } from '@/lib/permisosDelRol'
 import { DEPENDENCIAS_DEL_EDITOR } from '@/lib/dependenciasDelEditor'
 
@@ -39,6 +39,15 @@ const COMODINES = ['*:*', '*:pos-section', 'inventory:*', 'payments:*', 'cash-dr
 /** Lo que el evaluador real dice que concede `objetivo` en una lista exacta de un solo permiso. */
 const loQueConcede = (objetivo: string) =>
   [...new Set([...permisosConocidos(), ...COMODINES, objetivo])].filter(p => filaConcede(MANAGER, exacta([p]) as any, objetivo)).sort()
+
+/**
+ * Lo mismo en un CONJUNTO: el evaluador de conjuntos suma las dependencias de cada permiso (`resolvePermissions`), así que un
+ * conjunto con `inventory:update` ya lee el inventario aunque no traiga `inventory:read` (Codex r3 #6).
+ */
+const loQueConcedeEnConjunto = (objetivo: string) =>
+  [...new Set([...permisosConocidos(), ...COMODINES, objetivo])]
+    .filter(p => evaluatePermissionList([...resolvePermissions([p])], objetivo))
+    .sort()
 
 /** La sentencia de los conjuntos: de `-- conjuntos` al COMMIT. */
 const conjuntos = (): string => SQL.slice(SQL.indexOf('-- conjuntos'), SQL.lastIndexOf('COMMIT;'))
@@ -100,18 +109,24 @@ describe('casillas de secciones del POS (4c)', () => {
       expect(deLaFila).toHaveLength(1)
       expect(delConjunto).toHaveLength(1)
       for (const e of [...deLaFila, ...delConjunto]) expect([...e].sort()).toEqual(esperado)
-      // Y en un conjunto (lista con dependencias) lo mismo.
-      const candidatos = [...new Set([...permisosConocidos(), ...COMODINES, casilla])]
-      expect(candidatos.filter(p => evaluatePermissionList([p], casilla)).sort()).toEqual(esperado)
+      // Y en un conjunto (lista con dependencias) lo mismo: ninguna dependencia regala la casilla.
+      expect(loQueConcedeEnConjunto(casilla)).toEqual(esperado)
     })
 
-    it.each(CASILLAS)('%s: sólo a la lista que ya trae lo que la sección necesita (Codex r2 #1)', casilla => {
-      const esperado = REQUIERE[casilla].map(loQueConcede)
+    it.each(CASILLAS)('%s: sólo a la lista que ya trae lo que la sección necesita (Codex r2 #1, r3 #6)', casilla => {
       const deLaFila = listaDe(bloque(casilla), /AND "exactPermissions" && ARRAY\[([^\]]+)\]::TEXT\[\]/g)
+      expect(deLaFila.map(e => [...e].sort())).toEqual(REQUIERE[casilla].map(loQueConcede))
+      // Un conjunto ya concede lo que sus permisos implican: con `inventory:update` lee el inventario (Codex r3 #6).
       const delConjunto = listaDe(casoDelConjunto(casilla), /AND ps\.permissions && ARRAY\[([^\]]+)\]::TEXT\[\]/g)
-      for (const encontrado of [deLaFila, delConjunto]) {
-        expect(encontrado.map(e => [...e].sort())).toEqual(esperado)
-      }
+      expect(delConjunto.map(e => [...e].sort())).toEqual(REQUIERE[casilla].map(loQueConcedeEnConjunto))
+    })
+
+    it('Codex r3 #6: un conjunto con «cambiar inventario» y «procesar pagos» ya lee los dos, y la migración lo cuenta', () => {
+      const conjunto = [...resolvePermissions(['inventory:update', 'payments:create'])]
+      expect(evaluatePermissionList(conjunto, 'inventory:read')).toBe(true)
+      expect(evaluatePermissionList(conjunto, 'payments:read')).toBe(true)
+      expect(loQueConcedeEnConjunto('inventory:read')).toContain('inventory:update')
+      expect(loQueConcedeEnConjunto('payments:read')).toContain('payments:create')
     })
 
     it('conjuntos: una sola sentencia para las tres casillas, sólo con personas activas y sólo si TODAS entran hoy', () => {
@@ -121,6 +136,8 @@ describe('casillas de secciones del POS (4c)', () => {
       expect(SQL.match(/UPDATE "PermissionSet"/g)).toHaveLength(1)
       // Codex r2 #6: una baja no cuenta.
       expect(c).toContain('WHERE sv."permissionSetId" IS NOT NULL AND sv.active')
+      // Codex r3 #5: una cuenta apagada en toda la plataforma (`Staff.active`) tampoco cuenta, aunque su sucursal siga activa.
+      expect(c).toMatch(/JOIN "Staff" s ON s\.id = sv\."staffId" AND s\.active/)
       // Codex r1 #11: un conjunto REEMPLAZA la lista del puesto: sólo lo recibe si todos los que lo usan entran hoy.
       const grupos = listaDe(c, /bool_and\(sv\.role IN \(([^)]+)\)\) AS/g)
       expect(grupos.map(g => [...g].sort())).toEqual([

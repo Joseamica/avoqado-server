@@ -7,6 +7,7 @@ task: recibir-mercancia
 requiredPermissions:
   - inventory:read
   - inventory:update
+  - inventory:pos-section
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android

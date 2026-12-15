@@ -915,6 +915,14 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/inventario/despachar-traslado",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "android/inventario/pedir-traslado",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
         "pagina": "android/inventario/recibir-mercancia",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
@@ -1020,6 +1028,14 @@
       },
       {
         "pagina": "windows/inventario/contar-existencia",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/inventario/despachar-traslado",
+        "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/inventario/pedir-traslado",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {

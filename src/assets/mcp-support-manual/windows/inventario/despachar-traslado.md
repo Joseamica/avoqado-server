@@ -8,6 +8,8 @@ requiredPermissions:
   - inventory-transfers:read
   - inventory-transfers:approve
   - inventory-transfers:dispatch
+  - inventory:pos-section
+  - inventory:read
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android

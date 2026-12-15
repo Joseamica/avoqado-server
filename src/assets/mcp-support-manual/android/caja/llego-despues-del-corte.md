@@ -6,6 +6,8 @@ category: caja
 task: llego-despues-del-corte
 requiredPermissions:
   - payments:read
+  - cash-drawer:pos-section
+  - payments:create
 money: true
 versionMin: 2.25.77
 sourceRepo: avoqado-android

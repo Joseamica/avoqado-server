@@ -127,6 +127,16 @@
       "permiso": "inventory:adjust",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 3382
+    },
+    {
+      "permiso": "inventory:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
+    },
+    {
+      "permiso": "inventory:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 79
     }
   ],
   "plan": [

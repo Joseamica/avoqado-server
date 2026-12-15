@@ -57,28 +57,32 @@ WHERE "exactSince" IS NOT NULL
   AND "exactPermissions" && ARRAY['*:*', '*:create', 'payments:*', 'payments:create']::TEXT[];
 
 -- conjuntos: UNA sentencia para las tres casillas, así todas leen la misma foto de quién usa cada conjunto (Codex r2 #7).
--- Sólo cuentan las personas activas: una baja no le quita la sección a quien sigue (Codex r2 #6).
+-- Sólo cuentan las personas activas, en la sucursal Y en la plataforma: una baja no le quita la sección a quien sigue
+-- (Codex r2 #6, r3 #5). Un conjunto concede también lo que sus permisos implican (`resolvePermissions`): con «Cambiar
+-- inventario» ya lee el inventario. Por eso sus listas de «ya trae lo que la sección necesita» son más largas que las de un
+-- puesto; las calcula el evaluador real en `seccionesDelPos.test.ts` (Codex r3 #6).
 WITH miembros AS (
   SELECT sv."permissionSetId" AS id,
          bool_and(sv.role IN ('MANAGER', 'ADMIN', 'OWNER', 'SUPERADMIN')) AS gerentes,
          bool_and(sv.role IN ('CASHIER', 'MANAGER', 'ADMIN', 'OWNER', 'SUPERADMIN')) AS cajeros
   FROM "StaffVenue" sv
+  JOIN "Staff" s ON s.id = sv."staffId" AND s.active
   WHERE sv."permissionSetId" IS NOT NULL AND sv.active
   GROUP BY sv."permissionSetId"
 ), nuevas AS (
   SELECT ps.id, array_remove(ARRAY[
       CASE WHEN m.gerentes
             AND NOT (ps.permissions && ARRAY['*:*', '*:pos-section', 'inventory:*', 'inventory:pos-section']::TEXT[])
-            AND ps.permissions && ARRAY['*:*', '*:read', 'inventory:*', 'inventory:read']::TEXT[]
+            AND ps.permissions && ARRAY['*:*', '*:read', 'area-tickets:checkout', 'area-tickets:configure', 'area-tickets:issue', 'coupons:redeem', 'discounts:apply', 'inventory-transfers:approve', 'inventory-transfers:dispatch', 'inventory-transfers:read', 'inventory-transfers:receive', 'inventory-transfers:request', 'inventory:*', 'inventory:adjust', 'inventory:create', 'inventory:delete', 'inventory:org-manage', 'inventory:read', 'inventory:update', 'orders:create', 'orders:merge', 'orders:update', 'serialized-inventory:change-category', 'sim-custody:approve-registration', 'sim-custody:assign-to-promoter', 'sim-custody:assign-to-promoter-direct', 'sim-custody:assign-to-supervisor', 'sim-custody:collect-from-promoter', 'sim-custody:collect-from-supervisor', 'sim-custody:reassign', 'sim-custody:reassign-supervisor', 'sim-custody:view-all-supervisors', 'tpv-orders:comp', 'tpv-orders:discount', 'tpv-orders:void', 'tpv-payments:pay-later', 'tpv:create']::TEXT[]
            THEN 'inventory:pos-section' END,
       CASE WHEN m.cajeros
             AND NOT (ps.permissions && ARRAY['*:*', '*:pos-section', 'payments:*', 'payments:pos-section']::TEXT[])
-            AND ps.permissions && ARRAY['*:*', '*:read', 'payments:*', 'payments:read']::TEXT[]
+            AND ps.permissions && ARRAY['*:*', '*:read', 'accounting:manage', 'accounting:read', 'accounting:reconcile', 'analytics:export', 'analytics:read', 'area-tickets:cancel', 'area-tickets:checkout', 'area-tickets:configure', 'area-tickets:deliver', 'cash-machine:resolve', 'commissions:approve', 'commissions:create', 'commissions:delete', 'commissions:org-manage', 'commissions:payout', 'commissions:read', 'commissions:update', 'coupons:redeem', 'discounts:apply', 'estimates:create', 'goals:org-manage', 'home:read', 'online-orders:manage', 'online-orders:pause', 'orders:attach-customer', 'orders:cancel', 'orders:cancel-unpaid', 'orders:create', 'orders:merge', 'orders:read', 'orders:update', 'payment:create-manual', 'payments:*', 'payments:create', 'payments:read', 'payments:refund', 'payments:refund-to-cash', 'payments:routing-manage', 'payments:routing-read', 'reviews:read', 'scale:configure', 'settlements:read', 'settlements:simulate', 'shifts:close', 'shifts:create', 'shifts:read', 'shifts:update', 'tables:read', 'tpv-factory-reset:execute', 'tpv-kiosk:enable', 'tpv-messages:read', 'tpv-messages:send', 'tpv-orders:comp', 'tpv-orders:discount', 'tpv-orders:void', 'tpv-payments:pay-later', 'tpv-payments:send-receipt', 'tpv-reports:export', 'tpv-reports:pay-later-aging', 'tpv-reports:read', 'tpv-settings:read', 'tpv-settings:update', 'tpv-shifts:close', 'tpv-shifts:create', 'tpv-tables:assign', 'tpv-terminal:settings', 'tpv:command', 'tpv:command:bulk', 'tpv:command:config', 'tpv:command:geofence', 'tpv:command:lock', 'tpv:command:maintenance', 'tpv:command:restart', 'tpv:command:schedule', 'tpv:command:shutdown', 'tpv:command:wipe', 'tpv:create', 'tpv:delete', 'tpv:read']::TEXT[]
            THEN 'payments:pos-section' END,
       CASE WHEN m.cajeros
             AND NOT (ps.permissions && ARRAY['*:*', '*:pos-section', 'cash-drawer:*', 'cash-drawer:pos-section']::TEXT[])
-            AND ps.permissions && ARRAY['*:*', '*:read', 'payments:*', 'payments:read']::TEXT[]
-            AND ps.permissions && ARRAY['*:*', '*:create', 'payments:*', 'payments:create']::TEXT[]
+            AND ps.permissions && ARRAY['*:*', '*:read', 'accounting:manage', 'accounting:read', 'accounting:reconcile', 'analytics:export', 'analytics:read', 'area-tickets:cancel', 'area-tickets:checkout', 'area-tickets:configure', 'area-tickets:deliver', 'cash-machine:resolve', 'commissions:approve', 'commissions:create', 'commissions:delete', 'commissions:org-manage', 'commissions:payout', 'commissions:read', 'commissions:update', 'coupons:redeem', 'discounts:apply', 'estimates:create', 'goals:org-manage', 'home:read', 'online-orders:manage', 'online-orders:pause', 'orders:attach-customer', 'orders:cancel', 'orders:cancel-unpaid', 'orders:create', 'orders:merge', 'orders:read', 'orders:update', 'payment:create-manual', 'payments:*', 'payments:create', 'payments:read', 'payments:refund', 'payments:refund-to-cash', 'payments:routing-manage', 'payments:routing-read', 'reviews:read', 'scale:configure', 'settlements:read', 'settlements:simulate', 'shifts:close', 'shifts:create', 'shifts:read', 'shifts:update', 'tables:read', 'tpv-factory-reset:execute', 'tpv-kiosk:enable', 'tpv-messages:read', 'tpv-messages:send', 'tpv-orders:comp', 'tpv-orders:discount', 'tpv-orders:void', 'tpv-payments:pay-later', 'tpv-payments:send-receipt', 'tpv-reports:export', 'tpv-reports:pay-later-aging', 'tpv-reports:read', 'tpv-settings:read', 'tpv-settings:update', 'tpv-shifts:close', 'tpv-shifts:create', 'tpv-tables:assign', 'tpv-terminal:settings', 'tpv:command', 'tpv:command:bulk', 'tpv:command:config', 'tpv:command:geofence', 'tpv:command:lock', 'tpv:command:maintenance', 'tpv:command:restart', 'tpv:command:schedule', 'tpv:command:shutdown', 'tpv:command:wipe', 'tpv:create', 'tpv:delete', 'tpv:read']::TEXT[]
+            AND ps.permissions && ARRAY['*:*', '*:create', 'area-tickets:cancel', 'area-tickets:checkout', 'area-tickets:configure', 'payments:*', 'payments:create', 'tpv-payments:pay-later', 'tpv:create']::TEXT[]
            THEN 'cash-drawer:pos-section' END
     ]::TEXT[], NULL) AS agregar
   FROM "PermissionSet" ps

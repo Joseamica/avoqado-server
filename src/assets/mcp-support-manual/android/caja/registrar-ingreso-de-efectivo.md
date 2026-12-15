@@ -6,6 +6,8 @@ category: caja
 task: registrar-ingreso-de-efectivo
 requiredPermissions:
   - payments:create
+  - cash-drawer:pos-section
+  - payments:read
 money: true
 sourceRepo: avoqado-android
 sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a

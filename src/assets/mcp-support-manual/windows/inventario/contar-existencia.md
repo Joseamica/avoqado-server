@@ -9,6 +9,7 @@ requiredPermissions:
   - inventory:create
   - inventory:update
   - inventory:adjust
+  - inventory:pos-section
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android

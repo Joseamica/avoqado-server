@@ -19,6 +19,7 @@ import {
   guardarCambiosDelPuesto,
   updateRolePermissions,
   versionDeFabrica,
+  versionDelPuesto,
 } from '@/services/dashboard/rolePermission.service'
 import { CRITICAL_PERMISSIONS, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
 import {
@@ -51,7 +52,7 @@ const exacta = (lista: string[]): Fila => ({
   exactSince: new Date(reloj),
   updatedAt: new Date(reloj),
 })
-const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? versionDeFabrica(role)
+const version = (role: StaffRole) => versionDelPuesto(filas[role] ?? null, role)
 const persona = (corePermissions: string[], role: StaffRole = StaffRole.OWNER) => getUserAccess.mockResolvedValue({ role, corePermissions })
 
 const restablecer = (role: StaffRole, v?: string, modifierRole: StaffRole = StaffRole.OWNER) =>
@@ -320,7 +321,7 @@ describe('«Restablecer» (DELETE)', () => {
   it('updatedAt explícito: max(ahora, el anterior + 1 ms), en Restablecer y en el guardado del editor', async () => {
     const futuro = new Date(Date.now() + 3_600_000)
     filas.WAITER = { ...exacta(['menu:read']), updatedAt: futuro }
-    await restablecer(StaffRole.WAITER, futuro.toISOString())
+    await restablecer(StaffRole.WAITER, version(StaffRole.WAITER))
     const reset = prismaMock.venueRolePermission.upsert.mock.calls[0][0] as any
     expect(reset.update.updatedAt).toEqual(new Date(futuro.getTime() + 1))
     expect(reset.create.updatedAt).toEqual(new Date(futuro.getTime() + 1))
@@ -348,7 +349,7 @@ describe('«Restablecer» (DELETE)', () => {
       venueId: VENUE_ID,
       role: StaffRole.CASHIER,
       cambios: { marcar: ['orders:read'], desmarcar: [] },
-      version: pasado.toISOString(),
+      version: version(StaffRole.CASHIER),
       modifiedById: 'quien-edita',
       modifierRole: StaffRole.OWNER,
     })
