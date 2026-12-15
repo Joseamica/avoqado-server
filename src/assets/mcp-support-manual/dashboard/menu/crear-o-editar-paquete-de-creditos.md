@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 95b73d1d01375819485465d028180161244967c1
+sourceRef: 60803518a3a0d48109f2ad624bd000a47541a185
 keywords:
   - crear paquete de clases
   - paquete de créditos
