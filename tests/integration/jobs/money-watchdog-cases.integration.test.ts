@@ -17,7 +17,7 @@ const tables = {
     "providerAcceptedAt" timestamp, "scheduledFor" timestamp, "remainingBalance" numeric DEFAULT 0`,
   KdsOrder: 'id text, "orderId" text, "venueId" text, status text',
   Payment:
-    'id text, "orderId" text, "venueId" text, amount numeric, "tipAmount" numeric, status text, type text, "originSystem" text, "createdAt" timestamp, "reopenedAmount" numeric',
+    'id text, "orderId" text, "venueId" text, amount numeric, "tipAmount" numeric, status text, type text, "originSystem" text, "createdAt" timestamp, "reopenedAmount" numeric, "processorData" jsonb',
   OrderItem: 'id text, "orderId" text, "productId" text, "areaTicketLineId" text, "releasedAreaTicketLineId" text',
   OrderDiscount: '"orderId" text, amount numeric',
   Product: 'id text, "venueId" text, "trackInventory" boolean, "inventoryMethod" text',
@@ -156,10 +156,10 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
   // hz:80ad6cb1:D2 (founder 14-dic «A»): un solo dueño del «Cobro de más». La regla mira también las cuentas con devolución, con la
   // MISMA cuenta del SERVIDOR (`summarizeRefunds`): lo cobrado menos lo que una devolución de abono volvió a deber (`reopenedAmount`).
   describe('con devoluciones (la misma regla del SERVIDOR)', () => {
-    async function devolucion(id: string, amount: number, reabierto: number | null, creado = HOY) {
+    async function devolucion(id: string, amount: number, reabierto: number | null, creado = HOY, processorData: object | null = null) {
       await client.query(
-        `INSERT INTO pg_temp."Payment" VALUES ($1, 'order', 'venue', $2, 0, 'COMPLETED', 'REFUND', 'AVOQADO', $3::timestamp, $4)`,
-        [id, -Math.abs(amount), creado, reabierto],
+        `INSERT INTO pg_temp."Payment" VALUES ($1, 'order', 'venue', $2, 0, 'COMPLETED', 'REFUND', 'AVOQADO', $3::timestamp, $4, $5::jsonb)`,
+        [id, -Math.abs(amount), creado, reabierto, processorData && JSON.stringify(processorData)],
       )
     }
 
@@ -184,10 +184,9 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
           monto: '50.00',
           ultimo_cobro: 'p3',
           llave: 'vigilante:order:p3',
-          reabierto: '50.00',
         }),
       ])
-      expect(filas[0].detalle).toBe('cobrado=200.00 reabierto=50.00 cuenta=100.00 exceso=50.00 cobros=3')
+      expect(filas[0].detalle).toBe('cobrado=200.00 menos_devuelto=50.00 cuenta=100.00 exceso=50.00 cobros=3')
     })
 
     it('cuenta pagada y devuelta completa sin reabrir: no es cobro de más', async () => {
@@ -203,7 +202,26 @@ describe.each(['UTC', 'America/Mexico_City'])('casos del vigilante bajo %s', zon
       await cuenta()
       await cobro('p1', 130)
       await devolucion('r1', 30, null, '2026-12-09 13:00:00')
-      expect(await casos()).toEqual([expect.objectContaining({ check: 'SOBREPAGO', monto: '30.00', reabierto: '0.00' })])
+      expect(await casos()).toEqual([expect.objectContaining({ check: 'SOBREPAGO', monto: '30.00' })])
+    })
+
+    // Codex c-r12 #1: la app de reparto quita un artículo, baja el total de la cuenta (reprecio) y deja su ajuste como REFUND
+    // `PROVIDER_ADJUSTMENT` sin `reopenedAmount`. Ese ajuste resta completo: cobrado $145 − $45 contra una cuenta de $100.
+    it('ajuste de la app de reparto que bajó el total: no es cobro de más', async () => {
+      await cuenta()
+      await cobro('p1', 145)
+      await devolucion('r1', 45, null, '2026-12-09 13:00:00', { provenance: 'PROVIDER_ADJUSTMENT' })
+      expect(await casos()).toEqual([])
+    })
+
+    it('la huella de la cuenta viaja con la foto (para que la relectura bajo el candado la compare)', async () => {
+      await cuenta()
+      await cobro('p1', 150)
+      const [fila] = await casos()
+      expect(fila.huella).toEqual(expect.any(String))
+      await devolucion('r1', 10, null, '2026-12-09 13:00:00')
+      const [otra] = await casos()
+      expect(otra.huella).not.toBe(fila.huella)
     })
   })
 

@@ -15,7 +15,12 @@ import {
 } from '../services/shared/pagadaPeroAbierta'
 import { ordenDescuentaInventarioSql } from '../services/inventory/inventoryPosting.service'
 import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-integrity-watchdog-legacy'
-import { abrirCasosPorDetectores, buildAbrirCasosSql, type CandidatoDelVigilante } from '../services/moneyCases/casosDelVigilante'
+import {
+  abrirCasosPorDetectores,
+  buildAbrirCasosSql,
+  restaDeUnaDevolucionSql,
+  type CandidatoDelVigilante,
+} from '../services/moneyCases/casosDelVigilante'
 
 /**
  * Vigilante de integridad del dinero — PERMANENTE.
@@ -258,25 +263,26 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
         --    de Testarudo que pagaron exactamente su cuenta. La base vive en el helper, no aquí.
         --    🔴 hz:80ad6cb1:D2 (founder 14-dic «A», un solo dueño del «Cobro de más»): también las cuentas con devolución, con la
         --    MISMA cuenta del SERVIDOR (summarizeRefunds): lo cobrado MENOS lo que una devolución de abono volvió a deber
-        --    (reopenedAmount, D19). Una devolución sin esa marca no resta (18-ago): el exceso devuelto así sigue saliendo y quien
-        --    lo revisa lo cierra «Devuelto» (un caso de más, nunca uno perdido). Antes se dejaban fuera y nadie las vigilaba.
+        --    (reopenedAmount, D19) y MENOS el ajuste de una app de reparto que bajó el total (restaDeUnaDevolucionSql). Otra
+        --    devolución no resta (18-ago): el exceso devuelto así sigue saliendo y quien lo revisa lo cierra «Devuelto» (un caso
+        --    de más, nunca uno perdido). Antes se dejaban fuera y nadie las vigilaba.
         SELECT 'SOBREPAGO', v.name, o.id,
                'cobrado=' || ROUND(pg.cobrado::numeric, 2) ||
-               CASE WHEN pg.reabierto > 0 THEN ' reabierto=' || ROUND(pg.reabierto::numeric, 2) ELSE '' END ||
+               CASE WHEN pg.resta > 0 THEN ' menos_devuelto=' || ROUND(pg.resta::numeric, 2) ELSE '' END ||
                ' cuenta=' || ROUND(pg.cuenta::numeric, 2) ||
-               ' exceso=' || ROUND((pg.cobrado - pg.reabierto - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n,
-               v.id, pg.cobrado - pg.reabierto - pg.cuenta
+               ' exceso=' || ROUND((pg.cobrado - pg.resta - pg.cuenta)::numeric, 2) || ' cobros=' || pg.n,
+               v.id, pg.cobrado - pg.resta - pg.cuenta
         FROM "Order" o
         JOIN "Venue" v ON v.id = o."venueId"
         JOIN LATERAL (
           SELECT SUM(p.amount) FILTER (WHERE p.type <> 'REFUND') AS cobrado,
                  COUNT(*) FILTER (WHERE p.type <> 'REFUND') AS n,
-                 COALESCE(SUM(ABS(p."reopenedAmount")) FILTER (WHERE p.type = 'REFUND'), 0) AS reabierto,
+                 COALESCE(SUM(${restaDeUnaDevolucionSql('p')}) FILTER (WHERE p.type = 'REFUND'), 0) AS resta,
                  (${baseQueDebeCubrirseSql('o')}) AS cuenta
           FROM "Payment" p
           WHERE p."orderId" = o.id AND p.status = 'COMPLETED'
         ) pg ON TRUE
-        WHERE pg.cobrado - pg.reabierto > pg.cuenta + 0.01
+        WHERE pg.cobrado - pg.resta > pg.cuenta + 0.01
           AND ${REAL_VENUES}
 
         UNION ALL

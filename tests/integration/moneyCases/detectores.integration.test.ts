@@ -54,7 +54,8 @@ const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): Candi
   llave_abierta: null,
   monto_abierto: null,
   ya_atendido: null,
-  reabierto: '0.00',
+  // Sin fila de orden, su huella vigente también es null.
+  huella: null,
   ...extra,
 })
 
@@ -337,12 +338,37 @@ describe('De punta a punta: un sobrepago real', () => {
   it('🔴 a REFUND that reopens money after the snapshot makes it stale: no case is inserted', async () => {
     const orderId = await sobrepago()
     const foto = await leer(orderId)
-    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null, reabierto: '0.00' })])
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null, huella: expect.any(String) })])
     await devolver(orderId, 50, 50)
 
     await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
     expect(await abiertosDe(orderId)).toBe(0)
     expect(await leer(orderId)).toEqual([])
+  })
+
+  // Codex c-r12 #3: SOPORTE mueve a su cuenta correcta un cobro que NO es el último, justo entre la foto y la escritura. El último cobro
+  // es el mismo, pero la huella de la cuenta cambió: la foto vieja no se inserta y la corrida siguiente ya no ve exceso.
+  it('🔴 a payment moved to another account after the snapshot makes it stale (same last payment, new fingerprint)', async () => {
+    const orderId = await sobrepago()
+    const mal = await cobrar(orderId, 40, 200)
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ monto: new Prisma.Decimal('90') })])
+    const correcta = await prisma.order.create({
+      data: {
+        venueId: sucursal,
+        orderNumber: `E2E-${randomUUID()}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        status: 'PENDING',
+        subtotal: 40,
+        total: 40,
+      },
+    })
+    await prisma.payment.update({ where: { id: mal.id }, data: { orderId: correcta.id } })
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    expect(await abiertosDe(orderId)).toBe(0)
+    expect(await leer(orderId)).toEqual([expect.objectContaining({ monto: new Prisma.Decimal('50') })])
   })
 
   // Una devolución normal (no reabre) no cambia el exceso: la foto sigue valiendo y el caso se abre por los mismos $50. Si ese dinero
@@ -394,7 +420,8 @@ describe('De punta a punta: un sobrepago real', () => {
       llave_abierta: null,
       monto_abierto: null,
       ya_atendido: null,
-      reabierto: '0.00',
+      // La huella vigente de esta cuenta, la misma que la foto del vigilante (con la devolución parcial ya dentro).
+      huella: (await leer(orderId))[0].huella,
     }
     await expect(abrirCasosDelVigilante([sinVale])).resolves.toEqual({ abiertos: 1, actualizados: 0 })
     expect(await abiertosDe(orderId)).toBe(1)

@@ -74,7 +74,7 @@ const candidato = (n: string, extra: Partial<casos.CandidatoDelVigilante> = {}):
   llave_abierta: null,
   monto_abierto: null,
   ya_atendido: null,
-  reabierto: '0.00',
+  huella: 'h1',
   ...extra,
 })
 
@@ -147,7 +147,7 @@ function responder(r: {
     // El último cobro vigente de cada orden, releído bajo el candado. Por omisión, el mismo que vio la foto ('p1').
     if (sql.includes('unnest($1::text[])'))
       return valor(
-        r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1', reembolsada: false, reabierto: '0.00' })),
+        r.cobros ?? (params[0] as string[]).map(order_id => ({ order_id, ultimo_cobro: 'p1', reembolsada: false, huella: 'h1' })),
       )
     return Promise.reject(new Error(`consulta inesperada: ${sql.slice(0, 60)}`))
   })
@@ -239,8 +239,8 @@ describe('abrirCasosPorDetectores', () => {
   it('a new finding whose order has a newer payment than the snapshot is not inserted (stale evidence)', async () => {
     responder({
       cobros: [
-        { order_id: 'orden-viejo', ultimo_cobro: 'p2', reabierto: '0.00' },
-        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reabierto: '0.00' },
+        { order_id: 'orden-viejo', ultimo_cobro: 'p2', huella: 'h1' },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1', huella: 'h1' },
       ],
     })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
@@ -255,14 +255,14 @@ describe('abrirCasosPorDetectores', () => {
     expect(relectura).toContain(`p.status = 'COMPLETED' AND p.type <> 'REFUND'`)
   })
 
-  // hz:80ad6cb1:D2 (founder 14-dic «A»): SOBREPAGO ya mira las cuentas con devolución (resta lo reabierto). Una devolución después
-  // de la foto sólo la vuelve vieja si cambió lo REABIERTO (una devolución normal no cambia el exceso): la siguiente corrida decide.
-  it('a finding whose reopened amount changed since the snapshot is not inserted; a REFUND that reopens nothing does not stop it', async () => {
+  // hz:80ad6cb1:D2 (founder 14-dic «A»): SOBREPAGO ya mira las cuentas con devolución. Si la huella de la cuenta cambió desde la foto
+  // (un cobro movido, una devolución que reabre), la foto ya no vale; una cuenta con REFUND y la misma huella sí se escribe.
+  it('a finding whose account fingerprint changed since the snapshot is not inserted; a REFUND alone does not stop it', async () => {
     responder({
       cobros: [
-        { order_id: 'orden-reabierta', ultimo_cobro: 'p1', reembolsada: true, reabierto: '50.00' },
-        { order_id: 'orden-devuelta', ultimo_cobro: 'p1', reembolsada: true, reabierto: '0.00' },
-        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reembolsada: false, reabierto: '0.00' },
+        { order_id: 'orden-reabierta', ultimo_cobro: 'p1', reembolsada: true, huella: 'h2' },
+        { order_id: 'orden-devuelta', ultimo_cobro: 'p1', reembolsada: true, huella: 'h1' },
+        { order_id: 'orden-vigente', ultimo_cobro: 'p1', reembolsada: false, huella: 'h1' },
       ],
     })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })
@@ -275,7 +275,7 @@ describe('abrirCasosPorDetectores', () => {
     ])
     const relectura = consultas().find(sql => sql.includes('unnest($1::text[])'))!
     expect(relectura).toContain(`r.type = 'REFUND'`)
-    expect(relectura).toContain(`"reopenedAmount"`)
+    expect(relectura).toContain(`concat_ws(':', o2.subtotal`)
   })
 
   // Codex r6: con una devolución, sólo PROPINA NO CUADRA queda fuera (su propina descuadra por diseño). SOBREPAGO (desde «A») y las
@@ -286,7 +286,7 @@ describe('abrirCasosPorDetectores', () => {
         order_id: `orden-${n}`,
         ultimo_cobro: 'p1',
         reembolsada: true,
-        reabierto: '0.00',
+        huella: 'h1',
       })),
     })
     db.moneyAnomaly.createMany.mockResolvedValue({ count: 2 })

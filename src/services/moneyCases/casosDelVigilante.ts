@@ -73,8 +73,8 @@ export interface CandidatoDelVigilante {
   monto_abierto: Prisma.Decimal | string | null
   /** Sobrepago: la suma de los casos YA cerrados de la orden (texto con 2 decimales), que el monto ya descuenta. */
   ya_atendido: string | null
-  /** Lo que las devoluciones de abonos de la orden volvieron a deber (`reopenedAmount`, texto con 2 decimales) al tomar la foto. */
-  reabierto: string
+  /** La huella de la cuenta al tomar la foto (`huellaDeLaCuentaSql`): si cambió al escribir, la foto ya no vale. Null si no hay orden. */
+  huella: string | null
 }
 
 /** La única regla cuyo monto es acumulado: el caso que sigue a uno cerrado lleva sólo lo que falta atender. */
@@ -99,13 +99,27 @@ const ultimoCobroSql = (orden: string) =>
              ORDER BY p."createdAt" DESC, p.id DESC LIMIT 1), 'sin-cobro')`
 
 /**
- * Lo que las devoluciones de abonos de una orden volvieron a deber (D19), como texto con 2 decimales. SOBREPAGO lo resta de lo cobrado:
- * una devolución que reabre entre la foto y la escritura baja el exceso sin cambiar el último cobro, así que la relectura bajo el
- * candado también lo compara (hz:80ad6cb1:D2). Una devolución que no reabre no cambia nada y no vuelve vieja la foto.
+ * Lo que una devolución (REFUND, alias `p`) le resta a lo cobrado de su cuenta en la regla SOBREPAGO (hz:80ad6cb1:D2):
+ * - el ajuste de una app de reparto (`processorData.provenance = 'PROVIDER_ADJUSTMENT'`): la plataforma bajó el total de la cuenta
+ *   (`reprecio`) y regresó esa parte, así que resta su importe completo (como el libro de la cuenta, `libroDeLaOrden.ts`; Codex c-r12 #1);
+ * - la devolución de un abono que volvió a deberse (`reopenedAmount`, D19): resta lo reabierto, como `summarizeRefunds`;
+ * - cualquier otra no baja la cuenta (18-ago) y no resta nada.
  */
-const reabiertoSql = (orden: string) =>
-  `(SELECT ROUND(COALESCE(SUM(ABS(r."reopenedAmount")), 0), 2)::text FROM "Payment" r
-    WHERE r."orderId" = ${orden} AND r.status = 'COMPLETED' AND r.type = 'REFUND')`
+export const restaDeUnaDevolucionSql = (p: string) =>
+  `CASE WHEN ${p}."processorData"->>'provenance' = 'PROVIDER_ADJUSTMENT' THEN ABS(${p}.amount)
+        ELSE ABS(COALESCE(${p}."reopenedAmount", 0)) END`
+
+/**
+ * La huella de una cuenta: sus totales y cuántos cobros y devoluciones COMPLETED tiene, con sus importes. Si cambia entre la foto y
+ * la escritura (un cobro movido a otra cuenta, una devolución que reabre, un ajuste de la plataforma), el monto de la foto ya no es el
+ * de hoy aunque el último cobro sea el mismo: no se escribe y la corrida siguiente decide (Codex r5 #3, c-r12 #3; hz:80ad6cb1:D2).
+ */
+const huellaDeLaCuentaSql = (orden: string) =>
+  `(SELECT concat_ws(':', o2.subtotal, o2."discountAmount", o2."serviceChargeAmount", o2."taxAmount", pp.n, pp.importe, pp.reabierto)
+    FROM "Order" o2,
+    LATERAL (SELECT COUNT(*) AS n, COALESCE(SUM(p.amount), 0) AS importe, COALESCE(SUM(p."reopenedAmount"), 0) AS reabierto
+             FROM "Payment" p WHERE p."orderId" = o2.id AND p.status = 'COMPLETED') pp
+    WHERE o2.id = ${orden})`
 
 /**
  * La consulta de casos sobre el CTE del vigilante (`v` + `w`, de `buildWatchdogSql`). Las órdenes triadas se pasan desde el
@@ -125,7 +139,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
     c AS (
       SELECT w."check", ${categoria} AS category, w.venue, w.venue_id, w.order_id, w.detalle,
              ROUND(w.monto::numeric, 2) AS monto, o."orderNumber" AS order_number,
-             ${ultimoCobroSql('w.order_id')} AS ultimo_cobro, ${reabiertoSql('w.order_id')} AS reabierto
+             ${ultimoCobroSql('w.order_id')} AS ultimo_cobro, ${huellaDeLaCuentaSql('w.order_id')} AS huella
       FROM w LEFT JOIN "Order" o ON o.id = w.order_id
       WHERE w."check" IN (${reglas.map(([check]) => literal(check)).join(', ')}) ${sinTriadas}
     ),
@@ -144,7 +158,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
       GROUP BY 1
     ),
     k AS (
-      SELECT c."check", c.category, c.venue, c.venue_id, c.order_id, c.order_number, c.detalle, c.ultimo_cobro, c.reabierto,
+      SELECT c."check", c.category, c.venue, c.venue_id, c.order_id, c.order_number, c.detalle, c.ultimo_cobro, c.huella,
              c.monto - COALESCE(t.ya_atendido, 0) AS monto,
              CASE WHEN t.ya_atendido > 0 THEN ROUND(t.ya_atendido, 2)::text END AS ya_atendido,
              'vigilante:' || c.order_id || ':' || c.ultimo_cobro AS llave, a.id AS caso_abierto, a.llave AS llave_abierta,
@@ -154,7 +168,7 @@ export function buildAbrirCasosSql(cteDelVigilante: string, ordenesTriadas: stri
       LEFT JOIN atendidos t ON c.category = ${literal(CATEGORIA_SOBREPAGO)} AND t.order_id = c.order_id
     )
     SELECT "check", category, venue, venue_id, order_id, order_number, detalle, monto, ultimo_cobro, llave, caso_abierto,
-           llave_abierta, monto_abierto, ya_atendido, reabierto
+           llave_abierta, monto_abierto, ya_atendido, huella
     FROM k
     WHERE (caso_abierto IS NULL
            AND (ya_atendido IS NULL OR monto > 0)
@@ -234,21 +248,21 @@ export async function abrirCasosDelVigilante(
     // Codex r4 R4-1: la evidencia de la foto debe seguir siendo la vigente. Si entró un cobro después (y otra corrida ya pudo abrir
     // y cerrar su caso), insertar la foto vieja presentaría otra vez dinero ya atendido: se salta y la siguiente corrida decide.
     // Codex r5 #3 / r6: en PROPINA, también si la orden ya tiene una devolución (REFUND): el vigilante la deja fuera en esa regla.
-    // Y si cambió lo reabierto (una devolución de abono entró después de la foto), el exceso de SOBREPAGO ya no es el de la foto
-    // (hz:80ad6cb1:D2). Las demás reglas siguen valiendo con una devolución parcial.
-    const vigentes = await db.$queryRawUnsafe<Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean; reabierto: string }>>(
+    // Y si cambió la huella de la cuenta (un cobro movido, una devolución que reabre, un ajuste de la plataforma), el monto de la foto
+    // ya no es el de hoy (hz:80ad6cb1:D2). Las demás reglas siguen valiendo con una devolución parcial.
+    const vigentes = await db.$queryRawUnsafe<
+      Array<{ order_id: string; ultimo_cobro: string; reembolsada: boolean; huella: string | null }>
+    >(
       `SELECT o.id AS order_id, ${ultimoCobroSql('o.id')} AS ultimo_cobro,
               EXISTS (SELECT 1 FROM "Payment" r WHERE r."orderId" = o.id AND r.type = 'REFUND') AS reembolsada,
-              ${reabiertoSql('o.id')} AS reabierto
+              ${huellaDeLaCuentaSql('o.id')} AS huella
        FROM unnest($1::text[]) AS o(id)`,
       [...new Set(nuevos.map(c => c.order_id))],
     )
     const vigente = new Map(vigentes.map(v => [v.order_id, v]))
     nuevos = nuevos.filter(c => {
       const v = vigente.get(c.order_id)
-      return (
-        !!v && v.ultimo_cobro === c.ultimo_cobro && v.reabierto === c.reabierto && !(v.reembolsada && EXCLUYEN_DEVOLUCIONES.has(c.category))
-      )
+      return !!v && v.ultimo_cobro === c.ultimo_cobro && v.huella === c.huella && !(v.reembolsada && EXCLUYEN_DEVOLUCIONES.has(c.category))
     })
   }
 
