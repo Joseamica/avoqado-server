@@ -3849,8 +3849,8 @@ model StockBatch {
 /// El interruptor y la marca de la carga de «lotes con importe» (hz:77bc0e80:D41): una fila por interruptor (`lotes`; la fila `deuda`
 /// llega en F4). `id` es el NOMBRE del interruptor (texto, no cuid). Las tres fechas son `timestamptz` a propósito: la carga las escribe
 /// con `clock_timestamp()` de la base, también desde `psql`, y una columna sin zona dependería de la zona de la sesión. Sin `createdAt`
-/// ni `updatedAt`. Todas nulas al nacer: `loadedAt` = la carga ya se hizo (desde ahí todo arranque es prendido), `boletoHasta` = hasta
-/// cuándo se puede cargar, `rescateEn` = cuándo lo borró el rescate. La migración inserta sólo la fila `lotes`.
+/// ni `updatedAt`. Todas nulas al nacer: `loadedAt` = la carga ya se hizo (para siempre), `boletoHasta` = hasta cuándo se puede cargar
+/// (se carga en los 10 minutos de antes), `rescateEn` = sin uso desde F1b. La migración inserta sólo la fila `lotes`.
 model ValuationSwitch {
   id          String    @id
   loadedAt    DateTime? @db.Timestamptz(3)
