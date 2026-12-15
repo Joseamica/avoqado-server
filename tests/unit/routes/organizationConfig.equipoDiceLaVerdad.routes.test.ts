@@ -295,8 +295,84 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
   describe('PATCH /team/:staffId/pin', () => {
     beforeEach(() => {
       prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1', staffId: STAFF_ID } as any)
-      prismaMock.venue.findMany.mockResolvedValue([{ id: VENUE_A }, { id: VENUE_B }] as any)
-      prismaMock.staffVenue.findFirst.mockResolvedValue(null) // sin conflicto de PIN
+      prismaMock.venue.findMany.mockResolvedValue([
+        { id: VENUE_A, name: 'Sucursal Centro' },
+        { id: VENUE_B, name: 'Sucursal Norte' },
+      ] as any)
+      // 1ª lectura: quién más trae ese PIN (nadie) · 2ª: dónde tiene ficha la persona.
+      prismaMock.staffVenue.findMany.mockReset()
+      prismaMock.staffVenue.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ venueId: VENUE_A }, { venueId: VENUE_B }] as any)
+    })
+
+    // Las lecturas simuladas que una prueba no gastó (p. ej. un 400 antes de leer) no pasan a la siguiente sección.
+    afterEach(() => prismaMock.staffVenue.findMany.mockReset())
+
+    const url = () => `/dashboard/organizations/${ORG_ID}/team/${STAFF_ID}/pin`
+
+    it('🔴 hz:c2c36bfb:D2 · PIN repetido: el aviso dice el NOMBRE de la sucursal, nunca su clave interna', async () => {
+      prismaMock.staffVenue.findMany.mockReset()
+      prismaMock.staffVenue.findMany.mockResolvedValueOnce([{ id: 'sv-otra', venueId: VENUE_B, active: true }] as any)
+      prismaMock.staffVenue.updateMany.mockClear()
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(409)
+      expect(res.body.message).toBe('El PIN ya está en uso en la sucursal Sucursal Norte')
+      expect(res.body.message).not.toContain(VENUE_B)
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 hz:c2c36bfb:D2 · el PIN de una persona DE BAJA se libera (antes: 500 por la llave única)', async () => {
+      prismaMock.staffVenue.findMany.mockReset()
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([{ id: 'sv-baja', venueId: VENUE_A, active: false }] as any)
+        .mockResolvedValueOnce([{ venueId: VENUE_A }] as any)
+      prismaMock.staffVenue.updateMany.mockReset()
+      prismaMock.staffVenue.updateMany.mockResolvedValueOnce({ count: 1 } as any).mockResolvedValueOnce({ count: 1 } as any)
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(200)
+      expect(prismaMock.staffVenue.updateMany).toHaveBeenNthCalledWith(1, {
+        where: { id: { in: ['sv-baja'] }, active: false, pin: '4321' },
+        data: { pin: null },
+      })
+    })
+
+    it('🔴 hz:c2c36bfb:D2 · si la de baja se reactiva a media operación → 409, no se pisa', async () => {
+      prismaMock.staffVenue.findMany.mockReset()
+      prismaMock.staffVenue.findMany
+        .mockResolvedValueOnce([{ id: 'sv-baja', venueId: VENUE_A, active: false }] as any)
+        .mockResolvedValueOnce([{ venueId: VENUE_A }] as any)
+      prismaMock.staffVenue.updateMany.mockReset()
+      prismaMock.staffVenue.updateMany.mockResolvedValueOnce({ count: 0 } as any)
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(409)
+      expect(res.body.message).toBe('El PIN ya está en uso en la sucursal Sucursal Centro')
+      expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledTimes(1)
+    })
+
+    it('hz:c2c36bfb:D2 · dos a la vez: la llave única de la base (P2002) también es 409, no 500', async () => {
+      prismaMock.staffVenue.updateMany.mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }))
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(409)
+      expect(res.body.message).toContain('ya está en uso')
     })
 
     it('devuelve en cuántas sucursales quedó el PIN', async () => {
