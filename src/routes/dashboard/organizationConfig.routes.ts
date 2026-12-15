@@ -1127,44 +1127,58 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
       return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
 
-    // Get all org venue IDs
+    // Get all org venue IDs (con su nombre: el aviso de PIN repetido dice la sucursal, nunca su clave interna; hz:c2c36bfb:D2)
     const orgVenues = await prisma.venue.findMany({
       where: { organizationId: orgId },
-      select: { id: true },
+      select: { id: true, name: true },
     })
     const orgVenueIds = orgVenues.map(v => v.id)
+    const nombreDe = (venueId: string) => orgVenues.find(v => v.id === venueId)?.name ?? 'de esta organización'
 
-    // Check PIN uniqueness per venue — PIN must be unique within each venue
-    for (const venueId of orgVenueIds) {
-      const conflict = await prisma.staffVenue.findFirst({
-        where: {
-          venueId,
-          pin,
-          staffId: { not: staffId },
-          active: true,
-        },
+    // Check PIN uniqueness per venue — PIN must be unique within each venue (una sola consulta para todas las sucursales)
+    const conflict = await prisma.staffVenue.findFirst({
+      where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId }, active: true },
+      select: { venueId: true },
+    })
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        error: 'conflict',
+        message: `El PIN ya está en uso en la sucursal ${nombreDe(conflict.venueId)}`,
       })
-      if (conflict) {
-        const venueName = orgVenues.find(v => v.id === venueId)?.id || venueId
-        return res.status(409).json({
-          success: false,
-          error: 'conflict',
-          message: `El PIN ya está en uso en la sucursal ${venueName}`,
-        })
-      }
     }
 
     // Update PIN on ALL StaffVenue records for this staff in this org.
     // 🔴 Sólo toca las filas que YA existen: si la persona todavía no está asignada a la
     // sucursal donde va a usar la terminal, esto escribe en CERO filas. El orden correcto
     // es asignar la sucursal primero y el PIN después.
-    const result = await prisma.staffVenue.updateMany({
-      where: {
-        staffId,
-        venueId: { in: orgVenueIds },
-      },
-      data: { pin },
-    })
+    let result: { count: number }
+    try {
+      result = await prisma.staffVenue.updateMany({
+        where: {
+          staffId,
+          venueId: { in: orgVenueIds },
+        },
+        data: { pin },
+      })
+    } catch (e: any) {
+      if (e?.code !== 'P2002') throw e
+      // hz:c2c36bfb:D2: la llave es única por sucursal también entre fichas dadas de baja (@@unique([venueId, pin])). Antes era un
+      // 500; ahora un 409 que dice dónde. El PIN de una baja NO se libera aquí (founder, 15-dic, «A»: sólo lo que pide la tarjeta).
+      const quien = await prisma.staffVenue.findFirst({
+        where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId } },
+        select: { venueId: true, active: true },
+      })
+      return res.status(409).json({
+        success: false,
+        error: 'conflict',
+        message: !quien
+          ? 'El PIN ya está en uso en una de sus sucursales'
+          : quien.active
+            ? `El PIN ya está en uso en la sucursal ${nombreDe(quien.venueId)}`
+            : `El PIN lo conserva una persona dada de baja en la sucursal ${nombreDe(quien.venueId)}. Elige otro.`,
+      })
+    }
 
     // 🔴 Un 200 que no dice CUÁNTAS sucursales tocó es un 200 mudo: cero se ve igual que
     // cincuenta y cinco. Ese silencio es lo que dejó a un operador cambiando el PIN dos
