@@ -681,7 +681,7 @@ export async function inviteTeamMember(
     // and inserted under the same lock (r2 #8); a full venue is refused before any row is left behind.
     if (addsNewSeatAtThisVenue || isTPVOnly) {
       await lockSeatCap(tx, [venueId])
-      await assertCanAddSeat(venueId)
+      await assertCanAddSeat(venueId, { db: tx })
     }
     return tx.invitation.create({
       data: {
@@ -800,7 +800,7 @@ export async function inviteTeamMember(
         if (!alreadyAssigned) {
           await lockSeatCap(tx, [v.id])
           // This add's own PENDING invitation already reserves the seat it is about to fill: never count it twice.
-          await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id })
+          await assertCanAddSeat(v.id, { excludeInvitationId: invitation.id, db: tx })
         }
         return tx.staffVenue.upsert({
           where: {
@@ -1069,7 +1069,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       if (updates.active === true) {
         await lockSeatCap(tx, [venueId])
         const ahora = await tx.staffVenue.findFirst({ where: { id: teamMemberId, venueId }, select: { active: true, role: true } })
-        if (ahora && !ahora.active && (updates.role ?? ahora.role) !== StaffRole.SUPERADMIN) await assertCanAddSeat(venueId)
+        if (ahora && !ahora.active && (updates.role ?? ahora.role) !== StaffRole.SUPERADMIN) await assertCanAddSeat(venueId, { db: tx })
       }
       return tx.staffVenue.update({
         where: {
@@ -1596,7 +1596,7 @@ export async function resendInvitation(
     // transacción no lo espera: ya tiene su lugar (Codex r3 #1).
     if (ahora.role !== StaffRole.SUPERADMIN && ahora.expiresAt.getTime() <= Date.now() + MARGEN_DE_VENCIMIENTO_MS) {
       await lockSeatCap(tx, [venueId])
-      if (ahora.expiresAt <= new Date()) await assertCanAddSeat(venueId, { excludeInvitationId: invitationId })
+      if (ahora.expiresAt <= new Date()) await assertCanAddSeat(venueId, { excludeInvitationId: invitationId, db: tx })
     }
     await tx.invitation.update({
       where: { id: invitationId },

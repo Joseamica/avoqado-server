@@ -476,7 +476,7 @@ export async function acceptInvitation(
             throw new AppError('La invitación ha expirado', 410)
           }
           if (newVenueIds.length > 0) {
-            await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id })
+            await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id, db: tx })
           }
 
           // Create / update StaffVenue for each venue (writes only — all reads/cap checks done above).
@@ -581,7 +581,7 @@ export async function acceptInvitation(
         }
 
         // Derive orgId from venue (preferred) or primary organization (fallback)
-        const orgId = venueId ? await getOrganizationIdFromVenue(venueId) : await getPrimaryOrganizationId(staff.id)
+        const orgId = venueId ? await getOrganizationIdFromVenue(venueId, tx) : await getPrimaryOrganizationId(staff.id, tx)
 
         const tokens = {
           accessToken: venueId ? generateAccessToken(staff.id, orgId, venueId, role) : null,

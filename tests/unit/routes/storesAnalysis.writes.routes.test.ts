@@ -250,7 +250,7 @@ beforeEach(() => {
     )
   }) as any)
   prismaMock.staffVenue.upsert.mockResolvedValue({ pin: null } as any)
-  prismaMock.staffVenue.update.mockResolvedValue({} as any)
+  prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 1 } as any)
 
   prismaMock.staffOrganization.findFirst.mockImplementation((({ where }: any) => {
     // La org puede venir directa o por el venue (`organization.venues.some.id`, el resolutor de rol, P2-6).
@@ -497,7 +497,7 @@ function cambiarSucursales(actor: string, staffId: string, venueIds: string[]) {
 
 function nadaEscritoEnSucursales() {
   expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
-  expect(prismaMock.staffVenue.update).not.toHaveBeenCalled()
+  expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
 }
 
 describe('PATCH .../team/:staffId/venues — el tope de usuarios del plan (hz:6aeee04e:D1)', () => {
@@ -604,8 +604,8 @@ describe('PATCH .../team/:staffId/venues — quién sí, y a quién', () => {
     const res = await cambiarSucursales('dueno-org', 'cajero', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
-      where: { staffId_venueId: { staffId: 'cajero', venueId: VA } },
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith({
+      where: { staffId: 'cajero', venueId: VA },
       data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
     expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-org', venueId: VA, organizationId: ORG })])
@@ -649,11 +649,20 @@ describe('PATCH .../team/:staffId/venues — quién sí, y a quién', () => {
     nadaEscritoEnSucursales()
   })
 
+  it('🔴 si mientras tanto borraron la ficha que se quita, no da 500: lo demás quedó guardado (hz:fcd47470:D2)', async () => {
+    prismaMock.staffVenue.updateMany.mockResolvedValue({ count: 0 } as any)
+    const res = await cambiarSucursales('dueno-org', 'cajero', [VB])
+
+    expect(res.status).toBe(200)
+    expect(prismaMock.staffVenue.upsert).toHaveBeenCalled()
+    expect(bitacora('VENUE_REMOVED')).toEqual([])
+  })
+
   it('a alguien dado de baja sí se le pueden QUITAR tiendas (sigue siendo borrado suave)', async () => {
     const res = await cambiarSucursales('dueno-org', 'baja', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { active: false, pin: null, deactivatedBySeatCap: false } }),
     )
     expect(prismaMock.staffVenue.upsert).not.toHaveBeenCalled()
@@ -732,8 +741,8 @@ describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la pet
     const res = await cambiarSucursales('admin-a-gerente-b', 'cajera-b-admin-org', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { staffId_venueId: { staffId: 'cajera-b-admin-org', venueId: VB } } }),
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { staffId: 'cajera-b-admin-org', venueId: VB } }),
     )
   })
 
@@ -741,7 +750,7 @@ describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la pet
     const res = await cambiarSucursales('super-token-viejo', 'admin-b', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalled()
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalled()
   })
 
   it('una sucursal repetida en la petición se busca una sola vez (Codex r2)', async () => {
@@ -757,8 +766,8 @@ describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la pet
     const res = await cambiarSucursales('admin-ab', 'admin-b', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
-      where: { staffId_venueId: { staffId: 'admin-b', venueId: VB } },
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith({
+      where: { staffId: 'admin-b', venueId: VB },
       data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
   })
@@ -776,7 +785,7 @@ describe('el rango cuenta en CADA sucursal que se toca, no sólo en la de la pet
     const res = await cambiarSucursales('admin-suc', 'admin-b', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalled()
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalled()
   })
 })
 
@@ -969,8 +978,8 @@ describe('PATCH /organizations/:orgId/team/:staffId/venues — sólo la dueña d
     const res = await cambiarPorLaOrg('dueno-org', 'cajero', [])
 
     expect(res.status).toBe(200)
-    expect(prismaMock.staffVenue.update).toHaveBeenCalledWith({
-      where: { staffId_venueId: { staffId: 'cajero', venueId: VA } },
+    expect(prismaMock.staffVenue.updateMany).toHaveBeenCalledWith({
+      where: { staffId: 'cajero', venueId: VA },
       data: { active: false, pin: null, deactivatedBySeatCap: false },
     })
     expect(bitacora('VENUE_REMOVED')).toEqual([expect.objectContaining({ staffId: 'dueno-org', venueId: VA, organizationId: ORG })])

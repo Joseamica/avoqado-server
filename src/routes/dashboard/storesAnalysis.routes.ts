@@ -1068,7 +1068,7 @@ router.patch(
               take: toAdd.length,
             })
             const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
-            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan)
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
             for (const addVenueId of toAdd) {
               await tx.staffVenue.upsert({
                 where: { staffId_venueId: { staffId, venueId: addVenueId } },
@@ -1097,10 +1097,12 @@ router.patch(
       // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
       // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
       for (const removeVenueId of toRemove) {
-        await prisma.staffVenue.update({
-          where: { staffId_venueId: { staffId, venueId: removeVenueId } },
+        // updateMany: si mientras tanto borraron esa ficha no queda nada que quitar; `update` daba 500 con las altas ya hechas (hz:fcd47470:D2).
+        const { count } = await prisma.staffVenue.updateMany({
+          where: { staffId, venueId: removeVenueId },
           data: { active: false, pin: null, deactivatedBySeatCap: false },
         })
+        if (count === 0) continue
 
         const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
         logAction({
