@@ -30,6 +30,9 @@ keywords:
   - el premio combo se cobra en un solo pago
   - tarjeta rechazada con premio combo
   - actualiza la app para canjear este premio
+  - el total ya no es
+  - el pago que ya hizo el cliente todavía no se registra
+  - ya me transfirió y no se registró la venta con premio
 ---
 
 ## Antes de empezar
@@ -52,5 +55,6 @@ Es en *Cobrar*, con un premio de sellos ya aplicado (ver «Aplicar el premio de 
 - Si el aviso de la tarjeta dice «…pero esta caja no lo puede leer. Avisa a soporte.», esta caja no puede aplicarlo: toca *Listo* y cobra sin él; no se gasta.
 - Antes de la 2.25.70 la caja nunca dice «Agrega …» y un premio de producto descuenta el artículo más caro, aunque no sea el que el negocio eligió («me regaló otra cosa»); igual con un «producto gratis» sin producto ligado. Para que regale sólo su producto, actualiza la app.
 - Premio combo (varias partes), sólo en la app más nueva (las anteriores no lo enseñan). Si falta una parte, sale «Agrega … para usar el premio»: si es un producto del menú de esta caja, toca *Agregar …* (si no sale, búscalo con *Buscar*); o, sólo si la venta ya trae al menos una parte del premio y no lleva promoción, *Usar sin …* («¿El cliente quiere usar su premio sin …?») regala lo que está y gasta el premio (si cambias la venta, vuelve a preguntar). Sin ninguna parte en la venta, o si falta 1 de una categoría de más de 500 productos, no sale: agrégala. «Actualiza la app para canjear este premio»: no se gastó.
-- Un solo pago: *Dividir cuenta* sale en gris con «El premio combo se cobra en un solo pago». Con «Se calcula al cobrar», *Pagar con saldo* sale apagado: «Con promoción y premio combo, cobra en efectivo o con tarjeta». Con *Pagar después* o *Usar puntos*, «El premio combo se usa al cobrar: cóbralo ahora o guárdalo para otra visita» y sigue sin el premio.
+- Un solo pago: *Dividir cuenta* sale en gris con «El premio combo se cobra en un solo pago». *Tarjeta de regalo* sale apagada: «No disponible con premio combo»; cobra en efectivo, con tarjeta o con *Ya pagó de otra forma*. Con *Pagar después* o *Usar puntos*, «El premio combo se usa al cobrar: cóbralo ahora o guárdalo para otra visita» y sigue sin el premio.
+- *Ya pagó de otra forma* con premio combo: si sale «El total ya no es $X y el pago que ya hizo el cliente todavía no se registra. …», algo de la venta cambió mientras el cliente pagaba (casi siempre el precio de un producto, y el aviso dice cuál). No se guardó nada y el premio sigue en la venta: toca *Cobrar* otra vez, revisa el total nuevo y registra el pago; con el cliente arregla sólo la diferencia.
 - Tarjeta rechazada: *Reintentar* con otra cobra la misma venta; para efectivo, *Cancelar* y escanea la tarjeta otra vez (si nadie la cobra, se cancela sola). *Salir*: «El premio quedó en la venta sin confirmar: si no se cobró, regresa solo a la tarjeta del cliente.»
