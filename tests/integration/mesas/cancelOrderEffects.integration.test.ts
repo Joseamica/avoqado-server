@@ -276,3 +276,46 @@ it('D7: autor borrado después del commit conserva su identidad en la bitácora 
   ])
   expect((await receipt(input)).cancelEffectsJson).toBeNull()
 })
+
+it('hz:95925cb6:D1: cancelar otra vez con OTRA llave no repite bitácora ni ORDER_UPDATED; sí suelta y avisa la mesa que aún la señala', async () => {
+  const input = await fixture()
+  expect((await requestCancel(input)).status).toBe(200)
+  expect(await audit(input)).toHaveLength(1)
+  const before = await prisma.order.findUniqueOrThrow({ where: { id: input.manifest.refs.orderId } })
+  // Como «Cancelada» desde el panel: la cuenta ya cancelada y la mesa todavía apuntándole.
+  const table = await prisma.table.create({
+    data: {
+      venueId,
+      number: `D1-${randomUUID()}`,
+      capacity: 2,
+      qrCode: randomUUID(),
+      status: 'OCCUPIED',
+      currentOrderId: input.manifest.refs.orderId,
+    },
+  })
+  await prisma.order.update({ where: { id: input.manifest.refs.orderId }, data: { tableId: table.id } })
+  mockBroadcast.mockClear()
+
+  const otra = {
+    ...input,
+    operation: { ...input.operation, id: randomUUID() },
+    manifest: { ...input.manifest, payload: { reason: 'otro' } },
+  }
+  mockBroadcast.mockReturnValue(false) // el aviso falla en la petición: lo tiene que terminar el barrido
+  expect((await requestCancel(otra)).status).toBe(200)
+  expect((await receipt(otra)).cancelEffectsJson).toMatchObject({ repetida: true })
+  mockBroadcast.mockClear().mockReturnValue(true)
+  await drainPendingCancellationEffects()
+
+  expect(await audit(input)).toHaveLength(1)
+  const after = await prisma.order.findUniqueOrThrow({ where: { id: input.manifest.refs.orderId } })
+  expect(after.specialRequests).toBe(before.specialRequests)
+  expect(await prisma.table.findUniqueOrThrow({ where: { id: table.id } })).toMatchObject({ status: 'AVAILABLE', currentOrderId: null })
+  expect(mockBroadcast).not.toHaveBeenCalledWith(venueId, 'order_updated', expect.anything())
+  expect(mockBroadcast).toHaveBeenCalledWith(
+    venueId,
+    expect.anything(),
+    expect.objectContaining({ tableId: table.id, status: 'AVAILABLE' }),
+  )
+  expect((await receipt(otra)).cancelEffectsJson).toBeNull()
+})

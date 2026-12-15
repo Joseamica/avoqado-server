@@ -24,6 +24,7 @@ const PARAMS_SENSIBLES = new Set([
   'hub.verify_token', // 🔴 el secreto del handshake de WhatsApp: Meta lo manda en el query (GET /api/v1/webhooks/whatsapp)
   't', // 🔴 el token de la pestaña de una liga por prenda (`GET /public/payment-links/:code?t=`): recupera su apartado
   'liga', // 🔴 la liga de un plan oculto (planes libres, `?liga=`): con ella se cotiza ese plan mientras siga vigente
+  'invitationtoken', // 🔴 el código de una invitación (`GET /auth/google/url?invitationToken=`): con él se llena su formulario (hz:77148fd2:D2)
 ])
 
 /**

@@ -86,7 +86,7 @@ En **Cajón de efectivo** está **Administrar cajas**: deja elegir en qué caja 
 
 ## «Editar datos de la sucursal»
 
-En **Configuración del Venue** está **Editar datos de la sucursal**: deja cambiar el nombre, la dirección, el teléfono, el sitio web, el logo, la portada y los colores de la sucursal en **Configuración > Información del local**, también a un gerente. De fábrica lo tienen el administrador y el dueño. No necesita **Ver configuración del venue**: con la casilla sola, la persona abre su sucursal y no ve las demás. El giro, el papel de la sucursal, las ventas, la zona horaria, el correo, borrar o suspender la sucursal y **Documentación** siguen siendo del dueño y del administrador.
+En **Configuración de la sucursal** está **Editar datos de la sucursal**: deja cambiar el nombre, la dirección, el teléfono, el sitio web, el logo, la portada y los colores de la sucursal en **Configuración > Información de la sucursal**, también a un gerente. De fábrica lo tienen el administrador y el dueño. No necesita **Ver configuración de la sucursal**: con la casilla sola, la persona abre su sucursal y no ve las demás. El giro, el papel de la sucursal, las ventas, la zona horaria, el correo, borrar o suspender la sucursal y **Documentación** siguen siendo del dueño y del administrador.
 
 ## Problemas frecuentes
 

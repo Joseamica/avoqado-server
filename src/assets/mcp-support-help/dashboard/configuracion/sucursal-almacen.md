@@ -46,9 +46,9 @@ Lo hace el dueño o un administrador. Antes de guardar, revisa que estás en la 
 ## Pasos
 
 1. Cambia a la sucursal que va a ser almacén.
-2. Abre **Configuración** y, en **Este local**, entra a **Información del local** (pestaña **Información Básica**).
+2. Abre **Configuración** y, en **Esta sucursal**, entra a **Información de la sucursal** (pestaña **Información Básica**).
 3. En **Rol operativo** elige **CEDIS**. El interruptor **Ventas habilitadas** se apaga solo y queda bloqueado, y el **Tipo de
-   Local** cambia a **Otro**.
+   sucursal** cambia a **Otro**.
 4. Toca **Guardar**.
 
 Si el negocio también vende en mostrador desde ese lugar, no elijas CEDIS: déjalo como **Tienda** o **Híbrido**.
@@ -63,9 +63,9 @@ Si el negocio también vende en mostrador desde ese lugar, no elijas CEDIS: déj
 
 ## Volver a vender
 
-1. En **Información del local**, cambia **Rol operativo** a **Tienda** o **Híbrido**.
+1. En **Información de la sucursal**, cambia **Rol operativo** a **Tienda** o **Híbrido**.
 2. Prende **Ventas habilitadas**: no se prende solo.
-3. Elige otra vez tu **Tipo de Local** (quedó en **Otro**) y toca **Guardar**.
+3. Elige otra vez tu **Tipo de sucursal** (quedó en **Otro**) y toca **Guardar**.
 
 Ojo: en cuanto esa sucursal venda algo, ya no podrás regresarla a almacén desde el panel.
 
@@ -77,10 +77,10 @@ Ojo: en cuanto esa sucursal venda algo, ya no podrás regresarla a almacén desd
   **Cambiar usuario** o espera unos 10 minutos.
 - **No me deja mover Ventas habilitadas.** Con **Rol operativo** en CEDIS está bloqueado a propósito. Si no es CEDIS y sigue
   bloqueado, tu usuario no tiene permiso para editar el local.
-- **No veo «Información del local».** Esa sección es del dueño, de un administrador o de quien tenga el permiso **Editar datos de
+- **No veo «Información de la sucursal».** Esa sección es del dueño, de un administrador o de quien tenga el permiso **Editar datos de
   la sucursal**. Volverla almacén (**Rol operativo**) y **Ventas habilitadas** sólo los cambia el dueño o un administrador.
 
 ## Cuándo pedir ayuda
 
 Escribe a soporte de Avoqado si la sucursal ya vendió y quieres convertirla en almacén, o si un almacén sigue cobrando después de
-guardar. Incluye el nombre de la sucursal, la hora y una captura de **Información del local**.
+guardar. Incluye el nombre de la sucursal, la hora y una captura de **Información de la sucursal**.

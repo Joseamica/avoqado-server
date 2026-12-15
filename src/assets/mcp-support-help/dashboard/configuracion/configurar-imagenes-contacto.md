@@ -37,17 +37,17 @@ Usa imágenes limpias, con buena resolución y sin texto pequeño que se pierda 
 
 ## Pasos
 
-1. Abre **Configuración > Información del local > Información Básica**.
+1. Abre **Configuración > Información de la sucursal > Información Básica**.
 2. Revisa nombre del local, dirección, ciudad, teléfono, correo y cualquier dato fiscal u operativo disponible en esa pantalla.
 3. Guarda cambios pequeños uno por uno si estás corrigiendo información sensible.
-4. Entra a **Configuración > Información del local > Contacto e Imágenes**.
+4. Entra a **Configuración > Información de la sucursal > Contacto e Imágenes**.
 5. Sube o quita el logo y la portada. Al subir el logo sale «Logo listo» con «Recuerda guardar los cambios para que se aplique.»: todavía no está guardado.
 6. Revisa que los datos de contacto coincidan con los canales donde el equipo atiende clientes.
 7. Toca **Guardar**: el logo, la portada y los datos de contacto se guardan juntos. Valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.
 
 ## Problemas frecuentes
 
-Si no puedes entrar a **Información del local** o todo sale apagado, tu puesto no tiene el permiso **Editar datos de la sucursal**: el dueño o un administrador te lo da en **Configuración > Roles y permisos**. Con ese permiso cambias teléfono, sitio web, logo, portada y colores; el correo lo cambia sólo el dueño o un administrador (ahí llegan los avisos del plan): si sale apagado con «El correo lo cambia el dueño o un administrador: ahí llegan los avisos del plan.», pídeselo a ellos. Si subiste o quitaste el logo y no cambió en el ticket o en la página de reservas, te faltó tocar **Guardar**: subirlo o quitarlo sólo lo deja listo en la pantalla, y **Cancelar** lo regresa como estaba. Si una imagen no carga, revisa formato, peso y conexión antes de intentar de nuevo. Si guardaste pero sigues viendo datos viejos, recarga el Dashboard y revisa que estés en la misma sucursal. Si el cambio aparece en Dashboard pero no en un canal externo, puede existir caché o sincronización pendiente.
+Si no puedes entrar a **Información de la sucursal** o todo sale apagado, tu puesto no tiene el permiso **Editar datos de la sucursal**: el dueño o un administrador te lo da en **Configuración > Roles y permisos**. Con ese permiso cambias teléfono, sitio web, logo, portada y colores; el correo lo cambia sólo el dueño o un administrador (ahí llegan los avisos del plan): si sale apagado con «El correo lo cambia el dueño o un administrador: ahí llegan los avisos del plan.», pídeselo a ellos. Si subiste o quitaste el logo y no cambió en el ticket o en la página de reservas, te faltó tocar **Guardar**: subirlo o quitarlo sólo lo deja listo en la pantalla, y **Cancelar** lo regresa como estaba. Si una imagen no carga, revisa formato, peso y conexión antes de intentar de nuevo. Si guardaste pero sigues viendo datos viejos, recarga el Dashboard y revisa que estés en la misma sucursal. Si el cambio aparece en Dashboard pero no en un canal externo, puede existir caché o sincronización pendiente.
 
 ## Qué revisar antes de publicar
 
