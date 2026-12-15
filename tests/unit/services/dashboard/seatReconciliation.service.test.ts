@@ -28,10 +28,18 @@ jest.mock('@/services/access/seatCap.service', () => {
   const topeDeUsuarios = jest.fn((venueId: string) => getVenueSeatCap(venueId))
   return { __esModule: true, ...actual, getActiveSeatCount: jest.fn(), getVenueSeatCap, topeDeUsuarios }
 })
-// Planes libres B3: no new contracts in these tests.
+// Planes libres B3: no new contracts in these tests. D8 parada 9: el candado de obligaciones, simulado.
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
   contratosNuevosQueMandan: jest.fn().mockResolvedValue(new Map()),
+  tomarCandadoDeObligaciones: jest.fn().mockResolvedValue(true),
+}))
+// D8 parada 9: el interruptor, apagado como en develop salvo en las pruebas que lo prenden.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
 }))
 jest.mock('@/services/stripe.service', () => ({
   __esModule: true,
@@ -724,6 +732,45 @@ describe('seatReconciliation.service', () => {
       await executeSeatReconciliation('venue_1', { keepStaffVenueIds: ['a', 'a', 'gone'] })
       expect(deactivatedIds()).toEqual(['b'])
       expect(prismaMock.staffVenue.updateMany.mock.calls[0][0].where.role).toEqual({ notIn: [StaffRole.SUPERADMIN, StaffRole.OWNER] })
+    })
+
+    // D8 parada 9 «A» (Codex b1b r27 #2, r28 #1, r29 #2–#4): con planes libres prendidos, el recorte se forma detrás de la conversión
+    // de una demo con prueba con el candado que ella toma primero (obligaciones); la conversión ya no toma el tope.
+    describe('D8 parada 9: el recorte espera las obligaciones de la sucursal sólo con el interruptor prendido', () => {
+      const { tomarCandadoDeObligaciones } = jest.requireMock('@/services/planesLibres/planQueManda')
+      beforeEach(() => {
+        prismaMock.venue.findUnique.mockResolvedValue({ pendingSeatReconciliation: null })
+        prismaMock.staffVenue.findMany.mockResolvedValue([seat('o', StaffRole.OWNER, null), seat('b', StaffRole.WAITER, null)])
+      })
+      afterEach(() => {
+        mockListos = false
+      })
+
+      it('🔴 apagado: como develop, sin el candado de obligaciones y la transacción sin plazo propio', async () => {
+        await executeSeatReconciliation('venue_1')
+        expect(tomarCandadoDeObligaciones).not.toHaveBeenCalled()
+        expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+        expect(prismaMock.$transaction.mock.calls[0]).toHaveLength(1)
+      })
+
+      it('🔴 prendido: obligaciones de la sucursal ANTES de las invitaciones y del tope, con plazo para esperarlas', async () => {
+        mockListos = true
+        await executeSeatReconciliation('venue_1')
+        expect(tomarCandadoDeObligaciones).toHaveBeenCalledTimes(1)
+        expect(tomarCandadoDeObligaciones).toHaveBeenCalledWith(prismaMock, 'venue_1', { esperar: true })
+        const primeraSql = prismaMock.$queryRaw.mock.invocationCallOrder[0]!
+        expect(tomarCandadoDeObligaciones.mock.invocationCallOrder[0]).toBeLessThan(primeraSql)
+        expect(sqlDe(prismaMock.$queryRaw.mock.calls[0][0])).toContain('"Invitation"')
+        expect(prismaMock.$transaction.mock.calls[0][1]).toEqual({ timeout: 30_000 })
+      })
+
+      it('🔴 prendido y la espera vence (409 COBRO_EN_CURSO): el error sube y no se apaga a nadie (el aviso o el vigilante lo repiten)', async () => {
+        mockListos = true
+        tomarCandadoDeObligaciones.mockRejectedValueOnce(Object.assign(new Error('cobro en curso'), { statusCode: 409 }))
+        await expect(executeSeatReconciliation('venue_1')).rejects.toThrow('cobro en curso')
+        expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
+        expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
+      })
     })
   })
 

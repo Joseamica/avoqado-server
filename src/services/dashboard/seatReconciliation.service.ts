@@ -37,7 +37,12 @@ import {
   getPendingInvitationCount,
   lockSeatCap,
 } from '@/services/access/seatCap.service'
-import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
+import {
+  contratosNuevosQueMandan,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadoDeObligaciones,
+} from '@/services/planesLibres/planQueManda'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -285,7 +290,12 @@ export async function executeSeatReconciliation(
   if ((await getVenueSeatCap(venueId)) === null) return 0
   // All or nothing, audit row included: separate writes used to leave people deactivated with no audit row, and the
   // retry then had nothing left to record. A failure propagates, so the webhook event stays FAILED and the cron replays it.
-  const outcome = await prisma.$transaction(async tx => {
+  const recorte = async (tx: Prisma.TransactionClient) => {
+    // D8 parada 9 «A» (Codex b1b r27 #2, r28 #1, r29 #2–#4): con planes libres prendidos, el recorte se forma primero detrás de las
+    // obligaciones de esta sucursal, el primer candado del orden global y el primero que toma la conversión de una demo con prueba:
+    // espera a que esa conversión confirme y lee el tope de su prueba (no apaga a una cajera que sí cabía). Tope de 15 s (Stripe puede
+    // retenerlo): si vence, el error sube y el aviso de Stripe o el vigilante lo repiten. Apagado, como develop.
+    if (PLANES_LIBRES_LISTOS) await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
     // Lock the venue's pending invitations FIRST, before reading the team: a concurrent accept either committed before
     // this point (its new seat shows up in the read below) or waits for this transaction and then finds its invitation
     // no longer PENDING. Reading the team first let an accept slip in between, uncounted (Codex, 28-sep).
@@ -326,7 +336,10 @@ export async function executeSeatReconciliation(
       if (pending) await tx.venue.update({ where: { id: venueId }, data: { pendingSeatReconciliation: null as unknown as object } })
     })
     return { cap, ...result }
-  })
+  }
+  const outcome = PLANES_LIBRES_LISTOS
+    ? await prisma.$transaction(recorte, { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS })
+    : await prisma.$transaction(recorte)
 
   if (outcome && (outcome.deactivated > 0 || outcome.revokedInvitations > 0)) {
     logger.info('🪑 Free seat cap enforced on the paid→Free transition', { venueId, ...outcome })
@@ -340,8 +353,8 @@ export async function executeSeatReconciliation(
  * FOR UPDATE and `lockSeatCap`, and passes the cap it just re-read. Uses ONLY the selection it receives (this change's),
  * never another change's `pendingSeatReconciliation`; without one, today's automatic rule (owner, then the most recent).
  * `cap` null = unlimited: nobody is touched. Audits inside the transaction. Returns how many were deactivated.
- * `sinEsperar` (D8 parada 7, la conversión de la demo con prueba): quien llama NO tiene las invitaciones (sí el tope); la invitación
- * que alguien esté aceptando se salta sin 409 y la recorta el vigilante en su siguiente pasada.
+ * `sinEsperar` (D8 paradas 7 y 9, la conversión de la demo con prueba): quien llama NO tiene las invitaciones ni el tope; la invitación
+ * que alguien esté aceptando se salta sin 409 y lo que entre en ese mismo segundo lo recorta el vigilante en su siguiente pasada.
  */
 export async function ajustarEquipoEn(
   tx: Prisma.TransactionClient,

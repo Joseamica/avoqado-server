@@ -85,8 +85,7 @@ import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaL
 import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
-import { lockSeatCap, topeDeUsuarios } from '../access/seatCap.service'
-import { tomarCandado as tomarCandadoDePosiciones } from '../shared/candadoDePosiciones'
+import { topeDeUsuarios } from '../access/seatCap.service'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1317,14 +1316,9 @@ export async function convertDemoVenue(
       // Codex b1b r25 #2: ya sin Stripe y antes de borrar nada, la ficha de quien convierte (la llave de la bitácora y de la PRUEBA la
       // pide al final): un «Eliminar usuario» de esa persona espera esta conversión en vez de cruzarse con su borrado de la demo.
       await tx.$queryRaw`SELECT 1 FROM "Staff" WHERE "id" = ${staffId} FOR KEY SHARE`
-      // D8 parada 8 «A» (Codex b1b r28 #1): primero las posiciones de cobro (las mismas que la limpieza pide abajo; se reentran) y
-      // DESPUÉS el tope: mientras se espera a otra sucursal de la organización, no se retiene lo que una aceptación de invitación
-      // necesita. Codex b1b r27 #2: el tope sigue ANTES de la fila del negocio (sin las filas de las invitaciones): el recorte del
-      // fin del Pro de esta misma demo espera a la conversión y lee el tope de la prueba ya confirmada. Un cruce con «Eliminar
-      // sucursal» de esta misma demo (toma sus candados al revés) lo resuelve Postgres y `withDeadlockRetry` repite la conversión
-      // (huecos-extremadamente-raros.md del workspace).
-      await tomarCandadoDePosiciones(tx, { venueId })
-      await lockSeatCap(tx, [venueId])
+      // D8 parada 9 «A»: la conversión NO toma el tope de usuarios (ni antes ni durante la limpieza): aceptar, «Activo», «Reenviar» y
+      // «Dar sucursales» no la esperan. El recorte del fin del Pro de esta misma demo la espera con las obligaciones de arriba
+      // (`executeSeatReconciliation`, con el interruptor prendido) y lee el tope de la prueba ya confirmada (Codex b1b r27 #2).
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
       const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)
@@ -1333,8 +1327,8 @@ export async function convertDemoVenue(
       const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datosDeLaConversion() })
       if (cas.count !== 1) throw negocioYaConvertido()
       // D8 paradas 6 y 7 «A»: el equipo al tope de la prueba, aquí mismo (C2: la demo era sin límite; el dueño se queda y quien no cabe
-      // se apaga con `deactivatedBySeatCap`), sin las filas de las invitaciones (Codex b1b r21–r22: se cruzaban con aceptar y borrar la
-      // demo). Lo que alguien tenga tomado en este mismo segundo lo recorta el vigilante en su siguiente pasada (≤5 min).
+      // se apaga con `deactivatedBySeatCap`), sin las filas de las invitaciones ni el tope (Codex b1b r21–r22 y r28–r29: se cruzaban con
+      // aceptar, «Activo» y borrar la demo). Lo que alguien tenga tomado en este mismo segundo lo recorta el vigilante en su siguiente pasada (≤5 min).
       // Nadie vuelve solo por la prueba (rumbo B de hz:4f44541a:D13).
       const tope = await topeDeUsuarios(venueId, new Date(), tx)
       if (tope !== null) await ajustarEquipoEn(tx, venueId, { cap: tope, sinEsperar: true })

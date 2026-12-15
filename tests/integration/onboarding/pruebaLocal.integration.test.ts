@@ -52,6 +52,7 @@ import { empezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { llaveDeCancelarElPlan } from '@/services/planesLibres/planQueManda'
 import { acceptInvitation } from '@/services/invitation.service'
 import { inviteTeamMember } from '@/services/dashboard/team.dashboard.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 
@@ -612,5 +613,29 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     if (r.status === 'rejected') expect(String((r.reason as Error).message)).not.toMatch(/deadlock/i)
     expect(r.status).toBe('fulfilled')
     expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } })).toBe(2)
+  })
+
+  // D8 parada 9 «A» (Codex b1b r27 #2): el recorte del fin del Pro de esta misma demo llega a media conversión. Ya no lo frena el tope
+  // (la conversión no lo toma): espera las obligaciones de la sucursal, que la conversión toma primero, y lee el tope de la prueba.
+  it('🔴 el recorte del fin del Pro a media conversión espera a que confirme y lee el tope de la prueba: no apaga a quien cabe', async () => {
+    const a = await sembrar('TRIAL')
+    for (let i = 0; i < 2; i++) {
+      const s = await prisma.staff.create({ data: { email: `${unico('cajera')}@example.test`, firstName: 'Cajera', lastName: `${i}` } })
+      ids.staff.push(s.id)
+      await prisma.staffVenue.create({ data: { staffId: s.id, venueId: a.venueId, role: StaffRole.CASHIER, active: true } })
+    }
+    const alto = detenerLaPrueba()
+    const conversion = convertir(a, { planId: 'BASICO_2' }).then(r => r)
+    await alto.llego
+    // Sin la prueba confirmada, el tope es el de Gratis (2) y el equipo (3) no cabe: el recorte abre su transacción y espera.
+    const recorte = executeSeatReconciliation(a.venueId)
+    await espera(500)
+    expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } })).toBe(3)
+    alto.soltar()
+
+    const [c, r] = await Promise.allSettled([conversion, recorte])
+    expect(c.status === 'fulfilled' && c.value.status).toBe(200)
+    expect(r).toEqual({ status: 'fulfilled', value: 0 })
+    expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } })).toBe(3)
   })
 })

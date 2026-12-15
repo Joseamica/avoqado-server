@@ -118,22 +118,22 @@ beforeEach(() => {
 describe('convertDemoVenue con planId (prueba local)', () => {
   // C2 + D8 paradas 6 y 7 «A» (Codex b1b r21–r22): obligaciones → Stripe, y la limpieza sigue con los candados de develop; todo en
   // UNA transacción, sin otra después, y sin el tope ni las filas de las invitaciones.
-  it('todo en la limpieza: Stripe → posiciones → tope → limpia → PRUEBA → CAS; sin transacción aparte ni invitaciones; nadie vuelve solo', async () => {
+  it('todo en la limpieza: Stripe → limpia → PRUEBA → CAS; sin transacción aparte, sin el tope ni invitaciones; nadie vuelve solo', async () => {
     const r = await convertir({ planId: 'BASICO_2', ligaToken: 'liga-1' })
 
     expect(puedeEmpezarPruebaLocal).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), 'BASICO_2', 'liga-1')
-    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas'])
     expect(exigirQueStripeNoCobreUnPlan).toHaveBeenCalledTimes(1)
     expect(mockCleanDemoData).toHaveBeenCalledWith(VENUE_ID, STAFF_ID, expect.objectContaining({ timeoutExtraMs: 90_000 }))
     // Codex b1b r25 #2: la ficha de quien convierte, con FOR KEY SHARE, ya sin Stripe.
     const claves: string[] = []
     for (const [q] of prismaMock.$queryRaw.mock.calls) claves.push(String((q as { strings?: string[] }).strings ?? q))
     expect(claves.some(q => q.includes('"Staff"') && q.includes('FOR KEY SHARE'))).toBe(true)
-    // D8 parada 8 «A» (Codex b1b r28 #1): las posiciones ANTES del tope; la limpieza las vuelve a pedir (se reentran). Así, mientras la
-    // conversión espera las posiciones de otra sucursal, no retiene el tope que una aceptación de invitación necesita.
-    expect(tomarCandadoDePosiciones).toHaveBeenCalledWith(prismaMock, { venueId: VENUE_ID })
-    // Codex b1b r27 #2: el tope, después de Stripe y antes de la limpieza (posiciones → fila del negocio).
-    expect(lockSeatCap).toHaveBeenCalledWith(prismaMock, [VENUE_ID])
+    // D8 parada 9 «A» (Codex b1b r28 #1, r29 #2–#4): ni las posiciones antes de la limpieza (la limpieza toma las suyas, aquí simulada)
+    // ni el tope de usuarios: aceptar, «Activo», «Reenviar» y «Dar sucursales» no esperan a la conversión. El recorte del fin del Pro
+    // la espera con las obligaciones (seatReconciliation.service.test.ts).
+    expect(tomarCandadoDePosiciones).not.toHaveBeenCalled()
+    expect(lockSeatCap).not.toHaveBeenCalled()
     // Codex b1b r21: ni una fila de las invitaciones (el borrado de la demo las toma después de la fila del negocio).
     for (const [q] of prismaMock.$queryRaw.mock.calls)
       expect(String((q as { strings?: string[] }).strings ?? q)).not.toMatch(/"Invitation"/)
@@ -171,7 +171,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
     await convertir({ planId: 'BASICO_2' })
     expect(topeDeUsuarios).toHaveBeenCalledWith(VENUE_ID, expect.any(Date), prismaMock)
     expect(ajustarEquipoEn).toHaveBeenCalledWith(prismaMock, VENUE_ID, { cap: 3, sinEsperar: true })
-    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas', 'recorta'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas', 'recorta'])
   })
 
   // D8 parada 6: el ajuste es de la misma transacción; si falla, la limpieza se deshace entera y no se avisa de documentos.
@@ -265,7 +265,7 @@ describe('convertDemoVenue con planId (prueba local)', () => {
   it('R3: manda un CLASICO sin Stripe (prueba o regalo del SUPERADMIN) → limpia y convierte con la prueba', async () => {
     ;(planQueManda as jest.Mock).mockResolvedValue({ fuente: 'CLASICO', planId: 'PRO' })
     const r = await convertir({ planId: 'BASICO_2' })
-    expect(orden).toEqual(['stripe', 'posiciones', 'tope', 'limpieza', 'prueba', 'cas'])
+    expect(orden).toEqual(['stripe', 'limpieza', 'prueba', 'cas'])
     expect(r).toMatchObject({ pruebaLocal: { id: contrato.id, yaExistia: false } })
   })
 
