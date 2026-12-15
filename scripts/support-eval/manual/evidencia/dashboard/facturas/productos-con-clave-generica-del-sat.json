@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6a9df60de349fa38d6cdb2976b324b5ab4f939a0",
+  "sourceRef": "fdd5c7cb4530f369cc5ff4e71040f1807c355bb4",
   "version": "develop (rama feat/aviso-productos-sin-clave-sat)",
   "pasos": [
     {
@@ -116,7 +116,7 @@
       "paso": 5,
       "archivo": "src/locales/es/cfdi.json",
       "linea": 29,
-      "cita": "\"enSuFicha\": \"{{count}} la tienen escrita en su propia ficha y ésa gana a la de la categoría; cámbiala en la ficha de cada uno (si es una variante, como una talla, en la de su familia):\","
+      "cita": "\"enSuFicha\": \"{{count}} la tienen escrita en su propia ficha y ésa gana a la de la categoría; en la ficha de cada uno toca «Configurar Inventario» y cámbiala en «Datos fiscales (CFDI)» (si es una variante, como una talla, en la ficha de su familia):\","
     },
     {
       "paso": 5,
@@ -129,6 +129,36 @@
       "archivo": "src/locales/es/cfdi.json",
       "linea": 517,
       "cita": "\"productKey\": \"Clave de producto SAT\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Menu/Products/productId.tsx",
+      "linea": 566,
+      "cita": "{t('products.detail.configureInventory')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 622,
+      "cita": "\"configureInventory\": \"Configurar Inventario\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2732,
+      "cita": "<SectionHeader icon={Receipt} title={tCfdi('satKeys.sectionTitle')} className=\"mb-4\" />"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 1683,
+      "cita": "{mode === 'edit' ? tCommon('save') : t('wizard.finish')}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/common.json",
+      "linea": 45,
+      "cita": "\"save\": \"Guardar\","
     }
   ],
   "permisos": [
