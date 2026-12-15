@@ -377,8 +377,8 @@ export async function ventaCalificaParaSello(
     categoryProductIds: config.stampEarnCategoryProductIds ?? [],
     categoryNames: [],
   }
-  // hz:433063d4:D18: una venta sólo de paquetes no es una visita: no da sello (las clases se premian al llegar). Sin renglón de paquete,
-  // una lectura y lo de siempre.
+  // hz:433063d4:D18: una venta sólo de paquetes no da sello (las clases se premian al llegar). En las métricas del cliente sí cuenta como
+  // visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja. Sin renglón de paquete, una lectura y lo de siempre.
   if (await soloDePaquetes(db, orderId)) return false
   if (listas.productIds.length === 0 && listas.categoryIds.length === 0) return true
   return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
@@ -981,7 +981,8 @@ export async function reverseStampForOrder(
   // 🔴 hz:433063d4:D18: en una cuenta con paquete, el sello sólo se va si alguna de sus devoluciones quita lealtad (la misma pregunta que
   // frena el otorgamiento); una por importe o «Devolver paquete» no. Aquí, y no en cada quien llama: la terminal, el panel, el efecto
   // encolado y la lealtad tardía pasan todos por esta función. Se llama con la devolución ya confirmada, y una que llegue después trae
-  // su propia reversa.
+  // su propia reversa. Por la misma pregunta, aquí la diferencia devuelta de un Cambio deja el sello; en una venta sin paquete todavía se
+  // lo lleva: es un error aparte (hz:3a184f5b:D2).
   if ((await renglonesDePaqueteDeLaCuenta(prisma, orderId)).size > 0 && !(await ventaTieneReembolso(prisma, { venueId, orderId })))
     return { reversed: false, stampCardId: otorgado.stampCardId }
 

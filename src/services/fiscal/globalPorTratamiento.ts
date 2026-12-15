@@ -35,7 +35,8 @@ export type PorTratamientoGlobal = Partial<Record<TratamientoGlobal, number>>
 /**
  * C1 → C3: un concepto REAL del ticket (el de la factura individual, B3a), congelado al capturar la global, ya cuadrado con lo cobrado
  * del ticket. C3 factura aparte con esto: productos, cantidades, precios y descuentos que se cobraron. Las claves SAT se resuelven al
- * facturar (son clasificación del catálogo, no dinero); las de un paquete no están en el catálogo sino en su foto, y se guardan aquí.
+ * facturar (son clasificación del catálogo, no dinero). Las de un paquete se anotan aquí sólo como registro: ni el XML de la global las
+ * usa (va con `01010101`/`ACT`) ni la factura aparte, que las vuelve a leer de la foto de su renglón (`clavesDelPaquete`).
  */
 export interface ConceptoReal {
   orderItemId: string | null
