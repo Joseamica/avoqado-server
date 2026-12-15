@@ -200,6 +200,17 @@ describe('S5 · la petición guardada al crear la venta', () => {
     nadaSeQuema()
   })
 
+  it('Codex rumbo A r7 #1: si el combo se volvió otro premio entre las dos lecturas, el canje se deshace y la venta nace sin él (nunca 500)', async () => {
+    saldos(195)
+    // Por defecto el canje de la prueba tiene éxito: es el premio reactivado con una parte, que la caja publicada sí podría quemar.
+    const r = await canjearPremioDeLaVentaNuevaEnTx(tx, 'v1', 'o1', null, deCajaVieja(), VENTA)
+
+    const savepoints = prismaMock.$executeRawUnsafe.mock.calls.map((c: unknown[]) => c[0])
+    expect(savepoints).toContain('ROLLBACK TO SAVEPOINT canje_del_combo')
+    expect(peticionEscrita()).toMatchObject({ resultado: 'RECHAZADO', codigo: 'STAMP_REWARD_CHANGED' })
+    expect(r).toMatchObject({ comboRechazado: { applied: false, code: 'STAMP_REWARD_CHANGED', amountDueCents: 19500 } })
+  })
+
   it('Codex r3 #3: el rechazo por monto guarda el descuento nuevo y el reintento con la misma llave lo devuelve', async () => {
     saldos(195)
     canjearPremioMock.mockRejectedValue(

@@ -9180,15 +9180,16 @@ export async function canjearPremioDeLaVentaNuevaEnTx(
     throw new BadRequestError('Actualiza la app para canjear este premio', 'STAMP_REWARD_UPDATE_APP')
   }
 
-  const { canjearPremioEnTx } = await import('../wallet/redeemStampReward.service')
+  const { canjearPremioEnTx, MENSAJE_PREMIO_CAMBIO } = await import('../wallet/redeemStampReward.service')
   await tx.$executeRawUnsafe('SAVEPOINT canje_del_combo')
   try {
     await canjearPremioEnTx(tx, venueId, orderId, rewardId, {
       origen,
       ...(generacionEsperada !== undefined ? { generacionEsperada } : {}),
     })
-    // Nunca llega: `revisarOrigenDelCanje` rechaza antes de quemar la réplica, la caja que no sabe de combos y el premio que cambió.
-    throw new Error('Un premio combo no se canjea sin el total que vio el cliente')
+    // `revisarOrigenDelCanje` rechaza todo combo antes de quemarlo. Sólo pasa si entre las dos lecturas el combo se volvió otro premio
+    // (reactivado con una parte, Codex rumbo A r7 #1): se deshace el canje y la venta nace sin él, como con cualquier premio que cambió.
+    throw new ConflictError(MENSAJE_PREMIO_CAMBIO, 'STAMP_REWARD_CHANGED')
   } catch (error) {
     if (!(error instanceof AppError) || error.statusCode >= 500) throw error
     await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT canje_del_combo')
