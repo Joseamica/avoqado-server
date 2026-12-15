@@ -14,7 +14,7 @@ import prisma from '@/utils/prismaClient'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { mergeOrders, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { assignTable, clearTable } from '@/services/tpv/table.tpv.service'
-import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, getOrder } from '@/services/tpv/order.tpv.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -379,6 +379,37 @@ describe('D7 · ronda sin red que llega a una cuenta que otra caja ya cobró', (
     })
     expect(await fotoDe(segunda)).toMatchObject({ total: 25, renglones: 1 })
     expect(await fotoDe(primera)).toMatchObject({ paymentStatus: 'PAID', renglones: 1, pagos: 1 })
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-r5 #7): la lectura de la TPV de la segunda cuenta aparte dice de qué cuentas nació, en orden', async () => {
+    const { cobrada } = await mesaCobradaPorLaCaja()
+    const [primero] = await replay([ronda(cobrada)])
+    const primera = String((primero.result as any).cuentaAparte?.orderId)
+    await payCashOrder(venueId, primera, { amount: 2000, tip: 0, staffId: caja, idempotencyKey: `caja-${primera}` })
+    const [segundo] = await replay([ronda(cobrada, coca)])
+    const segunda = String((segundo.result as any).cuentaAparte?.orderId)
+
+    const leida: any = await getOrder(venueId, segunda)
+
+    expect(leida.tarjeta.origenes).toEqual([primera, cobrada])
+    expect(leida.tarjeta.aparatoDeOrigen).toBe(aparatoMesera)
+    expect(leida.tarjeta.origenesIncompletos).toBeUndefined()
+  })
+
+  it('hz:80ad6cb1:D2 (Codex c-r4 #5, c-r5 #7): la cadena para en el eslabón de otro aparato y no se muerde la cola', async () => {
+    const a = (await mesaCobradaPorLaCaja()).cobrada
+    const b = (await mesaCobradaPorLaCaja()).cobrada
+    const c = (await mesaCobradaPorLaCaja()).cobrada
+    const nacio = (id: string, de: string, aparato: string) =>
+      prisma.order.update({ where: { id }, data: { rondaTardiaDeId: de, rondaTardiaAparato: aparato } })
+    await nacio(b, a, aparatoMesera)
+    await nacio(c, b, aparatoMesera)
+    await nacio(a, c, aparatoMesera) // un ciclo: cada cuenta sale una vez
+
+    expect(((await getOrder(venueId, c)) as any).tarjeta.origenes).toEqual([b, a, c])
+
+    await nacio(b, a, aparatoCaja) // a B la abrió otro aparato: su efectivo no cae aquí
+    expect(((await getOrder(venueId, c)) as any).tarjeta.origenes).toEqual([b])
   })
 
   it('Codex r0 #7: con otra visita en la mesa, el «Liberar mesa» de una app vieja (sólo la mesa) tras saldar la aparte no queda por revisar', async () => {

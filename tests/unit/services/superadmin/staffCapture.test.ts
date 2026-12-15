@@ -39,6 +39,7 @@ jest.mock('@/utils/prismaClient', () => {
       updateMany: jest.fn(),
     },
     staffVenue: { findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn(), upsert: jest.fn() },
+    invitation: { findMany: jest.fn(), updateMany: jest.fn() },
     staffPasskey: { deleteMany: jest.fn() },
     deviceToken: { deleteMany: jest.fn() },
     mcpAuthCode: { deleteMany: jest.fn() },
@@ -123,6 +124,7 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
         organization: mockPrisma.organization,
         staffOrganization: mockPrisma.staffOrganization,
         staffVenue: mockPrisma.staffVenue,
+        invitation: mockPrisma.invitation,
         venue: mockPrisma.venue,
         staffPasskey: mockPrisma.staffPasskey,
         deviceToken: mockPrisma.deviceToken,
@@ -234,9 +236,37 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
     mockPrisma.staffOrganization.findUnique.mockResolvedValue({ role: OrgRole.MEMBER, isActive: true })
     mockPrisma.venue.findMany.mockResolvedValue([]) // no venues in org → skip cascade
     mockPrisma.staff.findUnique.mockResolvedValue(makeStaffDetail()) // getStaffById
+    mockPrisma.invitation.findMany.mockResolvedValue([
+      { id: 'inv-propia', email: 'Target@Example.com', organizationId: ORG_ID, permissions: { inviteToAllVenues: true } },
+      { id: 'inv-tienda-trasladada', email: 'target@example.com', organizationId: 'org-de-antes', permissions: null },
+      {
+        id: 'inv-todas-de-otra-org',
+        email: 'target@example.com',
+        organizationId: 'org-de-antes',
+        permissions: { inviteToAllVenues: true },
+      },
+      // ILIKE trata «_» como comodín: la consulta trae este correo ajeno y el filtro lo descarta (Codex c2 #1).
+      { id: 'inv-correo-parecido', email: 'targetXexample.com', organizationId: ORG_ID, permissions: null },
+    ])
+    mockPrisma.invitation.updateMany.mockResolvedValue({ count: 2 })
 
     await removeFromOrganization(TARGET_STAFF_ID, ORG_ID, ACTOR_ID)
 
+    // hz:4f44541a:D13: sus invitaciones pendientes de esta organización o de una de sus tiendas, sin importar mayúsculas.
+    expect(mockPrisma.invitation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: 'PENDING',
+          email: { equals: 'target@example.com', mode: 'insensitive' },
+          OR: [{ organizationId: ORG_ID }, { venue: { organizationId: ORG_ID } }],
+        },
+      }),
+    )
+    // La «a todas las tiendas» de OTRA organización no da esta tienda: se queda (Codex c1 #1).
+    expect(mockPrisma.invitation.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['inv-propia', 'inv-tienda-trasladada'] }, status: 'PENDING' },
+      data: { status: 'REVOKED' },
+    })
     expect(mockLogAction).toHaveBeenCalledTimes(1)
     expect(mockLogAction).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -244,7 +274,7 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
         action: 'STAFF_ROLE_REMOVED',
         entity: 'Staff',
         entityId: TARGET_STAFF_ID,
-        data: { organizationId: ORG_ID, role: OrgRole.MEMBER },
+        data: { organizationId: ORG_ID, role: OrgRole.MEMBER, invitacionesCanceladas: 2 },
       }),
     )
   })
@@ -314,8 +344,9 @@ describe('staff.superadmin.service — ActivityLog capture + performedBy actor',
     )
     expect(mockPrisma.staffVenue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { staffId: TARGET_STAFF_ID, active: true },
-        data: expect.objectContaining({ active: false, pin: null, posStaffId: null }),
+        // También las suspendidas por cupo, sin la marca (hz:4f44541a:D13).
+        where: { staffId: TARGET_STAFF_ID, OR: [{ active: true }, { deactivatedBySeatCap: true }] },
+        data: expect.objectContaining({ active: false, pin: null, posStaffId: null, deactivatedBySeatCap: false }),
       }),
     )
     expect(mockPrisma.staffPasskey.deleteMany).toHaveBeenCalledWith({ where: { staffId: TARGET_STAFF_ID } })
