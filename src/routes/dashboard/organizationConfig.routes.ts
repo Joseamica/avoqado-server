@@ -14,6 +14,7 @@ import { soloElDuenoDeLaOrgCambia } from '../../middlewares/soloElDuenoDeLaOrgCa
 import { organizationDashboardService } from '../../services/organization-dashboard/organizationDashboard.service'
 import * as goalResolutionService from '../../services/dashboard/commission/goal-resolution.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
+import { PIN_TAPADO } from '../../services/dashboard/team.dashboard.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole } from '@prisma/client'
@@ -652,7 +653,8 @@ router.get('/team', orgTeamAccess, async (req: Request, res: Response, next: Nex
         slug: v.venue.slug,
         role: v.role,
         active: v.active,
-        pin: v.pin || null,
+        // El número no viaja en la lista (hz:4f44541a:D2, rumbo B): sólo dice si hay PIN. Se ve con «Mostrar», abajo.
+        pin: v.pin ? PIN_TAPADO : null,
       })),
     }))
 
@@ -1047,6 +1049,60 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
             : null,
       },
     })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/**
+ * POST /dashboard/organizations/:orgId/team/:staffId/venues/:venueId/pin/mostrar
+ * «Mostrar» el PIN de una persona en UNA sucursal (hz:4f44541a:D2, rumbo B): la lista ya no lo trae. Es POST a propósito:
+ * «Ver como» no pasa (impersonationGuard) y `personaDeEstaOrg` revisa el rango (el PIN de un superadmin sólo lo ve otro).
+ * Cada «Mostrar» queda en la bitácora ANTES de entregar el número: si no se guarda, no sale el PIN (Codex p1 #4). La fila es
+ * «clasificada» (HUMAN, con `actorStaffId` y `organizationId`, que la base no deja borrar): quién vio el PIN no se pierde
+ * aunque un día se borre su cuenta (Codex r1 #4).
+ */
+router.post('/team/:staffId/venues/:venueId/pin/mostrar', orgTeamMemberAccess, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { orgId, staffId, venueId } = req.params
+    const authContext = (req as any).authContext
+    const pideUnSuperadmin = await esSuperadminDeLaSesion(authContext)
+    // La misma lectura vuelve a exigir lo que revisó la puerta: si SOPORTE la saca de la organización o la asciende a
+    // superadmin en ese instante, no sale el PIN (Codex p1 #5).
+    const ficha = await prisma.staffVenue.findFirst({
+      where: {
+        staffId,
+        venueId,
+        venue: { organizationId: orgId },
+        staff: {
+          organizations: { some: { organizationId: orgId, isActive: true } },
+          ...(pideUnSuperadmin ? {} : { venues: { none: { role: StaffRole.SUPERADMIN } } }),
+        },
+      },
+      select: { pin: true, venue: { select: { name: true } } },
+    })
+    if (!ficha) {
+      return res
+        .status(404)
+        .json({ success: false, error: 'not_found', message: 'Esta persona no tiene ficha en esa sucursal de tu organización.' })
+    }
+    if (!ficha.pin) return res.json({ success: true, data: { pin: null } })
+
+    const quienLoVio = authContext.userId as string
+    await prisma.activityLog.create({
+      data: {
+        organizationId: orgId,
+        venueId,
+        actorType: 'HUMAN',
+        staffId: quienLoVio,
+        actorStaffId: quienLoVio,
+        action: 'PIN_REVEALED',
+        entity: 'Staff',
+        entityId: staffId,
+        data: { orgId, venueId, venueName: ficha.venue?.name ?? null },
+      },
+    })
+    res.json({ success: true, data: { pin: ficha.pin } })
   } catch (error) {
     next(error)
   }

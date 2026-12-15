@@ -1316,6 +1316,12 @@
       "cantidad": 1,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un producto por pieza; la bitácora del negativo va después del commit."
     },
+    "src/services/mobile/areaTicketV7.mobile.service.ts#issueAreaTicket": {
+      "etiqueta": "issueAreaTicket",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:090f52b0:D3: el vale que cobra otra caja baja el inventario al emitirse; toma insumo → lote y la venta normal lote → insumo. Sólo escribe en la base; la bitácora de la emisión va después del commit."
+    },
     "src/services/mobile/inventory.mobile.service.ts#confirmStockCount": {
       "etiqueta": "confirmStockCount",
       "cantidad": 2,

@@ -199,3 +199,43 @@ describe('listVenueAccessCandidates · filas de otra organización', () => {
     expect(r[0]).toEqual(expect.objectContaining({ inSourceVenue: true, currentRoleAtSource: 'WAITER', suggestedPin: '5555' }))
   })
 })
+
+// hz:c2c36bfb:D1 — la dueña ya no recibe el PIN de nadie: sólo si hay uno que conservar.
+describe('listVenueAccessCandidates · la dueña no recibe ningún PIN', () => {
+  const org = { organizationId: 'org-1' }
+  beforeEach(() => {
+    const persona = (id: string, venues: unknown[]) => ({ id, firstName: id, lastName: '', email: `${id}@x.com`, venues })
+    const fila = (venueId: string, pin: string | null, active = true) => ({ venueId, role: 'WAITER', pin, active, venue: org })
+    m.staff.findMany.mockResolvedValue([
+      persona('mismo', [fila('a', '3987'), fila('b', '3987')]),
+      persona('varios', [fila('a', '3987'), fila('b', '4111')]),
+      persona('sin', [fila('a', null)]),
+      persona('destino', [fila('dest', '5222'), fila('a', '4111')]),
+    ])
+  })
+
+  it('🔴 ningún número en la respuesta, y dice si se conserva', async () => {
+    const r = await listVenueAccessCandidates('dest', undefined, org)
+
+    expect(JSON.stringify(r)).not.toMatch(/3987|4111|5222/)
+    expect(r.map(c => [c.staffId, c.suggestedPin, c.keepsPin])).toEqual([
+      ['mismo', null, 'YES'],
+      ['varios', null, 'SEVERAL'],
+      ['sin', null, 'NO'],
+      ['destino', null, 'YES'],
+    ])
+  })
+
+  it('moviendo una terminal, el origen quita la duda', async () => {
+    const r = await listVenueAccessCandidates('dest', 'b', org)
+
+    expect(r.find(c => c.staffId === 'varios')).toMatchObject({ suggestedPin: null, keepsPin: 'YES' })
+  })
+
+  it('el asistente del superadmin no cambia: sigue con su sugerencia y sin el campo nuevo', async () => {
+    const r = await listVenueAccessCandidates('dest', 'a')
+
+    expect(r[0].suggestedPin).toBe('3987')
+    expect(r[0]).not.toHaveProperty('keepsPin')
+  })
+})
