@@ -38,14 +38,22 @@ const payload = (dueno: string) => ({
 
 let res: any
 let tx: any
+let ponerTope: (cap: number | null) => void
 beforeEach(() => {
   jest.clearAllMocks()
-  mockTope.mockResolvedValue({ cap: 2, current: 0 }) // Gratis, sucursal recién creada
+  // Gratis, sucursal recién creada: cada invitación guardada ocupa un lugar.
+  const conTope = (cap: number | null) => async () => {
+    const current = p.invitation.create.mock.calls.length
+    return { cap, current, allowed: cap === null || current < cap }
+  }
+  ponerTope = cap => mockTope.mockImplementation(conTope(cap))
+  ponerTope(2)
   tx = {
     $executeRaw: jest.fn(),
     organization: { create: jest.fn().mockResolvedValue({ id: organizationId }) },
     venue: { create: jest.fn().mockResolvedValue({ id: venueId, slug: 'negocio-real' }) },
     venueSettings: { create: jest.fn() },
+    staff: p.staff,
     invitation: p.invitation,
   }
   p.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx))
@@ -54,7 +62,7 @@ beforeEach(() => {
   p.staff.findUnique.mockImplementation(async (args: any) =>
     args.where?.email === 'bloom@demo.avoqado.io' ? { id: 'staff-bloom', email: 'bloom@demo.avoqado.io' } : null,
   )
-  p.staff.create.mockImplementation(async (args: any) => ({ id: cuid(), ...args.data }))
+  p.staff.createMany.mockResolvedValue({ count: 1 })
   p.staffOrganization.findUnique.mockResolvedValue(null)
   p.staffOrganization.create.mockResolvedValue({})
   p.invitation.create.mockResolvedValue({})
@@ -90,7 +98,7 @@ it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana 
     expect.objectContaining({ data: expect.objectContaining({ staffId: 'staff-existente' }) }),
   )
   expect(p.invitation.create).toHaveBeenCalledTimes(2)
-  expect(p.staff.create).toHaveBeenCalledTimes(1) // sólo Ana: la dueña ya existía
+  expect(p.staff.createMany).toHaveBeenCalledTimes(1) // sólo Ana: la dueña ya existía
 })
 
 // hz:77148fd2:D1 (Codex r2 #4): con la membresía creada al invitar, una invitación cancelada dejaba una dueña pendiente que
@@ -98,8 +106,8 @@ it('🔴 una cuenta que ya existe no recibe la membresía al invitarla: la gana 
 it('🔴 la cuenta nueva nace provisional y SIN membresía: la gana al aceptar', async () => {
   await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
 
-  expect(p.staff.create).toHaveBeenCalledWith(
-    expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx', active: false, emailVerified: false }) }),
+  expect(p.staff.createMany).toHaveBeenCalledWith(
+    expect.objectContaining({ data: [expect.objectContaining({ email: 'duena@negocio.mx', active: false, emailVerified: false })] }),
   )
   expect(p.staffOrganization.create).not.toHaveBeenCalled()
   expect(p.invitation.create).toHaveBeenCalledTimes(2)
@@ -135,7 +143,9 @@ it('🔴 el correo se busca y se guarda en minúsculas', async () => {
   await createVenueWizard({ body, authContext: { userId: cuid() } } as any, res, jest.fn())
 
   expect(p.staff.findUnique).toHaveBeenCalledWith({ where: { email: 'duena@negocio.mx' }, select: { id: true } })
-  expect(p.staff.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
+  expect(p.staff.createMany).toHaveBeenCalledWith(
+    expect.objectContaining({ data: [expect.objectContaining({ email: 'duena@negocio.mx' })] }),
+  )
   expect(p.invitation.create).toHaveBeenCalledWith(
     expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }),
   )
@@ -172,7 +182,7 @@ describe('el tope de usuarios del plan', () => {
     await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
 
     expect(invitados()).toEqual(['duena@negocio.mx', 'ana@negocio.mx'])
-    expect(p.staff.create).toHaveBeenCalledTimes(2) // a quien no se invitó tampoco se le crea cuenta
+    expect(p.staff.createMany).toHaveBeenCalledTimes(2) // a quien no se invitó tampoco se le crea cuenta
     expect(paso()).toMatchObject({ status: 'error', data: { count: 2, notInvited: ['beto@negocio.mx'] } })
     expect(paso().message).toMatch(/^Sin invitar: beto@negocio\.mx\. El plan sólo permite 2 usuarios/)
   })
@@ -201,28 +211,26 @@ describe('el tope de usuarios del plan', () => {
     expect(mockCandado.mock.invocationCallOrder[0]).toBeLessThan(p.invitation.create.mock.invocationCallOrder[0])
   })
 
-  it('🔴 la cuenta existe antes que su invitación, y si una cuenta falla no queda ninguna invitación sin correo (Codex r3)', async () => {
+  it('🔴 si falla guardar a una persona, la dueña ya quedó invitada y con su correo (Codex r4)', async () => {
+    const email = require('@/services/email.service').default
+    p.staff.createMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error('sin conexión'))
     await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
-    expect(p.staff.create.mock.invocationCallOrder[1]).toBeLessThan(p.invitation.create.mock.invocationCallOrder[0])
 
-    jest.clearAllMocks()
-    p.staff.create.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('sin conexión'))
-    await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
-    expect(p.invitation.create).not.toHaveBeenCalled()
+    expect(invitados()).toEqual(['duena@negocio.mx'])
+    expect(email.sendTeamInvitation).toHaveBeenCalledWith('duena@negocio.mx', expect.anything())
     expect(paso()).toMatchObject({ status: 'error', message: 'sin conexión' })
   })
 
-  it('🔴 si otra alta crea la misma cuenta a la vez, las invitaciones y los correos siguen (Codex r2)', async () => {
-    const email = require('@/services/email.service').default
-    p.staff.create.mockRejectedValueOnce(Object.assign(new Error('Unique constraint'), { code: 'P2002' }))
+  it('una cuenta por transacción, y sin chocar si otra alta la crea a la vez (Codex r2)', async () => {
+    p.$transaction.mockClear()
     await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
 
-    expect(paso()).toMatchObject({ status: 'success', data: { count: 2 } })
-    expect(email.sendTeamInvitation).toHaveBeenCalledTimes(2)
+    expect(mockCandado).toHaveBeenCalledTimes(2) // una transacción con candado por persona
+    expect(p.staff.createMany).toHaveBeenCalledWith(expect.objectContaining({ skipDuplicates: true }))
   })
 
   it('sin tope (plan de pago o exenta): invita a todas', async () => {
-    mockTope.mockResolvedValue({ cap: null, current: 0 })
+    ponerTope(null)
     await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
 
     expect(invitados()).toHaveLength(3)
