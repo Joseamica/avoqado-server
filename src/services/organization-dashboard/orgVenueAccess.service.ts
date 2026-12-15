@@ -35,6 +35,11 @@ async function assertVenueInOrg(venueId: string, orgId: string) {
  */
 async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, grants: VenueAccessGrant[]) {
   await lockSeatCap(tx, [venueId])
+  // El conteo ANTES de ver quién ya está: si alguien se da de baja entre las dos lecturas, se cuenta de más, nunca de menos.
+  // `canAddSeat` y no el de lote: aquí llegan VARIAS personas a UNA sucursal, y el tope se compara contra todas juntas.
+  // TODO(hz:fcd47470:D2, SERVIDOR #1140): al unirse, `canAddSeat(venueId, { db: tx })` para contar por esta transacción.
+  const { cap, current } = await canAddSeat(venueId)
+  if (cap === null) return
   const ids = grants.map(g => g.staffId)
   const yaEstan = await tx.staffVenue.findMany({
     where: { venueId, staffId: { in: ids }, active: true, role: { not: StaffRole.SUPERADMIN } },
@@ -42,10 +47,7 @@ async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, gra
     take: ids.length,
   })
   const nuevos = grants.filter(g => g.role !== StaffRole.SUPERADMIN && !yaEstan.some(f => f.staffId === g.staffId)).length
-  if (!nuevos) return
-  // `canAddSeat` y no el de lote: aquí llegan VARIAS personas a UNA sucursal, y el tope se compara contra todas juntas.
-  const { cap, current } = await canAddSeat(venueId)
-  if (cap === null || current + nuevos <= cap) return
+  if (current + nuevos <= cap) return
   const libres = Math.max(cap - current, 0)
   throw new ForbiddenError(
     libres === 0
