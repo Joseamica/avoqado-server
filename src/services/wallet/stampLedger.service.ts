@@ -878,17 +878,20 @@ export async function getStampCardStatusParaElPase(
   venueId: string,
   customerId: string,
 ): Promise<StampCardStatus & { nextRewardLabel: string }> {
-  const estado = await getStampCardStatus(venueId, customerId)
-  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel }
-  if (estado.pendingRewards === 0) return conSiguiente
-  const ganado = await prisma.stampReward.findFirst({
-    where: { venueId, customerId, status: StampRewardStatus.PENDING },
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { rewardLabel: true },
-  })
-  // hz:797e1cc9:D1 · Codex plan r1 · 3: si lo canjearon entre las dos lecturas, ya no hay premio por usar. Sin esto el pase diría
-  // «tienes 1 premio» con el premio de la configuración, que la clienta nunca ganó.
-  return ganado ? { ...conSiguiente, rewardLabel: ganado.rewardLabel } : { ...conSiguiente, pendingRewards: 0 }
+  const [estado, pendientes] = await Promise.all([
+    getStampCardStatus(venueId, customerId),
+    // hz:797e1cc9:D1 · Codex plan r1 · 3 y código r1 · 1: cuántos premios y cuál es el más viejo salen de ESTA lectura, no del
+    // conteo de arriba: si canjean uno entre dos lecturas, el pase diría «2 premios» o un premio que la clienta nunca ganó.
+    // ponytail: tope de 50 pendientes por clienta; con más, el pase diría 50.
+    prisma.stampReward.findMany({
+      where: { venueId, customerId, status: StampRewardStatus.PENDING },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { rewardLabel: true },
+      take: 50,
+    }),
+  ])
+  const conSiguiente = { ...estado, nextRewardLabel: estado.rewardLabel, pendingRewards: pendientes.length }
+  return pendientes.length > 0 ? { ...conSiguiente, rewardLabel: pendientes[0].rewardLabel } : conSiguiente
 }
 
 export interface ReverseStampResult {

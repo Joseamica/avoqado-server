@@ -129,23 +129,22 @@ export async function issueGooglePass(venueId: string, customerId: string) {
   const stamps = await getStampCardStatusParaElPase(venueId, customerId)
 
   const client = await walletClient(venueId)
+  const objeto = buildLoyaltyObject({
+    issuerId: issuerId(),
+    venueId,
+    walletPassId: pass.id,
+    serialNumber: pass.serialNumber,
+    qrToken: pass.qrToken,
+    revision: pass.revision,
+    // 🔴 `walletBaseUrl()`, no `env.BASE_URL as string`: BASE_URL es opcional en el
+    // schema de env, y el cast mentía. Aquí es seguro porque `buildSaveJwt` — la
+    // única entrada de producción — ya llamó `googleWalletAvailable()`, que ahora
+    // exige una URL pública válida antes de llegar hasta acá.
+    baseUrl: walletBaseUrl() as string,
+    content: stamps,
+  }) as any
   try {
-    await client.loyaltyobject.insert({
-      requestBody: buildLoyaltyObject({
-        issuerId: issuerId(),
-        venueId,
-        walletPassId: pass.id,
-        serialNumber: pass.serialNumber,
-        qrToken: pass.qrToken,
-        revision: pass.revision,
-        // 🔴 `walletBaseUrl()`, no `env.BASE_URL as string`: BASE_URL es opcional en el
-        // schema de env, y el cast mentía. Aquí es seguro porque `buildSaveJwt` — la
-        // única entrada de producción — ya llamó `googleWalletAvailable()`, que ahora
-        // exige una URL pública válida antes de llegar hasta acá.
-        baseUrl: walletBaseUrl() as string,
-        content: stamps,
-      }) as any,
-    })
+    await client.loyaltyobject.insert({ requestBody: objeto })
   } catch (error: any) {
     // 🔴 409 = el objeto YA existe con este id. Pasa cuando un intento anterior lo creó en
     // Google y murió antes de guardar el id en la base (p.ej. el `update` de abajo falló).
@@ -156,6 +155,18 @@ export async function issueGooglePass(venueId: string, customerId: string) {
     const codigo = error?.code ?? error?.response?.status
     if (codigo !== 409) throw error
     logger.info('El objeto de Google ya existía; se reusa', { objectId, venueId, customerId })
+    // hz:797e1cc9:D1 · Codex código r1 · 3: el que existe pudo nacer antes (con otro avance o sin el contador de premios).
+    // Se refresca con lo de hoy. De mejor esfuerzo: si falla, la clienta guarda su tarjeta igual y el siguiente aviso la corrige.
+    try {
+      await client.loyaltyobject.patch({ resourceId: objectId, requestBody: objeto })
+    } catch (errorDelRefresco: any) {
+      logger.warn('No se pudo refrescar el objeto de Google que ya existía', {
+        objectId,
+        venueId,
+        customerId,
+        error: errorDelRefresco?.message,
+      })
+    }
   }
 
   await prisma.walletPass.update({ where: { id: pass.id }, data: { googleObjectId: objectId } })

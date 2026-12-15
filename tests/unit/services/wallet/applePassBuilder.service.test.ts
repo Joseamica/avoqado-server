@@ -135,7 +135,8 @@ describe('buildStoreCardPass', () => {
       expect(campo.key).toBe('reward') // la MISMA llave: una nueva podría avisar «Pase cambiado» genérico
       expect(campo.label).toBe('TIENES 1 PREMIO DISPONIBLE')
       expect(campo.value).toBe('🎁 Un café gratis')
-      expect(campo.changeMessage).toContain('%@')
+      // Cierto también al refrescar un pase viejo con premio o al devolver un canje (Codex plan r1 · 1): no dice «completaste».
+      expect(campo.changeMessage).toBe('Ya tienes un premio para usar: %@')
     })
 
     it('con 2 premios lo dice en plural', () => {

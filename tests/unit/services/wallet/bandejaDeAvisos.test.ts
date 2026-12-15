@@ -65,6 +65,7 @@ it('los veinticinco segundos también incluyen esperar la credencial de Google y
     { id: 'p', venueId: 'v', customerId: 'c', platform: 'GOOGLE', serialNumber: 's', qrToken: 'q', googleObjectId: '338.p' },
   ])
   prismaMock.walletPass.update.mockResolvedValue({ revision: 2 })
+  prismaMock.stampReward.findMany.mockResolvedValue([])
   ;(walletClient as jest.Mock).mockImplementation(() => new Promise(() => undefined))
   let termino = false
   const envio = notifyCustomerPassUpdated('v', 'c').then(r => {

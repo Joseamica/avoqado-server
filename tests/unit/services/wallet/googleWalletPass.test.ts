@@ -9,6 +9,7 @@ const insertClass = jest.fn().mockResolvedValue({ data: {} })
 const getClass = jest.fn()
 const patchClass = jest.fn().mockResolvedValue({ data: {} })
 const insertObject = jest.fn().mockResolvedValue({ data: {} })
+const patchObject = jest.fn().mockResolvedValue({ data: {} })
 
 jest.mock('@/services/wallet/googleWalletClient', () => ({
   googleWalletAvailable: jest.fn(() => true),
@@ -24,7 +25,7 @@ jest.mock('@/services/wallet/googleWalletClient', () => ({
     // 🔴 Sin `get`: `issueGooglePass` decide si ya existe el pase por la BASE (el
     // `WalletPass.googleObjectId`), nunca preguntándole a Google. Nadie en producción
     // llama a `loyaltyobject.get`, así que un mock aquí quedaba sin usar.
-    loyaltyobject: { insert: insertObject },
+    loyaltyobject: { insert: insertObject, patch: patchObject },
   })),
 }))
 jest.mock('jsonwebtoken', () => ({ sign: jest.fn(() => 'JWT-FALSO') }))
@@ -45,6 +46,7 @@ describe('googleWalletPass', () => {
     prismaMock.loyaltyConfig.findUnique.mockResolvedValue({ stampsRequired: 7, stampRewardLabel: 'Un café gratis' })
     prismaMock.stampCard.findFirst.mockResolvedValue({ stampsEarned: 3, stampsRequired: 7 })
     prismaMock.stampReward.count.mockResolvedValue(0)
+    prismaMock.stampReward.findMany.mockResolvedValue([])
   })
 
   it('crea la clase del negocio si no existe', async () => {
@@ -133,6 +135,32 @@ describe('googleWalletPass', () => {
       where: { id: 'wp-1' },
       data: { googleObjectId: '338.pass-wp-1' },
     })
+  })
+
+  it('🔴 409: el objeto que ya existía se refresca con lo de hoy (pudo nacer con otro avance o sin el contador de premios)', async () => {
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+    prismaMock.stampReward.count.mockResolvedValue(1)
+    prismaMock.stampReward.findMany.mockResolvedValue([{ rewardLabel: 'Café gratis' }] as any)
+    insertObject.mockRejectedValueOnce({ code: 409 })
+
+    await issueGooglePass('v1', 'c1')
+
+    expect(patchObject).toHaveBeenCalledWith({
+      resourceId: '338.pass-wp-1',
+      requestBody: expect.objectContaining({ secondaryLoyaltyPoints: { label: 'PREMIOS', balance: { string: '1' } } }),
+    })
+  })
+
+  it('409 y el refresco falla: la clienta guarda su tarjeta igual (el siguiente aviso la corrige)', async () => {
+    prismaMock.walletPass.findFirst.mockResolvedValue(null)
+    prismaMock.walletPass.create.mockResolvedValue({ id: 'wp-1', serialNumber: 'AVQ-1', qrToken: 'q'.repeat(48), revision: 1 } as any)
+    prismaMock.walletPass.update.mockResolvedValue({} as any)
+    insertObject.mockRejectedValueOnce({ code: 409 })
+    patchObject.mockRejectedValueOnce(new Error('Google caído'))
+
+    await expect(issueGooglePass('v1', 'c1')).resolves.toMatchObject({ googleObjectId: '338.pass-wp-1' })
   })
 
   it('🔴 idempotente: un pase que ya existe se devuelve, no se crea otro', async () => {
