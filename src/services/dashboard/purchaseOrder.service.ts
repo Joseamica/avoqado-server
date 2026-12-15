@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import {
   BatchStatus,
   PurchaseOrder,
@@ -53,6 +53,8 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { renderLabelsPdf, getUnitAbbreviation, type LabelItem } from '../labels/labelPdfRenderer'
 import { logAction, type LogActionParams } from './activity-log.service'
+import { bloquearOrden, empezarEnvio, llaveDeResend, terminarEnvio } from './envioDelCorreoDeLaOrden'
+import { operationHash } from '../../utils/operationHash'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ordenCambio, renglonCerradoSinMercancia } from '../shared/llaveDeLaRecepcion'
 import { etiquetaDelEstadoDeLaOrden } from '../shared/etiquetasDeCompra'
@@ -581,7 +583,8 @@ function fuentesDelPdf(doc: InstanceType<typeof PDFDocument>): { normal: string;
 /** Lo que lee el correo de la orden al proveedor (alta del panel y «Mandar por correo» de la tablet, hz:99a60f18:D1). */
 export const incluirParaElCorreo = {
   supplier: true,
-  items: { include: { rawMaterial: true, product: true } },
+  // En orden fijo: sin esto, recibir una parte los cambia de lugar y el mismo pedido parece otro (Codex r17 #1).
+  items: { include: { rawMaterial: true, product: true }, orderBy: { id: 'asc' } },
   venue: { select: { name: true, address: true, city: true, state: true, zipCode: true, timezone: true } },
 } satisfies Prisma.PurchaseOrderInclude
 
@@ -638,8 +641,18 @@ export function datosDelCorreoDeLaOrden(
 export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrderId: string, staffId?: string): Promise<boolean> {
   // Declared outside try so it is accessible in the catch block for the email-failure audit log
   let po: OrdenParaElCorreo | null = null
-  // hz:99a60f18:D1, Codex r11 #1: la llave de este intento, para que la ficha junte su «empezó» con su desenlace.
-  const confirmationKey = `panel:${randomUUID()}`
+  /** El correo del alta nunca se frena por no poder guardar su registro. */
+  const sinFrenarElCorreo = async <T>(id: string, escribir: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T | null> => {
+    try {
+      return await prisma.$transaction(async tx => {
+        await bloquearOrden(tx, venueId, id)
+        return escribir(tx)
+      })
+    } catch (error) {
+      logger.error(`No se pudo guardar el registro del correo de la orden ${id}:`, error)
+      return null
+    }
+  }
   try {
     po = await prisma.purchaseOrder.findUnique({ where: { id: purchaseOrderId }, include: incluirParaElCorreo })
 
@@ -675,20 +688,28 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       return false
     }
 
-    // hz:99a60f18:D1: la ficha de la tablet y el MCP leen estas filas para avisar que al proveedor ya le llegó (o que no sabemos).
-    // Mismos nombres que `correoDeLaOrden.service.ts`. El «empezó» va ANTES de mandarlo (Codex r11 #1): una tablet que abre la ventana
-    // después ya avisa «podría recibirlo dos veces»; si las dos lo mandan a la vez, salen dos (founder, 10-dic: «B»). `logAction` no
-    // falla: si no se pudo guardar, el correo sale igual.
-    const intento = { staffId: staffId ?? null, venueId, entity: 'PurchaseOrder', entityId: po.id }
-    const to = po.supplier.email.trim()
-    await logAction({ ...intento, action: 'PURCHASE_ORDER_EMAIL_REQUESTED', data: { confirmationKey, to, origen: 'PANEL' } })
-    const emailSent = await sendPurchaseOrderEmail(datosDelCorreoDeLaOrden(po, staff))
-    // Un `false` puede ser un error de red después de que Resend aceptó, por eso va «en duda» (Codex r8 #3).
-    void logAction({
-      ...intento,
-      action: emailSent ? 'PURCHASE_ORDER_EMAIL_SENT' : 'PURCHASE_ORDER_EMAIL_NOT_SENT',
-      data: { confirmationKey, to, origen: 'PANEL', ...(!emailSent && { enDuda: true }) },
-    })
+    // hz:99a60f18:D1: el mismo registro que «Mandar por correo» de la tablet y el MCP, guardado ANTES de mandarlo: la ficha lo enseña y,
+    // si quedó en duda, quien la creó lo termina desde ahí sin que al proveedor le llegue otro. Un `false` pudo salir: se queda en duda.
+    const orden = po
+    const datos = datosDelCorreoDeLaOrden(orden, staff)
+    const envio = await sinFrenarElCorreo(orden.id, tx =>
+      empezarEnvio(
+        tx,
+        venueId,
+        {
+          purchaseOrderId: orden.id,
+          staffId: staffId ?? null,
+          to: datos.supplierEmail,
+          orderVersion: orden.updatedAt,
+          requestHash: operationHash(datos),
+        },
+        { source: 'DASHBOARD' },
+      ),
+    )
+    const emailSent = await sendPurchaseOrderEmail(datos, envio ? llaveDeResend(envio) : undefined)
+    if (envio && emailSent) {
+      await sinFrenarElCorreo(orden.id, tx => terminarEnvio(tx, venueId, envio.id, { salio: true }, { source: 'DASHBOARD' }))
+    }
 
     if (emailSent) {
       logger.info(`✅ Purchase Order email sent successfully for ${po.orderNumber}`)
@@ -705,7 +726,6 @@ export async function sendPurchaseOrderEmailAsync(venueId: string, purchaseOrder
       entity: 'PurchaseOrder',
       entityId: purchaseOrderId,
       data: {
-        confirmationKey,
         orderNumber: po?.orderNumber ?? null,
         supplierId: po?.supplierId ?? null,
         error: error instanceof Error ? error.message : String(error),

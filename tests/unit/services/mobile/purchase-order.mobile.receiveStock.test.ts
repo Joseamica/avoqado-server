@@ -26,8 +26,8 @@ jest.mock('@/utils/prismaClient', () => ({
     rawMaterial: { findFirst: jest.fn(), update: jest.fn() },
     stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
-    // La respuesta trae lo del correo al proveedor (hz:99a60f18:D1): sin intentos guardados.
-    activityLog: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null), count: jest.fn(async () => 0) },
+    // La respuesta trae lo del correo al proveedor (hz:99a60f18:D1): sin envíos guardados.
+    purchaseOrderEmail: { findFirst: jest.fn(async () => null) },
     $transaction: jest.fn(),
   },
 }))

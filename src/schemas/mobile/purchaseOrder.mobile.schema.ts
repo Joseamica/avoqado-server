@@ -48,11 +48,10 @@ export const CrearOrdenDeLaTabletSchema = z.object({
 export type CrearOrdenDeLaTablet = z.infer<typeof CrearOrdenDeLaTabletSchema>
 
 /**
- * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1): la versión de la orden y el correo que se vieron, en el cuerpo, y la llave
- * de la confirmación en el encabezado `Idempotency-Key` (el controlador la pone aquí como `confirmationKey`).
+ * «Mandar por correo» la orden al proveedor (hz:99a60f18:D1): lo que enseñaba la pantalla de quien confirma (la versión de la orden, la
+ * dirección y la `revision` del correo). Con eso el SERVIDOR sabe si es el mismo envío otra vez o uno nuevo; no hace falta otra llave.
  */
 export const MandarCorreoDeLaOrdenSchema = z.object({
-  confirmationKey: z.string({ required_error: 'Falta la llave del envío.' }).uuid('La llave del envío no es válida.'),
   updatedAt: z.string({ required_error: 'Falta la versión de la orden. Ábrela de nuevo.' }).datetime({
     offset: true,
     message: 'La versión de la orden no es válida. Ábrela de nuevo.',
@@ -62,4 +61,8 @@ export const MandarCorreoDeLaOrdenSchema = z.object({
     .string({ required_error: 'Falta el correo que confirmaste. Ábrela de nuevo.' })
     .trim()
     .min(1, 'Falta el correo que confirmaste.'),
+  revision: z
+    .number({ required_error: 'Falta la versión del correo. Ábrela de nuevo.', invalid_type_error: 'La versión del correo no es válida.' })
+    .int('La versión del correo no es válida.')
+    .min(0, 'La versión del correo no es válida.'),
 })

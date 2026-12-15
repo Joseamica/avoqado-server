@@ -31,7 +31,8 @@ import { auditMcpWrite, mcpProvenance } from '../audit'
 import { invoiceLineIdentification } from '@/schemas/dashboard/supplierInvoiceInventory.schema'
 import { PurchaseOrderStatus } from '@prisma/client'
 import { costosSugeridosDeCompra, MAX_ARTICULOS_POR_CONSULTA } from '@/services/shared/costoSugeridoDeCompra'
-import { correoDeLaOrden, correoYaEmpezo, mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
+import { correoDeLaOrden, mandarCorreoDeLaOrden } from '@/services/dashboard/correoDeLaOrden.service'
+import { envioDeEstaConfirmacion } from '@/services/dashboard/envioDelCorreoDeLaOrden'
 import AppError from '@/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
@@ -563,19 +564,19 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
   // hz:99a60f18:D1 (founder «A», como Square): el correo al proveedor es un paso aparte, confirmado por quien lo manda.
   server.tool(
     'send_purchase_order_email',
-    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go, lists the items, quantities, prices and total the email carries, and returns, as data, how the last email of the order ended (ultimoCorreo) and the one that may have reached the supplier (pudoLlegar), like the order screen shows them; the question itself does not warn (like Square). Send only after the operator approves, passing confirm:true with confirmationKey, previewToken, orderVersion and supplierEmail from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain (EN_DUDA) or the answer was lost, repeat with the same arguments, even after the preview expired: the supplier never gets it twice for the same confirmation. If it says it did not go out (NO_SALIO), that confirmation is closed: ask for a new preview. Does not change the order.',
+    'Email one already-sent manual purchase order to its supplier, using the standard order email. Preview first: it says to which address it would go, lists the items, quantities, prices and total the email carries, and returns, as data, how the last email of the order ended (ultimoCorreo) and the one that may have reached the supplier (pudoLlegar), like the order screen shows them; the question itself does not warn (like Square). Send only after the operator approves, passing confirm:true with previewToken, orderVersion, supplierEmail and emailRevision from that preview. If the supplier email or the order changed since the preview, nothing is sent. If the result is uncertain (EN_DUDA) or the answer was lost, repeat with the same arguments, even after the preview expired: the supplier never gets it twice for the same confirmation. If it says it did not go out (NO_SALIO), that confirmation is closed: ask for a new preview. Does not change the order.',
     {
       venueId: z.string().cuid(),
       purchaseOrderId: z.string().cuid(),
-      confirmationKey: z.string().uuid().optional(),
       // `previewToken` y no `confirmationToken` (Codex r14 #1): con ese nombre el catálogo del MCP deja pasar la firma propia de esta
-      // herramienta (llave, versión y destino); con el otro la cambiaba por la suya, sin esos tres, y el correo nunca salía.
+      // herramienta (versión, destino y revisión del correo); con el otro la cambiaba por la suya, sin esos tres, y el correo nunca salía.
       previewToken: z.string().optional(),
       orderVersion: z.string().optional(),
       supplierEmail: z.string().optional(),
+      emailRevision: z.number().int().min(0).optional(),
       confirm: z.boolean().optional(),
     },
-    async ({ venueId, purchaseOrderId, confirmationKey, previewToken, orderVersion, supplierEmail, confirm }) => {
+    async ({ venueId, purchaseOrderId, previewToken, orderVersion, supplierEmail, emailRevision, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('inventory:update', venueId)
       guard.requirePermission('mcp:write', venueId)
@@ -583,32 +584,31 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const tool = 'send_purchase_order_email'
-      if (confirm && (confirmationKey || previewToken)) {
+      if (confirm && previewToken) {
         // El correo va firmado (Codex r8 #1): la confirmación es de ESA dirección.
-        const args = { venueId, purchaseOrderId, confirmationKey, orderVersion, supplierEmail }
-        // Codex r15 #5: la vista previa vence a los 10 min, pero una confirmación que ya empezó (se perdió la respuesta) se termina con su
-        // misma llave: el resultado está guardado. Si nunca empezó, sí hace falta otra vista previa.
+        const args = { venueId, purchaseOrderId, orderVersion, supplierEmail, emailRevision }
+        const invalida = {
+          ok: false,
+          error: 'La confirmación no corresponde a esta orden y sucursal o ya venció. Solicita la vista previa.',
+        }
+        if (!orderVersion || !supplierEmail || emailRevision === undefined) return text(invalida)
+        const confirmacion = {
+          purchaseOrderId,
+          staffId: scope.staffId,
+          vista: orderVersion,
+          correo: supplierEmail,
+          revision: emailRevision,
+        }
+        // Codex r15 #5: la vista previa vence a los 10 min, pero una confirmación que ya empezó (se perdió la respuesta) se termina: su
+        // envío está guardado. Si nunca empezó, sí hace falta otra vista previa.
         if (
-          !confirmationKey ||
-          !orderVersion ||
-          !supplierEmail ||
-          !(
-            validConfirmation(previewToken, scope, tool, args) ||
-            (validConfirmation(previewToken, scope, tool, args, true) && (await correoYaEmpezo(venueId, purchaseOrderId, confirmationKey)))
-          )
+          !validConfirmation(previewToken, scope, tool, args) &&
+          !(validConfirmation(previewToken, scope, tool, args, true) && (await envioDeEstaConfirmacion(prisma, confirmacion)))
         ) {
-          return text({ ok: false, error: 'La confirmación no corresponde a esta orden y sucursal o ya venció. Solicita la vista previa.' })
+          return text(invalida)
         }
         try {
-          const result = await mandarCorreoDeLaOrden({
-            venueId,
-            purchaseOrderId,
-            staffId: scope.staffId,
-            confirmationKey,
-            vista: orderVersion,
-            correo: supplierEmail,
-            provenance: await mcpProvenance(scope),
-          })
+          const result = await mandarCorreoDeLaOrden({ ...confirmacion, venueId, provenance: await mcpProvenance(scope) })
           return text({ ok: result.estado === 'ENVIADO', purchaseOrderId, ...result })
         } catch (error) {
           if (error instanceof AppError) return text({ ok: false, error: error.message })
@@ -620,10 +620,9 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
       if (!po) return text({ ok: false, error: `No encontré la orden de compra "${purchaseOrderId}" en este local.` })
       const correo = await correoDeLaOrden(po)
       if (!correo.puedeMandar) return text({ ok: false, error: correo.motivo })
-      const key = randomUUID()
       const version = po.updatedAt.toISOString()
       const destino = correo.correo ?? ''
-      const firmados = { venueId, purchaseOrderId, confirmationKey: key, orderVersion: version, supplierEmail: destino }
+      const firmados = { venueId, purchaseOrderId, orderVersion: version, supplierEmail: destino, emailRevision: correo.revision }
       // Lo mismo que leerá el proveedor: quien confirma ve cantidades, precios y total de ESTA versión.
       const pedido = datosDelCorreoDeLaOrden(po, null)
       const renglones = pedido.items.map(i => `${i.quantity} ${i.unit} · ${i.name} a $${i.unitPrice} = $${i.total}`).join('; ')
@@ -631,9 +630,9 @@ export function registerProcurementTools(server: McpServer, scope: McpScope) {
         ok: false,
         requiresConfirmation: true,
         purchaseOrderId,
-        confirmationKey: key,
         orderVersion: version,
         supplierEmail: destino,
+        emailRevision: correo.revision,
         previewToken: issueConfirmation(scope, tool, firmados),
         // Founder, 10-dic, «B» (como Square): la pregunta no avisa de un correo anterior; va como dato, igual que en la ficha de la orden.
         ultimoCorreo: correo.ultimo,

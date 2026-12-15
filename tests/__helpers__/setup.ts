@@ -367,6 +367,7 @@ const prismaMock: any = {
   supplier: createMockModel(),
   purchaseOrder: createMockModel(),
   purchaseOrderDispatch: createMockModel(),
+  purchaseOrderEmail: createMockModel(),
   // Limpieza de negocios demo (deleteVenueDataTx) borra también cotizaciones y traspasos.
   estimate: createMockModel(),
   deviceToken: createMockModel(), // dueños de los teléfonos (candado de avisos push de los negocios demo)

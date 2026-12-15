@@ -42,7 +42,9 @@ const mockYaEmpezo = jest.fn()
 jest.mock('@/services/dashboard/correoDeLaOrden.service', () => ({
   correoDeLaOrden: (...a: unknown[]) => mockCorreoDeLaOrden(...a),
   mandarCorreoDeLaOrden: (...a: unknown[]) => mockMandarCorreo(...a),
-  correoYaEmpezo: (...a: unknown[]) => mockYaEmpezo(...a),
+}))
+jest.mock('@/services/dashboard/envioDelCorreoDeLaOrden', () => ({
+  envioDeEstaConfirmacion: (_db: unknown, c: unknown) => mockYaEmpezo(c),
 }))
 const mockEmailReview = jest.fn()
 const mockResend = jest.fn()
@@ -406,7 +408,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     updatedAt: new Date(VERSION),
     supplier: { name: 'Harinas del Centro', email: 'compras@harinas.mx', active: true },
   }
-  const puede = { correo: 'compras@harinas.mx', puedeMandar: true, motivo: null, ultimo: null, pudoLlegar: null }
+  const puede = { correo: 'compras@harinas.mx', puedeMandar: true, motivo: null, revision: 3, ultimo: null, pudoLlegar: null }
   // Lo mismo que lleva el correo (`datosDelCorreoDeLaOrden`): la vista previa lo enseña para que se confirme lo que se va a mandar.
   const pedido = {
     items: [
@@ -432,7 +434,8 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       ok: false,
       requiresConfirmation: true,
       orderVersion: VERSION,
-      confirmationKey: expect.any(String),
+      supplierEmail: puede.correo,
+      emailRevision: 3,
       preview: PREGUNTA,
     })
     expect(prismaMock.purchaseOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'po1', venueId: 'v1' } }))
@@ -464,7 +467,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     }
   })
 
-  it('confirmar manda con la llave y la versión de la vista previa; repetir usa las mismas', async () => {
+  it('confirmar manda lo que se vio en la vista previa (versión, dirección y revisión del correo); repetir es lo mismo', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
     mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
@@ -472,10 +475,10 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       venueId: 'v1',
       purchaseOrderId: 'po1',
       confirm: true,
-      confirmationKey: preview.confirmationKey,
       previewToken: preview.previewToken,
       orderVersion: preview.orderVersion,
       supplierEmail: preview.supplierEmail,
+      emailRevision: preview.emailRevision,
     }
     expect(preview.supplierEmail).toBe('compras@harinas.mx')
     mockMandarCorreo
@@ -489,9 +492,9 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
       venueId: 'v1',
       purchaseOrderId: 'po1',
       staffId: 's1',
-      confirmationKey: preview.confirmationKey,
       vista: VERSION,
       correo: 'compras@harinas.mx',
+      revision: 3,
       provenance: { source: 'customer-mcp' },
     })
   })
@@ -502,7 +505,9 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     { orderVersion: '2026-12-09T21:00:00.000Z' },
     { supplierEmail: 'ventas@otro.mx' },
     { supplierEmail: undefined },
-  ])('no ejecuta una confirmación con otro destino o versión %j', async otro => {
+    { emailRevision: 4 },
+    { emailRevision: undefined },
+  ])('no ejecuta una confirmación con otro destino, versión o revisión %j', async otro => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
     mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
     const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
@@ -512,10 +517,10 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         venueId: 'v1',
         purchaseOrderId: 'po1',
         confirm: true,
-        confirmationKey: preview.confirmationKey,
         previewToken: preview.previewToken,
         orderVersion: preview.orderVersion,
         supplierEmail: preview.supplierEmail,
+        emailRevision: preview.emailRevision,
         ...otro,
       }),
     )
@@ -523,50 +528,32 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     expect(mockMandarCorreo).not.toHaveBeenCalled()
   })
 
-  it('founder 10-dic «B»: la confirmación ya no pide lo que vio del último correo (como Square)', async () => {
-    prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
-    mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
-    const preview = parse(await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }))
-    expect(preview).not.toHaveProperty('lastAttemptSeen')
-    mockMandarCorreo.mockResolvedValueOnce({ estado: 'ENVIADO', correo: puede.correo })
-    const { confirmationKey, previewToken, orderVersion, supplierEmail } = preview
-
-    const result = parse(
-      await call('send_purchase_order_email', {
-        venueId: 'v1',
-        purchaseOrderId: 'po1',
-        confirm: true,
-        confirmationKey,
-        previewToken,
-        orderVersion,
-        supplierEmail,
-      }),
-    )
-
-    expect(result).toMatchObject({ ok: true })
-    expect(mockMandarCorreo).toHaveBeenCalledWith(expect.not.objectContaining({ marcaVista: expect.anything() }))
-  })
-
   it.each([
-    ['ya empezó (se perdió la respuesta): se termina con la misma llave', true, { ok: true, estado: 'ENVIADO' }, 1],
-    ['nunca empezó: pide otra vista previa', false, { ok: false, error: expect.stringMatching(/ya venció/) }, 0],
+    ['ya empezó (se perdió la respuesta): se termina el mismo envío', { id: 'envio-1' }, { ok: true, estado: 'ENVIADO' }, 1],
+    ['nunca empezó: pide otra vista previa', null, { ok: false, error: expect.stringMatching(/ya venció/) }, 0],
   ])('Codex r15 #5: la vista previa venció y la confirmación %s', async (_caso, yaEmpezo, esperado, envios) => {
     const ahora = Date.now()
     const reloj = jest.spyOn(Date, 'now')
     try {
       prismaMock.purchaseOrder.findFirst.mockResolvedValueOnce(orden as never)
       mockCorreoDeLaOrden.mockResolvedValueOnce(puede)
-      const { confirmationKey, previewToken, orderVersion, supplierEmail } = parse(
+      const { previewToken, orderVersion, supplierEmail, emailRevision } = parse(
         await call('send_purchase_order_email', { venueId: 'v1', purchaseOrderId: 'po1' }),
       )
       mockMandarCorreo.mockClear().mockResolvedValue({ estado: 'ENVIADO', correo: puede.correo })
       mockYaEmpezo.mockResolvedValue(yaEmpezo)
       reloj.mockReturnValue(ahora + 11 * 60_000)
-      const args = { venueId: 'v1', purchaseOrderId: 'po1', confirm: true, confirmationKey, previewToken, orderVersion, supplierEmail }
+      const args = { venueId: 'v1', purchaseOrderId: 'po1', confirm: true, previewToken, orderVersion, supplierEmail, emailRevision }
 
       expect(parse(await call('send_purchase_order_email', args))).toMatchObject(esperado)
       expect(mockMandarCorreo).toHaveBeenCalledTimes(envios)
-      expect(mockYaEmpezo).toHaveBeenCalledWith('v1', 'po1', confirmationKey)
+      expect(mockYaEmpezo).toHaveBeenCalledWith({
+        purchaseOrderId: 'po1',
+        staffId: 's1',
+        vista: VERSION,
+        correo: puede.correo,
+        revision: 3,
+      })
       // Vencida o no, la firma sigue siendo de ESTE destino.
       const otro = parse(await call('send_purchase_order_email', { ...args, supplierEmail: 'ventas@otro.mx' }))
       expect(otro).toMatchObject({ ok: false, error: expect.stringMatching(/ya venció/) })
@@ -597,10 +584,10 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         venueId: 'v1',
         purchaseOrderId: 'po1',
         confirm: true,
-        confirmationKey: preview.confirmationKey,
         previewToken: preview.previewToken,
         orderVersion: preview.orderVersion,
         supplierEmail: preview.supplierEmail,
+        emailRevision: preview.emailRevision,
       }),
     )
     expect(result).toEqual({ ok: false, error: 'La orden cambió desde que la abriste. Ábrela de nuevo antes de mandarla.' })
@@ -612,7 +599,7 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
     expect(prismaMock.purchaseOrder.findFirst).not.toHaveBeenCalled()
   })
   it('Codex r14 #1: a través del catálogo real del MCP, confirmar sí manda el correo, una sola vez', async () => {
-    // El catálogo pone su propia confirmación a las herramientas con `confirm`; la de ésta firma llave, versión y destino y se
+    // El catálogo pone su propia confirmación a las herramientas con `confirm`; la de ésta firma versión, destino y revisión y se
     // llama `previewToken` para que el catálogo la deje pasar (como las que atan su vista previa en su servicio).
     const conPermiso = { ...scope, allowedVenueIds: [mockVenueCuid], scopes: ['mcp:read', 'mcp:write'] } as McpScope
     const server = new McpServer({ name: 'compras', version: '1' })
@@ -636,17 +623,15 @@ describe('send_purchase_order_email (hz:99a60f18:D1, founder «A»: el correo es
         venueId: mockVenueCuid,
         purchaseOrderId: PO_CUID,
         confirm: true,
-        confirmationKey: preview.confirmationKey,
         previewToken: preview.previewToken,
         orderVersion: preview.orderVersion,
         supplierEmail: preview.supplierEmail,
+        emailRevision: preview.emailRevision,
       })
 
       expect(hecho).toMatchObject({ ok: true, estado: 'ENVIADO' })
       expect(mockMandarCorreo).toHaveBeenCalledTimes(1)
-      expect(mockMandarCorreo).toHaveBeenCalledWith(
-        expect.objectContaining({ confirmationKey: preview.confirmationKey, correo: puede.correo }),
-      )
+      expect(mockMandarCorreo).toHaveBeenCalledWith(expect.objectContaining({ revision: 3, correo: puede.correo }))
     } finally {
       await client.close()
       await server.close()

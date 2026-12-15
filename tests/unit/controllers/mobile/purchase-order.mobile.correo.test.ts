@@ -1,63 +1,47 @@
 /**
- * «Mandar por correo» desde la tablet (hz:99a60f18:D1): la llave va en `Idempotency-Key`, como los demás envíos con llave de la app
- * (`EnvioConLlave` de ANDROID), y la respuesta trae la orden al día para que la ficha no deduzca nada.
+ * «Mandar por correo» desde la tablet (hz:99a60f18:D1): el cuerpo trae lo que enseñaba la ficha (versión de la orden, dirección y revisión
+ * del correo) y la respuesta, lo que la ficha enseña ahora, para que no deduzca nada.
  */
 const mockMandar = jest.fn()
-const mockLeer = jest.fn()
 jest.mock('@/services/dashboard/correoDeLaOrden.service', () => ({ mandarCorreoDeLaOrden: (...a: unknown[]) => mockMandar(...a) }))
-jest.mock('@/services/mobile/purchase-order.mobile.service', () => ({ getPurchaseOrder: (...a: unknown[]) => mockLeer(...a) }))
+jest.mock('@/services/mobile/purchase-order.mobile.service', () => ({}))
 
 import { mandarPorCorreo } from '@/controllers/mobile/purchase-order.mobile.controller'
 
-const LLAVE = '7d0c1c8e-0f6b-4d38-9a43-2f1c4b9e0a11'
-const cuerpo = { updatedAt: '2026-12-15T18:00:00.000Z', correo: 'compras@proveedor.mx' }
+const cuerpo = { updatedAt: '2026-12-15T18:00:00.000Z', correo: 'compras@proveedor.mx', revision: 2 }
 
-async function llamar(llave?: string) {
+async function llamar(body: object) {
   const res = { json: jest.fn() }
   const next = jest.fn()
-  await mandarPorCorreo(
-    {
-      params: { venueId: 'v1', poId: 'po1' },
-      body: cuerpo,
-      header: (h: string) => (h === 'Idempotency-Key' ? llave : undefined),
-      authContext: { userId: 's1' },
-    } as never,
-    res as never,
-    next,
-  )
+  await mandarPorCorreo({ params: { venueId: 'v1', poId: 'po1' }, body, authContext: { userId: 's1' } } as never, res as never, next)
   return { res, next }
 }
 
 describe('mandarPorCorreo', () => {
-  beforeEach(() => {
-    mockMandar.mockReset().mockResolvedValue({ estado: 'ENVIADO', correo: cuerpo.correo })
-    mockLeer.mockReset().mockResolvedValue({ id: 'po1', correoAlProveedor: { ultimo: { estado: 'ENVIADO' } } })
-  })
+  beforeEach(() => mockMandar.mockReset())
 
-  it('manda con la llave del encabezado y contesta con la orden ya releída', async () => {
-    const { res, next } = await llamar(LLAVE)
+  it('manda con lo que vio quien confirma y contesta con lo que dice el servicio', async () => {
+    const data = { estado: 'ENVIADO', correo: cuerpo.correo, correoAlProveedor: { revision: 4 } }
+    mockMandar.mockResolvedValue(data)
+    const { res, next } = await llamar(cuerpo)
 
     expect(next).not.toHaveBeenCalled()
-    expect(mockMandar).toHaveBeenCalledWith(expect.objectContaining({ confirmationKey: LLAVE, vista: cuerpo.updatedAt, staffId: 's1' }))
-    expect(res.json).toHaveBeenCalledWith({
-      success: true,
-      data: { estado: 'ENVIADO', correo: cuerpo.correo, orden: { id: 'po1', correoAlProveedor: { ultimo: { estado: 'ENVIADO' } } } },
+    expect(mockMandar).toHaveBeenCalledWith({
+      venueId: 'v1',
+      purchaseOrderId: 'po1',
+      staffId: 's1',
+      vista: cuerpo.updatedAt,
+      correo: cuerpo.correo,
+      revision: 2,
+      provenance: { source: 'MOBILE' },
     })
-    expect(mockMandar.mock.invocationCallOrder[0]).toBeLessThan(mockLeer.mock.invocationCallOrder[0])
+    expect(res.json).toHaveBeenCalledWith({ success: true, data })
   })
 
-  it('si la relectura falla, el correo que ya salió se contesta igual, sin la orden', async () => {
-    mockLeer.mockRejectedValueOnce(new Error('la base no contestó'))
-    const { res, next } = await llamar(LLAVE)
+  it.each([undefined, -1, 1.5, '2'])('sin una revisión válida (%j) no manda nada', async revision => {
+    const { next } = await llamar({ ...cuerpo, revision })
 
-    expect(next).not.toHaveBeenCalled()
-    expect(res.json).toHaveBeenCalledWith({ success: true, data: { estado: 'ENVIADO', correo: cuerpo.correo, orden: null } })
-  })
-
-  it.each([undefined, '', 'no-es-una-llave'])('sin una llave válida (%j) no manda nada', async llave => {
-    const { next } = await llamar(llave)
-
-    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message: expect.stringContaining('llave del envío') }))
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, message: expect.stringContaining('versión del correo') }))
     expect(mockMandar).not.toHaveBeenCalled()
   })
 })

@@ -1802,27 +1802,18 @@ export function pedidoSellado(data: PurchaseOrderEmailData) {
   }
 }
 
-export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Promise<boolean> {
+/** `idempotencyKey`: la del envío guardado (`PurchaseOrderEmail`); el cuerpo es el mismo de `pedidoSellado`, para poder repetirlo. */
+export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData, idempotencyKey?: string): Promise<boolean> {
   if (!resend) {
     logger.warn('📧 Resend not configured - skipping Purchase Order email')
     return false
   }
 
   try {
-    const { subject, html, text } = renderPurchaseOrderEmail(data)
-
     logger.info(`📧 Sending Purchase Order email for ${data.orderNumber}`)
     logger.info(`📧 To: ${data.supplierEmail}, Cc: ${data.staffEmail}, Reply-To: ${data.staffEmail}`)
 
-    const result = await enviarCorreo({
-      from: FROM_EMAIL,
-      to: data.supplierEmail,
-      cc: data.staffEmail,
-      replyTo: data.staffEmail,
-      subject,
-      html,
-      text,
-    })
+    const result = await enviarCorreo(pedidoSellado(data), idempotencyKey ? { idempotencyKey } : undefined)
 
     if (result.error) {
       logger.error(`Failed to send Purchase Order email:`, result.error)
