@@ -49,7 +49,9 @@ const SITIOS_MEDIDOS = [
   'services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
   'services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction',
   // Tarjetas 1b S2b: el canje se extrajo SIN cambiarlo a `canjearPremioEnTx` (la envoltura `redeemStampReward` sólo abre la tx).
-  'services/wallet/redeemStampReward.service.ts#canjearPremioEnTx',
+  // Rumbo A del combo (hz:ca384958:D3): su lectura, con sus dos guardias, pasó a `leerElCanjeEnTx` (la llaman el canje, su simulacro
+  // y la valoración del combo, siempre antes de escribir).
+  'services/wallet/redeemStampReward.service.ts#leerElCanjeEnTx',
   'services/mobile/service-charge.mobile.service.ts#applyServiceChargeInTransaction',
   'services/mobile/service-charge.mobile.service.ts#removeServiceChargeInTransaction',
   'services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceChargesInTransaction',
