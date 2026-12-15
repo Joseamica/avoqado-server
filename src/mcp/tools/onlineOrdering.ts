@@ -181,8 +181,7 @@ function lineaDeLaCuenta(o: Pick<InboxOrder, 'cliente' | 'beneficios' | 'benefic
   ].join(' · ')
 }
 // hz:433063d4:D18: el renglón de un paquete del folio sale marcado `esPaquete: true` (campo nuevo y opcional; un producto no lo trae).
-const conPaquete = (items: InboxOrder['items'] | undefined) =>
-  items?.map(i => (i.creditPackId ? { ...i, esPaquete: true as const } : i))
+const conPaquete = (items: InboxOrder['items'] | undefined) => items?.map(i => (i.creditPackId ? { ...i, esPaquete: true as const } : i))
 const conCuenta = (o: InboxOrder) => ({ ...o, ...(o.items ? { items: conPaquete(o.items) } : {}), cuenta: lineaDeLaCuenta(o) })
 
 /** Fase 2: el switch del pago con tarjeta se muestra como lo dice el panel: «Aceptar pago con tarjeta: no → sí». */

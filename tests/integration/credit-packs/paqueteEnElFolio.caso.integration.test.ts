@@ -320,6 +320,69 @@ describe('hz:433063d4:D18 · «Retirar el paquete» · por la app real y con ses
   })
 })
 
+describe('hz:433063d4:D18 con hz:ac5a6c53:D1 · lo que devolvió la terminal abre UN caso por hecho, por la ruta real de la TPV', () => {
+  let n = 0
+  /** La terminal ya devolvió a la tarjeta y avisa a su ruta, como la app. */
+  const avisar = (f: Folio, centavos: number, o: { cobro?: string; llave?: string } = {}) => {
+    const cuerpo = {
+      venueId: t.venueId,
+      originalPaymentId: o.cobro ?? f.pagos[0].id,
+      originalOrderId: f.orderId,
+      amount: centavos,
+      reason: 'CUSTOMER_REQUEST',
+      merchantAccountId: t.comercioId,
+      authorizationNumber: 'ANGELPAY_SDK',
+      referenceNumber: `REF-UNO-${++n}`,
+      isPartialRefund: true,
+      currency: 'MXN',
+      processor: 'angelpay',
+      idempotencyKey: randomUUID(),
+    }
+    return () => post(`/api/v1/tpv/venues/${t.venueId}/refunds`, cuerpo)
+  }
+  const casos = async (f: Folio) =>
+    (
+      await prisma.moneyAnomaly.findMany({
+        where: { venueId: t.venueId, expectedState: { path: ['orderId'], equals: f.orderId } },
+        orderBy: { detectedAt: 'asc' },
+        take: 10,
+      })
+    ).map(c => [c.category, c.amount?.toFixed(2)])
+
+  it('se registra → sólo «Paquete sin respaldo»; el reenvío no abre otro', async () => {
+    const f = await t.folio({ cobros: [tarjeta(1000)] })
+    const enviar = avisar(f, 40000)
+    for (let vez = 0; vez < 2; vez++) {
+      const res = await enviar()
+      expect([res.status, res.body.message]).toEqual([201, 'Refund recorded successfully'])
+      expect(await casos(f)).toEqual([['CREDIT_PACK_UNBACKED', '400.00']])
+    }
+    expect(await prisma.payment.count({ where: { orderId: f.orderId, type: 'REFUND' } })).toBe(1)
+  })
+
+  it('se rechaza (el cobro no quedó completado) → sólo el caso de la devolución sin registrar; el paquete no abre el suyo por un dinero que no se anotó', async () => {
+    const f = await t.folio({ cobros: [tarjeta(1000)] })
+    const fallido = await t.cobro(f.orderId, { ...tarjeta(1000), status: 'FAILED' })
+    const enviar = avisar(f, 40000, { cobro: fallido.id })
+    for (let vez = 0; vez < 2; vez++) {
+      expect((await enviar()).status).toBe(400)
+      expect(await casos(f)).toEqual([['TPV_REFUND_NOT_RECORDED', '400.00']])
+    }
+    expect((await abrir(f)).caso).toBeNull()
+  })
+
+  it('una devolución registrada y otra que ya no cabe son dos hechos: un caso cada una', async () => {
+    const f = await t.folio({ cobros: [tarjeta(1000)] })
+    expect((await avisar(f, 100000)()).status).toBe(201)
+    expect(await casos(f)).toEqual([['CREDIT_PACK_UNBACKED', '1000.00']])
+    expect((await avisar(f, 30000)()).status).toBe(400)
+    expect(await casos(f)).toEqual([
+      ['CREDIT_PACK_UNBACKED', '1000.00'],
+      ['TPV_REFUND_NOT_RECORDED', '300.00'],
+    ])
+  })
+})
+
 describe('hz:433063d4:D18 · «El negocio absorbe» · por la app real y con sesión', () => {
   it('absorber guarda $900 y cierra; sale $50 más → el MISMO caso se reabre con plazo nuevo', async () => {
     const f = await conCaso()
