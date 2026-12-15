@@ -1676,7 +1676,7 @@ async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string
 async function conversionYaHechaConLaPrueba(venueId: string) {
   const prueba = await prisma.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
   if (!prueba) return null
-  // D8 parada 6: la conversión, la prueba y el ajuste del equipo confirmaron juntos; no queda nada por terminar.
+  // La conversión y la prueba confirmaron juntas. Si su ajuste del equipo no alcanzó a correr, lo termina el vigilante (D8 parada 12).
   const venue = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
   return {
     ...venue,
