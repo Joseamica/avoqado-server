@@ -687,6 +687,8 @@ prismaMock.giftCardActivity.findMany.mockResolvedValue([])
 // IVA por producto B2: los escritores de descuentos sincronizan los repartos leyendo las filas de la orden
 // (`sincronizarRepartos`). Mismo patrón que `orderItem`: una orden sin filas, salvo que la prueba diga otra cosa.
 prismaMock.orderDiscount.findMany.mockResolvedValue([])
+// Sellos (Codex r3 #4, hz:eb3cbbf7:D1): grantStamp busca los Cambios hechos sobre la venta. Por default ninguno.
+prismaMock.exchange.findMany.mockResolvedValue([])
 prismaMock.inventoryPosting.create.mockResolvedValue({ id: 'posting-default', status: 'PENDING' })
 // Sellos tardíos R11-2: la decisión «A» de las ligas de cliente (`ventaYaCobradaBajoCandado`) suma los cobros capturados de
 // una venta abierta. Por default ninguno (la venta abierta sigue abierta), para que las pruebas de ligas que no ejercitan esa

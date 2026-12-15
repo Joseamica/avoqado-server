@@ -325,6 +325,55 @@ describe('hz:eb3cbbf7:D1: devolver la pieza de reemplazo de un Cambio parejo', (
     expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
     expect(await sellos(original.orderId, 'REVERSAL')).toBe(1)
   })
+
+  it('Codex r3 #4: con el sello de la original todavía pendiente, devolver la pieza hace que ya no se otorgue', async () => {
+    const fer = await cliente('Fer')
+    const original = await ventaPendiente(500, fer) // su sello aún no se da (la lealtad quedó pendiente)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 500,
+    })
+    await movimiento(original.orderId, -500, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    const credito = await movimiento(nueva.orderId, 500, { ...conCredito, tenderTypeId: ecTenderId })
+    await movimiento(nueva.orderId, -500, { type: 'REFUND', processorData: marca(exchangeId, 'CHAIN', credito.id) })
+    // La reversa no encuentra sello que quitar…
+    expect((await reverseStampForOrder(venueId, nueva.orderId)).reversed).toBe(false)
+    // …y el otorgamiento tardío de la original ya no lo da.
+    const r = await grantStamp(venueId, fer, original.orderId)
+    expect(r.granted).toBe(false)
+    expect(r.reason).toBe('ORDER_REFUNDED')
+    expect(await sellos(original.orderId, 'EARN')).toBe(0)
+  })
+
+  it('regresión: un Cambio parejo SIN devolución no le quita el sello pendiente a la original', async () => {
+    const gil = await cliente('Gil')
+    const original = await ventaPendiente(500, gil)
+    const nueva = await ventaPendiente(0)
+    const { id: exchangeId } = await registrarCambio({
+      originalOrderId: original.orderId,
+      originalPaymentId: original.cobro.id,
+      newOrderId: nueva.orderId,
+      returned: 500,
+      taken: 500,
+    })
+    await movimiento(original.orderId, -500, {
+      ...conCredito,
+      type: 'REFUND',
+      tenderTypeId: ecTenderId,
+      processorData: marca(exchangeId, 'CREDIT', original.cobro.id),
+    })
+    await movimiento(nueva.orderId, 500, { ...conCredito, tenderTypeId: ecTenderId })
+    expect((await grantStamp(venueId, gil, original.orderId)).granted).toBe(true)
+  })
 })
 
 describe('loyalty reconciliation around a product exchange (real reconciler)', () => {

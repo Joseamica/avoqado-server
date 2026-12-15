@@ -417,6 +417,23 @@ describe('reverseStampForOrder', () => {
       expect(r.reversed).toBe(false)
       expect(prismaMock.stampEvent.create).not.toHaveBeenCalled()
     })
+
+    it('Codex r3 #5: una cadena de 25 Cambios llega a la compra original', async () => {
+      // o25 ← Cambio ← o24 ← … ← o1 ← Cambio ← o-raiz
+      prismaMock.stampEvent.findFirst.mockImplementation((async (args: any) =>
+        args?.where?.orderId === 'o-raiz' ? { id: 'se1', stampCardId: 'sc1', quantity: 1 } : null) as never)
+      prismaMock.exchange.findUnique.mockImplementation((async (args: any) => {
+        const n = Number(String(args?.where?.newOrderId).slice(1))
+        if (!Number.isInteger(n) || n < 1) return null
+        return { originalOrderId: n === 1 ? 'o-raiz' : `o${n - 1}`, venueId: 'v1' }
+      }) as never)
+      prismaMock.payment.count.mockResolvedValueOnce(1 as any)
+      const r = await reverseStampForOrder('v1', 'o25')
+      expect(r.reversed).toBe(true)
+      expect(prismaMock.stampEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ orderId: 'o-raiz', type: 'REVERSAL' }) }),
+      )
+    })
   })
 
   // ── H3 (auditoría de Codex del código, 15-oct-2026) ─────────────────────────────────────────────────────────────────────

@@ -734,6 +734,7 @@ export async function grantStamp(
         // bajo el candado de la venta: si la devolución entra DESPUÉS de esta lectura, su reversa espera ese mismo candado (ver
         // `reverseStampForOrder`) y quita el sello que esta transacción deje.
         if (await ventaTieneReembolso(tx, { venueId, orderId })) return { otorgado: false, reason: 'ORDER_REFUNDED' }
+        if (await cadenaDelCambioDevuelta(tx, { venueId, orderId })) return { otorgado: false, reason: 'ORDER_REFUNDED' }
 
         // H4, tercera ola: si OTRO cliente ya recibió los PUNTOS de esta venta, este sello tampoco se da.
         const puntosDeOtro = await tx.loyaltyTransaction.findFirst({
@@ -908,8 +909,9 @@ async function reintentarSiSeVence<T>(venueId: string, orderId: string, correr: 
   }
 }
 
-/** Una cadena de Cambios no es más larga que esto; el tope sólo evita una vuelta infinita con datos rotos. */
-const TOPE_DE_CAMBIOS_EN_CADENA = 20
+/** Una cadena de Cambios no es más larga que esto; el tope sólo evita una vuelta infinita con datos rotos (Codex r3 #5: con 20 una
+ * cadena real de 21 Cambios se quedaba a la mitad). */
+const TOPE_DE_CAMBIOS_EN_CADENA = 200
 
 /**
  * hz:eb3cbbf7:D1: si `orderId` es la venta nueva de un Cambio (como `esVentaNuevaDeCambio`), la venta RAÍZ de su cadena (la primera compra, la que tiene
@@ -923,6 +925,31 @@ async function ventaRaizDelCambio(venueId: string, orderId: string): Promise<str
     actual = cambio.originalOrderId
   }
   return actual === orderId ? null : actual
+}
+
+/**
+ * hz:eb3cbbf7:D1 (Codex r3 #4): ¿alguna venta NUEVA de los Cambios que salieron de esta venta (o de los Cambios de ésos) ya tiene una
+ * devolución que cuenta? Para el sello es como si la devolvieran a ella: el otorgamiento tardío de la raíz no la sella, igual que con
+ * `ventaTieneReembolso`. Sin esto, si el sello de la raíz seguía pendiente cuando devolvieron la pieza, la reversa no encontraba nada
+ * y el reintento de la lealtad lo daba después.
+ */
+async function cadenaDelCambioDevuelta(
+  db: Pick<Prisma.TransactionClient, 'exchange' | 'payment'>,
+  venta: { venueId: string; orderId: string },
+): Promise<boolean> {
+  let frente = [venta.orderId]
+  for (let i = 0; i < TOPE_DE_CAMBIOS_EN_CADENA && frente.length > 0; i++) {
+    const cambios = await db.exchange.findMany({
+      where: { venueId: venta.venueId, originalOrderId: { in: frente } },
+      select: { newOrderId: true },
+      take: TOPE_DE_CAMBIOS_EN_CADENA,
+    })
+    frente = cambios.map(c => c.newOrderId)
+    for (const orderId of frente) {
+      if (await ventaTieneReembolso(db, { venueId: venta.venueId, orderId })) return true
+    }
+  }
+  return false
 }
 
 /**
