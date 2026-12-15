@@ -15,6 +15,7 @@ import {
 import { createStockBatch } from '@/services/dashboard/fifoBatch.service'
 import { issueAreaTicket } from '@/services/mobile/areaTicketV7.mobile.service'
 import prisma from '@/utils/prismaClient'
+import { enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 
 /**
@@ -380,6 +381,40 @@ describe('Emisión en un área con ruta externa', () => {
     expect(reservation).not.toBeNull()
     expect(await prisma.areaTicketInventoryReservation.count({ where: { areaTicketId: a.id } })).toBe(1)
     expect(await prisma.inventoryMovement.count({ where: { reference: reservation!.id } })).toBe(1)
+  })
+
+  it('dos envíos a la vez con la misma llave por la última pieza: los dos reciben el mismo vale (hz:090f52b0:D3, Codex r1 #2)', async () => {
+    await prisma.inventory.update({ where: { id: externalInventoryId }, data: { currentStock: 1 } })
+    try {
+      const input = {
+        idempotencyKey: `ext-${suffix}-ultima`,
+        deviceUid: externalIssueDeviceUid,
+        lines: [{ clientLineId: 'l1', productId, quantity: '1' }],
+      }
+      // Los dos llegan a la última pieza mientras su fila está tomada: ninguno vio todavía el vale del otro (Codex r2 #3).
+      let envios!: Promise<Awaited<ReturnType<typeof issueAreaTicket>>[]>
+      await prisma.$transaction(
+        async tx => {
+          await tx.$queryRaw`SELECT id FROM "Inventory" WHERE id = ${externalInventoryId} FOR UPDATE`
+          const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+          envios = enEspera(Promise.all([issueAreaTicket(venueId, input), issueAreaTicket(venueId, input)]))
+          const primera = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Inventory"/ })
+          const segunda = await esperarBloqueado(prisma, {
+            bloqueadoPor: [pid, primera!.pid],
+            consulta: /"Inventory"/,
+            excepto: [primera!.pid],
+          })
+          expect(segunda).not.toBeNull()
+        },
+        { timeout: 15_000 },
+      )
+      const [a, b] = await envios
+      expect(b.id).toBe(a.id)
+      const { currentStock } = await prisma.inventory.findUniqueOrThrow({ where: { id: externalInventoryId } })
+      expect(currentStock.toFixed(3)).toBe('0.000')
+    } finally {
+      await prisma.inventory.update({ where: { id: externalInventoryId }, data: { currentStock: 50 } })
+    }
   })
 
   it('RAW_MATERIAL: consume el insumo por FIFO AL EMITIR, con el movimiento en negativo', async () => {

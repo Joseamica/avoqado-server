@@ -1,8 +1,8 @@
 {
   "pagina": "windows/lealtad/ajustar-sellos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
+  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 636,
+      "linea": 676,
       "cita": "label = \"Clientes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 637,
+      "linea": 677,
       "cita": "onClick = { showCustomers = true },"
     },
     {
@@ -31,49 +31,55 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 128,
+      "linea": 143,
       "cita": "\"Tarjeta de sellos\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 83,
-      "cita": "if (e.puedeAjustar) TextButton(onClick = viewModel::abrirAjuste) { Text(\"Ajustar sellos\") }"
+      "linea": 90,
+      "cita": "if (e.puedeAjustar || e.ajusteConPin) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
+      "linea": 96,
+      "cita": "Text(\"Ajustar sellos\")"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 166,
+      "linea": 192,
       "cita": "Text(\"¿Cuántos sellos tiene?\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 148,
+      "linea": 163,
       "cita": "val validoTotal = total != null && total in 0..tarjeta.stampsRequired && total != tarjeta.stampsEarned"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 190,
+      "linea": 216,
       "cita": "Text(\"Motivo\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 149,
+      "linea": 164,
       "cita": "val validoMotivo = motivo.trim().length in 5..500"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 159,
+      "linea": 175,
       "cita": "enabled = validoTotal && validoMotivo && !guardando,"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 122,
+      "linea": 137,
       "cita": "AvoqadoSuccessToast(message = \"¡Sellos ajustados!\", onDismiss = { toast = false })"
     }
   ],
@@ -86,7 +92,7 @@
     {
       "permiso": "customers:read",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/CustomersRepository.kt",
-      "linea": 72
+      "linea": 81
     },
     {
       "permiso": "loyalty:read",
@@ -96,12 +102,17 @@
     {
       "permiso": "loyalty:adjust",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 109
+      "linea": 122
     },
     {
       "permiso": "loyalty:adjust",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 3501
+    },
+    {
+      "permiso": "loyalty:adjust",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/data/SellosRepository.kt",
+      "linea": 161
     }
   ],
   "plan": [
@@ -118,61 +129,66 @@
     {
       "featureCode": "LOYALTY_PROGRAM",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/SellosRepository.kt",
-      "linea": 75
+      "linea": 86
     }
   ],
   "sinInternet": [
     {
       "afirmacion": "Si aparece «Sin conexión: los sellos se ajustan con internet»: su texto",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 36
+      "linea": 42
     },
     {
       "afirmacion": "Si aparece en la ficha: la lectura de la tarjeta falló por red (sin botón de ajuste)",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
-      "linea": 81
+      "linea": 118
     },
     {
       "afirmacion": "Si aparece en la ficha: la sección sólo pinta el aviso",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 61
+      "linea": 67
     },
     {
       "afirmacion": "Si aparece dentro de Ajustar sellos: el aviso del diálogo",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 193
+      "linea": 219
     },
     {
       "afirmacion": "Si aparece dentro de Ajustar sellos: no se pudo confirmar; cualquier IOException del POST es SinRed, también si el servidor ya guardó y sólo se perdió la respuesta (T11-6: sin autocomprobación)",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/data/SellosRepository.kt",
-      "linea": 115
+      "linea": 151
     },
     {
       "afirmacion": "Si aparece dentro de Ajustar sellos: SinRed no es terminal, no recarga la tarjeta",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
-      "linea": 118
+      "linea": 188
     },
     {
       "afirmacion": "Si aparece dentro de Ajustar sellos: la sección no muestra los premios ganados, así que la ficha no distingue un ajuste completado de uno que no llegó",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 74
+      "linea": 80
     },
     {
       "afirmacion": "Si aparece en la ficha: volver a abrir al cliente lee la tarjeta otra vez",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
-      "linea": 67
+      "linea": 97
+    },
+    {
+      "afirmacion": "Si en el teclado del código sale «Necesitas conexión para pedir autorización»: la autorización necesita red y no se encola",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/PermissionOverrideRepository.kt",
+      "linea": 174
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: «Clientes» se puede esconder en «Personalizar menú» de esta computadora",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 633
+      "linea": 673
     },
     {
-      "ruta": "Antes: la entrada «Personalizar menú» de Más",
-      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1989
+      "ruta": "Antes: «Personalizar menú» es una página de Ajustes de este aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 212
     },
     {
       "ruta": "Antes: lo que se esconde en «Personalizar menú» se guarda en las preferencias del equipo",
@@ -187,17 +203,92 @@
     {
       "ruta": "Antes: la tarjeta no sale si el negocio no tiene programa de sellos",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
-      "linea": 80
+      "linea": 111
     },
     {
       "ruta": "Problema: llegar al máximo completa la tarjeta",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 183
+      "linea": 209
     },
     {
       "ruta": "Problema: los sellos cambiaron mientras tanto",
       "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
-      "linea": 93
+      "linea": 108
+    },
+    {
+      "ruta": "Antes: sin el permiso y con «PIN de gerente» prendido, el botón sale con candado (ajusteConPin)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 115
+    },
+    {
+      "ruta": "Antes: el candado se pinta con un ícono de candado junto a «Ajustar sellos»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "Antes: sin «PIN de gerente» el botón sigue escondido para quien no tiene el permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
+      "linea": 90
+    },
+    {
+      "ruta": "Antes: al tocarlo con candado se pide el código (pedirAutorizacion) y sólo con él se abre el diálogo",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 149
+    },
+    {
+      "ruta": "Antes: el teclado dice «Se necesita autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Antes: el teclado dice «Para <acción>. Pide a un encargado su código.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 55
+    },
+    {
+      "ruta": "Antes: la acción del teclado es la etiqueta «ajustar los puntos o sellos de un cliente»",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 145
+    },
+    {
+      "ruta": "Problema: «Se necesita autorización» en gris bajo «Guardar» si cancelan el teclado o el código renovado no sirvió",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsSection.kt",
+      "linea": 180
+    },
+    {
+      "ruta": "Problema: «Guardar» con candado pasa por guardarConCandado (renueva el código si venció)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerStampsViewModel.kt",
+      "linea": 212
+    },
+    {
+      "ruta": "Problema: «Ese código no autoriza «ajustar los puntos o sellos de un cliente»» (antes «Ese código tampoco tiene este permiso»): el texto con la acción del permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: «ajustar los puntos o sellos de un cliente» es la etiqueta de ese permiso",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
+      "linea": 145
+    },
+    {
+      "ruta": "Problema: el código autoriza UNA vez y vale 45 s (PREAUTH_TTL_MS)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ManagerOverrideCoordinator.kt",
+      "linea": 89
+    },
+    {
+      "ruta": "Problema: pasados los 45 s el token ya no sirve",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/AperturaConPin.kt",
+      "linea": 15
+    },
+    {
+      "ruta": "Problema: el token sirve una vez; «Guardar» pide el código otra vez en la misma pantalla",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/AperturaConPin.kt",
+      "linea": 18
+    },
+    {
+      "ruta": "Problema: «Guardar» renueva el código con su teclado si el token venció",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/AperturaConPin.kt",
+      "linea": 72
     }
   ],
   "aparato": {

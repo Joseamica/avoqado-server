@@ -38,16 +38,18 @@ afterAll(async () => {
 
 beforeEach(() => error.mockClear())
 
+// Órdenes inventadas, sin fila de orden: van con una regla que no vuelve a sacar la cuenta. SOBREPAGO sí la saca (hz:80ad6cb1:D2) y se
+// prueba abajo con cuentas de verdad.
 const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): CandidatoDelVigilante => ({
-  check: 'SOBREPAGO',
-  category: 'WATCHDOG_OVERPAYMENT',
+  check: 'TOTAL NEGATIVO',
+  category: 'WATCHDOG_NEGATIVE_TOTAL',
   venue: 'Sucursal de prueba',
   venue_id: venueId,
   order_id: `${fixture}-orden-${n}`,
   order_number: 'ORD-9',
-  detalle: 'cobrado=150.00 cuenta=100.00 exceso=50.00 cobros=1',
+  detalle: 'total=-50.00',
   monto: new Prisma.Decimal('50.00'),
-  // Órdenes inventadas, sin cobros: su evidencia vigente es «sin-cobro» (bajo el candado se relee; Codex r4 R4-1).
+  // Sin cobros: su evidencia vigente es «sin-cobro» (bajo el candado se relee; Codex r4 R4-1).
   ultimo_cobro: 'sin-cobro',
   llave: `vigilante:${fixture}-orden-${n}:sin-cobro`,
   caso_abierto: null,
@@ -57,13 +59,12 @@ const candidato = (n: string, extra: Partial<CandidatoDelVigilante> = {}): Candi
   ...extra,
 })
 
-const porLlave = (llave: string) =>
-  prisma.moneyAnomaly.findUnique({ where: { stripeEventId_category: { stripeEventId: llave, category: 'WATCHDOG_OVERPAYMENT' } } })
+const porLlave = (llave: string) => prisma.moneyAnomaly.findFirst({ where: { stripeEventId: llave } })
 
 async function casoGuardado(n: string, data: Partial<Prisma.MoneyAnomalyUncheckedCreateInput> = {}) {
   return prisma.moneyAnomaly.create({
     data: {
-      category: 'WATCHDOG_OVERPAYMENT',
+      category: 'WATCHDOG_NEGATIVE_TOTAL',
       stripeEventId: `vigilante:${fixture}-orden-${n}:p1`,
       venueId,
       amount: '50.00',
@@ -315,27 +316,105 @@ describe('De punta a punta: un sobrepago real', () => {
     await expect(abrirCasosDelVigilante(await leer(orderId))).resolves.toEqual({ abiertos: 1, actualizados: 0 })
   })
 
-  // Codex r5 #3: el vigilante deja fuera las órdenes con una devolución (REFUND); si entró una después de la foto, la foto ya no vale.
-  it('🔴 a REFUND recorded after the snapshot makes it stale: no case is inserted', async () => {
-    const orderId = await sobrepago()
-    const foto = await leer(orderId)
-    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null })])
-    await prisma.payment.create({
+  const devolver = (orderId: string, monto: number, reabierto: number | null) =>
+    prisma.payment.create({
       data: {
         venueId: sucursal,
         orderId,
-        amount: -50,
+        amount: -monto,
+        reopenedAmount: reabierto,
         method: 'CASH',
         status: 'COMPLETED',
         type: 'REFUND',
         feePercentage: 0,
         feeAmount: 0,
-        netAmount: -50,
+        netAmount: -monto,
       },
     })
 
+  // Codex r5 #3, con «A» (hz:80ad6cb1:D2, founder 14-dic): una devolución que entra después de la foto la vuelve vieja SÓLO si cambió
+  // lo reabierto (bajó el exceso). Aquí la devolución reabre los $50: no se inserta nada y la corrida siguiente ya no lo ve.
+  it('🔴 a REFUND that reopens money after the snapshot makes it stale: no case is inserted', async () => {
+    const orderId = await sobrepago()
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: null })])
+    await devolver(orderId, 50, 50)
+
     await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
     expect(await abiertosDe(orderId)).toBe(0)
+    expect(await leer(orderId)).toEqual([])
+  })
+
+  // Codex c-r12 #3: SOPORTE mueve a su cuenta correcta un cobro que NO es el último, justo entre la foto y la escritura. El último cobro
+  // es el mismo, pero su cuenta ya es otra: la foto vieja no se inserta y la corrida siguiente ve sólo lo que queda.
+  it('🔴 a payment moved to another account after the snapshot makes it stale (same last payment, other account)', async () => {
+    const orderId = await sobrepago()
+    const mal = await cobrar(orderId, 40, 200)
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ monto: new Prisma.Decimal('90') })])
+    const correcta = await prisma.order.create({
+      data: {
+        venueId: sucursal,
+        orderNumber: `E2E-${randomUUID()}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        status: 'PENDING',
+        subtotal: 40,
+        taxAmount: 0,
+        total: 40,
+      },
+    })
+    await prisma.payment.update({ where: { id: mal.id }, data: { orderId: correcta.id } })
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    expect(await abiertosDe(orderId)).toBe(0)
+    expect(await leer(orderId)).toEqual([expect.objectContaining({ monto: new Prisma.Decimal('50') })])
+  })
+
+  // Codex c-r14 #2: lo mismo con un caso YA abierto. La foto lo sube de $50 a $90; antes de guardar, SOPORTE mueve a otra cuenta el
+  // cobro de $40. Sin releer, el caso se quedaría en $90 y, si la cuenta ya cuadrara, ninguna corrida lo corregiría.
+  it('🔴 an open case is not raised with a snapshot whose account already changed', async () => {
+    const orderId = await sobrepago()
+    await abrirCasosDelVigilante(await leer(orderId))
+    const mal = await cobrar(orderId, 40, 200)
+    const foto = await leer(orderId)
+    expect(foto).toEqual([expect.objectContaining({ caso_abierto: expect.any(String), monto: new Prisma.Decimal('90') })])
+    const correcta = await prisma.order.create({
+      data: {
+        venueId: sucursal,
+        orderNumber: `E2E-${randomUUID()}`,
+        type: 'TAKEOUT',
+        source: 'TPV',
+        status: 'PENDING',
+        subtotal: 40,
+        taxAmount: 0,
+        total: 40,
+      },
+    })
+    await prisma.payment.update({ where: { id: mal.id }, data: { orderId: correcta.id } })
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    const caso = await prisma.moneyAnomaly.findUniqueOrThrow({ where: { id: foto[0].caso_abierto! } })
+    expect(caso.amount?.toFixed(2)).toBe('50.00')
+    expect(await leer(orderId)).toEqual([])
+  })
+
+  // Una devolución normal (no reabre) no baja el exceso, pero el caso la tiene que decir: la foto de antes no se inserta y la corrida
+  // siguiente lo abre por los mismos $50, con lo devuelto en el detalle. Si era el exceso, quien lo revisa lo cierra «Devuelto».
+  it('🔴 a REFUND that reopens nothing: the next run opens the case with the same amount and says what was refunded', async () => {
+    const orderId = await sobrepago()
+    const foto = await leer(orderId)
+    await devolver(orderId, 50, null)
+
+    await expect(abrirCasosDelVigilante(foto)).resolves.toEqual({ abiertos: 0, actualizados: 0 })
+    const conDevolucion = await leer(orderId)
+    expect(conDevolucion).toEqual([expect.objectContaining({ detalle: expect.stringContaining('otras_devoluciones=50.00') })])
+    await expect(abrirCasosDelVigilante(conDevolucion)).resolves.toEqual({ abiertos: 1, actualizados: 0 })
+    const [caso] = await prisma.moneyAnomaly.findMany({
+      where: { venueId: sucursal, resolvedAt: null, expectedState: { path: ['orderId'], equals: orderId } },
+      take: 2,
+    })
+    expect(caso.amount?.toFixed(2)).toBe('50.00')
     expect(await leer(orderId)).toEqual([])
   })
 
