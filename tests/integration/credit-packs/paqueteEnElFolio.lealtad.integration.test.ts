@@ -281,6 +281,48 @@ describe('hz:433063d4:D18 · puntos y sellos ya otorgados · Postgres real', () 
   })
 })
 
+describe('hz:433063d4:D18 · una promoción «×2 en el shake» con un paquete en la misma venta · Postres real', () => {
+  beforeAll(() =>
+    prisma.loyaltyPromotion.create({
+      data: {
+        venueId,
+        name: 'Shake ×2',
+        kind: 'MULTIPLY',
+        multiplier: 2,
+        startsAt: new Date('2026-01-01T00:00:00Z'),
+        productIds: [shakeId],
+      },
+    }),
+  )
+  // Las demás pruebas de la suite son sin promoción.
+  afterAll(async () => {
+    await prisma.loyaltyPromotion.deleteMany({ where: { venueId } })
+  })
+
+  it.each([{ paquete: true }, { paquete: false }])(
+    'paquete: $paquete → un shake de $100 gana 200 puntos y dos sellos; dos, 400; y al devolver uno por su renglón se va lo suyo',
+    async ({ paquete }) => {
+      const uno = await cuenta({ paquete })
+      expect((await awardLoyaltyForPaidOrder(uno.lealtad)).complete).toBe(true)
+      expect(await premios(uno)).toEqual({ puntos: 200, sellos: 2 })
+      await terminaLaReversa((await panel(uno, { items: [{ orderItemId: uno.shakes[0] }] })).refundId)
+      expect(await premios(uno)).toEqual({ puntos: 0, sellos: 0 })
+
+      const dos = await cuenta({ shakes: 2, paquete })
+      expect((await awardLoyaltyForPaidOrder(dos.lealtad)).complete).toBe(true)
+      expect(await premios(dos)).toEqual({ puntos: 400, sellos: 2 })
+      if (paquete) {
+        reversaDirecta.mockClear()
+        await terminaLaReversa((await puerta(dos, 100000)).refundId)
+        expect(await premios(dos)).toEqual({ puntos: 400, sellos: 2 })
+      }
+      reversaDirecta.mockClear()
+      await terminaLaReversa((await panel(dos, { items: [{ orderItemId: dos.shakes[0] }] })).refundId)
+      expect(await premios(dos)).toEqual({ puntos: 200, sellos: 0 })
+    },
+  )
+})
+
 describe('hz:433063d4:D18 · la lealtad que llega después de la devolución · Postgres real', () => {
   it.each([
     { caso: 'por importe', devolver: (c: Cuenta) => panel(c, { amount: 10000 }) },
