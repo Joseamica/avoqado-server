@@ -78,7 +78,7 @@ describe('pickOperationalVenueForLogin', () => {
   it('🔴 stops the login when NOTHING of theirs is operational, naming the state', () => {
     expect(() => pickOperationalVenueForLogin([venue('unica', 'SUSPENDED')])).toThrow(/suspendida temporalmente/i)
     expect(() => pickOperationalVenueForLogin([venue('unica', 'ADMIN_SUSPENDED')])).toThrow(/suspendida por el administrador/i)
-    expect(() => pickOperationalVenueForLogin([venue('unica', 'CLOSED')])).toThrow(/cerrado permanentemente/i)
+    expect(() => pickOperationalVenueForLogin([venue('unica', 'CLOSED')])).toThrow(/cerrada permanentemente/i)
   })
 
   it('does not put a specific reason on several shops with different states', () => {
