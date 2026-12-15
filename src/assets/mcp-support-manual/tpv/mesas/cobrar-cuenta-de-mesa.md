@@ -54,12 +54,13 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 1. En la cuenta de la mesa, toca *Pagar*.
 2. En *Cómo dividir el cobro*, deja *Cuenta completa* o elige *Monto personalizado*, *Partes iguales* o *Por artículo*.
 3. Monto personalizado: escribe el *Monto a cobrar*. Partes iguales: ajusta *Dividir entre* y *Cobrando*. Por artículo: marca los productos.
-4. Si dejan propina, escríbela en pesos en *Propina (opcional)*. Con tarjeta también puedes dejarla vacía: la elige el cliente en la terminal, si la pantalla de propina está encendida.
-5. Toca *Efectivo* o *Tarjeta*. Con efectivo sale *Cobro registrado*: toca *Cerrar*. Con tarjeta, el cliente pasa por la calificación y la propina, si están encendidas, y la terminal pide la tarjeta: no hay que elegir *Tarjeta* otra vez. La pantalla *Forma de pago* sólo sale si hay algo que elegir, como dos cuentas de cobro o meses sin intereses. En versiones anteriores sale siempre: toca *Tarjeta* otra vez. Si la cuenta quedó en $0.00, toca *Cerrar cuenta ($0.00)*.
+4. Si dejan propina, escríbela en pesos en *Propina (opcional)*. Con tarjeta puedes dejarla vacía: la elige el cliente, si la pantalla de propina está encendida.
+5. Toca *Efectivo* o *Tarjeta*. Con efectivo sale *Cobro registrado*: toca *Cerrar*. Con tarjeta, la terminal la pide sin elegir *Tarjeta* otra vez. Si la cuenta quedó en $0.00, toca *Cerrar cuenta ($0.00)*.
 6. Si queda algo por cobrar: después del efectivo se ve en *Restante*; después de la tarjeta, toca *Continuar pagando* y luego *Pagar* otra vez.
 
 ## Problemas frecuentes
 
+- Después de *Tarjeta* sale *Forma de pago*: hay algo que elegir, como dos cuentas de cobro o meses sin intereses. Elige y toca *Tarjeta*. En versiones anteriores esa pantalla sale siempre: toca *Tarjeta* otra vez.
 - Si toda la cuenta quedó regalada (por ejemplo, con *Cortesía* de toda la cuenta), *Pagar* dice *Pagar · $0.00*: tócalo, revisa los productos y toca *Cerrar cuenta ($0.00)*. Sale *Cuenta cerrada* y la mesa queda libre.
 - En versiones anteriores a la 2.21, con *Tarjeta* no se cobra lo escrito en *Propina (opcional)*: esa casilla es para el efectivo.
 - En versiones anteriores a la 2.21, al cobrar la cuenta en partes, lo escrito en *Propina (opcional)* se queda después de un cobro en efectivo y el siguiente cobro en efectivo lo vuelve a sumar: antes de cobrar la siguiente parte, revisa que la propina esté como debe.
