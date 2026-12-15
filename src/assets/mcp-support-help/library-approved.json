@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T18:01:23.252Z",
-  "approvedHash": "ba6482db0a95386be471a2f20d76a2be5bb8354cae5eac6d5a65c7305c103fad",
+  "approvedAt": "2026-12-15T21:04:08.760Z",
+  "approvedHash": "7270956912ae9a0ddbc0518f8e8ec937a51a2cd41484da8b1008c26ed2c413e1",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -968,7 +968,7 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "cbf754b43ff7475637fa3af82a6b6844dd88ee76d500a9c3c620ea000f5bdb75",
+      "sha256": "1038d791d73652c5625cb1269a604e99b9a334997c6f977e540f4c38b1cdb2d7",
       "requiredPermissions": [
         "menu:update"
       ]
@@ -1039,7 +1039,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "ccd50c72bb7de21049d0f48776ca001fb539bda4c391d131ccdf1434ffff0c77",
+      "sha256": "2635bbbe546a9f4b7ae793b300a2c80bf0b1eaf4068ee0aaa1e7d34ee72ed027",
       "requiredPermissions": [
         "creditPacks:update"
       ],
@@ -1080,7 +1080,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "3961ae6c86a34f1bf3d90b545e340b5c8aafa38c6b71746773d12eae57834b68",
+      "sha256": "0b372d3e2ef5be04be285576d76bc14f7bc0f5a025d26552b72305154fc0f18e",
       "requiredPermissions": [
         "payments:refund"
       ]

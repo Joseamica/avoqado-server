@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: ed2f63ddda503fc4c7759204fdc9b5534cfb86ee
+sourceRef: 82c66528067f2a85abde2afd6379c7a2f125d2cb
 keywords:
   - vender paquetes en la tienda en línea
   - mi paquete no sale en la tienda
@@ -38,7 +38,7 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 
 1. En *Ventas* › *Pedidos en línea* › *Configuración*, elige *No, entran solos* y toca *Guardar*: sólo en ese modo se venden paquetes.
 2. En *Paquetes de Créditos*, deja el paquete activo, con precio mayor a $0 y sin *Máximo por Cliente*; si trae un producto *Ilimitado*, ponle *Días de Validez*.
-3. Revisa que todos los productos del paquete tengan la misma clave del SAT, la misma unidad y el mismo IVA (16 %, 0 %, exento o no objeto; el 8 % no sirve).
+3. Revisa que todos los productos del paquete tengan el mismo IVA (16 %, 0 %, exento o no objeto; el 8 % no sirve). Las claves del SAT no hay que ponerlas.
 4. Revisa que todo lo que trae tenga prendido *Acepta paquetes de créditos* en su ficha, y sus clases, servicios y eventos, también *Disponible* (en su ficha o en la columna de la lista).
 5. Abre la tienda: al final de la carta sale «Paquetes» con tu paquete, su precio y, si aplica, «$… por sesión».
 6. La clienta paga en la caja con su nombre. Terminal: *Pedidos por pagar* en el inicio, su folio, *Cobrar $…*. POS: *Más* › *Pedidos en línea* › «Por pagar» › *Cobrar*. Al quedar pagado, entran sus clases.
@@ -47,13 +47,14 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 
 - Toca el paquete para agregarlo: sale «En tu pedido». Si no ha entrado a su cuenta, la tienda la lleva a «Entrar» y vuelve a su pedido con el paquete adentro.
 - En su pedido sale «Este pedido trae un paquete: se paga en la caja.». Toca *Pedir* y lleva su folio a la caja.
+- Ya pagado, su pedido dice «Tus sesiones ya están en «Mi cuenta».».
 - Un mismo paquete entra una sola vez en el pedido («Este paquete ya está en tu carrito.»).
 - La tienda le dice «Pagas en caja: tarjeta o efectivo.» y «Con tu nombre te encuentran en caja y te entregan tu pedido.».
 - Si no paga a los 30 minutos o al cierre del horario, lo que pase primero, el pedido se cancela solo y no recibe clases. Si ya pagó una parte (y no se la devolvieron), no se cancela solo.
 
 ## Problemas frecuentes
 
-- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 4. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinta clave del SAT, unidad o IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta. Tampoco sale si algo de lo que trae tiene apagado *Acepta paquetes de créditos* o fue eliminado, ni si una de sus clases, servicios o eventos tiene apagado *Disponible*: la clienta pagaría algo que después no puede usar. Prende el que esté apagado, o quítalo del paquete. Un producto común que hoy está agotado no saca su paquete. Lo que ya se pidió se entrega igual.
+- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 4. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinto IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta. Las claves del SAT sólo estorban si alguien puso unas distintas: sin clave propia se usa la de su categoría o la de tu giro, igual que en la factura; si a un producto (o a su categoría) le pusieron una clave o una unidad distinta de la de los demás del paquete, ponles la misma a todos. Tampoco sale si algo de lo que trae tiene apagado *Acepta paquetes de créditos* o fue eliminado, ni si una de sus clases, servicios o eventos tiene apagado *Disponible*: la clienta pagaría algo que después no puede usar. Prende el que esté apagado, o quítalo del paquete. Un producto común que hoy está agotado no saca su paquete. Lo que ya se pidió se entrega igual.
 - «Para comprar un paquete, entra a tu cuenta.»: la clienta tiene que entrar a su cuenta antes de pedirlo.
 - «Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.»: con la tienda en «Pedir y pagar al llegar» el paquete no se agrega. Que lo pida con la tienda abierta o lo compre en la caja.
 - «Este paquete ya no está a la venta.»: lo desactivaron, o cambió algo de su ficha o de lo que trae; revisa los pasos 2 a 4.

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ed2f63ddda503fc4c7759204fdc9b5534cfb86ee",
+  "sourceRef": "82c66528067f2a85abde2afd6379c7a2f125d2cb",
   "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
   "pasos": [
     {
@@ -37,8 +37,8 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 53,
-      "cita": "function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {"
+      "linea": 66,
+      "cita": "function facturaUniforme(facturas: FacturaDelProducto[]): boolean {"
     },
     {
       "paso": 4,
@@ -150,7 +150,7 @@
     {
       "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, en la moneda del negocio, sin máximo por clienta, con todo lo que trae aceptando paquetes de créditos y sin archivar, sus clases, servicios y eventos disponibles, y con factura uniforme",
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 70
+      "linea": 81
     }
   ],
   "aparato": {

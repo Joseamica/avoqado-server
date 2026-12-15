@@ -58,7 +58,7 @@ Ligar un extra y llevar inventario dependen de tu plan (míralo en https://avoqa
 
 Con la tienda en línea en **No, entran solos**, tus paquetes de crédito salen al final de su carta, en **Paquetes**. La clienta los pide con su cuenta y los paga en la caja: no se pagan con tarjeta en línea ni en **Pedir y pagar al llegar**. Sus clases entran a su cuenta cuando el pedido queda pagado completo.
 
-Un paquete sale en la tienda sólo si está activo, cuesta más de $0 y no tiene **Máximo por Cliente**. Además, todos sus productos deben tener la misma clave del SAT, la misma unidad y el mismo IVA (16 %, 0 %, exento o no objeto). Para devolver uno, abre su cuenta en **Ventas** y toca **Devolver paquete** en el renglón del paquete.
+Un paquete sale en la tienda sólo si está activo, cuesta más de $0 y no tiene **Máximo por Cliente**. Además, todos sus productos deben tener el mismo IVA (16 %, 0 %, exento o no objeto). Las claves del SAT no tienes que ponerlas: si un producto no trae la suya, se usa la de su categoría o la de tu giro. Sólo si pusiste claves o unidades distintas entre sus productos, ponles la misma a todos. Para devolver uno, abre su cuenta en **Ventas** y toca **Devolver paquete** en el renglón del paquete.
 
 ## Problemas frecuentes
 
