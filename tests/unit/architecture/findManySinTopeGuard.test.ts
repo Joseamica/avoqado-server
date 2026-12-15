@@ -146,7 +146,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/access/basePlan.service.ts': 4,
   'src/services/access/feature-metadata.service.ts': 2,
   'src/services/access/scopedQuery.service.ts': 2,
-  'src/services/access/seatCap.service.ts': 2,
+  'src/services/access/seatCap.service.ts': 1,
   'src/services/announcements/announcement.service.ts': 1,
   'src/services/announcements/announcementOutbox.service.ts': 1,
   'src/services/announcements/announcementRead.service.ts': 4,

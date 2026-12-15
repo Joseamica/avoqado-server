@@ -62,7 +62,7 @@ describe('criterio SQL «pagada pero abierta»', () => {
    */
   it('lo que la cuenta debe INCLUYE el cargo por servicio y EXCLUYE la propina', () => {
     expect(sql).toMatch(
-      /GREATEST\(0, o\.subtotal - COALESCE\(o\."discountAmount", 0\)\) \+ COALESCE\(o\."serviceChargeAmount", 0\) \+ GREATEST\(0, COALESCE\(o\."taxAmount", 0\)\) - 0\.01/,
+      /ELSE GREATEST\(0, o\.subtotal - COALESCE\(o\."discountAmount", 0\)\) \+ COALESCE\(o\."serviceChargeAmount", 0\) \+ GREATEST\(0, COALESCE\(o\."taxAmount", 0\)\) END\) - 0\.01/,
     )
 
     // El alias manda también aquí: el cargo se lee de la MISMA tabla que el subtotal.
@@ -94,10 +94,12 @@ describe('criterio SQL «pagada pero abierta»', () => {
    * subtotal cobrado salía elegida como «pagada» y el reconciliador la cerraba.
    */
   it('🔴 lo que la cuenta debe INCLUYE el IVA cuando va separado (taxAmount > 0) y lo ignora cuando el precio ya lo trae (taxAmount = 0)', () => {
-    // La base canónica, verbatim: mercancía clampada + cargo + IVA clampado.
-    expect(baseQueDebeCubrirseSql('o')).toBe(
-      'GREATEST(0, o.subtotal - COALESCE(o."discountAmount", 0)) + COALESCE(o."serviceChargeAmount", 0) + GREATEST(0, COALESCE(o."taxAmount", 0))',
-    )
+    // La base canónica, verbatim: mercancía clampada + cargo + IVA clampado (y, en un pedido de plataforma, su bloque del
+    // proveedor si es mayor: hz:d9cc7052:D1, ejecutado en `baseQueDebeCubrirse.ivaAditivo.integration.test.ts`).
+    const deColumnas =
+      'GREATEST(0, o.subtotal - COALESCE(o."discountAmount", 0)) + COALESCE(o."serviceChargeAmount", 0) + GREATEST(0, COALESCE(o."taxAmount", 0))'
+    expect(baseQueDebeCubrirseSql('o')).toMatch(new RegExp(`^\\(CASE WHEN o\\."originSystem" = 'DELIVERY_PLATFORM' THEN GREATEST\\(`))
+    expect(baseQueDebeCubrirseSql('o').endsWith(` ELSE ${deColumnas} END)`)).toBe(true)
     // El criterio la usa tal cual, con el alias que le pasen.
     expect(criterioPagadaPeroAbiertaSql('x')).toContain('GREATEST(0, COALESCE(x."taxAmount", 0))')
 

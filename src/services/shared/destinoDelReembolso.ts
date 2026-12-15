@@ -34,6 +34,10 @@ import AppError, { BadRequestError } from '../../errors/AppError'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
 import { isGiftCardTenderKind } from '../giftCards/giftCardPredicados'
 import {
+  MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA,
+  isReservationPrepaymentTenderKind,
+} from '../reservation/reservationPrepaymentPredicates'
+import {
   devolverConEfectivo,
   sePuedeEscogerComoDevolver,
   seDevuelveEnTerminal,
@@ -96,7 +100,22 @@ export function decidirDestinoDelReembolso(p: {
   esSaldo?: boolean
   /** H7: el cobro tal cual (lo que leen los escritores). Con él, lo admitido sale de SUS funciones de ruteo; sin él, como antes. */
   cobro?: CobroParaDevolver | null
+  /** hz:fa9494ad:D14: el cobro es el anticipo de una reserva pagado en línea. Lo declara el escritor que no trae `cobro`. */
+  esPagadoEnLinea?: boolean
 }): DecisionDelReembolso {
+  // hz:fa9494ad:D14: lo pagado en línea al reservar sigue en el procesador en línea: ninguna entrada de la caja lo devuelve, por
+  // ningún medio (tampoco «por el mismo medio»: cerraría una devolución que nunca le llegó a la tarjeta). Va primero, antes del PIN.
+  if (p.esPagadoEnLinea || isReservationPrepaymentTenderKind(p.cobro?.tenderSystemKind)) {
+    if (p.medio === 'STORE_CREDIT')
+      return {
+        admitido: false,
+        codigo: 'STORE_CREDIT_NOT_ALLOWED',
+        estado: 422,
+        mensaje: 'Lo pagado en línea al reservar se devuelve desde la reservación.',
+        dondeIr: [],
+      }
+    return noAdmitido(MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA, [])
+  }
   // Revisión de apps viejas (22-nov): a saldo a favor se contesta con el código de siempre del escritor (422 STORE_CREDIT_NOT_ALLOWED),
   // con el mismo motivo; sólo cambia que ahora sale antes y trae `dondeIr`.
   if (p.esSaldo && p.medio === 'STORE_CREDIT')

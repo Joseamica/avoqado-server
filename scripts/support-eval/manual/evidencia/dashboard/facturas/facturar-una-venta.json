@@ -409,6 +409,26 @@
       "ruta": "Problema: texto No puedes facturar",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 171
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): texto exacto de por qué no se factura",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2216
+    },
+    {
+      "ruta": "Problema (D14): se veta antes de elegir el comercio, aunque sea sólo una parte",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2344
+    },
+    {
+      "ruta": "Problema (D14): tampoco entra a la factura global",
+      "archivo": "avoqado-server/src/services/fiscal/cfdiGlobal.service.ts",
+      "linea": 3208
+    },
+    {
+      "ruta": "Problema (D14): el panel enseña ese texto debajo de «Esta venta todavía no se puede facturar»",
+      "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
+      "linea": 404
     }
   ],
   "aparato": {

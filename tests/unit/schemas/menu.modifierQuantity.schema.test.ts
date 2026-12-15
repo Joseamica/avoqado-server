@@ -63,6 +63,18 @@ describe('cantidad de inventario de un extra (Decimal 12,3)', () => {
       expect(parse(0).error?.issues).toHaveLength(1)
       expect(parse(-1).error?.issues).toHaveLength(1)
     })
+
+    // hz:090f52b0:D2: Decimal(12,3) guarda hasta 999,999,999.999; más grande, la base contestaba un 500 («error inesperado»).
+    it('🔴 rechaza una cantidad que no cabe en la columna, con un aviso claro', () => {
+      const r = parse(1e12)
+      expect(r.success).toBe(false)
+      expect(mensaje(r)).toBe('La cantidad es demasiado grande: el máximo es 999,999,999.999')
+      expect(parse(999999999.9996).success).toBe(false) // la base la redondearía a 1,000,000,000.000
+    })
+
+    it('acepta la cantidad más grande que cabe', () => {
+      expect(parse(999999999.999).success).toBe(true)
+    })
   })
 
   it('crear y editar siguen aceptando un extra sin cantidad (null u omitido)', () => {
