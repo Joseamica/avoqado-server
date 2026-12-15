@@ -14,6 +14,14 @@
  * por `recordOrderPayment` (marca y armado) se prueban con su arnés en `tests/unit/services/tpv/payment.inventory-post-commit.test.ts`.
  */
 
+// D18 (hz:433063d4:D18): estas cuentas no traen renglón de paquete; el gancho de «quedó pagada» sólo activa los sobres, como hoy (la
+// entrega de paquetes se prueba con la base real en `paqueteEnElFolio.entrega.integration.test.ts`).
+jest.mock('@/services/creditPacks/entregaDelFolio', () => ({
+  alQuedarPagadaEnTx: async (tx: unknown, p: unknown) => ({
+    ...(await require('@/services/giftCards/giftCardLedger').activarSobresDeCuentaPagadaEnTx(tx, p)),
+    paquetes: null,
+  }),
+}))
 jest.mock('@/services/tpv/paymentEffects.service', () => ({
   asegurarAvisoDeVentaApartada: jest.fn().mockResolvedValue(undefined),
   enqueuePaymentCommissionInTx: jest.fn().mockResolvedValue(undefined),
