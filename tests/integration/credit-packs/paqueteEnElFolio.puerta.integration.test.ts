@@ -42,7 +42,7 @@ import { marcarDevolucionEnTerminal } from '@/services/storeCredit/terminalRefun
 import { recordRefund } from '@/services/tpv/refund.tpv.service'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { DestinoEfectivo } from '@/services/shared/destinoDelReembolso'
-import type { DecisionDelPaquete, EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
+import { retirarPaqueteEnTx, type DecisionDelPaquete, type EstadoDelPaqueteEnElFolio } from '@/services/creditPacks/puertaDelPaquete'
 import { crearCuentaDeMercancia } from '../giftCards/sembrarTarjetasDeRegalo'
 import { ILIMITADO, sembrarTienda, type Folio, type Tienda } from './sembrarFolioConPaquete'
 
@@ -675,7 +675,7 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       expect((await decisionDe(f.linea)).clasesRetiradas).toEqual([{ productId: t.yoga, cantidad: 9 }])
     })
 
-    it('usó su ilimitado mientras → PACK_CLASSES_CHANGED; devolverlo nunca guarda su 99,999', async () => {
+    it('usó su ilimitado mientras → PACK_CLASSES_CHANGED; la decisión dice «ilimitado» (null), no un número', async () => {
       const f = await t.folio({ saldos: [{ total: ILIMITADO, restantes: ILIMITADO, unlimited: true }] })
       const vista = await hoja(f)
       expect(vista.manda.clasesVistas).toEqual([{ productId: t.yoga, restantes: null }])
@@ -684,6 +684,12 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       bien(await devolver(f, { centavos: 50000 }))
       expect((await compraDe(f.linea))!.itemBalances[0].remainingQuantity).toBe(0)
       expect((await decisionDe(f.linea)).clasesRetiradas).toEqual([{ productId: t.yoga, cantidad: null }])
+      // El movimiento de clases sí lleva lo que tenía el saldo, como «Reembolsar compra» hoy.
+      expect(
+        await prisma.creditTransaction.findFirstOrThrow({ where: { creditPackPurchaseId: f.compraId!, type: 'REFUND' } }),
+      ).toMatchObject({
+        quantity: -(ILIMITADO - 1),
+      })
     })
   })
 
@@ -704,7 +710,7 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       expect(compra.itemBalances).toEqual([
         expect.objectContaining({ productId: t.yoga, originalQuantity: 10, remainingQuantity: 0, unlimited: false }),
       ])
-      expect(await caso(f)).toMatchObject({ resolvedAt: expect.any(Date), resolvedBy: t.staffId, resolutionKind: 'EXPLICADO' })
+      expect(await caso(f)).toMatchObject({ resolvedAt: expect.any(Date), resolvedBy: t.staffId, resolutionKind: 'DEVUELTO' })
     })
 
     it('renglón retenido cuyo folio se cambió a CLIENTE B → la compra REFUNDED queda a nombre de la titular A', async () => {
@@ -732,6 +738,49 @@ describe('hz:433063d4:D18 · «Devolver paquete» · por la app real y con sesi�
       await prisma.orderItem.update({ where: { id: f.linea }, data: { creditPackSnapshot: { v: 99 } } })
       bien(await devolver(f, { centavos: 100000 }))
       expect(await compraDe(f.linea)).toMatchObject({ status: 'REFUNDED', itemBalances: [] })
+    })
+  })
+
+  describe('retirarPaqueteEnTx, la única que retira (también para «Retirar el paquete» y «Ya se devolvió por fuera»)', () => {
+    const retirar = (f: Folio, origen: DecisionDelPaquete['origen']) =>
+      prisma.$transaction(tx =>
+        retirarPaqueteEnTx(tx, {
+          venueId: t.venueId,
+          orderId: f.orderId,
+          orderItemId: f.linea,
+          origen,
+          staffId: t.staffId,
+          importeCents: 0,
+          clasesVistas: [],
+          movimientosVistos: 0,
+          faltanteVistoCents: null,
+        }),
+      )
+
+    it('un renglón sin compra de un folio sin pagar, o anulado que dice PAID → PACK_NOT_PAID: nunca nace una compra REFUNDED ahí', async () => {
+      const abonado = await t.folio({ cobros: [{ pesos: 400 }] })
+      const anulado = await t.folio({ retenido: true })
+      await prisma.order.update({ where: { id: anulado.orderId }, data: { status: 'CANCELLED' } })
+      for (const f of [abonado, anulado])
+        for (const origen of ['PUERTA', 'RETIRAR', 'POR_FUERA'] as const) {
+          await sinTocar(f, () => expect(retirar(f, origen)).rejects.toMatchObject({ statusCode: 400, code: 'PACK_NOT_PAID' }))
+          expect(await compraDe(f.linea)).toBeNull()
+        }
+    })
+
+    it.each([
+      ['PUERTA', 'DEVUELTO'],
+      ['POR_FUERA', 'DEVUELTO'],
+      ['RETIRAR', 'EXPLICADO'],
+    ] as const)('el caso del retenido se cierra según si salió dinero: %s → %s', async (origen, resolutionKind) => {
+      const f = await t.folio({ retenido: true })
+      await retirar(f, origen)
+      expect(await prisma.moneyAnomaly.findFirstOrThrow({ where: { stripeEventId: `order-item:${f.linea}` } })).toMatchObject({
+        resolvedAt: expect.any(Date),
+        resolvedBy: t.staffId,
+        resolutionKind,
+      })
+      expect(await decisionDe(f.linea)).toMatchObject({ origen })
     })
   })
 
@@ -815,6 +864,16 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       expect(r.find(x => x.status === 409)!.body.code).toBe('PACK_NEW_REFUND')
       expect((await devoluciones(f)).map(d => cents(d.amount))).toEqual([-30000])
     }
+    // En fila: las dos ya esperaban la cuenta cuando se soltó.
+    const f = await t.folio()
+    const vista = await hoja(f)
+    const [primera, segunda] = await enFila(laCuenta(f), [
+      () => devolver(f, { centavos: 30000, vista }),
+      () => devolver(f, { centavos: 30000, vista, token: b.token }),
+    ])
+    bien(primera)
+    rechazo(segunda, 409, 'PACK_NEW_REFUND')
+    expect((await devoluciones(f)).map(d => cents(d.amount))).toEqual([-30000])
   })
 
   it('dos gerentes confirman $700 cada uno del mismo cobro de $1,000 (Promise.all) → el segundo PACK_NEW_REFUND, no PACK_OVER_LINE', async () => {
@@ -822,8 +881,8 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const f = await t.folio()
     const vista = await hoja(f)
     const [primera, segunda] = await enFila(laCuenta(f), [
-      () => devolver(f, { centavos: 70000, vista }).then(r => r),
-      () => devolver(f, { centavos: 70000, vista, token: b.token }).then(r => r),
+      () => devolver(f, { centavos: 70000, vista }),
+      () => devolver(f, { centavos: 70000, vista, token: b.token }),
     ])
     bien(primera)
     rechazo(segunda, 409, 'PACK_NEW_REFUND')
@@ -839,12 +898,20 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       expect(bien(a).refundPaymentId).toBe(bien(b).refundPaymentId)
       expect(await devoluciones(f)).toHaveLength(1)
     }
+    // En fila: ninguna de las dos vio escrita a la otra al llegar; la segunda la reconoce ya bajo el candado.
+    const f = await t.folio()
+    const vista = await hoja(f)
+    const llave = randomUUID()
+    const enviar = () => devolver(f, { centavos: 70000, vista, llave })
+    const [a, b] = await enFila(laCuenta(f), [enviar, enviar])
+    expect(bien(a).refundPaymentId).toBe(bien(b).refundPaymentId)
+    expect(await devoluciones(f)).toHaveLength(1)
   })
 
   it('una devolución de la TPV que espera el candado de la cuenta mientras se retira (Promise.all) → cuenta en devueltoFueraDespuesDelRetiroCents', async () => {
     const f = await t.folio({ shake: true, cobros: [{ pesos: 700 }, { ...t.TARJETA_TPV, pesos: 400 }] })
     const vista = await hoja(f)
-    const [puerta] = await enFila(laCuenta(f), [() => devolver(f, { centavos: 70000, vista }).then(r => r), () => terminal(f, 30000, 1)])
+    const [puerta] = await enFila(laCuenta(f), [() => devolver(f, { centavos: 70000, vista }), () => terminal(f, 30000, 1)])
     bien(puerta)
     expect((await decisionDe(f.linea)).devolucionesAlRetirar).toEqual([])
     expect((await hoja(f)).paquete.devueltoFueraDespuesDelRetiroCents).toBe(30000)
@@ -859,6 +926,14 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       if (puerta.status !== 201) rechazo(puerta, 409, 'PACK_NEW_REFUND')
       expect(await devoluciones(f)).toHaveLength(puerta.status === 201 ? 2 : 1)
     }
+    // En fila, con la TPV primero (la puerta primero es la prueba de arriba): la puerta la ve al tomar la cuenta.
+    const f = await t.folio({ shake: true, cobros: [{ pesos: 700 }, { ...t.TARJETA_TPV, pesos: 400 }] })
+    const vista = await hoja(f)
+    const [tpv, puerta] = await enFila(laCuenta(f), [() => asentar(terminal(f, 10000, 1)), () => devolver(f, { centavos: 70000, vista })])
+    expect(tpv).toEqual({ ok: true, error: null })
+    rechazo(puerta, 409, 'PACK_NEW_REFUND')
+    expect((await compraDe(f.linea))!.status).toBe('ACTIVE')
+    expect((await devoluciones(f)).map(d => cents(d.amount))).toEqual([-10000])
   })
 
   /** Una reserva de la titular y su canje de verdad, en su propia transacción. */
@@ -922,7 +997,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       const titular = await t.clienta()
       const f = await t.folio({ titular })
       const [vista, canjear] = [await hoja(f), await canje(f, titular)]
-      const laPuerta = () => devolver(f, { centavos: 70000, vista }).then(r => r)
+      const laPuerta = () => devolver(f, { centavos: 70000, vista })
       const r = await enFila(elSaldo(f), primeroLaPuerta ? [laPuerta, canjear] : [canjear, laPuerta])
       const [puerta, uso] = primeroLaPuerta ? r : [r[1], r[0]]
       expect(puerta.status).toBe(primeroLaPuerta ? 201 : 409)
@@ -950,7 +1025,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
           })
           vista = await hoja(f) // todavía no lo ve
         },
-        [() => devolver(f, { centavos: 100000, vista }).then(r => r)],
+        [() => devolver(f, { centavos: 100000, vista })],
       )
       expect(vista.manda.movimientosVistos).toBe(1)
       rechazo(res, 409, 'PACK_CLASSES_CHANGED')
@@ -961,45 +1036,52 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
 
   it('dos gerentes devuelven a la vez a saldo a favor de la misma titular dos folios con paquete pagados en efectivo (Promise.all) → las dos terminan, ninguna se traba', async () => {
     const b = await t.persona()
-    for (let ronda = 0; ronda < RONDAS; ronda++) {
+    const alSobre = async (correr: (f: Folio, llamadas: [() => Promise<any>, () => Promise<any>]) => Promise<any[]>) => {
       const titular = await t.clienta()
       const [f, g] = [await t.folio({ titular }), await t.folio({ titular })]
       const [vf, vg] = [await hoja(f), await hoja(g)]
-      const r = await Promise.all([
-        devolver(f, { centavos: 70000, destino: 'SALDO_A_FAVOR', vista: vf }),
-        devolver(g, { centavos: 50000, destino: 'SALDO_A_FAVOR', vista: vg, token: b.token }),
+      const r = await correr(f, [
+        () => devolver(f, { centavos: 70000, destino: 'SALDO_A_FAVOR', vista: vf }),
+        () => devolver(g, { centavos: 50000, destino: 'SALDO_A_FAVOR', vista: vg, token: b.token }),
       ])
       r.forEach(bien)
       expect(await prisma.giftCard.count({ where: { venueId: t.venueId, customerId: titular } })).toBe(1)
       expect((await sobreDe(titular))!.balance.toFixed(2)).toBe('1200.00')
     }
+    for (let ronda = 0; ronda < RONDAS; ronda++) await alSobre((_f, llamadas) => Promise.all(llamadas.map(l => l())))
+    // En fila: la primera ya tiene lo de la titular y espera un saldo de clases; la otra la espera a ella.
+    await alSobre((f, llamadas) => enFila(elSaldo(f), llamadas))
   })
 
   it('reembolso del POS a saldo a favor de la misma clienta mientras la puerta le abona a su saldo (Promise.all) → las dos terminan', async () => {
-    for (let ronda = 0; ronda < RONDAS; ronda++) {
+    const alSobre = async (correr: (f: Folio, llamadas: [() => Promise<any>, () => Promise<any>]) => Promise<any[]>) => {
       const titular = await t.clienta()
       const f = await t.folio({ titular })
       const cobro = await mercanciaCobrada(300)
       const vista = await hoja(f)
-      const [puerta, pos] = await Promise.all([
-        devolver(f, { centavos: 70000, destino: 'SALDO_A_FAVOR', vista }),
-        asentar(
-          issuePosRefund({
-            venueId: t.venueId,
-            paymentId: cobro.id,
-            amount: 30000,
-            reason: 'RETURNED_GOODS',
-            staffId: t.staffId,
-            refundMethod: 'STORE_CREDIT',
-            customerId: titular,
-            idempotencyKey: `pos-${randomUUID()}`,
-          }),
-        ),
+      const [puerta, pos] = await correr(f, [
+        () => devolver(f, { centavos: 70000, destino: 'SALDO_A_FAVOR', vista }),
+        () =>
+          asentar(
+            issuePosRefund({
+              venueId: t.venueId,
+              paymentId: cobro.id,
+              amount: 30000,
+              reason: 'RETURNED_GOODS',
+              staffId: t.staffId,
+              refundMethod: 'STORE_CREDIT',
+              customerId: titular,
+              idempotencyKey: `pos-${randomUUID()}`,
+            }),
+          ),
       ])
       bien(puerta)
       expect(pos).toEqual({ ok: true, error: null })
       expect((await sobreDe(titular))!.balance.toFixed(2)).toBe('1000.00')
     }
+    for (let ronda = 0; ronda < RONDAS; ronda++) await alSobre((_f, llamadas) => Promise.all(llamadas.map(l => l())))
+    // En fila: la puerta ya tiene lo de la titular; el POS la espera.
+    await alSobre((f, llamadas) => enFila(elSaldo(f), llamadas))
   })
 
   /** Otra caja cobra $200 de mercancía con esa tarjeta, por el cobro con saldo de verdad. */
@@ -1028,6 +1110,14 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       expect(cobro).toEqual({ ok: true, error: null })
       expect(await saldoDe(tarjeta.id)).toBe('1000.00')
     }
+    // En fila: la puerta ya tiene la tarjeta y espera un saldo de clases; el cobro de la otra caja espera la tarjeta.
+    const tarjeta = await t.tarjeta(1500)
+    const f = await t.folio({ tarjeta })
+    const [vista, cobrar] = [await hoja(f), await cobrarConTarjeta(tarjeta.codigo)]
+    const [puerta, cobro] = await enFila(elSaldo(f), [() => devolver(f, { centavos: 70000, vista }), cobrar])
+    bien(puerta)
+    expect(cobro).toEqual({ ok: true, error: null })
+    expect(await saldoDe(tarjeta.id)).toBe('1000.00')
   })
 
   it('devolver a la tarjeta de regalo con que se pagó el paquete mientras otra caja canjea una clase del mismo paquete y cobra con ese sobre (Promise.all) → no se trancan', async () => {
@@ -1041,6 +1131,16 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
       expect(cobro).toEqual({ ok: true, error: null })
       expect(await saldoDe(tarjeta.id)).toBe(puerta.status === 201 ? '1000.00' : '300.00')
     }
+    // En fila: la puerta tiene la tarjeta y espera el saldo de clases; el canje espera ese saldo y el cobro, la tarjeta.
+    const tarjeta = await t.tarjeta(1500)
+    const titular = await t.clienta()
+    const f = await t.folio({ tarjeta, titular })
+    const [vista, canjear, cobrar] = [await hoja(f), await canje(f, titular), await cobrarConTarjeta(tarjeta.codigo)]
+    const [puerta, uso, cobro] = await enFila(elSaldo(f), [() => devolver(f, { centavos: 70000, vista }), canjear, cobrar])
+    bien(puerta)
+    await ganaUna(f, puerta, uso)
+    expect(cobro).toEqual({ ok: true, error: null })
+    expect(await saldoDe(tarjeta.id)).toBe('1000.00')
   })
 
   it('devolución de un cobro de la máquina de efectivo mientras la CAJERA cierra esa caja (Promise.all) → las dos terminan, ninguna se traba', async () => {
@@ -1061,10 +1161,7 @@ describe('hz:433063d4:D18 · dos a la vez', () => {
     const caja = await abrirCaja()
     const f = await t.folio({ cobros: [MAQUINA()] })
     const vista = await hoja(f)
-    const [puerta, cierre] = await enFila(elSaldo(f), [
-      () => devolver(f, { centavos: 70000, destino: 'GAVETA', vista }).then(r => r),
-      cerrar(caja.id),
-    ])
+    const [puerta, cierre] = await enFila(elSaldo(f), [() => devolver(f, { centavos: 70000, destino: 'GAVETA', vista }), cerrar(caja.id)])
     bien(puerta)
     expect(cierre).toEqual({ ok: true, error: null })
     expect(await prisma.cashDrawerSession.findUniqueOrThrow({ where: { id: caja.id } })).toMatchObject({

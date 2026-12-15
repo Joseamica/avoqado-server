@@ -1,5 +1,6 @@
 import { CreditPurchaseStatus, PaymentType, Prisma } from '@prisma/client'
 import { ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { cuentaPagadaYViva } from '@/services/creditPacks/entregaDelFolio'
 import { errorDePaquete, pesosSinSigno } from '@/services/creditPacks/erroresDelPaquete'
 import { estadoDelPaqueteEnTx, reglaDelPaquete } from '@/services/creditPacks/paqueteEnElFolio'
 import { bloquearCobroParaReembolso, devolucionesDeLaCuentaEnTx } from '@/services/dashboard/refund.dashboard.service'
@@ -460,10 +461,13 @@ export async function retirarPaqueteEnTx(
       creditPackId: true,
       creditPackSnapshot: true,
       creditPackPurchase: { select: { id: true } },
-      order: { select: { customerId: true } },
+      order: { select: { customerId: true, paymentStatus: true, status: true } },
     },
   })
   if (!renglon) throw new NotFoundError('Este folio no tiene ese paquete')
+  // Sin compra sólo se retira un renglón RETENIDO (la cuenta pagada y viva, la condición de la entrega): una compra `REFUNDED` en un folio
+  // sin pagar dejaría a la clienta sin sus clases cuando lo termine de pagar.
+  if (!renglon.creditPackPurchase && !cuentaPagadaYViva(renglon.order)) throw errorDePaquete('PACK_NOT_PAID')
   const compra = renglon.creditPackPurchase
     ? await releerClasesEnTx(tx, {
         compraId: renglon.creditPackPurchase.id,
@@ -558,7 +562,8 @@ export async function retirarPaqueteEnTx(
       data: {
         resolvedAt: ahora,
         resolvedBy: p.staffId,
-        resolutionKind: 'EXPLICADO',
+        // «Retirar el paquete» no mueve dinero; los otros dos caminos sí lo devuelven.
+        resolutionKind: p.origen === 'RETIRAR' ? 'EXPLICADO' : 'DEVUELTO',
         resolution: `Retirado sin entregar: «${motivo}»`,
       },
     })
@@ -702,7 +707,11 @@ export async function devolverPaquete(
   if (decision.destinoEfectivo !== p.destino)
     throw destinoNoAdmitido('Este cobro no se devuelve así: vuelve a abrir «Devolver paquete» y elige uno de sus destinos.', ['PANEL'])
   if (!p.puede(decision.permisoRequerido))
-    throw new ForbiddenError('Para devolver en efectivo te falta el permiso de devolver en efectivo.', 'REFUND_NEEDS_REFUND_TO_CASH')
+    // El permiso, con el nombre que le pone el panel en «Roles y permisos».
+    throw new ForbiddenError(
+      'Para devolver en efectivo necesitas el permiso «Reembolsar en efectivo un cobro que no fue en efectivo».',
+      'REFUND_NEEDS_REFUND_TO_CASH',
+    )
 
   const titular =
     refundMethod === 'STORE_CREDIT' ? await titularDelRenglonEnTx(prisma, { orderItemId, orderCustomerId: linea.order.customerId }) : null
