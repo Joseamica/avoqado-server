@@ -1,0 +1,106 @@
+{
+  "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 57,
+      "cita": "\"onlineOrdering\": \"Pedidos en línea\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 10,
+      "cita": "\"settings\": \"Configuración\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 128,
+      "cita": "\"label\": \"No, entran solos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 36,
+      "cita": "\"maxPerCustomer\": \"Máximo por Cliente\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 35,
+      "cita": "\"validityDays\": \"Días de Validez\","
+    },
+    {
+      "paso": 3,
+      "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
+      "linea": 41,
+      "cita": "function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {"
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 85,
+      "cita": "\"packs\": \"Paquetes\","
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 86,
+      "cita": "\"packPerSession\": \"{{precio}} por sesión\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-server/src/services/creditPacks/entregaDelFolio.ts",
+      "linea": 19,
+      "cita": "export async function alQuedarPagadaEnTx("
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 136,
+      "cita": "\"PACK_PAY_AT_COUNTER\": \"Este pedido trae un paquete: se paga en la caja.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "creditPacks:update",
+      "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
+      "linea": 279
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "ONLINE_ORDERING",
+      "archivo": "src/pages/OnlineOrdering/OnlineOrderingPage.tsx",
+      "linea": 71
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Un paquete sólo sale en la carta de «Nadie» si es vendible: activo, precio mayor a 0, sin máximo por clienta y con factura uniforme",
+      "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
+      "linea": 57
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

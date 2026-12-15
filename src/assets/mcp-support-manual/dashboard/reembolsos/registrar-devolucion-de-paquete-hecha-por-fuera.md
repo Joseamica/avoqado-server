@@ -1,0 +1,56 @@
+---
+title: Registrar la devolución de un paquete que ya se hizo por fuera de Avoqado en el panel
+description: Anota con «Ya se devolvió por fuera» el dinero de un paquete pagado con tarjeta que ya se devolvió en el banco, con Soporte del procesador o en otra terminal.
+product: dashboard
+category: reembolsos
+task: registrar-devolucion-de-paquete-hecha-por-fuera
+requiredPermissions:
+  - payments:refund
+  - creditPacks:delete
+money: true
+sourceRepo: avoqado-web-dashboard
+sourceRef: ad3ec0ec118b08e588b34d3366bc034a3bc44ce0
+keywords:
+  - ya se devolvió por fuera
+  - devolución por fuera de avoqado
+  - ya le devolví al cliente por el banco
+  - Soporte del procesador devolvió
+  - la devolución del paquete ya salió
+  - registrar devolución de paquete
+  - número de la devolución
+  - este comprobante no trae número
+  - esta devolución ya se registró
+  - ya se devolvió por fuera es para cobros con tarjeta
+  - pasó el corte de la terminal
+---
+
+## Antes de empezar
+
+Esto es para un paquete de la tienda en línea pagado con tarjeta cuyo dinero ya salió por fuera de Avoqado: el portal del banco, Soporte del procesador (por ejemplo, después del corte de la terminal) o una terminal que no es de Avoqado. Aquí sólo se anota: Avoqado no mueve dinero.
+
+Sólo sirve para cobros con tarjeta. Efectivo, transferencia, saldo a favor y tarjeta de regalo los devuelve Avoqado con la guía de devolver un paquete comprado en la tienda; si lo intentas, sale «Ya se devolvió por fuera» es para cobros con tarjeta.
+
+Pide los permisos «Realizar reembolsos» y «Eliminar paquetes y reembolsar compras». Ten a la mano el comprobante de la devolución.
+
+## Pasos
+
+1. En el renglón del paquete toca *Ya se devolvió por fuera* (también sale dentro de *Devolver paquete* al elegir un cobro con tarjeta). Si hay varios cobros con tarjeta, elige uno en «¿De qué cobro con tarjeta?».
+2. Si el cobro ya tiene devoluciones anotadas, léelas: si una era del paquete, no la anotes otra vez (toca *Ir al folio* y retíralo con *Retirar el paquete*); si es otra, toca *Es otra: seguir*.
+3. Escribe el «Número de la devolución» (el que trae el comprobante). Si no trae, marca «Este comprobante no trae número» y escribe «¿Quién la hizo y cuándo?».
+4. En «¿Qué se devolvió?» pon el importe del paquete, «Lo demás» y «Propina» si aplica, y toca *Revisar*. Confirma «¿Ya se le devolvieron $… de la tarjeta ···… por fuera de Avoqado?» con *Sí, ya se devolvió*.
+
+## Qué hace al registrarlo
+
+- Sale «Se registró la devolución». No mueve dinero: sólo anota lo que ya salió, con su nota de crédito, como cualquier devolución.
+- El paquete con importe retira sus clases; uno que ya estaba retirado sólo asienta el dinero. Sirve aunque el paquete ya esté retirado o el folio tenga el caso «Paquete sin respaldo».
+- Cada importe va dentro de lo que le queda al cobro (la propina, dentro de la propina que le queda) y el del paquete, dentro de lo que le queda a su renglón.
+
+## Problemas frecuentes
+
+- «Esta devolución ya se registró · <quién> · <hora>»: ese comprobante ya se anotó; no lo repitas.
+- «Con lo de los paquetes, de este cobro sólo quedan $… para «Lo demás».» o «De la propina quedan $….»: baja el importe a lo que el cobro todavía admite.
+- «A este paquete sólo le quedan $… por devolver.»: el importe del paquete pasa de lo que le queda.
+- «Mientras capturabas se registró otra devolución: revísala.»: cambió la lista de devoluciones del folio; léela y vuelve a intentar.
+- «La clienta acaba de usar una clase: revisa el importe.»: sus clases cambiaron; revisa y vuelve a intentar.
+- El botón *Revisar* sigue apagado: falta el número (o la descripción si no trae), o algún importe pasa de su tope, o todo está en $0.
+- Si sale «No supimos si se guardó. Si lo intentas otra vez en esta misma ventana, no se duplica; si la cierras, revisa el folio antes de repetirlo.», reintenta en la misma ventana; si la cerraste, abre la venta y mira si ya se anotó antes de repetir.

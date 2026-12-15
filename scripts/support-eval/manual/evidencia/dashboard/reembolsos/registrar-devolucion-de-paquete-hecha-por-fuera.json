@@ -1,0 +1,123 @@
+{
+  "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 350,
+      "cita": "\"external\": \"Ya se devolvió por fuera\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 412,
+      "cita": "\"choosePayment\": \"¿De qué cobro con tarjeta?\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 413,
+      "cita": "\"previous\": \"Este cobro ya tiene devoluciones anotadas:\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 415,
+      "cita": "\"goToFolio\": \"Ir al folio\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 416,
+      "cita": "\"itIsAnother\": \"Es otra: seguir\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 417,
+      "cita": "\"receiptNumber\": \"Número de la devolución\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 419,
+      "cita": "\"noNumber\": \"Este comprobante no trae número\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 420,
+      "cita": "\"descriptionLabel\": \"¿Quién la hizo y cuándo?\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 421,
+      "cita": "\"whatWasRefunded\": \"¿Qué se devolvió?\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 422,
+      "cita": "\"rest\": \"Lo demás\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 427,
+      "cita": "\"review\": \"Revisar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 431,
+      "cita": "\"confirmButton\": \"Sí, ya se devolvió\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 433,
+      "cita": "\"success\": \"Se registró la devolución\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 281
+    },
+    {
+      "permiso": "creditPacks:delete",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 282
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "«Ya se devolvió por fuera» sólo para cobros con tarjeta (PACK_EXTERNAL_CARD_ONLY) y con comprobante único por cobro (PACK_EXTERNAL_DUPLICATE)",
+      "archivo": "avoqado-server/src/services/creditPacks/erroresDelPaquete.ts",
+      "linea": 30
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-14T17:25:07.115Z",
-  "approvedHash": "86f95b5d9d8c9efb15d5e510927291e9504e812fe9cc741f44c9bef76494fe05",
+  "approvedAt": "2026-12-15T10:37:32.458Z",
+  "approvedHash": "dac62a73630ca1e16294e90b976fcda7ebb6e3399f53bf0374afd6e736dbe91c",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -958,7 +958,7 @@
       ]
     },
     "dashboard/menu/configurar-menu-avanzado": {
-      "sha256": "431c22b7af03fec5b212dd5257c015f05858b1ca4d93b1c06e5dd227ee20b101",
+      "sha256": "4ac424560f82137683091929ff758ca6efb671b4bffbcafee0125b87a98ff1f3",
       "requiredPermissions": [
         "menu:update"
       ]
@@ -976,7 +976,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "3953bfe2cc24248b2a870b58e316f7e7a358b314be46347ef06d0ffba4f4c8fe",
+      "sha256": "04c397608ac90fca66c85ef6790ffc112fb825f690f6b92607c3429f4a31f0db",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1021,9 +1021,17 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "78314ecd75f56e3b910a95aa317c0b7cc1eba86c840c934b633fe87a73430c22",
+      "sha256": "c535008c4c837b2082ee79c1c41199fc27249dbe66beae604bab42611608e628",
       "requiredPermissions": [
         "online-orders:manage"
+      ],
+      "featureCode": "ONLINE_ORDERING",
+      "gateKind": "FEATURE"
+    },
+    "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
+      "sha256": "9f3446380139abbdc9f95fa045f3b848c042e23c9794d0d7a81b6c90f1a55c42",
+      "requiredPermissions": [
+        "creditPacks:update"
       ],
       "featureCode": "ONLINE_ORDERING",
       "gateKind": "FEATURE"
@@ -1061,7 +1069,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "ea0922991e17d617df4948c74096e294123fead07ff5f6cfa3138fefeae71659",
+      "sha256": "be64030b3bac06e3490ad0d524fcf0dfe1f8d8c03e515269aea339a11e9c1fcc",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1325,7 +1333,7 @@
       ]
     },
     "dashboard/ventas/ver-pedidos": {
-      "sha256": "b301a4429aa6d239a5b43b2ebdce46c1ef9f48c52ac6ba059988ee398c554b2c",
+      "sha256": "6106873c3f7d42ce9ef830d434d6b49e8090de708f65f2178a3a76c06c5061b7",
       "requiredPermissions": [
         "orders:read"
       ]

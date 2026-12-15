@@ -5358,7 +5358,7 @@
       "nombre": "Editar",
       "origen": "src/pages/CreditPacks/CreditPacks.tsx:275",
       "quienLaVe": "Permiso creditPacks:update (src/pages/CreditPacks/CreditPacks.tsx:272); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos"]
+      "paginas": ["dashboard/menu/crear-o-editar-paquete-de-creditos", "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea"]
     },
     {
       "id": "ruta:venue/menumaker/menus",
@@ -6180,7 +6180,12 @@
       "nombre": "Emitir reembolso",
       "origen": "src/pages/Payment/PaymentDrawerContent.tsx:297",
       "quienLaVe": "Todos los que abren el pago (payments:read): el botón no tiene candado de permiso en la pantalla; sale deshabilitado si ya no queda nada por devolver (src/pages/Payment/PaymentDrawerContent.tsx:288).",
-      "paginas": ["dashboard/reembolsos/reembolsar-un-pago"]
+      "paginas": [
+        "dashboard/reembolsos/reembolsar-un-pago",
+        "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera"
+      ]
     },
     {
       "id": "accion:ruta:venue/payments/:paymentId/cambiar-cantidad-a-reembolsar",

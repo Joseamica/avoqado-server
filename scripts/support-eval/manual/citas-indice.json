@@ -9649,6 +9649,10 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/prisma/migrations/20261125190100_lealtad_vencimiento_apagado_en_configs_existentes/migration.sql": [
@@ -10103,6 +10107,36 @@
         "sourceRef": "0f6afd6350fe6763292ede8b459429a2cc430126"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/entregaDelFolio.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/erroresDelPaquete.ts": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/puertaDelPaquete.ts": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
@@ -10443,6 +10477,12 @@
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/settings.service.ts": [
@@ -11153,6 +11193,14 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/customers.json": [
@@ -11287,9 +11335,25 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/orders.json": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
+        "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
@@ -11571,6 +11635,10 @@
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
       },
       {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -11587,8 +11655,16 @@
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       },
       {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -11787,6 +11863,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "d883562edd583becbc3b9e0b4d800e6717d0a0d2"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerDetail.tsx": [
@@ -12217,6 +12297,10 @@
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "f4e3180b42107eeb9e66a62174fa76fa21ffe9ad"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/components/CardRefundSheet.tsx": [
@@ -12259,6 +12343,24 @@
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Order/components/PackCaseBanner.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Order/components/PackRefundSheet.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Order/components/sections/ItemsSection.tsx": [
+      {
+        "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+        "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [

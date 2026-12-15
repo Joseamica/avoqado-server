@@ -1,0 +1,121 @@
+{
+  "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 391,
+      "cita": "\"terminalCard\": \"Este paquete se pagó con tarjeta: devuélvelo en la terminal con la tarjeta de la clienta y luego toca «Retirar el paquete» en el folio\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48,
+      "cita": "\"orders\": \"Historial de ventas\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 445,
+      "cita": "\"title\": \"Paquete sin respaldo · folio {{folio}}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 459,
+      "cita": "\"text\": \"Se devolvieron {{amount}} en la terminal en un folio con paquete: si fue del paquete, retíralo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Order/components/PackCaseBanner.tsx",
+      "linea": 100,
+      "cita": "{t('pack.actions.retire')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 438,
+      "cita": "\"body_other\": \"Se retiran las {{count}} clases de «{{name}}» y no se devuelve dinero\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 441,
+      "cita": "\"success\": \"Se retiró el paquete\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 461,
+      "cita": "\"dismiss\": \"Entendido\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 450,
+      "cita": "\"absorb\": \"El negocio absorbe {{amount}}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 453,
+      "cita": "\"absorbBody_other\": \"El paquete se queda con sus {{count}} clases\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 456,
+      "cita": "\"absorbed\": \"El negocio absorbe el faltante\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "creditPacks:delete",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 282
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 279
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 281
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "puede.retirar = creditPacks:delete; puede.absorber = creditPacks:delete y payments:read; puede.quitarAviso = payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 283
+    },
+    {
+      "ruta": "«Absorber» guarda el faltante visto, con quién y cuándo",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 884
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

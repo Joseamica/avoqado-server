@@ -12,7 +12,7 @@ roles:
   - MANAGER
   - CASHIER
   - WAITER
-lastVerified: 2026-12-03
+lastVerified: 2026-12-15
 sourceRepo: avoqado-web-dashboard
 popular: true
 keywords:
@@ -29,6 +29,8 @@ keywords:
   - falta un pedido
   - el total no coincide con el pago
   - pedido sin pago
+  - la clienta quiere que le devuelva el paquete
+  - devolver un paquete comprado en la tienda
   - productos cancelados
   - con productos anulados
 ---
@@ -55,6 +57,7 @@ Antes de revisar el historial, confirma sucursal y periodo. Si el local usa vari
 - **Qué producto se canceló, por qué y quién:** abre la cuenta (en la pestaña donde esté) y baja a **Actividad**: ahí aparece cada cancelación con su motivo y quién la hizo, y con el nombre del producto cuando quedó registrado al cancelarlo. Si esa cancelación no guardó el nombre (pasa con algunas cancelaciones antiguas), sólo verás **Producto cancelado** con los datos que sí se guardaron, como el motivo y quién la hizo.
 - **Los dos números juntos:** en **Reportes > Resumen de ventas** hay un renglón **Cancelaciones** que dice cuántas cuentas se cancelaron y cuántas tienen productos cancelados. Cada número abre esta pantalla con las mismas fechas; un número en 0 no se puede tocar. Cómo funciona ese renglón está en la guía de **Revisar reportes de ventas**.
 - **Devoluciones de dinero:** abre la cuenta y revisa **Pagos** y **Actividad**: ahí sale cada reembolso. Para verlas todas juntas por periodo está **Reportes > Reembolsos**, si tu sucursal tiene **Reportes avanzados** y tienes permiso para ver reportes.
+- **Un paquete de clases que se pagó en la tienda en línea:** en la cuenta, su renglón trae la etiqueta **Paquete**. Se devuelve desde ahí, con **Devolver paquete** (pide los permisos **Realizar reembolsos** y **Eliminar paquetes y reembolsar compras**), y no desde **Transacciones**. Si se pagó con dos formas de pago, después sale **Devolver más**. Si se pagó con tarjeta en la terminal, se devuelve en la terminal y luego se toca **Retirar el paquete**; si el dinero ya se devolvió por fuera de Avoqado, se anota con **Ya se devolvió por fuera**.
 
 Qué entra y qué no en **Con productos cancelados**:
 

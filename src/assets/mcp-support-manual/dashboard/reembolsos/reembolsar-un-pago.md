@@ -36,4 +36,5 @@ Necesitas permiso para reembolsar. Si el pago fue con tarjeta bancaria, el reemb
 - *Emitir reembolso* sale apagado si el pago ya se reembolsó completo, o si no cargaron sus reembolsos (en el detalle sale «No pudimos cargar esta información. Inténtalo de nuevo.»).
 - *Reembolsar* se prende hasta elegir el motivo. Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable».
 - Si después de tocar *Reembolsar* sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
+- Si el pago es de una venta con un paquete de la tienda y sale «Lo del paquete se devuelve desde el panel, con «Devolver paquete»…», el dinero del paquete no se devuelve aquí: abre la venta y usa *Devolver paquete* (guía de devolver un paquete comprado en la tienda).
 - Si sale «Devuelve este pago desde Pedidos en línea para que regrese a la tarjeta del cliente.», ese pago no se reembolsa aquí; *Ver la cuenta* abre su cuenta.

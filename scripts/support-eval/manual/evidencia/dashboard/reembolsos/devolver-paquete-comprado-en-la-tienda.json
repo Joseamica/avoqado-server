@@ -1,0 +1,161 @@
+{
+  "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "ad3ec0ec118b08e588b34d3366bc034a3bc44ce0",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 48,
+      "cita": "\"orders\": \"Historial de ventas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 193,
+      "cita": "\"store\": \"Tienda · folio {{folio}}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Order/components/sections/ItemsSection.tsx",
+      "linea": 125,
+      "cita": "{t('pack.actions.refund')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 347,
+      "cita": "\"refund\": \"Devolver paquete\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 376,
+      "cita": "\"used_one\": \"Ya usó {{used}} de {{total}} clase\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 380,
+      "cita": "\"fromPayment\": \"Del cobro\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 383,
+      "cita": "\"to\": \"Se devuelve a\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 402,
+      "cita": "\"GAVETA\": \"Efectivo de la caja\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 404,
+      "cita": "\"TRANSFERENCIA\": \"Transferencia\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 405,
+      "cita": "\"SALDO_A_FAVOR\": \"Saldo a favor\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 378,
+      "cita": "\"amount\": \"Importe a devolver\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 379,
+      "cita": "\"suggested\": \"sugerido: {{left}} de {{total}} clases sin usar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Order/components/PackRefundSheet.tsx",
+      "linea": 258,
+      "cita": "const excede = !!cobro && montoCents !== null && montoCents > Math.min(cobro.quedanVentaCents, queda)"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 387,
+      "cita": "\"refundAndRetire_other\": \"Devolver {{amount}} y retirar {{count}} clases\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 388,
+      "cita": "\"refundAndRetirePack\": \"Devolver {{amount}} y retirar el paquete\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/orders.json",
+      "linea": 399,
+      "cita": "\"success\": \"Se devolvió el paquete\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 281
+    },
+    {
+      "permiso": "creditPacks:delete",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 282
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 279
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "El botón «Devolver paquete» sale con puede.devolver = payments:refund y creditPacks:delete (el SERVIDOR lo calcula)",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 283
+    },
+    {
+      "ruta": "«Devolver más» sólo si la puerta retiró el paquete y queda dinero por devolver",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 350
+    },
+    {
+      "ruta": "Sugerido = total × clases sin usar ÷ clases, centavos hacia abajo",
+      "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
+      "linea": 259
+    },
+    {
+      "ruta": "Textos de rechazo (tabla de errores del paquete)",
+      "archivo": "avoqado-server/src/services/creditPacks/erroresDelPaquete.ts",
+      "linea": 8
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "Pendiente: /full-testingv2 del panel de la rama feat/d18-paquete-en-el-folio. Al probarse, se agrega browserTested a la página y su evidencia, y se vuelve a firmar la lista."
+  },
+  "codex": {
+    "lote": 18,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
