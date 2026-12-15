@@ -1,0 +1,442 @@
+{
+  "nota": "Casos dorados de elegirPiezas (tarjeta de sellos, premio combo, hz:ca384958:D3). El SERVIDOR (partesDelPremio.test.ts) y la caja de ANDROID los cargan tal cual. Dinero en centavos enteros; ids como texto. Cada caso se repite con los ids de los renglones en orden inverso: faltantes y totalCents deben salir iguales. piezas sólo se compara con los ids originales. Los renglones no traen cobraCents a propósito: es sólo del SERVIDOR (lo que el renglón cobra con lo dirigido) y la caja no lo tiene; sin él, lo que baja cada pieza es igual a sus centavos y el orden es por total.",
+  "casos": [
+    {
+      "nombre": "una_parte_igual_que_hoy",
+      "descripcion": "Regresión: una parte da la misma pieza que la voraz de la fase 1. Latte y capuchino empatan en $60 (el latte trae 2 unidades con $20 de descuento de línea): gana el id menor.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-latte", "p-capuchino", "p-americano"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-pan",
+          "categoryIdActual": "c-panes",
+          "unitPriceCents": 9000,
+          "cantidad": 1,
+          "capacidadCents": 9000,
+          "porPeso": false
+        },
+        {
+          "id": "r2",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4500,
+          "cantidad": 1,
+          "capacidadCents": 4500,
+          "porPeso": false
+        },
+        {
+          "id": "r3",
+          "productId": "p-latte",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 6000,
+          "cantidad": 2,
+          "capacidadCents": 10000,
+          "porPeso": false
+        },
+        {
+          "id": "r4",
+          "productId": "p-capuchino",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 6000,
+          "cantidad": 1,
+          "capacidadCents": 6000,
+          "porPeso": false
+        }
+      ],
+      "esperado": { "faltantes": [], "totalCents": 6000, "piezas": [{ "parte": 0, "renglonId": "r3", "centavos": 6000 }] }
+    },
+    {
+      "nombre": "combo_completo",
+      "descripcion": "Gel $80 + Limonada $35: las dos partes cubiertas.",
+      "partes": [
+        { "tipo": "PRODUCTO", "productId": "p-gel", "nombre": "Gel" },
+        { "tipo": "PRODUCTO", "productId": "p-limonada", "nombre": "Limonada" }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-gel",
+          "categoryIdActual": "c-cuidado",
+          "unitPriceCents": 8000,
+          "cantidad": 1,
+          "capacidadCents": 8000,
+          "porPeso": false
+        },
+        {
+          "id": "r2",
+          "productId": "p-limonada",
+          "categoryIdActual": "c-bebidas",
+          "unitPriceCents": 3500,
+          "cantidad": 1,
+          "capacidadCents": 3500,
+          "porPeso": false
+        },
+        {
+          "id": "r3",
+          "productId": "p-pan",
+          "categoryIdActual": "c-panes",
+          "unitPriceCents": 9000,
+          "cantidad": 1,
+          "capacidadCents": 9000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [],
+        "totalCents": 11500,
+        "piezas": [
+          { "parte": 0, "renglonId": "r1", "centavos": 8000 },
+          { "parte": 1, "renglonId": "r2", "centavos": 3500 }
+        ]
+      }
+    },
+    {
+      "nombre": "combo_falta_una",
+      "descripcion": "Sólo el Gel en la cuenta: falta la Limonada (parte 1).",
+      "partes": [
+        { "tipo": "PRODUCTO", "productId": "p-gel", "nombre": "Gel" },
+        { "tipo": "PRODUCTO", "productId": "p-limonada", "nombre": "Limonada" }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-gel",
+          "categoryIdActual": "c-cuidado",
+          "unitPriceCents": 8000,
+          "cantidad": 1,
+          "capacidadCents": 8000,
+          "porPeso": false
+        }
+      ],
+      "esperado": { "faltantes": [1], "totalCents": 8000, "piezas": [{ "parte": 0, "renglonId": "r1", "centavos": 8000 }] }
+    },
+    {
+      "nombre": "encimadas",
+      "descripcion": "Cafés y Especiales; el Latte $60 está en las dos y el Americano $40 sólo en Cafés: Cafés = Americano, Especiales = Latte.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-latte", "p-americano"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-especiales", "nombre": "Especiales", "productIds": ["p-latte"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-latte",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 6000,
+          "cantidad": 1,
+          "capacidadCents": 6000,
+          "porPeso": false
+        },
+        {
+          "id": "r2",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4000,
+          "cantidad": 1,
+          "capacidadCents": 4000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [],
+        "totalCents": 10000,
+        "piezas": [
+          { "parte": 0, "renglonId": "r2", "centavos": 4000 },
+          { "parte": 1, "renglonId": "r1", "centavos": 6000 }
+        ]
+      }
+    },
+    {
+      "nombre": "empate_de_ids",
+      "descripcion": "Latte $50 en Cafés y Especiales, Americano $50 sólo en Cafés, Té $10 sólo en Especiales: 10000 sin importar qué id es menor.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-latte", "p-americano"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-especiales", "nombre": "Especiales", "productIds": ["p-latte", "p-te"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-latte",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 5000,
+          "cantidad": 1,
+          "capacidadCents": 5000,
+          "porPeso": false
+        },
+        {
+          "id": "r2",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 5000,
+          "cantidad": 1,
+          "capacidadCents": 5000,
+          "porPeso": false
+        },
+        {
+          "id": "r3",
+          "productId": "p-te",
+          "categoryIdActual": "c-especiales",
+          "unitPriceCents": 1000,
+          "cantidad": 1,
+          "capacidadCents": 1000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [],
+        "totalCents": 10000,
+        "piezas": [
+          { "parte": 0, "renglonId": "r2", "centavos": 5000 },
+          { "parte": 1, "renglonId": "r1", "centavos": 5000 }
+        ]
+      }
+    },
+    {
+      "nombre": "empate_cambia_faltantes",
+      "descripcion": "P1 acepta X o Y, P2 sólo X, P3 sólo Y; X y Y de $50, una unidad cada uno. Se cubren dos partes; gana la que cubre primero las primeras partes: falta la parte 2.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-xy", "nombre": "X o Y", "productIds": ["p-x", "p-y"] },
+        { "tipo": "PRODUCTO", "productId": "p-x", "nombre": "X" },
+        { "tipo": "PRODUCTO", "productId": "p-y", "nombre": "Y" }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-x",
+          "categoryIdActual": "c-otra",
+          "unitPriceCents": 5000,
+          "cantidad": 1,
+          "capacidadCents": 5000,
+          "porPeso": false
+        },
+        {
+          "id": "r2",
+          "productId": "p-y",
+          "categoryIdActual": "c-otra",
+          "unitPriceCents": 5000,
+          "cantidad": 1,
+          "capacidadCents": 5000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [2],
+        "totalCents": 10000,
+        "piezas": [
+          { "parte": 0, "renglonId": "r2", "centavos": 5000 },
+          { "parte": 1, "renglonId": "r1", "centavos": 5000 }
+        ]
+      }
+    },
+    {
+      "nombre": "una_unidad_con_extras",
+      "descripcion": "«2 de Cafés» con un solo café de $40 que lleva $20 de extras: una unidad cubre una parte (4000), no 6000; falta la parte 1.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-americano"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-americano"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4000,
+          "cantidad": 1,
+          "capacidadCents": 6000,
+          "porPeso": false
+        }
+      ],
+      "esperado": { "faltantes": [1], "totalCents": 4000, "piezas": [{ "parte": 0, "renglonId": "r1", "centavos": 4000 }] }
+    },
+    {
+      "nombre": "dos_de_la_misma_en_un_renglon",
+      "descripcion": "«2 de Cafés» con un renglón de 2 cafés de $45: dos piezas del mismo renglón.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-americano"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-americano"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4500,
+          "cantidad": 2,
+          "capacidadCents": 9000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [],
+        "totalCents": 9000,
+        "piezas": [
+          { "parte": 0, "renglonId": "r1", "centavos": 4500 },
+          { "parte": 1, "renglonId": "r1", "centavos": 4500 }
+        ]
+      }
+    },
+    {
+      "nombre": "dos_en_un_renglon_2x1",
+      "descripcion": "2x1: el renglón cobra $45 por los dos cafés. Las dos unidades cuentan (4500 + 0) y el regalo nunca pasa de lo que cobra el renglón.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-americano"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-americano"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4500,
+          "cantidad": 2,
+          "capacidadCents": 4500,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [],
+        "totalCents": 4500,
+        "piezas": [
+          { "parte": 0, "renglonId": "r1", "centavos": 4500 },
+          { "parte": 1, "renglonId": "r1", "centavos": 0 }
+        ]
+      }
+    },
+    {
+      "nombre": "dos_con_descuento_de_linea",
+      "descripcion": "2 cafés de $60 que cobran $50 por los dos; Cafés y Especiales los aceptan: completo, 5000.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-latte"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-especiales", "nombre": "Especiales", "productIds": ["p-latte"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-latte",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 6000,
+          "cantidad": 2,
+          "capacidadCents": 5000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [],
+        "totalCents": 5000,
+        "piezas": [
+          { "parte": 0, "renglonId": "r1", "centavos": 5000 },
+          { "parte": 1, "renglonId": "r1", "centavos": 0 }
+        ]
+      }
+    },
+    {
+      "nombre": "dos_con_descuento_de_linea_partes_invertidas",
+      "descripcion": "El caso anterior con las partes en el otro orden: el mismo total.",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-especiales", "nombre": "Especiales", "productIds": ["p-latte"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-latte"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-latte",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 6000,
+          "cantidad": 2,
+          "capacidadCents": 5000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [],
+        "totalCents": 5000,
+        "piezas": [
+          { "parte": 0, "renglonId": "r1", "centavos": 5000 },
+          { "parte": 1, "renglonId": "r1", "centavos": 0 }
+        ]
+      }
+    },
+    {
+      "nombre": "parcial_cubre_mas_partes",
+      "descripcion": "Cafés, Especiales y Tés; el Latte está en Cafés y Especiales, el Americano sólo en Cafés, y no hay té: falta sólo la parte 2 (la voraz dejaba [1, 2]).",
+      "partes": [
+        { "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-latte", "p-americano"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-especiales", "nombre": "Especiales", "productIds": ["p-latte"] },
+        { "tipo": "CATEGORIA", "categoryId": "c-tes", "nombre": "Tés", "productIds": ["p-te"] }
+      ],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-latte",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 6000,
+          "cantidad": 1,
+          "capacidadCents": 6000,
+          "porPeso": false
+        },
+        {
+          "id": "r2",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4000,
+          "cantidad": 1,
+          "capacidadCents": 4000,
+          "porPeso": false
+        }
+      ],
+      "esperado": {
+        "faltantes": [2],
+        "totalCents": 10000,
+        "piezas": [
+          { "parte": 0, "renglonId": "r2", "centavos": 4000 },
+          { "parte": 1, "renglonId": "r1", "centavos": 6000 }
+        ]
+      }
+    },
+    {
+      "nombre": "primera_unidad_en_cero_no_cuenta",
+      "descripcion": "Un renglón de precio 0 con $20 de extras no cubre la parte: su primera unidad vale 0 (igual que hoy).",
+      "partes": [{ "tipo": "CATEGORIA", "categoryId": "c-cafes", "nombre": "Cafés", "productIds": ["p-americano"] }],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-americano",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 0,
+          "cantidad": 1,
+          "capacidadCents": 2000,
+          "porPeso": false
+        }
+      ],
+      "esperado": { "faltantes": [0], "totalCents": 0, "piezas": [] }
+    },
+    {
+      "nombre": "cortesia_y_peso_no_cuentan",
+      "descripcion": "Regresión: una cortesía (ya no cobra nada) y una línea por peso no cubren la parte.",
+      "partes": [{ "tipo": "PRODUCTO", "productId": "p-cafe", "nombre": "Café" }],
+      "renglones": [
+        {
+          "id": "r1",
+          "productId": "p-cafe",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4500,
+          "cantidad": 1,
+          "capacidadCents": 0,
+          "porPeso": false
+        },
+        {
+          "id": "r2",
+          "productId": "p-cafe",
+          "categoryIdActual": "c-cafes",
+          "unitPriceCents": 4500,
+          "cantidad": 1,
+          "capacidadCents": 4500,
+          "porPeso": true
+        }
+      ],
+      "esperado": { "faltantes": [0], "totalCents": 0, "piezas": [] }
+    }
+  ]
+}

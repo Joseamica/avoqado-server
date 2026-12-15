@@ -8681,6 +8681,11 @@ router.post('/kiosk/check-in-by-code', authenticateTokenMiddleware, kioskCheckIn
  *             required: [qrToken]
  *             properties:
  *               qrToken: { type: string }
+ *               acceptsComboRewards:
+ *                 type: boolean
+ *                 description: >
+ *                   La caja sabe canjear un premio combo (más de una parte). Sin la marca, los combos no viajan y
+ *                   pendingRewardsTotal cuenta sólo los compatibles; con ella, cada premio trae `version`.
  *     responses:
  *       200: { description: El cliente y su cartilla, o found:false }
  */
