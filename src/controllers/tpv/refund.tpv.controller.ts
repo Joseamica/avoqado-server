@@ -2,6 +2,8 @@ import { NextFunction, Request, Response } from 'express'
 import * as refundTpvService from '../../services/tpv/refund.tpv.service'
 import { permisoConcedidoDe } from '../../middlewares/permisoDeReembolso.middleware'
 import { esCantidadNoNegativaEnCentavos, esCantidadPositivaEnCentavos, vieneAusente } from '../../services/shared/devueltoDeUnCobro'
+import { llaveDelEnvio } from '../../services/tpv/reembolsoRechazadoConCaso'
+import { casoSiLaTerminalYaDevolvio, rechazoDirectoConCaso } from '../../middlewares/casoDelReembolsoRechazado.middleware'
 
 /**
  * Record a refund for an existing payment
@@ -53,13 +55,12 @@ export async function recordRefund(req: Request, res: Response, next: NextFuncti
     const userId = req.authContext!.userId
     const venueId: string = req.params.venueId
 
+    // hz:ac5a6c53:D1: la terminal pudo haber devuelto ya; antes de contestar se abre el caso si toca (misma forma de respuesta).
     if (!esCantidadPositivaEnCentavos(req.body.amount)) {
-      res.status(400).json({ success: false, message: 'amount debe ser un entero seguro positivo expresado en centavos' })
-      return
+      return rechazoDirectoConCaso(req, res, next, 'amount debe ser un entero seguro positivo expresado en centavos')
     }
     if (!vieneAusente(req.body.tipRefundCents) && !esCantidadNoNegativaEnCentavos(req.body.tipRefundCents)) {
-      res.status(400).json({ success: false, message: 'tipRefundCents debe ser un entero seguro no negativo expresado en centavos' })
-      return
+      return rechazoDirectoConCaso(req, res, next, 'tipRefundCents debe ser un entero seguro no negativo expresado en centavos')
     }
 
     // Extract refund data from request body
@@ -114,9 +115,8 @@ export async function recordRefund(req: Request, res: Response, next: NextFuncti
       // Se toma el primer valor NO EN BLANCO, no el primero no-nulo: `'' ?? header` devuelve
       // `''`, y como el servicio trata la cadena vacía como «ausente», una llave vacía en el
       // body TAPABA silenciosamente una buena en el header.
-      idempotencyKey: [req.body.idempotencyKey, req.header('Idempotency-Key')].find(
-        (v): v is string => typeof v === 'string' && v.trim() !== '',
-      ),
+      // hz:ac5a6c53:D1: la misma elección que usa el caso del rechazo (`llaveDelEnvio`), para que su llave coincida.
+      idempotencyKey: llaveDelEnvio(req.body, req.header('Idempotency-Key')),
     }
 
     // Call service to record the refund
@@ -129,6 +129,7 @@ export async function recordRefund(req: Request, res: Response, next: NextFuncti
       message: 'Refund recorded successfully',
     })
   } catch (error) {
-    next(error)
+    // hz:ac5a6c53:D1: todo rechazo definitivo del servicio (que no sea de saldo) abre su caso si la terminal ya devolvió.
+    await casoSiLaTerminalYaDevolvio(error, req, res, next)
   }
 }

@@ -11,8 +11,8 @@ gateKind: FEATURE
 money: true
 versionMin: 2.22.2
 sourceRepo: avoqado-android
-sourceRef: 7df5ea3daa28f5a8ff18c1fa72e2bd873becf959
-deviceTested: 2026-11-25
+sourceRef: e5cbb364133d632f0b27b42e9230fcc988883080
+deviceTested: 2026-12-15
 keywords:
   - aplicar premio de sellos
   - canjear premio de lealtad
@@ -46,7 +46,7 @@ Es en *Cobrar*, con la venta en el carrito. El cliente enseña la tarjeta digita
 - Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.», el premio ya no se cambia en esa venta.
 - Si al escanear sale «Tarjeta no encontrada» («Esa tarjeta no es de un cliente de este negocio. Puedes elegir al cliente a mano desde el carrito.»), la tarjeta es de otro negocio o ya no sirve: toca *Entendido* y elige al cliente desde el carrito (*Agregar cliente*, o *Cambiar cliente* si ya hay uno). Si sale «No se pudo leer la tarjeta», vuelve a escanearla o elígelo desde el carrito. Ninguno de los dos ofrece crear un producto: no des de alta el código de una tarjeta como producto.
 - Si al cobrar sale «Revisa el premio», el premio no quedó como lo anunció el carrito: revisa el total antes de entregar.
-- Combo (app más nueva, un solo pago: *Dividir cuenta* en gris): si falta una parte y la venta ya trae otra (sin promoción, y no si falta 1 de una categoría de más de 500 productos), *Usar sin …* regala lo que está y gasta el premio. Tarjeta rechazada: *Reintentar* con otra, o *Cancelar* y reescanear para efectivo; con *Salir* el premio regresa solo si no se cobró.
+- Combo (app más nueva, un solo pago: *Dividir cuenta* en gris): el primer *Cobrar* sólo calcula el premio y el segundo abre el cobro; si falta una parte y la venta ya trae otra, *Usar sin …* regala lo que está y gasta el premio. Tarjeta rechazada: *Reintentar* con otra, o *Cancelar* y reescanear para efectivo; con *Salir* el premio regresa solo si no se cobró.
 
 ## Sin internet
 
