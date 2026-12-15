@@ -7,7 +7,7 @@ task: crear-o-editar-servicio
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 7e612e96d03ddadf8b5ccb60954f98f8a3026584
+sourceRef: 95b73d1d01375819485465d028180161244967c1
 keywords:
   - crear servicio
   - agregar clase

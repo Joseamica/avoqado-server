@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 7e612e96d03ddadf8b5ccb60954f98f8a3026584
+sourceRef: 95b73d1d01375819485465d028180161244967c1
 keywords:
   - crear paquete de clases
   - paquete de créditos
@@ -62,7 +62,7 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 
 ## Problemas frecuentes
 
-- En la lista sale «No se vende» junto al paquete: uno de sus productos, servicios o clases no acepta paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo, pero no lo puede usar en esa clase mientras siga apagado.
+- En la lista sale «No se vende» junto al paquete: uno de sus productos, servicios o clases no acepta paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo, pero no lo puede usar en esa clase mientras siga apagado.
 - En la lista sale «Sólo en caja» junto al paquete: uno de sus servicios o clases no está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuál; para venderlo en línea, vuelve a marcarlo como *Disponible* en el menú.
 - Los íconos del destacado salen apagados y abajo dice «Escribe primero la etiqueta»: escribe la *Etiqueta (opcional)* y se prenden.
 - Debajo del campo sale lo que falta: «El nombre es requerido», «El precio es requerido» o «El producto es requerido».
