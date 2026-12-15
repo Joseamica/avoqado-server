@@ -1,0 +1,206 @@
+{
+  "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "6a9df60de349fa38d6cdb2976b324b5ab4f939a0",
+  "version": "develop (rama feat/aviso-productos-sin-clave-sat)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1275,
+      "cita": "title: t('sidebar:facturacionMenu.title', { defaultValue: 'Facturación' }),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 40,
+      "cita": "\"title\": \"Facturación\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 991,
+      "cita": "title: t('sidebar:facturacionMenu.invoices'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 41,
+      "cita": "\"invoices\": \"Facturas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 488,
+      "cita": "<ProductosSinClaveAviso"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Cfdi/components/ProductosSinClaveAviso.tsx",
+      "linea": 58,
+      "cita": "<p>{t('list.productosSinClave.aviso', { count: datos.total })}</p>"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 23,
+      "cita": "\"aviso\": \"{{count}} productos de tu menú salen con la clave genérica del SAT «01010101 · No existe en el catálogo» en la factura de un cliente. Si lo que vendes sí está en el catálogo del SAT, ponles su clave. La factura global siempre usa la genérica.\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Cfdi/components/ProductosSinClaveAviso.tsx",
+      "linea": 66,
+      "cita": "`${basePath}/menumaker/categories/${c.id}`,"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 25,
+      "cita": "\"categorias\": \"Con una sola clave en su categoría:\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Categories/categoryId.tsx",
+      "linea": 433,
+      "cita": "<p className=\"text-sm font-semibold\">{tCfdi('satKeys.sectionTitle')}</p>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 514,
+      "cita": "\"sectionTitle\": \"Datos fiscales (CFDI)\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Categories/categoryId.tsx",
+      "linea": 439,
+      "cita": "<Label className=\"text-sm font-medium\">{tCfdi('satKeys.defaultProductKey')}</Label>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 520,
+      "cita": "\"defaultProductKey\": \"Clave de producto SAT por defecto\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Categories/categoryId.tsx",
+      "linea": 408,
+      "cita": "{saveCategory.isPending ? t('categoryDetail.buttons.saving') : t('categoryDetail.buttons.save')}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Menu/Categories/categoryId.tsx",
+      "linea": 110,
+      "cita": "title: t('categoryDetail.toasts.saved'),"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 152,
+      "cita": "\"saved\": \"Categoría guardada\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/hooks/use-cfdi.ts",
+      "linea": 282,
+      "cita": "subscribeToGuardados(() => {"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Cfdi/components/ProductosSinClaveAviso.tsx",
+      "linea": 76,
+      "cita": "{t('list.productosSinClave.enSuFicha', { count: ficha.total })}{' '}"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 29,
+      "cita": "\"enSuFicha\": \"{{count}} la tienen escrita en su propia ficha y ésa gana a la de la categoría; cámbiala en la ficha de cada uno (si es una variante, como una talla, en la de su familia):\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/Inventory/components/ProductWizardDialog.tsx",
+      "linea": 2738,
+      "cita": "<Label className=\"text-sm font-medium\">{tCfdi('satKeys.productKey')}</Label>"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 517,
+      "cita": "\"productKey\": \"Clave de producto SAT\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "cfdi:view",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 743
+    },
+    {
+      "permiso": "menu:read",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 490
+    },
+    {
+      "permiso": "menu:update",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 490
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "CFDI",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 227
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Sin permiso para editar el menú: el aviso no trae ligas y pide que lo haga quien administra el menú",
+      "archivo": "src/pages/Cfdi/components/ProductosSinClaveAviso.tsx",
+      "linea": 86
+    },
+    {
+      "ruta": "«Pídele a quien administra el menú que la ponga.»",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 28
+    },
+    {
+      "ruta": "Si el conteo falla, el aviso no sale",
+      "archivo": "src/pages/Cfdi/CfdiList.tsx",
+      "linea": 487
+    },
+    {
+      "ruta": "La factura global siempre usa la clave genérica",
+      "archivo": "src/locales/es/cfdi.json",
+      "linea": 23
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "http://localhost:3061 (rama fix/claves-sat-sin-clave, copia de la base av-db-25-claves-sat) detrás de un proxy lento",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-12-14-claves-sat-por-giro/fotos/productos-con-clave-generica-del-sat/1.png",
+      "docs/audit/2026-12-14-claves-sat-por-giro/fotos/productos-con-clave-generica-del-sat/2.png",
+      "docs/audit/2026-12-14-claves-sat-por-giro/fotos/productos-con-clave-generica-del-sat/3.png"
+    ],
+    "filasCreadas": [
+      "MenuCategory Pizzas y Entradas de Avoqado Full (copia av-db-25-claves-sat): satProductKeyDefault = 90101700, puesta desde la ficha de la categoría"
+    ],
+    "nota": "Avoqado Full (Premium, giro cambiado a CAFE en la copia), OWNER del seed. Paso 1: el aviso decía 14 productos, con Pizzas (4), Entradas (4) y Postres (4), y 2 con la clave en su ficha (foto 1). Pasos 2-4: Entradas (4) → Clave de producto SAT por defecto 90101700 → Guardar y, con «Guardando...», la flecha: con el guardado retrasado 4 s en el proxy, Facturación contó antes del guardado y enseñó 10 (foto 2); al terminar el guardado volvió a contar solo y bajó a 6 (foto 3), como dice Problemas frecuentes. Paso 5: el aviso lista Churros con Chocolate y Flan Napolitano como «en su propia ficha» (fotos 1 y 3)."
+  },
+  "codex": {
+    "lote": 19,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
