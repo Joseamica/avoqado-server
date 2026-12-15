@@ -337,11 +337,8 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
     logger.warn('[CREDIT PACK] No se pudo calcular packsAtLimit', { venueId, customerId, error: (err as Error).message })
     return null
   })
-  return {
-    customer,
-    purchases: purchases.filter(p => p.itemBalances.length > 0),
-    ...(packsAtLimit ? { packsAtLimit } : { packsAtLimitUnknown: true }),
-  }
+  const maximo: { packsAtLimit?: string[]; packsAtLimitUnknown?: true } = packsAtLimit ? { packsAtLimit } : { packsAtLimitUnknown: true }
+  return { customer, purchases: purchases.filter(p => p.itemBalances.length > 0), ...maximo }
 }
 
 // ponytail: un negocio con más paquetes con máximo que esto no los revisa: contesta «sin revisar» y la ficha no los vende
