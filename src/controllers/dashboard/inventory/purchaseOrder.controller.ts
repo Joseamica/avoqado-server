@@ -293,6 +293,17 @@ export async function cancelPurchaseOrder(req: Request, res: Response, next: Nex
   }
 }
 
+/** «Cerrar lo que falta» (hz:5e629f81:D1): vista previa con `dryRun`, o el cierre. */
+export async function cerrarLoQueFalta(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueId, purchaseOrderId } = req.params
+    const data = await purchaseOrderService.cerrarLoQueFalta(venueId, purchaseOrderId, req.body, req.authContext?.userId)
+    res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
 /**
  * Get purchase order statistics
  */

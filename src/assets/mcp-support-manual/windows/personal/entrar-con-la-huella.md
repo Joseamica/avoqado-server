@@ -7,7 +7,7 @@ task: entrar-con-la-huella
 requiredPermissions: []
 versionMin: 2.25.75
 sourceRepo: avoqado-android
-sourceRef: 8a85b302f31f015596f1c4bd2c21a5a3aaa6a93b
+sourceRef: 1a36b66083d7d69e2942bf0cb1d0202f13253f9e
 keywords:
   - entrar con la huella
   - entrar con el dedo
@@ -41,11 +41,11 @@ Ahí, donde la caja pide tu PIN, arriba del teclado dice «Pon tu dedo o escribe
 ## Problemas frecuentes
 
 - «Me pide mi PIN la primera vez en otra caja» o «aunque me acabo de registrar»: es normal. Cada caja pide tu PIN una sola vez («Primera vez…»), también la caja donde te registraron. Después ya no.
-- «No me reconoce la huella»: usa el mismo dedo que registraste, plano y centrado. Tras 3 intentos fallidos seguidos dice «Escribe tu PIN» y por 30 segundos no lee el dedo: entra con tu PIN. Si nunca te reconoce, que un gerente quite tu huella y la registre otra vez.
-- «No pude usar tu huella: escribe tu PIN»: cambiaron tu PIN o quitaron tu huella. Escribe tu PIN de ahora. Si tu huella sigue registrada, la próxima vez la caja te pide tu PIN una vez más («Primera vez…») y luego el dedo vuelve a entrar; si te la quitaron, pide que te la registren otra vez.
+- «No me reconoce la huella»: usa el mismo dedo que registraste, plano y centrado. Tras 3 intentos fallidos seguidos dice «No reconocí tu huella. Escribe tu PIN (el dedo vuelve en 30 s)» y por 30 segundos no lee el dedo: entra con tu PIN. Si nunca te reconoce, que un gerente quite tu huella y la registre otra vez.
+- «No pude usar tu huella: escribe tu PIN»: cambiaron tu PIN o quitaron tu huella. Escribe tu PIN de ahora. Si tu huella sigue registrada, la próxima vez la caja te pide tu PIN una vez más («Tu PIN cambió: escríbelo una vez») y luego el dedo vuelve a entrar; si te la quitaron, pide que te la registren otra vez.
 - «La caja no muestra lo del dedo» (sólo sale el teclado): en esa caja falta activar el lector (*Ajustes* › *Lector de huellas* › *Activar en esta caja*), el lector no dice «Conectado» o nadie de la sucursal tiene huella todavía.
 - «Me registraron en otra caja y aquí no me reconoce»: con internet, esta caja se entera en un minuto; vuelve a poner el dedo. Sin internet, entra con tu PIN.
-- Si con el dedo de un encargado sale «Ese código tampoco tiene este permiso», su puesto no puede autorizar eso: que lo haga otro encargado.
+- Si con el dedo de un encargado sale «Ese código no autoriza «…»» (con la acción que se quería autorizar; en versiones anteriores, «Ese código tampoco tiene este permiso»), su puesto no puede autorizar eso: que lo haga otro encargado.
 
 ## Sin internet
 

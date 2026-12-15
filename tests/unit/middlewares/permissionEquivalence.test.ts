@@ -20,7 +20,13 @@ jest.mock('@/config/logger', () => ({
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
-import { marcarPermiso, PERMISO_VER_ESPERADO, tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import {
+  checkTodosLosPermisos,
+  marcarPermiso,
+  permisosEnElVenue,
+  PERMISO_VER_ESPERADO,
+  tienePermisoEnVenue,
+} from '@/middlewares/permissionFlag.middleware'
 import { prismaMock } from '../../__helpers__/setup'
 
 const VENUE = 'venue-1'
@@ -150,5 +156,53 @@ describe('tienePermisoEnVenue responde lo mismo que checkPermission', () => {
     const req = pedido()
     req.authContext = undefined
     await expect(tienePermisoEnVenue(req, PERMISO_VER_ESPERADO)).resolves.toBe(false)
+  })
+})
+
+/**
+ * hz:a3cf9914:D31 (Codex r2 #1): «los dos permisos» (el portal de Stripe de la tarjeta del plan) se leen JUNTOS, de una sola consulta
+ * del puesto, y cada uno contesta lo mismo que `tienePermisoEnVenue`. Sin PIN de gerente.
+ */
+describe('permisosEnElVenue y checkTodosLosPermisos', () => {
+  const DOS = ['billing:subscriptions:manage', 'billing:payment-methods:manage']
+
+  it('una sola lectura del puesto para los dos, y cada uno igual que tienePermisoEnVenue', async () => {
+    const caso: Caso = { nombre: '', rol: 'MANAGER', custom: ['billing:subscriptions:manage'], esperado: false }
+    armar(caso)
+    const juntos = await permisosEnElVenue(pedido(), VENUE, DOS)
+    expect((prismaMock as any).venueRolePermission.findUnique).toHaveBeenCalledTimes(1)
+    for (const p of DOS) {
+      armar(caso)
+      expect(juntos[p]).toBe(await tienePermisoEnVenue(pedido(), p))
+    }
+  })
+
+  it.each([
+    ['OWNER de fábrica pasa', { rol: 'OWNER' }, true],
+    ['SUPERADMIN pasa', { rol: 'CASHIER', esSuperadmin: true }, true],
+    ['MANAGER sin los dos no pasa', { rol: 'MANAGER' }, false],
+    ['sin acceso a la sucursal no pasa', { rol: null }, false],
+  ])('%s', async (_n, c, pasa) => {
+    armar({ nombre: '', esperado: pasa, ...(c as any) })
+    let siguio = false
+    let error: any
+    await checkTodosLosPermisos(DOS, 'Mensaje en español')(pedido(), {} as any, (e?: unknown) => {
+      if (e) error = e
+      else siguio = true
+    })
+    expect(siguio).toBe(pasa)
+    if (!pasa) {
+      expect(error?.statusCode).toBe(403)
+      expect(error?.message).toBe('Mensaje en español')
+    }
+  })
+
+  it('🔴 no gasta un PIN de gerente: con X-Permission-Override y sin los permisos, igual 403', async () => {
+    armar({ nombre: '', rol: 'MANAGER', esperado: false })
+    const req = pedido()
+    req.headers['x-permission-override'] = 'token-de-otro-gerente'
+    let error: any
+    await checkTodosLosPermisos(DOS, 'Mensaje')(req, {} as any, (e?: unknown) => (error = e))
+    expect(error?.statusCode).toBe(403)
   })
 })

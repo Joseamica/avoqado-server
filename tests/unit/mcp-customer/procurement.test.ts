@@ -176,6 +176,9 @@ describe('purchase_order_detail (read, PREMIUM-gated)', () => {
       baseUnitsPerPurchaseUnit: null,
       quantityOrdered: 50,
       quantityReceived: 20,
+      // nunca se cerró con «Cerrar lo que falta» (hz:5e629f81:D1)
+      quantityOrderedOriginal: null,
+      quantityClosed: 0,
       receiveStatus: 'PARTIAL',
       unitPrice: 20,
       total: 1000,
