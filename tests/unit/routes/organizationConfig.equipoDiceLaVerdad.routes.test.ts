@@ -158,7 +158,8 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
 
       const venues = res.body.data[0].venues
       expect(venues).toHaveLength(2)
-      expect(venues[0]).toMatchObject({ id: VENUE_A, name: 'BAE CANDILES', role: 'WAITER', active: true, pin: '1292' })
+      // El número ya no viaja en la lista: sólo si hay PIN (hz:4f44541a:D2). Se ve con «Mostrar».
+      expect(venues[0]).toMatchObject({ id: VENUE_A, name: 'BAE CANDILES', role: 'WAITER', active: true, pin: '••••' })
       expect(venues[1]).toMatchObject({ id: VENUE_B, active: false, pin: null })
     })
 
