@@ -23,7 +23,8 @@ import { recalcularRecetasDeInsumosSinEsperar } from '@/services/dashboard/costR
 import { costoPromedioAlEntrar, crearLoteEnTx, pagarDeudaAlEntrar } from '@/services/dashboard/fifoBatch.service'
 import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '@/services/inventory/decimalesDelCosto'
 import { destinoDeLoDevuelto } from '@/services/inventory/destinoDeLoDevuelto'
-import { centavos, importeInicial, interruptorDeLotes, repartirEntrada } from '@/services/inventory/importeDelLote'
+import { centavos, importeInicial, repartirEntrada } from '@/services/inventory/importeDelLote'
+import { modoDeLotesEnTx } from '@/services/inventory/modoDeLotes'
 import { NO_REPONER } from '@/services/inventory/inventoryPosting.service'
 import { renglonesQueSeReponen } from '@/services/inventory/reponerLoQueFalta'
 import logger from '@/config/logger'
@@ -188,14 +189,12 @@ export async function reverseSalePosting(params: {
   staffId?: string | null
 }): Promise<ReverseResult> {
   const { venueId, orderId } = params
-  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del interruptor por operación, también a través de los reintentos.
-  const { prendido } = interruptorDeLotes()
 
   try {
     // Repite la transacción COMPLETA si Postgres la elige como víctima de un bloqueo mutuo (40P01): todo lo suyo se deshizo.
     // Prendido, el cuerpo devuelve también los insumos cuyo costo cambió: sus recetas se recalculan DESPUÉS de confirmar.
     const { insumosConCostoNuevo = [], ...resultado } = await withDeadlockRetry(
-      tx => reverseSalePostingEnTx(tx, params, prendido),
+      tx => reverseSalePostingEnTx(tx, params),
       // 15 s: el primer paso ESPERA el candado del vale, que un descuento en curso tiene mientras escribe. Con los 5 s por omisión
       // la devolución vencía esperando, se deshacía entera y quien cancela se tragaba el error: la venta cancelada quedaba
       // descontada (hz:a66e7173:D1, nota de 7dc9092c). No lo cubre todo: una receta puede tener el vale hasta 15 s por intento, y
@@ -226,14 +225,15 @@ export async function reverseSalePosting(params: {
 /**
  * El cuerpo de `reverseSalePosting` en la transacción de quien llama. hz:fa9494ad:D14: «Deshacer llegada» anula en UNA transacción el
  * anticipo aplicado y la cuenta que la llegada ya descontó (la cuenta nunca se consumió: es una cancelación, no un reembolso). Quien
- * llama ya leyó el interruptor una vez y, si devuelve `insumosConCostoNuevo`, recalcula sus recetas DESPUÉS de confirmar.
+ * llama, si devuelve `insumosConCostoNuevo`, recalcula sus recetas DESPUÉS de confirmar.
  */
 export async function reverseSalePostingEnTx(
   tx: Prisma.TransactionClient,
   params: { venueId: string; orderId: string; reason: string; staffId?: string | null },
-  prendido: boolean,
 ): Promise<ReverseResult & { insumosConCostoNuevo?: string[] }> {
   const { venueId, orderId, reason, staffId } = params
+  // Lotes con importe (hz:77bc0e80:D41): UNA lectura del modo por intento.
+  const { prendido } = await modoDeLotesEnTx(tx)
   // 🔴 1. El candado del vale SALE, PRIMERO y dentro de la transacción (hz:a66e7173:D1). Cada descuento de la venta
   // bloquea esta misma fila con su cerca (`assertPostingFence`) mientras escribe: aquí se espera a que termine el que
   // esté en curso, y lo que se lee después ya trae todo lo que descontó. Antes se leía FUERA de la transacción: con la
@@ -455,6 +455,9 @@ export async function reverseSalePostingEnTx(
       where: { id: d.batchId! },
       data: {
         remainingQuantity: { increment: d.cantidad },
+        // Prendido, la cantidad nunca se mueve sin nombrar el importe (la base lo rechaza, F1b): aquí el que ya tenía; lo que suma
+        // se sabe abajo, con el insumo bloqueado.
+        ...(prendido ? { remainingValue: importeGuardado(lote) } : {}),
         ...(caducaAhora ? { status: BatchStatus.EXPIRED, depletedAt: null } : {}),
       },
     })

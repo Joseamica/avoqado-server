@@ -147,7 +147,7 @@ describe('D14 · deshacer la llegada con el anticipo pagado en línea', () => {
       }),
     )
     expect(enqueueRefundPaymentEffectsInTx).toHaveBeenCalledWith(tx, 'ref-ant', 'pay-ant')
-    expect(reverseSalePostingEnTx).toHaveBeenCalledWith(tx, expect.objectContaining({ venueId: 'venue-1', orderId: 'ord-1' }), false)
+    expect(reverseSalePostingEnTx).toHaveBeenCalledWith(tx, expect.objectContaining({ venueId: 'venue-1', orderId: 'ord-1' }))
     expect(tx.order.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'ord-1', venueId: 'venue-1' },

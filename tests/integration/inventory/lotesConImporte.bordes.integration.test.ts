@@ -10,6 +10,7 @@
  * agrega (prendido desde $999,999.995; apagado, $1,000,000 como hoy) y R12 en el alta.
  */
 import { randomUUID } from 'node:crypto'
+
 import {
   BatchStatus,
   FeatureCategory,
@@ -28,15 +29,15 @@ import prisma from '@/utils/prismaClient'
 import { adjustStock, createRawMaterial } from '@/services/dashboard/rawMaterial.service'
 import { receivePurchaseOrder, updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
 import { receiveStock } from '@/services/mobile/purchase-order.mobile.service'
-import { createStockCount, updateStockCount } from '@/services/mobile/inventory.mobile.service'
+import { confirmStockCount, createStockCount, updateStockCount } from '@/services/mobile/inventory.mobile.service'
 import {
   createInterVenueTransfer,
   dispatchInterVenueTransfer,
   receiveInterVenueTransfer,
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
-import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
 import type { CreateRawMaterialDto, UpdatePurchaseOrderItemStatusDto } from '@/schemas/dashboard/inventory.schema'
+import { ponerModoDeLotes, sembrarDeAntesDeLaCarga } from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(60_000)
 
@@ -79,7 +80,7 @@ describe('lotes con importe · los bordes (T10)', () => {
     })
   })
 
-  afterEach(() => fijarInterruptorDeLotes(null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     // Sin ids no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
@@ -123,20 +124,23 @@ describe('lotes con importe · los bordes (T10)', () => {
     ).id
   }
 
+  /** Sin importe, como los de antes de la carga. */
   async function lote(v: string, rm: string, q: string, costo: string) {
-    await prisma.stockBatch.create({
-      data: {
-        rawMaterialId: rm,
-        venueId: v,
-        batchNumber: `L-${tag()}`,
-        initialQuantity: N(q),
-        remainingQuantity: N(q),
-        unit: Unit.KILOGRAM,
-        costPerUnit: N(costo),
-        receivedDate: new Date(Date.now() - DIA),
-        status: BatchStatus.ACTIVE,
-      },
-    })
+    await sembrarDeAntesDeLaCarga(() =>
+      prisma.stockBatch.create({
+        data: {
+          rawMaterialId: rm,
+          venueId: v,
+          batchNumber: `L-${tag()}`,
+          initialQuantity: N(q),
+          remainingQuantity: N(q),
+          unit: Unit.KILOGRAM,
+          costPerUnit: N(costo),
+          receivedDate: new Date(Date.now() - DIA),
+          status: BatchStatus.ACTIVE,
+        },
+      }),
+    )
   }
 
   /** Lo que el caso no debe mover cuando rechaza: existencia, lotes y movimientos de los insumos. */
@@ -183,7 +187,7 @@ describe('lotes con importe · los bordes (T10)', () => {
   // ── t9: el traslado ──────────────────────────────────────────────────────
 
   describe.each(twins)('el traslado · %s', (_n, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
     async function despachado(q: string) {
       const origen = await insumo(origenVenue, q, '10')
@@ -278,7 +282,7 @@ describe('lotes con importe · los bordes (T10)', () => {
   // ── Codex r1 #5 (A4): prendido, la diferencia se calcula y se guarda con la cantidad de 3 decimales (I4) ─────────────────────
 
   it('prendido: 0.200 kg despachados por $100.01; diferencia 0.09999999999999998 y recibir 0.100 ⇒ Σ = $100.01 exacto', async () => {
-    fijarInterruptorDeLotes(new Date())
+    await ponerModoDeLotes(new Date())
     const origen = await insumo(origenVenue, '0.2', '500.05')
     await prisma.stockBatch.create({
       data: {
@@ -365,7 +369,7 @@ describe('lotes con importe · los bordes (T10)', () => {
       const t = await despachado('2')
       const cuerpo = { idempotencyKey: randomUUID(), items: [{ itemId: t.itemId, quantity: '1.0004' }] }
       expect(await errorDe(receiveInterVenueTransfer(venueId, t.id, cuerpo, staffId))).toBeNull()
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
       const antes = await foto([t.origen, t.destino])
       expect(await errorDe(receiveInterVenueTransfer(venueId, t.id, cuerpo, staffId))).toBeNull()
       expect(await foto([t.origen, t.destino])).toEqual(antes)
@@ -388,7 +392,7 @@ describe('lotes con importe · los bordes (T10)', () => {
         items: [{ itemId: t.itemId, quantity: '1.0004', reason: InterVenueTransferVarianceReason.LOST_IN_TRANSIT }],
       }
       expect(await errorDe(resolveInterVenueTransferVariance(venueId, t.id, cuerpo, staffId))).toBeNull()
-      fijarInterruptorDeLotes(new Date())
+      await ponerModoDeLotes(new Date())
       expect(await errorDe(resolveInterVenueTransferVariance(venueId, t.id, cuerpo, staffId))).toBeNull()
       expect(await prisma.interVenueTransferVarianceLine.count({ where: { itemId: t.itemId } })).toBe(1)
       // Una diferencia NUEVA de 1.0004 prendida sigue con su 400, sin escribir.
@@ -404,7 +408,7 @@ describe('lotes con importe · los bordes (T10)', () => {
   // ── el ajuste y su tope ──────────────────────────────────────────────────
 
   describe.each(twins)('el ajuste · %s', (_n, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
     const ajustar = (rm: string, quantity: number) =>
       adjustStock(venueId, rm, { quantity, type: RawMaterialMovementType.ADJUSTMENT, reason: 'prueba T10' }, staffId)
 
@@ -463,7 +467,7 @@ describe('lotes con importe · los bordes (T10)', () => {
   // ── el alta con existencia (R12) ─────────────────────────────────────────
 
   describe.each(twins)('el alta con existencia · %s', (_n, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
     const alta = (sku: string, currentStock: number, costPerUnit: number) => {
       const data: CreateRawMaterialDto = {
         name: `Alta ${sku}`,
@@ -520,24 +524,49 @@ describe('lotes con importe · los bordes (T10)', () => {
   // ── el conteo del POS ────────────────────────────────────────────────────
 
   describe.each(twins)('el conteo del POS · %s', (_n, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
-    it('contar 1.0004 — apagado guarda 1.000; prendido 400 y la línea no cambia', async () => {
+    it('contar 1.0004 — guarda 1.000, apagado y prendido; el mismo envío repetido contesta «ya aplicado»', async () => {
       const rm = await insumo(venueId, '3', '10')
       const conteo = await createStockCount(venueId, staffId, 'CYCLE', [], true, [rm])
       const linea = conteo.items[0].id
       const { revision } = await prisma.stockCount.findUniqueOrThrow({ where: { id: conteo.id }, select: { revision: true } })
-      const e = await errorDe(updateStockCount(conteo.id, venueId, [{ id: linea, counted: 1.0004 }], undefined, revision))
+      const numeroDelEnvio = `c${randomUUID().replace(/-/g, '').slice(0, 24)}`
+      const envio = () => updateStockCount(conteo.id, venueId, [{ id: linea, counted: 1.0004 }], undefined, revision, numeroDelEnvio, 1)
+      const primera = await envio()
       const despues = await prisma.stockCountItem.findUniqueOrThrow({ where: { id: linea } })
-      const r2 = (await prisma.stockCount.findUniqueOrThrow({ where: { id: conteo.id }, select: { revision: true } })).revision
-      if (prendido) {
-        expect(e).toMatchObject({ statusCode: 400, message: expect.stringMatching(PRECISION) })
-        expect([txt(despues.counted), despues.countedAt, r2]).toEqual(['0', null, revision])
-      } else {
-        expect(e).toBeNull()
-        expect(txt(despues.counted)).toBe('1')
-      }
+      expect(txt(despues.counted)).toBe('1')
+      expect(await envio()).toEqual(primera)
       expect(await saldo(rm)).toBe('3')
+    })
+
+    it('🔴 contar 1.0004 y confirmar: el saldo queda en 1.000 y el lote cuadra (prendido, con su importe)', async () => {
+      const rm = await insumo(venueId, '3', '10')
+      const lote = await prisma.stockBatch.create({
+        data: {
+          rawMaterialId: rm,
+          venueId,
+          batchNumber: `L-${tag()}`,
+          initialQuantity: N(3),
+          remainingQuantity: N(3),
+          unit: Unit.KILOGRAM,
+          costPerUnit: N(10),
+          receivedDate: new Date(),
+          status: BatchStatus.ACTIVE,
+          ...(prendido ? { remainingValue: N(30) } : {}),
+        },
+        select: { id: true },
+      })
+      const conteo = await createStockCount(venueId, staffId, 'CYCLE', [], true, [rm])
+      await updateStockCount(conteo.id, venueId, [{ id: conteo.items[0].id, counted: 1.0004 }])
+      await confirmStockCount(conteo.id, venueId, staffId)
+      expect(await saldo(rm)).toBe('1')
+      const despues = await prisma.stockBatch.findUniqueOrThrow({
+        where: { id: lote.id },
+        omit: { remainingValue: false },
+      })
+      expect(txt(despues.remainingQuantity)).toBe('1')
+      expect(despues.remainingValue === null ? null : txt(despues.remainingValue)).toBe(prendido ? '10' : null)
     })
 
     {
@@ -565,7 +594,7 @@ describe('lotes con importe · los bordes (T10)', () => {
   // ── la recepción de compra sin «vi» ──────────────────────────────────────
 
   describe.each(twins)('la recepción de compra · %s', (_n, prendido) => {
-    beforeEach(() => fijarInterruptorDeLotes(prendido ? new Date() : null))
+    beforeEach(() => ponerModoDeLotes(prendido ? new Date() : null))
 
     async function orden(precio = '10') {
       const rm = await insumo(venueId, '0', precio)
@@ -645,9 +674,9 @@ describe('lotes con importe · los bordes (T10)', () => {
       '%s, Codex r1 #5: tras 1 kg apagado, otra entrega de 1 − 0.9 kg a $500.05 — prendido el lote nuevo vale $50.01',
       async (_c, recibir) => {
         const o = await orden('500.05')
-        fijarInterruptorDeLotes(null)
+        await ponerModoDeLotes(null)
         expect(await errorDe(recibir(o, 1, 1))).toBeNull()
-        fijarInterruptorDeLotes(prendido ? new Date() : null)
+        await ponerModoDeLotes(prendido ? new Date() : null)
         expect(await errorDe(recibir(o, UN_DECIMO_EN_JS, 1.2 - 0.1))).toBeNull()
         const { cantidad, valor } = await importeDelLote(o.rm)
         expect([cantidad, valor]).toEqual(prendido ? ['0.1', '50.01'] : ['0.1', null])
