@@ -778,6 +778,8 @@ export interface OrderDetailResponse {
     processedBy: string | null
     /** 1b Q28 (aditivo): el cobro es saldo de tarjeta de regalo (las apps lo nombran «Tarjeta de regalo»). */
     esSaldoDeTarjeta?: boolean
+    /** hz:89bb2e77:D1 (aditivo): el nombre de la forma de pago del negocio («Vales»), como en Ventas; null = basta con `method`. */
+    tenderLabel?: string | null
   }>
   /**
    * Promociones vendidas en esta cuenta — ADITIVO (2026-08-18).
@@ -847,6 +849,14 @@ function cobrosConSaldoVivos(
   if (orden.status === 'CANCELLED') return 0
   return pagos.filter(p => p.status === 'COMPLETED' && p.type !== 'REFUND' && isGiftCardTenderKind(p.tenderType?.systemKind)).length
 }
+
+/**
+ * hz:89bb2e77:D1: cómo se llama la forma de pago en el ticket del cliente. Manda el nombre del catálogo. Sin catálogo, el POS guarda la
+ * tarjeta de otra terminal como `OTHER` con este `externalSource`: sale con el texto de su botón. Cualquier otro `externalSource` es texto
+ * interno («Conciliación turno noche») o un código (`UBER_EATS`, `DASHBOARD_MANUAL`) y no va al papel (Codex r6 #2).
+ */
+const nombreDelPago = (p: { method: string; tenderLabel?: string | null; externalSource?: string | null }): string | null =>
+  p.tenderLabel?.trim() || (p.method === 'OTHER' && p.externalSource === 'Tarjeta (terminal externa)' ? 'Tarjeta (otra terminal)' : null)
 
 /** hz:fa9494ad:D14: ¿el pago es el anticipo «Pagado en línea» de la reserva (o su reverso de «Deshacer llegada»)? */
 const esAnticipoEnLinea = (p: { tenderType?: { systemKind: string | null } | null }): boolean =>
@@ -3510,6 +3520,9 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
           reopenedTipAmount: true,
           // 1b Q27/Q28: qué cobro es saldo de tarjeta.
           tenderType: { select: { systemKind: true } },
+          // hz:89bb2e77:D1: el nombre de la forma de pago, para el ticket final.
+          tenderLabel: true,
+          externalSource: true,
           // Rappi 2b: lo cobrado por cuenta de Rappi (sólo alimenta `deliveryCashBreakdown`; no se serializa en `payments[]`).
           thirdPartyCashAmount: true,
           processedBy: {
@@ -3663,6 +3676,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       createdAt: p.createdAt,
       processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
       esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+      tenderLabel: nombreDelPago(p),
     })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
