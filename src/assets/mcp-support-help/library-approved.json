@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T08:44:42.048Z",
-  "approvedHash": "59a0e4d565a597f233f62296e33a9b1571dc14799a00dd713b621a9d5301cd52",
+  "approvedAt": "2026-12-15T09:04:22.479Z",
+  "approvedHash": "2ded051641d3dd56a16d4e3367dd63715f4ffa0e3f8f10d128e0543b88f48129",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -132,7 +132,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "a4292fa96f9ce5b5e9673c82eb26868903c99ffbfda9805e15192bf27a64350e",
+      "sha256": "13579a164d1a40976084e705b345ee4f13004528f96253fa56c41bdf5ccffd46",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -483,7 +483,7 @@
       ]
     },
     "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "564cb850fec583b5310c9f5ffc5ac09a4be8b4f34ffa36a5c78f58b18af0cc17",
+      "sha256": "db2d54c0e46e07c81a4b632bb6a13d0b55db9a9c14c27dc94eed2606052084ba",
       "requiredPermissions": [
         "giftCards:read"
       ]
@@ -1698,7 +1698,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "df2301590ad7f07eff4e08506f16440fe07c28d5ec9b6ee854ed571b0a3dacc5",
+      "sha256": "e02dae45f5f6588960dcbffdacca8635cb3e06647750f747506e25543899c4b9",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2039,7 +2039,7 @@
       ]
     },
     "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo": {
-      "sha256": "a632f09421d959c564fef46f5fd101a8b4a88736183b216354f89a9f48fbb30e",
+      "sha256": "ddb68b1e67e03f310910604dc4b7a70a5020896bbe8da7e697fa2b038a05f312",
       "requiredPermissions": [
         "giftCards:read"
       ]

@@ -1559,8 +1559,8 @@ async function findLinkableProductForModifier(
     const plan = await nombreDelPlanParaTexto(LIGA_DE_EXTRA_PLAN.feature, LIGA_DE_EXTRA_PLAN.plan)
     throw new AppError(
       plan === null
-        ? 'Ligar un extra a un platillo del menú ya no se incluye en los planes.'
-        : `Ligar un extra a un platillo del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
+        ? 'Ligar un extra a un producto del menú ya no se incluye en los planes.'
+        : `Ligar un extra a un producto del menú es parte del plan ${plan}. Sube a ${plan} para usarlo.`,
       403,
       true,
       'MODIFIER_LINK_REQUIRES_PREMIUM', // código fijo aunque cambie el plan: los clientes ya lo leen
@@ -1583,7 +1583,7 @@ async function findLinkableProductForModifier(
   }
   if (product.soldByWeight) {
     throw new BadRequestError(
-      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un platillo que se venda por pieza.`,
+      `«${product.name}» se vende por kilo: un extra no puede descontarlo. Elige un producto que se venda por pieza.`,
       'MODIFIER_LINK_SOLD_BY_WEIGHT',
     )
   }
@@ -1600,8 +1600,8 @@ async function findLinkableProductForModifier(
     const plan = await nombreDelPlanParaTexto(LIGA_QUE_DESCUENTA_PLAN.feature, LIGA_QUE_DESCUENTA_PLAN.plan)
     throw new AppError(
       plan === null
-        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un platillo sin inventario (sólo cuenta en el reporte).`
-        : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un platillo sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
+        ? `«${product.name}» lleva inventario: que un extra lo descuente ya no se incluye en los planes. Liga un producto sin inventario (sólo cuenta en el reporte).`
+        : `«${product.name}» lleva inventario: que un extra lo descuente es del plan ${plan}. Liga un producto sin inventario (sólo cuenta en el reporte) o sube a ${plan}.`,
       403,
       true,
       'MODIFIER_LINK_DEDUCT_REQUIRES_PREMIUM',
@@ -1674,7 +1674,7 @@ export async function searchLinkableProducts(venueId: string, query: { search?: 
 
 const linkAndRawMaterialError = () =>
   new BadRequestError(
-    'Un extra descuenta un insumo o un platillo del menú, no los dos. Quita uno antes de poner el otro.',
+    'Un extra descuenta un insumo o un producto del menú, no los dos. Quita uno antes de poner el otro.',
     'MODIFIER_LINK_AND_RAW_MATERIAL',
   )
 
@@ -1694,7 +1694,7 @@ function assertCostoDelExtraCabe(cost: Prisma.ModifierUpdateInput['cost']): void
   const guardable = Prisma.Decimal.isDecimal(cost) || typeof cost === 'number' || typeof cost === 'string'
   if (!guardable || fitsRecipeCostColumnV1(cost)) return
   throw new BadRequestError(
-    'El costo del extra (cantidad × costo del insumo, o el del platillo ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
+    'El costo del extra (cantidad × costo del insumo, o el del producto ligado) no cabe: el máximo es $999,999.99. Revisa la cantidad o la unidad.',
     'MODIFIER_COST_TOO_LARGE',
   )
 }
