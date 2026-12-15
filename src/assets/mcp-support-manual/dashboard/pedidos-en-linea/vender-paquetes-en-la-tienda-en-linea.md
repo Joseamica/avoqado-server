@@ -39,7 +39,7 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 2. En *Paquetes de Créditos*, deja el paquete activo, con precio mayor a $0 y sin *Máximo por Cliente*; si trae un producto *Ilimitado*, ponle *Días de Validez*.
 3. Revisa que todos los productos del paquete tengan la misma clave del SAT, la misma unidad y el mismo IVA (16 %, 0 %, exento o no objeto; el 8 % no sirve).
 4. Abre la tienda: al final de la carta sale «Paquetes» con tu paquete, su precio y, si aplica, «$… por sesión».
-5. La clienta paga en la caja con su nombre. Cobra su pedido completo, como cualquier venta. Al quedar pagado, las clases entran a su cuenta.
+5. La clienta paga en la caja con su nombre. Terminal: *Pedidos por pagar* en el inicio, su folio, *Cobrar $…*. POS: *Más* › *Pedidos en línea* › «Por pagar» › *Cobrar*. Al quedar pagado, entran sus clases.
 
 ## Qué ve la clienta
 

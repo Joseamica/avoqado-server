@@ -69,6 +69,30 @@
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
       "linea": 199,
       "cita": "\"helperNadie\": \"Con tu nombre te encuentran en caja y te entregan tu pedido.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt (origin/main d13a442f)",
+      "linea": 925,
+      "cita": "label = \"Pedidos por pagar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt (origin/main d13a442f)",
+      "linea": 105,
+      "cita": "fun cobrar(monto: String) = \"Cobrar $monto\""
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt (origin/develop 5bb2ff5d1)",
+      "linea": 123,
+      "cita": "const val SECCION_POR_PAGAR = \"Por pagar\""
+    },
+    {
+      "paso": 5,
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt (origin/develop 5bb2ff5d1)",
+      "linea": 17,
+      "cita": "const val COBRAR = \"Cobrar\""
     }
   ],
   "permisos": [
