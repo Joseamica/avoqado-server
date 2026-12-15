@@ -87,7 +87,7 @@ export async function comisionarPorRenglon(
   }
 
   /**
-   * La parte de este cobro en los renglones de un esquema. El total es el de siempre (`baseDelCobro`); lo que cambia es cómo se cuenta lo que
+   * La parte de este cobro en los renglones de un esquema. La cuenta es la de siempre (`baseDelCobro`); lo que cambia es cómo se cuenta lo que
    * ya se llevaron los otros cobros: por renglón, lo que guardaron, sea de quien fuera ese día.
    */
   const parteDelEsquema = async (
@@ -138,7 +138,23 @@ export async function comisionarPorRenglon(
     }
 
     const enSusFilas = configId ? await alreadyCommissionedItemBase(payment.orderId, configId, db, true) : 0
-    const base = baseDelCobro(enLaOrden, suma(vale.values()) / 100, Math.max(0, enSusFilas - noLeCuenta / 100), otros)
+    const total = suma(vale.values()) / 100
+    const tope = Math.max(0, enSusFilas - noLeCuenta / 100)
+    let base = baseDelCobro(enLaOrden, total, tope, otros)
+    // Si la cuenta cambió entre dos cobros, la parte proporcional de TODA la cuenta topa con lo ya comisionado y lo que sobra se le quedaría al
+    // último (Codex r5 #1): este cobro se reparte sobre lo que FALTA, del dinero y de cada esquema. Si no cambió es el mismo número, salvo los
+    // centavos de los redondeos anteriores, y manda el de siempre.
+    if (otros.length > 0 && cobros.every(o => guardado!.has(o.id))) {
+      const cobrado = otros.reduce((s, o) => s.plus(o.monto), new Prisma.Decimal(0))
+      const llevado = otros.reduce((s, o) => s.plus(o.base ?? 0), new Prisma.Decimal(0)).toNumber()
+      const deLoQueFalta = baseDelCobro(
+        { ...enLaOrden, totalOrden: enLaOrden.totalOrden.minus(cobrado) },
+        total - llevado,
+        tope - llevado,
+        [],
+      )
+      if (Math.abs(deLoQueFalta - base) > 0.01 * otros.length + 1e-6) base = deLoQueFalta
+    }
     const ids = [...vale.keys()]
     // A lo que falta de cada renglón: un cobro nunca vuelve a pagar un renglón que otro ya pagó entero.
     const partes = repartirProporcional(

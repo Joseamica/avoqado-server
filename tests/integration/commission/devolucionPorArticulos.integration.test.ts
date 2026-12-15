@@ -607,8 +607,25 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
     await agregarRenglon(m, orderId, { categoryId: postre, precio: 100 })
     const p2 = await cobrar(orderId, 100)
     const p3 = await cobrar(orderId, 50)
-    expect([await baseDe(p2, m.configId), await baseDe(p2, delPostre)]).toEqual(['50.00', '50.00'])
-    expect([await baseDe(p3, m.configId), await baseDe(p3, delPostre)]).toEqual([null, '50.00'])
+    // Faltaban $50 de café y $100 de postre: $100 y $50 de ellos, en esa proporción.
+    expect([await baseDe(p2, m.configId), await baseDe(p2, delPostre)]).toEqual(['33.33', '66.67'])
+    expect([await baseDe(p3, m.configId), await baseDe(p3, delPostre)]).toEqual(['16.67', '33.33'])
+  })
+
+  it('🔴 un café casi pagado y un postre agregado: cada cobro comisiona lo que cobró, no se lo deja al último (Codex r5 #1)', async () => {
+    await mundoCafeYPostre('d2-casi-pagado')
+    const orderId = await orden(m, { subtotal: 100, renglones: [{ categoryId: cafe, precio: 100 }] })
+    const p1 = await cobrar(orderId, 90)
+    await agregarRenglon(m, orderId, { categoryId: postre, precio: 100 })
+    const p2 = await cobrar(orderId, 50, { staffId: m.bea })
+    const p3 = await cobrar(orderId, 60, { staffId: m.owner })
+    const bases = async (pago: string) => [await baseDe(pago, m.configId), await baseDe(pago, delPostre)]
+    // Faltaban $10 de café y $100 de postre. Antes el segundo comisionaba sobre $35 y el tercero sobre $75.
+    expect([await bases(p1), await bases(p2), await bases(p3)]).toEqual([
+      ['90.00', null],
+      ['4.55', '45.45'],
+      ['5.45', '54.55'],
+    ])
   })
 
   it('si el postre YA estaba en la cuenta y ese abono no comisionó por la persona, su parte no pasa a nadie más', async () => {
