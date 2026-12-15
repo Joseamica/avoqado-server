@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/caja/abrir-y-cerrar-caja",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449",
-  "version": "2.24.1 + rama fix/d2-fase2-tpv (sin publicar)",
+  "sourceRef": "8782a59a82b19318c3d19421d70479092c41def5",
+  "version": "2.24.1 + main 8782a59a (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 484,
+      "linea": 485,
       "cita": "Text(\"Abrir caja\", style = MaterialTheme.typography.bodyLarge)"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 401,
+      "linea": 402,
       "cita": "Text(\"Cerrar caja\", style = MaterialTheme.typography.bodyLarge)"
     },
     {
@@ -153,12 +153,12 @@
     {
       "ruta": "Inicio → Turnos de caja → nav:Shifts",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 1551
+      "linea": 1552
     },
     {
       "ruta": "El cierre local no trae totales (financialTotalsKnown = false)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/data/repository/ShiftRepository.kt",
-      "linea": 1435
+      "linea": 1459
     },
     {
       "ruta": "Problema: «Caja pendiente de revisión»",
@@ -173,12 +173,32 @@
     {
       "ruta": "Problema: «Cierre guardado en este aparato»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 525
+      "linea": 526
     },
     {
       "ruta": "Problema: «Pendiente de confirmación. No es un corte definitivo.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/ShiftScreen.kt",
-      "linea": 526
+      "linea": 527
+    },
+    {
+      "ruta": "Problema: «Ya lo vi — liberar el cierre», sólo con permiso de cerrar la caja",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
+      "linea": 259
+    },
+    {
+      "ruta": "Problema: «Actualizar / enviar»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/LocalCajaContent.kt",
+      "linea": 268
+    },
+    {
+      "ruta": "Problema: «El reembolso SÍ se hizo — NO lo repitas»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/shift/presentation/CloseBlockedByRefundsContent.kt",
+      "linea": 205
+    },
+    {
+      "ruta": "Problema: «Revísalos en Caja antes de cerrar la caja»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "linea": 664
     }
   ],
   "aparato": {
