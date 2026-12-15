@@ -1494,7 +1494,8 @@ router.post(
 /**
  * GET /dashboard/organizations/:orgId/venues/:venueId/staff-access/candidates?sourceVenueId=
  * Owner-only. Lists org staff with their current role at the source venue (for
- * pre-select) + existing PIN (for auto-fill), so the owner can carry people over.
+ * pre-select) and whether they keep their PIN (`keepsPin`; the number itself never
+ * travels, hz:c2c36bfb:D1), so the owner can carry people over.
  */
 router.get(
   '/:orgId/venues/:venueId/staff-access/candidates',
@@ -1516,8 +1517,8 @@ router.get(
 
 /**
  * POST /dashboard/organizations/:orgId/venues/:venueId/staff-access
- * Owner-only. Body: { grants: [{ staffId, role, pin? }] }. Atomic batch grant —
- * gives the selected people access at the venue (role + PIN) BEFORE a terminal moves.
+ * Owner-only. Body: { grants: [{ staffId, role, pin? }], sourceVenueId? }. Atomic batch grant —
+ * gives the selected people access at the venue (role + PIN) BEFORE a terminal moves. Without `pin`, they keep theirs.
  */
 router.post(
   '/:orgId/venues/:venueId/staff-access',
@@ -1528,7 +1529,7 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId, venueId } = req.params
-      const { grants } = req.body
+      const { grants, sourceVenueId } = req.body
       const authContext = (req as any).authContext
 
       const actor = {
@@ -1540,7 +1541,7 @@ router.post(
       // El rol de quien da el acceso sale de la BASE, como en el cambio de rol de la organización: nadie da un puesto mayor al
       // suyo, nunca SUPERADMIN siendo dueño (hz:4f44541a:D1).
       const callerRole = (await esSuperadminDeLaSesion(authContext)) ? StaffRole.SUPERADMIN : StaffRole.OWNER
-      const data = await orgVenueAccessService.grantVenueAccessForOrg(orgId, venueId, grants, actor, callerRole)
+      const data = await orgVenueAccessService.grantVenueAccessForOrg(orgId, venueId, grants, actor, callerRole, sourceVenueId)
 
       res.json({ success: true, data, message: 'Acceso otorgado' })
     } catch (error) {
