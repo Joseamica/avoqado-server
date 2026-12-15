@@ -36,7 +36,7 @@ El aviso sale en *Facturación* › *Facturas* sólo si el plan incluye facturac
 2. Toca el nombre de una categoría en el aviso; se abre su ficha.
 3. En *Datos fiscales (CFDI)*, en *Clave de producto SAT por defecto*, busca la clave de lo que vende esa categoría y elígela.
 4. Toca *Guardar*. Sale «Categoría guardada»; al volver a *Facturas*, el aviso baja o se quita.
-5. Si el aviso nombra productos que «la tienen escrita en su propia ficha», toca cada uno, toca *Configurar Inventario*, cámbiala en *Datos fiscales (CFDI)* y toca *Guardar*.
+5. Si el aviso nombra productos que «la tienen escrita en su propia ficha», toca cada uno. Si no es variante, toca *Configurar Inventario*, cámbiala en *Datos fiscales (CFDI)* y toca *Guardar*.
 6. Si la ficha dice que es una variante (una talla, un color), toca *Abrir* con el nombre de su familia, cámbiala en *Datos fiscales (CFDI)* y toca *Guardar cambios*.
 
 ## Problemas frecuentes
