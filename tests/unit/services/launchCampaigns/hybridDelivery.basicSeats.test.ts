@@ -23,11 +23,11 @@ jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
   executeSeatReconciliation: (...a: unknown[]) => execute(...a),
 }))
 const settle = jest.fn()
-const restore = jest.fn()
+const settleBasic = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSeats', () => ({
   settleSeatsAfterHybridDelivery: (...a: unknown[]) => settle(...a),
   unsettledCheckoutSeatChoice: jest.fn().mockResolvedValue(undefined),
-  restoreBasicSeats: (...a: unknown[]) => restore(...a),
+  settleBasicSeats: (...a: unknown[]) => settleBasic(...a),
 }))
 const revisarPagadaAparte = jest.fn()
 jest.mock('@/services/billing/pagadaAparteQueElPlanDa', () => ({
@@ -109,7 +109,7 @@ function arrange(definition: object, planTier: string | null = null) {
   retrieveInvoice.mockResolvedValue(invoice)
   execute.mockReset().mockResolvedValue(3)
   settle.mockReset().mockResolvedValue(undefined)
-  restore.mockReset().mockResolvedValue(3)
+  settleBasic.mockReset().mockResolvedValue(3)
 }
 
 describe('la entrega mueve al equipo de un Plan Básico', () => {
@@ -129,7 +129,7 @@ describe('la entrega mueve al equipo de un Plan Básico', () => {
       expect.objectContaining({ where: { venueId: 'venue', paymentPeriodId: 'period', revokedAt: null } }),
     )
     expect(execute).toHaveBeenCalledWith('venue')
-    expect(restore).not.toHaveBeenCalled()
+    expect(settleBasic).not.toHaveBeenCalled()
   })
 
   it('cada factura pagada del Básico que se entrega (no sólo la primera) regresa al equipo; el sello SEATS sigue sólo en la primera', async () => {
@@ -137,7 +137,7 @@ describe('la entrega mueve al equipo de un Plan Básico', () => {
     retrieveSub.mockResolvedValue(sub('active'))
     funding.mockResolvedValue({ funded: '578.84', refunded: '0', disputed: false, impaired: false, creditLoss: '0' })
     await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toMatchObject({ status: 'ACTIVE' })
-    expect(restore).toHaveBeenCalledWith('venue')
+    expect(settleBasic).toHaveBeenCalledWith('venue')
     expect(settle).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
   })
@@ -151,7 +151,7 @@ describe('la entrega mueve al equipo de un Plan Básico', () => {
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
     retrieveSub.mockResolvedValue(sub('canceled'))
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
-    expect(restore).not.toHaveBeenCalled()
+    expect(settleBasic).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
   })
 

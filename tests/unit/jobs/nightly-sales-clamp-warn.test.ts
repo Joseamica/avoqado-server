@@ -1,6 +1,8 @@
 import logger from '@/config/logger'
+import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { getOrderSourcesBreakdown } from '@/jobs/nightly-sales-summary.job'
+import { sqlPaymentIsNotReservationPrepayment } from '@/services/reservation/reservationPrepaymentMarks'
 
 /**
  * The nightly email clamps a single order's net sales at zero, because 3 orders
@@ -107,5 +109,18 @@ describe('D46 — «Origen del pedido» resta los reembolsos de cada canal', () 
       { source: 'Avoqado QR', orders: 1, netSales: 50, avgOrder: 50 },
       { source: 'WEB', orders: 0, netSales: -30, avgOrder: 0 },
     ])
+  })
+})
+
+describe('hz:fa9494ad:D14 (Codex c2 #5) — el reverso de «Deshacer llegada» no es un reembolso del canal', () => {
+  it('🔴 la consulta de reembolsos por canal deja fuera el reverso del anticipo, como la cabecera', async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([SOURCES_ROW]).mockResolvedValueOnce(NO_REFUNDS).mockResolvedValueOnce([])
+
+    await getOrderSourcesBreakdown('venue-1', new Date('2025-03-11T06:00:00Z'), new Date('2025-03-12T05:59:59Z'))
+
+    const [partes, ...valores] = prismaMock.$queryRaw.mock.calls[1] as unknown as [TemplateStringsArray, ...unknown[]]
+    const plantilla = Prisma.sql(partes, ...valores)
+    expect(plantilla.sql).toContain(`p.type = 'REFUND'`)
+    expect(plantilla.sql).toContain(sqlPaymentIsNotReservationPrepayment('p').sql)
   })
 })

@@ -187,3 +187,30 @@ describe('pertenenciaAlEmisor · canje con saldo (B3 r1, fix 2)', () => {
     expect(comparados).toBe((1 + 8 + 64) * 8)
   })
 })
+
+// hz:fa9494ad:D14 (hallazgo #11): «Pagado en línea» todavía no tiene tratamiento fiscal. Sin el veto, la cuenta mixta (tarjeta mayor que el
+// anticipo) entraba a la global con TODO lo cobrado, anticipo incluido, con la forma de la tarjeta.
+describe('ticketParaGlobal · «Pagado en línea» (anticipo de una reserva)', () => {
+  const anticipo = (amount: number) =>
+    cobro(amount, { id: 'pay-anticipo', method: 'OTHER', tenderTypeId: 'tender-rp', tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } })
+
+  it('🔴 cuenta mixta (tarjeta + anticipo) ⇒ fuera, con el detalle que lo dice', () => {
+    const t = ticketParaGlobal(ticket([renglonDe16('corte', 116)], [cobro(66), anticipo(50)], 116) as any)
+    expect(t).toMatchObject({ ok: false, motivo: 'OTRO' })
+    expect((t as { detalle: string }).detalle).toContain('Pagado en línea')
+  })
+
+  it('sólo el anticipo ⇒ el mismo detalle, no «asígnala en Tipos de pago»', () => {
+    const t = ticketParaGlobal(ticket([renglonDe16('corte', 116)], [anticipo(116)], 116) as any)
+    expect(t).toMatchObject({ ok: false, motivo: 'OTRO' })
+    expect((t as { detalle: string }).detalle).toContain('Pagado en línea')
+  })
+
+  it('regresión: la cuenta sólo con tarjeta sigue entrando', () => {
+    expect(ticketParaGlobal(ticket([renglonDe16('corte', 116)], [cobro(116)], 116) as any)).toMatchObject({ ok: true })
+  })
+
+  it('la captura lee el medio de sistema de cada cobro', () => {
+    expect(ORDER_SELECT.payments.select.tenderType).toEqual({ select: { systemKind: true } })
+  })
+})

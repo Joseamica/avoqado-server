@@ -602,6 +602,35 @@ export async function cadenaDeRondaTardia(
   return cadena
 }
 
+/**
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r4 #5): las cuentas de las que nació `cuenta` por rondas tardías del aparato que la abrió
+ * (`aparato`), de la más cercana a la más lejana. El cobro sin red de ESE aparato a una de ellas cae en la última cuenta aparte de su
+ * cadena (`cuentaAparteDelCobroTardio`, que sigue sólo los eslabones de ese aparato): la TPV no cobra con tarjeta la cuenta aparte
+ * mientras tenga efectivo propio de alguna sin subir. El recorrido para en el primer eslabón que abrió otro aparato (el efectivo de ése
+ * no llega aquí) o en una cuenta que no es de la sucursal. Sólo si la cuenta nació así; mismo tope que la cadena, en UNA consulta
+ * (Codex c-r5 #7: con una lectura por eslabón, una cadena larga podía vencer el GET de una TPV vieja).
+ */
+export async function origenesDeRondaTardia(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  cuenta: { rondaTardiaDeId?: string | null; rondaTardiaAparato?: string | null },
+): Promise<{ origenes: string[]; aparato: string | null }> {
+  const aparato = cuenta.rondaTardiaAparato ?? null
+  const inicio = cuenta.rondaTardiaDeId ?? null
+  if (!aparato || !inicio) return { origenes: [], aparato }
+  const filas = await db.$queryRaw<Array<{ id: string }>>`
+    WITH RECURSIVE cadena(id, padre, aparato, n, vistos) AS (
+      SELECT o.id, o."rondaTardiaDeId", o."rondaTardiaAparato", 1, ARRAY[o.id]
+      FROM "Order" o WHERE o.id = ${inicio} AND o."venueId" = ${venueId}
+      UNION ALL
+      SELECT o.id, o."rondaTardiaDeId", o."rondaTardiaAparato", c.n + 1, c.vistos || o.id
+      FROM cadena c JOIN "Order" o ON o.id = c.padre AND o."venueId" = ${venueId}
+      WHERE c.aparato = ${aparato} AND c.n < ${ESLABONES_MAX} AND NOT (o.id = ANY(c.vistos))
+    )
+    SELECT id FROM cadena ORDER BY n`
+  return { origenes: filas.map(f => f.id), aparato }
+}
+
 /** La cuenta todavía debe: viva (no cerrada ni anulada) y sin pagar. */
 export function cuentaQueDebe(c: { status: string; paymentStatus: string }): boolean {
   return !(ESTADOS_FUERA_DE_LA_MESA as readonly string[]).includes(c.status) && c.paymentStatus !== 'PAID'
