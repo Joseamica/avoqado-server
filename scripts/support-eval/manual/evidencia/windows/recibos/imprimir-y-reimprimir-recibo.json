@@ -1,8 +1,8 @@
 {
   "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "f3795632d119e18f59d98d4f05b25ef31553648c",
-  "version": "2.25.80 + rama fix/hzd97109a2-d2-ticket-final (sin publicar)",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -49,7 +49,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 631,
+      "linea": 642,
       "cita": "label = \"Cuentas\","
     },
     {
@@ -120,9 +120,9 @@
       "linea": 48
     },
     {
-      "ruta": "Problema: *Ventas* sólo para cajero, gerente, administrador y dueño (por puesto, no por permiso)",
+      "ruta": "«Ventas»: canAccessTransactions = casilla payments:pos-section con ver pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 137
+      "linea": 114
     },
     {
       "ruta": "Problema: Imprimir ticket sólo en un pedido que ya no debe y con payments:read",

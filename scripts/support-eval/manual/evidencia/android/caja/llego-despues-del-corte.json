@@ -1,13 +1,13 @@
 {
   "pagina": "android/caja/llego-despues-del-corte",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 741,
+      "linea": 752,
       "cita": "label = \"Caja\","
     },
     {
@@ -124,14 +124,14 @@
     {
       "afirmacion": "«Ver más» pide la siguiente página al SERVIDOR (GET /history?sesionId=&llegoDespuesCursor=): necesita conexión",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 4456
+      "linea": 4471
     }
   ],
   "rutas": [
     {
-      "ruta": "Antes: «Caja» en Más sólo con canManageCashDrawer (puesto que opera el cajón y aparato que no está en «Ninguna»)",
+      "ruta": "«Caja» en Más con canManageCashDrawer: puede operar el cajón (casilla cash-drawer:pos-section) y el aparato no tiene la caja «Ninguna»",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 395
+      "linea": 401
     },
     {
       "ruta": "Límite (a): la tablet pide el historial sin pageSize",
@@ -176,7 +176,7 @@
     {
       "ruta": "Cierre del día en Más",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 750
+      "linea": 761
     },
     {
       "ruta": "Corte firmado que ya no está entre los ~20 del historial: bajo la frase del corte sale «Si a este corte le llegó algo después, se ve en el panel: Turnos › Caja física.»",
@@ -186,7 +186,7 @@
     {
       "ruta": "La línea sólo sale con la firma del SERVIDOR y el corte fuera del historial (no en cortes abiertos, parciales ni recientes)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CashDrawerRepository.kt",
-      "linea": 4340
+      "linea": 4355
     },
     {
       "ruta": "En pantalla va debajo de la frase del corte firmado; el corte parcial no la enseña",

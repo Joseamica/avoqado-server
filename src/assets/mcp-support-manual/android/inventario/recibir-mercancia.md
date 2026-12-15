@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: d376c01201591a46cd6102ebedbfd6bf5dff2f17
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 versionMin: 2.25.76
 keywords:
   - recibir mercancía
@@ -34,7 +34,7 @@ keywords:
 
 ## Antes de empezar
 
-*Inventario* sale para gerente, administrador y dueño. *Órdenes de compra* depende del plan: sin él sale con candado. Para guardar lo recibido hace falta el permiso de editar el inventario.
+*Inventario* sale a quien su puesto le da «Entrar a «Inventario» en el punto de venta» y «Ver inventario» (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, sólo por puesto). *Órdenes de compra* depende del plan: sin él sale con candado. Para guardar lo recibido hace falta el permiso de editar el inventario.
 
 ## Pasos
 

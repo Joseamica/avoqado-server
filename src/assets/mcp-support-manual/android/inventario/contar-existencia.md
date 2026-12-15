@@ -12,7 +12,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 148ba9f28105dee9aa8eac715d283cfb68924b96
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 keywords:
   - conteo de inventario
   - contar existencia
@@ -30,7 +30,7 @@ keywords:
 
 ## Antes de empezar
 
-*Inventario* sale para gerente, administrador y dueño. Los conteos dependen del plan: sin él, *Conteos* sale con candado.
+*Inventario* sale a quien su puesto le da «Entrar a «Inventario» en el punto de venta» y «Ver inventario» (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, sólo por puesto). Los conteos dependen del plan: sin él, *Conteos* sale con candado.
 
 ## Pasos
 

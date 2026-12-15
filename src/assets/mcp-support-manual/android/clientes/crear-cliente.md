@@ -7,7 +7,7 @@ task: crear-cliente
 requiredPermissions:
   - customers:create
 sourceRepo: avoqado-android
-sourceRef: 1a36b66083d7d69e2942bf0cb1d0202f13253f9e
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 keywords:
   - dar de alta un cliente
   - nuevo cliente
@@ -18,7 +18,7 @@ keywords:
 
 ## Antes de empezar
 
-*Crear cliente* sólo aparece para gerente, administrador o dueño. Si *Clientes* no sale en *Más*, lo escondieron en *Personalizar menú* de este aparato.
+*Crear cliente* aparece a quien su puesto le da el permiso de crear clientes; de fábrica lo traen todos menos cocina y sólo lectura (antes de la 2.25.81, sólo gerente, administrador y dueño). Si *Clientes* no sale en *Más*, lo escondieron en *Personalizar menú* de este aparato.
 
 ## Pasos
 

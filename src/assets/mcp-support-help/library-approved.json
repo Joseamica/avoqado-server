@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T12:03:40.104Z",
-  "approvedHash": "b1c6a0385cd6f305e50bfd0b148222fcf10b298c53e46e05e589beb740abb877",
+  "approvedAt": "2026-12-15T19:11:48.110Z",
+  "approvedHash": "ac59fb3759e0b0cb88c0eb5298e2deb094716c88d11370147fcaf31f5d58154d",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -27,31 +27,31 @@
       "requiredPermissions": []
     },
     "android/caja/abrir-y-cerrar-caja": {
-      "sha256": "f9a9688732ba42991934625a357e598fe2398df4c87f747c8614a8e18c9e2b82",
+      "sha256": "7099ca0925eeb3df47f817fb5424858de9bfd9e70770627b93262944974fdee6",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "b8a4087319a14553e19ba7774a14cc9c9ae4dd3435ccbfab3c5757075be195b6",
+      "sha256": "f09c630c29204b5755a943f709270f07e493ea72e245ec92646223bede2e9e0c",
       "requiredPermissions": [
         "payments:read"
       ]
     },
     "android/caja/llego-despues-del-corte": {
-      "sha256": "514d2dc8207ded63d30f5cf7e7555cce8020046d453f9a497e7577d3918a7fa2",
+      "sha256": "3905e2d3a99da450e39a8c577218e0460f6254d57668faa25f21cf7308930181",
       "requiredPermissions": [
         "payments:read"
       ]
     },
     "android/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "9b5590733a18f6b8417b95ceb7687f15285188920e6b5e8f936a31617dccab87",
+      "sha256": "dd285f9a476ba36bd36e795d3537a485e08bfb4a730d8f2afbf13043a810f8e2",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "android/caja/reimprimir-un-retiro": {
-      "sha256": "c7c555f95c4bee9c23c9299844de53686b7e7f5a85288bb463c2df6f068fed1f",
+      "sha256": "966fc89c54b975c01ddf56679673b9cd456a3fd5f5f6570df87ef2388b12a3c8",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -78,7 +78,7 @@
       "gateKind": "FEATURE"
     },
     "android/clientes/crear-cliente": {
-      "sha256": "2beb6795868ad023302ca71e5b4de2edaeb44b167c112aa90c038391368a9373",
+      "sha256": "253163e6653c0bc9a99311cd7b008eecdb30ad3dc6f91457913959cba33c696b",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -168,7 +168,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/contar-existencia": {
-      "sha256": "48572292b9a19ea3ec47903b590c89beb705fda71d6985037247ae9806ca53eb",
+      "sha256": "b6eda761d55d4576834ba26598c62be1b86db04d578a1d1be3f221bc48c4dd9a",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -179,7 +179,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/despachar-traslado": {
-      "sha256": "c05c94fa21f9a0aff2f8505cea4306bcfdf615eb946993b7588c13bf85baf988",
+      "sha256": "19a5df8f72f55f076353be5dd0de8dd6a8fec73bd0f4ef1e05a424b2622c7b06",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
@@ -189,7 +189,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/pedir-traslado": {
-      "sha256": "21e6e231d5a2345fd4093373d2015e1a4647252fc5ce33adfe6e3876e97d28cd",
+      "sha256": "293d4a7c7ac96accd0fd8f6eb01ca3d94da2b5c689ff500d6efec6017a3867f4",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:request"
@@ -198,7 +198,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-mercancia": {
-      "sha256": "13a25a45bbd918080da985966349b8deddb81cd397901bacee36cd6404ea3645",
+      "sha256": "232be3565555749abe4e3082e8cf006edbd09ed890bbfe86d18c053d763bfd7a",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -207,7 +207,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/recibir-traslado": {
-      "sha256": "ed0d462079534aa1b8b4b700b1968d7b7a82267d86f6fc6dfd0b6f37112628bf",
+      "sha256": "23f24188707303b4f4358971575f99ccd5c1d2ed3c431cc56854adbf434a47b2",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive"
@@ -385,13 +385,13 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "73f8a5e87b50a97b524175785fc8076a50c3983efff0e212244a21a496661c42",
+      "sha256": "46a64575a91c51085f7763af864938d981a7388985cbe8e996c02eb8f51c26ef",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
     },
     "android/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "2b36782d7ed796d4a4ca4ca7d8a91a7326bb68da1d9808ac481f00ec7d0f4ce4",
+      "sha256": "1ce220063a785f31544455a319dd01ea72bff6e364bc53d87f3e61d2e3c15ed8",
       "requiredPermissions": []
     },
     "android/reembolsos/hacer-cambio": {
@@ -407,7 +407,7 @@
       ]
     },
     "android/reportes/dia-de-negocio": {
-      "sha256": "9f5c3ceb0940a7d13a3ca1980a103aff232a4016061a15e1c5e59140663ef230",
+      "sha256": "2fc858a11127edabf57b55bf72c42590bd106ddf28835c34d4911adea1f9f4a0",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -1604,25 +1604,25 @@
       "requiredPermissions": []
     },
     "windows/caja/abrir-y-cerrar-caja": {
-      "sha256": "6d6f7f0fde9e47e43ce4a3d9e40afab3c2076a2dabf8bd342582c1d4504a73e9",
+      "sha256": "5fb8beeb157fcd57a5636e33d56dd4afa20b5174a584837026703a4f3c931fbb",
       "requiredPermissions": [
         "payments:create"
       ]
     },
     "windows/caja/faltante-o-sobrante-del-corte": {
-      "sha256": "8d822be72de8a1dbd03bfeaa9b3ce7b52c1209ce466ab23b4e656f034e7e93e8",
+      "sha256": "3ede3026fd83d8d44698f1e1b69a3cb337cb393dc43f040de19630747af32f07",
       "requiredPermissions": [
         "payments:read"
       ]
     },
     "windows/caja/llego-despues-del-corte": {
-      "sha256": "d973cd35c901f5900c112d6a9b9e171d09cb0787be2c4bda352ce674d1b3f679",
+      "sha256": "43fc7b952c26419e4dda8195080cf6617c2f1243c322b543079de7006da25796",
       "requiredPermissions": [
         "payments:read"
       ]
     },
     "windows/caja/registrar-ingreso-de-efectivo": {
-      "sha256": "74bf3f2a70c4c1fad45354abcc2e33e0f58274d5718ce1eaca12c7e376ed7ef0",
+      "sha256": "062d6b85386dca7caf833e2a9eeb4ace39e59b45cffdb68121dd75eb44c1e35c",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1649,7 +1649,7 @@
       "gateKind": "FEATURE"
     },
     "windows/clientes/crear-cliente": {
-      "sha256": "d196e30ce38bc0a4d43475c8f7339bf4b15956338d7f6c24ffaf000dc73057c1",
+      "sha256": "f05e80f37bd741441a38df765a750408d0288ccf1f0cfd064cc2225e63cc0834",
       "requiredPermissions": [
         "customers:create"
       ]
@@ -1739,7 +1739,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/contar-existencia": {
-      "sha256": "fd6101b42f5b0c447a72e61833c30d17ed069e5773af1a10e663f9fe51fc13a2",
+      "sha256": "611ef19558300634ab9b683f5dccfce9321dbb1da57f96e47775617cbfc9f897",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create",
@@ -1750,7 +1750,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/despachar-traslado": {
-      "sha256": "7c0ab2f692a1ff34cbbd90dc75de781f1d59df91f020795852a2c42ee9a7e662",
+      "sha256": "86b1ddcad7e787ecedec78462e9c1ef30e980155d7621c76593e15c51531b0db",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:approve",
@@ -1760,7 +1760,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/pedir-traslado": {
-      "sha256": "4a1f52b35e29479d3f6e6255385d51e574c19b2174e7598eaf8fec29992adc35",
+      "sha256": "6185020cca1890928c389818c288d6a4c4f2a3dc76c66b1227c846a068c69f1d",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:request"
@@ -1769,7 +1769,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-mercancia": {
-      "sha256": "1feaaf42254a26003c093269e6d9ff1e8fe1a0ec188d61386aa995553a002ab1",
+      "sha256": "2131ffea9fb2365b35042e8bb71b6e18e29689064166d0357142097efb9df349",
       "requiredPermissions": [
         "inventory:read",
         "inventory:update"
@@ -1778,7 +1778,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/recibir-traslado": {
-      "sha256": "cbe04e5e9783b446e7e3afbdb7cb9ff93d6996ac8f562a127c0ea37a1a44f629",
+      "sha256": "e4f846f4b357e9130394b531949997972ed800f43a4a0578162268fd23c25c04",
       "requiredPermissions": [
         "inventory-transfers:read",
         "inventory-transfers:receive"
@@ -1948,13 +1948,13 @@
       ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "23a519f9106457f6d7833b135408ab6b326f5c7c7e6f90144e927e8abdebe5a0",
+      "sha256": "9a847166ea8f5a4842044d925584f3ee2d8ea3eca418598c921dc3510bfc693d",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
     },
     "windows/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "1eb2d95457e643de99b205c77466f8dc787f5647b89c142fe0d1c2695d00e23b",
+      "sha256": "208113574c43f1e6e363e851c97894aa69eea97daa916449d541c69a046449a1",
       "requiredPermissions": []
     },
     "windows/reembolsos/hacer-cambio": {
@@ -1970,7 +1970,7 @@
       ]
     },
     "windows/reportes/dia-de-negocio": {
-      "sha256": "7be0c9c5c3de70082e5c34030dc431c6fa8e26b21f4afac7b4eacdcbac4a8617",
+      "sha256": "dea4df4f9b7b3a90f0fbbcc97950e86fd5a4edef1ef5f8efdf735e79b150c225",
       "requiredPermissions": [
         "payments:read"
       ]

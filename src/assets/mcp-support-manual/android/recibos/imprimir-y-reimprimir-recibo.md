@@ -7,7 +7,7 @@ task: imprimir-y-reimprimir-recibo
 requiredPermissions: []
 versionMin: 2.25.25
 sourceRepo: avoqado-android
-sourceRef: f3795632d119e18f59d98d4f05b25ef31553648c
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 keywords:
   - imprimir recibo
   - reimprimir ticket
@@ -38,7 +38,7 @@ keywords:
 
 - Si *Imprimir ticket* dice *Sin impresora · Configurar*, esta caja no tiene impresora de tickets: tócalo y luego *Configurar impresora*.
 - Si sale «La impresora no tiene papel», pon papel y vuelve a imprimir.
-- *Ventas* les sale a cajero, gerente, administrador y dueño, y abrir una venta pide el permiso de ver pagos: si no la ves o no abre, pide que reimprima el ticket alguien que sí pueda.
+- *Ventas* sale a quien su puesto le da «Entrar a «Ventas» en el punto de venta» y el permiso de ver pagos (de fábrica: cajero, gerente, administrador y dueño): si no la ves o no abre, pide que reimprima el ticket alguien que sí pueda.
 - En *Cuentas*, *Imprimir ticket* no sale si la cuenta todavía debe algo ni a quien no tiene el permiso de ver pagos: reimprímelo desde *Ventas* o que lo haga alguien con ese permiso.
 - *Imprimir ticket* trae el ticket del servidor: si sale «Sin conexión: el ticket se trae del servidor. Inténtalo cuando vuelva la red.», vuelve a tocarlo cuando regrese el internet.
 - Si sale «Este cobro ya es de otra cuenta. Cierra y vuelve a abrir la cuenta.», ese cobro se pasó a otra cuenta: cierra la cuenta, ábrela otra vez y vuelve a tocar.

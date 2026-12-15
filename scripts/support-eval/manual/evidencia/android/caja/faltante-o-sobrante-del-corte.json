@@ -1,19 +1,19 @@
 {
   "pagina": "android/caja/faltante-o-sobrante-del-corte",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 737,
+      "linea": 748,
       "cita": "if (entradasDeCaja.caja && visible(PreferenciasDelMenu.CAJA)) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 741,
+      "linea": 752,
       "cita": "label = \"Caja\","
     },
     {
@@ -98,9 +98,9 @@
       "linea": 3578
     },
     {
-      "ruta": "Antes: «Caja» sólo cajero, gerente, administrador y dueño",
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 138
+      "linea": 410
     },
     {
       "ruta": "Antes: el esperado = inicial + ventas en efectivo + ingresos − todos los egresos (reembolsos incluidos)",

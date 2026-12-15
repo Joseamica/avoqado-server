@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: f32771f9ad5e9c997defb2bbc4cc77529baa8509
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 versionMin: 2.22.2
 keywords:
   - recibir traslado
@@ -32,7 +32,7 @@ keywords:
 
 ## Antes de empezar
 
-La sucursal en la que está la computadora tiene que ser la que recibe. *Inventario* sale para gerente, administrador y dueño; *Traslados* depende del plan: sin él sale con candado. Esto es mercancía de otra sucursal; la de un proveedor se recibe en *Órdenes de compra*.
+La sucursal en la que está la computadora tiene que ser la que recibe. *Inventario* sale a quien su puesto le da «Entrar a «Inventario» en el punto de venta» y «Ver inventario» (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, sólo por puesto); *Traslados* depende del plan: sin él sale con candado. Esto es mercancía de otra sucursal; la de un proveedor se recibe en *Órdenes de compra*.
 
 ## Pasos
 

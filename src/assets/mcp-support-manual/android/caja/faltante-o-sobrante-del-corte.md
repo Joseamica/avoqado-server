@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 deviceTested: 2026-11-18
 keywords:
   - faltante
@@ -25,7 +25,7 @@ keywords:
 
 ## Antes de empezar
 
-*Caja* en *Más* es para cajero, gerente, administrador y dueño. El *Efectivo esperado* es el *Monto inicial* más las *Ventas en efectivo* y las *Entradas de efectivo*, menos los *Retiros de efectivo* y los *Reembolsos en efectivo*; lo cobrado con tarjeta no entra. El *Sobrante* o *Faltante* es el *Conteo real* menos el *Efectivo esperado*.
+*Caja* en *Más* sale a quien su puesto le da «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño). El *Efectivo esperado* es el *Monto inicial* más las *Ventas en efectivo* y las *Entradas de efectivo*, menos los *Retiros de efectivo* y los *Reembolsos en efectivo*; lo cobrado con tarjeta no entra. El *Sobrante* o *Faltante* es el *Conteo real* menos el *Efectivo esperado*.
 
 ## Pasos
 

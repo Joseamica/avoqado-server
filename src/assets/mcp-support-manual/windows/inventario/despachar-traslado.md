@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: f32771f9ad5e9c997defb2bbc4cc77529baa8509
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 versionMin: 2.22.2
 keywords:
   - aprobar traslado
@@ -29,7 +29,7 @@ keywords:
 
 ## Antes de empezar
 
-Aprobar y despachar se hacen en la computadora de la sucursal **a la que le piden**. *Inventario* sale para gerente, administrador y dueño; *Traslados* depende del plan: sin él sale con candado.
+Aprobar y despachar se hacen en la computadora de la sucursal **a la que le piden**. *Inventario* sale a quien su puesto le da «Entrar a «Inventario» en el punto de venta» y «Ver inventario» (de fábrica: gerente, administrador y dueño; antes de la 2.25.81, sólo por puesto); *Traslados* depende del plan: sin él sale con candado.
 
 ## Pasos
 

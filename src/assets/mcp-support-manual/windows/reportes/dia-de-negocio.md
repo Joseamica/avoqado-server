@@ -7,7 +7,7 @@ task: dia-de-negocio
 requiredPermissions:
   - payments:read
 sourceRepo: avoqado-android
-sourceRef: 19f8accb6d6c00a89ef833c85fd6f364cc8df725
+sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
 keywords:
   - ventas de la madrugada en el día anterior
   - a qué hora empieza el día
@@ -22,7 +22,7 @@ keywords:
 
 ## Antes de empezar
 
-*Informes* es para quien puede ver reportes, y *Cierre del día* para cajero, gerente, administrador y dueño. La hora es la misma para todos los negocios y no se cambia: cada día empieza a las 4:00 a. m. en la zona horaria de tu negocio.
+*Informes* es para quien puede ver reportes, y *Cierre del día* para quien tiene «Usar «Caja» y «Cierre del día» en el punto de venta» (de fábrica: cajero, gerente, administrador y dueño). La hora es la misma para todos los negocios y no se cambia: cada día empieza a las 4:00 a. m. en la zona horaria de tu negocio.
 
 ## Pasos
 

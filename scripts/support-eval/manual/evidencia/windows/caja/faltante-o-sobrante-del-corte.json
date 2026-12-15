@@ -1,19 +1,19 @@
 {
   "pagina": "windows/caja/faltante-o-sobrante-del-corte",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 737,
+      "linea": 748,
       "cita": "if (entradasDeCaja.caja && visible(PreferenciasDelMenu.CAJA)) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 741,
+      "linea": 752,
       "cita": "label = \"Caja\","
     },
     {
@@ -98,9 +98,9 @@
       "linea": 3578
     },
     {
-      "ruta": "Antes: «Caja» sólo cajero, gerente, administrador y dueño",
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 138
+      "linea": 410
     },
     {
       "ruta": "Antes: el esperado = inicial + ventas en efectivo + ingresos − todos los egresos (reembolsos incluidos)",
@@ -215,9 +215,7 @@
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/faltante-o-sobrante-del-corte/03-sw97-contaste.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/windows/caja/faltante-o-sobrante-del-corte/04-sw99-corte-de-caja.png"
     ],
-    "filasCreadas": [
-      "La misma caja cmwmkkros00xvwayddw0m81ue (Avoqado Empty), cerrada con faltante de $9.50 a propósito"
-    ],
+    "filasCreadas": ["La misma caja cmwmkkros00xvwayddw0m81ue (Avoqado Empty), cerrada con faltante de $9.50 a propósito"],
     "nota": "Más › Caja › Historial lista el turno («Conteo real $650.00 · Faltante $9.50») → al tocarlo abre Corte de caja con Monto inicial, Ingresos (pay-in), Egresos (pay-out), Reembolsos en efectivo, Ventas en efectivo, Efectivo esperado ($659.50 = 500 + 100 − 0 − 5 + 64.50), Conteo real y Faltante (Conteo real − Efectivo esperado), e Imprimir corte. El aviso «¿Contaste lo que quedó dentro del cajón?» salió al escribir el efectivo cobrado del turno ($64.50) y Volver a contar lo corrigió (fotos 3 y 4). Sin internet no recorrido."
   },
   "codex": {

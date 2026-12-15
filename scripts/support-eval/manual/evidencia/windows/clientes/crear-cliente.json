@@ -1,8 +1,8 @@
 {
   "pagina": "windows/clientes/crear-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
-  "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 676,
+      "linea": 687,
       "cita": "label = \"Clientes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 677,
+      "linea": 688,
       "cita": "onClick = { showCustomers = true },"
     },
     {
@@ -111,14 +111,14 @@
   ],
   "rutas": [
     {
-      "ruta": "Antes: «Crear cliente» sólo con rol gerente, administrador, dueño o superadmin (canManageCustomers)",
+      "ruta": "«Crear cliente»: canManageCustomers = permiso customers:create (sin lista, por puesto: gerente para arriba)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 200
+      "linea": 199
     },
     {
       "ruta": "Antes: «Clientes» se puede esconder en «Personalizar menú» de esta computadora",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 673
+      "linea": 684
     },
     {
       "ruta": "Antes: «Personalizar menú» es una página de Ajustes de este aparato",
@@ -188,7 +188,7 @@
     {
       "ruta": "Problema: en el selector de una venta ya cobrada, «Crear» puede salir con candado",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt",
-      "linea": 1206
+      "linea": 1208
     },
     {
       "ruta": "Problema: en la Devolución a saldo a favor, «Crear» puede salir con candado",

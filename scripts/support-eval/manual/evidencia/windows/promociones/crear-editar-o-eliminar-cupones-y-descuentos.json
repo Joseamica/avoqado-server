@@ -1,13 +1,13 @@
 {
   "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "eb85a8fc54fe0699ee84a92780e18d95589ff6f2",
-  "version": "develop en eb85a8fc5 (árbol 2.25.67, sin publicar; sale en 2.25.68 de escritorio)",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 658,
+      "linea": 679,
       "cita": "label = \"Artículos\","
     },
     {
@@ -67,31 +67,31 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 168,
+      "linea": 171,
       "cita": "label = { Text(\"Código\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 177,
+      "linea": 181,
       "cita": "text = \"3-30 caracteres, letras y números\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 251,
+      "linea": 255,
       "cita": "label = { Text(\"Usos totales\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 260,
+      "linea": 264,
       "cita": "label = { Text(\"Usos por cliente\") },"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 123,
+      "linea": 125,
       "cita": "primaryActionText = if (isEditing) \"Guardar\" else \"Crear\","
     },
     {
@@ -150,19 +150,19 @@
     {
       "permiso": "menu:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 479
+      "linea": 534
     },
     {
       "permiso": "discounts:read",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
-      "linea": 199
+      "linea": 202
     }
   ],
   "plan": [
     {
       "featureCode": "PROMOTIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesScreen.kt",
-      "linea": 342
+      "linea": 347
     }
   ],
   "sinInternet": [],
@@ -170,7 +170,7 @@
     {
       "ruta": "El descuento de un cupón no se cambia",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 227
+      "linea": 231
     },
     {
       "ruta": "WINDOWS: clic derecho abre el menú desde la 2.25.54 (60767a50)",
@@ -210,7 +210,7 @@
     {
       "ruta": "D7: cupón nuevo sin ver los descuentos, «Descuento» apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 200
+      "linea": 204
     },
     {
       "ruta": "D7: «Tu puesto no puede ver los descuentos: no puedes elegir a cuál aplica el cupón.»",
@@ -220,27 +220,27 @@
     {
       "ruta": "D7: cupón nuevo sin ver los descuentos, «Crear» apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt",
-      "linea": 149
+      "linea": 151
     },
     {
       "ruta": "D7: «Tu puesto puede crear descuentos pero no ver la lista.»",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
-      "linea": 1090
+      "linea": 1115
     },
     {
       "ruta": "D7: la lista de descuentos se pide de fondo",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
-      "linea": 735
+      "linea": 737
     },
     {
       "ruta": "D7: la lista de cupones se pide de fondo",
       "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
-      "linea": 852
+      "linea": 854
     },
     {
       "ruta": "D7: un «no» de fondo no abre el aviso de permiso (ni el PIN)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
-      "linea": 102
+      "linea": 120
     }
   ],
   "aparato": {
