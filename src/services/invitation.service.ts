@@ -460,9 +460,11 @@ export async function acceptInvitation(
           // legitimate accept (off-by-one). For an inviteToAllVenues fan-out only the invitation's
           // own venue carries that pending row, so the exclusion applies there only.
           const newVenueIds = venueIds.filter(id => !existingByVenue.has(id))
+          // The seat-cap lock shared with restoring seats, creating invitations and turning someone on by hand (final review #8),
+          // before counting. Also for the venues where an existing row comes back on: that turns this invitation's reserved seat
+          // into an active one, and a manual «Activar» counting at that same moment could see neither (hz:4f44541a:D15, Codex r1 #1).
+          await lockSeatCap(tx, venueIds)
           if (newVenueIds.length > 0) {
-            // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
-            await lockSeatCap(tx, newVenueIds)
             await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id })
           }
 
