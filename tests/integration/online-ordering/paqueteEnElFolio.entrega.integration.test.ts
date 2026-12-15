@@ -32,6 +32,7 @@ import { activarSobresDeCuentaPagadaEnTx } from '@/services/giftCards/giftCardLe
 import { decryptGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { alQuedarPagadaEnTx, MOTIVO_CON_DESCUENTO, MOTIVO_SIN_DINERO } from '@/services/creditPacks/entregaDelFolio'
 import { GiftCardReconciliationJob, defaults as nocheReal } from '@/jobs/giftCardReconciliation.job'
+import { enFila, sinReintentoPorInterbloqueo } from '../credit-packs/enFila'
 import { sembrarVentaDeTarjetas } from '../giftCards/sembrarTarjetasDeRegalo'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -722,6 +723,39 @@ describe('17 · efectivo tardío a un folio de «Nadie» vencido', () => {
     await syncPaidClosedFolios({ venueId }, () => new Date())
     expect((await prisma.onlineOrder.findUniqueOrThrow({ where: { id: f.onlineOrderId } })).status).not.toBe('EXPIRED')
     expect(await entregado(f.lineas[0])).toEqual({ compras: 1, clases: 10 })
+  })
+})
+
+describe('dos cajas cobran a la vez dos folios con los mismos dos paquetes', () => {
+  sinReintentoPorInterbloqueo()
+
+  it('es la primera venta de los dos y los renglones van al revés: no se traban, los dos quedan pagados y con sus clases', async () => {
+    const [x, y] = await Promise.all(
+      ['Nuevo X', 'Nuevo Y'].map(name =>
+        prisma.creditPack.create({
+          data: {
+            venueId,
+            name,
+            price: D(1000),
+            validityDays: 30,
+            items: { create: [{ product: { connect: { venueId_sku: { venueId, sku: `YO-${run}` } } }, quantity: 10 }] },
+          },
+        }),
+      ),
+    )
+    const uno = await folio({ paquetes: [{ packId: x.id }, { packId: y.id }] })
+    const otro = await folio({ paquetes: [{ packId: y.id }, { packId: x.id }] })
+    // Otra transacción tiene los dos paquetes hasta que las dos cajas esperan. `NO KEY`: las compras (llave foránea) pasan; la marca no.
+    await enFila(
+      tx => tx.$queryRaw`SELECT id FROM "CreditPack" WHERE id IN (${x.id}, ${y.id}) FOR NO KEY UPDATE`,
+      [uno, otro].map(f => () => efectivoDeLaTpv(f.orderId, 200_000)),
+    )
+    for (const f of [uno, otro]) {
+      expect((await cuenta(f.orderId)).paymentStatus).toBe('PAID')
+      for (const l of f.lineas) expect(await entregado(l)).toEqual({ compras: 1, clases: 10 })
+    }
+    expect(await marca(x.id)).toBeInstanceOf(Date)
+    expect(await marca(y.id)).toBeInstanceOf(Date)
   })
 })
 

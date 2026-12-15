@@ -149,7 +149,8 @@ export async function entregarPaquetesSiProcedeEnTx(
     }
   }
 
-  for (const creditPackId of new Set(sinCompra.map(l => l.creditPackId!))) {
+  // Por id, no en el orden de los renglones: otro folio con los mismos paquetes al revés se trabaría con éste a medio cobro.
+  for (const creditPackId of [...new Set(sinCompra.map(l => l.creditPackId!))].sort()) {
     await tx.creditPack.updateMany({
       where: { id: creditPackId, venueId: p.venueId, soldInStoreAt: null },
       data: { soldInStoreAt: new Date() },

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { esTratamientoGlobal } from '@/services/fiscal/globalPorTratamiento'
+import logger from '@/config/logger'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 
@@ -8,10 +9,12 @@ import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/sha
 type DbDeLectura = Pick<Prisma.TransactionClient, 'creditPack' | 'venue'>
 
 /**
- * ponytail: tope de paquetes vendibles que lee la carta (sin `ids`); un negocio tiene unos pocos. Si alguno llega a más, paginar la
- * carta. Con `ids` (la cotización) el tope es el número de ids.
+ * ponytail: lo que la carta enseña y lo que lee para encontrarlo (sin `ids`): la factura uniforme se revisa ya leídos, así que el corte va
+ * DESPUÉS de ese filtro. Un negocio tiene unos pocos; si alguno se recorta queda un aviso en el log y toca paginar la carta. Con `ids` (la
+ * cotización) el tope es el número de ids.
  */
 const MAX_PAQUETES_EN_TIENDA = 100
+const MAX_CANDIDATOS = 500
 
 const PAQUETE_DE_LA_TIENDA_SELECT = {
   id: true,
@@ -75,8 +78,9 @@ export async function paquetesVendiblesEnTienda(
     },
     select: PAQUETE_DE_LA_TIENDA_SELECT,
     orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
-    take: ids ? ids.length : MAX_PAQUETES_EN_TIENDA,
+    take: ids ? ids.length : MAX_CANDIDATOS,
   })
+  let recortada = packs.length === MAX_CANDIDATOS
   for (const pack of packs) {
     if (!facturaUniforme(pack.items)) continue
     let snapshotBase: CreditPackSnapshot
@@ -99,7 +103,17 @@ export async function paquetesVendiblesEnTienda(
     } catch {
       continue
     }
+    if (out.size === MAX_PAQUETES_EN_TIENDA) {
+      recortada = true
+      break
+    }
     out.set(pack.id, { pack, snapshotBase })
+  }
+  if (recortada) {
+    logger.warn('⚠️ [OnlineOrdering] la carta no enseña todos los paquetes del negocio: se llegó al tope', {
+      leidos: packs.length,
+      enseñados: out.size,
+    })
   }
   return out
 }
