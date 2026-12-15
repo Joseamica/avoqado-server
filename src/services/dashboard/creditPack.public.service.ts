@@ -45,6 +45,8 @@ import { abrirCasos } from '@/services/moneyCases/abrirCasos'
  */
 const LLAVES_DE_STRIPE = 50
 const FOTO_EN_STRIPE = 'packFoto'
+/** Codex r3 #8: al abrir el pago se leen a lo más éstos (+1 para saber si hay más); pasando el tope, el pago abre sin foto. */
+const RENGLONES_EN_LA_FOTO_TOPE = 250
 function fotoEnMetadata(foto: CreditPackSnapshot): Record<string, string> {
   const s = Buffer.from(JSON.stringify(foto)).toString('base64url')
   const trozos: Record<string, string> = {}
@@ -304,7 +306,11 @@ export async function createCheckoutSession(
 
   // Codex r1 #2: cabecera (precio) y renglones (la foto) en UNA foto de la base; Prisma los lee en dos consultas.
   const pack = await prisma.$transaction(
-    tx => tx.creditPack.findFirst({ where: { id: packId, venueId, active: true }, include: { items: true } }),
+    tx =>
+      tx.creditPack.findFirst({
+        where: { id: packId, venueId, active: true },
+        include: { items: { orderBy: { id: 'asc' }, take: RENGLONES_EN_LA_FOTO_TOPE + 1 } },
+      }),
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   )
 
@@ -312,7 +318,7 @@ export async function createCheckoutSession(
     throw new NotFoundError('Paquete no encontrado o no disponible')
   }
   // hz:e681e423:D1: la foto se toma de la MISMA fila que arma el precio; un paquete que no se podría entregar no abre el pago.
-  const fotoDelPaquete = buildCreditPackSnapshot(pack)
+  const fotoDelPaquete = pack.items.length > RENGLONES_EN_LA_FOTO_TOPE ? null : buildCreditPackSnapshot(pack)
 
   // Kiosco: lo que la alumna vio en pantalla debe ser lo que se cobra. El cotejo va con ESTA fila, la
   // misma que arma el precio de Stripe: una lectura aparte dejaría colar una edición entre las dos.
@@ -394,8 +400,8 @@ export async function createCheckoutSession(
     ...(phone ? { customerPhone: phone } : {}),
     ...(email ? { customerEmail: email } : {}),
   }
-  const trozos = fotoEnMetadata(fotoDelPaquete)
-  const cabe = Object.keys(datos).length + Object.keys(trozos).length <= LLAVES_DE_STRIPE
+  const trozos = fotoDelPaquete ? fotoEnMetadata(fotoDelPaquete) : {}
+  const cabe = !!fotoDelPaquete && Object.keys(datos).length + Object.keys(trozos).length <= LLAVES_DE_STRIPE
   if (!cabe) logger.warn('[CREDIT PACK] La foto del paquete no cabe en la sesión de Stripe: se entregará el vigente', { venueId, packId })
   const metadata = cabe ? { ...datos, ...trozos } : datos
 
@@ -861,15 +867,20 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
         itemProductIds.length > 0
           ? await tx.product.findMany({
               where: { id: { in: itemProductIds }, venueId },
-              select: { id: true, name: true },
+              select: { id: true, name: true, active: true, deletedAt: true },
               take: itemProductIds.length,
             })
           : []
       const itemNameById = new Map(itemProducts.map(p => [p.id, p.name]))
+      const yaNoSeOfrece = new Set(itemProducts.filter(p => p.active === false || p.deletedAt != null).map(p => p.id))
       // Codex r1 #4: un producto de la foto que ya no existe en este negocio (borrado de verdad) tumbaría la entrega entera y
       // Stripe reintentaría sin fin. Se entrega lo demás y se abre un caso de dinero. Sin foto, los renglones vigentes existen.
-      const faltan = fotoCobrada ? entregar.items.filter(i => !itemNameById.has(i.productId)) : []
-      const aEntregar = faltan.length ? entregar.items.filter(i => itemNameById.has(i.productId)) : entregar.items
+      // Codex r3 #2: igual si la dueña lo archivó Y lo sacó del paquete mientras la clienta pagaba (ya no se podría reservar).
+      // Archivado pero todavía en el paquete es como ella lo vende hoy: se entrega como siempre.
+      const faltan = fotoCobrada
+        ? entregar.items.filter(i => !itemNameById.has(i.productId) || (i.id == null && yaNoSeOfrece.has(i.productId)))
+        : []
+      const aEntregar = faltan.length ? entregar.items.filter(i => !faltan.includes(i)) : entregar.items
       const foto: FotoDelRecibo = {
         packName: entregar.name,
         items: aEntregar.map(it => ({
@@ -904,7 +915,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
             amount: amountPaid,
             expectedState: { checkoutSessionId, creditPackId: pack.id, purchaseId: newPurchase.id },
             observedState: {
-              motivo: 'un producto del paquete pagado en línea ya no existe en el negocio: se entregó lo demás',
+              motivo: 'un producto del paquete pagado en línea ya no existe o ya no se ofrece en el negocio: se entregó lo demás',
               faltan: faltan.map(i => ({ productId: i.productId, quantity: i.quantity })),
             },
           },

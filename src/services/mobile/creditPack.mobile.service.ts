@@ -352,7 +352,7 @@ const PAQUETES_CON_MAXIMO_TOPE = 200
  */
 async function paquetesEnSuMaximo(venueId: string, customerId: string): Promise<string[]> {
   const conMaximo = await prisma.creditPack.findMany({
-    where: { venueId, maxPerCustomer: { not: null } },
+    where: { venueId, active: true, maxPerCustomer: { not: null } }, // la ficha sólo enseña los que están a la venta
     select: { id: true, maxPerCustomer: true },
     orderBy: { id: 'asc' },
     take: PAQUETES_CON_MAXIMO_TOPE,

@@ -1068,6 +1068,63 @@ describe('CreditPack Public Service', () => {
           skipDuplicates: true,
         })
       })
+
+      // Codex r3 #2: la DUEÑA cambia Yoga por Pilates en el paquete y ARCHIVA Yoga mientras la CLIENTA paga. Yoga ya no se puede
+      // reservar («Este servicio ya no esta disponible»): no se entrega un crédito que no sirve; se aparta con su caso de dinero.
+      it('🔴 la clase de la foto se archivó y salió del paquete: no se entrega; queda un caso de dinero', async () => {
+        const metadata = await abrirPago(createMockPack())
+        prismaMock.moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+        const conPilates = createMockPack({
+          items: [{ id: 'item-p', creditPackId: PACK_ID, productId: 'prod-pilates', quantity: 10, unlimited: false }],
+        })
+
+        await entregarCon(metadata, conPilates, [
+          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null },
+          { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
+        ] as any)
+
+        expect(saldos()).toEqual([['prod-shake', 2, null]])
+        expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: [
+              expect.objectContaining({
+                category: 'CREDIT_PACK_LINE_HELD',
+                observedState: expect.objectContaining({ faltan: [{ productId: 'prod-yoga', quantity: 10 }] }),
+              }),
+            ],
+          }),
+        )
+      })
+
+      it('archivada pero el paquete de hoy la sigue trayendo (así lo vende la dueña): se entrega como siempre', async () => {
+        const metadata = await abrirPago(createMockPack())
+        prismaMock.creditPackItem.findMany.mockResolvedValueOnce([{ id: 'item-1' }])
+
+        await entregarCon(metadata, createMockPack(), [
+          { id: 'prod-yoga', name: 'Yoga', active: false, deletedAt: null },
+          { id: 'prod-shake', name: 'Shake', active: true, deletedAt: null },
+        ] as any)
+
+        expect(saldos().map(r => r[0])).toEqual(['prod-yoga', 'prod-shake'])
+        expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+      })
+
+      // Codex r3 #8: abrir el pago no carga renglones sin tope; un paquete con más de los que caben abre sin foto.
+      it('los renglones se leen con tope al abrir el pago; si pasan del tope, el pago abre sin foto', async () => {
+        const muchos = Array.from({ length: 251 }, (_, i) => ({
+          id: `item-${i}`,
+          creditPackId: PACK_ID,
+          productId: `cproducto${String(i).padStart(16, '0')}`,
+          quantity: 1,
+          unlimited: false,
+        }))
+        const metadata = await abrirPago(createMockPack({ items: muchos }))
+
+        expect(prismaMock.creditPack.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ include: { items: expect.objectContaining({ take: 251, orderBy: { id: 'asc' } }) } }),
+        )
+        expect(Object.keys(metadata).some(k => k.startsWith('packFoto'))).toBe(false)
+      })
     })
 
     it('should handle idempotency (skip if already processed)', async () => {

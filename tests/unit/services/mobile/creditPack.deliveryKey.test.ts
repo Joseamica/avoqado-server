@@ -339,7 +339,7 @@ describe('Venta en persona con llave de entrega', () => {
       expect(r.packsAtLimit).toEqual(['pack-tope-1'])
       // Codex r2 #7: primero los paquetes CON máximo del negocio (pocos, con tope); sólo de ésos se cuentan sus compras.
       expect(prismaMock.creditPack.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { venueId: 'venue-1', maxPerCustomer: { not: null } }, take: expect.any(Number) }),
+        expect.objectContaining({ where: { venueId: 'venue-1', active: true, maxPerCustomer: { not: null } }, take: expect.any(Number) }),
       )
       expect(prismaMock.creditPackPurchase.groupBy).toHaveBeenCalledWith(
         expect.objectContaining({

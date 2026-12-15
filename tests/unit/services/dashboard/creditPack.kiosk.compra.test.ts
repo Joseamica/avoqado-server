@@ -253,7 +253,7 @@ describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
 
     expect(prismaMock.product.findMany).toHaveBeenCalledWith({
       where: { id: { in: ['prod-1'] }, venueId: VENUE },
-      select: { id: true, name: true },
+      select: { id: true, name: true, active: true, deletedAt: true }, // Codex r3 #2: ¿se sigue ofreciendo?
       take: 1,
     })
   })
