@@ -604,8 +604,8 @@
         "quote": "En *Inventario*, abre *Conteos* y toca *Contar existencia*."
       },
       {
-        "text": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* y elige cuáles.",
-        "quote": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* y elige cuáles."
+        "text": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* (antes *Agregar artículos*) y elige cuáles.",
+        "quote": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* (antes *Agregar artículos*) y elige cuáles."
       },
       {
         "text": "Escribe cuánto hay de cada producto y toca *Siguiente* (antes *Siguiente artículo*); en el último, toca *Revisar conteo*.",

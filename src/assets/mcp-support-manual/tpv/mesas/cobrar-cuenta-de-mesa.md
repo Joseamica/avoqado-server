@@ -11,7 +11,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.13.2
 sourceRepo: avoqado-tpv
-sourceRef: 8c2ecf4661c829d5d73c0f8228709795391335aa
+sourceRef: ffc947becb850cb0e7ec1b4d99758f2c7318bd94
 deviceTested: 2026-11-18
 keywords:
   - cobrar mesa

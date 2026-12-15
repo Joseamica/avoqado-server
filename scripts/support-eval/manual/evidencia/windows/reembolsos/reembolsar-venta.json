@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reembolsos/reembolsar-venta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "10e884e4fde0532371315791db7825e759e08dc1",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,

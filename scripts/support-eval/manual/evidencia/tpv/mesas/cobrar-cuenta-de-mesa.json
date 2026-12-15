@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/mesas/cobrar-cuenta-de-mesa",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "8c2ecf4661c829d5d73c0f8228709795391335aa",
-  "version": "2.24.1",
+  "sourceRef": "ffc947becb850cb0e7ec1b4d99758f2c7318bd94",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,

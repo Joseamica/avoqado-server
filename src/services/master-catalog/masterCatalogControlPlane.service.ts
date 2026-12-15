@@ -124,7 +124,7 @@ export function createMasterCatalogControlPlaneService(overrides: Partial<Depend
 
   async function assertOrganization(tx: any, organizationId: string) {
     const organization = await tx.organization.findUnique({ where: { id: organizationId }, select: { id: true } })
-    if (!organization) throw new NotFoundError('Negocio no encontrado')
+    if (!organization) throw new NotFoundError('Organización no encontrada')
   }
 
   async function assertControl(tx: any, organizationId: string, actor: CatalogActor) {
@@ -236,7 +236,7 @@ export function createMasterCatalogControlPlaneService(overrides: Partial<Depend
             },
           },
         })
-        if (!organization) throw new NotFoundError('Negocio no encontrado')
+        if (!organization) throw new NotFoundError('Organización no encontrada')
         const [access, observations, failedLines] = await Promise.all([
           dependencies.resolveMasterCatalogAccess({
             organizationId,

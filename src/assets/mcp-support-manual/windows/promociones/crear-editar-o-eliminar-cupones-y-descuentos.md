@@ -9,7 +9,7 @@ featureCode: PROMOTIONS
 gateKind: FEATURE
 versionMin: 2.22.2
 sourceRepo: avoqado-android
-sourceRef: 10e884e4fde0532371315791db7825e759e08dc1
+sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
 keywords:
   - crear cupón en la computadora
   - crear descuento en la computadora
