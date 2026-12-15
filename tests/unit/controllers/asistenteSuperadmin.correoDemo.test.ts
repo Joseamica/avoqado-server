@@ -46,7 +46,6 @@ beforeEach(() => {
     organization: { create: jest.fn().mockResolvedValue({ id: organizationId }) },
     venue: { create: jest.fn().mockResolvedValue({ id: venueId, slug: 'negocio-real' }) },
     venueSettings: { create: jest.fn() },
-    staff: p.staff,
     invitation: p.invitation,
   }
   p.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx))
@@ -135,7 +134,7 @@ it('🔴 el correo se busca y se guarda en minúsculas', async () => {
   const body = payload('Duena@Negocio.MX')
   await createVenueWizard({ body, authContext: { userId: cuid() } } as any, res, jest.fn())
 
-  expect(p.staff.findUnique).toHaveBeenCalledWith({ where: { email: 'duena@negocio.mx' } })
+  expect(p.staff.findUnique).toHaveBeenCalledWith({ where: { email: 'duena@negocio.mx' }, select: { id: true } })
   expect(p.staff.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }))
   expect(p.invitation.create).toHaveBeenCalledWith(
     expect.objectContaining({ data: expect.objectContaining({ email: 'duena@negocio.mx' }) }),
@@ -199,6 +198,15 @@ describe('el tope de usuarios del plan', () => {
     expect(mockCandado).toHaveBeenCalledWith(tx, [venueId])
     expect(mockTope).toHaveBeenCalledWith(venueId, { db: tx })
     expect(mockCandado.mock.invocationCallOrder[0]).toBeLessThan(mockTope.mock.invocationCallOrder[0])
+  })
+
+  it('🔴 si otra alta crea la misma cuenta a la vez, las invitaciones y los correos siguen (Codex r2)', async () => {
+    const email = require('@/services/email.service').default
+    p.staff.create.mockRejectedValueOnce(Object.assign(new Error('Unique constraint'), { code: 'P2002' }))
+    await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+    expect(paso()).toMatchObject({ status: 'success', data: { count: 2 } })
+    expect(email.sendTeamInvitation).toHaveBeenCalledTimes(2)
   })
 
   it('sin tope (plan de pago o exenta): invita a todas', async () => {

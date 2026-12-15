@@ -656,27 +656,6 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
           for (const invite of caben) {
             const expiresAt = addDays(new Date(), 7)
 
-            // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
-            // Antes quedaba dueña de la organización desde su sesión de siempre, sin haber aceptado (Codex r7 #1,
-            // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL y SIN membresía (hz:77148fd2:D1): no puede entrar, y una
-            // invitación cancelada o vencida no deja nada que cuente como dueña ni que Soporte pueda revivir. La membresía
-            // nace al aceptar (`acceptInvitation` la crea con el rol de la invitación, como primaria).
-            // Sólo en minúsculas exactas, como el login del panel, del POS y de la TPV: una cuenta vieja guardada con
-            // mayúsculas no entra a ningún lado, así que reutilizarla dejaba a la dueña sin poder entrar; y buscar «sin
-            // distinguir mayúsculas» con Prisma es ILIKE, donde «_» y «%» son comodines (hz:77148fd2:D1, revisión de publicar).
-            let staff = await tx.staff.findUnique({ where: { email: invite.email } })
-            if (!staff) {
-              staff = await tx.staff.create({
-                data: {
-                  email: invite.email,
-                  firstName: invite.firstName,
-                  lastName: invite.lastName,
-                  active: false,
-                  emailVerified: false,
-                },
-              })
-            }
-
             // El código lo pone la base (cuid), como en el panel: el formulario sólo acepta ése (hz:77148fd2:D1).
             const invitation = await tx.invitation.create({
               data: {
@@ -696,6 +675,33 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
         })
 
         for (const { invite, token } of invitadas) {
+          // Fuera del candado y una por una: con las cuentas dentro, dos altas con las mismas personas en otro orden se trababan y una
+          // se quedaba sin ninguna invitación (Codex r2).
+          // 🔴 A una cuenta que YA existe no se le da la membresía al invitarla: nace al ACEPTAR (`acceptInvitation`).
+          // Antes quedaba dueña de la organización desde su sesión de siempre, sin haber aceptado (Codex r7 #1,
+          // hz:f65dda20:D4). La cuenta nueva nace PROVISIONAL y SIN membresía (hz:77148fd2:D1): no puede entrar, y una
+          // invitación cancelada o vencida no deja nada que cuente como dueña ni que Soporte pueda revivir. La membresía
+          // nace al aceptar (`acceptInvitation` la crea con el rol de la invitación, como primaria).
+          // Sólo en minúsculas exactas, como el login del panel, del POS y de la TPV: una cuenta vieja guardada con
+          // mayúsculas no entra a ningún lado, así que reutilizarla dejaba a la dueña sin poder entrar; y buscar «sin
+          // distinguir mayúsculas» con Prisma es ILIKE, donde «_» y «%» son comodines (hz:77148fd2:D1, revisión de publicar).
+          const existe = await prisma.staff.findUnique({ where: { email: invite.email }, select: { id: true } })
+          if (!existe) {
+            await prisma.staff
+              .create({
+                data: {
+                  email: invite.email,
+                  firstName: invite.firstName,
+                  lastName: invite.lastName,
+                  active: false,
+                  emailVerified: false,
+                },
+              })
+              .catch(e => {
+                if (e?.code !== 'P2002') throw e // otra alta la creó en este instante: es la misma persona
+              })
+          }
+
           // Send email
           const inviteLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/invite/${token}`
           try {
