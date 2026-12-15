@@ -176,7 +176,8 @@ async function buildReview(db: Prisma.TransactionClient, venueId: string, invoic
         [entra.costoDelLote, entra.costoDeCompra ?? 0].some(c =>
           new Decimal(c).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).gt(COSTO_POR_UNIDAD_MAXIMO),
         ) ||
-        entra.costImpact.toDecimalPlaces(4).gt('999999.9999')
+        // Con lotes con importe, el movimiento guarda el importe exacto del renglón y no precio × cantidad (Codex r1 #6).
+        Decimal.max(entra.costImpact.toDecimalPlaces(4), costAmount).gt('999999.9999')
       )
         throw new BadRequestError(`El costo de "${target.name}" excede la precisión del inventario. Revisa su unidad base.`)
     }

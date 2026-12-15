@@ -496,7 +496,7 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
     throw new BadRequestError('Un renglón es un insumo O un producto: exactamente uno de los dos.')
   }
 
-  const { line, updated, purchaseFields } = await prisma.$transaction(async tx => {
+  const { line, updated } = await prisma.$transaction(async tx => {
     // Same invoice lock as preparation: an identification cannot slip in after the order is sealed.
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE id = ${invoiceId} AND "venueId" = ${venueId} FOR UPDATE`)
     const line = await tx.purchaseOrderInvoiceLine.findFirst({
@@ -514,6 +514,10 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
     if (!line) throw new NotFoundError('Renglón de factura no encontrado en este negocio')
     if (line.invoice.inventoryPreparedAt || line.invoice.inventoryReceivedAt)
       throw new ConflictError('La factura ya preparó una orden. Revisa su autorización antes de cambiarla.')
+    // Factura → insumo: mientras alguien renombra sus presentaciones se espera aquí, y la de abajo ya se lee con el nombre nuevo
+    // (hz:2f62da98:D2).
+    if (rawMaterialId)
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR SHARE`)
     const target = rawMaterialId
       ? await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId }, select: { id: true, unit: true } })
       : await tx.product.findFirst({ where: { id: productId!, venueId }, select: { id: true, unit: true } })
@@ -544,25 +548,28 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
       where: { id: line.id, invoiceId },
       data: { rawMaterialId, productId, ...(hasPurchaseFields ? { purchaseUnit, presentationName } : {}) },
     })
-    return { line, updated, purchaseFields }
+    // Aprender, si hay con qué: código del proveedor + proveedor conocido. En la misma transacción: afuera, un renombrado que
+    // entraba en medio dejaba lo aprendido con el nombre viejo (hz:2f62da98:D2).
+    if (line.supplierItemCode && line.invoice.supplierId) {
+      await tx.supplierItemCode.upsert({
+        where: { venueId_supplierId_code: { venueId, supplierId: line.invoice.supplierId, code: line.supplierItemCode } },
+        create: {
+          venueId,
+          supplierId: line.invoice.supplierId,
+          code: line.supplierItemCode,
+          rawMaterialId,
+          productId,
+          lastDescription: line.descripcion,
+          ...purchaseFields,
+          createdById: actorId ?? null,
+        },
+        update: { rawMaterialId, productId, lastDescription: line.descripcion, ...purchaseFields },
+      })
+    }
+    return { line, updated }
   })
 
-  // Aprender, si hay con qué: código del proveedor + proveedor conocido.
   if (line.supplierItemCode && line.invoice.supplierId) {
-    await prisma.supplierItemCode.upsert({
-      where: { venueId_supplierId_code: { venueId, supplierId: line.invoice.supplierId, code: line.supplierItemCode } },
-      create: {
-        venueId,
-        supplierId: line.invoice.supplierId,
-        code: line.supplierItemCode,
-        rawMaterialId,
-        productId,
-        lastDescription: line.descripcion,
-        ...purchaseFields,
-        createdById: actorId ?? null,
-      },
-      update: { rawMaterialId, productId, lastDescription: line.descripcion, ...purchaseFields },
-    })
     logAction({
       staffId: actorId ?? undefined,
       venueId,

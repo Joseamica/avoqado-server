@@ -3060,11 +3060,13 @@ export async function applyItemReceiveStatusInTx(
     const { pagado, quedaEnLote, agotado } = pagarDeudaAlEntrar(previousStock, deltaInRmUnit)
 
     // Forward: create new batch for the increment
-    // Con presentación, lo primero que entra de un renglón sin pesar son sus cajas enteras, no los kilos redondeados entre el factor: así
-    // la entrada vale lo pagado, 1 caja de 21.9044 kg a $500 = $500.00 y no $499.99 (hz:2f62da98:D1).
+    // Con presentación y sin pesar, lo que entra son cajas enteras, no los kilos redondeados entre el factor: cada entrega vale lo pagado,
+    // 1 caja de 21.9044 kg a $500 = $500.00 y no $499.99 (hz:2f62da98:D1). Es la misma condición con que se deshace abajo: lo recibido en
+    // la orden cuadra con los lotes. Si no cuadra o se pesó, como siempre.
+    const cajasAntes = receivedTotal.isZero() ? new Decimal(0) : item.quantityReceived
     const deltaInPoUnit = presentationFactor
-      ? receivedTotal.isZero() && !pesoVariable
-        ? newQtyReceivedInPoUnit
+      ? !pesoVariable && toRmUnit(cajasAntes).toDecimalPlaces(3).equals(receivedTotal)
+        ? newQtyReceivedInPoUnit.minus(cajasAntes)
         : deltaInRmUnit.div(presentationFactor)
       : newQtyReceivedInPoUnit.minus(toPoUnitInverse(receivedTotal, item.unit, rawMaterial.unit))
 

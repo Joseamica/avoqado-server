@@ -569,6 +569,13 @@ describe('XML cuya conversión da más de 3 decimales (hz:b269897f:D1)', () => {
     })
   })
 
+  // Codex r1 #6: el precio redondeado daba $999,999.9999 y pasaba; con lotes con importe, la entrada guarda el millón exacto y no cabe.
+  it('🔴 un renglón de $1,000,000 se frena en la revisión aunque su precio redondeado dé un poco menos', async () => {
+    conRenglon({ cantidad: dec(10089), presentationName: 'caja', rawMaterial: enKilos }, 100000000)
+    prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(0.5004) }])
+    await expect(previewSupplierInvoiceInventory('venue', 'inv')).rejects.toThrow(/El costo de "Harina" excede la precisión del inventario/)
+  })
+
   it('una caja que al convertir queda en 0 se rechaza: no hay nada que meter', async () => {
     conRenglon({ cantidad: dec(1), presentationName: 'caja', rawMaterial: enKilos }, 100)
     prismaMock.rawMaterialPresentation.findMany.mockResolvedValue([{ rawMaterialId: 'raw', name: 'caja', factorToBase: dec(0.0004) }])

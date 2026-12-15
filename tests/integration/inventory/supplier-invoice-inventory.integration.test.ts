@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { previewSupplierInvoiceInventory, confirmSupplierInvoiceInventory } from '@/services/dashboard/supplierInvoiceInventory.service'
 import { approvePurchaseOrder } from '@/services/dashboard/purchaseOrderWorkflow.service'
 import { updatePurchaseOrderItemStatus } from '@/services/dashboard/purchaseOrder.service'
 import { setPresentations } from '@/services/dashboard/rawMaterialPresentation.service'
+import { identifyInvoiceLine } from '@/services/dashboard/purchaseOrderInvoice.service'
 
 // Integration setup mocks auditing globally; this suite verifies the real rows.
 const auditWrites: Promise<unknown>[] = []
@@ -496,6 +498,37 @@ it('💰 3 cajas de 21.9044 kg: se prepara, se recibe 65.713 kg y la entrada val
   expect(movimientos.reduce((suma, m) => suma + Number(m.costImpact), 0)).toBeCloseTo(900, 4)
 })
 
+// Codex r1 #4: partida en entregas, la primera valía sus cajas exactas y la segunda los kilos redondeados entre el factor.
+it('💰 recibida por partes, cada entrega vale sus cajas: suman $900 y al deshacer quedan $0', async () => {
+  const f = await seed()
+  await prisma.rawMaterial.update({ where: { id: f.raws[0].id }, data: { unit: 'KILOGRAM' } })
+  await setPresentations(f.venue.id, f.raws[0].id, [{ name: 'Caja', factorToBase: 21.9044 }])
+  await prisma.purchaseOrderInvoiceLine.update({
+    where: { id: f.invoice.lines[0].id },
+    data: { presentationName: 'Caja', purchaseUnit: 'KILOGRAM', claveUnidad: 'XBX' },
+  })
+  const { purchaseOrderId } = await prepare(f)
+  await approvePurchaseOrder(f.venue.id, purchaseOrderId, f.staff.id)
+  const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId } })
+  const importe = async () =>
+    (await prisma.rawMaterialMovement.findMany({ where: { venueId: f.venue.id }, take: 10 }))
+      .reduce((suma, m) => suma.add(m.costImpact!), new Prisma.Decimal(0))
+      .toString()
+  const guardar = (receiveStatus: 'RECEIVED' | 'NOT_PROCESSED', quantityReceived?: number) =>
+    updatePurchaseOrderItemStatus(f.venue.id, purchaseOrderId, item.id, { receiveStatus, quantityReceived }, f.staff.id)
+  for (const [cajas, pagado] of [
+    [1, '300'],
+    [2, '600'],
+    [3, '900'],
+  ] as const) {
+    await guardar('RECEIVED', cajas)
+    expect(await importe()).toBe(pagado)
+  }
+  expect((await prisma.rawMaterial.findUniqueOrThrow({ where: { id: f.raws[0].id } })).currentStock.toString()).toBe('65.713')
+  await guardar('NOT_PROCESSED')
+  expect(await importe()).toBe('0')
+})
+
 // hz:2f62da98:D2 · Renombrar la presentación en el insumo llega a las facturas sin preparar y a lo aprendido; lo ya preparado no cambia.
 describe('renombrar una presentación (hz:2f62da98:D2)', () => {
   const conCaja = async () => {
@@ -547,6 +580,47 @@ describe('renombrar una presentación (hz:2f62da98:D2)', () => {
       { name: 'Caja', factorToBase: 1000, previousName: 'Cono' },
     ])
     expect(await nombres(f)).toEqual({ linea: 'Cono', aprendidos: ['Cono', 'Caja'] })
+  })
+
+  // Codex r1 #1: el panel reenvía solo el guardado si se pierde la respuesta; la segunda vez no puede volver a intercambiar.
+  it('repetir el mismo intercambio deja lo mismo', async () => {
+    const f = await conCaja()
+    for (let vez = 0; vez < 2; vez++) {
+      await setPresentations(f.venue.id, f.raws[0].id, [
+        { name: 'Cono', factorToBase: 12000, previousName: 'Caja' },
+        { name: 'Caja', factorToBase: 1000, previousName: 'Cono' },
+      ])
+      expect(await nombres(f)).toEqual({ linea: 'Cono', aprendidos: ['Cono', 'Caja'] })
+    }
+  })
+
+  // Codex r1 #2: la línea y lo aprendido siempre quedan con un nombre que existe en el insumo, gane quien gane.
+  it('identificar a la vez que se renombra no deja vivo el nombre viejo', async () => {
+    for (let vuelta = 0; vuelta < 12; vuelta++) {
+      const f = await conCaja()
+      await prisma.purchaseOrderInvoiceLine.update({
+        where: { id: f.invoice.lines[0].id },
+        data: { rawMaterialId: null, presentationName: null, purchaseUnit: null },
+      })
+      await Promise.allSettled([
+        identifyInvoiceLine({
+          venueId: f.venue.id,
+          invoiceId: f.invoice.id,
+          lineId: f.invoice.lines[0].id,
+          rawMaterialId: f.raws[0].id,
+          presentationName: 'Caja',
+          actorId: f.staff.id,
+        }),
+        setPresentations(f.venue.id, f.raws[0].id, [
+          { name: 'Caja grande', factorToBase: 12000, previousName: 'Caja' },
+          { name: 'Cono', factorToBase: 1000 },
+        ]),
+      ])
+      const existen = (await prisma.rawMaterialPresentation.findMany({ where: { rawMaterialId: f.raws[0].id }, take: 5 })).map(p => p.name)
+      const aprendidos = await prisma.supplierItemCode.findMany({ where: { venueId: f.venue.id }, take: 5 })
+      const usados = [(await nombres(f)).linea, ...aprendidos.map(c => c.presentationName)].filter(Boolean)
+      expect(usados.filter(n => !existen.includes(n!))).toEqual([])
+    }
   })
 
   it('una factura ya preparada conserva el nombre de su orden y se recibe', async () => {
