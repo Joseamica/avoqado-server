@@ -7669,6 +7669,16 @@
         "sourceRef": "d376c01201591a46cd6102ebedbfd6bf5dff2f17"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/mobile/transaction.mobile.service.ts": [
+      {
+        "pagina": "android/reservas/atender-una-cita",
+        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+      },
+      {
+        "pagina": "windows/reservas/atender-una-cita",
+        "sourceRef": "da84a4f7d7a857ce4390d8402c2c1f62ce92a147"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",

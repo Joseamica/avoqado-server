@@ -241,6 +241,21 @@
       "ruta": "Problema (D14): el rechazo del reembolso enseña el texto del SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/RefundPendingStore.kt",
       "linea": 112
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2, ANDROID rama fix/hzbdaccc8f-d2-pagado-en-linea): en Ventas el POS nuevo lo llama «Pagado en línea» con esta marca; uno viejo la ignora y dice «Otro»",
+      "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
+      "linea": 163
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2): el motivo con que el POS nuevo apaga «Emitir reembolso» y «Cambio»",
+      "archivo": "avoqado-server/src/services/mobile/transaction.mobile.service.ts",
+      "linea": 394
+    },
+    {
+      "ruta": "Problema (hz:bdaccc8f:D2): lo que Cuentas pinta como «Pagado en línea»; lo que falta lo dice el botón «Cobrar»",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 3676
     }
   ],
   "aparato": {
