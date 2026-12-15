@@ -382,6 +382,23 @@ describe('Emisión en un área con ruta externa', () => {
     expect(await prisma.inventoryMovement.count({ where: { reference: reservation!.id } })).toBe(1)
   })
 
+  it('dos envíos a la vez con la misma llave por la última pieza: los dos reciben el mismo vale (hz:090f52b0:D3, Codex r1 #2)', async () => {
+    await prisma.inventory.update({ where: { id: externalInventoryId }, data: { currentStock: 1 } })
+    try {
+      const input = {
+        idempotencyKey: `ext-${suffix}-ultima`,
+        deviceUid: externalIssueDeviceUid,
+        lines: [{ clientLineId: 'l1', productId, quantity: '1' }],
+      }
+      const [a, b] = await Promise.all([issueAreaTicket(venueId, input), issueAreaTicket(venueId, input)])
+      expect(b.id).toBe(a.id)
+      const { currentStock } = await prisma.inventory.findUniqueOrThrow({ where: { id: externalInventoryId } })
+      expect(currentStock.toFixed(3)).toBe('0.000')
+    } finally {
+      await prisma.inventory.update({ where: { id: externalInventoryId }, data: { currentStock: 50 } })
+    }
+  })
+
   it('RAW_MATERIAL: consume el insumo por FIFO AL EMITIR, con el movimiento en negativo', async () => {
     const before = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: rawMaterialId } })
 
