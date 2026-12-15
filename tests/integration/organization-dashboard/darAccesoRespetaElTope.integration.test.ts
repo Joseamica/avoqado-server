@@ -6,8 +6,10 @@
  */
 import { randomUUID } from 'crypto'
 import cuid from 'cuid'
+import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { grantVenueAccessForOrg } from '@/services/organization-dashboard/orgVenueAccess.service'
+import { enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 const tag = `d4tope${randomUUID().slice(0, 8)}`
 const ORG = cuid()
@@ -52,7 +54,8 @@ beforeAll(async () => {
   v.llena = await sucursal('llena')
   v.media = await sucursal('media')
   v.exenta = await sucursal('exenta', true)
-  for (const n of ['duena', 'mesera', 'cajero', 'nueva', 'otra', 'apagada']) await persona(n)
+  v.cruce = await sucursal('cruce')
+  for (const n of ['duena', 'mesera', 'cajero', 'nueva', 'otra', 'apagada', 'ana', 'luis']) await persona(n)
   // «llena»: 2 de 2 en Gratis. «media»: 1 de 2. «exenta»: sin tope (cliente de antes del tope).
   await ficha('duena', v.llena, '5101')
   await ficha('mesera', v.llena, '5102')
@@ -60,6 +63,8 @@ beforeAll(async () => {
   await ficha('duena', v.media, '5201')
   await ficha('duena', v.exenta, '5301')
   await ficha('mesera', v.exenta, '5302')
+  await ficha('duena', v.cruce, '5401')
+  await ficha('ana', v.cruce, '5402')
 })
 
 afterAll(async () => {
@@ -115,4 +120,21 @@ it('1 de 2 y llega 1 → pasa', async () => {
 it('sucursal exenta (cliente de antes del tope): entra aunque ya haya 2', async () => {
   await dar(v.exenta, [{ quien: 'nueva', pin: '5303' }])
   expect(await activas(v.exenta)).toBe(3)
+})
+
+it('🔴 Codex r1 #1 · si dan de baja a alguien del lote a la vez, espera y la cuenta como nueva: no se pasa del tope', async () => {
+  // «cruce»: 2 de 2. La DUEÑA da acceso a ANA (ya está) + LUIS mientras otra DUEÑA da de baja a ANA. Sin esperar, el lote la
+  // contaba como «ya está», el conteo ya la veía de baja (1 + 1 = 2) y al guardar la reactivaba: 3 de 2.
+  let acceso: Promise<unknown> = Promise.resolve()
+  await prisma.$transaction(
+    async tx => {
+      await tx.staffVenue.updateMany({ where: { staffId: s.ana, venueId: v.cruce }, data: { active: false } })
+      acceso = enEspera(dar(v.cruce, [{ quien: 'ana' }, { quien: 'luis', pin: '5403' }]))
+      const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>(Prisma.sql`SELECT pg_backend_pid() AS pid`)
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [Number(pid)], consulta: /"StaffVenue"[\s\S]*FOR UPDATE/ })).not.toBeNull()
+    },
+    { timeout: 20_000 },
+  )
+  await expect(acceso).rejects.toMatchObject({ code: 'SEAT_CAP_REACHED' })
+  expect(await activas(v.cruce)).toBe(1)
 })

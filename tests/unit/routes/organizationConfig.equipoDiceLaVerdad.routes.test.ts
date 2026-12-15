@@ -295,10 +295,11 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
   describe('PATCH /team/:staffId/pin', () => {
     beforeEach(() => {
       prismaMock.staffOrganization.findFirst.mockResolvedValue({ id: 'so-1', staffId: STAFF_ID } as any)
-      prismaMock.venue.findMany.mockResolvedValue([
+      // Las sucursales se leen dentro de la transacción, con candado (FOR KEY SHARE).
+      ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValue([
         { id: VENUE_A, name: 'Sucursal Centro' },
         { id: VENUE_B, name: 'Sucursal Norte' },
-      ] as any)
+      ])
       // 1ª lectura: quién más trae ese PIN (nadie) · 2ª: dónde tiene ficha la persona.
       prismaMock.staffVenue.findMany.mockReset()
       prismaMock.staffVenue.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ venueId: VENUE_A }, { venueId: VENUE_B }] as any)
@@ -340,9 +341,26 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
 
       expect(res.status).toBe(200)
       expect(prismaMock.staffVenue.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: { in: ['sv-baja'] }, active: false, pin: '4321' },
+        where: { id: 'sv-baja', active: false, deactivatedBySeatCap: false, pin: '4321' },
         data: { pin: null },
       })
+    })
+
+    it('🔴 Codex r1 #2 · el PIN de alguien SUSPENDIDO POR EL PLAN no se libera: 409 con el nombre (volverá con él)', async () => {
+      prismaMock.staffVenue.findMany.mockReset()
+      prismaMock.staffVenue.findMany.mockResolvedValueOnce([
+        { id: 'sv-susp', venueId: VENUE_A, active: false, deactivatedBySeatCap: true },
+      ] as any)
+      prismaMock.staffVenue.updateMany.mockClear()
+
+      const res = await request(server)
+        .patch(url())
+        .set(...header)
+        .send({ pin: '4321' })
+
+      expect(res.status).toBe(409)
+      expect(res.body.message).toBe('El PIN ya está en uso en la sucursal Sucursal Centro')
+      expect(prismaMock.staffVenue.updateMany).not.toHaveBeenCalled()
     })
 
     it('🔴 hz:c2c36bfb:D2 · si la de baja se reactiva a media operación → 409, no se pisa', async () => {
@@ -365,6 +383,7 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
 
     it('hz:c2c36bfb:D2 · dos a la vez: la llave única de la base (P2002) también es 409, no 500', async () => {
       prismaMock.staffVenue.updateMany.mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }))
+      prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ venueId: VENUE_B } as any) // quién lo guardó en ese instante
 
       const res = await request(server)
         .patch(url())
@@ -372,7 +391,7 @@ describe('Equipo de la organización — la respuesta no puede mentir', () => {
         .send({ pin: '4321' })
 
       expect(res.status).toBe(409)
-      expect(res.body.message).toContain('ya está en uso')
+      expect(res.body.message).toBe('El PIN ya está en uso en la sucursal Sucursal Norte') // Codex r1 #4: con el nombre
     })
 
     it('devuelve en cuántas sucursales quedó el PIN', async () => {

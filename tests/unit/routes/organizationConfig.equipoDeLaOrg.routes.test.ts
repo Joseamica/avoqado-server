@@ -119,6 +119,11 @@ const candadosDeLaTabla = (sql: any, ...valores: any[]) => {
       })),
     )
   }
+  if (Array.isArray(sql) && /FROM "Venue"[\s\S]*FOR KEY SHARE/.test(sql.join('?'))) {
+    // «Usuarios» › PIN lee las sucursales de la organización con candado (hz:c2c36bfb:D2).
+    const [orgId] = valores
+    return Promise.resolve(orgId === ORG ? [VA, VB].map(id => ({ id, name: `Tienda ${id}` })) : [])
+  }
   if (esPrelecturaDeApagadas(sql)) {
     // «Activar» lee antes, sin apartar, dónde tiene fichas apagadas para tomar ahí el candado del tope (hz:6aeee04e:D1).
     const [staffId, orgId] = valores

@@ -1125,59 +1125,70 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
       return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
 
-    // Get all org venue IDs (con su nombre: el aviso de PIN repetido dice la sucursal, nunca su clave interna; hz:c2c36bfb:D2)
-    const orgVenues = await prisma.venue.findMany({
-      where: { organizationId: orgId },
-      select: { id: true, name: true },
-    })
-    const orgVenueIds = orgVenues.map(v => v.id)
-    const enUso = (venueId: string) =>
-      `El PIN ya está en uso en la sucursal ${orgVenues.find(v => v.id === venueId)?.name ?? 'de esta organización'}`
-
-    // hz:c2c36bfb:D2: una sola lectura y la escritura en la misma transacción. El PIN es único por sucursal también entre fichas
-    // dadas de baja (@@unique([venueId, pin])): el de una persona de baja ya no sirve y se libera, como en «Dar acceso» (D12);
-    // antes chocaba con la llave y salía un 500. Si alguien lo toma entre la lectura y la escritura, 409 igual.
-    const choque = (venueId: string) => Object.assign(new Error('PIN_EN_USO'), { venueId })
-    let result: { count: number }
+    // hz:c2c36bfb:D2: todo en una transacción, con el aviso de PIN repetido diciendo el NOMBRE de la sucursal (nunca su clave).
+    // - Las sucursales se leen DENTRO, con candado (FOR KEY SHARE, como «Dar acceso»): si soporte traslada una a otra organización a
+    //   media operación, aquí no se toca nada suyo (Codex r1 #5).
+    // - El PIN es único por sucursal también entre fichas dadas de baja (@@unique([venueId, pin])): el de una persona de BAJA ya no
+    //   sirve y se libera, como en «Dar acceso» (D12); antes chocaba con la llave y salía un 500. El de alguien SUSPENDIDO POR EL
+    //   PLAN no: volverá con él al reactivarse, así que cuenta como ocupado (Codex r1 #2).
+    // - Un interbloqueo con «Dar acceso» se reintenta (Codex r1 #3); dos a la vez con el mismo PIN → 409 con el nombre (#4).
+    const choque = (venueId?: string) => Object.assign(new Error('PIN_EN_USO'), { venueId })
+    let orgVenues: Array<{ id: string; name: string }> = []
     let liberados: string[] = []
+    let result: { count: number }
     try {
-      result = await prisma.$transaction(async tx => {
-        const ocupan = await tx.staffVenue.findMany({
-          where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId } },
-          select: { id: true, venueId: true, active: true },
-          take: orgVenueIds.length, // uno por sucursal a lo más (llave única venueId + pin)
-        })
-        const activa = ocupan.find(f => f.active)
-        if (activa) throw choque(activa.venueId)
-        const suyas = await tx.staffVenue.findMany({
-          where: { staffId, venueId: { in: orgVenueIds } },
-          select: { venueId: true },
-          take: orgVenueIds.length,
-        })
-        const libres = ocupan.filter(f => suyas.some(x => x.venueId === f.venueId))
-        if (libres.length) {
-          const { count } = await tx.staffVenue.updateMany({
-            where: { id: { in: libres.map(f => f.id) }, active: false, pin },
-            data: { pin: null },
+      result = await withDeadlockRetry(
+        async tx => {
+          liberados = []
+          orgVenues = await tx.$queryRaw<Array<{ id: string; name: string }>>`
+            SELECT id, name FROM "Venue" WHERE "organizationId" = ${orgId} ORDER BY id FOR KEY SHARE`
+          const orgVenueIds = orgVenues.map(v => v.id)
+          if (orgVenueIds.length === 0) return { count: 0 }
+          const ocupan = await tx.staffVenue.findMany({
+            where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId } },
+            select: { id: true, venueId: true, active: true, deactivatedBySeatCap: true },
+            take: orgVenueIds.length, // uno por sucursal a lo más (llave única venueId + pin)
           })
-          if (count !== libres.length) throw choque(libres[0].venueId) // alguien la reactivó a media operación
-          liberados = libres.map(f => f.id)
-        }
-        // Update PIN on ALL StaffVenue records for this staff in this org.
-        // 🔴 Sólo toca las filas que YA existen: si la persona todavía no está asignada a la
-        // sucursal donde va a usar la terminal, esto escribe en CERO filas. El orden correcto
-        // es asignar la sucursal primero y el PIN después.
-        return tx.staffVenue.updateMany({ where: { staffId, venueId: { in: orgVenueIds } }, data: { pin } })
-      })
+          const enUsoReal = ocupan.find(f => f.active || f.deactivatedBySeatCap)
+          if (enUsoReal) throw choque(enUsoReal.venueId)
+          const suyas = await tx.staffVenue.findMany({
+            where: { staffId, venueId: { in: orgVenueIds } },
+            select: { venueId: true },
+            take: orgVenueIds.length,
+          })
+          for (const f of ocupan.filter(o => suyas.some(x => x.venueId === o.venueId))) {
+            const { count } = await tx.staffVenue.updateMany({
+              where: { id: f.id, active: false, deactivatedBySeatCap: false, pin },
+              data: { pin: null },
+            })
+            if (count === 0) throw choque(f.venueId) // alguien la reactivó a media operación
+            liberados.push(f.id)
+          }
+          // Update PIN on ALL StaffVenue records for this staff in this org.
+          // 🔴 Sólo toca las filas que YA existen: si la persona todavía no está asignada a la
+          // sucursal donde va a usar la terminal, esto escribe en CERO filas. El orden correcto
+          // es asignar la sucursal primero y el PIN después.
+          return tx.staffVenue.updateMany({ where: { staffId, venueId: { in: orgVenueIds } }, data: { pin } })
+        },
+        { etiqueta: 'pin-de-la-org' },
+      )
     } catch (e: any) {
-      if (e?.message === 'PIN_EN_USO' || e?.code === 'P2002') {
-        return res.status(409).json({
-          success: false,
-          error: 'conflict',
-          message: e?.venueId ? enUso(e.venueId) : 'El PIN ya está en uso en una de sus sucursales',
-        })
-      }
-      throw e
+      if (e?.message !== 'PIN_EN_USO' && e?.code !== 'P2002') throw e
+      // P2002: otra persona guardó el mismo PIN en ese instante; se busca dónde para decir el nombre.
+      const venueId: string | undefined =
+        e?.venueId ??
+        (
+          await prisma.staffVenue.findFirst({
+            where: { venueId: { in: orgVenues.map(v => v.id) }, pin, staffId: { not: staffId } },
+            select: { venueId: true },
+          })
+        )?.venueId
+      const nombre = orgVenues.find(v => v.id === venueId)?.name
+      return res.status(409).json({
+        success: false,
+        error: 'conflict',
+        message: nombre ? `El PIN ya está en uso en la sucursal ${nombre}` : 'El PIN ya está en uso en una de sus sucursales',
+      })
     }
 
     // 🔴 Un 200 que no dice CUÁNTAS sucursales tocó es un 200 mudo: cero se ve igual que

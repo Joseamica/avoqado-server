@@ -33,12 +33,13 @@ async function assertVenueInOrg(venueId: string, orgId: string) {
  */
 async function respetarElTope(tx: Prisma.TransactionClient, venueId: string, grants: VenueAccessGrant[]) {
   await lockSeatCap(tx, [venueId])
-  const ids = grants.map(g => g.staffId)
-  const ocupan = await tx.staffVenue.findMany({
-    where: { venueId, staffId: { in: ids }, active: true, role: { not: StaffRole.SUPERADMIN } },
-    select: { staffId: true },
-    take: ids.length,
-  })
+  // FOR UPDATE (Codex r1 #1): quien cuenta como «ya ocupa un lugar» no puede darse de baja hasta que esto termine; si no, el lote
+  // la reactivaría sin contarla y la sucursal quedaría sobre el tope.
+  const ocupan = await tx.$queryRaw<Array<{ staffId: string }>>`
+    SELECT "staffId" FROM "StaffVenue"
+    WHERE "venueId" = ${venueId} AND "staffId" IN (${Prisma.join(grants.map(g => g.staffId))})
+      AND active = true AND role <> 'SUPERADMIN'
+    ORDER BY id FOR UPDATE`
   const nuevos = grants.filter(g => g.role !== StaffRole.SUPERADMIN && !ocupan.some(f => f.staffId === g.staffId)).length
   if (!nuevos) return
   // `canAddSeat` y no el de lote: aquí llegan VARIAS personas a UNA sucursal, y el tope se compara contra todas juntas.
