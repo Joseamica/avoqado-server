@@ -36,6 +36,8 @@ export interface VerifiedSection extends HelpGate {
   steps: string[]
   publicUrl: string
   requiredPermissions: string[]
+  /** hz:a3cf9914:D31 (Codex r15 #5): basta UNO de éstos (una guía mixta: una parte la hace un permiso y otra parte otro). */
+  anyPermissions?: string[]
   versionMin?: string
   versionMax?: string
   deviceFamily?: 'PAX' | 'NEXGO'
@@ -200,6 +202,7 @@ export type Manifest = z.infer<typeof manifestSchema>
 const entrySchema = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   requiredPermissions: z.array(z.string().regex(permissionPattern)),
+  anyPermissions: z.array(z.string().regex(permissionPattern)).optional(),
   featureCode: z.string().min(1).optional(),
   gateKind: z.enum(['CORE', 'FEATURE', 'MODULE', 'COMMISSIONS']).optional(),
   activationKey: z.string().min(1).optional(),
@@ -261,6 +264,7 @@ export function loadSupportLibrary(
       steps: source.steps,
       publicUrl: source.internal ? '' : source.general ? HELP_HOME : `${HELP_HOME}/${source.id}`,
       requiredPermissions: entry.requiredPermissions,
+      ...(entry.anyPermissions?.length ? { anyPermissions: entry.anyPermissions } : {}),
       keywords: source.keywords,
       ...(source.versionMin ? { versionMin: source.versionMin } : {}),
       ...(source.versionMax ? { versionMax: source.versionMax } : {}),
