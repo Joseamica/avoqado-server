@@ -7,7 +7,7 @@ task: agregar-y-probar-impresora
 requiredPermissions: []
 versionMin: 2.24.0
 sourceRepo: avoqado-android
-sourceRef: 4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2
+sourceRef: 0f81182e282289259ae2d3492db0ad54f7688a74
 keywords:
   - agregar impresora
   - conectar impresora
@@ -45,7 +45,7 @@ La impresora tiene que estar encendida y en la misma red del local, o conectada 
 - Si aparece «No se pudo conectar con …» al agregarla por IP, revisa que esté encendida, en esta misma red y el puerto (el normal es 9100).
 - Si en «Tickets y cajón de esta caja» aparece «No configurada», esta caja no tiene guardada una impresora de tickets: agrégala en «Disponibles para agregar».
 - En «Tickets y cajón de esta caja», *Imprimir prueba* y *Abrir cajón* prueban la impresora de tickets y el cajón.
-- Si el negocio no tiene estaciones de cocina en el panel y esta caja tiene dos o más impresoras con *Cocina*, la comanda completa sale en la primera y en las demás que tengan prendido *Imprimir comandas automáticamente*. Si sólo quieres que salga en una, apágalo en las otras. Si una no contesta, el aviso «No salió la comanda de: …» dice cuál. Esto llega con la versión 2.25.81: antes, la de una mesa o una venta con tiempos salía sólo en la primera.
+- Si el negocio no tiene estaciones de cocina en el panel y esta caja tiene dos o más impresoras con *Cocina*, la comanda completa sale en la primera y en las demás que tengan prendido *Imprimir comandas automáticamente*. Si sólo quieres que salga en una, apágalo en las otras. Si una no contesta, el aviso «No salió la comanda de: …» dice cuál. Los pedidos en línea, de Uber y de Rappi salen sólo en la primera: para mandarlos a cada área, crea las estaciones de cocina en el panel. Esto llega con la versión 2.25.81: antes, la de una mesa o una venta con tiempos salía sólo en la primera.
 - Las impresoras de «Comandas del local» vienen del panel web: se cambian ahí, no en el POS.
 - Si los acentos salen como letras chinas o el QR del ticket sale como texto (pasa con algunas impresoras genéricas), abre la impresora y, en *Tabla de acentos*, prende *Impresora genérica: corregir acentos y QR*. Luego toca *Imprimir página de prueba*. Este ajuste llega con la versión 2.25.68 o una más nueva; si no lo ves, actualiza la app. La impresora integrada del aparato no tiene este ajuste.
 - Para quitar una impresora, ábrela, toca *Eliminar impresora* y luego *Eliminar*.

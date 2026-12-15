@@ -1,8 +1,8 @@
 {
   "pagina": "windows/impresoras/agregar-y-probar-impresora",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "4e96b78f6f508a9afdf05f7a1d2ba2515b140ff2",
-  "version": "2.25.80 + rama fix/hzd97109a2-d3-dos-impresoras-cocina (sin publicar)",
+  "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74",
+  "version": "2.25.80 + develop (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -385,12 +385,12 @@
     {
       "ruta": "Problema: sin estaciones, la comanda sale en la primera de cocina y en las demás con el interruptor prendido",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
-      "linea": 51
+      "linea": 53
     },
     {
       "ruta": "Problema: el aviso dice qué impresora falló",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
-      "linea": 118
+      "linea": 120
     }
   ],
   "aparato": {
