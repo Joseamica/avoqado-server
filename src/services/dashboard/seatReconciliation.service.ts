@@ -37,8 +37,7 @@ import {
   getPendingInvitationCount,
   lockSeatCap,
 } from '@/services/access/seatCap.service'
-import { contratosNuevosQueMandan, exigirSinConversionEnCurso } from '@/services/planesLibres/planQueManda'
-import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { cancelPlan, type CancelPlanInput, type PlanState } from './planState.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
@@ -287,9 +286,6 @@ export async function executeSeatReconciliation(
   // All or nothing, audit row included: separate writes used to leave people deactivated with no audit row, and the
   // retry then had nothing left to record. A failure propagates, so the webhook event stays FAILED and the cron replays it.
   const outcome = await prisma.$transaction(async tx => {
-    // D8 parada 10 «A» (Codex b1b r27 #2, r28 #1, r29 #2–#4, r30 #3): si esta demo se está convirtiendo con una prueba, el recorte no
-    // espera ni lee el tope de Gratis: falla aquí y se repite con el plan que quedó. Apagado, como develop.
-    if (PLANES_LIBRES_LISTOS) await exigirSinConversionEnCurso(tx, venueId)
     // Lock the venue's pending invitations FIRST, before reading the team: a concurrent accept either committed before
     // this point (its new seat shows up in the read below) or waits for this transaction and then finds its invitation
     // no longer PENDING. Reading the team first let an accept slip in between, uncounted (Codex, 28-sep).
@@ -350,7 +346,7 @@ export async function executeSeatReconciliation(
  * FOR UPDATE and `lockSeatCap`, and passes the cap it just re-read. Uses ONLY the selection it receives (this change's),
  * never another change's `pendingSeatReconciliation`; without one, today's automatic rule (owner, then the most recent).
  * `cap` null = unlimited: nobody is touched. Audits inside the transaction. Returns how many were deactivated.
- * `sinEsperar` (D8 paradas 7 y 10, la conversión de la demo con prueba): quien llama NO tiene las invitaciones ni el tope; la invitación
+ * `sinEsperar` (D8 paradas 7 y 11, la conversión de la demo con prueba): quien llama NO tiene las invitaciones ni el tope; la invitación
  * que alguien esté aceptando se salta sin 409 y lo que entre en ese mismo segundo lo recorta el vigilante en su siguiente pasada.
  */
 export async function ajustarEquipoEn(

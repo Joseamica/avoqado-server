@@ -19,7 +19,7 @@ import {
 } from '@/services/launchCampaigns/hybridPurchase.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
-import { cancelHybridPurchase, comprobarHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
+import { cancelHybridPurchase, reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import {
   hybridContractListQuery,
   hybridSelectionBody,
@@ -211,7 +211,7 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
     { venueId, purchaseId },
     async ({ venueId: id, purchaseId: purchase }) => {
       write(id)
-      const result = await comprobarHybridPurchase(id, purchase)
+      const result = await reconcileHybridPurchase(id, purchase)
       await auditMcpWrite(scope, { venueId: id, action: 'MCP_HYBRID_RESUMED', entity: 'HybridPurchase', entityId: purchase })
       return text(result.status === 'PAYMENT_PENDING' ? await provisionHybridPurchase(id, purchase) : { purchaseId: purchase, ...result })
     },

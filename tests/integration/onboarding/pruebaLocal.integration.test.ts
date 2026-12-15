@@ -615,41 +615,48 @@ describe('E3 · convertir la demo con la prueba (ruta HTTP real)', () => {
     expect(await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } })).toBe(2)
   })
 
-  // D8 parada 10 «A»: el aviso del fin del Pro llega a media conversión. No espera ni lee Gratis: falla y lo repite su barrido.
-  const conDosCajeras = async () => {
-    const a = await sembrar('TRIAL')
-    for (let i = 0; i < 2; i++) {
-      const s = await prisma.staff.create({ data: { email: `${unico('cajera')}@example.test`, firstName: 'Cajera', lastName: `${i}` } })
-      ids.staff.push(s.id)
-      await prisma.staffVenue.create({ data: { staffId: s.id, venueId: a.venueId, role: StaffRole.CASHIER, active: true } })
+  // D8 parada 11 «A»: el recorte del fin del Pro de esta demo no se protege de la conversión, porque llegar a media conversión deja lo
+  // mismo que llegar un minuto antes: quien no cabía en Gratis queda apagado con su marca, la prueba activa, y la dueña lo regresa con
+  // «Volver a activarlas» (nadie vuelve solo). Si esta igualdad se rompe, el argumento de la parada ya no vale.
+  it('🔴 el aviso del fin del Pro a media conversión deja lo mismo que si llega justo antes', async () => {
+    const conDosCajeras = async () => {
+      const a = await sembrar('TRIAL')
+      for (let i = 0; i < 2; i++) {
+        const s = await prisma.staff.create({ data: { email: `${unico('cajera')}@example.test`, firstName: 'Cajera', lastName: `${i}` } })
+        ids.staff.push(s.id)
+        await prisma.staffVenue.create({ data: { staffId: s.id, venueId: a.venueId, role: StaffRole.CASHIER, active: true } })
+      }
+      return a
     }
-    return a
-  }
-  const activas = (venueId: string) => prisma.staffVenue.count({ where: { venueId, active: true } })
+    const comoQuedo = async (a: Negocio) => ({
+      estado: await estado(a.venueId),
+      pruebas: (await pruebas(a.venueId)).map(p => p.planId),
+      activas: await prisma.staffVenue.count({ where: { venueId: a.venueId, active: true } }),
+      apagadasPorElTope: await prisma.staffVenue.count({ where: { venueId: a.venueId, active: false, deactivatedBySeatCap: true } }),
+      duena: (await prisma.staffVenue.findFirst({ where: { venueId: a.venueId, staffId: a.staffId } }))?.active,
+    })
 
-  it('🔴 el recorte a media conversión no apaga a nadie ni espera; repetido al confirmar, lee el tope de la prueba', async () => {
-    const a = await conDosCajeras()
+    const antes = await conDosCajeras()
+    expect(await executeSeatReconciliation(antes.venueId)).toBe(1)
+    expect((await convertir(antes, { planId: 'BASICO_2' })).status).toBe(200)
+
+    const aMedias = await conDosCajeras()
     const alto = detenerLaPrueba()
-    const conversion = convertir(a, { planId: 'BASICO_2' }).then(r => r)
+    const conversion = convertir(aMedias, { planId: 'BASICO_2' }).then(r => r)
     await alto.llego
-    try {
-      // Sin la prueba confirmada, el tope es el de Gratis (2) y el equipo (3) no cabe.
-      await expect(executeSeatReconciliation(a.venueId)).rejects.toMatchObject({ statusCode: 409, code: 'CONVERSION_EN_CURSO' })
-      expect(await activas(a.venueId)).toBe(3)
-    } finally {
-      alto.soltar()
-    }
+    const recorte = executeSeatReconciliation(aMedias.venueId)
+    await espera(500)
+    alto.soltar()
     expect((await conversion).status).toBe(200)
-    expect(await executeSeatReconciliation(a.venueId)).toBe(0) // el aviso repetido
-    expect(await activas(a.venueId)).toBe(3)
-  })
+    expect(await recorte).toBe(1)
 
-  it('🔴 si la conversión falla, el recorte repetido aplica Gratis: el fin del Pro siempre tiene quien lo haga', async () => {
-    const a = await conDosCajeras()
-    jest.spyOn(contratoLocalService, 'crearContratoLocal').mockRejectedValueOnce(new Error('falla a propósito'))
-    expect((await convertir(a, { planId: 'BASICO_2' })).status).toBeGreaterThanOrEqual(400)
-    expect(await estado(a.venueId)).toBe('TRIAL')
-    expect(await executeSeatReconciliation(a.venueId)).toBe(1)
-    expect(await activas(a.venueId)).toBe(2)
+    expect(await comoQuedo(aMedias)).toEqual(await comoQuedo(antes))
+    expect(await comoQuedo(antes)).toEqual({
+      estado: 'PENDING_ACTIVATION',
+      pruebas: ['BASICO_2'],
+      activas: 2,
+      apagadasPorElTope: 1,
+      duena: true,
+    })
   })
 })

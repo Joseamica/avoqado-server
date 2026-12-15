@@ -29,7 +29,6 @@ const endLapsed = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSeats', () => ({ endLapsedHybridContracts: (...args: unknown[]) => endLapsed(...args) }))
 import {
   cancelHybridPurchase,
-  comprobarHybridPurchase,
   reconcileHybridPurchase,
   handleHybridStripeEvent,
   reconcileHybridBatch,
@@ -271,39 +270,6 @@ describe('safe purchase recovery and abandonment', () => {
     deliver.mockResolvedValue({ status: 'ACTIVE' })
     await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toMatchObject({ status: 'ACTIVE' })
     expect(provision).not.toHaveBeenCalled()
-  })
-  // D8 parada 10 «A» (Codex b1b r30 #3): la compra ya se entregó; sólo el recorte del equipo quedó para después.
-  describe('el recorte del equipo encuentra la demo convirtiéndose', () => {
-    const enCurso = Object.assign(new Error('Este negocio se está convirtiendo en este momento.'), {
-      statusCode: 409,
-      code: 'CONVERSION_EN_CURSO',
-    })
-    beforeEach(() => {
-      prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, stripeSubscriptionId: 'sub', initialInvoiceId: 'in' })
-      deliver.mockRejectedValue(enCurso)
-    })
-    afterEach(() => prismaMock.hybridPurchase.findFirst.mockReset())
-
-    it('🔴 «Volver a comprobar» contesta la compra activa, no el aviso', async () => {
-      prismaMock.hybridPurchase.findFirst.mockResolvedValue({ status: 'COMPLETED' })
-      await expect(comprobarHybridPurchase('venue', 'purchase')).resolves.toEqual({ status: 'COMPLETED' })
-      // La misma condición con la que el barrido la vuelve a revisar: alguien repite el recorte.
-      expect(prismaMock.hybridPurchase.findFirst.mock.calls[0][0]).toMatchObject({
-        where: { id: 'purchase', venueId: 'venue', status: 'COMPLETED', contracts: { some: { endedAt: null } } },
-      })
-    })
-    it('🔴 si el barrido ya no la revisaría, el error sube', async () => {
-      prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
-      await expect(comprobarHybridPurchase('venue', 'purchase')).rejects.toBe(enCurso)
-    })
-    it('🔴 el barrido y los avisos de Stripe sí reciben el error, para repetirlo', async () => {
-      await expect(reconcileHybridPurchase('venue', 'purchase')).rejects.toBe(enCurso)
-      expect(prismaMock.hybridPurchase.findFirst).not.toHaveBeenCalled()
-    })
-    it('cualquier otro error pasa tal cual', async () => {
-      deliver.mockRejectedValue(new Error('Stripe caído'))
-      await expect(comprobarHybridPurchase('venue', 'purchase')).rejects.toThrow('Stripe caído')
-    })
   })
   it('routes modern invoice events by their saved subscription, preserving legacy events', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValueOnce({ ...purchase, stripeSubscriptionId: 'sub' }).mockResolvedValueOnce(null)

@@ -559,30 +559,6 @@ export async function tomarCandadoDeObligaciones(tx: Prisma.TransactionClient, v
   return !!candado?.tomado
 }
 
-export const CONVERSION_EN_CURSO = 'CONVERSION_EN_CURSO'
-const llaveDeLaConversion = (venueId: string) => `conversion-demo:${venueId}`
-
-/**
- * D8 parada 10 «A» (15-dic): la conversión de una demo con prueba aparta esta reserva, justo después de las obligaciones y antes de
- * Stripe, hasta confirmar. Sólo la miran los recortes del equipo ({@link exigirSinConversionEnCurso}), que nunca la esperan. Si un
- * recorte llegó primero, se le espera (su transacción dura ≤5 s) y ocurre antes que la conversión.
- */
-export async function reservarLaConversion(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
-  await conTopeDe15s(tx, () => tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${llaveDeLaConversion(venueId)}))::text`)
-}
-
-/**
- * El recorte del equipo, lo PRIMERO de su transacción: si la demo se está convirtiendo, 409 sin esperar. El tope de su prueba todavía no
- * se ve y con el de Gratis apagaría a quien sí cabe (nadie vuelve solo). Lo repite quien ya repite (el aviso de Stripe cada 5 min; las
- * compras, su barrido), con el plan que quedó, se haya convertido o no. No toca `stripe-obligaciones`: ninguna compra lo ve ocupado.
- */
-export async function exigirSinConversionEnCurso(tx: Prisma.TransactionClient, venueId: string): Promise<void> {
-  const [reserva] = await tx.$queryRaw<{ tomado: boolean }[]>`
-    SELECT pg_try_advisory_xact_lock(hashtext(${llaveDeLaConversion(venueId)})) AS tomado`
-  if (!reserva?.tomado)
-    throw new AppError('Este negocio se está convirtiendo en este momento. Intenta de nuevo en un minuto.', 409, true, CONVERSION_EN_CURSO)
-}
-
 /** R1: la llave del candado de «Terminar/Reactivar mi Pro» (`setCancelIntent`), escrita en UN solo lugar. */
 export const llaveDeCancelarElPlan = (venueId: string) => `plan-cancel-intent:${venueId}`
 
