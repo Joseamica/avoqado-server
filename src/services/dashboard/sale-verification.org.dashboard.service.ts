@@ -1525,9 +1525,9 @@ async function cuentaQueSigueAlCobro(tx: Prisma.TransactionClient, paymentId: st
     ...(orden && claseDeEstado(orden.status) === 'CANCELADA' ? ['la cuenta está cancelada'] : []),
     ...(cobro.status !== 'COMPLETED' || cobro.type === 'REFUND' ? ['el cobro no es un cobro completado'] : []),
     ...(!sinImporte(cobro.tipAmount) || (orden && !sinImporte(orden.tipAmount)) ? ['tiene propina'] : []),
-    ...(orden && !articulo ? ['no tiene exactamente un artículo'] : []),
+    ...(orden && !articulo ? ['no tiene exactamente un producto'] : []),
     ...(articulo && (articulo.quantity !== 1 || articulo.weightQuantity != null || articulo._count.modifiers > 0)
-      ? ['el artículo lleva cantidad, peso o modificadores']
+      ? ['el producto lleva cantidad, peso o modificadores']
       : []),
     ...(orden && (!sinImporte(orden.discountAmount) || (articulo && !sinImporte(articulo.discountAmount))) ? ['tiene descuento'] : []),
     ...(orden && (!sinImporte(orden.taxAmount) || (articulo && !sinImporte(articulo.taxAmount))) ? ['tiene IVA aparte'] : []),
@@ -1536,7 +1536,7 @@ async function cuentaQueSigueAlCobro(tx: Prisma.TransactionClient, paymentId: st
   ]
   if (motivos.length > 0 || !orden || !articulo) {
     const err = createServiceError(
-      `El importe de esta venta no se puede corregir aquí porque ${motivos.join(', ')}. Aquí sólo se corrigen ventas de un artículo con un solo cobro.`,
+      `El importe de esta venta no se puede corregir aquí porque ${motivos.join(', ')}. Aquí sólo se corrigen ventas de un producto con un solo cobro.`,
       409,
     ) as ServiceError & { code?: string; details?: Record<string, unknown> }
     err.code = 'SALE_AMOUNT_NOT_SIMPLE'

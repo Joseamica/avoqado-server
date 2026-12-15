@@ -379,7 +379,7 @@ export async function bulkCommandForOrg(
   for (const terminalId of uniqueIds) {
     const terminal = validMap.get(terminalId)
     if (!terminal) {
-      results.push({ terminalId, success: false, error: 'Terminal no encontrada en esta organización' })
+      results.push({ terminalId, success: false, error: 'Terminal no encontrada en este negocio' })
       continue
     }
     try {

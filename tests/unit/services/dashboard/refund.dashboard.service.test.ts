@@ -1962,7 +1962,7 @@ describe('refund.dashboard.service', () => {
 
       const fallo = reembolsar([{ orderItemId: 'A' }])
       await expect(fallo).rejects.toThrow(
-        'Esta venta tiene descuentos que no se pueden repartir por artículo; haz la devolución por importe.',
+        'Esta venta tiene descuentos que no se pueden repartir por producto; haz la devolución por importe.',
       )
       await expect(fallo).rejects.toMatchObject({ statusCode: 400, code: 'REFUND_ITEMS_NOT_ATTRIBUTABLE' })
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
@@ -2013,7 +2013,7 @@ describe('refund.dashboard.service', () => {
 
       prismaMock.$queryRaw.mockResolvedValueOnce([{ ...cobro(100), id: 'payment-2' }]).mockResolvedValueOnce([])
       await expect(reembolsar([{ orderItemId: 'A' }], { paymentId: 'payment-2' })).rejects.toThrow(
-        'Este artículo («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.',
+        'Este producto («A») ya se devolvió en otro cobro de la misma cuenta; quedan 0 de 1 por devolver.',
       )
       expect(prismaMock.payment.create).toHaveBeenCalledTimes(1)
 
@@ -2083,7 +2083,7 @@ describe('refund.dashboard.service', () => {
       )
 
       await expect(reembolsar([{ orderItemId: 'A' }])).rejects.toThrow(
-        'Esta venta tiene demasiados artículos, descuentos o devoluciones para devolverla por artículo; haz la devolución por importe.',
+        'Esta venta tiene demasiados productos, descuentos o devoluciones para devolverla por producto; haz la devolución por importe.',
       )
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
     })
@@ -2094,7 +2094,7 @@ describe('refund.dashboard.service', () => {
       devolucionesDeLaOrden = Array.from({ length: TOPES_POR_ORDEN.movimientos + 1 }, (_, i) => ({ id: `r${i}`, processorData: {} }))
 
       await expect(reembolsar([{ orderItemId: 'A' }])).rejects.toThrow(
-        'Esta venta tiene demasiados artículos, descuentos o devoluciones para devolverla por artículo; haz la devolución por importe.',
+        'Esta venta tiene demasiados productos, descuentos o devoluciones para devolverla por producto; haz la devolución por importe.',
       )
       expect(prismaMock.payment.create).not.toHaveBeenCalled()
     })

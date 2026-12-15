@@ -298,7 +298,7 @@ export async function migratePreflight(
     blockers.push({ code: 'TERMINAL_RETIRED', message: 'La terminal está retirada y no puede migrarse.' })
   }
   if (terminal.venueId === toVenueId) {
-    blockers.push({ code: 'SAME_VENUE', message: 'La terminal ya pertenece a ese venue.' })
+    blockers.push({ code: 'SAME_VENUE', message: 'La terminal ya pertenece a esa sucursal.' })
   }
 
   const targetVenue = await prisma.venue.findUnique({ where: { id: toVenueId } })
@@ -351,7 +351,7 @@ export async function migratePreflight(
   if (!paymentConfig && !migrateMerchant) {
     blockers.push({
       code: 'NO_PAYMENT_CONFIG',
-      message: 'El venue destino no tiene configuración de pagos (merchant). La TPV no podría cobrar.',
+      message: 'La sucursal destino no tiene configuración de pagos (merchant). La TPV no podría cobrar.',
     })
   }
   // Finding 2 (final whole-branch review, defense-in-depth): the wizard already hides the
@@ -366,7 +366,7 @@ export async function migratePreflight(
   if (migrateMerchant && paymentConfig) {
     blockers.push({
       code: 'DESTINATION_ALREADY_CONFIGURED_MERCHANT',
-      message: 'El venue destino ya tiene su propio comercio configurado. No se puede forzar el comercio del origen.',
+      message: 'La sucursal destino ya tiene su propio comercio configurado. No se puede forzar el comercio del origen.',
     })
   }
   // I3: el guard vive en el backend, no en la visibilidad del checkbox.
@@ -374,7 +374,7 @@ export async function migratePreflight(
     blockers.push({
       code: 'CROSS_ORG_MERCHANT',
       message:
-        'No se puede migrar el comercio a otra organización: las ventas del venue destino se depositarían en la cuenta bancaria de la organización de origen.',
+        'No se puede migrar el comercio a otra organización: las ventas de la sucursal destino se depositarían en la cuenta bancaria de la organización de origen.',
     })
   }
   // I4: nunca dejar "migró pero no cobra".
@@ -435,7 +435,7 @@ export async function migratePreflight(
   if (!staffPin) {
     blockers.push({
       code: 'NO_STAFF_PIN',
-      message: 'El venue destino no tiene staff con PIN. Nadie podría iniciar sesión en la TPV.',
+      message: 'La sucursal destino no tiene staff con PIN. Nadie podría iniciar sesión en la TPV.',
     })
   }
 

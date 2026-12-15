@@ -247,8 +247,8 @@ async function verificarRenglonesDelVenue(
 
   if (articulosRepetidos.length > 0) {
     throw new AppError(
-      `Hay artículos repetidos en más de un renglón (${articulosRepetidos.join(', ')}). ` +
-        `Junta las cantidades en un solo renglón por artículo.`,
+      `Hay productos o insumos repetidos en más de un renglón (${articulosRepetidos.join(', ')}). ` +
+        `Junta las cantidades en un solo renglón por producto o insumo.`,
       400,
     )
   }
@@ -372,7 +372,7 @@ async function tarifaDelRenglonEnTx(tx: Prisma.TransactionClient, venueId: strin
     where: { id: itemId, purchaseOrder: { venueId } },
     select: { total: true, valuedAtLineRate: true },
   })
-  if (!fila) throw new AppError('Item de orden de compra no encontrado', 404)
+  if (!fila) throw new AppError('Renglón de la orden de compra no encontrado', 404)
   const lotes = await tx.stockBatch.aggregate({
     where: { purchaseOrderItemId: itemId, venueId },
     _sum: { initialQuantity: true },
@@ -1736,7 +1736,7 @@ export async function receivePurchaseOrder(
           where: { id: orderItem.id, purchaseOrderId },
           select: { quantityReceived: true, quantityOrdered: true },
         })
-        if (!vigente) throw new AppError('Item de orden de compra no encontrado', 404)
+        if (!vigente) throw new AppError('Renglón de la orden de compra no encontrado', 404)
         const totalReceived = vigente.quantityReceived.add(receivedItem.quantityReceived)
         // Con lo que vio, el tope se revisa sólo aquí: el cruce ya descartó a otra recepción, así que pasarse es de esta.
         if (totalReceived.greaterThan(vigente.quantityOrdered) && receivedItem.quantityReceivedBefore != null)
@@ -2768,7 +2768,7 @@ export async function applyItemReceiveStatusInTx(
   const item = await loadItem()
 
   if (!item) {
-    throw new AppError('Item de orden de compra no encontrado', 404)
+    throw new AppError('Renglón de la orden de compra no encontrado', 404)
   }
   // Lo que vio quien capturó el renglón (hz:b269897f:D1, dirección 1): si otra recepción lo movió desde entonces, «La orden
   // cambió» antes de escribir nada. Sin el dato (la tablet, «Recibir todo», la factura), como siempre.
@@ -2901,7 +2901,7 @@ export async function applyItemReceiveStatusInTx(
       Prisma.sql`SELECT id FROM "StockBatch" WHERE "purchaseOrderItemId" = ${item.id} AND "venueId" = ${venueId} ORDER BY "receivedDate" ASC, id ASC FOR UPDATE`,
     )
     const fresco = await loadItem()
-    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    if (!fresco?.rawMaterial) throw new AppError('Renglón de la orden de compra no encontrado', 404)
     huella = huellaDe(fresco.batches)
     saldoDelInsumo = fresco.rawMaterial.currentStock
   } else if (newQtyInRmUnit.greaterThan(huella.receivedTotal)) {
@@ -2910,7 +2910,7 @@ export async function applyItemReceiveStatusInTx(
     // antes del candado, una liberación confirmada en medio no contaba y la recepción metía otra vez lo que el lote ya traía.
     saldoDelInsumo = (await leerSaldoConCandado(tx, venueId, rawMaterial.id)) ?? saldoDelInsumo
     const fresco = await loadItem()
-    if (!fresco?.rawMaterial) throw new AppError('Item de orden de compra no encontrado', 404)
+    if (!fresco?.rawMaterial) throw new AppError('Renglón de la orden de compra no encontrado', 404)
     // hz:e178c47d:D1: leído con el insumo bloqueado, así que un borrado en curso ya terminó o espera. Sin esto, el saldo y el costo
     // de la mercancía entraban a un insumo que ya no se ve en ningún lado. Cerrar el renglón sin mercancía («No recibido») sí pasa.
     if (fresco.rawMaterial.deletedAt) {
@@ -2919,7 +2919,10 @@ export async function applyItemReceiveStatusInTx(
     huella = huellaDe(fresco.batches)
     // Si ya no amplía (lo liberado alcanza o rebasa lo nuevo), los lotes que habría que tocar no están bloqueados: se pide guardar otra vez.
     if (newQtyInRmUnit.lessThan(huella.receivedTotal)) {
-      throw new AppError('Un lote de este producto o insumo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.', 409)
+      throw new AppError(
+        'Un lote de este producto o insumo cambió mientras guardabas (se liberó o se retuvo). Vuelve a guardar la recepción.',
+        409,
+      )
     }
   }
   const { liveBatches, receivedTotal, liveRemainingTotal, retainedRemainingTotal } = huella
@@ -2930,7 +2933,7 @@ export async function applyItemReceiveStatusInTx(
   // by recipes/sales — that history is locked in.
   if (newQtyInRmUnit.lessThan(consumedTotal)) {
     throw new AppError(
-      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este artículo en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
+      `No se puede ajustar a ${newQtyReceivedInPoUnit.toString()} ${item.unit}: ya se consumieron o caducaron ${consumedTotal.toString()} ${rawMaterial.unit} de este producto en ventas u otros movimientos. Haz un ajuste manual de inventario si es necesario.`,
       400,
     )
   }
@@ -3757,12 +3760,12 @@ export async function generatePurchaseOrderPDF(venueId: string, purchaseOrderId:
 
   // Items table
   const tableTop = doc.y + 20
-  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Artículo»: la tabla sigue de x = 50 a 560 y
+  // D8: una orden por renglón lleva una columna «IVA» por renglón. Su ancho sale del de «Producto»: la tabla sigue de x = 50 a 560 y
   // cantidad, precio y total no se mueven. Una orden en cabecera (D51) queda con sus cuatro columnas de siempre.
   const porRenglon = ordenPorRenglon(purchaseOrder)
   const tableHeaders = porRenglon
-    ? ['Artículo', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
-    : ['Artículo', 'Cantidad', 'Precio Unit.', 'Total']
+    ? ['Producto', 'IVA', 'Cantidad', 'Precio Unit.', 'Total']
+    : ['Producto', 'Cantidad', 'Precio Unit.', 'Total']
   const colWidths = porRenglon ? [185, 60, 80, 90, 90] : [250, 80, 90, 90]
   const colX = porRenglon ? [50, 235, 300, 380, 470] : [50, 300, 380, 470]
   const [colNombre, colIva, colCantidad, colPrecio, colTotal] = porRenglon ? [0, 1, 2, 3, 4] : [0, -1, 1, 2, 3]

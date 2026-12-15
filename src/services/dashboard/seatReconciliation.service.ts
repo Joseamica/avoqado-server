@@ -143,8 +143,8 @@ export async function getDowngradePreview(venueId: string): Promise<DowngradePre
 /** Why this "who stays" selection can't be used on Free, or null when it can. Messages surface raw to the owner. */
 function keepSelectionError(keep: string[], validIds: Set<string>, ownerId: string | null): string | null {
   if (keep.length > DOWNGRADE_CAP) return `Solo puedes conservar ${DOWNGRADE_CAP} usuarios en el plan Gratis.`
-  if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a este venue o no está activo.'
-  if (!ownerId) return 'Este venue no tiene un propietario activo. Contacta a soporte.'
+  if (keep.some(id => !validIds.has(id))) return 'Uno de los usuarios seleccionados no pertenece a esta sucursal o no está activo.'
+  if (!ownerId) return 'Esta sucursal no tiene un propietario activo. Contacta a soporte.'
   if (!keep.includes(ownerId)) return 'El propietario debe conservar su acceso. Inclúyelo en la selección.'
   return null
 }

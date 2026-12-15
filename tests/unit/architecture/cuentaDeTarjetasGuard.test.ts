@@ -310,7 +310,7 @@ describe('cuenta de tarjetas: las guardias acompañan a las de cuentas importada
   it('agregar un artículo serializado rechaza una cuenta de tarjetas', () => {
     const guardias = llamadasA(funcionDe('services/tpv/order.tpv.service.ts', 'addSerializedItemToOrder'), 'rechazarSiEsCuentaDeTarjetas')
     expect(guardias.map(c => c.arguments.map(a => (ts.isStringLiteral(a) ? `'${a.text}'` : a.getText())))).toEqual([
-      ['tx', 'orderId', "'artículos serializados'"],
+      ['tx', 'orderId', "'productos serializados'"],
     ])
   })
 

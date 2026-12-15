@@ -127,7 +127,7 @@ export async function createOrgCategory(venueId: string, data: CreateOrgCategory
   })
 
   if (existing) {
-    throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel organización`)
+    throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel negocio`)
   }
 
   // Get max sortOrder if not provided
@@ -190,7 +190,7 @@ export async function updateOrgCategory(venueId: string, categoryId: string, dat
       },
     })
     if (duplicate) {
-      throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel organización`)
+      throw new BadRequestError(`Ya existe una categoría "${data.name}" a nivel negocio`)
     }
   }
 
@@ -256,7 +256,7 @@ export async function deleteOrgCategory(venueId: string, categoryId: string): Pr
 
     return {
       deleted: true,
-      message: `Categoría desactivada. ${itemCount} items preservados.`,
+      message: `Categoría desactivada. ${itemCount} productos preservados.`,
     }
   }
 

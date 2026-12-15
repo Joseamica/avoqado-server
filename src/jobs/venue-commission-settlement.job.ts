@@ -317,7 +317,7 @@ export class VenueCommissionSettlementJob {
 
       await emailService.sendEmail({
         to: RECIPIENT,
-        subject: `[${aggregator.name}] Comisiones por Venue — Liquidación ${today}`,
+        subject: `[${aggregator.name}] Comisiones por Sucursal — Liquidación ${today}`,
         html,
         attachments: [
           {
@@ -483,7 +483,7 @@ export class VenueCommissionSettlementJob {
 <div style="max-width:1100px;margin:0 auto;padding:24px">
 
   <div style="background:#2d1b69;color:white;padding:24px 32px;border-radius:12px 12px 0 0">
-    <h1 style="margin:0;font-size:20px">Comisiones por Venue — ${escapeHtml(aggregatorName)}</h1>
+    <h1 style="margin:0;font-size:20px">Comisiones por Sucursal — ${escapeHtml(aggregatorName)}</h1>
     <p style="margin:4px 0 0;opacity:0.8;font-size:14px">Liquidación ${settlementDate}</p>
     <p style="margin:4px 0 0;opacity:0.7;font-size:12px">Déb/Créd: transacciones del ${dcDateStr} (D+1) &nbsp;|&nbsp; AMEX/Intl: transacciones del ${aiDateStr} (D+3)</p>
   </div>
@@ -492,7 +492,7 @@ export class VenueCommissionSettlementJob {
 
     <div style="display:flex;gap:16px;margin-bottom:24px">
       <div style="flex:1;background:#f0fff4;border:1px solid #c6f6d5;border-radius:8px;padding:16px">
-        <p style="margin:0;font-size:12px;color:#718096">Neto a Venues</p>
+        <p style="margin:0;font-size:12px;color:#718096">Neto a sucursales</p>
         <p style="margin:4px 0 0;font-size:22px;font-weight:700;color:#38a169">${fmt(grandTotals.netToVenue)}</p>
       </div>
       <div style="flex:1;background:#ebf8ff;border:1px solid #bee3f8;border-radius:8px;padding:16px">
@@ -514,12 +514,12 @@ export class VenueCommissionSettlementJob {
       </div>
     </div>
 
-    <h3 style="margin:0 0 12px;font-size:15px;color:#2d3748">Desglose por Venue y Tipo de Tarjeta</h3>
+    <h3 style="margin:0 0 12px;font-size:15px;color:#2d3748">Desglose por sucursal y Tipo de Tarjeta</h3>
     <div style="overflow-x:auto">
     <table style="width:100%;border-collapse:collapse;font-size:12px">
       <thead>
         <tr style="background:#f7fafc">
-          <th style="padding:8px;text-align:left;border-bottom:2px solid #e2e8f0">Venue</th>
+          <th style="padding:8px;text-align:left;border-bottom:2px solid #e2e8f0">Sucursal</th>
           <th style="padding:8px;text-align:left;border-bottom:2px solid #e2e8f0">TPV</th>
           <th style="padding:8px;text-align:left;border-bottom:2px solid #e2e8f0">Tipo</th>
           <th style="padding:8px;text-align:center;border-bottom:2px solid #e2e8f0">#</th>
@@ -540,11 +540,11 @@ export class VenueCommissionSettlementJob {
     </table>
     </div>
 
-    <h3 style="margin:24px 0 12px;font-size:15px;color:#2d3748">Resumen por Venue</h3>
+    <h3 style="margin:24px 0 12px;font-size:15px;color:#2d3748">Resumen por sucursal</h3>
     <table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead>
         <tr style="background:#f7fafc">
-          <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #e2e8f0">Venue</th>
+          <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #e2e8f0">Sucursal</th>
           <th style="padding:8px 12px;text-align:left;border-bottom:2px solid #e2e8f0">TPV</th>
           <th style="padding:8px 12px;text-align:center;border-bottom:2px solid #e2e8f0">Split AVO/MG</th>
           <th style="padding:8px 12px;text-align:center;border-bottom:2px solid #e2e8f0"># Txns</th>
@@ -607,17 +607,17 @@ export class VenueCommissionSettlementJob {
   <Table>
     <Column ss:Width="140"/><Column ss:Width="80"/><Column ss:Width="40"/><Column ss:Width="90"/><Column ss:Width="60"/><Column ss:Width="80"/><Column ss:Width="70"/><Column ss:Width="90"/><Column ss:Width="60"/><Column ss:Width="80"/><Column ss:Width="90"/><Column ss:Width="50"/><Column ss:Width="80"/><Column ss:Width="80"/>
     <Row ss:StyleID="Header">
-      ${strCell('Venue')}${strCell('TPV')}${strCell('Tipo')}${strCell('#')}${strCell('Bruto')}${strCell('Tasa Blumon')}${strCell('Comision Blumon')}${strCell('IVA (16%)')}${strCell('Neto a MG')}${strCell('Tasa MG')}${strCell('Comision MG')}${strCell('A Dispersar')}${strCell('Split AVO/MG')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
+      ${strCell('Sucursal')}${strCell('TPV')}${strCell('Tipo')}${strCell('#')}${strCell('Bruto')}${strCell('Tasa Blumon')}${strCell('Comision Blumon')}${strCell('IVA (16%)')}${strCell('Neto a MG')}${strCell('Tasa MG')}${strCell('Comision MG')}${strCell('A Dispersar')}${strCell('Split AVO/MG')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
     </Row>
     ${detailRows}
     ${totalRow}
   </Table>
 </Worksheet>
-<Worksheet ss:Name="Resumen por Venue">
+<Worksheet ss:Name="Resumen por sucursal">
   <Table>
     <Column ss:Width="140"/><Column ss:Width="80"/><Column ss:Width="40"/><Column ss:Width="90"/><Column ss:Width="80"/><Column ss:Width="70"/><Column ss:Width="80"/><Column ss:Width="90"/><Column ss:Width="80"/><Column ss:Width="80"/>
     <Row ss:StyleID="Header">
-      ${strCell('Venue')}${strCell('TPV')}${strCell('Split AVO/MG')}${strCell('# Txns')}${strCell('Bruto')}${strCell('Comision Blumon')}${strCell('IVA (16%)')}${strCell('Comision MG')}${strCell('A Dispersar')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
+      ${strCell('Sucursal')}${strCell('TPV')}${strCell('Split AVO/MG')}${strCell('# Txns')}${strCell('Bruto')}${strCell('Comision Blumon')}${strCell('IVA (16%)')}${strCell('Comision MG')}${strCell('A Dispersar')}${strCell('AVO (70%)')}${strCell('MG (30%)')}
     </Row>
     ${venueRows}
   </Table>

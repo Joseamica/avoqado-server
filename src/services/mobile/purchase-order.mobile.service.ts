@@ -237,7 +237,7 @@ export async function createPurchaseOrder(params: CreatePOParams) {
   if (sinDestino.length > 0) {
     throw new BadRequestError(
       `${sinDestino.length} renglón(es) de la orden no corresponden a ningún insumo ni producto de esta sucursal. ` +
-        `Revisa que los artículos existan antes de crear la orden.`,
+        `Revisa que los productos o insumos existan antes de crear la orden.`,
     )
   }
 
@@ -666,7 +666,7 @@ export async function receiveStock(
         const targetQty = meta.toNumber()
         if (meta.greaterThan(poItem.quantityOrdered)) {
           throw new BadRequestError(
-            `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el artículo'}": ` +
+            `No se puede recibir ${receiveItem.receivedQuantity} ${poItem.unit} de "${poItem.rawMaterial?.name ?? poItem.product?.name ?? 'el producto o insumo'}": ` +
               `excede la cantidad ordenada (${Number(poItem.quantityOrdered)} ${poItem.unit}).`,
           )
         }
@@ -778,7 +778,7 @@ async function recepcionRepetida(
     const renglon = renglones.find(x => x.id === r.itemId)!
     return {
       itemId: r.itemId,
-      nombre: renglon.rawMaterial?.name ?? renglon.product?.name ?? 'el artículo',
+      nombre: renglon.rawMaterial?.name ?? renglon.product?.name ?? 'el producto o insumo',
       cantidad: r.receivedQuantity,
       unidad: renglon.unit,
       recibidoEn: ultimas.get(r.itemId)!.at.toISOString(),

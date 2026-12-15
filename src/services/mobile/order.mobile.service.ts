@@ -1626,7 +1626,7 @@ export async function buildOrderItemsData(
   if (discounts.length !== discountIds.length) {
     const foundIds = discounts.map(discount => discount.id)
     const missingIds = discountIds.filter(id => !foundIds.includes(id))
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${missingIds.join(', ')}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${missingIds.join(', ')}`)
   }
 
   // 🔴 D11: con la MISMA lectura que calcula la rebaja y antes de `validateDiscountActive`, la aprobación y la cortesía (un descuento ya
@@ -2440,7 +2440,7 @@ export async function crearVentaDeMostradorEnTx(
   const orderDiscount =
     cupon?.discount ?? (input.orderDiscountId ? await tx.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null)
   if (input.orderDiscountId && !orderDiscount) {
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${input.orderDiscountId}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${input.orderDiscountId}`)
   }
   // El cupón ya se validó con sus fechas, que mandan sobre las del descuento.
   // D19 (encargo 01765a): en la cola el tope de usos no rechaza una venta ya cobrada (el efectivo ya está en el cajón); el uso cuenta.
@@ -3365,7 +3365,7 @@ export async function cotizarVentaDeMostrador(venueId: string, input: CreateOrde
 
   const orderDiscount = input.orderDiscountId ? await prisma.discount.findFirst({ where: { id: input.orderDiscountId, venueId } }) : null
   if (input.orderDiscountId && !orderDiscount) {
-    throw new BadRequestError(`Descuento no encontrado o no pertenece a este local: ${input.orderDiscountId}`)
+    throw new BadRequestError(`Descuento no encontrado o no pertenece a esta sucursal: ${input.orderDiscountId}`)
   }
   if (orderDiscount) validateDiscountActive(orderDiscount, { horaDeLaVenta: undefined, enLaCola: false })
   if (orderDiscount?.type === 'COMP' && (input.canCompItems !== true || !input.performedBy)) {
@@ -3667,17 +3667,19 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
     })),
-    payments: (flattenedOrder.payments || []).filter((p: any) => !esAnticipoEnLinea(p)).map((p: any) => ({
-      id: p.id,
-      amount: Number(p.amount),
-      tipAmount: Number(p.tipAmount),
-      method: p.method,
-      status: p.status,
-      createdAt: p.createdAt,
-      processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
-      esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
-      tenderLabel: nombreDelPago(p),
-    })),
+    payments: (flattenedOrder.payments || [])
+      .filter((p: any) => !esAnticipoEnLinea(p))
+      .map((p: any) => ({
+        id: p.id,
+        amount: Number(p.amount),
+        tipAmount: Number(p.tipAmount),
+        method: p.method,
+        status: p.status,
+        createdAt: p.createdAt,
+        processedBy: p.processedBy ? `${p.processedBy.firstName} ${p.processedBy.lastName}`.trim() : null,
+        esSaldoDeTarjeta: isGiftCardTenderKind(p.tenderType?.systemKind),
+        tenderLabel: nombreDelPago(p),
+      })),
     promotions: (flattenedOrder.promotions || []).map((p: any) => {
       const snapshot = (p.snapshotJson ?? {}) as { name?: string; type?: string; pricingMode?: string }
       return {
@@ -3794,7 +3796,7 @@ export async function updateOrderDetailsInTransaction(
         where: { id: input.customerId, venueId },
         select: { id: true, firstName: true, lastName: true },
       })
-      if (!customer) throw new BadRequestError('Cliente no encontrado en este venue')
+      if (!customer) throw new BadRequestError('Cliente no encontrado en esta sucursal')
       data.customerId = customer.id
       // Follow the customer's name on the check label ONLY when the check has
       // no explicit name yet (never clobber a name the waiter typed). Checked
@@ -8424,10 +8426,8 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
 }
 
 /** S2b (Q58): `POST …/gift-cards/pay-new-order` — la venta de mostrador (como `createOrderWithItems`) y su cobro con saldo. */
-export interface PayGiftCardOnNewOrderInput extends Omit<
-  CreateOrderInput,
-  'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'
-> {
+export interface PayGiftCardOnNewOrderInput
+  extends Omit<CreateOrderInput, 'externalId' | 'isOfflineReplay' | 'tableId' | 'tip' | 'splitType'> {
   /** 8–64 [A-Za-z0-9_-]: la del `Payment` y, con `giftpay:`, la de la cuenta. */
   idempotencyKey: string
   proof: PruebaDePosesion

@@ -193,7 +193,7 @@ describe('activar y trasladar la misma sede a la vez: sin bloqueo mutuo, una gan
     expect(t).toMatchObject({
       statusCode: 409,
       code: 'SEDE_CON_PAGO_AL_PERSONAL',
-      message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otra organización',
+      message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otro negocio',
     })
     expect(await p.sedeDe(b.venueId)).toMatchObject({ organizationId: m.orgId })
     expect(await prisma.staffPayVenueWindow.count({ where: { venueId: b.venueId, organizationId: m.orgId } })).toBe(1)

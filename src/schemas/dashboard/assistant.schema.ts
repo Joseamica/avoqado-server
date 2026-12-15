@@ -29,7 +29,7 @@ export const assistantQuerySchema = z.object({
       .max(2000, 'El mensaje no puede exceder 2000 caracteres.'),
     conversationHistory: z.array(conversationEntrySchema).max(50, 'El historial no puede exceder 50 entradas.').optional(),
     conversationId: z.string().trim().min(1, 'El ID de conversación no puede estar vacío.').optional(),
-    venueSlug: z.string().trim().min(1, 'El identificador del venue no puede estar vacío.').optional(),
+    venueSlug: z.string().trim().min(1, 'El identificador de la sucursal no puede estar vacío.').optional(),
     userId: z.string().trim().min(1, 'El identificador del usuario no puede estar vacío.').optional(),
     includeVisualization: z.boolean().optional().default(false),
     referencesContext: z.string().max(4000, 'El contexto de referencias no puede exceder 4000 caracteres.').optional(),

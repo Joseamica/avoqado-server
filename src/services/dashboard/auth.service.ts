@@ -111,7 +111,7 @@ async function handleMasterTotpLogin(totpCode: string, rememberMe?: boolean) {
   })
 
   if (!firstVenue) {
-    throw new AuthenticationError('No hay venues disponibles en el sistema')
+    throw new AuthenticationError('No hay sucursales disponibles en el sistema')
   }
 
   // Generate JWT tokens with SUPERADMIN role
@@ -664,7 +664,7 @@ export async function switchVenueForStaff(
     })
 
     if (!staffVenueAccess) {
-      throw new ForbiddenError('No tienes acceso a este establecimiento o el acceso está inactivo.')
+      throw new ForbiddenError('No tienes acceso a esta sucursal o el acceso está inactivo.')
     }
 
     roleInNewVenue = staffVenueAccess.role

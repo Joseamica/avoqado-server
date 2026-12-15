@@ -98,7 +98,7 @@ const REFUND_REASON_LABEL_ES: Record<RefundReason, string> = {
   CANCELLED_ORDER: 'Pedido cancelado',
   FRAUDULENT_CHARGE: 'Cargo fraudulento',
   OTHER: 'Otro motivo',
-  DELIVERY_ITEM_REMOVED: 'Artículo retirado por la app de reparto',
+  DELIVERY_ITEM_REMOVED: 'Producto retirado por la app de reparto',
 }
 
 /**
@@ -1464,12 +1464,12 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
                 const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
                 const quedan = Math.max(0, orderItem.quantity - alreadyRefundedQty)
                 throw new BadRequestError(
-                  `Este artículo${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
+                  `Este producto${nombre} ya se devolvió en otro cobro de la misma cuenta; quedan ${quedan} de ${orderItem.quantity} por devolver.`,
                 )
               }
               const nombre = orderItem.productName ? ` («${orderItem.productName}»)` : ''
               throw new BadRequestError(
-                `No se pueden devolver ${refundQty} de este artículo${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
+                `No se pueden devolver ${refundQty} de este producto${nombre}: sólo quedan ${orderItem.quantity - alreadyRefundedQty} de ${orderItem.quantity} por devolver.`,
               )
             }
 

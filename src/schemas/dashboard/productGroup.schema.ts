@@ -5,7 +5,7 @@ import { isWholeCents } from '../../services/product-variants/variantNaming'
 import { GTIN_MAX_LENGTH, SKU_FORMAT_MESSAGE, SKU_REGEX, satProductKeySchema, satUnitKeySchema } from './menu.schema'
 
 // Mensajes en español a propósito: el middleware de validación los muestra tal cual. Zod = forma; las reglas viven en el servicio.
-const venueParams = z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough()
+const venueParams = z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough()
 const id = (msg: string) => existingId(msg)
 // `z.string().url()` también acepta `javascript:` y `data:` (/full-testing I-4): una foto es una liga web.
 const photoUrl = z

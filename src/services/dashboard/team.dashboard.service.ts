@@ -1002,9 +1002,7 @@ export async function updateTeamMember(venueId: string, teamMemberId: string, up
       })
       if (esDuenoProtegido(orgMembership)) {
         if (updates.role && updates.role !== StaffRole.OWNER) {
-          throw new BadRequestError(
-            'No se puede cambiar el rol de un propietario de la organización. Debe modificarse a nivel organización.',
-          )
+          throw new BadRequestError('No se puede cambiar el rol de un propietario del negocio. Debe modificarse a nivel negocio.')
         }
         if (updates.active === false) {
           throw new BadRequestError('No se puede desactivar a un propietario del negocio. Debe modificarse a nivel negocio.')
@@ -1215,7 +1213,7 @@ export async function getDeactivationImpact(venueId: string, teamMemberId: strin
   ])
 
   if (!staffVenue) {
-    throw new NotFoundError('Miembro del equipo no encontrado en este venue')
+    throw new NotFoundError('Miembro del equipo no encontrado en esta sucursal')
   }
 
   const staffId = staffVenue.staffId
@@ -1692,7 +1690,7 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
   })
 
   if (!staffVenue) {
-    throw new NotFoundError('Miembro del equipo no encontrado en este venue')
+    throw new NotFoundError('Miembro del equipo no encontrado en esta sucursal')
   }
 
   // Nadie le pone ni le quita el conjunto de permisos a alguien de rango mayor (hz:4f44541a:D3).
@@ -1705,7 +1703,7 @@ export async function assignPermissionSet(venueId: string, staffVenueId: string,
     })
 
     if (!permissionSet) {
-      throw new NotFoundError('Conjunto de permisos no encontrado en este venue')
+      throw new NotFoundError('Conjunto de permisos no encontrado en esta sucursal')
     }
 
     // Privilege-escalation guard: a caller may only assign a set whose permissions are

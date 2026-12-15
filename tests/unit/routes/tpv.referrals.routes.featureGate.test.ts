@@ -191,7 +191,7 @@ describe('POST /tpv/venues/:venueId/referrals/validate', () => {
       .send({ referralCode: 'ABC123', newCustomerId: 'cust-1' })
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a este venue')
+    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
     expect(res.body.featureCode).toBeUndefined() // proves this is validateVenueAccess's 403, not checkFeatureAccess's
     // requestIsSuperAdmin (prisma.staffVenue.findFirst) is checkFeatureAccess's FIRST call — uncalled means it never started.
     expect(staffVenueFindFirst).not.toHaveBeenCalled()
@@ -231,7 +231,7 @@ describe('POST /tpv/venues/:venueId/referrals/capture', () => {
       .send({ referralCode: 'ABC123', newCustomerId: 'cust-1', capturedByStaffVenueId: 'sv-1' })
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a este venue')
+    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
     expect(captureReferralMock).not.toHaveBeenCalled()
   })
 })
@@ -268,7 +268,7 @@ describe('POST /tpv/venues/:venueId/referrals/force-override', () => {
     const res = await request(server).post(`/tpv/venues/${OTHER_VENUE_ID}/referrals/force-override`).set(authHeader(cashierCtx)).send(body)
 
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a este venue')
+    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
     expect(forceOverrideReferralMock).not.toHaveBeenCalled()
   })
 })

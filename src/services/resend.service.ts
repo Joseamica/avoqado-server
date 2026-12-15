@@ -351,7 +351,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
               <!-- Venue Info Box -->
               <div style="background: #f8f9ff; border-left: 4px solid #667eea; padding: 20px; margin: 30px 0; border-radius: 0 8px 8px 0;">
                 <p style="font-size: 14px; margin: 0 0 10px 0; color: #666;">
-                  🏢 <strong>Venue:</strong> ${escapeHtml(data.venueName)}
+                  🏢 <strong>Sucursal:</strong> ${escapeHtml(data.venueName)}
                 </p>
                 <p style="font-size: 14px; margin: 0; color: #666;">
                   🆔 <strong>ID:</strong> <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px; font-family: monospace;">${data.venueId}</code>
@@ -391,7 +391,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
               <!-- Info Note -->
               <div style="background: #f0f0f0; padding: 20px; margin: 30px 0; border-radius: 8px;">
                 <p style="font-size: 13px; margin: 0; color: #666; text-align: center;">
-                  💡 Este venue quedará en estado <strong>PENDING_REVIEW</strong> hasta que completes la revisión
+                  💡 Esta sucursal quedará en estado <strong>PENDING_REVIEW</strong> hasta que completes la revisión
                 </p>
               </div>
 
@@ -402,7 +402,7 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
                 Notificación automática de Avoqado Platform
               </p>
               <p style="font-size: 12px; color: #999; text-align: center; margin: 0;">
-                Venue ID: ${data.venueId}
+                ID de la sucursal: ${data.venueId}
               </p>
             </div>
           </div>
@@ -417,8 +417,8 @@ Hola equipo Avoqado,
 
 ${data.venueName} ha completado el onboarding y ha enviado sus documentos KYC para revisión.
 
-INFORMACIÓN DEL VENUE:
-- Venue: ${data.venueName}
+INFORMACIÓN DE LA SUCURSAL:
+- Sucursal: ${data.venueName}
 - ID: ${data.venueId}
 
 ACCIÓN REQUERIDA:
@@ -429,11 +429,11 @@ ACCIÓN REQUERIDA:
 
 Revisar solicitud: ${fullActionUrl}
 
-Este venue quedará en estado PENDING_REVIEW hasta que completes la revisión.
+Esta sucursal quedará en estado PENDING_REVIEW hasta que completes la revisión.
 
 ---
 Notificación automática de Avoqado Platform
-Venue ID: ${data.venueId}
+ID de la sucursal: ${data.venueId}
     `
 
     logger.info(`📧 Sending KYC notification email to ${data.recipients.length} recipients for venue: ${data.venueName}`)
@@ -578,7 +578,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
   }
 
   const empezo = data.stage === 'STARTED'
-  const titulo = empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo venue en onboarding'
+  const titulo = empezo ? 'Empezó el alta (falta el plan)' : 'Nueva sucursal en onboarding'
   const resumen = empezo
     ? 'creó su negocio en el alta. Todavía no elige plan ni pone su tarjeta: si no lo hace, escríbele hoy.'
     : 'completó el wizard de onboarding.'
@@ -595,7 +595,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
     'NEGOCIO',
     `  Nombre:        ${data.venueName}`,
     `  Slug:          ${data.venueSlug}`,
-    `  Venue ID:      ${data.venueId}`,
+    `  ID sucursal:   ${data.venueId}`,
     `  Status:        ${data.venueStatus}`,
     `  Tipo entidad:  ${data.businessInfo.entityType || '—'}`,
     `  Tel negocio:   ${waPlain(data.businessInfo.phone)}`,
@@ -666,7 +666,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
     <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
       ${row('Nombre', plain(data.venueName))}
       ${row('Slug', code(data.venueSlug))}
-      ${row('Venue ID', code(data.venueId))}
+      ${row('ID de la sucursal', code(data.venueId))}
       ${row('Status', plain(data.venueStatus))}
       ${row('KYC', plain(kycLabel))}
       ${row('Tipo entidad', plain(data.businessInfo.entityType))}
@@ -767,7 +767,7 @@ export async function sendNewVenueOnboardingDigest(data: NewVenueOnboardingDiges
       from: FROM_EMAIL,
       to: ONBOARDING_EMAIL,
       // No emoji in subject — per EMAIL_STANDARDS rules + better deliverability.
-      subject: `${empezo ? 'Empezó el alta (falta el plan)' : 'Nuevo venue'}: ${data.venueName}${data.businessInfo.city ? ` (${data.businessInfo.city})` : ''}`,
+      subject: `${empezo ? 'Empezó el alta (falta el plan)' : 'Nueva sucursal'}: ${data.venueName}${data.businessInfo.city ? ` (${data.businessInfo.city})` : ''}`,
       html,
       text,
     })
@@ -1482,7 +1482,7 @@ Descargar: ${data.blumonExcelUrl}
                   <strong>Fecha:</strong> ${approvalDateFormatted}
                 </p>
                 <p style="font-size: 12px; color: #999; margin: 0;">
-                  ID Venue: <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px;">${data.venueId}</code>
+                  ID de la sucursal: <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px;">${data.venueId}</code>
                 </p>
               </div>
 
@@ -1526,7 +1526,7 @@ ${documentRowsText}
 ${'='.repeat(50)}
 Aprobado por: ${data.approvedBy}
 Fecha: ${approvalDateFormatted}
-ID Venue: ${data.venueId}
+ID de la sucursal: ${data.venueId}
 
 ---
 Email automático de Avoqado Platform
@@ -1720,7 +1720,7 @@ export async function sendPurchaseOrderEmail(data: PurchaseOrderEmailData): Prom
     <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
       <thead>
         <tr style="background-color: #f9fafb;">
-          ${th('Art&iacute;culo', 'left')}
+          ${th('Producto', 'left')}
           ${th('Precio unit.', 'right')}
           ${th('Total', 'right')}
         </tr>

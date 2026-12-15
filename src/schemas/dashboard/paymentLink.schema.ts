@@ -314,14 +314,14 @@ export const paymentLinkBrandingBodySchema = z.object({
 
 export const updatePaymentLinkBrandingSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, 'Venue ID es requerido'),
+    venueId: z.string().min(1, 'El ID de la sucursal es requerido'),
   }),
   body: paymentLinkBrandingBodySchema,
 })
 
 export const updatePaymentLinkSettingsSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, 'Venue ID es requerido'),
+    venueId: z.string().min(1, 'El ID de la sucursal es requerido'),
   }),
   body: updateVenuePaymentLinkSettingsSchema,
 })
@@ -332,7 +332,7 @@ export const updatePaymentLinkSettingsSchema = z.object({
 
 export const createPaymentLinkSchema = z.object({
   params: z.object({
-    venueId: z.string().min(1, 'Venue ID es requerido'),
+    venueId: z.string().min(1, 'El ID de la sucursal es requerido'),
   }),
   body: createPaymentLinkBodySchema,
 })

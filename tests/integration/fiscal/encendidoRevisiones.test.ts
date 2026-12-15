@@ -347,8 +347,8 @@ describe('encendido del IVA por producto — las revisiones (integración)', () 
     await prisma.order.update({ where: { id: f.orderId! }, data: { venueId: otra.venueId } })
     const bloqueos = await bloqueosDe(x)
     expect(bloqueos.map(b => b.codigo)).toEqual(['FACTURA_VIEJA_SIN_SELLO'])
-    expect(bloqueos[0].mensaje).toBe('La factura A-7741: Su venta pertenece a otra organización; pide ayuda a soporte')
-    expect(MOTIVO_ORDEN_EN_OTRA_ORGANIZACION).toBe('Su venta pertenece a otra organización; pide ayuda a soporte')
+    expect(bloqueos[0].mensaje).toBe('La factura A-7741: Su venta pertenece a otro negocio; pide ayuda a soporte')
+    expect(MOTIVO_ORDEN_EN_OTRA_ORGANIZACION).toBe('Su venta pertenece a otro negocio; pide ayuda a soporte')
   })
 
   describe('POS externo', () => {

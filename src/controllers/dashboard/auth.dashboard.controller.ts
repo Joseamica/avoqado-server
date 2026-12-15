@@ -1122,7 +1122,7 @@ export async function switchVenueController(req: Request, res: Response, next: N
     // Establecer las nuevas cookies, sobrescribiendo las anteriores
     ponerCookiesDeSesion(res, accessToken, refreshToken)
 
-    res.status(200).json({ success: true, message: 'Contexto de venue actualizado correctamente.' })
+    res.status(200).json({ success: true, message: 'Contexto de sucursal actualizado correctamente.' })
   } catch (error) {
     next(error)
   }

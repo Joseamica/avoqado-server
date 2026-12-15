@@ -614,7 +614,7 @@ describe('cobrar con saldo una venta nueva (pay-new-order)', () => {
       .post(`${B}/gift-cards/pay-new-order`)
       .send({ ...VENTA, items: [] })
     expect(r.status).toBe(400)
-    expect(r.body.message).toBe('Se requiere al menos un item')
+    expect(r.body.message).toBe('Se requiere al menos un producto')
     expect(payGiftCardOnNewOrder).not.toHaveBeenCalled()
   })
 

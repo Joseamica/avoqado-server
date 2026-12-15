@@ -301,7 +301,9 @@ describe('vales por área — claim de la caja (§5.4)', () => {
       { id: 'p-jamon', name: 'Jamón', price: new Decimal(100), sku: null, category: { name: 'Cremería' }, categoryId: 'c-2' },
     ])
     prismaMock.modifier.findMany.mockResolvedValue([])
-    prismaMock.discount.findMany.mockResolvedValue([{ id: 'd-tope', name: 'Primeros 100', active: true, maxTotalUses: 100, maxUsesPerCustomer: null }])
+    prismaMock.discount.findMany.mockResolvedValue([
+      { id: 'd-tope', name: 'Primeros 100', active: true, maxTotalUses: 100, maxUsesPerCustomer: null },
+    ])
 
     await expect(
       addAreaTicketItems(VENUE, CODE, { deviceUid: DEVICE, items: [{ productId: 'p-jamon', quantity: 1, discountId: 'd-tope' }] }),
@@ -318,7 +320,9 @@ describe('vales por área — claim de la caja (§5.4)', () => {
       { id: 'p-jamon', name: 'Jamón', price: new Decimal(100), sku: null, category: { name: 'Cremería' }, categoryId: 'c-2' },
     ])
     prismaMock.modifier.findMany.mockResolvedValue([])
-    prismaMock.discount.findMany.mockResolvedValue([{ id: 'd-tope', name: 'Primeros 100', active: true, maxTotalUses: 100, maxUsesPerCustomer: null }])
+    prismaMock.discount.findMany.mockResolvedValue([
+      { id: 'd-tope', name: 'Primeros 100', active: true, maxTotalUses: 100, maxUsesPerCustomer: null },
+    ])
 
     await expect(
       openAreaTicket(VENUE, { code: CODE, deviceUid: DEVICE, items: [{ productId: 'p-jamon', quantity: 1, discountId: 'd-tope' }] } as any),
@@ -806,7 +810,7 @@ describe('area tickets — addAreaTicketItems decides on the locked Order (Plan 
 
     await expect(add()).rejects.toMatchObject({
       statusCode: 404,
-      message: 'Ese código no corresponde a ningún vale de este local. Verifica los 10 dígitos.',
+      message: 'Ese código no corresponde a ningún vale de esta sucursal. Verifica los 10 dígitos.',
     })
 
     expect(committed).toBe(false)

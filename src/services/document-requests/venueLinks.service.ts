@@ -374,7 +374,7 @@ export async function findWizardReplayTx(tx: Tx, hash: string) {
     organizationId: link.organizationId,
     steps: [
       { step: 'venue', status: 'success', data: { venueId: link.venueId, venueSlug: link.venue.slug } },
-      { step: 'configuration', status: 'error', message: 'Venue creado; configuración pendiente de revisar' },
+      { step: 'configuration', status: 'error', message: 'Sucursal creada; configuración pendiente de revisar' },
     ],
   }
 }

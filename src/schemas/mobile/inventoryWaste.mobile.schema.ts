@@ -68,7 +68,7 @@ export const WasteBodySchema = z
         errorMap: () => ({ message: 'El tipo debe ser RAW_MATERIAL (insumo) o PRODUCT (producto).' }),
       }),
       itemId: z
-        .string({ required_error: 'Falta el artículo (itemId).', invalid_type_error: 'El artículo (itemId) debe ser texto.' })
+        .string({ required_error: 'Falta el producto (itemId).', invalid_type_error: 'El producto (itemId) debe ser texto.' })
         .min(1, 'Falta el producto o insumo (itemId).')
         .max(100, 'El identificador del producto o insumo es demasiado largo.'),
       quantity,

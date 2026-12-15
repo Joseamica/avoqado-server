@@ -111,7 +111,7 @@ export async function historiaDeSede(tx: Tx, venueId: string): Promise<boolean> 
 
 /** 409 de la barrera: una sede con historia de pago al personal no se traslada ni se borra (r5.3, r6.7). */
 export function sedeConPagoAlPersonalError(accion: 'trasladar' | 'borrar'): ConflictError {
-  const que = accion === 'trasladar' ? 'trasladar a otra organización' : 'borrar'
+  const que = accion === 'trasladar' ? 'trasladar a otro negocio' : 'borrar'
   return new ConflictError(`Esta sede tiene historial de pago al personal; no se puede ${que}`, 'SEDE_CON_PAGO_AL_PERSONAL')
 }
 

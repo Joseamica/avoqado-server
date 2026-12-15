@@ -165,7 +165,7 @@ async function validateBundleItems(
   const invalidProducts = distinctProductIds.filter(id => !validProductIds.has(id))
   if (invalidProducts.length > 0) {
     throw new BadRequestError(
-      `Uno o más productos no existen o no pertenecen a este venue (${invalidProducts.length} inválido${invalidProducts.length === 1 ? '' : 's'}).`,
+      `Uno o más productos no existen o no pertenecen a esta sucursal (${invalidProducts.length} inválido${invalidProducts.length === 1 ? '' : 's'}).`,
     )
   }
 
@@ -646,7 +646,7 @@ export async function createPaymentLink(
       select: { id: true, provider: { select: { code: true } } },
     })
     if (!ecommerceMerchant) {
-      throw new BadRequestError('El canal de e-commerce seleccionado no existe, no está activo, o no pertenece a este venue.')
+      throw new BadRequestError('El canal de e-commerce seleccionado no existe, no está activo, o no pertenece a esta sucursal.')
     }
     if (porPrenda && (ecommerceMerchant as { provider?: { code?: string } | null }).provider?.code !== 'STRIPE_CONNECT') throw sinStripe()
   } else {
@@ -669,7 +669,7 @@ export async function createPaymentLink(
 
   if (!ecommerceMerchant) {
     throw new BadRequestError(
-      'Este venue no tiene un canal de e-commerce listo para cobrar. Completa la activación del canal (Stripe, Mercado Pago o Blumon) o contacta a soporte.',
+      'Esta sucursal no tiene un canal de e-commerce listo para cobrar. Completa la activación del canal (Stripe, Mercado Pago o Blumon) o contacta a soporte.',
     )
   }
 
@@ -713,7 +713,7 @@ export async function createPaymentLink(
     const invalid = attributedStaffIds.filter(id => !validIds.has(id))
     if (invalid.length > 0) {
       throw new BadRequestError(
-        `Uno o más miembros del equipo seleccionados no pertenecen a este venue o están inactivos (${invalid.length} inválido${invalid.length === 1 ? '' : 's'}).`,
+        `Uno o más miembros del equipo seleccionados no pertenecen a esta sucursal o están inactivos (${invalid.length} inválido${invalid.length === 1 ? '' : 's'}).`,
       )
     }
   }

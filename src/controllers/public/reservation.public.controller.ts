@@ -1070,7 +1070,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         select: { id: true, type: true, duration: true, durationMinutes: true },
       })
       if (products.length !== incomingProductIds.length) {
-        throw new BadRequestError('Uno o mas productos no pertenecen a este venue')
+        throw new BadRequestError('Uno o mas productos no pertenecen a esta sucursal')
       }
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase usan classSessionId, no productIds')
@@ -3001,7 +3001,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         select: { id: true, type: true },
       })
       if (products.length !== productIds.length) {
-        throw new BadRequestError('Uno o mas productos no pertenecen a este venue')
+        throw new BadRequestError('Uno o mas productos no pertenecen a esta sucursal')
       }
       if (products.some(p => p.type === 'CLASS')) {
         throw new BadRequestError('Los productos de tipo clase requieren classSessionId, no productIds')
@@ -3014,7 +3014,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         select: { id: true },
       })
       if (!session) {
-        throw new NotFoundError('La sesion de clase no existe en este venue')
+        throw new NotFoundError('La sesion de clase no existe en esta sucursal')
       }
     }
 

@@ -18,7 +18,7 @@ export const CONTABILIDAD_IVA_MIXTO = 'CONTABILIDAD_IVA_MIXTO'
 export const CONTABILIDAD_OCUPADA = 'CONTABILIDAD_OCUPADA'
 export const IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION = 'IVA_NEGOCIO_CAMBIO_DE_ORGANIZACION'
 export const MOTIVO_CONTABILIDAD_IVA_MIXTO =
-  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como esta organización ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
+  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como este negocio ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
 
 export const contabilidadPausadaError = (): ConflictError => new ConflictError(MOTIVO_CONTABILIDAD_IVA_MIXTO, CONTABILIDAD_IVA_MIXTO)
 export const negocioCambioDeOrganizacionError = (): ConflictError =>

@@ -150,7 +150,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   })
 
   if ((existingCategory && !existingCategory.deletedAt) || (await hayVisibleConEseNombre(venueId, data.name))) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   // El nombre de una ELIMINADA (encargo bc1dcc) sí se puede usar: el dueño ya no la ve. Se REUSA esa misma fila, como cuando hoy
   // se vuelve a prender una apagada. Así nunca hay dos «EVENTO»: sus productos borrados, si regresan, caen en la que el dueño ve,
@@ -158,7 +158,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
   // Sólo con el MISMO nombre (sin mayúsculas ni espacios): «21» no reusa a «2+1» aunque compartan slug; eso se rechaza como hoy.
   const mismoNombreQue = (c: { name: string }) => c.name.trim().toLowerCase() === data.name.trim().toLowerCase()
   if (existingCategory?.deletedAt && !mismoNombreQue(existingCategory)) {
-    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+    throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
   }
   const reusar = existingCategory?.deletedAt ? existingCategory : await eliminadaConEseNombre(venueId, data.name)
 
@@ -282,7 +282,7 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
         .catch(e => {
           // Una importación o un producto que regresó la volvió a mostrar en medio: ya existe, como cualquier otra con ese nombre.
           if ((e as any)?.code === 'P2025') {
-            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`)
+            throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`)
           }
           throw e
         })
@@ -423,7 +423,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       where: { venueId_slug: { venueId, slug: newSlugFromName } }, // Use the string variable here
     })
     if (existingCategoryWithNewSlug && existingCategoryWithNewSlug.id !== categoryId) {
-      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en este establecimiento.`) // mismo aviso que el alta (hz:5fad4f26:D2)
+      throw new BadRequestError(`Ya existe una categoría con el nombre '${data.name}' en esta sucursal.`) // mismo aviso que el alta (hz:5fad4f26:D2)
     }
   } else if (data.name) {
     updateData.name = data.name // Name provided but same as before, no slug change needed

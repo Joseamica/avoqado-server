@@ -40,7 +40,7 @@ export const createExchangeSchema = z.object({
               },
               objectOptions,
             ),
-            { required_error: 'Incluye los artículos que se devuelven.', invalid_type_error: 'Debe ser una lista de artículos.' },
+            { required_error: 'Incluye los productos que se devuelven.', invalid_type_error: 'Debe ser una lista de productos.' },
           )
           .min(1, 'Incluye al menos un producto que se devuelve.')
           .max(100, 'Sólo se permiten hasta 100 productos por cambio.'),
@@ -56,7 +56,7 @@ export const createExchangeSchema = z.object({
               },
               objectOptions,
             ),
-            { required_error: 'Incluye los artículos que se lleva.', invalid_type_error: 'Debe ser una lista de artículos.' },
+            { required_error: 'Incluye los productos que se lleva.', invalid_type_error: 'Debe ser una lista de productos.' },
           )
           .min(1, 'Incluye al menos un producto que se lleva.')
           .max(100, 'Sólo se permiten hasta 100 productos por cambio.'),

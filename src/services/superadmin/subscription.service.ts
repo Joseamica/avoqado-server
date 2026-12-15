@@ -356,7 +356,7 @@ async function escribirPlanSiVinculoIgual(
   if (existe || esperado !== null) {
     throw new ConflictError('El plan de este negocio cambió mientras se hacía el ajuste. Vuelve a intentarlo.', 'SUBSCRIPTION_LINK_CHANGED')
   }
-  if (!crear) throw new BadRequestError('El venue no tiene un plan PLAN_PRO')
+  if (!crear) throw new BadRequestError('La sucursal no tiene un plan PLAN_PRO')
   try {
     await tx.venueFeature.create({ data: crear })
   } catch (error: any) {
@@ -426,7 +426,7 @@ export async function adjustVenuePlanEndDate(venueId: string, deltaDays: number,
       where: { venueId, feature: { code: PLAN_PRO_FEATURE_CODE } },
       select: { id: true, endDate: true, stripeSubscriptionId: true },
     })
-    if (!vf) throw new BadRequestError('El venue no tiene un plan PLAN_PRO')
+    if (!vf) throw new BadRequestError('La sucursal no tiene un plan PLAN_PRO')
     if ((vf.stripeSubscriptionId ?? null) !== vinculo) {
       throw new ConflictError(
         'El plan de este negocio cambió mientras se hacía el ajuste. Vuelve a intentarlo.',

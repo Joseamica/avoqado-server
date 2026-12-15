@@ -64,7 +64,7 @@ export async function revisarCambioDeSucursales(p: {
     esDuenoDeEstaOrganizacionOSuperadmin(sesion, orgId),
   ])
   if (!membresiaDelObjetivo || !persona) {
-    return rechazo(404, 'not_found', 'Esa persona no es parte de esta organización.')
+    return rechazo(404, 'not_found', 'Esa persona no es parte de este negocio.')
   }
 
   if (membresiaDelObjetivo.role === 'OWNER' && !actorEsDuenoDeLaOrg) {
@@ -112,7 +112,7 @@ export async function revisarCambioDeSucursales(p: {
 
   if (staffId === sesion.userId) {
     if (activas.size > 0 && p.sucursalesPedidas.length === 0) {
-      return rechazo(409, 'last_access', 'No puedes quitarte tu último acceso a la organización.')
+      return rechazo(409, 'last_access', 'No puedes quitarte tu último acceso al negocio.')
     }
     if (agrega && !actorEsDuenoDeLaOrg) {
       return rechazo(403, 'self_assignment', 'No puedes darte acceso a otras sucursales: pídeselo al dueño del negocio.')

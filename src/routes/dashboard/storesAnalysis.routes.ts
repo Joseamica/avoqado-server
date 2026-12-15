@@ -1009,7 +1009,7 @@ router.patch(
 
       const orgId = await getOrgIdFromVenue(venueId)
       if (!orgId) {
-        return res.status(404).json({ success: false, error: 'Organización no encontrada' })
+        return res.status(404).json({ success: false, error: 'Negocio no encontrado' })
       }
 
       // Get all org venues (to validate the requested venueIds belong to this org)

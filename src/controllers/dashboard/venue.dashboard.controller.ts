@@ -933,7 +933,7 @@ export async function suspendVenue(
     const { reason } = req.body
 
     if (!reason || reason.trim().length === 0) {
-      return next(new Error('Se requiere una razón para suspender el venue'))
+      return next(new Error('Se requiere una razón para suspender la sucursal'))
     }
 
     logger.info('Suspending venue', { orgId, venueId, userId, reason })
@@ -977,7 +977,7 @@ export async function closeVenue(
     const { reason } = req.body
 
     if (!reason || reason.trim().length === 0) {
-      return next(new Error('Se requiere una razón para cerrar el venue'))
+      return next(new Error('Se requiere una razón para cerrar la sucursal'))
     }
 
     logger.info('Closing venue permanently', { orgId, venueId, userId, reason })
@@ -989,7 +989,7 @@ export async function closeVenue(
     res.status(200).json({
       success: true,
       data: updatedVenue,
-      message: 'Venue cerrado permanentemente. Los datos se conservarán para auditoría.',
+      message: 'Sucursal cerrada permanentemente. Los datos se conservarán para auditoría.',
     })
   } catch (error) {
     logger.error('Error closing venue', {

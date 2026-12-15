@@ -152,7 +152,7 @@ describe('P1-2 · "mis checadas": venue de la URL == token, y persona propia o c
   it('token de A sobre URL de B → 403 de validateVenueAccess, el servicio ni se llama', async () => {
     const res = await request(server).get(my(VENUE_B, ME)).set(authHeader(waiterMe))
     expect(res.status).toBe(403)
-    expect(res.body.message).toBe('No tienes acceso a este venue')
+    expect(res.body.message).toBe('No tienes acceso a esta sucursal')
     expect(svc.getTimeEntries).not.toHaveBeenCalled()
   })
 

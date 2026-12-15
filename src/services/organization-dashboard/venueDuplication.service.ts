@@ -206,7 +206,7 @@ export async function duplicateVenue(input: DuplicateVenueInput): Promise<Duplic
       // ponytail: compara contra todas las tiendas de la organización (~60); es una revisión de exactitud, no un listado.
       const existentes = completas(
         await tx.venue.findMany({ where: { organizationId: orgId }, select: { name: true }, take: TOPE_DE_COPIA }),
-        'tiendas de la organización',
+        'tiendas del negocio',
       )
       const choque = nombreChoca(
         input.name,

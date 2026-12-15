@@ -118,11 +118,11 @@ export function requireOrgRole(allowedRoles: StaffRole[], forbiddenMessage: stri
 
 export const ORG_STOCK_READER_ROLES: StaffRole[] = [StaffRole.OWNER, StaffRole.ADMIN, StaffRole.MANAGER]
 
-const requireOrgOwner = requireOrgRole([StaffRole.OWNER], 'Solo los propietarios de la organización pueden ver esta sección')
+const requireOrgOwner = requireOrgRole([StaffRole.OWNER], 'Solo los propietarios del negocio pueden ver esta sección')
 /** Gate de ROL de las lecturas org-wide: dueños, administradores y supervisores. */
 export const requireOrgStockRole = requireOrgRole(
   ORG_STOCK_READER_ROLES,
-  'Solo los propietarios, administradores y supervisores de la organización pueden ver el control de stock',
+  'Solo los propietarios, administradores y supervisores del negocio pueden ver el control de stock',
 )
 /**
  * Las lecturas llevan los DOS gates en este orden: primero el rol (barato, y el que de verdad

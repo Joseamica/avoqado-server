@@ -8,7 +8,7 @@ export const createVenueSchema = z.object({
   // Este es el schema que usará tu middleware
   body: z.object({
     name: z
-      .string({ required_error: 'El nombre del venue es requerido.' })
+      .string({ required_error: 'El nombre de la sucursal es requerido.' })
       .min(2, { message: 'El nombre debe tener al menos 2 caracteres.' })
       .max(100, { message: 'El nombre no puede exceder los 100 caracteres.' }),
 
@@ -21,7 +21,7 @@ export const createVenueSchema = z.object({
       })
       .optional(),
 
-    type: z.nativeEnum(VenueType, { errorMap: () => ({ message: 'Tipo de venue inválido.' }) }).default(VenueType.RESTAURANT),
+    type: z.nativeEnum(VenueType, { errorMap: () => ({ message: 'Tipo de sucursal inválido.' }) }).default(VenueType.RESTAURANT),
 
     operationalRole: z
       .nativeEnum(VenueOperationalRole, { errorMap: () => ({ message: 'Rol operativo de sucursal inválido.' }) })
@@ -104,7 +104,7 @@ export type UpdateVenueDto = z.infer<typeof updateVenueSchema.shape.body>
 
 export const venueIdParamSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
@@ -237,7 +237,7 @@ export type CreateBillingPortalSessionDto = z.infer<typeof createBillingPortalSe
 // Schema for base-plan endpoints (GET/POST /venues/:venueId/plan*). Path-param only.
 export const planParamsSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
 })
 
@@ -256,7 +256,7 @@ export const cancelPlanSchema = z.object({
 // Schema for creating a Stripe Checkout session for a base plan (Pro o Premium).
 export const createPlanCheckoutSessionSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
   body: z.object({
     interval: z
@@ -278,7 +278,7 @@ export type CreatePlanCheckoutSessionDto = z.infer<typeof createPlanCheckoutSess
 // Schema for applying a cancellation-retention offer (POST /venues/:venueId/plan/retention-offer).
 export const applyRetentionOfferSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
   body: z.object({
     offer: z.enum(['discount', 'pause'], { errorMap: () => ({ message: "La oferta debe ser 'discount' o 'pause'" }) }).default('discount'),
@@ -294,7 +294,7 @@ export type ApplyRetentionOfferDto = z.infer<typeof applyRetentionOfferSchema.sh
 // Spanish (they surface raw to the dashboard).
 export const downgradeToFreeSchema = z.object({
   params: z.object({
-    venueId: z.string({ required_error: 'El ID del venue es requerido' }).min(1, { message: 'El ID del venue es requerido' }),
+    venueId: z.string({ required_error: 'El ID de la sucursal es requerido' }).min(1, { message: 'El ID de la sucursal es requerido' }),
   }),
   body: z.object({
     keepStaffVenueIds: z

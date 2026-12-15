@@ -543,7 +543,7 @@ const MENSAJE_DE_CANCELACION: Record<CancelPaymentOutcome['cancelIntent'], (emit
       ? 'Cancelación enviada a la terminal'
       : 'Cancelación guardada. La terminal no está conectada: confirma en el aparato antes de volver a cobrar.',
   ALREADY_FINAL: () => 'Ese cobro ya no se puede cancelar: consulta su resultado antes de volver a cobrar.',
-  NOT_FOUND: () => 'No existe una solicitud de cobro con ese identificador en este establecimiento',
+  NOT_FOUND: () => 'No existe una solicitud de cobro con ese identificador en esta sucursal',
   MISSING_REQUEST_ID: () => 'Falta el identificador del cobro: sin él no se puede cancelar una venta en curso',
 }
 

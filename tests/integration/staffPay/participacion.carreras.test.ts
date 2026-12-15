@@ -233,7 +233,7 @@ describe('el primer devengo de una sede contra su borrado o su traslado: nunca $
       expect(t.valor).toMatchObject({
         statusCode: 409,
         code: 'SEDE_CON_PAGO_AL_PERSONAL',
-        message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otra organización',
+        message: 'Esta sede tiene historial de pago al personal; no se puede trasladar a otro negocio',
       })
       expect(await p.sedeDe(b.venueId)).toMatchObject({ organizationId: m.orgId })
       expect(await p.devengosHuerfanos()).toBe(0)

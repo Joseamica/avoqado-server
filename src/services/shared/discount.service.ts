@@ -183,7 +183,7 @@ export function validateDiscountActive(discount: any, opciones?: { horaDeLaVenta
  */
 export function validateDiscountScopeForItem(discount: any, item: { productId: string | null; categoryId: string | null }): void {
   if (discount.scope === 'ORDER') {
-    throw new BadRequestError(`Descuento "${discount.name}" es de alcance de orden y no puede aplicarse a un artículo individual`)
+    throw new BadRequestError(`Descuento "${discount.name}" es de alcance de orden y no puede aplicarse a un producto individual`)
   }
 
   if (discount.scope === 'ITEM') {

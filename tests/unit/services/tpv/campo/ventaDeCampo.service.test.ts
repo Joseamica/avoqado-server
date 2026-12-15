@@ -349,7 +349,7 @@ describe('rechazos definitivos', () => {
   })
 
   it('si el escaneo de después del 400 de sellSerializedItem falla, sale el 400 original (no el error del escaneo)', async () => {
-    const ya = new AppError(`Item ${SIM} ya fue vendido`, 400)
+    const ya = new AppError(`Producto ${SIM} ya fue vendido`, 400)
     scan.mockResolvedValueOnce(simDisponible()).mockRejectedValueOnce(new Error('se cayó la base'))
     vender.mockRejectedValue(ya)
     await expect(registrarVentaDeCampo(ctx, venta())).rejects.toBe(ya)
@@ -358,7 +358,7 @@ describe('rechazos definitivos', () => {
 
   it('otra venta cerró la SIM entre nuestro escaneo y el de sellSerializedItem: su 400 sin código sale como 409 SIM_YA_VENDIDA', async () => {
     scan.mockResolvedValueOnce(simDisponible()).mockResolvedValueOnce({ status: 'already_sold', found: true, item: null })
-    vender.mockRejectedValue(new AppError(`Item ${SIM} ya fue vendido`, 400))
+    vender.mockRejectedValue(new AppError(`Producto ${SIM} ya fue vendido`, 400))
     await expect(registrarVentaDeCampo(ctx, venta())).rejects.toEqual(rechazo(409, 'SIM_YA_VENDIDA'))
     expect(filas).toHaveLength(0)
   })

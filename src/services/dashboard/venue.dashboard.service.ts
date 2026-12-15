@@ -1009,10 +1009,7 @@ export async function createEnhancedVenue(quien: { userId: string; venueDelPermi
         AND so."isActive" AND s.active
       FOR SHARE OF so`
     if (!dueno) {
-      throw new BadRequestError(
-        'La persona que elegiste como dueña no es dueña activa de esta organización.',
-        'DUENO_NO_ES_DE_LA_ORGANIZACION',
-      )
+      throw new BadRequestError('La persona que elegiste como dueña no es dueña activa de este negocio.', 'DUENO_NO_ES_DE_LA_ORGANIZACION')
     }
 
     // 1. Generate slug if not provided

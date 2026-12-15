@@ -239,7 +239,7 @@ describe('sendNewVenueOnboardingDigest', () => {
       await mod.sendNewVenueOnboardingDigest(buildData())
       const text: string = mockSend.mock.calls[0][0].text
       expect(text.length).toBeGreaterThan(50)
-      expect(text).toContain('Nuevo venue en onboarding')
+      expect(text).toContain('Nueva sucursal en onboarding')
     })
 
     // -----------------------------------------------------------------------

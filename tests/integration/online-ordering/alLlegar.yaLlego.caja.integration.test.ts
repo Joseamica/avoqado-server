@@ -159,7 +159,7 @@ describe('pedir sin caja prendida · «Ya llegó» desde la caja: rutas, excepci
     // La TPV con la sesión de otra sucursal no entra, aunque la persona tenga los permisos.
     const ajena = await tocar('t', g.id, m.cajeraB, cuid())
     expect(ajena.status).toBe(403)
-    expect(ajena.body).toMatchObject({ success: false, message: 'No tienes acceso a este venue' })
+    expect(ajena.body).toMatchObject({ success: false, message: 'No tienes acceso a esta sucursal' })
 
     const ok = await tocar('t', g.id, m.cajeraB)
     expect(ok.status).toBe(200)
