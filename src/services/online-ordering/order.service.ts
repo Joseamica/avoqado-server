@@ -1344,6 +1344,8 @@ export interface PublicTracking {
     total?: number
     /** hz:433063d4:D18: `true` sólo en el renglón de un paquete (el WIDGET pinta «Paquete»); opcional para las apps viejas. */
     esPaquete?: boolean
+    /** hz:433063d4:D18: sólo en el renglón de un paquete: ¿sus clases ya son de la clienta? (su compra existe y no está devuelta). Opcional. */
+    creditPackDelivered?: boolean
     modifiers: Array<{ name: string; quantity: number }>
   }>
   total: number
@@ -1584,6 +1586,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
             take: 100,
             orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
             select: {
+              id: true,
               productName: true,
               quantity: true,
               notes: true,
@@ -1604,9 +1607,18 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   const pending = row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && row.order.paymentStatus === PaymentStatus.PENDING
   const paid = row.order.paymentStatus === PaymentStatus.PAID
   // S14: «Sumaste» sólo cuando ya se pagó (antes no hay nada que sumar, y el seguimiento se consulta seguido).
-  const [regresado, lealtad] = await Promise.all([
+  const renglonesDePaquete = row.order.items.filter(i => i.creditPackId).map(i => i.id)
+  const [regresado, lealtad, entregados] = await Promise.all([
     beneficioRegresado(row.orderId, row.order),
     paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaIdDeLaCuenta(row.order) }) : null,
+    // Un pedido sin paquete no lee nada más.
+    renglonesDePaquete.length > 0
+      ? prisma.creditPackPurchase.findMany({
+          where: { venueId: row.venueId, orderItemId: { in: renglonesDePaquete }, status: { not: 'REFUNDED' } },
+          select: { orderItemId: true },
+          take: renglonesDePaquete.length,
+        })
+      : [],
   ])
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])
@@ -1626,7 +1638,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
       note: i.notes ?? null,
       unitPrice: Number(new Prisma.Decimal(i.unitPrice).toFixed(2)),
       total: Number(new Prisma.Decimal(i.total).toFixed(2)),
-      ...(i.creditPackId ? { esPaquete: true } : {}),
+      ...(i.creditPackId ? { esPaquete: true, creditPackDelivered: entregados.some(e => e.orderItemId === i.id) } : {}),
       modifiers: i.modifiers.map(m => ({ name: m.name ?? '', quantity: m.quantity })),
     })),
     total: Number(new Prisma.Decimal(row.order.total).toFixed(2)),

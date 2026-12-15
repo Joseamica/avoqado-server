@@ -477,7 +477,9 @@ export async function getCustomerPurchases(
 
 /**
  * hz:433063d4:D18: de dónde vino cada compra y, si se devolvió desde el folio, qué se devolvió DE VERDAD. Campos nuevos y opcionales:
- * `origen` (la compra se pagó en el folio de la tienda: su cuenta es un pedido en línea; un paquete vendido en el mostrador también trae renglón y no lleva `origen`) y `devolucion` (la compra quedó REFUNDED con la decisión de la puerta). El
+ * `origen` (la compra se pagó en el folio de la tienda: su cuenta es un pedido en línea) y `devolucion` (la compra quedó REFUNDED con la
+ * decisión de la puerta; su `origen` dice con qué botón). Sólo trae renglón la compra que nació de uno de paquete: su entrega
+ * (`fulfillCreditPacksForOrder`) o el retiro de uno retenido (`retirarPaqueteEnTx`); la venta en el mostrador (`sellPackInPerson`) no. El
  * `refundDecision` guarda datos internos (faltante visto, devoluciones al retirar…) y NUNCA sale crudo: aquí se quita de cada compra. Lo
  * devuelto es la suma de las devoluciones COMPLETED que nombran el renglón (`devueltoPorRenglon`, la misma del estado de la puerta), así
  * que cuenta también lo que se devolvió después con «Devolver más». Una consulta por página, nunca una por compra. Sin `conImportes`,
@@ -525,6 +527,8 @@ async function conOrigenYDevolucion<
             at: decision.at,
             // Un Ilimitado (cantidad nula) no suma clases.
             clasesRetiradas: (decision.clasesRetiradas ?? []).reduce((s, c) => s + (c.cantidad ?? 0), 0),
+            // «Devolver paquete», «Retirar el paquete» o «Ya se devolvió por fuera».
+            origen: decision.origen,
           },
         }),
     }

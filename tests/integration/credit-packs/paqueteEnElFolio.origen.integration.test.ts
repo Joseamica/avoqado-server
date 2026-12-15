@@ -160,6 +160,7 @@ describe('la compra dice de dónde vino', () => {
         quien: 'Lupita Prueba',
         at: '2026-12-14T18:30:00.000Z',
         clasesRetiradas: 10,
+        origen: 'PUERTA',
       })
   })
 
@@ -178,6 +179,7 @@ describe('la compra dice de dónde vino', () => {
           quien: 'Lupita Prueba',
           at: '2026-12-14T18:30:00.000Z',
           clasesRetiradas: 10,
+          origen: 'PUERTA',
         })
       }
       expect(suma).not.toHaveBeenCalled()
@@ -196,14 +198,14 @@ describe('la compra dice de dónde vino', () => {
     expect(compra.devolucion).toMatchObject({ estado: 'DEVUELTO', quien: 'Lupita Prueba' })
   })
 
-  it('un paquete retirado sin devolver dinero dice $0 y las clases retiradas', async () => {
+  it('un paquete retirado sin devolver dinero dice $0, las clases retiradas y que fue «Retirar»', async () => {
     const f = await folioDeLaTienda()
     await retirar(f, { origen: 'RETIRAR', importeCents: 0, faltanteVistoCents: null })
     const compra = (await pedir(`${BASE()}?limit=100`)).purchases.find(p => p.id === f.compraId)
-    expect(compra.devolucion).toMatchObject({ estado: 'DEVUELTO', devueltoCents: 0, clasesRetiradas: 10 })
+    expect(compra.devolucion).toMatchObject({ estado: 'DEVUELTO', devueltoCents: 0, clasesRetiradas: 10, origen: 'RETIRAR' })
   })
 
-  it('la lista y la ficha no traen refundDecision ni sus campos internos (faltante visto, origen)', async () => {
+  it('la lista y la ficha no traen refundDecision ni sus campos internos (faltante visto, devoluciones al retirar)', async () => {
     const f = await folioDeLaTienda()
     await retirar(f)
     const clienta = (await prisma.creditPackPurchase.findUniqueOrThrow({ where: { id: f.compraId! } })).customerId
@@ -212,8 +214,7 @@ describe('la compra dice de dónde vino', () => {
       const compra = (await pedir(url)).purchases.find(p => p.id === f.compraId)
       expect(compra.devolucion).toBeDefined()
       const texto = JSON.stringify(compra)
-      for (const interno of ['refundDecision', 'faltanteVisto', 'devolucionesAlRetirar', 'staffId', 'PUERTA'])
-        expect(texto).not.toContain(interno)
+      for (const interno of ['refundDecision', 'faltanteVisto', 'devolucionesAlRetirar', 'staffId']) expect(texto).not.toContain(interno)
     }
   })
 })

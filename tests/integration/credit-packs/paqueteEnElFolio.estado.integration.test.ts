@@ -274,12 +274,13 @@ const terminal = (f: Folio, cents: number) =>
     staffId,
   )
 
-const decision = (origen: 'PUERTA' | 'RETIRAR' | 'POR_FUERA', devolucionesAlRetirar: string[] = []) => ({
+/** `retiradas`: las clases de yoga que se retiraron (`null` = ilimitado); sin él, un renglón retenido, que no tenía clases. */
+const decision = (origen: 'PUERTA' | 'RETIRAR' | 'POR_FUERA', devolucionesAlRetirar: string[] = [], retiradas?: number | null) => ({
   origen,
   staffId,
   at: new Date().toISOString(),
   importeCents: 0,
-  clasesRetiradas: [],
+  clasesRetiradas: retiradas === undefined ? [] : [{ productId: yoga, cantidad: retiradas }],
   faltanteVistoCents: null,
   devolucionesAlRetirar,
 })
@@ -375,20 +376,65 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
     })
 
     it('devuelto $600 de $1,000 → DEVUELTO con devueltoCents 60000 y «Devolver más»', async () => {
-      const f = await folio({ compra: { status: 'REFUNDED', refundDecision: decision('PUERTA') }, saldos: [{ total: 10, restantes: 0 }] })
+      const f = await folio({
+        compra: { status: 'REFUNDED', refundDecision: decision('PUERTA', [], 10) },
+        saldos: [{ total: 10, restantes: 0 }],
+      })
       const r = await devolucion(f, 600, { dePaquete: 'PUERTA' })
       const e = await leer(f)
       expect(e.paquetes[0]).toMatchObject({
         estado: 'DEVUELTO',
         devueltoCents: 60000,
         devolverMas: true,
-        sugeridoCents: null,
+        sugeridoCents: 40000,
         devueltoFueraDespuesDelRetiroCents: 0,
       })
       expect(e.paquetes[0].cobros[0].quedanVentaCents).toBe(40000)
       expect(e.devolucionesDelFolio).toEqual([
         { refundPaymentId: r.id, amountCents: 60000, at: r.createdAt.toISOString(), deLaPuerta: true },
       ])
+    })
+
+    it('«Devolver más» sugiere lo que falta de lo sugerido al retirar, no todo lo que le queda al renglón', async () => {
+      const devuelto = async (pesos: number, o: Parameters<typeof folio>[0], permisos?: string[]) => {
+        const f = await folio(o)
+        if (pesos) await devolucion(f, pesos, { dePaquete: 'PUERTA' })
+        return (await leer(f, permisos)).paquetes[0].sugeridoCents
+      }
+      const retirado = (cantidad?: number | null, origen: 'PUERTA' | 'RETIRAR' = 'PUERTA', expiresAt?: Date) => ({
+        compra: { status: 'REFUNDED' as const, refundDecision: decision(origen, [], cantidad), ...(expiresAt ? { expiresAt } : {}) },
+        saldos: [{ total: 10, restantes: 0 }],
+      })
+      // 3 de 10 usadas: al retirar se sugirieron $700.
+      expect(await devuelto(600, retirado(7))).toBe(10000)
+      expect(await devuelto(700, retirado(7))).toBe(0)
+      expect(await devuelto(900, retirado(7))).toBe(0)
+      // Un renglón retenido nunca dio clases: se sugirió el total.
+      expect(await devuelto(600, retirado())).toBe(40000)
+      // Ilimitado, vencido al retirarse o retirado sin la puerta: nada que sugerir. Sin ver los pagos tampoco: diría cuánto se devolvió.
+      expect(await devuelto(600, { ...retirado(null), saldos: [{ total: ILIMITADO, restantes: 0, unlimited: true }] })).toBeNull()
+      expect(await devuelto(600, retirado(7, 'PUERTA', new Date(Date.now() - DIA)))).toBeNull()
+      expect(await devuelto(0, retirado(7, 'RETIRAR'))).toBeNull()
+      expect(
+        await devuelto(
+          600,
+          retirado(7),
+          TODOS.filter(p => p !== 'payments:read'),
+        ),
+      ).toBeNull()
+    })
+
+    it('vencido DESPUÉS de retirarse: lo sugerido al retirar no cambia', async () => {
+      const f = await folio({
+        compra: {
+          status: 'REFUNDED',
+          refundDecision: { ...decision('PUERTA', [], 7), at: new Date(Date.now() - 2 * DIA).toISOString() },
+          expiresAt: new Date(Date.now() - DIA),
+        },
+        saldos: [{ total: 10, restantes: 0 }],
+      })
+      await devolucion(f, 600, { dePaquete: 'PUERTA' })
+      expect((await leer(f)).paquetes[0].sugeridoCents).toBe(10000)
     })
 
     it('devuelto completo, o sin cobros con saldo → devolverMas false', async () => {
@@ -582,6 +628,43 @@ describe('hz:433063d4:D18 · el estado del paquete para el panel · Postgres rea
     })
   })
 
+  describe('lo que se puede devolver sin «Devolver paquete»', () => {
+    const tope = async (f: { orderId: string }, permisos?: string[]) => (await leer(f, permisos)).topeSinPaqueteCents
+
+    it('shake $100 + paquete $1,000: $100; con la regla rota, $0; con un abono, todo; sin payments:read, no sale', async () => {
+      const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
+      expect(await tope(f)).toBe(10000)
+      const sinPagos = await leer(
+        f,
+        TODOS.filter(p => p !== 'payments:read'),
+      )
+      expect(sinPagos).not.toHaveProperty('topeSinPaqueteCents')
+      await terminal(f, 20000)
+      expect(await tope(f)).toBe(0)
+      expect(await tope(await folio({ cobros: [{ pesos: 400 }] }))).toBe(40000)
+    })
+  })
+
+  describe('lo que absorbió el negocio', () => {
+    it('cuánto, quién y cuándo; null si nunca, o si al retirar dejó de contar; sin payments:read, no sale', async () => {
+      const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
+      expect((await leer(f)).absorcion).toBeNull()
+      await terminal(f, 60000)
+      const fila = await prisma.folioPackAbsorption.create({
+        data: { venueId, orderId: f.orderId, absorbedCents: 50000, faltanteVistoCents: 50000, staffId },
+      })
+      expect((await leer(f)).absorcion).toEqual({ cents: 50000, quien: 'Lupita Prueba', at: fila.updatedAt.toISOString() })
+      expect(
+        await leer(
+          f,
+          TODOS.filter(p => p !== 'payments:read'),
+        ),
+      ).not.toHaveProperty('absorcion')
+      await prisma.folioPackAbsorption.update({ where: { id: fila.id }, data: { absorbedCents: 0 } })
+      expect((await leer(f)).absorcion).toBeNull()
+    })
+  })
+
   describe('el caso y el aviso', () => {
     it('la terminal devuelve $1,000 de shake+paquete: el caso con sus números y su evidencia', async () => {
       const f = await folio({ cobros: [{ ...TARJETA_TPV(), pesos: 1100 }], shake: true })
@@ -748,6 +831,8 @@ describe('hz:433063d4:D18 · por la app real (app.ts con sus routers) y con sesi
       caso: null,
       avisos: [],
       devolucionesDelFolio: [{ ...previa, deLaPuerta: true }],
+      topeSinPaqueteCents: 50000,
+      absorcion: null,
       paquetes: [
         {
           orderItemId: f.linea,
@@ -765,7 +850,7 @@ describe('hz:433063d4:D18 · por la app real (app.ts con sus routers) y con sesi
             vencido: false,
             movimientos: 1,
           },
-          sugeridoCents: null,
+          sugeridoCents: 40000,
           cobros: [
             {
               paymentId: f.pagos[0].id,

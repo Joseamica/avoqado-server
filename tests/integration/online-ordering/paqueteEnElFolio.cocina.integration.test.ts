@@ -351,6 +351,38 @@ describe('lo que leen las apps', () => {
     expect(paquete.esPaquete).toBe(true)
     expect('esPaquete' in shake).toBe(false)
   })
+
+  it('el seguimiento público dice si las clases del paquete ya se entregaron: no al pedir, sí al pagar, no al devolverlo', async () => {
+    const f = await folio({ shake: true })
+    const entregado = async () => (await getTrackingByToken(f.token))!.items.map(i => [i.name, i.creditPackDelivered])
+    const asi = (si: boolean) => [
+      ['10 clases', si],
+      ['Shake', undefined],
+    ]
+    expect(await entregado()).toEqual(asi(false))
+    await efectivoDelPos(f.orderId, 40000)
+    expect(await entregado()).toEqual(asi(false))
+    await efectivoDelPos(f.orderId, 70000)
+    expect(await entregado()).toEqual(asi(true))
+    // Sus clases ya usadas o vencidas siguen siendo suyas: sólo una compra devuelta deja de contar.
+    const compra = { where: { orderItemId: f.lineaId } }
+    await prisma.creditPackPurchase.update({ ...compra, data: { status: 'EXPIRED' } })
+    expect(await entregado()).toEqual(asi(true))
+    await prisma.creditPackPurchase.update({ ...compra, data: { status: 'REFUNDED' } })
+    expect(await entregado()).toEqual(asi(false))
+  })
+
+  it('el seguimiento de un pedido sin paquete no lee compras', async () => {
+    const f = await folio({ shake: true })
+    await prisma.orderItem.update({ where: { id: f.lineaId }, data: { creditPackId: null } })
+    const compras = jest.spyOn(prisma.creditPackPurchase, 'findMany')
+    try {
+      expect((await getTrackingByToken(f.token))!.items.every(i => !('creditPackDelivered' in i))).toBe(true)
+      expect(compras).not.toHaveBeenCalled()
+    } finally {
+      compras.mockRestore()
+    }
+  })
 })
 
 describe('la pantalla de cocina, con el armado real: el paquete no se cocina (hz:433063d4:D18)', () => {

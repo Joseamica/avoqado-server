@@ -89,6 +89,13 @@ export type EstadoDelPaqueteEnElFolio = {
   avisos: Array<{ id: string; amountCents: number; at: string }>
   /** Todas las de la cuenta: la hoja las manda de vuelta como `devolucionesDelFolioVistas`. */
   devolucionesDelFolio: Array<{ refundPaymentId: string; amountCents: number; at: string; deLaPuerta: boolean }>
+  /**
+   * Lo más que se puede devolver de la VENTA sin «Devolver paquete» (el tope de la regla, nunca negativo). Sin propina: el panel le suma la
+   * que le quede al cobro. Sólo con `payments:read`.
+   */
+  topeSinPaqueteCents?: number
+  /** Lo que el negocio lleva absorbido en esta cuenta, y quién y cuándo lo absorbió por última vez. `null` = nada. Sólo con `payments:read`. */
+  absorcion?: { cents: number; quien: string | null; at: string } | null
   paquetes: Array<{
     orderItemId: string
     name: string
@@ -107,6 +114,7 @@ export type EstadoDelPaqueteEnElFolio = {
       /** Cuántos `CreditTransaction` tiene: sube con cada uso, también de un ilimitado. El panel lo regresa como `movimientosVistos`. */
       movimientos: number
     }
+    /** Lo que conviene devolver. Ya devuelto por la puerta: lo que falta de lo sugerido al retirar (con `payments:read`). `null` = a mano. */
     sugeridoCents: number | null
     cobros: Array<{
       paymentId: string
@@ -293,6 +301,21 @@ function sugeridoDe(totalCents: number, c: Compra): number | null {
 }
 
 /**
+ * Lo que falta devolver de un paquete que ya retiró la puerta: lo sugerido AL RETIRAR (`sugeridoDe` con las clases que se retiraron) menos lo
+ * ya devuelto de su renglón. Un renglón retenido no tenía clases (su decisión no trae ninguna): se sugirió el total. `null` = ilimitado, o
+ * vencido cuando se retiró.
+ */
+function sugeridoQueFalta(totalCents: number, c: Compra, decision: DecisionDelPaquete, devueltoCents: number): number | null {
+  if (c.itemBalances.some(b => b.unlimited)) return null
+  if (c.expiresAt !== null && c.expiresAt <= new Date(decision.at)) return null
+  const retiradas = new Map(decision.clasesRetiradas.map(r => [r.productId, r.cantidad ?? 0]))
+  const clases = c.itemBalances.reduce((s, b) => s + b.originalQuantity, 0)
+  const sinUsar = c.itemBalances.reduce((s, b) => s + Math.min(b.originalQuantity, retiradas.get(b.productId) ?? 0), 0)
+  const alRetirar = retiradas.size === 0 ? totalCents : Math.floor((totalCents * sinUsar) / clases)
+  return Math.max(0, alRetirar - devueltoCents)
+}
+
+/**
  * Lo que el panel enseña del paquete de un folio, en UNA foto de la base (REPEATABLE READ, sin candados) y sin escribir. Cada parte sale
  * según el permiso de quien pregunta (`puede`): la compra y el sugerido con `creditPacks:read` o `creditPacks:delete` (quien retira confirma
  * las clases que vio); los cobros, el caso, los avisos y todo importe devuelto con `payments:read`; el estado de cada paquete y `puede`,
@@ -361,11 +384,25 @@ export async function estadoDelPaqueteEnElFolio(p: {
           })
         : []
 
+      const absorcion =
+        leeCobros && estado.absorbidoCents > 0
+          ? await tx.folioPackAbsorption.findFirst({ where: cuenta, select: { absorbedCents: true, staffId: true, updatedAt: true } })
+          : null
+      const quienAbsorbio = absorcion
+        ? await tx.staff.findUnique({ where: { id: absorcion.staffId }, select: { firstName: true, lastName: true } })
+        : null
+
       const paquetes = estado.renglones.map((r): PaqueteEnElFolio => {
         const compra = compras.get(r.orderItemId) ?? null
         const devuelta = compra?.status === 'REFUNDED'
         const decision = devuelta ? (compra.refundDecision as unknown as DecisionDelPaquete | null) : null
         const devueltoCents = r.devueltoPorLaPuertaCents
+        const sugerido = () => {
+          if (!compra) return r.retenido ? r.totalCents : null
+          if (decision?.origen !== 'PUERTA') return sugeridoDe(r.totalCents, compra)
+          // Sale de lo ya devuelto: sólo para quien ve los pagos.
+          return leeCobros ? sugeridoQueFalta(r.totalCents, compra, decision, devueltoCents) : null
+        }
         return {
           orderItemId: r.orderItemId,
           name: r.name,
@@ -396,7 +433,7 @@ export async function estadoDelPaqueteEnElFolio(p: {
                   movimientos: compra._count.transactions,
                 }
               : null,
-          sugeridoCents: !leePaquetes ? null : compra ? sugeridoDe(r.totalCents, compra) : r.retenido ? r.totalCents : null,
+          sugeridoCents: leePaquetes ? sugerido() : null,
           cobros: leeCobros ? cobros : [],
         }
       })
@@ -429,6 +466,14 @@ export async function estadoDelPaqueteEnElFolio(p: {
         devolucionesDelFolio: leeCobros
           ? devoluciones.map(d => ({ refundPaymentId: d.fila.id, amountCents: d.amountCents, at: d.at, deLaPuerta: d.deLaPuerta }))
           : [],
+        ...(leeCobros && {
+          topeSinPaqueteCents: Math.max(0, estado.topeCents),
+          absorcion: absorcion && {
+            cents: absorcion.absorbedCents,
+            quien: [quienAbsorbio?.firstName, quienAbsorbio?.lastName].filter(Boolean).join(' ') || null,
+            at: absorcion.updatedAt.toISOString(),
+          },
+        }),
         paquetes,
       }
     },
