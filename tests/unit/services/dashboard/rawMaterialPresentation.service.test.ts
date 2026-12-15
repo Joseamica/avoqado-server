@@ -254,6 +254,19 @@ describe('rawMaterialPresentation.service', () => {
       expect(guardado()).toBeNull()
     })
 
+    // Codex r3 F: el panel ya no manda un precio que nadie tocó. Quitar la caja no es cambiarle el nombre.
+    it('quitar una que tiene precio, dejando otra sin tocar, se guarda', async () => {
+      prismaMock.rawMaterialPresentation.findMany.mockReset()
+      prismaMock.rawMaterialPresentation.findMany
+        .mockResolvedValueOnce([
+          { name: 'caja', tareWeight: null, transferPrice: new Decimal(600) },
+          { name: 'cono', tareWeight: null, transferPrice: new Decimal(60) },
+        ])
+        .mockResolvedValue([])
+      await setPresentations(VENUE, RM, [{ name: 'cono', factorToBase: 30 }], 'staff-1')
+      expect(guardado()).toBe('60')
+    })
+
     it('rechaza uno negativo sin borrar nada, y lo guardado queda en la bitácora', async () => {
       await expect(setPresentations(VENUE, RM, [{ name: 'caja', factorToBase: 360, transferPrice: -1 }], 'staff-1')).rejects.toThrow(
         /precio de surtido/i,

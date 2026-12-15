@@ -29,3 +29,9 @@ ALTER TABLE "InterVenueTransferItem"
 -- El mismo insumo puede ir varias veces en un traslado (a otra área o en otra presentación): cada renglón es su propia línea.
 DROP INDEX "InterVenueTransferItem_transferId_sourceRawMaterialId_desti_key";
 CREATE INDEX "InterVenueTransferItem_transferId_idx" ON "InterVenueTransferItem"("transferId");
+
+-- Lo que ya salió conserva el nombre que hoy tiene su insumo: sin esto, la remisión de un folio de antes cambiaría sola al renombrarlo.
+UPDATE "InterVenueTransferItem" i
+SET "rawMaterialName" = rm."name"
+FROM "RawMaterial" rm, "InterVenueTransfer" t
+WHERE rm."id" = i."sourceRawMaterialId" AND t."id" = i."transferId" AND t."dispatchedAt" IS NOT NULL;

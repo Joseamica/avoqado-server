@@ -211,6 +211,9 @@ describe('interVenueTransfer.domain', () => {
       expect(presentacionDeLaBase('54.9', '21.96', { completa: '2.5' })!.toString()).toBe('2.5')
       // Con una recibida de 3 conos de 1/3: lo que falta son 2, aunque 0.667 ÷ 0.333333 no sea 2 exacto.
       expect(presentacionDeLaBase('0.667', '0.333333', { yaIban: 1, completa: 2 })!.toString()).toBe('2')
+      // Un sobre de 0.6 g: 0.001 kg pueden ser 1 o 2. Sólo se dice cuando es todo lo que falta (Codex r3).
+      expect(presentacionDeLaBase('0.001', '0.0006')).toBeNull()
+      expect(presentacionDeLaBase('0.001', '0.0006', { completa: 1 })!.toString()).toBe('1')
     })
 
     it('el importe sale a centavos, también cuando la salida fue en kilos', () => {

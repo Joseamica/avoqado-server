@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { InterVenueTransferMode, InterVenueTransferStatus, InterVenueTransferVarianceReason, Prisma } from '@prisma/client'
+import { InterVenueTransferMode, InterVenueTransferStatus, InterVenueTransferVarianceReason } from '@prisma/client'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
@@ -285,7 +285,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
                 insumo: renglon.destinationRawMaterial.name,
                 faltaPorRecibir: enPresentacion
                   ? `${enPresentacion} ${renglon.presentationName}`
-                  : `${new Prisma.Decimal(renglon.quantityDispatched).sub(renglon.quantityReceived)} ${renglon.unit}`,
+                  : `${renglon.quantityPending} ${renglon.unit}`,
                 ...(renglon.presentationFactor && {
                   equivale: `1 ${renglon.presentationName} = ${Number(renglon.presentationFactor)} ${renglon.unit}`,
                 }),

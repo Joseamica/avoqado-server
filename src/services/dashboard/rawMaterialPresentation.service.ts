@@ -122,11 +122,11 @@ export async function setPresentations(
       select: { name: true, tareWeight: true, transferPrice: true },
       take: 100,
     })
-    // Una pestaña abierta antes de que existiera el precio no lo manda en ninguna: si cambia el nombre de una que ya lo tiene, se perdería
-    // sin que nadie lo vea. Con el mismo nombre se conserva, como el empaque vacío.
+    // Con el mismo nombre, lo que no viene se conserva, como el empaque vacío. Un nombre nuevo que no dice su precio mientras desaparece
+    // una que sí lo tenía es un cambio de nombre desde una pestaña abierta antes de que existiera el precio: se perdería sin que nadie lo
+    // vea. Sólo quitar una es a propósito.
     const conPrecioQueSePierde =
-      presentations.length > 0 &&
-      presentations.every(p => p.transferPrice === undefined) &&
+      presentations.some(p => p.transferPrice === undefined && !antes.some(a => a.name === p.name.trim())) &&
       antes.find(a => a.transferPrice != null && !presentations.some(p => p.name.trim() === a.name))
     if (conPrecioQueSePierde)
       throw new AppError(

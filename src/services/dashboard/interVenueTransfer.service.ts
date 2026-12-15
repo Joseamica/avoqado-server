@@ -221,6 +221,7 @@ export function renglonDeLaRemision(
  * El traslado como lo leen el panel, las tablets y el MCP (hz:5e629f81:D4). Lo que agrega lo calcula SÓLO el servidor:
  *  - `amount` por renglón y `totalAmount`, en pesos con 2 decimales: con lo pedido antes de salir y con lo que salió después. `null` = sin
  *    precio de surtido;
+ *  - `quantityPending`: lo que falta por recibir en la unidad del insumo, ya sin lo que se cerró como diferencia en el camino;
  *  - `presentationQuantityPending`: cuántas presentaciones faltan por recibir, sólo si son un número exacto;
  *  - el nombre del insumo con su presentación y su área («Huevo · caja · Pastelería»). Las tablets ya instaladas enseñan sólo `name` y la
  *    cantidad en kilos: sin esto, dos renglones del mismo insumo se ven iguales y se recibe el que no era.
@@ -245,6 +246,7 @@ export function trasladoParaLeer(transfer: DetalleDelTraslado) {
       sourceRawMaterial: conEtiqueta(item.sourceRawMaterial),
       destinationRawMaterial: conEtiqueta(item.destinationRawMaterial),
       amount: importe?.toFixed(2) ?? null,
+      quantityPending: falta,
       presentationQuantityPending:
         item.presentationFactor && falta.greaterThan(0)
           ? presentacionDeLaBase(falta, item.presentationFactor, {

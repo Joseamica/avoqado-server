@@ -13,6 +13,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import PDFDocument from 'pdfkit'
 import prisma from '@/utils/prismaClient'
+import { ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 import {
   createInterVenueTransfer,
   dispatchInterVenueTransfer,
@@ -24,7 +25,8 @@ import {
   resolveInterVenueTransferVariance,
 } from '@/services/dashboard/interVenueTransfer.service'
 
-describe('surtir en presentación (CEDIS fase 2)', () => {
+// Con los lotes con importe apagados (hoy) y prendidos (hz:77bc0e80:D41): surtir en cajas no cambia lo que se cobra ni lo que se mueve.
+describe.each([false, true])('surtir en presentación (CEDIS fase 2) · lotes con importe: %s', lotesPrendidos => {
   const sufijo = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
   let organizationId: string
   let almacen: string
@@ -50,6 +52,9 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
       data: [almacen, tienda].map(venueId => ({ venueId, featureId: feature.id, monthlyPrice: 0 })),
     })
   })
+
+  beforeEach(() => ponerModoDeLotes(lotesPrendidos ? new Date() : null))
+  afterEach(() => ponerModoDeLotes(null))
 
   afterAll(async () => {
     if (!organizationId) return
@@ -90,6 +95,7 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
         remainingQuantity: existencia,
         unit: Unit.KILOGRAM,
         costPerUnit: 30,
+        ...(lotesPrendidos && { remainingValue: existencia * 30 }),
         receivedDate: new Date('2026-12-01T00:00:00Z'),
       },
     })
@@ -242,7 +248,8 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
       'staff-tienda',
     )
     // 0.667 kg por recibir son 2 bolsas, y así lo dice el servidor.
-    expect((await getInterVenueTransfer(tienda, traslado.id)).items[0].presentationQuantityPending!.toString()).toBe('2')
+    const [renglon] = (await getInterVenueTransfer(tienda, traslado.id)).items
+    expect([renglon.quantityPending.toString(), renglon.presentationQuantityPending!.toString()]).toEqual(['0.667', '2'])
     const final = await recibir(traslado.id, [{ itemId, presentationQuantity: 2 }])
     expect(final!.status).toBe('COMPLETED_WITH_VARIANCE')
     expect(await existencia(par.destinationRawMaterialId)).toBe('0.667')
@@ -405,6 +412,7 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
         remainingQuantity: 5,
         unit: Unit.KILOGRAM,
         costPerUnit,
+        ...(lotesPrendidos && { remainingValue: costPerUnit * 5 }),
         receivedDate: new Date(`2026-12-0${i + 1}T00:00:00Z`),
       })),
     })
@@ -446,6 +454,7 @@ describe('surtir en presentación (CEDIS fase 2)', () => {
         remainingQuantity: 10,
         unit: Unit.KILOGRAM,
         costPerUnit,
+        ...(lotesPrendidos && { remainingValue: costPerUnit * 10 }),
         receivedDate: new Date(`2026-12-0${i + 1}T00:00:00Z`),
       })),
     })

@@ -1,4 +1,8 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { z } from 'zod'
+import { configureToolCatalog } from '@/mcp/catalog'
 import { registerInterVenueTransferTools } from '@/mcp/tools/interVenueTransfers'
 import type { McpScope } from '@/mcp/scope'
 
@@ -28,6 +32,11 @@ jest.mock('@/services/dashboard/interVenueTransfer.service', () => ({
   resolveInterVenueTransferVariance: (...args: unknown[]) => mockResolve(...(args as [])),
 }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: (...args: unknown[]) => mockPlanGate(...(args as [])) }))
+// Recibir entra al certificado con la tanda de escrituras, que todavía no se publica: aquí ya está puesta.
+jest.mock('@/mcp/directory/catalog', () => {
+  const real = jest.requireActual('@/mcp/directory/catalog')
+  return { ...real, DIRECTORY_TOOLS: real.directoryToolsForTier(real.DIRECTORY_TIERS.length - 1) }
+})
 jest.mock('@/mcp/audit', () => ({ auditMcpWrite: (...args: unknown[]) => mockAudit(...(args as [])) }))
 jest.mock('@/mcp/guard', () => ({
   createGuard: () => ({
@@ -187,6 +196,41 @@ describe('surtir en presentación', () => {
     expect(entra('receive_inter_venue_transfer', confirmar).data).toEqual(confirmar)
     await call('receive_inter_venue_transfer', confirmar)
     expect(mockReceive.mock.calls[0][2]).toMatchObject({ expectedVersion: 7, confirmarRepetida: true })
+  })
+
+  // Codex r3 C: con 10 kg que salieron, 5 que llegaron y 2 cerrados como perdidos, faltan 3 y no 5.
+  it('recibir: lo que falta es el saldo del SERVIDOR, ya sin la diferencia cerrada', async () => {
+    const item = { id: 'i1', unit: 'KILOGRAM', quantityDispatched: '10', quantityReceived: '5', quantityPending: '3' }
+    mockGet.mockResolvedValue({ id: 't1', version: 7, items: [{ ...item, destinationRawMaterial: { name: 'Huevo' } }] })
+    const args = { venueId: 'v2', transferId: 't1', idempotencyKey: llave, items: [{ itemId: 'i1', quantity: 3 }] }
+    expect(parse(await call('receive_inter_venue_transfer', args)).change.items[0].faltaPorRecibir).toBe('3 KILOGRAM')
+  })
+
+  // Codex r3 A: el certificado descarta `expectedVersion` al confirmar; si la firma lo llevaba, pedía la vista previa para siempre.
+  it.each(['manual', 'directory'] as const)('recibir en el MCP %s: la confirmación de la vista previa sí recibe', async perfil => {
+    const item = { id: 'i1', unit: 'KILOGRAM', quantityPending: '3', destinationRawMaterial: { name: 'Huevo' } }
+    mockGet.mockResolvedValue({ id: 't1', version: 7, items: [item] })
+    const server = new McpServer({ name: 'traslados-test', version: '1' })
+    const client = new Client({ name: 'test', version: '1' })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const conPermiso = { ...scope, scopes: ['mcp:read', 'mcp:write'] } as McpScope
+    configureToolCatalog(server, conPermiso, perfil)
+    registerInterVenueTransferTools(server, conPermiso)
+    await Promise.all([server.connect(a), client.connect(b)])
+    const recibir = async (args: Record<string, unknown>) =>
+      ((await client.callTool({ name: 'receive_inter_venue_transfer', arguments: args })).structuredContent as any).data
+    try {
+      const items = [{ itemId: 'i1', quantity: 3 }]
+      const previo = await recibir({ venueId: 'v2', transferId: 't1', idempotencyKey: llave, items })
+      expect(previo.requiresConfirmation).toBe(true)
+      if (perfil === 'directory') expect(previo.change.items).toEqual(items)
+      const hecho = await recibir({ ...previo.confirmationArguments, confirm: true, confirmationToken: previo.confirmationToken })
+      expect(hecho).toMatchObject({ ok: true, transfer: { id: 't1' } })
+      expect(mockReceive.mock.calls[0][2].expectedVersion).toBe(perfil === 'manual' ? 7 : undefined)
+    } finally {
+      await client.close()
+      await server.close()
+    }
   })
 
   it('media milésima de caja no pasa', () => {

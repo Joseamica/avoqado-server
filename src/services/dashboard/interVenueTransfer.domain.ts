@@ -112,14 +112,17 @@ export function baseDeLaPresentacion(cantidad: Decimal.Value, factor: Decimal.Va
 /**
  * Al revés: cuántas presentaciones son EXACTAMENTE esos kilos, o `null` si no son un número limpio (entonces se dicen los kilos: 20 kg
  * no son «0.911 cajas»). Se prueba primero `completa` (todo lo pedido o todo lo que falta, que sí puede llevar decimales) y luego el
- * entero más cercano.
+ * entero más cercano; ése no cuando la presentación pesa menos de una milésima: 0.001 kg pueden ser 1 o 2 sobres de 0.6 g.
  */
 export function presentacionDeLaBase(
   base: Decimal.Value,
   factor: Decimal.Value,
   { yaIban = 0, completa }: { yaIban?: Decimal.Value; completa?: Decimal.Value | null } = {},
 ): Decimal | null {
-  const candidatas = [...(completa == null ? [] : [new Decimal(completa)]), new Decimal(base).div(factor).toDecimalPlaces(0)]
+  const candidatas = [
+    ...(completa == null ? [] : [new Decimal(completa)]),
+    ...(new Decimal(factor).lessThan(0.001) ? [] : [new Decimal(base).div(factor).toDecimalPlaces(0)]),
+  ]
   return candidatas.find(c => c.greaterThan(0) && baseDeLaPresentacion(c, factor, yaIban).equals(base)) ?? null
 }
 
