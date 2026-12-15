@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T06:49:56.708Z",
-  "approvedHash": "77c970091ec4aa153292ad41b0cf2877d159c6721472dbf1e09678fb8555a512",
+  "approvedAt": "2026-12-15T10:28:29.709Z",
+  "approvedHash": "beca2911887851e070d5317b7f4bfa1288469ddb35967c71dfdf320045c0896f",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -708,7 +708,7 @@
       ]
     },
     "dashboard/configuracion/configurar-imagenes-contacto": {
-      "sha256": "0970bc6a23a24268e3393077510d49d1735e7a7281bd36581abe55349f4c0628",
+      "sha256": "a6ea4b11d9f51761a5270d809c85ba29750e30737e218a1c3bd322f1bd968d29",
       "requiredPermissions": [],
       "anyPermissions": [
         "venues:edit-info",
