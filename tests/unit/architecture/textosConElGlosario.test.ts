@@ -35,7 +35,7 @@ const ES_DEL_SUPERADMIN =
   /superadmin|\/crm|launchCampaigns|masterCatalogControl|demo\/|normalizarIvaDeProducto|document-requests|platform|terminal-migration/i
 const SQL = /\b(SELECT|UPDATE|DELETE)\b[\s\S]*\b(FROM|SET)\b/
 // «Venue» suelto no: es el nombre de la entidad en la bitácora (`entity: 'Venue'`).
-const UNA_PALABRA = /^(articulos?|platillos?|establecimientos?|organizacion(es)?)$/i
+const UNA_PALABRA = /^(articulos?|platillos?|establecimientos?|organizacion(es)?)[:.]?$/i
 const ESPANOL = /[áéíóúñ¿¡]|&[a-z]acute;|\b(el|la|los|las|de|del|un|una|que|para|con|por|este|esta|tu|ya|al|se|sin|su|es|en)\b/i
 
 /** El texto que leería una persona: sin etiquetas HTML ni sus atributos, y `${}` en lugar de cada valor. */
@@ -68,10 +68,12 @@ export function palabraVieja(texto: string, archivo = ''): string | null {
   return null
 }
 
+const sinParentesis = (n: ts.Node): ts.Node => (ts.isParenthesizedExpression(n) ? sinParentesis(n.expression) : n)
 const esSuma = (n: ts.Node): n is ts.BinaryExpression => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusToken
 
 /** El texto de un literal, una plantilla o una suma de ellos (`'El ' + 'venue'` es una sola frase). */
-const textoDe = (n: ts.Node): string | null => {
+const textoDe = (nodo: ts.Node): string | null => {
+  const n = sinParentesis(nodo)
   if (!esSuma(n)) return literal(n)
   const [a, b] = [textoDe(n.left), textoDe(n.right)]
   return a === null && b === null ? null : (a ?? '${}') + (b ?? '${}')
@@ -107,7 +109,7 @@ export function textosViejos(codigo: string, archivo: string): { texto: string; 
   }
   // La suma ya se leyó entera: de sus partes sólo interesa lo que va adentro (los `${…}` de una plantilla, una llamada).
   const dentroDeLaSuma = (n: ts.Node): void => {
-    for (const parte of esSuma(n) ? [n.left, n.right] : []) {
+    for (const parte of esSuma(n) ? [n.left, n.right].map(sinParentesis) : []) {
       if (esSuma(parte)) dentroDeLaSuma(parte)
       else if (literal(parte) === null) ve(parte)
       else ts.forEachChild(parte, ve)
@@ -154,6 +156,7 @@ describe('los textos en español del SERVIDOR usan las palabras del glosario', (
     expect(de("const m = 'Se requiere al menos un item'")).toEqual(['un item'])
     expect(de("const m = 'Pertenece a otra organización'")).toEqual(['organizacion'])
     expect(de("const m = 'El ' + 'venue' + ' no existe'")).toEqual(['venue'])
+    expect(de("const m = 'El ' + ('venue' + ' no existe'); const r = 'Artículo' + ':'")).toEqual(['venue', 'artículo:'])
     expect(de("const m = 'Ítem inválido'; const r = 'Organización'")).toEqual(['ítem', 'organización'])
     expect(de("const columna = 'Artículo'; const enumerado = 'ARTICULO'")).toEqual(['artículo'])
     expect(de("logger.warn('El venue no existe')")).toEqual([])
