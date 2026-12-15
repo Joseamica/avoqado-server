@@ -166,6 +166,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/campo/ventaDeCampo.service.ts': 'NO-SUMA: conteo y búsqueda por llave de la venta de campo',
   'services/tpv/digitalReceipt.tpv.service.ts': 'NO-SUMA: recibo de un cobro por id',
   'services/tpv/no-instrument-resolution.service.ts': 'NO-SUMA: ¿existe cobro del intento?',
+  'services/tpv/reembolsoRechazadoConCaso.ts': 'NO-SUMA: el cobro original de UNA devolución rechazada, por id, para abrir su caso',
   'services/tpv/sale-verification.service.ts': 'NO-SUMA: candado y lectura del cobro por id',
   'services/tpv/uncharged-reconciliation.service.ts': 'NO-SUMA: ¿existe cobro de la solicitud?',
   'services/tpv/ventaDeCobrarSinCobro.tpv.service.ts': 'NO-SUMA: cuenta cobros de la orden para no retirarla',

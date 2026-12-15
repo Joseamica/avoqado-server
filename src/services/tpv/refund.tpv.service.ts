@@ -55,6 +55,8 @@ import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import {
   avisarYCongelarSaldoDuplicadoEnTx,
   casoDeDevolucionSinRegistrar,
+  llaveParaLaHuella,
+  traeEvidenciaDelBanco,
   centavosQueNoPasaronPorElBanco,
   centavosQueUsaronLosCambios,
   duplicadoCents,
@@ -205,9 +207,15 @@ const FILA_DE_REEMBOLSO_SELECT = {
   tenderType: { select: { systemKind: true } },
 } satisfies Prisma.PaymentSelect
 
+/**
+ * hz:ac5a6c53:D1 · Un rechazo que ya decidió su caso por saldo (#1097): la capa que abre caso en los demás rechazos de la terminal
+ * (`reembolsoRechazadoConCaso.ts`) no lo toca, para no cambiar sus reglas (p. ej. más que el cobro entero no abre caso).
+ */
+export class RechazoPorSaldo extends BadRequestError {}
+
 /** D1 (choques): se pide devolver más de lo que queda, casi siempre porque otro reembolso del mismo cobro entró primero. */
 const sinSaldoParaDevolver = (pedidoPesos: number, quedanPesos: number) =>
-  new BadRequestError(
+  new RechazoPorSaldo(
     `No se puede devolver $${pedidoPesos.toFixed(2)}: de este cobro sólo quedan $${Math.max(0, quedanPesos).toFixed(2)} por devolver. Puede que alguien ya haya hecho otro reembolso de este cobro; actualiza la pantalla.`,
   )
 
@@ -245,16 +253,8 @@ async function rechazoSinSaldo(r: RechazoSinSaldo): Promise<Error> {
   // Ahí no salió dinero y no hay caso: más que el cobro entero no lo aprueba el banco; la marca «OFFLINE» es del chip, sin banco
   // (Codex r2 #3: la PAX 1.2.0 la pone en la autorización y en la referencia), y sin autorización NI referencia no hay nada que diga
   // que el banco devolvió (Codex r4 #1). Basta UNA de las dos: la PAX puede mandar la autorización vacía (Codex r3 #1).
-  const sinBanco = (v: unknown) => typeof v === 'string' && /^offline/i.test(v.trim())
-  const delBanco = (v: unknown) => typeof v === 'string' && v.trim() !== '' && !sinBanco(v)
   const { authorizationNumber: aut, referenceNumber: ref } = r.refundData
-  if (
-    !laTerminalYaDevolvio(r.cobro) ||
-    r.refundData.amount > r.totalDelCobroCents ||
-    sinBanco(aut) ||
-    sinBanco(ref) ||
-    !(delBanco(aut) || delBanco(ref))
-  ) {
+  if (!laTerminalYaDevolvio(r.cobro) || r.refundData.amount > r.totalDelCobroCents || !traeEvidenciaDelBanco(aut, ref)) {
     return sinSaldoParaDevolver(pedidoPesos, r.quedabanCents / 100)
   }
   const datos = {
@@ -267,7 +267,7 @@ async function rechazoSinSaldo(r: RechazoSinSaldo): Promise<Error> {
     totalDelCobroCents: r.totalDelCobroCents,
     devueltoAntesCents: r.devueltoAntesCents,
     filas: r.filas,
-    llaveDelCliente: typeof r.refundData.idempotencyKey === 'string' ? r.refundData.idempotencyKey.trim().slice(0, 64) || null : null,
+    llaveDelCliente: llaveParaLaHuella(r.refundData.idempotencyKey),
     authorizationNumber: r.refundData.authorizationNumber ?? null,
     referenceNumber: r.refundData.referenceNumber ?? null,
     processor: r.refundData.processor ?? r.cobro.processor ?? null,
@@ -293,7 +293,7 @@ async function rechazoSinSaldo(r: RechazoSinSaldo): Promise<Error> {
     quedabanCents: r.quedabanCents,
   })
   // La TPV reconoce «abrió un caso» para no pedirle al gerente que lo concilie a mano (hz:876d904b:D1): no lo cambies sin ella.
-  return new BadRequestError(
+  return new RechazoPorSaldo(
     `No se pudo anotar el reembolso de $${pedidoPesos.toFixed(2)}: de este cobro sólo quedan $${(Math.max(0, r.quedabanCents) / 100).toFixed(2)} por reembolsar, porque otro reembolso se registró antes. Avoqado ya abrió un caso para revisarlo con tu gerente`,
   )
 }
@@ -493,7 +493,8 @@ export async function recordRefund(
       originalPaymentId: refundData.originalPaymentId,
       venueId,
     })
-    throw new NotFoundError(`Payment ${refundData.originalPaymentId} not found`)
+    // hz:ac5a6c53:D1: en español, como los demás rechazos del registro (hz:876d904b:D1); el id va en el log de arriba.
+    throw new NotFoundError('No se encontró el cobro de este reembolso en esta sucursal.')
   }
 
   // Validate payment is completed

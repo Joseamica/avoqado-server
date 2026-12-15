@@ -3553,6 +3553,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/cfdi/aviso-productos-con-clave-generica",
+      "tipo": "accion",
+      "nombre": "Aviso de productos con la clave genérica del SAT",
+      "origen": "src/pages/Cfdi/CfdiList.tsx:488",
+      "quienLaVe": "Permiso cfdi:view con plan CFDI (src/pages/Cfdi/CfdiList.tsx:227); las ligas a la categoría y al producto, con menu:read y menu:update (src/pages/Cfdi/CfdiList.tsx:490).",
+      "paginas": ["dashboard/facturas/productos-con-clave-generica-del-sat"]
+    },
+    {
       "id": "ruta:venue/cfdi/configuracion",
       "superficie": "ruta:venue/cfdi/configuracion",
       "tipo": "pantalla",

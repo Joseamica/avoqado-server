@@ -276,11 +276,11 @@ export async function executeSeatReconciliation(venueId: string, options: { keep
     // waits and then reads the Free cap (hz:4f44541a:D13).
     await lockSeatCap(tx, [venueId])
     // The plan is read again under the locks (Codex p2 #4): a paid plan confirmed while this waited wins, and nobody is cut.
-    const cap = await getVenueSeatCap(venueId)
+    const cap = await getVenueSeatCap(venueId, tx)
     if (cap === null) return { deactivated: 0, revokedInvitations: 0, explicitSelection: false, cap }
     // A paid Plan Básico covers the venue (final review #4): a late Pro→Free webhook trims to the Básico's cap, and the
     // selection the owner made for THAT downgrade (fewer people) no longer applies. It is still cleared below.
-    const basicCovers = (await activeBasicSeatCaps([venueId], new Date())).has(venueId)
+    const basicCovers = (await activeBasicSeatCaps([venueId], new Date(), tx)).has(venueId)
 
     const venue = await tx.venue.findUnique({ where: { id: venueId }, select: { pendingSeatReconciliation: true } })
     const pending = venue?.pendingSeatReconciliation as PendingSeatReconciliation | null | undefined
@@ -430,7 +430,7 @@ async function quienesVolverian(
   venueId: string,
   opts: { callerRole: StaffRole; staffVenueIds?: string[] },
 ): Promise<{ cap: number | null; room: number | null; ids: string[]; people: SeatCapSuspendedPerson[] }> {
-  const cap = await getVenueSeatCap(venueId)
+  const cap = await getVenueSeatCap(venueId, db)
   let room: number | null = null
   if (cap !== null) {
     const [active, pending] = await Promise.all([

@@ -162,7 +162,11 @@ describe('Invitación: PINs de asignaciones existentes', () => {
     await aceptar()
     // El candado va sobre TODAS las que toca (Codex r1 #2); sólo se cuenta la que gana un lugar.
     expect(lockSeatCap).toHaveBeenCalledWith(expect.anything(), ['venue-1', 'venue-2', 'venue-3'])
-    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-2'], { primaryVenueId: 'venue-1', excludeInvitationId: 'inv-1' })
+    expect(assertCanAddSeatsBulk).toHaveBeenCalledWith(['venue-2'], {
+      primaryVenueId: 'venue-1',
+      excludeInvitationId: 'inv-1',
+      db: lockSeatCap.mock.calls[0][0], // la misma conexión que el candado (hz:fcd47470:D2)
+    })
   })
 
   it('hz:6aeee04e:D1: en el milisegundo EXACTO del vencimiento tampoco pasa (el conteo ya no la cuenta; Codex r2 #4)', async () => {

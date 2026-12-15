@@ -134,6 +134,7 @@ import {
   confirmOrderPriceContractController,
   listCfdisController,
   extraccionesPendientesController,
+  productosSinClaveSatController,
   getCfdiStatusController,
   cancelCfdiController,
   replaceCfdiController,
@@ -3830,6 +3831,15 @@ router.get(
   checkFeatureAccess('CFDI'),
   checkPermission('cfdi:view'),
   extraccionesPendientesController,
+)
+// hz:0f68e878:D1 (opción C): los productos del menú que se facturan con la clave genérica 01010101 (aviso de Facturación). Sólo lectura,
+// mismo permiso que la lista. ANTES de /:cfdiId, o `productos-sin-clave` se leería como un id.
+router.get(
+  '/venues/:venueId/cfdi/productos-sin-clave',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:view'),
+  productosSinClaveSatController,
 )
 
 // ---- CFDI lifecycle: status read + cancel ----

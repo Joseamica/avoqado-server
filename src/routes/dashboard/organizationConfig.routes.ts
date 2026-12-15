@@ -796,7 +796,7 @@ router.patch('/team/:staffId/status', orgTeamMemberAccess, async (req: Request, 
           const ganan = fichas.filter(f => !f.active && f.role !== StaffRole.SUPERADMIN).map(f => f.venueId)
           if (ganan.length) {
             await lockSeatCap(tx, ganan)
-            await assertCanAddSeatsBulk(ganan)
+            await assertCanAddSeatsBulk(ganan, { db: tx })
           }
         }
         // Prender o apagar a mano quita la marca de «suspendida por cupo» (como «Equipo» de la sucursal): si no, al volver a un plan
@@ -982,7 +982,7 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
               take: toAdd.length,
             })
             const ganan = toAdd.filter(id => !yaActivas.some(f => f.venueId === id))
-            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan)
+            if (defaultRole !== StaffRole.SUPERADMIN) await assertCanAddSeatsBulk(ganan, { db: tx })
             const escritas = []
             for (const addVenueId of toAdd) {
               escritas.push(
@@ -1020,10 +1020,12 @@ router.patch('/team/:staffId/venues', orgTeamMemberAccess, async (req: Request, 
     // the @@unique([venueId, pin]) counts inactive rows too. Una baja a mano quita la marca de «suspendida por cupo»: si no,
     // volver a un plan de pago le devolvía esta tienda (hz:4f44541a:D13).
     for (const removeVenueId of toRemove) {
-      await prisma.staffVenue.update({
-        where: { staffId_venueId: { staffId, venueId: removeVenueId } },
+      // updateMany: si mientras tanto borraron esa ficha no queda nada que quitar; `update` daba 500 con las altas ya hechas (hz:fcd47470:D2).
+      const { count } = await prisma.staffVenue.updateMany({
+        where: { staffId, venueId: removeVenueId },
         data: { active: false, pin: null, deactivatedBySeatCap: false },
       })
+      if (count === 0) continue
 
       const venueName = orgVenues.find(v => v.id === removeVenueId)?.name || removeVenueId
       logAction({
@@ -1125,44 +1127,58 @@ router.patch('/team/:staffId/pin', orgTeamMemberAccess, async (req: Request, res
       return res.status(400).json({ success: false, error: 'validation', message: motivoPin })
     }
 
-    // Get all org venue IDs
+    // Get all org venue IDs (con su nombre: el aviso de PIN repetido dice la sucursal, nunca su clave interna; hz:c2c36bfb:D2)
     const orgVenues = await prisma.venue.findMany({
       where: { organizationId: orgId },
-      select: { id: true },
+      select: { id: true, name: true },
     })
     const orgVenueIds = orgVenues.map(v => v.id)
+    const nombreDe = (venueId: string) => orgVenues.find(v => v.id === venueId)?.name ?? 'de esta organización'
 
-    // Check PIN uniqueness per venue — PIN must be unique within each venue
-    for (const venueId of orgVenueIds) {
-      const conflict = await prisma.staffVenue.findFirst({
-        where: {
-          venueId,
-          pin,
-          staffId: { not: staffId },
-          active: true,
-        },
+    // Check PIN uniqueness per venue — PIN must be unique within each venue (una sola consulta para todas las sucursales)
+    const conflict = await prisma.staffVenue.findFirst({
+      where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId }, active: true },
+      select: { venueId: true },
+    })
+    if (conflict) {
+      return res.status(409).json({
+        success: false,
+        error: 'conflict',
+        message: `El PIN ya está en uso en la sucursal ${nombreDe(conflict.venueId)}`,
       })
-      if (conflict) {
-        const venueName = orgVenues.find(v => v.id === venueId)?.id || venueId
-        return res.status(409).json({
-          success: false,
-          error: 'conflict',
-          message: `El PIN ya está en uso en la sucursal ${venueName}`,
-        })
-      }
     }
 
     // Update PIN on ALL StaffVenue records for this staff in this org.
     // 🔴 Sólo toca las filas que YA existen: si la persona todavía no está asignada a la
     // sucursal donde va a usar la terminal, esto escribe en CERO filas. El orden correcto
     // es asignar la sucursal primero y el PIN después.
-    const result = await prisma.staffVenue.updateMany({
-      where: {
-        staffId,
-        venueId: { in: orgVenueIds },
-      },
-      data: { pin },
-    })
+    let result: { count: number }
+    try {
+      result = await prisma.staffVenue.updateMany({
+        where: {
+          staffId,
+          venueId: { in: orgVenueIds },
+        },
+        data: { pin },
+      })
+    } catch (e: any) {
+      if (e?.code !== 'P2002') throw e
+      // hz:c2c36bfb:D2: la llave es única por sucursal también entre fichas dadas de baja (@@unique([venueId, pin])). Antes era un
+      // 500; ahora un 409 que dice dónde. El PIN de una baja NO se libera aquí (founder, 15-dic, «A»: sólo lo que pide la tarjeta).
+      const quien = await prisma.staffVenue.findFirst({
+        where: { venueId: { in: orgVenueIds }, pin, staffId: { not: staffId } },
+        select: { venueId: true, active: true },
+      })
+      return res.status(409).json({
+        success: false,
+        error: 'conflict',
+        message: !quien
+          ? 'El PIN ya está en uso en una de sus sucursales'
+          : quien.active
+            ? `El PIN ya está en uso en la sucursal ${nombreDe(quien.venueId)}`
+            : `El PIN lo conserva una persona dada de baja en la sucursal ${nombreDe(quien.venueId)}. Elige otro.`,
+      })
+    }
 
     // 🔴 Un 200 que no dice CUÁNTAS sucursales tocó es un 200 mudo: cero se ve igual que
     // cincuenta y cinco. Ese silencio es lo que dejó a un operador cambiando el PIN dos

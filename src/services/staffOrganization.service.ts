@@ -14,8 +14,8 @@ import { OrgRole, type Prisma } from '@prisma/client'
  * Get the primary organization ID for a staff member.
  * Used when generating tokens without a specific venue context (e.g., onboarding, refresh).
  */
-export async function getPrimaryOrganizationId(staffId: string): Promise<string> {
-  const primaryOrg = await prisma.staffOrganization.findFirst({
+export async function getPrimaryOrganizationId(staffId: string, db: Prisma.TransactionClient = prisma): Promise<string> {
+  const primaryOrg = await db.staffOrganization.findFirst({
     where: {
       staffId,
       isPrimary: true,
@@ -29,7 +29,7 @@ export async function getPrimaryOrganizationId(staffId: string): Promise<string>
   }
 
   // If no primary, try any active membership
-  const anyOrg = await prisma.staffOrganization.findFirst({
+  const anyOrg = await db.staffOrganization.findFirst({
     where: {
       staffId,
       isActive: true,
@@ -72,8 +72,8 @@ export async function resolveActiveOrganizationId(staffId: string): Promise<stri
  * Get organization ID from a venue.
  * Used when generating tokens with a specific venue context (login, switch).
  */
-export async function getOrganizationIdFromVenue(venueId: string): Promise<string> {
-  const venue = await prisma.venue.findUnique({
+export async function getOrganizationIdFromVenue(venueId: string, db: Prisma.TransactionClient = prisma): Promise<string> {
+  const venue = await db.venue.findUnique({
     where: { id: venueId },
     select: { organizationId: true },
   })
