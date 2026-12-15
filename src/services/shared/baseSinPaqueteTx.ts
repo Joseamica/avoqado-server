@@ -1,0 +1,35 @@
+/**
+ * hz:433063d4:D18, «sólo en cuentas con renglón de paquete»: la base de los beneficios de toda la cuenta (cupón, premio en %, canje de
+ * puntos) leída de UNA cuenta, con la transacción (y el candado) de quien llama. La regla es la de `baseSinPaquete.ts`; aquí sólo se lee.
+ * Sin renglón de paquete no se lee nada más que esa pregunta y cada escritor sigue con su base de siempre.
+ */
+import type { Prisma } from '@prisma/client'
+import { aCentavos, leerReparto, renglonParaLaBase } from './repartoDescuento'
+import { baseSinPaqueteCents } from './baseSinPaquete'
+import { filasDeLaOrden, renglonesParaReparto } from './repartoDescuentoTx'
+
+/**
+ * Lo que no es paquete, en centavos: `baseSinPaqueteCents` con los renglones del reparto y las filas ya aplicadas que no son espejo.
+ * `null` = la cuenta no trae paquete (quien llama usa su base de siempre).
+ */
+export async function baseSinPaqueteDeLaCuentaEnTx(tx: Prisma.TransactionClient, orderId: string): Promise<number | null> {
+  const conPaquete = await tx.orderItem.findFirst({ where: { orderId, creditPackId: { not: null } }, select: { creditPackId: true } })
+  if (!conPaquete?.creditPackId) return null
+  const renglones = await renglonesParaReparto(tx, orderId)
+  const filas = await filasDeLaOrden(tx, orderId)
+  const sinRepartir = filas.reduce((s, f) => (leerReparto(f.reparto)?.espejo ? s : s + aCentavos(f.amount)), 0)
+  return baseSinPaqueteCents(renglones.map(renglonParaLaBase), sinRepartir)
+}
+
+/**
+ * Lo que los puntos pueden descontar de una cuenta, en pesos: subtotal − descuentos, NUNCA `order.total` (trae cargos por servicio y el
+ * IVA que va aparte). Con paquete en el folio, a lo más lo que no es paquete. La leen el canje, lo que la caja ofrece y la tienda.
+ */
+export async function baseDelCanjeDePuntos(
+  db: Prisma.TransactionClient,
+  order: { id: string; subtotal: Prisma.Decimal | number; discountAmount: Prisma.Decimal | number | null },
+): Promise<number> {
+  const hoy = Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0))
+  const sinPaquete = await baseSinPaqueteDeLaCuentaEnTx(db, order.id)
+  return sinPaquete === null ? hoy : Math.min(hoy, sinPaquete / 100)
+}

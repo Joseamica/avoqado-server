@@ -125,10 +125,11 @@ interface PremioDeLaVenta {
  * Cambio de producto (spec 2026-10-20 §7.7): la venta nueva de un cambio NO da sello —no es una visita nueva, aunque se haya
  * llevado algo sin regresar nada— y sus puntos salen sólo de lo cobrado de más: lo pagado con «Crédito de cambio» ya dio puntos
  * en la venta original. El sello lo decide SER la venta nueva de un cambio (`Exchange.newOrderId`), no el importe del crédito.
- * Una venta sin crédito que no es de un cambio sale igual que siempre (la base es `orderTotal`). Dos lecturas por índice.
+ * Una venta sin crédito que no es de un cambio sale igual que siempre (la base es `orderTotal`). Tres lecturas por índice
+ * (cuatro con paquete). hz:433063d4:D18: lo cobrado por un paquete tampoco da puntos (`valorDeLosPaquetes`).
  */
 async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: number): Promise<PremioDeLaVenta> {
-  const [credito, sinSello] = await Promise.all([
+  const [credito, sinSello, paquetes] = await Promise.all([
     prisma.payment.aggregate({
       // Los cobros capturados con el crédito, sin reembolsos (`type` admite NULL: el `not` pelón la dejaría fuera).
       where: {
@@ -140,11 +141,26 @@ async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: num
       _sum: { amount: true },
     }),
     esVentaNuevaDeCambio(prisma, orderId),
+    valorDeLosPaquetes(orderId),
   ])
   const pagadoConCredito = credito._sum.amount ?? new Prisma.Decimal(0)
-  if (pagadoConCredito.lte(0)) return { orderTotal, base: orderTotal, sinSello }
+  const sinPuntos = pagadoConCredito.plus(paquetes)
+  if (sinPuntos.lte(0)) return { orderTotal, base: orderTotal, sinSello }
   // En Decimal: los pesos con centavos no se redondean de más ni de menos al restar.
-  return { orderTotal, base: Prisma.Decimal.max(0, new Prisma.Decimal(orderTotal).minus(pagadoConCredito)).toNumber(), sinSello }
+  return { orderTotal, base: Prisma.Decimal.max(0, new Prisma.Decimal(orderTotal).minus(sinPuntos)).toNumber(), sinSello }
+}
+
+/**
+ * hz:433063d4:D18: lo que la venta cobró por renglones de paquete (su total; un paquete no lleva descuento). No da puntos: las clases
+ * se premian al usarse. Sin renglón de paquete, 0 y no se lee nada más. (Que una venta sólo de paquetes no dé sello lo decide
+ * `ventaCalificaParaSello`.)
+ */
+async function valorDeLosPaquetes(orderId: string): Promise<Prisma.Decimal> {
+  const deUnPaquete = { orderId, creditPackId: { not: null } }
+  const paquete = await prisma.orderItem.findFirst({ where: deUnPaquete, select: { creditPackId: true } })
+  if (!paquete?.creditPackId) return new Prisma.Decimal(0)
+  const suma = await prisma.orderItem.aggregate({ where: deUnPaquete, _sum: { total: true, discountAmount: true } })
+  return Prisma.Decimal.max(0, new Prisma.Decimal(suma?._sum?.total ?? 0).minus(suma?._sum?.discountAmount ?? 0))
 }
 
 /**

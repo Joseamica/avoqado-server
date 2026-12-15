@@ -23,6 +23,8 @@ import {
   seRecalculaDentroDeSuAmbito,
 } from '../shared/repartoDescuento'
 import { RENGLON_PARA_REPARTO_SELECT, conservarDescuentoHistorico, filasDeLaOrden } from '../shared/repartoDescuentoTx'
+import { esRenglonDePaquete } from '../shared/baseSinPaquete'
+import { baseSinPaqueteDeLaCuentaEnTx } from '../shared/baseSinPaqueteTx'
 import { calculateDiscountCents } from '../shared/discount.service'
 import logger from '../../config/logger'
 import { elegirPiezas, leerPartes, textoDeFaltantes } from './partesDelPremio'
@@ -77,7 +79,7 @@ async function calcularDescuento(
   calculo: CalculoDelPremio,
 ): Promise<{ descuento: Descuento; base: number }> {
   const cuenta = reward.rewardType === StampRewardType.FREE_PRODUCT ? await leerCuentaDelPremio(db, order.id) : null
-  const base = baseDelCanje(order, reward, cuenta)
+  const base = baseDelCanje(order, reward, cuenta, await baseSinPaqueteDeLaCuentaEnTx(db, order.id))
   return { descuento: descuentoDelPremio(base, reward, calculo, cuenta), base }
 }
 
@@ -89,9 +91,16 @@ type CuentaParaLaBase = { id: string; subtotal: Prisma.Decimal | number; discoun
  * si lo que hoy ocupan le quitara lugar, un % dado antes recortaría el regalo y la cuenta cobraría distinto según el orden (60 % antes
  * de un café gratis de $100 en $200 ⇒ $48; después ⇒ $40).
  */
-function baseDelCanje(order: CuentaParaLaBase, reward: { rewardType: StampRewardType }, cuenta: CuentaDelPremio | null): number {
+function baseDelCanje(
+  order: CuentaParaLaBase,
+  reward: { rewardType: StampRewardType },
+  cuenta: CuentaDelPremio | null,
+  /** hz:433063d4:D18: lo que no es paquete (`baseSinPaqueteDeLaCuentaEnTx`), o `null` si la cuenta no trae paquete (lo de siempre). */
+  sinPaqueteCents: number | null,
+): number {
   const libres = reward.rewardType === StampRewardType.FREE_PRODUCT && cuenta ? cuenta.rederivables : 0
-  return Math.max(0, aCentavos(order.subtotal) - aCentavos(order.discountAmount ?? 0) + libres) / 100
+  const hoy = aCentavos(order.subtotal) - aCentavos(order.discountAmount ?? 0)
+  return Math.max(0, (sinPaqueteCents === null ? hoy : Math.min(hoy, sinPaqueteCents)) + libres) / 100
 }
 
 type PremioParaCalcular = {
@@ -177,12 +186,14 @@ function descuentoDelPremio(
     }
     // Lo que ordena cada renglón: lo que cobra con lo dirigido, o 0 si tras todas las filas ya no cobra nada (va al final, Codex r3 #5).
     const ordena = (id: string) => ((quedan.get(id) ?? 0) > 0 ? (cobra.get(id) ?? 0) : 0)
+    // hz:433063d4:D18: el renglón de un paquete nunca es la pieza que se regala (tampoco tiene lugar en el reparto).
+    const candidatos = renglones.filter(r => !esRenglonDePaquete(r))
 
     if (partes) {
       // La misma regla para todo canje (`elegirPiezas`): entre los renglones de la parte, el que más regala; sin pieza, no se canjea.
       const { piezas, faltantes, totalCents } = elegirPiezas(
         partes,
-        renglones.map(r => ({
+        candidatos.map(r => ({
           id: r.id,
           productId: r.productId,
           categoryIdActual: r.product?.categoryId ?? null,
@@ -202,7 +213,7 @@ function descuentoDelPremio(
 
     // D1 (Codex r3 #2 y r4 #1): como `elegirPiezas`, gana la pieza que más BAJA la cuenta (lo que cobra con lo dirigido: un café cubierto
     // por un 100 % de su categoría no baja nada; la taza de $80 sí), no la que más vale, y nunca una que ya no cobra nada.
-    const [elegido] = renglones
+    const [elegido] = candidatos
       .map(r => {
         const precio = aCentavos(r.unitPrice)
         const premio = Math.min(precio, capacidad.get(r.id) ?? 0)
@@ -598,8 +609,9 @@ export async function premiosEnLaCuentaEnTx(
   const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, subtotal: true, discountAmount: true } })
   if (!order) return vistos
   const cuenta = premios.some(p => p.rewardType === StampRewardType.FREE_PRODUCT) ? await leerCuentaDelPremio(tx, order.id) : null
+  const sinPaquete = await baseSinPaqueteDeLaCuentaEnTx(tx, order.id)
   for (const premio of premios) {
-    const base = baseDelCanje(order, premio, cuenta)
+    const base = baseDelCanje(order, premio, cuenta, sinPaquete)
     const calculo = descuentoDelPremio(base, premio, 'PARTES', cuenta)
     if ('ilegible' in calculo) {
       // Sólo leer: la cotización de la tienda pasa por aquí en cada carrito. El canje, que es el que de verdad se rechaza, grita con `error`.

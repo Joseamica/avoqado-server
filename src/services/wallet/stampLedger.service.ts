@@ -358,10 +358,11 @@ export async function partesDeLaConfigEnTx(
 }
 
 /**
- * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre, y ni se leen
- * sus renglones. Con lista, si AL MENOS un renglón coincide —producto en la lista, categoría de hoy en la lista o producto en la foto;
- * sin comparar nombres de categoría— con la misma comparación de las promos (`lineaCoincide`). Cuenta la regla vigente al procesar
- * la venta. Una configuración sin estos campos (una lectura parcial o anterior a la fase 1) es «sin lista».
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre, y de sus
+ * renglones sólo se mira si alguno es de paquete (una venta sólo de paquetes no sella, hz:433063d4:D18). Con lista, si AL MENOS un
+ * renglón coincide —producto en la lista, categoría de hoy en la lista o producto en la foto; sin comparar nombres de categoría— con la
+ * misma comparación de las promos (`lineaCoincide`). Cuenta la regla vigente al procesar la venta. Una configuración sin estos campos
+ * (una lectura parcial o anterior a la fase 1) es «sin lista».
  */
 export async function ventaCalificaParaSello(
   db: Prisma.TransactionClient,
@@ -375,8 +376,18 @@ export async function ventaCalificaParaSello(
     categoryProductIds: config.stampEarnCategoryProductIds ?? [],
     categoryNames: [],
   }
+  // hz:433063d4:D18: una venta sólo de paquetes no es una visita: no da sello (las clases se premian al llegar). Sin renglón de paquete,
+  // una lectura y lo de siempre.
+  if (await soloDePaquetes(db, orderId)) return false
   if (listas.productIds.length === 0 && listas.categoryIds.length === 0) return true
   return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
+}
+
+/** ¿Todos los renglones de la venta son de paquete (y trae al menos uno)? */
+async function soloDePaquetes(db: Prisma.TransactionClient, orderId: string): Promise<boolean> {
+  const paquete = await db.orderItem.findFirst({ where: { orderId, creditPackId: { not: null } }, select: { creditPackId: true } })
+  if (!paquete?.creditPackId) return false
+  return !(await db.orderItem.findFirst({ where: { orderId, creditPackId: null }, select: { id: true } }))
 }
 
 /**
