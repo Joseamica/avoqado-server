@@ -44,6 +44,7 @@ import {
   getPurchaseOrders as listPurchaseOrders,
   apartarFolio,
   cancelPurchaseOrder,
+  cerrarLoQueFalta,
   crearConNumeroDeOrden,
   createPurchaseOrder,
   receiveAllItems,
@@ -777,7 +778,8 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     }
   })
 
-  it('r27-1: after editing, receiving and cancelling, the cap still counts the exact confirmed amount', async () => {
+  // hz:5e629f81:D1: con mercancía ya dentro la orden ya no se cancela; se cierra lo que falta, y el tope sigue contando lo confirmado.
+  it('r27-1: after editing, receiving and closing what is missing, the cap still counts the exact confirmed amount', async () => {
     const n = await negocioConDescuentoPorVolumen({ precio: '25', descuento: '0', insumos: 2, consumo: 4 })
     await correr(n.venueId, { ...configR20, dailyCapMxn: 116 }, reordenPremium)
     const { id, reviewKey } = await ficha(n.venueId)
@@ -791,7 +793,17 @@ describe('D42 · el reorden usa el mismo precio para el tope y para la orden', (
     const item = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: id } })
     await updatePurchaseOrderItemStatus(n.venueId, id, item.id, { receiveStatus: 'RECEIVED', quantityReceived: 2 }, staffId)
     const partial = await spent()
-    await cancelPurchaseOrder(n.venueId, id, 'Cancel the rest', staffId)
+    await expect(cancelPurchaseOrder(n.venueId, id, 'Cancel the rest', staffId)).rejects.toMatchObject({
+      code: 'PURCHASE_ORDER_HAS_RECEIPTS',
+    })
+    const orden = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id }, include: { items: true } })
+    const pendientes = orden.items.filter(i => i.quantityReceived.lessThan(i.quantityOrdered)).map(i => i.id)
+    await cerrarLoQueFalta(
+      n.venueId,
+      id,
+      { itemIds: pendientes, version: orden.updatedAt.toISOString(), operationId: randomUUID() },
+      staffId,
+    )
     expect([sent, partial, await spent()]).toEqual(['116.00', '116.00', '116.00'])
   })
 
