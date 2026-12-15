@@ -183,6 +183,8 @@ const LECTORES: Record<string, Decision> = {
   'services/dashboard/cashRoundingPreview.dashboard.service.ts': 'IGUAL: sólo efectivo (redondeo)',
   'services/dashboard/commission/commission-calculation.service.ts': 'IGUAL: es venta; comisiona, y su reverso la revierte',
   'services/dashboard/commission/commission-utils.ts': 'IGUAL: otros cobros de la cuenta para repartir la base; el anticipo es venta',
+  'services/dashboard/commission/reversoPorArticulos.ts':
+    'IGUAL: artículos de cada devolución para bajar sólo su comisión; el reverso de una llegada no trae artículos y usa la fracción de siempre',
   'services/dashboard/commission/sales-goal.service.ts': 'IGUAL: meta de ventas: la venta cuenta al llegar y el reverso la resta',
   'services/dashboard/customer.dashboard.service.ts': 'IGUAL: lo pagado de la cuenta para saber cuánto falta',
   'services/dashboard/indicadoresDelTablero.service.ts': 'IGUAL: cuenta cuentas vendidas, y la de la llegada lo es',
