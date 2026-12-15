@@ -16,7 +16,7 @@ import { estadoDeFolioPagado, prepararFolioPagado, syncPaidClosedFolios } from '
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { getInboxOrder } from '@/services/online-ordering/inbox.service'
 import { getTrackingByToken } from '@/services/online-ordering/order.service'
-import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
+import { armarComandasTrasCommit, authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
@@ -70,6 +70,10 @@ beforeAll(async () => {
       data: { email: `${run}-staff@example.test`, firstName: 'Caja', lastName: 'D18', venues: { create: { venueId, role: 'MANAGER' } } },
     })
   ).id
+  // Un negocio con pantalla de cocina: el armado REAL (`authorKitchenTickets`) decide qué renglones salen en ella.
+  await prisma.printStation.create({
+    data: { venueId, name: 'Cocina', isDefault: true, hasKitchenDisplay: true, kitchenDisplaySince: new Date(Date.now() - 24 * 3_600_000) },
+  })
   const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Tienda', slug: `tienda-${run}` } })
   shakeId = (
     await prisma.product.create({
@@ -90,6 +94,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+  await step(() => prisma.kdsOrderItem.deleteMany({ where: { kdsOrder: { venueId } } }))
+  await step(() => prisma.kdsOrder.deleteMany({ where: { venueId } }))
+  await step(() => prisma.printStation.deleteMany({ where: { venueId } }))
   await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
   await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
   await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
@@ -343,5 +350,40 @@ describe('lo que leen las apps', () => {
     const shake = t!.items.find(i => i.name === 'Shake')!
     expect(paquete.esPaquete).toBe(true)
     expect('esPaquete' in shake).toBe(false)
+  })
+})
+
+describe('la pantalla de cocina, con el armado real: el paquete no se cocina (hz:433063d4:D18)', () => {
+  const enCocina = async (orderId: string) =>
+    (await prisma.kdsOrderItem.findMany({ where: { kdsOrder: { venueId, orderId } }, select: { productName: true } }))
+      .map(i => i.productName)
+      .sort()
+  const marcar = (orderId: string) => prisma.order.update({ where: { id: orderId }, data: { kitchenPendingAt: new Date() } })
+
+  it('folio mixto: la pantalla de cocina sólo trae el shake', async () => {
+    const f = await folio({ shake: true })
+    await pagada(f.orderId, f.total)
+    await marcar(f.orderId)
+    await authorKitchenTickets({ venueId, orderId: f.orderId, trigger: 'PAID' })
+    expect(await enCocina(f.orderId)).toEqual(['Shake'])
+  })
+
+  it('un paquete vendido en el POS (cuenta normal, sin folio) con un shake: tampoco sale en la pantalla de cocina', async () => {
+    const f = await folio({ shake: true })
+    // Sin pedido en línea: una cuenta del POS con el renglón del paquete y un shake.
+    await prisma.onlineOrder.delete({ where: { id: f.onlineOrderId } })
+    await pagada(f.orderId, f.total)
+    await marcar(f.orderId)
+    await authorKitchenTickets({ venueId, orderId: f.orderId, trigger: 'PAID' })
+    expect(await enCocina(f.orderId)).toEqual(['Shake'])
+  })
+
+  it('sólo el paquete: no hay comanda y la marca de cocina se limpia', async () => {
+    const f = await folio()
+    await pagada(f.orderId, f.total)
+    await marcar(f.orderId)
+    await authorKitchenTickets({ venueId, orderId: f.orderId, trigger: 'PAID' })
+    expect(await enCocina(f.orderId)).toEqual([])
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: f.orderId } })).kitchenPendingAt).toBeNull()
   })
 })

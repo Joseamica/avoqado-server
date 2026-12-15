@@ -3,6 +3,10 @@
  * SÓLO una persona (`DELIVER` de `casTransitionInTx`), el fin del día del negocio (`cerrarFoliosDelDiaTerminado`) o (D661, Task 5) el
  * cierre «Devuelto» de un pedido con tarjeta de «Nadie» (`cerrarComoDevueltoEnTx`). Los cierres automáticos de «Mi equipo»
  * (`paidPickupSync`, la rama de `conciliarPedidoEnLinea`) filtran `requiresAcceptance: true` EN SU `where`.
+ * hz:433063d4:D18: y hay un cuarto camino automático, el de un folio SÓLO de paquetes (nada que preparar): lo deja «Entregado» al
+ * quedar pagado por sus tres entradas (aceptar, el barrido de folios cerrados, la reapertura dentro del cobro). Ese estado viaja en una
+ * variable (`estadoDeFolioPagado(items)`), así que el detector de abajo (`lineasQueEscribenPorPaquete`) reconoce LA FUNCIÓN: quien la
+ * llame para escribir el estado de un folio entra a `PAQUETE_PERMITIDAS` a propósito.
  *
  * Inventario cerrado: lee `src/` y falla si aparece otra escritura de `COMPLETED` sobre un pedido en línea, o si una de las
  * permitidas pierde su filtro. Una escritura nueva se agrega aquí A PROPÓSITO, con su razón.
@@ -40,7 +44,24 @@ function lineasQueEscribenCompleted(texto: string): number[] {
   })
   return out
 }
+/**
+ * hz:433063d4:D18: el «Entregado» de un folio sólo de paquetes no escribe `COMPLETED` literal: lo calcula `estadoDeFolioPagado(items)`
+ * (ACCEPTED si algo se prepara, COMPLETED si no). Cada llamada de código a esa función es un escritor del estado del folio.
+ */
+const LLAMA_AL_ESTADO = /\bestadoDeFolioPagado\(/
+function lineasQueEscribenPorPaquete(texto: string): number[] {
+  const out: number[] = []
+  texto.split('\n').forEach((l, i) => {
+    if (!/^\s*(?:\/\/|\*)/.test(l) && LLAMA_AL_ESTADO.test(l)) out.push(i)
+  })
+  return out
+}
 describe('autoprueba del detector (un escritor nuevo SÍ lo hace fallar)', () => {
+  it('reconoce quien llama a estadoDeFolioPagado, no su definición ni un comentario', () => {
+    expect(lineasQueEscribenPorPaquete('const to = estadoDeFolioPagado(items)\n')).toHaveLength(1)
+    expect(lineasQueEscribenPorPaquete('export const estadoDeFolioPagado = (items: X) =>\n')).toEqual([])
+    expect(lineasQueEscribenPorPaquete('// usa estadoDeFolioPagado(items)\n * estadoDeFolioPagado(items)\n')).toEqual([])
+  })
   const pedido = (data: string) => `await tx.onlineOrder.updateMany({\n  where: { id },\n  data: ${data},\n})\n`
   it.each([
     ['status en su propia línea (prettier)', pedido('{\n    completedAt: now,\n    status: OnlineOrderStatus.COMPLETED,\n  }')],
@@ -78,6 +99,33 @@ const PERMITIDAS: Record<string, { veces: number; filtro: RegExp }> = {
   'services/online-ordering/paidPickupSync.ts': { veces: 1, filtro: /requiresAcceptance: true/ },
   'services/shared/cuentaCancelada.ts': { veces: 1, filtro: /requiresAcceptance: true/ },
 }
+
+/** Los escritores del estado de un folio sólo de paquetes: archivo → cuántos, y que su filtro de folio (`requiresAcceptance` falso) se vea cerca. */
+const PAQUETE_PERMITIDAS: Record<string, number> = {
+  // La aceptación de un folio (`ACCEPT`, `requiresAcceptance === false`): bajo el candado de la orden.
+  'services/online-ordering/transitions.service.ts': 1,
+  // La reapertura dentro del cobro (`conciliarPedidoEnLinea`, sólo folios) y el barrido de folios cerrados (`revivirFolioSaldadoEnTx`).
+  'services/shared/cuentaCancelada.ts': 2,
+}
+
+describe('hz:433063d4:D18 · quién deja «Entregado» a un folio sólo de paquetes (estadoDeFolioPagado)', () => {
+  const llamadas = archivos(SRC).flatMap(archivo => {
+    const texto = fs.readFileSync(archivo, 'utf8')
+    const lineas = texto.split('\n')
+    return lineasQueEscribenPorPaquete(texto).map(i => ({ rel: path.relative(SRC, archivo), i, lineas }))
+  })
+  it('sólo las llamadas de la lista, cada una las veces que dice', () => {
+    const porArchivo: Record<string, number> = {}
+    for (const h of llamadas) porArchivo[h.rel] = (porArchivo[h.rel] ?? 0) + 1
+    expect(porArchivo).toEqual(PAQUETE_PERMITIDAS)
+  })
+  it('cada llamada va ligada a un folio (`requiresAcceptance` en su `where` o su condición, cerca)', () => {
+    for (const h of llamadas) {
+      const ventana = h.lineas.slice(Math.max(0, h.i - ANTES), h.i + 9).join('\n')
+      expect(ventana).toMatch(/requiresAcceptance(?: === false|: false)/)
+    }
+  })
+})
 
 describe('quién escribe «Entregado» en un pedido en línea', () => {
   const hallazgos = archivos(SRC).flatMap(archivo => {

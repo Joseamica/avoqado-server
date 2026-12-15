@@ -2661,6 +2661,8 @@ async function updateOrderTotalsForStandalonePayment(
   // por área ya consumieron inventario dentro de su transacción, pero también
   // deben redimir cupones, calificar referidos y acreditar lealtad. Antes esos
   // tres hooks vivían dentro del `!areaTicketAlreadyFinalized` y nunca corrían.
+  // hz:433063d4:D18: publicar lo que dejó la reapertura de un folio no depende de que corran los efectos de saldar.
+  publicarFolioCambiado(updatedOrder.venueId, orderId, options?.committedSettlement?.folioCambiado)
   if (correnEfectosDeSaldar) {
     try {
       await finalizeCouponsForOrder(updatedOrder.venueId, orderId)
@@ -2704,7 +2706,6 @@ async function updateOrderTotalsForStandalonePayment(
       await awardLoyaltyForPaidOrder(lealtad)
     }
 
-    publicarFolioCambiado(updatedOrder.venueId, orderId, options?.committedSettlement?.folioCambiado)
     // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al saldar (después del commit; nunca tumba el cobro).
     // S1: una cancelada reabierta por dinero capturado —en el cierre transaccional o en la escritura de esta pasada— no arma.
     if (options?.marcarCocina && !options.committedSettlement?.reabiertaDeCancelada && !reabiertaEnEstaPasada) {

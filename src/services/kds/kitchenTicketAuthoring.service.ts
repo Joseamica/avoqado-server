@@ -192,7 +192,9 @@ export async function authorKitchenTickets(params: {
       // limpia la marca igual que antes, o el barrido dispara un 🚨 falso a los 15 min.
       // Tarjetas de regalo (spec § 4.4): una línea de tarjeta no se cocina. Si no queda nada, la marca se limpia igual.
       // D1: el renglón de un vale que se volvió a cobrar en otra cuenta tampoco se cocina aquí (`esRenglonDeVale`).
-      // hz:433063d4:D18: el renglón de un paquete del folio (clases) tampoco se cocina; si es lo único, la marca se limpia igual.
+      // hz:433063d4:D18: cualquier renglón de un paquete de clases (`creditPackId`: el del folio de la tienda y también el que vende el
+      // POS) no se cocina, igual que una tarjeta de regalo; si es lo único de la cuenta, la marca se limpia igual. Un renglón sin
+      // producto ya quedaba fuera del plan de comandas: este filtro lo dice explícito, y la prueba de cocina fija el comportamiento.
       const normales = renglones.filter(r => !esRenglonDeVale(r) && !r.giftCardId && !r.creditPackId)
       if (normales.length === 0) continue
 
