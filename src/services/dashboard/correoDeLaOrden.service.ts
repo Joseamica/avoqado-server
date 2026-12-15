@@ -12,8 +12,8 @@
  * un intento (Codex r8 #4): dentro de ella un «enviado» no lo tapa un reintento que falla y un pedido sin desenlace es «no sabemos». El
  * correo del alta del panel es un intento con su propia llave (`panel:…`). Una confirmación que ya empezó sólo se repite IGUAL; si ya no
  * se puede, «no se confirmó» (Codex r11 #3 y #6). Si una confirmación NUEVA pide lo mismo que un envío en duda, termina ése
- * (`enDudaConElMismoPedido`). Dos personas que lo mandan a la vez mandan dos correos, como Square (founder, 10-dic:
- * «B», tras la ronda 12 de Codex): la ventana avisa lo que ya se veía al abrirla y no frena por lo que otra ventana hizo mientras tanto.
+ * (`enDudaConElMismoPedido`; regla del mercado, 15-dic). Dos personas que lo mandan a la vez mandan dos correos, como Square (founder,
+ * 10-dic: «B»), y la ventana no avisa de un envío anterior (11-dic): lo dice la ficha.
  */
 import { PurchaseOrderStatus, type Prisma } from '@prisma/client'
 import { ConflictError, NotFoundError } from '../../errors/AppError'

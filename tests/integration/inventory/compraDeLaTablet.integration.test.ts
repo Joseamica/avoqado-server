@@ -179,6 +179,25 @@ describe('la orden de compra de la tablet (hz:99a60f18:D1)', () => {
     expect(inventario.currentStock.toString()).toBe('6')
   })
 
+  it('bajo la «Orden Mínima» del proveedor: la tablet (nueva y vieja) recibe el motivo y no se guarda nada (hz:e0204fcf:D5)', async () => {
+    const n = await negocio()
+    const proveedor = await prisma.supplier.update({ where: { id: n.supplierId }, data: { minimumOrder: D(500) } })
+    const rechazo = { statusCode: 400, message: expect.stringMatching(/queda bajo la Orden Mínima de este proveedor \(\$500\.00\)/) }
+
+    await expect(delContratoNuevo(n, randomUUID())).rejects.toMatchObject(rechazo)
+    await expect(
+      createPurchaseOrder({
+        venueId: n.venueId,
+        staffId: n.staffId,
+        supplierName: proveedor.name,
+        items: [{ id: n.refrescoId, quantity: 6, unitCostPesos: null, unit: null }],
+      }),
+    ).rejects.toMatchObject(rechazo)
+
+    expect(await prisma.purchaseOrder.count({ where: { venueId: n.venueId } })).toBe(0)
+    expect(await prisma.supplier.count({ where: { venueId: n.venueId } })).toBe(1)
+  })
+
   it('un producto en kilos pedido en piezas: 400 «Unidad PIECE no cuadra» y no crea la orden', async () => {
     const n = await negocio()
 
