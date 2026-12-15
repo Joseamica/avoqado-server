@@ -267,6 +267,40 @@ describe('Paquete en el folio: la factura (integración, base real)', () => {
     expect((cfdi.entrada as any).renglones).toContainEqual({ orderItemId: renglonDelPaquete(o).id, tratamiento: 'IVA_16' })
   })
 
+  it.each([
+    ['del giro', null, CLAVES_DEL_GIRO],
+    ['de su categoría', '86101700', { satProductKey: '86101700', satUnitKey: 'E48' }],
+  ])(
+    'una clase sin clave propia: el paquete se vende con la %s, y la factura sale con la de su foto',
+    async (_caso, deLaCategoria, claves) => {
+      const sufijo = `${fixture}-${deLaCategoria}`
+      const categoria = await prisma.menuCategory.create({
+        data: { venueId: venueId!, name: sufijo, slug: sufijo, defaultSatProductKey: deLaCategoria },
+      })
+      const clase = await prisma.product.create({
+        data: { venueId: venueId!, categoryId: categoria.id, name: 'Barre', sku: sufijo, type: 'CLASS', price: 200 },
+      })
+      const pack = await prisma.creditPack.create({
+        data: {
+          venueId: venueId!,
+          name: 'Barre x10',
+          price: 1000,
+          validityDays: 30,
+          items: { create: [{ productId: clase.id, quantity: 10 }] },
+        },
+      })
+      const o = await folio([{ creditPackId: pack.id, quantity: 1 }])
+      expect((renglonDelPaquete(o).creditPackSnapshot as any).items).toEqual([expect.objectContaining(claves)])
+      // Lo que la dueña ponga después no cambia lo vendido.
+      await prisma.menuCategory.update({
+        where: { id: categoria.id },
+        data: { defaultSatProductKey: '86132000', defaultSatUnitKey: 'H87' },
+      })
+      expect((await facturar(o.id)).status).toBe('STAMPED')
+      expect(conceptoDe('Barre x10')).toMatchObject(claves)
+    },
+  )
+
   it('con 10 % de descuento en la cuenta, el shake sale con sus $10 y el paquete con 0; el total es lo cobrado', async () => {
     const o = await folio([shake, paquete], orderId => applyManualDiscount(venueId!, orderId, 'PERCENTAGE', 10, 'Diez', undefined))
     expect((await facturar(o.id)).status).toBe('STAMPED')

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { Prisma } from '@prisma/client'
+import { Prisma, type IvaTratamiento, type VenueType } from '@prisma/client'
 import { esTratamientoGlobal } from '@/services/fiscal/globalPorTratamiento'
+import { clavesSatDelProducto } from '@/services/fiscal/satCatalog'
 import logger from '@/config/logger'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
@@ -35,7 +36,14 @@ const PAQUETE_DE_LA_TIENDA_SELECT = {
       productId: true,
       quantity: true,
       unlimited: true,
-      product: { select: { satProductKey: true, satUnitKey: true, ivaTratamiento: true } },
+      product: {
+        select: {
+          satProductKey: true,
+          satUnitKey: true,
+          ivaTratamiento: true,
+          category: { select: { defaultSatProductKey: true, defaultSatUnitKey: true } },
+        },
+      },
     },
     orderBy: { productId: 'asc' },
   },
@@ -43,20 +51,23 @@ const PAQUETE_DE_LA_TIENDA_SELECT = {
 
 export type PaqueteDeLaTienda = Prisma.CreditPackGetPayload<{ select: typeof PAQUETE_DE_LA_TIENDA_SELECT }>
 
-/** Con algo escrito (una clave en blanco cuenta como faltante). */
-const conValor = (v: string | null) => !!v?.trim()
+type FacturaDelProducto = { satProductKey: string; satUnitKey: string; ivaTratamiento: IvaTratamiento }
+
+/** Con qué saldría hoy este producto en una factura: sus claves ya resueltas (propia, de su categoría o del giro) y su IVA. */
+function facturaDe(p: PaqueteDeLaTienda['items'][number]['product'], giro: VenueType): FacturaDelProducto {
+  const categoria = { categoryDefaultProductKey: p.category.defaultSatProductKey, categoryDefaultUnitKey: p.category.defaultSatUnitKey }
+  return { ...clavesSatDelProducto({ ...p, ...categoria }, giro), ivaTratamiento: p.ivaTratamiento }
+}
 
 /**
- * La factura de cada producto del paquete: todos con clave SAT, unidad e IVA, los TRES iguales en todos, y un IVA que admite la factura
- * global (la misma regla de la global: sin bloqueados ni el 8 %). Así el renglón del paquete se factura como un solo concepto.
+ * La factura de cada producto del paquete: los TRES (clave SAT, unidad e IVA) iguales en todos, ninguna clave en blanco, y un IVA que admite
+ * la factura global (la misma regla de la global: sin bloqueados ni el 8 %). Así el renglón del paquete se factura como un solo concepto.
  */
-function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {
-  if (items.length === 0) return false
-  const [{ product: p }] = items
-  if (!conValor(p.satProductKey) || !conValor(p.satUnitKey) || !esTratamientoGlobal(p.ivaTratamiento)) return false
-  return items.every(
-    ({ product: q }) => q.satProductKey === p.satProductKey && q.satUnitKey === p.satUnitKey && q.ivaTratamiento === p.ivaTratamiento,
-  )
+function facturaUniforme(facturas: FacturaDelProducto[]): boolean {
+  if (facturas.length === 0) return false
+  const [f] = facturas
+  if (!f.satProductKey.trim() || !f.satUnitKey.trim() || !esTratamientoGlobal(f.ivaTratamiento)) return false
+  return facturas.every(g => g.satProductKey === f.satProductKey && g.satUnitKey === f.satUnitKey && g.ivaTratamiento === f.ivaTratamiento)
 }
 
 /**
@@ -64,7 +75,7 @@ function facturaUniforme(items: PaqueteDeLaTienda['items']): boolean {
  * negocio, `active`, precio > 0, en la moneda del negocio, sin tope por clienta (`maxPerCustomer` nulo: el folio no lo puede contar), con
  * todo lo que trae usable (`USABLE_CON_SUS_CREDITOS`: si no, la clienta pagaría algo que después no puede usar), y con la factura uniforme
  * (`facturaUniforme`). Sólo decide qué se vende: un folio ya pedido se entrega desde su foto. La foto sale de `buildCreditPackSnapshot` (el
- * ÚNICO que la arma), con la factura de cada producto y sin titular (la pone el pedido); un paquete cuya foto no se podría entregar (sin
+ * ÚNICO que la arma), con la factura de cada producto ya resuelta y sin titular (la pone el pedido); un paquete cuya foto no se podría entregar (sin
  * productos, Ilimitado sin vigencia) no se vende. `ids` = sólo esos (la cotización); sin `ids`, los de la carta, por su orden.
  */
 export async function paquetesVendiblesEnTienda(
@@ -74,7 +85,7 @@ export async function paquetesVendiblesEnTienda(
 ): Promise<Map<string, { pack: PaqueteDeLaTienda; snapshotBase: CreditPackSnapshot }>> {
   const out = new Map<string, { pack: PaqueteDeLaTienda; snapshotBase: CreditPackSnapshot }>()
   if (ids && ids.length === 0) return out
-  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { currency: true } })
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { currency: true, type: true } })
   if (!venue) return out
   const leidos = await db.creditPack.findMany({
     where: {
@@ -93,7 +104,8 @@ export async function paquetesVendiblesEnTienda(
   })
   const packs = leidos.slice(0, MAX_CANDIDATOS)
   for (const pack of packs) {
-    if (!facturaUniforme(pack.items)) continue
+    const facturas = pack.items.map(i => facturaDe(i.product, venue.type))
+    if (!facturaUniforme(facturas)) continue
     let snapshotBase: CreditPackSnapshot
     try {
       snapshotBase = buildCreditPackSnapshot({
@@ -102,14 +114,7 @@ export async function paquetesVendiblesEnTienda(
         price: pack.price,
         currency: pack.currency,
         validityDays: pack.validityDays,
-        items: pack.items.map(i => ({
-          productId: i.productId,
-          quantity: i.quantity,
-          unlimited: i.unlimited,
-          satProductKey: i.product.satProductKey,
-          satUnitKey: i.product.satUnitKey,
-          ivaTratamiento: i.product.ivaTratamiento,
-        })),
+        items: pack.items.map((i, n) => ({ productId: i.productId, quantity: i.quantity, unlimited: i.unlimited, ...facturas[n] })),
       })
     } catch {
       continue

@@ -59,6 +59,8 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
   let packId: string
   let conCafeAgotado: string
   const noVendibles: Record<string, string> = {}
+  /** Paquetes cuyas claves SAT salen de la categoría o del giro: su id y lo que debe traer su foto. */
+  const claveResuelta: Record<string, [string, { satProductKey: string; satUnitKey: string }]> = {}
   let sesion: string
 
   const app = express()
@@ -101,6 +103,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
         deletedAt?: Date
         active?: boolean
         type?: ProductType
+        categoryId?: string
       } = {},
     ) =>
       prisma.product
@@ -122,6 +125,15 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     const yoga = await clase('yoga')
     const pilates = await clase('pilates')
     const otraClave = await clase('otra-clave', { satProductKey: '86101700' })
+    const enBlanco = await clase('en-blanco', { satProductKey: ' ' })
+    // Como en la factura: la clave del producto, si no la de su categoría, si no la del giro.
+    const categoria = async (n: string, defaultSatProductKey: string) =>
+      (await prisma.menuCategory.create({ data: { venueId: venueId!, name: n, slug: `${n}-${RUN}`, defaultSatProductKey } })).id
+    const SIN_CLAVES = { satProductKey: null, satUnitKey: null }
+    const sinClaves = await clase('sin-claves', SIN_CLAVES)
+    const sinClaves2 = await clase('sin-claves-2', SIN_CLAVES)
+    const deCategoria = await clase('de-categoria', { ...SIN_CLAVES, categoryId: await categoria('barre', '86101700') })
+    const deOtraCategoria = await clase('de-otra-categoria', { ...SIN_CLAVES, categoryId: await categoria('danza', '86101800') })
     const sinUnidad = await clase('sin-unidad', { satUnitKey: null })
     const otraUnidad = await clase('otra-unidad', { satUnitKey: 'ACT' })
     const exenta = await clase('exenta', { ivaTratamiento: 'EXENTO' })
@@ -156,7 +168,21 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     noVendibles['precio 0'] = await paquete({ price: new Prisma.Decimal(0) })
     noVendibles['otra moneda'] = await paquete({ currency: 'USD' })
     noVendibles['productos con distinta clave SAT'] = await paquete({ productos: [yoga, otraClave] })
-    noVendibles['producto sin unidad'] = await paquete({ productos: [sinUnidad] })
+    noVendibles['una clase con la clave en blanco'] = await paquete({ productos: [enBlanco] })
+    noVendibles['clases sin clave en categorías de clave distinta'] = await paquete({ productos: [deCategoria, deOtraCategoria] })
+    noVendibles['una clase con su clave y otra con la del giro'] = await paquete({ productos: [yoga, sinClaves] })
+    claveResuelta['clases sin clave: la del giro'] = [
+      await paquete({ productos: [sinClaves, sinClaves2] }),
+      { satProductKey: '90101500', satUnitKey: 'E48' },
+    ]
+    claveResuelta['la clave sólo en la categoría'] = [
+      await paquete({ productos: [deCategoria] }),
+      { satProductKey: '86101700', satUnitKey: 'E48' },
+    ]
+    claveResuelta['una con su clave y otra sin unidad, que sale igual'] = [
+      await paquete({ productos: [yoga, sinUnidad] }),
+      { satProductKey: '86132000', satUnitKey: 'E48' },
+    ]
     noVendibles['productos con distinta unidad'] = await paquete({ productos: [yoga, otraUnidad] })
     noVendibles['productos con distinto IVA'] = await paquete({ productos: [yoga, exenta] })
     noVendibles['IVA del 8 %'] = await paquete({ productos: [frontera] })
@@ -237,6 +263,16 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     expect(JSON.stringify(q.packs[0].snapshot)).not.toMatch(/titular|customerId/)
   })
 
+  it.each(['clases sin clave: la del giro', 'la clave sólo en la categoría', 'una con su clave y otra sin unidad, que sale igual'])(
+    '%s → se vende, y su foto trae la clave y la unidad con que se facturaría',
+    async caso => {
+      const [creditPackId, claves] = claveResuelta[caso]
+      const q = await quoteCart(venueId!, [{ creditPackId, quantity: 1 }], { customerId })
+      expect(q.issues).toEqual([])
+      for (const i of q.packs[0].snapshot.items) expect(i).toMatchObject(claves)
+    },
+  )
+
   it('sólo el paquete también se cotiza', async () => {
     const q = await quoteCart(venueId!, [{ creditPackId: packId, quantity: 1 }], { customerId })
     expect(q).toMatchObject({ ok: true, lines: [], issues: [] })
@@ -285,7 +321,9 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     'precio 0',
     'otra moneda',
     'productos con distinta clave SAT',
-    'producto sin unidad',
+    'una clase con la clave en blanco',
+    'clases sin clave en categorías de clave distinta',
+    'una clase con su clave y otra con la del giro',
     'productos con distinta unidad',
     'productos con distinto IVA',
     'IVA del 8 %',
