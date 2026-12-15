@@ -1,8 +1,8 @@
 {
   "pagina": "android/impresoras/agregar-y-probar-impresora",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "0f81182e282289259ae2d3492db0ad54f7688a74",
+  "version": "2.25.80 + develop (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -19,13 +19,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 123,
+      "linea": 146,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 125,
+      "linea": 148,
       "cita": "titulo = \"Impresoras y cajón\","
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/AjustesScreen.kt",
-      "linea": 471,
+      "linea": 488,
       "cita": "placeholder = \"Buscar ajustes\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1197,
+      "linea": 1205,
       "cita": "PaginaDeImpresoras(c, viewModel.printerService, printConfig, nombreDelAparato, viewModel.ligaDeImpresorasDelPanel)"
     },
     {
@@ -316,6 +316,16 @@
       "ruta": "Problema ANDROID: la impresora integrada no muestra el ajuste",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt",
       "linea": 404
+    },
+    {
+      "ruta": "Problema: sin estaciones, la comanda sale en la primera de cocina y en las demás con el interruptor prendido",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 53
+    },
+    {
+      "ruta": "Problema: el aviso dice qué impresora falló",
+      "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
+      "linea": 120
     }
   ],
   "aparato": {
