@@ -16,6 +16,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { renglonesVivos, vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 type PackWithItems = {
   id: string
@@ -52,9 +53,13 @@ export async function grantPackInTx(
     deliveryKey?: string | null
     note?: string
     countSpend?: boolean
+    /** hz:e681e423:D2: ya se cobró (venta del carrito con llave). Pasar el máximo no rechaza: queda escrito en el movimiento. */
+    topeSoloAviso?: boolean
   },
 ) {
-  const { pack, venueId, customerId, staffId, amountPaid, orderItemId, deliveryKey, note, countSpend = true } = args
+  const { pack, venueId, customerId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  let { note } = args
+  let sobreElTope: number | undefined
 
   if (pack.maxPerCustomer != null) {
     const priorCount = await tx.creditPackPurchase.count({
@@ -66,7 +71,9 @@ export async function grantPackInTx(
       },
     })
     if (priorCount >= pack.maxPerCustomer) {
-      throw new BadRequestError(`El cliente alcanzó el máximo de ${pack.maxPerCustomer} compra(s) de este paquete`)
+      if (!topeSoloAviso) throw new BadRequestError(`El cliente alcanzó el máximo de ${pack.maxPerCustomer} compra(s) de este paquete`)
+      sobreElTope = pack.maxPerCustomer
+      note = [note, `Ya cobrado: entregado sobre el máximo de ${sobreElTope} por clienta`].filter(Boolean).join(' · ')
     }
   }
 
@@ -122,7 +129,7 @@ export async function grantPackInTx(
     })
   }
 
-  return newPurchase
+  return sobreElTope ? Object.assign(newPurchase, { sobreElTope }) : newPurchase
 }
 
 const PURCHASE_INCLUDE = {
@@ -164,6 +171,11 @@ async function compraDeLaLlave(venueId: string, deliveryKey: string, packId: str
  *
  * Con `foto` (la que firmó este servidor, ver `leerFotoDelPaquete`) se entrega lo VENDIDO aunque el paquete ya cambió o se apagó:
  * el dinero ya entró. El tope por cliente sí se revisa, con el valor vigente: es una regla del negocio, no parte de lo vendido.
+ *
+ * hz:e681e423:D2: lo que YA se cobró en una venta del carrito (`cobradoEnOrden` con llave) se entrega aunque pase el máximo o el
+ * paquete esté apagado, y queda escrito en el movimiento y en la bitácora: el dinero ya entró (el mercado: bloquear ANTES de
+ * cobrar, entregar UNA vez lo cobrado). Sin llave (apps viejas, iOS, MCP) o desde la ficha la regla sigue: ahí la ficha pinta el
+ * paquete en gris antes de cobrar (`packsAtLimit`), y sin llave el máximo es lo único que frena un reintento.
  */
 export async function sellPackInPerson(
   venueId: string,
@@ -192,8 +204,10 @@ export async function sellPackInPerson(
   })
   if (!pack || pack.venueId !== venueId) throw new NotFoundError('Paquete no encontrado')
   const foto = opts?.foto?.creditPackId === packId ? opts.foto : null
+  const yaCobrado = !!(opts?.cobradoEnOrden && deliveryKey)
+  const apagado = !foto && !pack.active
   if (!foto) {
-    if (!pack.active) throw new BadRequestError('El paquete no está activo')
+    if (apagado && !yaCobrado) throw new BadRequestError('El paquete no está activo')
     if (pack.items.length === 0) throw new BadRequestError('El paquete no incluye artículos')
   }
 
@@ -240,9 +254,10 @@ export async function sellPackInPerson(
           staffId,
           amountPaid,
           deliveryKey,
-          note: opts?.note,
+          note: apagado ? [opts?.note, 'Ya cobrado: entregado con el paquete apagado'].filter(Boolean).join(' · ') : opts?.note,
           // 🔴 D17: vendido desde el carrito, el cobro de la orden ya sumó al «Total gastado»; aquí no se repite.
           countSpend: !opts?.cobradoEnOrden,
+          topeSoloAviso: yaCobrado,
         }),
       { etiqueta: 'sellPackInPerson', isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
@@ -255,6 +270,19 @@ export async function sellPackInPerson(
   }
 
   logger.info('✅ [CREDIT PACK] In-person sale', { purchaseId: purchase.id, venueId, packId, customerId, staffId })
+  const sobreElTope = 'sobreElTope' in purchase ? purchase.sobreElTope : undefined
+  if (sobreElTope || apagado) {
+    // `staffId` aquí es la asignación (StaffVenue); la bitácora guarda a la persona. Sólo en este caso raro se busca.
+    const persona = await prisma.staffVenue.findFirst({ where: { id: staffId, venueId }, select: { staffId: true } }).catch(() => null)
+    void logAction({
+      action: 'CREDIT_PACK_PAID_DELIVERED_OVER_RULE',
+      entity: 'CreditPackPurchase',
+      entityId: purchase.id,
+      staffId: persona?.staffId ?? null,
+      venueId,
+      data: { packId, customerId, deliveryKey, ...(sobreElTope ? { maximo: sobreElTope } : {}), ...(apagado ? { apagado: true } : {}) },
+    })
+  }
 
   const enriched = await prisma.creditPackPurchase.findUnique({
     where: { id: purchase.id },
@@ -295,5 +323,27 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
   return {
     customer,
     purchases: purchases.filter(p => p.itemBalances.length > 0),
+    packsAtLimit: await paquetesEnSuMaximo(venueId, customerId),
   }
+}
+
+/**
+ * hz:e681e423:D2: los paquetes con máximo por clienta que ésta ya alcanzó (sin contar los devueltos, igual que `grantPackInTx`).
+ * La ficha los pinta en gris ANTES de que la cajera cobre. Campo nuevo: las apps viejas lo ignoran.
+ */
+async function paquetesEnSuMaximo(venueId: string, customerId: string): Promise<string[]> {
+  const compras = await prisma.creditPackPurchase.groupBy({
+    by: ['creditPackId'],
+    where: { venueId, customerId, status: { not: CreditPurchaseStatus.REFUNDED } },
+    _count: { _all: true },
+  })
+  if (compras.length === 0) return []
+  const ids = compras.map(c => c.creditPackId)
+  const conMaximo = await prisma.creditPack.findMany({
+    where: { id: { in: ids }, venueId, maxPerCustomer: { not: null } },
+    select: { id: true, maxPerCustomer: true },
+    take: ids.length,
+  })
+  const cuantas = new Map(compras.map(c => [c.creditPackId, c._count._all]))
+  return conMaximo.filter(p => (cuantas.get(p.id) ?? 0) >= (p.maxPerCustomer ?? Infinity)).map(p => p.id)
 }
