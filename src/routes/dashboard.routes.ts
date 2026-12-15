@@ -1911,7 +1911,7 @@ router.post(
  * /api/v1/dashboard/venues:
  *   get:
  *     tags: [Venues]
- *     summary: List all venues for the organization
+ *     summary: The venue of this request (the one checkPermission('venues:read') validated; hz:025bca09:D2), as a one-item list
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: page, in: query, schema: { type: integer, default: 1 } }

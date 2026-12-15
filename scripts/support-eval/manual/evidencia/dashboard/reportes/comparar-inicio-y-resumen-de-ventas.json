@@ -413,6 +413,31 @@
       "ruta": "Problemas: Liquidación de hoy pide el día de calendario",
       "archivo": "src/pages/Home.tsx",
       "linea": 219
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): lo «Pagado en línea» de una cuenta que es venta se suma aparte en el Resumen",
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 1455
+    },
+    {
+      "ruta": "Problema (D14): y se resta de Neto cobrado",
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 1755
+    },
+    {
+      "ruta": "Problema (D14): el número de cobros no lo cuenta",
+      "archivo": "avoqado-server/src/services/dashboard/sales-summary.dashboard.service.ts",
+      "linea": 1553
+    },
+    {
+      "ruta": "Problema (D14): Depósitos de reservas cuenta el depósito el día en que se pagó",
+      "archivo": "avoqado-server/src/services/dashboard/salesSummaryCobradoPorAdelantado.ts",
+      "linea": 64
+    },
+    {
+      "ruta": "Problema (D14): la gráfica, Transacciones y Venta media de Inicio no lo cuentan",
+      "archivo": "avoqado-server/src/services/dashboard/generalStats.dashboard.service.ts",
+      "linea": 591
     }
   ],
   "aparato": {

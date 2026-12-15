@@ -3,7 +3,10 @@ import { Prisma, OrderType, OrderSource, OrderStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
+import type { TxConReintento } from '@/utils/serializableRetry'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
+import { reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
+import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
 export const ALIVE_ORDER_EXCLUDED_STATUSES: OrderStatus[] = ['CANCELLED', 'DELETED']
@@ -28,6 +31,31 @@ interface CreateOrderResult {
   created: boolean
 }
 
+/** El anticipo que entra a la cuenta: sólo uno PAGADO, con importe y sin devolución pedida, hecha o fallida; nunca más que la cuenta. */
+function anticipoAplicable(
+  reserva: { depositAmount: Prisma.Decimal | null; depositStatus: string | null; refundStatus: string | null },
+  total: Prisma.Decimal,
+): Prisma.Decimal | null {
+  if (!reservaTraeAnticipoPorAplicar(reserva) || !reserva.depositAmount) return null
+  const aplicado = Prisma.Decimal.min(reserva.depositAmount, total)
+  return aplicado.greaterThan(0) ? aplicado : null
+}
+
+/**
+ * hz:fa9494ad:D14 · La cuenta de la llegada, con el anticipo que la clienta pagó en línea al reservar aplicado como un pago ya hecho
+ * («Pagado en línea»): la caja cobra sólo lo que falta. Si el medio no está listo o algo de ese pago falla, la cuenta NO nace (la
+ * llegada queda y el siguiente toque la abre): abrirla sin el anticipo es el cobro doble.
+ */
+export async function abrirCuentaDeLaLlegadaEnTx(
+  tx: TxConReintento,
+  input: CreateOrderFromReservationInput,
+): Promise<CreateOrderResult | null> {
+  // Codex c1 #1: el MISMO candado de la fila de la reserva que el deshacer (`undoCheckIn`), antes de leer nada. Si el deshacer ya
+  // pasó, esta transacción ve la reserva «Confirmada» o se repite (40001) y la ve: la cuenta no nace con su anticipo.
+  await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${input.reservationId} AND "venueId" = ${input.venueId} FOR UPDATE`
+  return createOrderFromReservation(tx, input, tx)
+}
+
 /**
  * Convert a checked-in reservation into a TPV-ready Order (DRAFT/PENDING).
  *
@@ -42,10 +70,15 @@ interface CreateOrderResult {
  *
  * D20 0a (hz:fefa11b6:D20): the seats already paid with package credits come in at $0 («Pagada con paquete»), so the cashier never
  * charges them again and they never sit in «Sin cobrar» (see `loYaPagadoDeLaReserva.ts`).
+ *
+ * hz:fa9494ad:D14: sin `conReintento` NO se aplica el anticipo pagado en línea (cerrar la cuenta exige una transacción que repita
+ * un interbloqueo). Así la llama quien crea la reserva en esa misma transacción, que no puede traerlo; si la reserva sí lo trae,
+ * truena antes de crear nada. La llegada de una reserva que ya existía entra por `abrirCuentaDeLaLlegadaEnTx`.
  */
 export async function createOrderFromReservation(
   tx: Prisma.TransactionClient,
   input: CreateOrderFromReservationInput,
+  conReintento?: TxConReintento,
 ): Promise<CreateOrderResult | null> {
   const { reservationId, venueId } = input
 
@@ -59,7 +92,12 @@ export async function createOrderFromReservation(
     select: { id: true },
   })
   if (existing) return { orderId: existing.id, created: false }
-  if (input.noReabrirAnulada && (await tx.order.findFirst({ where: { reservationId, venueId }, select: { id: true } }))) return null
+  // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior y no frena la de la vigente.
+  if (
+    input.noReabrirAnulada &&
+    (await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer(venueId) }, select: { id: true } }))
+  )
+    return null
 
   await assertVenueSalesEnabled(venueId, tx)
 
@@ -80,6 +118,11 @@ export async function createOrderFromReservation(
       guestEmail: true,
       specialRequests: true,
       assignedStaffId: true,
+      depositAmount: true,
+      depositStatus: true,
+      depositProcessorRef: true,
+      depositPaidAt: true,
+      refundStatus: true,
       modifiers: {
         select: { productId: true, modifierId: true, name: true, quantity: true, price: true },
         orderBy: { createdAt: 'asc' },
@@ -227,6 +270,11 @@ export async function createOrderFromReservation(
 
   // El total de la cuenta ES la suma de precios de lista: el IVA ya está contenido.
   const total = subtotal
+  // hz:fa9494ad:D14 · el anticipo pagado en línea. Todo lo que puede fallar de él se resuelve ANTES de crear la cuenta.
+  const anticipo = anticipoAplicable(reservation, total)
+  if (anticipo && !conReintento)
+    throw new Error('Esta reservación trae un anticipo pagado en línea: su cuenta se abre con abrirCuentaDeLaLlegadaEnTx.')
+  const medioDelAnticipo = anticipo ? await resolveReservationPrepaymentTenderInTx(tx, venueId) : null
   // Reservation-originated orders default to DINE_IN — they're seat-anchored
   // at the booked table (when present). The cashier can change in TPV.
   const orderNumber = `RES-${Date.now().toString().slice(-8)}`
@@ -313,6 +361,76 @@ export async function createOrderFromReservation(
         entity: 'Order',
         entityId: created.id,
         data: { reservationId, orderNumber, seatsPaidWithCredits: lugaresPagados, seats: seatCount, total: total.toFixed(2) },
+      },
+    })
+  }
+
+  if (anticipo && medioDelAnticipo && conReintento) {
+    const sinPropina = new Prisma.Decimal(0)
+    const pago = await tx.payment.create({
+      data: {
+        venueId,
+        orderId: created.id,
+        amount: anticipo,
+        tipAmount: sinPropina,
+        method: medioDelAnticipo.method,
+        source: 'OTHER',
+        status: 'COMPLETED',
+        type: 'REGULAR',
+        fundsFlow: medioDelAnticipo.fundsFlow,
+        // Ese dinero no pasó por la caja ni lo liquida Avoqado aquí: sin turno, sin comercio y sin quien lo cobró en el mostrador.
+        shiftId: null,
+        merchantAccountId: null,
+        processedById: null,
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: anticipo,
+        tenderTypeId: medioDelAnticipo.tenderTypeId,
+        tenderRevision: medioDelAnticipo.tenderRevision,
+        tenderLabel: medioDelAnticipo.tenderLabel,
+        tenderCountsAsCash: medioDelAnticipo.tenderCountsAsCash,
+        tenderCaptureTip: medioDelAnticipo.tenderCaptureTip,
+        tenderSatFormaPago: medioDelAnticipo.tenderSatFormaPago,
+        // Una cuenta, un anticipo: el índice único [venueId, idempotencyKey] rechaza un segundo.
+        idempotencyKey: `resdep:${created.id}`,
+        // `processorId` se queda libre a propósito: es la llave de los cobros que procesó Avoqado (el depósito ya tiene la suya).
+        processorData: {
+          reservationId,
+          depositProcessorRef: reservation.depositProcessorRef,
+          depositPaidAt: reservation.depositPaidAt?.toISOString() ?? null,
+        },
+      },
+      select: { id: true },
+    })
+    await tx.paymentAllocation.create({ data: { paymentId: pago.id, orderId: created.id, amount: anticipo } })
+    // Saldo, estado de cobro y los efectos de saldar (lealtad, vale de inventario) los escribe EL cierre de siempre.
+    const { settleStandalonePaymentInTx } = await import('@/services/tpv/payment.tpv.service')
+    await settleStandalonePaymentInTx(
+      conReintento,
+      venueId,
+      created.id,
+      { id: pago.id, amount: anticipo, tipAmount: sinPropina },
+      input.createdByStaffId ?? undefined,
+    )
+    const { enqueuePaymentCommissionInTx } = await import('@/services/tpv/paymentEffects.service')
+    await enqueuePaymentCommissionInTx(tx, pago.id)
+    const deposito = reservation.depositAmount!
+    await tx.activityLog.create({
+      data: {
+        venueId,
+        staffId: input.createdByStaffId ?? null,
+        action: 'RESERVATION_DEPOSIT_APPLIED',
+        entity: 'Order',
+        entityId: created.id,
+        data: {
+          reservationId,
+          orderNumber,
+          paymentId: pago.id,
+          applied: anticipo.toFixed(2),
+          deposit: deposito.toFixed(2),
+          ...(deposito.greaterThan(anticipo) ? { notApplied: deposito.minus(anticipo).toFixed(2) } : {}),
+          total: total.toFixed(2),
+        },
       },
     })
   }

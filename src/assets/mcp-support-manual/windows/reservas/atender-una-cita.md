@@ -25,6 +25,11 @@ keywords:
   - guardando
   - no salió la comanda de la llegada
   - reimprimir comanda
+  - la cuenta ya trae un pago
+  - pagado en línea
+  - me cobró doble el anticipo
+  - no me deja reembolsar el anticipo
+  - ya trae un anticipo pagado en línea
 ---
 
 ## Antes de empezar
@@ -44,6 +49,9 @@ keywords:
 - Cada botón se prende sólo en su momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*.
 - Sin el permiso de editar reservaciones, los botones salen apagados.
 - La comanda de la llegada sale una sola vez, al tocar *Check-in* con la cita abierta. Si no salió (la impresora estaba apagada o sin papel, o cerraste la cita antes de que terminara de guardar), no se vuelve a imprimir desde la cita: avísale a quien la va a atender.
+- Si la clienta pagó en línea al reservar, al tocar *Check-in* su cuenta se abre con ese pago ya puesto («Pagado en línea»): cobra sólo lo que falta. Ese pago no lo cobró nadie en la caja ni entra a tu caja; en *Ventas* sale como «Otro». Si lo pagado es más que la cuenta, la cuenta sólo toma lo que cubre: no devuelvas la diferencia por tu cuenta, pide que lo revise una persona del equipo de Avoqado.
+- Ese pago no se devuelve desde la caja: si intentas reembolsarlo sale «Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.». Deshacer la llegada todavía no tiene botón en el POS ni en el panel: pide que lo haga una persona del equipo de Avoqado. Si la cuenta ya tiene otro cobro, primero reembolsa ese cobro.
+- Si al cobrar sale «Esta reservación ya trae un anticipo pagado en línea. Marca su llegada («Llegó») y cobra su cuenta: ahí ya viene descontado.», no la cobres como venta nueva: toca *Check-in* en la cita y cobra la cuenta que se abre.
 
 ## Sin internet
 

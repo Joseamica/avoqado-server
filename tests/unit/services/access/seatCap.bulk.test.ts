@@ -15,6 +15,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     invitation: { groupBy: jest.fn(), count: jest.fn() },
     // Plan Básico (Task 3): ningún Básico vigente por default → el tope de Gratis.
     hybridContract: { findMany: jest.fn().mockResolvedValue([]) },
+    capabilityGrant: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }))
 
@@ -68,6 +69,21 @@ describe('assertCanAddSeatsBulk', () => {
     featureFindMany.mockResolvedValue([{ venueId: 'v1' }]) // has an active paid plan
 
     await expect(assertCanAddSeatsBulk(['v1'])).resolves.toBeUndefined()
+    expect(svGroupBy).not.toHaveBeenCalled()
+  })
+
+  it('hz:6aeee04e:D1 · Pro por CONTRATO con concesión vigente → sin tope, como getVenueSeatCap (Codex r1 #1)', async () => {
+    const grantFindMany = (prisma as any).capabilityGrant.findMany as jest.Mock
+    venueFindMany.mockResolvedValue([{ id: 'v1', seatCapExempt: false }])
+    grantFindMany.mockResolvedValueOnce([{ venueId: 'v1' }])
+    svGroupBy.mockResolvedValue([{ venueId: 'v1', _count: { _all: 2 } }]) // 2 de 2 si fuera Gratis
+
+    await expect(assertCanAddSeatsBulk(['v1'])).resolves.toBeUndefined()
+    expect(grantFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ revokedAt: null, contract: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } } }),
+      }),
+    )
     expect(svGroupBy).not.toHaveBeenCalled()
   })
 

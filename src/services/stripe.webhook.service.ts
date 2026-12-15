@@ -19,7 +19,6 @@ import { createNotification } from './dashboard/notification.dashboard.service'
 import { NotificationType, NotificationChannel, NotificationPriority, StaffRole, Prisma } from '@prisma/client'
 import {
   handlePaymentFailure,
-  generateBillingPortalUrl,
   fulfillPlanCheckout,
   estadoDeLaSuscripcion,
   suscripcionVigente,
@@ -765,6 +764,9 @@ async function sendPaymentFailedNotifications(
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -981,6 +983,9 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -996,30 +1001,43 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     })
 
     if (staffMembers.length === 0) {
+      // Sin OWNER/ADMIN activos no hay campana que avisar, pero el negocio sí recibe su correo (Codex r3 #1): antes le llegaba
+      // por la ficha de quien se dio de baja.
       logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
+      const soloNegocio = await resolvePlanNotificationTarget(venueId)
+      if (soloNegocio.email) {
+        const venueSinEquipo = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
+        await emailService.sendTrialEndingEmail(soloNegocio.email, {
+          venueName,
+          featureName,
+          trialEndDate,
+          billingPortalUrl: billingPageUrl(venueSinEquipo?.slug),
+          locale: soloNegocio.locale,
+        })
+      }
       return
     }
 
     logger.info(`📧 Sending trial ending notifications to ${staffMembers.length} staff members`, { venueId })
 
-    // 2. Get venue organization to generate Stripe billing portal URL
+    // 2. Venue slug for the billing page link
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: {
-        slug: true,
-        stripeCustomerId: true,
-      },
+      select: { slug: true },
     })
 
-    // 3. Generate Stripe billing portal URL (or fallback to dashboard with venue-slug)
-    const returnUrl = billingPageUrl(venue?.slug)
-
-    const billingPortalUrl = venue?.stripeCustomerId ? await generateBillingPortalUrl(venue.stripeCustomerId, returnUrl) : returnUrl
+    // 3. hz:025bca09:D1: el correo lleva a «Plan y facturación», que pide los permisos de facturación, y el aviso del panel ya no guarda
+    // liga de Stripe. Antes era una sesión del portal: ponía la tarjeta sin pasar por ellos y caduca a los 5 minutos si no se abre.
+    const billingPortalUrl = billingPageUrl(venue?.slug)
 
     // Resolve the preferred email recipient + locale once for this venue.
     // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
     // resolved recipient (venue.email → owner → org), falling back to the staff email.
     const target = await resolvePlanNotificationTarget(venueId)
+
+    // Buzones que ya recibieron el correo: antes el del negocio lo recibía una vez por cada OWNER/ADMIN (hz:e67a0fbc:D1). Sólo se
+    // anota tras un envío bueno, así que si uno falla la siguiente persona lo reintenta, como antes.
+    const buzonesConCorreo = new Set<string>()
 
     // 4. Send notifications to each staff member
     for (const staffVenue of staffMembers) {
@@ -1033,10 +1051,12 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
           type: NotificationType.SUBSCRIPTION_TRIAL_ENDING,
           title: `⏰ Prueba gratuita terminando pronto`,
           message: `Tu prueba gratuita de ${featureName} termina el ${trialEndDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}. Actualiza tu método de pago para continuar usando esta función.`,
+          // Sin botón, como antes (Codex r3 #2): «Plan y facturación» pide ver suscripciones y este aviso le llega a cada ADMIN por su
+          // puesto; un ADMIN que sólo administra tarjetas vería «Acceso denegado».
           metadata: {
             featureName,
             trialEndDate: trialEndDate.toISOString(),
-            billingPortalUrl,
+            billingPortalUrl, // la llave se conserva; desde D1 lleva al panel, no a Stripe
           },
           channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
           priority: NotificationPriority.HIGH,
@@ -1047,6 +1067,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         // 4b. Send email notification with Stripe billing portal URL.
         // Prefer the resolved recipient; fall back to this staff member's email.
         const recipient = target.email ?? staff.email
+        if (buzonesConCorreo.has(recipient.toLowerCase())) continue
         const emailSent = await emailService.sendTrialEndingEmail(recipient, {
           venueName,
           featureName,
@@ -1056,6 +1077,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         })
 
         if (emailSent) {
+          buzonesConCorreo.add(recipient.toLowerCase())
           logger.info('✅ Email sent successfully', { email: staff.email, venueId })
         } else {
           logger.warn('⚠️ Email failed to send', { email: staff.email, venueId })

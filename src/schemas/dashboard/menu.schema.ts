@@ -4,6 +4,7 @@ import { MenuType, ProductType } from '@prisma/client'
 import { isNonInventoriable, NON_INVENTORIABLE_MESSAGE } from '../../services/dashboard/quantityInventoryRow'
 import { MARCA_MAX } from '../../services/menus/marcaDelProducto'
 import { Decimal } from '@prisma/client/runtime/library'
+import { fitsQuantityColumnV1 } from '../../services/dashboard/recipe-cost-calculator'
 
 /**
  * Cantidades de una columna `Decimal(12, 3)` (renglón de receta, extra con inventario): un valor menor a 0.0005 pasa
@@ -11,6 +12,10 @@ import { Decimal } from '@prisma/client/runtime/library'
  * almacén sin que nadie lo note (hz:7dc9092c:D6). Se rechaza al guardar con el MISMO redondeo de la base.
  */
 export const noSeGuardaComoCero = (value: number) => value <= 0 || new Decimal(value).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).gt(0) // cero o negativo: lo dice `.positive()`, un solo aviso
+/** Y el otro extremo: más de 999,999,999.999 no cabe y la base contestaba un 500 («error inesperado», hz:090f52b0:D2). */
+// Función y texto propios, no referencias de otro módulo al cargar: hay un ciclo de imports (el texto es `CANTIDAD_MUY_GRANDE`).
+export const cantidadCabeEnLaColumna = (value: number) => fitsQuantityColumnV1(value)
+export const CANTIDAD_NO_CABE = 'La cantidad es demasiado grande: el máximo es 999,999,999.999'
 
 /** Cuánto descuenta del almacén cada vez que se elige el extra: `Modifier.quantityPerUnit` es Decimal(12,3). */
 const cantidadDelExtra = () =>
@@ -20,6 +25,7 @@ const cantidadDelExtra = () =>
     .refine(noSeGuardaComoCero, {
       message: 'La cantidad se guarda con 3 decimales: usa al menos 0.001 (o cambia la unidad del extra, por ejemplo de kg a g)',
     })
+    .refine(cantidadCabeEnLaColumna, { message: CANTIDAD_NO_CABE })
 
 // Common patterns and constants
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/ // HH:mm format

@@ -1,8 +1,8 @@
 {
   "version": 1,
   "approvedBy": "Claude (regla del founder, 30-nov)",
-  "approvedAt": "2026-12-15T06:10:59.969Z",
-  "approvedHash": "66e32791fb17668eeb768d627aa08c0cc27ce3b2accf4d0d70f8c1d6a826b535",
+  "approvedAt": "2026-12-15T06:12:15.311Z",
+  "approvedHash": "ec9fed14a3b020eefc36df07707a8537bb29dd0918782e3e1629ee8c3a64f5a0",
   "retired": {
     "android/cobro/caja-cerrada-al-cobrar": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e).",
     "dashboard/terminales/elegir-caja-de-un-aparato": "Promete «Abrir caja» al cobrar y la caja «Ninguna», apagadas (VERSION_MINIMA_VARIAS_CAJAS en null). Quitar este renglón al prenderlas (hz:nube0000:nadb8e1e)."
@@ -413,7 +413,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "222ee555fc281cf0138451257ddf94b1e04eaa179ce2717fb48e05bf04bc17d4",
+      "sha256": "8035503838d217a2e877975ba75ea8d90bd3e83916730120465df9325979fd3d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -704,23 +704,19 @@
     "dashboard/configuracion/configurar-datos-local": {
       "sha256": "68e6a254dc6e4c2a8a2e50e7ea1667e6e36650f9b3c6bd5ba8b109e4dc259d98",
       "requiredPermissions": [
-        "venues:edit-info"
+        "venues:update"
       ]
     },
     "dashboard/configuracion/configurar-imagenes-contacto": {
       "sha256": "37241703b3bc86682f332ce2ed6eb4e2e39d3701c477efe4344665b25903147f",
-      "requiredPermissions": [],
-      "anyPermissions": [
-        "venues:edit-info",
-        "venues:manage"
+      "requiredPermissions": [
+        "venues:update"
       ]
     },
     "dashboard/configuracion/editar-venue-local": {
       "sha256": "baad0c0080c17aad286a75c87e5a667a984ae11884b340b92806d629834cffe9",
-      "requiredPermissions": [],
-      "anyPermissions": [
-        "venues:edit-info",
-        "venues:manage"
+      "requiredPermissions": [
+        "venues:update"
       ]
     },
     "dashboard/configuracion/gestionar-notificaciones": {
@@ -736,7 +732,7 @@
     "dashboard/configuracion/sucursal-almacen": {
       "sha256": "5c185ca5e34d6aef25cb467a8f2fa51eab6bae840daad4cc8f540509c46b7d32",
       "requiredPermissions": [
-        "venues:manage"
+        "venues:update"
       ]
     },
     "dashboard/cuentas-por-cobrar/liquidar-cuenta-por-cobrar": {
@@ -769,7 +765,7 @@
       ]
     },
     "dashboard/equipo/gestionar-miembros": {
-      "sha256": "1706d29d5f745efd9cc1a73503dec86b78e84c6265f29073009e93127fd8316b",
+      "sha256": "45a5226db2ef427add3771e25eccc8b041182a59515d2bca4daec5e7b6a7f4d2",
       "requiredPermissions": [
         "teams:invite"
       ]
@@ -792,7 +788,7 @@
       "requiredPermissions": []
     },
     "dashboard/facturas/facturar-una-venta": {
-      "sha256": "35bf6306ae4db817c54a9f43516532f3ab4d19b4bc5da6ee12079c0189311aad",
+      "sha256": "7f0cfdd2b7e5c53f24b65bc2518f06f54b9eb32832d3c84190e77fe4abc58d7f",
       "requiredPermissions": [
         "cfdi:view",
         "cfdi:issue",
@@ -1072,7 +1068,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "74e3ffd81caf2b27dd84b5d17846997e9051aebe48935c376aa0853480a56410",
+      "sha256": "1cb1568c649576c2192636c3755accca3d1032890764f576f62656b0ad1ea8ce",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1084,7 +1080,7 @@
       ]
     },
     "dashboard/reportes/comparar-inicio-y-resumen-de-ventas": {
-      "sha256": "3b674bf6225409cd6ae66ec5bc1a2095de131a27ce9b94fa9f4e590b6289467c",
+      "sha256": "d8fc3b66f1b87d542a58433df97728c500c299b663c4660b408d0c42033a5184",
       "requiredPermissions": [
         "home:read",
         "analytics:read",
@@ -1157,7 +1153,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/ver-ventas-por-canal": {
-      "sha256": "ba9eb48c9b8c3950f65b249402243cb8868a86512f53dba9a0e2e9b6407985c6",
+      "sha256": "8d6334572ce7fa657de02c295b29160ddfd563ade31a501f78abc7e859df8588",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -1483,7 +1479,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "9bc0036a83e8872f363c2d41d7d0245eb1222083550db16b622203df345f16e4",
+      "sha256": "393f2db662e325b42dce44b16c0f2fab4e5c537926f81a94ebdecdfc9996a9eb",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1491,7 +1487,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "569c98cd1fa0f7bb7099b301c05e3ecb39462b1c77324f8ecae99b36d411f237",
+      "sha256": "b481a4bdfcb40d1fb6c1f9a0f3ba48eb280bf717576503de3d092080da314bc0",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1976,7 +1972,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "5c9d0d68d8d5969017c8a1891d815e395d15260df2759a1817004db59d84933b",
+      "sha256": "9abe5d0e16d34a010aa16dab2bf05a3e34c38e476d2803941816336b68a79dd7",
       "requiredPermissions": [
         "reservations:update"
       ],

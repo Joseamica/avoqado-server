@@ -46,17 +46,23 @@ import { ForbiddenError } from '../../errors/AppError'
 
 export async function listVenues(req: Request<{}, any, any, ListVenuesQueryDto>, res: Response, next: NextFunction): Promise<void> {
   try {
-    const orgId = req.authContext?.orgId // 1. Extraer de req (Controller)
-    if (!orgId) {
-      // 2. Sanity check básico (Controller)
+    const sesion = req.authContext
+    // hz:025bca09:D2: la sucursal que `checkPermission('venues:read')` acaba de validar en esta misma petición.
+    const venueId = sesion ? resolveRequestVenueId(req as unknown as Request, sesion) : undefined
+    if (!sesion?.orgId || !venueId) {
       return next(new Error('Contexto de organización no encontrado...'))
     }
-    const queryOptions: ListVenuesQueryDto = req.query // 3. Extraer de req (Controller, ya validado)
+    // Una sesión de aparato (POS, TPV) o la de la ayuda por WhatsApp es de UNA sucursal: nunca lista otra (Codex r3 #1).
+    const deAparato = !!(sesion.origen || sesion.terminalSerialNumber) || sesion.venueId === 'support-personal'
+    if (deAparato && venueId !== sesion.venueId) {
+      res.status(200).json([])
+      return
+    }
+    const queryOptions: ListVenuesQueryDto = req.query // ya validado
 
-    // 4. Llamada al servicio con datos limpios (Controller delega)
-    const venues = await venueDashboardService.listVenuesForOrganization(orgId, queryOptions)
+    const venues = await venueDashboardService.listVenuesForOrganization(sesion.orgId, venueId, queryOptions)
 
-    res.status(200).json(venues.map(toLegacyVenuePayload)) // 5. Enviar respuesta HTTP (Controller)
+    res.status(200).json(venues.map(toLegacyVenuePayload))
   } catch (error) {
     next(error) // 6. Manejo de error HTTP (Controller)
   }

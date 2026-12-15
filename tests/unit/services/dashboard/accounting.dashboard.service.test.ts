@@ -59,6 +59,7 @@ import { ServiceUnavailableError, ValidationError } from '../../../../src/errors
 import { RequestCancelledError, isReadOperation } from '../../../../src/utils/requestCancellation'
 import logger from '../../../../src/config/logger'
 import { WHERE_COBRO_NO_ES_SALDO_DE_REGALO } from '../../../../src/services/giftCards/giftCardMarks'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../../../../src/services/reservation/reservationPrepaymentMarks'
 import { TIEMPO_MAXIMO_DEL_ISR_MS } from '../../../../src/services/fiscal/isr.service'
 
 const p = prisma as unknown as {
@@ -403,6 +404,19 @@ describe('getBankAndCashSummary (Bancos y cajas)', () => {
     // Si alguien esparce otro `OR` en el nivel superior, chocaría en silencio con éste: el nivel superior no lleva ninguno.
     expect(where).not.toHaveProperty('OR')
     expect(where.AND).toContainEqual(WHERE_COBRO_NO_ES_SALDO_DE_REGALO)
+  })
+
+  it('🔴 hz:fa9494ad:D14 · «Pagado en línea» (y su reverso) no es dinero que llegue a caja ni a banco ese día: fuera del agregado', async () => {
+    await getBankAndCashSummary('venue-1', FILTERS)
+    await getBusinessSummary('venue-1', FILTERS)
+    // Hoy ya lo dejaba fuera la marca del saldo de regalo (sólo admite cobros sin medio de sistema); la propia lo fija.
+    // Las dos pantallas leen el MISMO agregado (Bancos y cajas, y «Cómo cobró» del Resumen): las dos lo dejan fuera.
+    for (const [args] of p.payment.groupBy.mock.calls) {
+      expect(args.where).not.toHaveProperty('OR')
+      expect(args.where.AND).toContainEqual(WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT)
+    }
+    // El estado de resultados NO pasa por ese agregado: el anticipo aplicado sigue siendo ingreso por ventas (decisión de D14).
+    expect(p.payment.groupBy).toHaveBeenCalledTimes(2)
   })
 
   it('matches getBusinessSummary collection (single source of truth)', async () => {
