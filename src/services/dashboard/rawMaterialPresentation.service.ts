@@ -1,7 +1,9 @@
-import type { Prisma, RawMaterialPresentation } from '@prisma/client'
+import { type Prisma, type RawMaterialPresentation, UnitType } from '@prisma/client'
+import { Decimal } from '@prisma/client/runtime/library'
 import AppError from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { type PresentationSet, assertValidPresentations } from '../../utils/productPresentations'
+import { getUnitType } from '../../utils/unitConversion'
 import { logAction } from './activity-log.service'
 
 /**
@@ -20,6 +22,12 @@ export interface PresentationInput {
   factorToBase: number | string
   isPurchase?: boolean
   isDefaultOut?: boolean
+  /**
+   * «Empaque vacío» (CEDIS, hz:8c61d087:D1): lo que pesa el empaque solo, en la unidad base. Sólo insumos que se miden por peso.
+   * `undefined` CONSERVA el que ya tenía esa presentación (una pestaña vieja del panel o el MCP mandan la lista sin el dato, y el
+   * reemplazo lo borraría en silencio); `null` lo quita.
+   */
+  tareWeight?: number | string | null
 }
 
 type Client = Prisma.TransactionClient | typeof prisma
@@ -74,6 +82,15 @@ export async function setPresentations(
     throw new AppError(error instanceof Error ? error.message : 'Presentaciones inválidas', 400)
   }
 
+  const conEmpaque = presentations.filter(p => p.tareWeight != null)
+  if (conEmpaque.length > 0 && getUnitType(rawMaterial.unit) !== UnitType.WEIGHT) {
+    throw new AppError('El empaque vacío sólo aplica a insumos que se miden por peso (kilos, gramos…)', 400)
+  }
+  for (const p of conEmpaque) {
+    const tara = new Decimal(p.tareWeight!)
+    if (!tara.isFinite() || tara.isNegative()) throw new AppError(`El empaque vacío de «${p.name.trim()}» debe ser 0 o más`, 400)
+  }
+
   const onePurchase = presentations.filter(p => p.isPurchase).length
   if (onePurchase > 1) throw new AppError('Sólo una presentación puede ser la unidad de compra', 400)
   const oneDefaultOut = presentations.filter(p => p.isDefaultOut).length
@@ -89,6 +106,19 @@ export async function setPresentations(
     // del mismo insumo; insumos distintos siguen en paralelo.
     await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} FOR UPDATE`
 
+    // El empaque vacío que ya tenía cada presentación, por nombre, para conservarlo si la petición no lo trae (ya bajo el candado).
+    const antes = await tx.rawMaterialPresentation.findMany({
+      where: { rawMaterialId, venueId },
+      select: { name: true, tareWeight: true },
+      take: 100,
+    })
+    const taraDe = (p: PresentationInput) =>
+      p.tareWeight === undefined
+        ? (antes.find(a => a.name === p.name.trim())?.tareWeight?.toString() ?? null)
+        : p.tareWeight === null
+          ? null
+          : p.tareWeight.toString()
+
     await tx.rawMaterialPresentation.deleteMany({ where: { rawMaterialId, venueId } })
     if (presentations.length === 0) return []
     await tx.rawMaterialPresentation.createMany({
@@ -97,6 +127,7 @@ export async function setPresentations(
         venueId,
         name: p.name.trim(),
         factorToBase: p.factorToBase.toString(),
+        tareWeight: taraDe(p),
         isPurchase: p.isPurchase ?? false,
         isDefaultOut: p.isDefaultOut ?? false,
       })),
@@ -117,7 +148,11 @@ export async function setPresentations(
     entityId: rawMaterialId,
     data: {
       baseUnit: rawMaterial.unit,
-      presentations: saved.map(p => ({ name: p.name, factorToBase: p.factorToBase.toString() })),
+      presentations: saved.map(p => ({
+        name: p.name,
+        factorToBase: p.factorToBase.toString(),
+        tareWeight: p.tareWeight?.toString() ?? null,
+      })),
     },
   })
 
