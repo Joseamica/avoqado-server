@@ -7,6 +7,7 @@ import { getVenueBaseTier, PAID_PLAN_TIER_CODES } from './basePlan.service'
 // basePlan wholesale, and going through it would leave the resolver undefined inside the gate.
 import { GRANDFATHER_SELECT, resolveGrandfathered } from './grandfather'
 import { activeBasicSeatCaps } from '@/services/launchCampaigns/basicPlanAccess'
+import { contratosNuevosQueMandan } from '@/services/planesLibres/planQueManda'
 
 /**
  * Free-plan seat cap.
@@ -50,23 +51,46 @@ export const SEAT_CAP_REACHED_CODE = 'SEAT_CAP_REACHED'
  * `db`: whoever asks while holding {@link lockSeatCap} passes its own `tx`. On the global client every waiter of the lock
  * would need a SECOND connection to let go of the first, and enough of them drain the pool (hz:fcd47470:D2).
  */
-export async function getVenueSeatCap(venueId: string, db: Prisma.TransactionClient = prisma): Promise<number | null> {
+export async function getVenueSeatCap(venueId: string, db: Prisma.TransactionClient = prisma, ahora?: Date): Promise<number | null> {
+  return (await leerTope(venueId, db, ahora)).cap
+}
+
+/**
+ * {@link getVenueSeatCap} y, si el tope sale de un contrato nuevo, el nombre de su plan (para el mensaje de «llegaste al límite»).
+ * Sin `ahora`, cada lectura toma la hora al hacerse, como hoy (Astra #1: un Básico que vence entre lecturas no cuenta).
+ */
+async function leerTope(venueId: string, db: Prisma.TransactionClient, ahora?: Date): Promise<{ cap: number | null; plan?: string }> {
   const venue = await db.venue.findUnique({
     where: { id: venueId },
-    select: { ...GRANDFATHER_SELECT },
+    select: { ...GRANDFATHER_SELECT, conContratosNuevos: true },
   })
 
   // Unknown venue: don't manufacture a cap. Fail open.
-  if (!venue) return null
+  if (!venue) return { cap: null }
 
   // Grandfathered — by the venue's own flag OR its organization's: exempt forever.
-  if (resolveGrandfathered(venue)) return null
+  if (resolveGrandfathered(venue)) return { cap: null }
+
+  // Planes libres (B4): si manda un contrato nuevo (local o híbrido v2), SU tope (null = sin límite) y lo clásico no se consulta.
+  // D8 parada 10 (a): sólo si la marca del negocio (leída arriba, en la misma consulta) dice que alguna vez tuvo uno. Con «no»,
+  // exactamente las consultas de develop: una de más antes de leer la hora cambia el resultado de un plan que vence en ese instante.
+  const nuevo = venue.conContratosNuevos ? (await contratosNuevosQueMandan([venueId], ahora ?? new Date(), db)).get(venueId) : undefined
+  if (nuevo) return { cap: nuevo.seatCap, plan: nuevo.planName }
 
   // Otherwise the entitled base tier decides. A paid tier → unlimited; no paid tier → Free.
+  // Every read goes through `db` (planes libres B3, I-2): inside a transaction, no second connection and no stale answer.
   const tier = await getVenueBaseTier(venueId, { db })
-  if (tier === 'PRO' || tier === 'PREMIUM') return null
-  const basic = (await activeBasicSeatCaps([venueId], new Date(), db)).get(venueId)
-  return basic === undefined ? FREE_TIER_SEAT_CAP : basic
+  if (tier === 'PRO' || tier === 'PREMIUM') return { cap: null }
+  const basic = (await activeBasicSeatCaps([venueId], ahora ?? new Date(), db)).get(venueId)
+  return { cap: basic === undefined ? FREE_TIER_SEAT_CAP : basic }
+}
+
+/**
+ * Planes libres (B3): el tope que leen restaurar, recortar e invitar. Desde B4 es {@link getVenueSeatCap}, que ya lee el contrato
+ * nuevo después de las exenciones: un solo lugar, el paso no se aplica dos veces. Con el `db` de quien llama.
+ */
+export function topeDeUsuarios(venueId: string, ahora: Date, db: Prisma.TransactionClient = prisma): Promise<number | null> {
+  return getVenueSeatCap(venueId, db, ahora)
 }
 
 /**
@@ -80,12 +104,16 @@ export async function lockSeatCap(tx: Prisma.TransactionClient, venueIds: string
 }
 
 /**
- * User-facing Spanish message when the cap is reached. A finite cap other than Free's can only come from a Plan Básico.
+ * User-facing Spanish message when the cap is reached. Sin `plan` (lo clásico), a finite cap other than Free's can only come
+ * from a Plan Básico. Con `plan` (B4: el tope de un contrato nuevo), el nombre de ese plan.
  * ponytail: a Básico whose seatCap is exactly 2 reads «plan Gratis»; pass the source if that ever matters.
  */
-function seatCapReachedMessage(cap: number | null): string {
-  const plan = cap === FREE_TIER_SEAT_CAP ? 'del plan Gratis' : 'de tu Plan Básico'
-  return `Llegaste al límite de ${cap} usuarios ${plan} (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.`
+function seatCapReachedMessage(cap: number | null, plan?: string): string {
+  if (plan) {
+    return `Llegaste al límite de ${cap} usuarios de tu plan ${plan} (incluye invitaciones pendientes). Mejora tu plan para agregar más usuarios.`
+  }
+  const deDonde = cap === FREE_TIER_SEAT_CAP ? 'del plan Gratis' : 'de tu Plan Básico'
+  return `Llegaste al límite de ${cap} usuarios ${deDonde} (incluye invitaciones pendientes). Mejora a Pro para agregar usuarios ilimitados.`
 }
 
 /**
@@ -154,15 +182,15 @@ export interface SeatCheckOptions {
 export async function canAddSeat(
   venueId: string,
   opts: SeatCheckOptions = {},
-): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number }> {
-  const cap = await getVenueSeatCap(venueId, opts.db)
+): Promise<{ allowed: boolean; cap: number | null; current: number; active: number; pending: number; plan?: string }> {
+  const { cap, plan } = await leerTope(venueId, opts.db ?? prisma)
   const [active, pending] = await Promise.all([getActiveSeatCount(venueId, opts.db), getPendingInvitationCount(venueId, opts)])
   const current = active + pending
   if (cap === null) {
     // Unlimited: always allowed (but still report the breakdown for callers that want it).
     return { allowed: true, cap: null, current, active, pending }
   }
-  return { allowed: current < cap, cap, current, active, pending }
+  return { allowed: current < cap, cap, current, active, pending, ...(plan ? { plan } : {}) }
 }
 
 /**
@@ -177,9 +205,9 @@ export async function canAddSeat(
  * The message is user-facing Spanish (it surfaces raw to the dashboard).
  */
 export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions & { db: Prisma.TransactionClient }): Promise<void> {
-  const { allowed, cap } = await canAddSeat(venueId, opts)
+  const { allowed, cap, plan } = await canAddSeat(venueId, opts)
   if (allowed) return
-  throw new ForbiddenError(seatCapReachedMessage(cap), SEAT_CAP_REACHED_CODE)
+  throw new ForbiddenError(seatCapReachedMessage(cap, plan), SEAT_CAP_REACHED_CODE)
 }
 
 /**
@@ -189,7 +217,8 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions &
  * and paid (PLAN_PRO / PLAN_PREMIUM) venues, and for Free venues still under the cap.
  *
  * Mirrors {@link getVenueSeatCap} + {@link canAddSeat} semantics EXACTLY, but resolves the whole
- * set in a small CONSTANT number of queries (≤5 regardless of N) instead of ~4 per venue. This is
+ * set in a CONSTANT number of queries regardless of N, instead of ~4 per venue: the exemption read, then — only for venues marked
+ * `conContratosNuevos` — `contratosNuevosQueMandan` (one per table, the vigente and one per distinct version they name), then the paid rows, the Básico read, two grouped counts and, at most, the primary venue's count. This is
  * what lets an OWNER `inviteToAllVenues` fan-out across a large org (PlayTelecom, 40 venues) run
  * its accept transaction in O(1) round-trips instead of ~4N — the per-venue sequential reads blew
  * Prisma's interactive-transaction timeout and threw P2028 (prod incident 2026-06-30).
@@ -200,71 +229,96 @@ export async function assertCanAddSeat(venueId: string, opts: SeatCheckOptions &
  * being accepted is still PENDING and reserves a seat ONLY on its own (primary) venue, so for THAT
  * venue its own pending row is excluded from the count (it's about to BECOME the active seat).
  * The other fan-out venues carry no pending row for this invite, so no exclusion applies there.
+ *
+ * Planes libres (B4, r4 #3 y r5 #2): después de las exenciones, el MISMO paso que {@link getVenueSeatCap} y por lote
+ * (`contratosNuevosQueMandan`): si en una sucursal manda un contrato nuevo, cuenta SU tope y la lógica clásica no se consulta.
+ * `reactivaciones`: las sucursales donde aceptar vuelve activa una asignación inactiva; cuentan como un lugar nuevo SÓLO donde el
+ * tope sale de un contrato nuevo. En lo clásico, reactivar sigue sin contarse, como hoy (deuda anotada).
+ * `db`: la transacción de quien acepta (I-2): todas las lecturas van por ella, bajo su `lockSeatCap`.
  */
 export async function assertCanAddSeatsBulk(
   venueIds: string[],
-  opts: { primaryVenueId?: string; excludeInvitationId?: string; db: Prisma.TransactionClient },
+  opts: { primaryVenueId?: string; excludeInvitationId?: string; reactivaciones?: string[]; db: Prisma.TransactionClient },
 ): Promise<void> {
-  if (venueIds.length === 0) return
   const { db } = opts
   const ids = [...new Set(venueIds)]
+  const reactivadas = [...new Set(opts.reactivaciones ?? [])].filter(id => !ids.includes(id))
+  if (ids.length === 0 && reactivadas.length === 0) return
   const now = new Date()
   const activeWindow = ventanaDeAccesoWhere(now) // la regla única (D4 + D6): la gracia de cobranza cuenta
 
   // 1. Exempt (grandfathered by their own flag OR their org's) → unlimited (cap null).
   //    Unknown venues → fail open (no cap),
   //    same as getVenueSeatCap. Candidates that could still be capped: known AND not exempt.
-  const venues = await db.venue.findMany({ where: { id: { in: ids } }, select: { id: true, ...GRANDFATHER_SELECT } })
+  const venues = await db.venue.findMany({
+    where: { id: { in: [...ids, ...reactivadas] } },
+    select: { id: true, conContratosNuevos: true, ...GRANDFATHER_SELECT },
+  })
   const known = new Map(venues.map(v => [v.id, v]))
-  let capped = ids.filter(id => known.has(id) && !resolveGrandfathered(known.get(id)))
-  if (capped.length === 0) return // all exempt/unknown → nothing to enforce (the PlayTelecom short-circuit)
+  const noExentas = (xs: string[]) => xs.filter(id => known.has(id) && !resolveGrandfathered(known.get(id)))
+  let capped = noExentas(ids)
+  const reactivables = noExentas(reactivadas)
+  if (capped.length === 0 && reactivables.length === 0) return // all exempt/unknown → nothing to enforce (the PlayTelecom short-circuit)
 
-  // 2. Paid base plan (PLAN_PRO / PLAN_PREMIUM in the active window) → unlimited. Drop from candidates.
-  const paidRows = await db.venueFeature.findMany({
-    where: { venueId: { in: capped }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } }, ...activeWindow },
-    select: { venueId: true },
-  })
-  const paid = new Set(paidRows.map(r => r.venueId))
-  capped = capped.filter(id => !paid.has(id))
-  if (capped.length === 0) return // every remaining candidate has a paid plan → unlimited
+  // 1b. Planes libres (B4): donde manda un contrato nuevo, su tope (null = sin límite) y nada clásico. Sólo se pregunta por las
+  //     sucursales marcadas (D8 parada 10 (a), como getVenueSeatCap); sin ninguna, ni una consulta más. Una reactivación sólo cuenta aquí.
+  const conTope = new Map<string, { cap: number; plan?: string }>()
+  const marcadas = [...capped, ...reactivables].filter(id => known.get(id)?.conContratosNuevos)
+  const nuevos = await contratosNuevosQueMandan(marcadas, now, db)
+  for (const [id, p] of nuevos) if (p.seatCap !== null) conTope.set(id, { cap: p.seatCap, plan: p.planName })
+  capped = capped.filter(id => !nuevos.has(id))
 
-  // 2b. Pro / Premium by commercial contract with a live grant → unlimited. The SAME condition as getContractBaseTier
-  //     (basePlan.service), which getVenueSeatCap reads through getVenueBaseTier; without it a contract Pro got the Free cap
-  //     here and «Llegaste al límite… del plan Gratis» (hz:6aeee04e:D1, Codex r1 #1). Keep both in step.
-  const contractRows = await db.capabilityGrant.findMany({
-    where: {
-      venueId: { in: capped },
-      revokedAt: null,
-      startsAt: { lte: now },
-      endsAt: { gt: now },
-      contract: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } },
-    },
-    select: { venueId: true },
-    distinct: ['venueId'],
-    take: capped.length, // one row per venue at most
-  })
-  const byContract = new Set(contractRows.map(r => r.venueId))
-  capped = capped.filter(id => !byContract.has(id))
-  if (capped.length === 0) return
+  if (capped.length > 0) {
+    // 2. Paid base plan (PLAN_PRO / PLAN_PREMIUM in the active window) → unlimited. Drop from candidates.
+    const paidRows = await db.venueFeature.findMany({
+      where: { venueId: { in: capped }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } }, ...activeWindow },
+      select: { venueId: true },
+    })
+    const paid = new Set(paidRows.map(r => r.venueId))
+    capped = capped.filter(id => !paid.has(id))
+  }
+  if (capped.length > 0) {
+    // 2b. Pro / Premium by commercial contract with a live grant → unlimited. The SAME condition as getContractBaseTier
+    //     (basePlan.service), which getVenueSeatCap reads through getVenueBaseTier; without it a contract Pro got the Free cap
+    //     here and «Llegaste al límite… del plan Gratis» (hz:6aeee04e:D1, Codex r1 #1). Keep both in step.
+    const contractRows = await db.capabilityGrant.findMany({
+      where: {
+        venueId: { in: capped },
+        revokedAt: null,
+        startsAt: { lte: now },
+        endsAt: { gt: now },
+        contract: { endedAt: null, planTier: { in: ['PRO', 'PREMIUM'] } },
+      },
+      select: { venueId: true },
+      distinct: ['venueId'],
+      take: capped.length, // one row per venue at most
+    })
+    const byContract = new Set(contractRows.map(r => r.venueId))
+    capped = capped.filter(id => !byContract.has(id))
+  }
+  if (capped.length > 0) {
+    // 3. Plan Básico vigente → its own cap (null = unlimited, dropped here). Same precedence as getVenueSeatCap.
+    const basicCaps = await activeBasicSeatCaps(capped, now, db)
+    for (const id of capped) {
+      const basic = basicCaps.get(id)
+      if (basic !== null) conTope.set(id, { cap: basic ?? FREE_TIER_SEAT_CAP })
+    }
+  }
+  if (conTope.size === 0) return
 
-  // 3. Plan Básico vigente → its own cap (null = unlimited, dropped here). Same precedence as getVenueSeatCap.
-  const basicCaps = await activeBasicSeatCaps(capped, now, db)
-  capped = capped.filter(id => basicCaps.get(id) !== null)
-  if (capped.length === 0) return
-  const capOf = (id: string) => basicCaps.get(id) ?? FREE_TIER_SEAT_CAP
-
-  // 4. Remaining candidates have a finite cap (the Básico's, or FREE_TIER_SEAT_CAP). Count active seats + pending
-  //    invites per venue in two grouped queries (same predicates as getActiveSeatCount /
+  // 4. Remaining candidates have a finite cap (a new contract's, the Básico's, or FREE_TIER_SEAT_CAP). Count active seats +
+  //    pending invites per venue in two grouped queries (same predicates as getActiveSeatCount /
   //    getPendingInvitationCount), then enforce.
+  const contar = [...ids, ...reactivables].filter(id => conTope.has(id))
   const [activeRows, pendingRows] = await Promise.all([
     db.staffVenue.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: capped }, active: true, role: { not: StaffRole.SUPERADMIN } },
+      where: { venueId: { in: contar }, active: true, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
     }),
     db.invitation.groupBy({
       by: ['venueId'],
-      where: { venueId: { in: capped }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
+      where: { venueId: { in: contar }, status: InvitationStatus.PENDING, expiresAt: { gt: now }, role: { not: StaffRole.SUPERADMIN } },
       _count: { _all: true },
     }),
   ])
@@ -274,7 +328,7 @@ export async function assertCanAddSeatsBulk(
   // Off-by-one: exclude the invite being accepted from its primary venue's pending count (only
   // that venue carries this invite's pending row). One extra count, ONLY when the primary venue
   // is itself a capped candidate (rare — owner fan-outs are usually paid/exempt orgs).
-  if (opts.primaryVenueId && opts.excludeInvitationId && capped.includes(opts.primaryVenueId)) {
+  if (opts.primaryVenueId && opts.excludeInvitationId && conTope.has(opts.primaryVenueId)) {
     pendingByVenue.set(
       opts.primaryVenueId,
       await db.invitation.count({
@@ -289,10 +343,11 @@ export async function assertCanAddSeatsBulk(
     )
   }
 
-  for (const id of capped) {
+  for (const id of contar) {
+    const { cap, plan } = conTope.get(id)!
     const current = (activeByVenue.get(id) ?? 0) + (pendingByVenue.get(id) ?? 0)
-    if (current >= capOf(id)) {
-      throw new ForbiddenError(seatCapReachedMessage(capOf(id)), SEAT_CAP_REACHED_CODE)
+    if (current >= cap) {
+      throw new ForbiddenError(seatCapReachedMessage(cap, plan), SEAT_CAP_REACHED_CODE)
     }
   }
 }
