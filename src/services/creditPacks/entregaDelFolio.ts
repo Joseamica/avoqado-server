@@ -1,0 +1,134 @@
+import { Prisma } from '@prisma/client'
+import { activarSobresDeCuentaPagadaEnTx, dineroDeLaCuenta } from '@/services/giftCards/giftCardLedger'
+import {
+  CREDIT_PACK_LINE_HELD,
+  CreditPackSnapshotSchema,
+  fulfillCreditPacksForOrder,
+  retenerRenglonDePaqueteEnTx,
+} from '@/services/shared/creditPacksOnPaidOrder'
+import { FULL_PAYMENT_TOLERANCE } from '@/services/shared/orderBalance'
+import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
+import type { TxConReintento } from '@/utils/serializableRetry'
+
+/**
+ * Tienda en línea (hz:433063d4:D18, diseño §3.2): lo que pasa cuando una cuenta queda PAGADA. Los 15 escritores que la dejan pagada
+ * llaman ESTA función (antes `activarSobresDeCuentaPagadaEnTx`), en la misma transacción del cobro: activa los sobres de tarjeta de
+ * regalo como hoy y entrega las clases de los paquetes del folio. Cada efecto decide por su lado: los sobres salen temprano sin
+ * renglón de tarjeta, los paquetes sin renglón de paquete. Una cuenta sin paquete da lo mismo que antes y `paquetes: null`.
+ */
+export async function alQuedarPagadaEnTx(
+  tx: TxConReintento,
+  p: { venueId: string; orderId: string; staffId?: string | null; items?: ReadonlyArray<{ giftCardId?: string | null }> },
+): Promise<{ activated: string[]; paquetes: { delivered: number; held: number } | null }> {
+  const sobres = await activarSobresDeCuentaPagadaEnTx(tx, p)
+  const paquetes = await entregarPaquetesSiProcedeEnTx(tx, { venueId: p.venueId, orderId: p.orderId })
+  return { ...sobres, paquetes }
+}
+
+const centavos = (d: Prisma.Decimal | string | number) => new Prisma.Decimal(d).mul(100).toDecimalPlaces(0).toNumber()
+
+export const MOTIVO_SIN_DINERO = 'el folio no conserva el dinero del paquete'
+export const MOTIVO_CON_DESCUENTO = 'el renglón del paquete trae descuento'
+
+/**
+ * Entrega los renglones de paquete VIVOS sin compra (con o sin su caso retenido abierto) de un folio, sólo si se cumplen las cuatro:
+ *   (1) la cuenta está PAID (y viva: una CANCELLED que dice PAID no entrega, como la revisión de tarjetas);
+ *   (2) el folio es de «Nadie» (`requiresAcceptance === false`);
+ *   (3) lo que conserva la cuenta (`dineroDeLaCuenta`) alcanza para Σ total de los renglones de paquete vivos (sin compra, o con compra
+ *       no `REFUNDED`), con la tolerancia de centavo del cierre;
+ *   (4) el renglón está intacto: sin descuento y con `unitPrice` = `total` = precio de su foto.
+ * Si falla (3) o (4), el renglón se retiene con su caso (uno ya retenido se queda como está) y nunca recibe clases en esta pasada; lo
+ * demás lo decide `fulfillCreditPacksForOrder`, sólo con los renglones que pasaron. Entregar un renglón retenido cierra su caso en la
+ * misma transacción. La primera vez que un paquete se entrega o se retiene, `CreditPack.soldInStoreAt` (v37; sin el candado
+ * «primer-sobre»: en la transacción del cobro ya van tomadas la cuenta y el cobro, como en la activación de sobres).
+ * `null` = la cuenta no tiene renglón de paquete o no es folio (sin `OnlineOrder`).
+ */
+export async function entregarPaquetesSiProcedeEnTx(
+  tx: TxConReintento,
+  p: { venueId: string; orderId: string },
+): Promise<{ delivered: number; held: number } | null> {
+  const conPaquete = await tx.orderItem.findFirst({
+    where: { orderId: p.orderId, creditPackId: { not: null }, order: { venueId: p.venueId } },
+    select: { id: true },
+  })
+  if (!conPaquete) return null
+  const folio = await tx.onlineOrder.findFirst({ where: { orderId: p.orderId, venueId: p.venueId }, select: { requiresAcceptance: true } })
+  if (!folio) return null
+  if (!(await lockExistingOrderForPayment(tx, p))) return null
+
+  const cuenta = await tx.order.findFirst({
+    where: { id: p.orderId, venueId: p.venueId },
+    select: {
+      paymentStatus: true,
+      status: true,
+      items: {
+        where: { creditPackId: { not: null } },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          creditPackId: true,
+          unitPrice: true,
+          total: true,
+          discountAmount: true,
+          creditPackSnapshot: true,
+          creditPackPurchase: { select: { status: true } },
+        },
+      },
+    },
+  })
+  const resultado = { delivered: 0, held: 0 }
+  if (!cuenta || cuenta.paymentStatus !== 'PAID' || cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED') return resultado
+  if (folio.requiresAcceptance !== false) return resultado
+
+  const vivos = cuenta.items.filter(l => l.creditPackPurchase?.status !== 'REFUNDED')
+  const sinCompra = vivos.filter(l => !l.creditPackPurchase)
+  if (sinCompra.length === 0) return resultado
+
+  const { conservado } = await dineroDeLaCuenta(tx, p)
+  const alcanza = centavos(conservado) >= vivos.reduce((s, l) => s + centavos(l.total), 0) - centavos(FULL_PAYMENT_TOLERANCE)
+
+  const pasan: string[] = []
+  for (const l of sinCompra) {
+    const foto = CreditPackSnapshotSchema.safeParse(l.creditPackSnapshot)
+    // Una foto inválida la retiene `fulfillCreditPacksForOrder` con su propio motivo.
+    const intacto =
+      !foto.success ||
+      (centavos(l.discountAmount) === 0 && centavos(l.unitPrice) === centavos(l.total) && centavos(l.total) === centavos(foto.data.price))
+    const motivo = !intacto ? MOTIVO_CON_DESCUENTO : !alcanza ? MOTIVO_SIN_DINERO : null
+    if (!motivo) {
+      pasan.push(l.id)
+      continue
+    }
+    await retenerRenglonDePaqueteEnTx(tx, { ...p, orderItemId: l.id, creditPackId: l.creditPackId, motivo })
+    resultado.held++
+  }
+
+  if (pasan.length > 0) {
+    const r = await fulfillCreditPacksForOrder(tx, p.orderId, { soloRenglones: pasan })
+    resultado.delivered += r.delivered
+    resultado.held += r.held
+    const entregados = await tx.creditPackPurchase.findMany({
+      where: { venueId: p.venueId, orderItemId: { in: pasan } },
+      select: { orderItemId: true },
+      take: pasan.length,
+    })
+    if (entregados.length > 0) {
+      await tx.moneyAnomaly.updateMany({
+        where: {
+          category: CREDIT_PACK_LINE_HELD,
+          stripeEventId: { in: entregados.map(e => `order-item:${e.orderItemId}`) },
+          resolvedAt: null,
+        },
+        data: { resolvedAt: new Date(), resolvedBy: 'SYSTEM', resolutionKind: 'EXPLICADO', resolution: 'Entregado al quedar pagado' },
+      })
+    }
+  }
+
+  for (const creditPackId of new Set(sinCompra.map(l => l.creditPackId!))) {
+    await tx.creditPack.updateMany({
+      where: { id: creditPackId, venueId: p.venueId, soldInStoreAt: null },
+      data: { soldInStoreAt: new Date() },
+    })
+  }
+  return resultado
+}

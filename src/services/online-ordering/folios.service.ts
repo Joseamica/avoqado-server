@@ -2,7 +2,7 @@ import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, OnlineOrderStatus, Ord
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { bloquearDescuentosEnOrdenEnTx } from '@/services/dashboard/discountEngine.service'
-import { activarSobresDeCuentaPagadaEnTx } from '@/services/giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '@/services/creditPacks/entregaDelFolio'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { bloquearDescuentoDelCupon, canjearCuponEnTx } from '@/services/shared/cuponDeLaVenta'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
@@ -148,7 +148,7 @@ export async function cerrarFolioEnCeroEnTx(
     staffId: null,
   })
   // R8 (tarjetas de regalo): como cada vale de una venta saldada (la tienda hoy no vende tarjetas: no encuentra sobres).
-  await activarSobresDeCuentaPagadaEnTx(tx, { venueId: a.venueId, orderId: a.orderId, staffId: null, items: cuenta?.items ?? [] })
+  await alQuedarPagadaEnTx(tx, { venueId: a.venueId, orderId: a.orderId, staffId: null, items: cuenta?.items ?? [] })
   const cupon = await tx.orderDiscount.findFirst({
     where: { orderId: a.orderId, couponCodeId: { not: null } },
     select: { couponCodeId: true, amount: true, couponCode: { select: { discountId: true } } },

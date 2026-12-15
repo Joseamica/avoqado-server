@@ -17094,6 +17094,10 @@ model CreditPack {
   badgeText String? @db.VarChar(40)
   badgeIcon String? @db.VarChar(20)
 
+  /// Tienda en línea (hz:433063d4:D18): la primera vez que un folio de este paquete se entregó o se retuvo al quedar pagado.
+  /// La lee la devolución sin venta: un negocio que ya vende paquetes en su tienda devuelve desde la venta. null = nunca.
+  soldInStoreAt DateTime?
+
   // Stripe (one-time product/price)
   stripeProductId String?
   stripePriceId   String?

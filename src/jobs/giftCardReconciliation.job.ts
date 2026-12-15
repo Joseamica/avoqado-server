@@ -2,13 +2,9 @@ import type { CronJob } from 'cron'
 import { Prisma } from '@prisma/client'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
+import { alQuedarPagadaEnTx, entregarPaquetesSiProcedeEnTx } from '../services/creditPacks/entregaDelFolio'
 import { recordGiftCardAnomaly } from '../services/giftCards/giftCardAnomaly'
-import {
-  activarSobresDeCuentaPagadaEnTx,
-  dineroDeLaCuenta,
-  dineroSinRespaldoEnTexto,
-  medirDineroSinRespaldo,
-} from '../services/giftCards/giftCardLedger'
+import { dineroDeLaCuenta, dineroSinRespaldoEnTexto, medirDineroSinRespaldo } from '../services/giftCards/giftCardLedger'
 import { sqlOrdenEsCuentaDeTarjetas } from '../services/giftCards/giftCardMarks'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../services/shared/paymentShiftClaim'
 import prisma from '../utils/prismaClient'
@@ -23,8 +19,10 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * `MoneyAnomaly` con llave determinista (`giftcard:<check>:<id>`, R6: repetirla no duplica); `recordGiftCardAnomaly` suena el 🚨
  * con el negocio sólo cuando la fila es NUEVA, así que un hallazgo que persiste no repite la alerta cada noche.
  *
- * Sólo REPARA una cosa: la cuenta pagada con sobres PENDING, que se activa con la MISMA función que el cobro, y va PRIMERO (r1 M2).
- * Todo lo demás se observa: reescribir dinero de noche, sin una persona, es peor que avisar.
+ * Sólo REPARA dos cosas, y van PRIMERO (r1 M2): la cuenta pagada con sobres PENDING, que se activa con la MISMA función que el cobro,
+ * y (hz:433063d4:D18) el folio pagado con un renglón de paquete sin compra, que se entrega con la MISMA función que el cobro
+ * (`entregarPaquetesSiProcedeEnTx`, sus cuatro condiciones y su candado). Todo lo demás se observa: reescribir dinero de noche, sin una
+ * persona, es peor que avisar.
  *
  * Lecturas acotadas POR PÁGINA: cada búsqueda devuelve a lo más `LIMITE` filas, con cursor por id (keyset); los cobros, los
  * reembolsos y las cuentas de las notas 1-2, de los últimos 7 días. r1 B-6: la corrida recorre TODAS las páginas de cada búsqueda
@@ -34,6 +32,8 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  */
 
 const LIMITE = 200
+/** D18: folios con paquete por entregar, en páginas de 100 por id (cada uno abre su transacción con el candado de la cuenta). */
+const LIMITE_PAQUETES = 100
 /** Cobros y reembolsos con saldo, y (r1 M1) las cuentas que se movieron: la anomalía ya escrita persiste y deduplica. */
 const VENTANA_MS = 7 * 24 * 60 * 60 * 1000
 const GRACIA_MS = 10 * 60 * 1000
@@ -92,6 +92,9 @@ export interface GiftCardReconciliationResult {
   cancelacionesAtoradas: number
   cuentasCanceladasConDinero: number
   cuentasEnCeroAbiertas: number
+  /** D18: folios pagados con algún renglón de paquete vivo sin compra (retenido o no), y los que esta corrida entregó. */
+  foliosConPaquetePorEntregar: number
+  foliosConPaqueteEntregados: number
   fallidas: number
   dryRun: boolean
   skipped: boolean
@@ -104,6 +107,9 @@ interface Dependencies {
   // r1 B-6: cada búsqueda es UNA página: los de id > `despuesDe` (null = desde el principio), en orden de id, a lo más `limite`.
   buscarCuentasPagadasConPendientes: (o: { antesDe: Date } & Pagina) => Promise<CuentaDeTarjetas[]>
   activarCuenta: (c: CuentaDeTarjetas) => Promise<{ activated: string[] }>
+  // D18: la segunda reparación. La búsqueda trae candidatas; la entrega decide con sus cuatro condiciones bajo el candado.
+  buscarFoliosConPaquetePorEntregar: (o: Pagina) => Promise<CuentaDeTarjetas[]>
+  entregarPaquetesDeFolio: (c: CuentaDeTarjetas) => Promise<{ delivered: number; held: number } | null>
   buscarSaldosDescuadrados: (o: Pagina) => Promise<SaldoDescuadrado[]>
   buscarCobrosConSaldoSinCanje: (o: { desde: Date } & Pagina) => Promise<CobroSinCanje[]>
   buscarReembolsosSinReverso: (o: { desde: Date } & Pagina) => Promise<ReembolsoSinReverso[]>
@@ -188,7 +194,7 @@ async function activarCuentaEnDb(c: CuentaDeTarjetas): Promise<{ activated: stri
     async tx => {
       // Mismo candado que el cobro: Order primero (la activación toma los sobres después).
       if (!(await lockExistingOrderForPayment(tx, { venueId: c.venueId, orderId: c.orderId }))) return { activated: [] }
-      const resultado = await activarSobresDeCuentaPagadaEnTx(tx, { venueId: c.venueId, orderId: c.orderId, staffId: null })
+      const resultado = await alQuedarPagadaEnTx(tx, { venueId: c.venueId, orderId: c.orderId, staffId: null })
       // r1 M3: el rastro va en la MISMA transacción que activa: si no se puede escribir, la activación se deshace y la noche que
       // sigue lo vuelve a intentar; nunca quedan sobres activados de noche sin su anomalía.
       if (resultado.activated.length > 0) {
@@ -203,6 +209,38 @@ async function activarCuentaEnDb(c: CuentaDeTarjetas): Promise<{ activated: stri
     },
     { etiqueta: 'activarCuentaEnDb', ...ORDER_LOCK_WAIT_BUDGET },
   )
+}
+
+/**
+ * D18: folios de «Nadie» PAGADOS (y vivos) con algún renglón de paquete sin compra, retenido o no. Parte de `OnlineOrder` (los folios,
+ * no todas las ventas) y pregunta por renglón con el índice de `orderId`. Sin ventana a propósito: un renglón retenido se vuelve a
+ * mirar cada noche hasta que se entrega o se retira.
+ * ponytail: recorre todos los folios pagados con paquete por entregar; ventana por fecha si llegaran a ser muchos.
+ */
+async function buscarFoliosConPaquetePorEntregarEnDb(o: Pagina): Promise<CuentaDeTarjetas[]> {
+  return prisma.$queryRaw<CuentaDeTarjetas[]>(Prisma.sql`
+    SELECT o.id AS "orderId", o."venueId" AS "venueId"
+    FROM "OnlineOrder" oo
+    JOIN "Order" o ON o.id = oo."orderId" AND o."venueId" = oo."venueId"
+    WHERE oo."requiresAcceptance" = false
+      AND o."paymentStatus" = 'PAID'
+      AND o.status NOT IN ('CANCELLED', 'DELETED')
+      AND EXISTS (
+        SELECT 1 FROM "OrderItem" oi
+        WHERE oi."orderId" = o.id AND oi."creditPackId" IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM "CreditPackPurchase" c WHERE c."orderItemId" = oi.id)
+      )
+      ${despuesDeId('o.id', o.despuesDe)}
+    ORDER BY o.id
+    LIMIT ${o.limite}`)
+}
+
+async function entregarPaquetesDeFolioEnDb(c: CuentaDeTarjetas): Promise<{ delivered: number; held: number } | null> {
+  // El candado de la cuenta lo toma la entrega misma (Order primero, como el cobro).
+  return withDeadlockRetry(tx => entregarPaquetesSiProcedeEnTx(tx, c), {
+    etiqueta: 'entregarPaquetesDeFolioEnDb',
+    ...ORDER_LOCK_WAIT_BUDGET,
+  })
 }
 
 async function buscarCobrosConSaldoSinCanjeEnDb(o: { desde: Date } & Pagina): Promise<CobroSinCanje[]> {
@@ -335,6 +373,8 @@ export const defaults: Dependencies = {
   retryEntry: retry,
   buscarCuentasPagadasConPendientes: buscarCuentasPagadasConPendientesEnDb,
   activarCuenta: activarCuentaEnDb,
+  buscarFoliosConPaquetePorEntregar: buscarFoliosConPaquetePorEntregarEnDb,
+  entregarPaquetesDeFolio: entregarPaquetesDeFolioEnDb,
   buscarSaldosDescuadrados: buscarSaldosDescuadradosEnDb,
   buscarCobrosConSaldoSinCanje: buscarCobrosConSaldoSinCanjeEnDb,
   buscarReembolsosSinReverso: buscarReembolsosSinReversoEnDb,
@@ -390,6 +430,8 @@ export class GiftCardReconciliationJob {
       cancelacionesAtoradas: 0,
       cuentasCanceladasConDinero: 0,
       cuentasEnCeroAbiertas: 0,
+      foliosConPaquetePorEntregar: 0,
+      foliosConPaqueteEntregados: 0,
       fallidas: 0,
       dryRun,
       skipped: false,
@@ -435,6 +477,7 @@ export class GiftCardReconciliationJob {
         buscar: (despuesDe: string | null) => Promise<T[]>,
         idDe: (x: T) => string,
         procesar: (x: T) => Promise<void>,
+        limite = LIMITE,
       ): Promise<void> => {
         let despuesDe: string | null = null
         try {
@@ -455,7 +498,7 @@ export class GiftCardReconciliationJob {
                 })
               }
             }
-            if (pagina.length < LIMITE) return
+            if (pagina.length < limite) return
             despuesDe = idDe(pagina[pagina.length - 1])
           }
         } catch (error) {
@@ -480,6 +523,19 @@ export class GiftCardReconciliationJob {
           const { activated } = await this.d.activarCuenta(c)
           if (activated.length > 0) r.cuentasActivadas += 1
         },
+      )
+      // D18: la segunda reparación, también antes de los barridos de sólo-aviso.
+      await recorrer(
+        'paquetes',
+        despuesDe => this.d.buscarFoliosConPaquetePorEntregar({ despuesDe, limite: LIMITE_PAQUETES }),
+        c => c.orderId,
+        async c => {
+          r.foliosConPaquetePorEntregar += 1
+          if (dryRun) return
+          const entrega = await this.d.entregarPaquetesDeFolio(c)
+          if ((entrega?.delivered ?? 0) > 0) r.foliosConPaqueteEntregados += 1
+        },
+        LIMITE_PAQUETES,
       )
       await recorrer(
         'saldos',
@@ -554,6 +610,7 @@ export class GiftCardReconciliationJob {
       const hallazgos =
         r.saldosDescuadrados +
         r.cuentasPagadasConPendientes +
+        r.foliosConPaquetePorEntregar +
         r.cobrosSinCanje +
         r.reembolsosSinReverso +
         r.cancelacionesAtoradas +

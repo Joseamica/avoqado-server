@@ -455,7 +455,7 @@ import { getAreaTicketLineIdsCoveredByInventoryReservations } from './order.tpv.
 import { resolveFastPaymentTarget } from './fastPaymentTarget'
 import { linkCustomerToExistingOrder, normalizeRequestedCustomerId, resolveFastOrderCustomer } from './fastPaymentCustomer'
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
@@ -1579,7 +1579,7 @@ export async function settleStandalonePaymentInTx(
   // venta los cobros previos la siguen «cubriendo» y un cobro tardío no es `firstSettlement`; sin esto ese cobro nunca llegaba a
   // la alerta PAID_WITH_DEACTIVATED (el reconciliador, sitio 3, sí). Idempotente y sin consultas en una cuenta sin tarjetas.
   if (efectosDeCierre && saldada) {
-    await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: staffId ?? null, items: order.items })
+    await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: staffId ?? null, items: order.items })
   }
   return { firstSettlement, postingId: posting?.id ?? null, ventaCerrada: cobro.cerrada, reabiertaDeCancelada }
 }
@@ -2186,7 +2186,7 @@ async function updateOrderTotalsForStandalonePayment(
             // R8: también cuando los cobros YA cubrían la cuenta (reconciliador de pagadas): ahí no nace vale, pero los
             // sobres de una cuenta de tarjetas sí se activan. La activación es idempotente.
             if (isFullyPaid) {
-              await activarSobresDeCuentaPagadaEnTx(tx, {
+              await alQuedarPagadaEnTx(tx, {
                 venueId: updated.venueId,
                 orderId,
                 staffId: staffId ?? null,

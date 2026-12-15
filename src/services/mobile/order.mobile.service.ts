@@ -210,7 +210,6 @@ import { rechazarSiAlgunoTieneTope } from '../shared/descuentoConTopeEnVales'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { desactivarSobresPendientesDeCuentaEnTx, esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import {
-  activarSobresDeCuentaPagadaEnTx,
   canjearSobresEnTx,
   lockGiftCardsForUpdate,
   rechazarSiRegresaASobreDesactivado,
@@ -219,6 +218,7 @@ import {
   sobresDelCanje,
   type LockedGiftCard,
 } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { resolverPrueba, sobreDeLaPrueba, type PruebaDePosesion, type PruebaResuelta } from '../giftCards/giftCardProof'
 import { rechazoSellado, sellarSiEsDefinitivo, tomarLlaveDeCobro } from '../giftCards/giftCardPayKey'
 import { GiftCardError } from '../giftCards/giftCardErrors'
@@ -6852,14 +6852,14 @@ export async function registrarAbonoEnTx(
     })
     postingId = posting?.id ?? null
     // R8 (tarjetas de regalo): la cuenta de tarjetas que queda pagada activa sus sobres en ESTA transacción.
-    await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: effectiveStaffId ?? null, items: txItems })
+    await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: effectiveStaffId ?? null, items: txItems })
   } else if (cobro.cerrada && !areaFinalization.areaTicketOrder) {
     // S0.3: dinero ya capturado sobre una venta CERRADA (S1): sin efectos de saldar, pero una cuenta de tarjetas devuelta deja su
     // anomalía en ESTA transacción (no reactiva sobres: la función es idempotente). Sin renglón de tarjeta, sale sin consultar sobres.
     // `findFirst` y no un `findMany` con tope de 1: la ventana de `findManySinTopeGuard` vería ese tope y daría por acotado el
     // `txItems` de arriba, que no lo está.
     const renglonDeTarjeta = await tx.orderItem.findFirst({ where: { orderId, ...WHERE_RENGLON_DE_TARJETA }, select: { giftCardId: true } })
-    await activarSobresDeCuentaPagadaEnTx(tx, {
+    await alQuedarPagadaEnTx(tx, {
       venueId,
       orderId,
       staffId: effectiveStaffId ?? null,

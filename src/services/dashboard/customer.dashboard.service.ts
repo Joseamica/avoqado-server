@@ -22,7 +22,7 @@ import { CustomerApprovalStatus, OnlineOrderPaymentMode, OrderStatus, PaymentSta
 import { logAction } from './activity-log.service'
 import { decideCustomerApproval } from '@/services/public/customerBookingAccess.service'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { avisarEfectivoConTarjetaEnDuda } from '../shared/avisoDeEfectivoConTarjetaEnDuda'
 import { postCashSaleToDrawer } from '../shared/cashDrawerPosting'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
@@ -1140,7 +1140,7 @@ export async function settleCustomerBalance(
         const sesion = sesionesDeVales.get(orderId)
         if (sesion && (await cerrarSesionDeValesAlCerrarLaVenta(tx, sesion, { venueId, orderId }))) sesionesDeValesCerradas += 1
         // R8: liquidar el saldo de un cliente también activa los sobres de una cuenta de tarjetas.
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: null, items: itemsParaPosting })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: null, items: itemsParaPosting })
         // FT-GRAVES T2: el MISMO gancho de comisión que la terminal, con el dinero. El esquema decide a quién; sin persona, nada.
         await enqueuePaymentCommissionInTx(tx, settlementPayment.id)
       }

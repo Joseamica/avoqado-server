@@ -163,6 +163,45 @@ export async function titularDelRenglonEnTx(
 }
 
 /**
+ * Retiene UN renglón pagado que no se entrega: su caso `CREDIT_PACK_LINE_HELD` en la bandeja de casos de dinero, con el negocio en
+ * su columna (sin ella la bandeja dice «Sin negocio») y el folio de la cuenta. createMany + skipDuplicates = INSERT … ON CONFLICT DO
+ * NOTHING (molde `giftCardAnomaly.ts`): un P2002 dentro de la transacción la dejaría abortada, y retener dos veces no deja dos casos
+ * (uno ya retenido se queda con su motivo). `true` = el caso es nuevo.
+ */
+export async function retenerRenglonDePaqueteEnTx(
+  tx: Prisma.TransactionClient,
+  p: { venueId: string; orderId: string; orderItemId: string; creditPackId: string | null; motivo: string },
+): Promise<boolean> {
+  const cuenta = await tx.order.findFirst({ where: { id: p.orderId, venueId: p.venueId }, select: { orderNumber: true } })
+  const insertadas = await tx.moneyAnomaly.createMany({
+    data: [
+      {
+        category: CREDIT_PACK_LINE_HELD,
+        stripeEventId: `order-item:${p.orderItemId}`,
+        venueId: p.venueId,
+        expectedState: {
+          venueId: p.venueId,
+          orderId: p.orderId,
+          orderItemId: p.orderItemId,
+          creditPackId: p.creditPackId,
+          folio: cuenta?.orderNumber ?? null,
+        },
+        observedState: { motivo: p.motivo },
+      },
+    ],
+    skipDuplicates: true,
+  })
+  if (insertadas.count === 0) return false
+  logger.error('🚨 [CREDIT PACK] Renglón pagado que no se puede entregar: queda retenido', {
+    venueId: p.venueId,
+    orderId: p.orderId,
+    orderItemId: p.orderItemId,
+    motivo: p.motivo,
+  })
+  return true
+}
+
+/**
  * Entrega, UNA vez, los paquetes que venden los renglones de una orden ya pagada. Va DENTRO de la transacción que la deja
  * pagada. Nunca lee `CreditPackItem` ni el precio, la vigencia o `active` vigentes: sólo la foto, más la identidad del paquete
  * y de los productos (que sigan siendo del negocio de la orden; un producto archivado se entrega igual).
@@ -173,6 +212,7 @@ export async function titularDelRenglonEnTx(
 export async function fulfillCreditPacksForOrder(
   tx: TxConReintento,
   orderId: string,
+  opts: { soloRenglones?: ReadonlyArray<string> } = {},
 ): Promise<{ delivered: number; skipped: number; held: number }> {
   await tx.$queryRaw`SELECT id FROM "OrderItem" WHERE "orderId" = ${orderId} AND "creditPackId" IS NOT NULL FOR UPDATE`
 
@@ -197,8 +237,10 @@ export async function fulfillCreditPacksForOrder(
   if (!order) throw new NotFoundError('Orden no encontrada')
 
   const result = { delivered: 0, skipped: 0, held: 0 }
-  const pendientes = order.items.filter(l => !l.creditPackPurchase)
-  result.skipped = order.items.length - pendientes.length
+  // D18: `soloRenglones` = los que ya pasaron las condiciones de la entrega del folio (`entregaDelFolio.ts`), bajo el mismo candado.
+  const elegidos = opts.soloRenglones ? order.items.filter(l => opts.soloRenglones!.includes(l.id)) : order.items
+  const pendientes = elegidos.filter(l => !l.creditPackPurchase)
+  result.skipped = elegidos.length - pendientes.length
   if (pendientes.length === 0) return result
 
   const lineas = pendientes.map(l => ({ linea: l, foto: CreditPackSnapshotSchema.safeParse(l.creditPackSnapshot) }))
@@ -258,27 +300,13 @@ export async function fulfillCreditPacksForOrder(
     const r = revisar()
 
     if ('motivo' in r) {
-      // createMany + skipDuplicates = INSERT … ON CONFLICT DO NOTHING (molde `giftCardAnomaly.ts`): un P2002 dentro de la
-      // transacción la dejaría abortada, y llamar dos veces no debe dejar dos anomalías.
-      const insertadas = await tx.moneyAnomaly.createMany({
-        data: [
-          {
-            category: CREDIT_PACK_LINE_HELD,
-            stripeEventId: `order-item:${linea.id}`,
-            expectedState: { venueId: order.venueId, orderId, orderItemId: linea.id, creditPackId: linea.creditPackId },
-            observedState: { motivo: r.motivo },
-          },
-        ],
-        skipDuplicates: true,
+      await retenerRenglonDePaqueteEnTx(tx, {
+        venueId: order.venueId,
+        orderId,
+        orderItemId: linea.id,
+        creditPackId: linea.creditPackId,
+        motivo: r.motivo,
       })
-      if (insertadas.count > 0) {
-        logger.error('🚨 [CREDIT PACK] Renglón pagado que no se puede entregar: queda retenido', {
-          venueId: order.venueId,
-          orderId,
-          orderItemId: linea.id,
-          motivo: r.motivo,
-        })
-      }
       result.held++
       continue
     }

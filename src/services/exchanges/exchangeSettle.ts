@@ -5,7 +5,7 @@ import { lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 import { claseDeEstado, computeOrderBalance } from '../shared/orderBalance'
 import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
 import { createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { exchangeChargeEvidence } from './exchangeCharge'
 import { declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { exchangeAccountingAt } from './exchangeAccountingAt'
@@ -36,7 +36,7 @@ export async function exchangeSalePostingInTx(tx: TxConReintento, venueId: strin
   })
   if (items.length > TOPES_POR_ORDEN.renglones) throw new Error('EXCHANGE_SALE_TOO_LARGE')
   const posting = await createSalePostingInTx(tx, { venueId, orderId, items, staffId })
-  await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId, items })
+  await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId, items })
   return posting
 }
 

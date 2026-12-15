@@ -629,6 +629,10 @@
       "etiqueta": "activarCuentaEnDb",
       "cantidad": 1
     },
+    "src/jobs/giftCardReconciliation.job.ts#entregarPaquetesDeFolioEnDb": {
+      "etiqueta": "entregarPaquetesDeFolioEnDb",
+      "cantidad": 1
+    },
     "src/mcp/tools/customers.ts#registerCustomerTools": {
       "etiqueta": "registerCustomerTools",
       "cantidad": 2,

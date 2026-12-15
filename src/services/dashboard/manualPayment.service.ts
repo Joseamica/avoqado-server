@@ -14,7 +14,7 @@ import type { CreateManualPaymentInput } from '@/schemas/dashboard/manualPayment
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { postCashSaleToDrawer } from '@/services/shared/cashDrawerPosting'
 import { cajaDelPago } from '@/services/shared/cajaDelAparato'
 import { paymentCountsAsDrawerCash } from '@/services/shared/tenderSemantics'
@@ -583,7 +583,7 @@ export async function createManualPayment(
           // 🔴 R11-8: este vale ya tomó todos los renglones (también los del vale v7): la sesión deja de presentarse cobrable.
           if (vales) sesionState.cerrada = await cerrarSesionDeValesAlCerrarLaVenta(tx, vales.session, { venueId, orderId: anchorOrderId })
           // R8: el pago manual que salda una cuenta de tarjetas activa sus sobres en la MISMA transacción.
-          await activarSobresDeCuentaPagadaEnTx(tx, {
+          await alQuedarPagadaEnTx(tx, {
             venueId,
             orderId: anchorOrderId,
             staffId,
