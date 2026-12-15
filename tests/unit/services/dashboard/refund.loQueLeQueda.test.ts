@@ -57,6 +57,8 @@ describe('centavosQueLeQuedanAlCobro (hz:3a184f5b:D4)', () => {
     await centavosQueLeQuedanAlCobro(prismaMock as any, { venueId: VENUE, paymentId: 'pay-1' })
     expect(prismaMock.payment.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'pay-1', venueId: VENUE } }))
     const sql = (prismaMock.$queryRaw.mock.calls[0][0] as any).values
-    expect(sql).toEqual(expect.arrayContaining([VENUE, PaymentType.REFUND, 'pay-1', 'o1']))
+    expect(sql).toEqual(expect.arrayContaining([VENUE, PaymentType.REFUND, 'pay-1']))
+    // Codex r3 #1: una devolución de un Cambio vive en OTRA orden; la confirmación la cuenta, así que aquí tampoco se filtra por orden.
+    expect(sql).not.toContain('o1')
   })
 })

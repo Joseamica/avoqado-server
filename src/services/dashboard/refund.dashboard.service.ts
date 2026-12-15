@@ -598,8 +598,9 @@ export async function bloquearCobroParaReembolso(
 /**
  * hz:3a184f5b:D4: lo que le queda por devolver a un cobro, con la MISMA cuenta que `bloquearCobroParaReembolso` (venta + propina,
  * menos lo devuelto y lo apartado para la tarjeta) pero SIN candado: es para las vistas previas, que sólo leen. La decisión que
- * escribe sigue siendo la del candado. `null` si el cobro no es del negocio o no tiene orden. Las devoluciones se buscan también por
- * la orden del cobro (Codex r2 #2): así usa el índice de `orderId` y no recorre los pagos de la sucursal en cada vista previa.
+ * escribe sigue siendo la del candado. `null` si el cobro no es del negocio o no tiene orden. Las devoluciones se buscan igual que en
+ * la confirmación, en cualquier orden del negocio (Codex r3 #1: filtrarlas por la orden del cobro dejaba fuera las de un Cambio, que
+ * viven en otra orden, y la vista previa anunciaba de más). Cuesta lo mismo que la confirmación.
  */
 export async function centavosQueLeQuedanAlCobro(
   db: Prisma.TransactionClient,
@@ -617,7 +618,6 @@ export async function centavosQueLeQuedanAlCobro(
     WHERE "venueId" = ${i.venueId}
       AND type = CAST(${PaymentType.REFUND} AS "PaymentType")
       AND "processorData"->>'originalPaymentId' = ${i.paymentId}
-      AND "orderId" = ${original.orderId}
   `)
   const apartado = original.processorId
     ? await centavosApartadosPorDevolucionesATarjeta(db, { venueId: i.venueId, paymentIntentId: original.processorId })
