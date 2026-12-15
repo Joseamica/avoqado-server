@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "41aea29fd6735f149ba9e85e564968044e8068e4",
+  "sourceRef": "7e612e96d03ddadf8b5ccb60954f98f8a3026584",
   "version": "main",
   "pasos": [
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 354,
+      "linea": 355,
       "cita": "<Label htmlFor=\"name\">{t('services.form.nameLabel')} *</Label>"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 368,
+      "linea": 369,
       "cita": "<Label htmlFor=\"price\">{t('services.form.priceLabel')} *</Label>"
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 661,
+      "linea": 657,
       "cita": "<Label>{t('services.form.categoryLabel')} *</Label>"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 689,
+      "linea": 685,
       "cita": "createNewLabel={term => `${term} (${t('services.form.createCategory', { defaultValue: 'Crear categoría' })})`}"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 322,
+      "linea": 323,
       "cita": "{isSaving ? t('services.form.saving') : mode === 'edit' ? tCommon('save') : tCommon('create')}"
     },
     {
@@ -175,7 +175,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 266,
+      "linea": 267,
       "cita": "title: t('services.toasts.saved'),"
     },
     {
@@ -243,12 +243,12 @@
     {
       "ruta": "Antes: la opción sale cuando lo escrito no coincide con una categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 683
+      "linea": 679
     },
     {
       "ruta": "Problema: regla del nombre",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 359
+      "linea": 360
     },
     {
       "ruta": "Problema: texto del nombre",
@@ -258,7 +258,7 @@
     {
       "ruta": "Problema: regla del precio",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 380
+      "linea": 381
     },
     {
       "ruta": "Problema: texto del precio",
@@ -268,7 +268,7 @@
     {
       "ruta": "Problema: regla de la categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 665
+      "linea": 661
     },
     {
       "ruta": "Problema: texto de la categoría",
@@ -308,7 +308,7 @@
     {
       "ruta": "D5: el ajuste en la ficha del servicio",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 592
+      "linea": 593
     },
     {
       "ruta": "D5: texto del ajuste",
@@ -321,9 +321,9 @@
       "linea": 595
     },
     {
-      "ruta": "D5: sólo cuenta los paquetes que hoy se venden",
+      "ruta": "D5: nombra los paquetes activos que la incluyen",
       "archivo": "src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx",
-      "linea": 21
+      "linea": 19
     },
     {
       "ruta": "D5: texto del aviso, singular",
@@ -338,7 +338,7 @@
     {
       "ruta": "D5: el aviso sólo sale con permiso para ver paquetes",
       "archivo": "src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx",
-      "linea": 43
+      "linea": 40
     },
     {
       "ruta": "D5: dejan de salir en caja, reservas y kiosco",

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "41aea29fd6735f149ba9e85e564968044e8068e4",
+  "sourceRef": "7e612e96d03ddadf8b5ccb60954f98f8a3026584",
   "version": "main",
   "pasos": [
     {
@@ -37,7 +37,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 353,
+      "linea": 343,
       "cita": "{t('actions.create')}"
     },
     {
@@ -259,13 +259,13 @@
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 310,
+      "linea": 300,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 315,
+      "linea": 305,
       "cita": "<DropdownMenuItem onClick={() => openEdit(row.original.id)} className=\"cursor-pointer\">"
     },
     {
@@ -289,7 +289,7 @@
     {
       "permiso": "creditPacks:create",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 350
+      "linea": 340
     },
     {
       "permiso": "creditPacks:create",
@@ -299,7 +299,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 314
+      "linea": 304
     },
     {
       "permiso": "creditPacks:update",
@@ -513,7 +513,7 @@
     {
       "ruta": "Problema: «No se vende» en la lista, sólo si está a la venta",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 266
+      "linea": 267
     },
     {
       "ruta": "Problema: texto «No se vende»",
@@ -521,9 +521,9 @@
       "linea": 193
     },
     {
-      "ruta": "Problema: al pasar el mouse dice cuál y cómo arreglarlo",
+      "ruta": "Problema: debajo de «No se vende» dice qué la frena",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 278
+      "linea": 274
     },
     {
       "ruta": "Problema: texto del detalle (incluye la clase borrada)",
@@ -548,7 +548,7 @@
     {
       "ruta": "Problema: «Sólo en caja» si una clase no está disponible",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 283
+      "linea": 278
     },
     {
       "ruta": "Problema: texto «Sólo en caja»",

@@ -7,7 +7,7 @@ task: crear-o-editar-servicio
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 41aea29fd6735f149ba9e85e564968044e8068e4
+sourceRef: 7e612e96d03ddadf8b5ccb60954f98f8a3026584
 keywords:
   - crear servicio
   - agregar clase
@@ -32,6 +32,6 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 ## Problemas frecuentes
 
 - Debajo del campo sale lo que falta: «El nombre es requerido.», «El precio debe ser mayor que cero.» o «Selecciona una categoría.»
-- Al apagar *Acepta paquetes de créditos* sale «Está en 1 paquete a la venta (…): deja de venderse mientras esto siga apagado.» (o «Está en N paquetes…»): esos paquetes dejan de salir en la caja, en tu página de reservas y en el kiosco hasta que lo vuelvas a prender o quites el servicio del paquete. Quien ya compró uno conserva su saldo, pero no lo puede usar en este servicio mientras siga apagado. El aviso sólo sale si tienes permiso para ver paquetes.
+- Al apagar *Acepta paquetes de créditos* sale «Está en 1 paquete (…): no se vende mientras esto siga apagado.» (o «Está en N paquetes…»): esos paquetes dejan de salir en la caja, en tu página de reservas y en el kiosco hasta que lo vuelvas a prender o quites el servicio del paquete. Quien ya compró uno conserva su saldo, pero no lo puede usar en este servicio mientras siga apagado. El aviso sólo sale si tienes permiso para ver paquetes.
 - Si sale «Error» con «No se pudo completar la operación. Intenta de nuevo.», el panel no dice la razón: revisa los permisos y que tu negocio tenga la función de inventario.
 - Si al tocar *Crear* sale cualquier «Error», no lo vuelvas a crear: pudo quedar creado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
