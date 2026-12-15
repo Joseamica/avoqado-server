@@ -51,13 +51,18 @@ export async function tienePermisoEnVenue(req: Request, permiso: string): Promis
  * mismas piezas, mismo orden; también falla CERRADO.
  */
 export async function tienePermisoEnElVenue(req: Request, venueId: string, permiso: string): Promise<boolean> {
+  return (await permisosEnElVenue(req, venueId))(permiso)
+}
+
+/** La misma respuesta para preguntar VARIOS permisos: lee a la persona una sola vez y devuelve «¿tiene este?». */
+export async function permisosEnElVenue(req: Request, venueId: string): Promise<(permiso: string) => boolean> {
   const authContext = (req as any).authContext
-  if (!authContext?.userId || !venueId) return false
+  if (!authContext?.userId || !venueId) return () => false
 
   // SUPERADMIN lo ve todo, salvo mientras impersona: ahí manda el rol efectivo, igual
   // que en `checkPermission`.
   // Superadmin de verdad: fila activa de una persona activa (Codex H6, 24-sep).
-  if (!authContext.isImpersonating && (await esSuperadminReal(authContext.userId))) return true
+  if (!authContext.isImpersonating && (await esSuperadminReal(authContext.userId))) return () => true
 
   const { role: userRole, permissionSet } = await resolveUserRoleForVenue({
     userId: authContext.userId,
@@ -66,16 +71,16 @@ export async function tienePermisoEnElVenue(req: Request, venueId: string, permi
     tokenRole: authContext.role,
     req,
   })
-  if (!userRole) return false
+  if (!userRole) return () => false
 
   // Un conjunto de permisos asignado se evalúa tal cual, sin mezclar con los defaults.
-  if (permissionSet) return evaluatePermissionList(permissionSet.permissions, permiso)
+  if (permissionSet) return permiso => evaluatePermissionList(permissionSet.permissions, permiso)
 
   const fila = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role: userRole } },
     select: SELECT_FILA_DE_ROL,
   })
-  return filaConcede(userRole, fila, permiso)
+  return permiso => filaConcede(userRole, fila, permiso)
 }
 
 /**
