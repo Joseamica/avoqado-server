@@ -733,6 +733,24 @@ describe('D2 · lo que se agrega después de un abono comisiona completo (hz:4df
     expect([await baseDe(p1, m.configId), await baseDe(p2, m.configId)]).toEqual(['116.00', '100.00'])
   })
 
+  it('🔴 el esquema pasa a «precio de lista» entre dos abonos: del artículo regalado sólo comisiona la parte de este cobro (Codex r4 #3)', async () => {
+    await mundoCafeYPostre('d2-pasa-a-lista')
+    const orderId = await orden(m, {
+      subtotal: 200,
+      discountAmount: 100,
+      renglones: [
+        { categoryId: cafe, precio: 100 },
+        { categoryId: postre, precio: 100 },
+      ],
+      dirigidos: [{ monto: 100, renglon: 1 }], // el postre, regalado
+    })
+    await cobrar(orderId, 50)
+    await prisma.commissionConfig.update({ where: { id: delPostre }, data: { includeDiscount: true } })
+    const p2 = await cobrar(orderId, 50)
+    // El abono valía $0 para ese esquema, pero cubrió la mitad de la cuenta: queda la otra mitad del postre.
+    expect([await baseDe(p2, m.configId), await baseDe(p2, delPostre)]).toEqual(['50.00', '50.00'])
+  })
+
   it('🔴 un producto sale de un esquema que sigue cobrando otra cosa: su otra mitad no se pierde', async () => {
     m = await crearMundoComisiones('d2-sale')
     ;[cafe, postre] = [await categoria(m), await categoria(m)]
