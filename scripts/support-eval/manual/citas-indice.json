@@ -11205,6 +11205,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -11443,6 +11447,12 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:src/features/product-variants/components/VariantNotice.tsx": [
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      }
+    ],
     "avoqado-web-dashboard:src/hooks/use-access.ts": [
       {
         "pagina": "dashboard/bancos/enviar-spei",
@@ -11453,6 +11463,10 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
       },
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
@@ -11547,6 +11561,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
@@ -11575,6 +11593,10 @@
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-saldo-de-cliente",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -11738,6 +11760,10 @@
       }
     ],
     "avoqado-web-dashboard:src/locales/es/menu.json": [
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
@@ -11903,6 +11929,10 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
       {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
         "sourceRef": "a46d25076605ab86106ddb206fb5bbe9a5a8cc6a"
       },
@@ -11993,6 +12023,10 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
       },
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
@@ -12155,6 +12189,12 @@
         "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/variants.json": [
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/venue.json": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -12209,6 +12249,10 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
@@ -12241,6 +12285,12 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Cfdi/components/ProductosSinClaveAviso.tsx": [
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
       }
     ],
     "avoqado-web-dashboard:src/pages/Cfdi/components/SendCfdiEmailDialog.tsx": [
@@ -12533,6 +12583,10 @@
     ],
     "avoqado-web-dashboard:src/pages/Inventory/components/ProductWizardDialog.tsx": [
       {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
@@ -12603,6 +12657,10 @@
     ],
     "avoqado-web-dashboard:src/pages/Menu/Categories/categoryId.tsx": [
       {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "44effaed286d7c055b1e0e8b6eb9387f39f2149e"
       }
@@ -12667,13 +12725,29 @@
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Menu/Products/components/GroupParentForm.tsx": [
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Menu/Products/components/MarcaDelProductoField.tsx": [
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Menu/Products/components/ProductGroupDialog.tsx": [
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Menu/Products/productId.tsx": [
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
       {
         "pagina": "dashboard/inventario/por-que-una-receta-no-descuenta",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
@@ -13311,6 +13385,10 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
+        "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
+        "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
       },
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",
