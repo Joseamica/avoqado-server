@@ -86,6 +86,7 @@ import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones } from '../planesLibre
 import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
 import { ajustarEquipoEn } from '../planesLibres/contratoLocal.service'
 import { lockSeatCap, topeDeUsuarios } from '../access/seatCap.service'
+import { tomarCandado as tomarCandadoDePosiciones } from '../shared/candadoDePosiciones'
 import {
   PLAN_ACCEPTANCE_TTL_MS,
   aceptacionSinUsar,
@@ -1310,8 +1311,13 @@ export async function convertDemoVenue(
       // Codex b1b r25 #2: ya sin Stripe y antes de borrar nada, la ficha de quien convierte (la llave de la bitácora y de la PRUEBA la
       // pide al final): un «Eliminar usuario» de esa persona espera esta conversión en vez de cruzarse con su borrado de la demo.
       await tx.$queryRaw`SELECT 1 FROM "Staff" WHERE "id" = ${staffId} FOR KEY SHARE`
-      // Codex b1b r27 #2: y el tope de usuarios ANTES de posiciones y de la fila del negocio (sin las filas de las invitaciones): el
-      // recorte del fin del Pro de esta misma demo espera a la conversión y lee el tope de la prueba ya confirmada.
+      // D8 parada 8 «A» (Codex b1b r28 #1): primero las posiciones de cobro (las mismas que la limpieza pide abajo; se reentran) y
+      // DESPUÉS el tope: mientras se espera a otra sucursal de la organización, no se retiene lo que una aceptación de invitación
+      // necesita. Codex b1b r27 #2: el tope sigue ANTES de la fila del negocio (sin las filas de las invitaciones): el recorte del
+      // fin del Pro de esta misma demo espera a la conversión y lee el tope de la prueba ya confirmada. Un cruce con «Eliminar
+      // sucursal» de esta misma demo (toma sus candados al revés) lo resuelve Postgres y `withDeadlockRetry` repite la conversión
+      // (huecos-extremadamente-raros.md del workspace).
+      await tomarCandadoDePosiciones(tx, { venueId })
       await lockSeatCap(tx, [venueId])
     },
     alTerminar: async (tx: Prisma.TransactionClient) => {
