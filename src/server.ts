@@ -636,7 +636,7 @@ const startApplication = async (retries = 3) => {
       supportNoticesJob.start()
       cashDrawerReconcilerJob.start()
       planAccessReconciliationJob.start()
-      // D8 (planes libres): recorta al equipo que no cabe y detiene una renovación clásica encima de un plan local (cada 5 min).
+      // D8 (planes libres): recorta al equipo que no cabe en su tope (cada 5 min, 25 negocios por vuelta).
       planesLibresVigilanteJob.start()
       documentRequestsJob.start()
       altasAMedioPagoJob.start()
