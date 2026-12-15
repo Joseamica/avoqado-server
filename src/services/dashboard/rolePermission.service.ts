@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { Prisma, StaffRole } from '@prisma/client'
@@ -251,7 +252,7 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
       // «Permisos como Square» (hz:e255fb63:D3), campos nuevos y opcionales: un panel viejo los ignora.
       ...camposDelEditor(role, custom, admiteCambios),
       /** Lo que el editor manda de regreso para saber si otra persona cambió el puesto mientras lo editaba. */
-      version: custom ? custom.updatedAt.toISOString() : 'fabrica',
+      version: versionDelPuesto(custom ?? null, role),
       // D12, rumbo C (campos nuevos y opcionales): la Apariencia del puesto y su versión, que el guardado único manda de regreso.
       ...(verApariencia
         ? {
@@ -270,8 +271,29 @@ export async function getAllRolePermissions(venueId: string, opciones: { verApar
 const editorDesactualizado = () =>
   new ConflictError('Recarga la página: los permisos cambiaron desde que la abriste.', 'EDITOR_DESACTUALIZADO')
 
-/** La `version` que el GET le da al editor: `updatedAt` de la fila, o `'fabrica'` si el puesto no tiene fila. */
+/** La `version` de la Apariencia: `updatedAt` de su fila, o `'fabrica'` si el puesto no tiene fila. */
 const versionDeFila = (fila: { updatedAt: Date } | null) => (fila ? fila.updatedAt.toISOString() : 'fabrica')
+
+const huellasDeFabrica = new Map<StaffRole, string>()
+/**
+ * La `version` de las casillas de un puesto SIN fila (hz:a3cf9914:D28, 4c, Codex r2 #10). Lleva la huella del catálogo, de las
+ * dependencias y de la fábrica del puesto: el editor recibe el mapa de dependencias al abrir, y una pestaña abierta antes de
+ * publicar permisos nuevos daba vueltas con «Apagar las dos» porque `'fabrica'` seguía coincidiendo. Ahora recibe «Recarga la
+ * página» (409), como ya pasaba con un puesto con fila. Un panel viejo manda `'fabrica'` y también recibe el 409.
+ */
+export function versionDeFabrica(role: StaffRole): string {
+  let huella = huellasDeFabrica.get(role)
+  if (!huella) {
+    const contenido = JSON.stringify([permisosConocidos(), DEPENDENCIAS_DEL_EDITOR, [...(DEFAULT_PERMISSIONS[role] || [])].sort()])
+    huella = `fabrica:${createHash('sha256').update(contenido).digest('hex').slice(0, 12)}`
+    huellasDeFabrica.set(role, huella)
+  }
+  return huella
+}
+
+/** La `version` que el GET le da al editor: `updatedAt` de la fila, o [versionDeFabrica] si el puesto no tiene fila. */
+const versionDelPuesto = (fila: { updatedAt: Date } | null, role: StaffRole) =>
+  fila ? fila.updatedAt.toISOString() : versionDeFabrica(role)
 
 /** Lo que el puesto no puede GANAR si quien edita no lo tiene: «Todos los permisos», lo de sistema y lo de fuera del catálogo. */
 const SENSIBLES = ['*:*', ...PERMISOS_FUERA_DEL_CATALOGO]
@@ -356,7 +378,7 @@ export async function guardarCambiosDelPuesto(p: {
       where: { venueId_role: { venueId, role } },
       select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
     })
-    if (versionDeFila(fila) !== version) throw editorDesactualizado()
+    if (versionDelPuesto(fila, role) !== version) throw editorDesactualizado()
     // La Apariencia se lee bajo el MISMO candado y con su propia versión: si otra persona la cambió, 409 y nada se escribe.
     // También sin Apariencia que guardar (Codex r18 #1): si el editor manda la versión que leyó, un cambio ajeno del nombre da 409.
     let filaApariencia: FilaDeApariencia | null = null
@@ -803,7 +825,7 @@ export async function deleteRolePermissions(
       where: { venueId_role: { venueId, role } },
       select: { ...SELECT_FILA_DE_ROL, updatedAt: true },
     })
-    if (version !== undefined && versionDeFila(fila) !== version) throw editorDesactualizado()
+    if (version !== undefined && versionDelPuesto(fila, role) !== version) throw editorDesactualizado()
     if (versionApariencia !== undefined) {
       const filaApariencia = await tx.venueRoleConfig.findUnique({
         where: { venueId_role: { venueId, role } },

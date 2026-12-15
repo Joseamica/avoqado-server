@@ -14,7 +14,12 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { deleteRolePermissions, guardarCambiosDelPuesto, updateRolePermissions } from '@/services/dashboard/rolePermission.service'
+import {
+  deleteRolePermissions,
+  guardarCambiosDelPuesto,
+  updateRolePermissions,
+  versionDeFabrica,
+} from '@/services/dashboard/rolePermission.service'
 import { CRITICAL_PERMISSIONS, getEffectiveRolePermissions, permissionListGrants } from '@/lib/permissions'
 import {
   esListaExacta,
@@ -46,7 +51,7 @@ const exacta = (lista: string[]): Fila => ({
   exactSince: new Date(reloj),
   updatedAt: new Date(reloj),
 })
-const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? 'fabrica'
+const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? versionDeFabrica(role)
 const persona = (corePermissions: string[], role: StaffRole = StaffRole.OWNER) => getUserAccess.mockResolvedValue({ role, corePermissions })
 
 const restablecer = (role: StaffRole, v?: string, modifierRole: StaffRole = StaffRole.OWNER) =>
@@ -153,7 +158,7 @@ describe('PUT viejo (lista completa)', () => {
         venueId: VENUE_ID,
         role: StaffRole.WAITER,
         cambios: { marcar: ['menu:read'], desmarcar: [] },
-        version: 'fabrica',
+        version: versionDeFabrica(StaffRole.WAITER),
         modifiedById: 'quien-edita',
         modifierRole: StaffRole.OWNER,
       }),
@@ -200,14 +205,14 @@ describe('«Restablecer» (DELETE)', () => {
   })
 
   it('🔴 guardado viejo tras Restablecer recibe 409 (puesto que empezó sin fila)', async () => {
-    await restablecer(StaffRole.VIEWER, 'fabrica')
+    await restablecer(StaffRole.VIEWER, versionDeFabrica(StaffRole.VIEWER))
     expect(filas.VIEWER!.exactSince).toBeInstanceOf(Date)
     await expect(
       guardarCambiosDelPuesto({
         venueId: VENUE_ID,
         role: StaffRole.VIEWER,
         cambios: { marcar: [], desmarcar: ['menu:read'] },
-        version: 'fabrica',
+        version: versionDeFabrica(StaffRole.VIEWER),
         modifiedById: 'quien-edita',
         modifierRole: StaffRole.OWNER,
       }),
@@ -293,7 +298,7 @@ describe('«Restablecer» (DELETE)', () => {
   })
 
   it('SUPERADMIN no se restablece como lista exacta: 400 PUESTO_NO_EDITABLE', async () => {
-    await expect(restablecer(StaffRole.SUPERADMIN, 'fabrica', StaffRole.SUPERADMIN)).rejects.toMatchObject({
+    await expect(restablecer(StaffRole.SUPERADMIN, versionDeFabrica(StaffRole.SUPERADMIN), StaffRole.SUPERADMIN)).rejects.toMatchObject({
       statusCode: 400,
       code: 'PUESTO_NO_EDITABLE',
     })
@@ -329,7 +334,7 @@ describe('«Restablecer» (DELETE)', () => {
       venueId: VENUE_ID,
       role: StaffRole.HOST,
       cambios: { marcar: [nuevoPermiso], desmarcar: [] },
-      version: 'fabrica',
+      version: versionDeFabrica(StaffRole.HOST),
       modifiedById: 'quien-edita',
       modifierRole: StaffRole.OWNER,
     })
@@ -351,7 +356,7 @@ describe('«Restablecer» (DELETE)', () => {
   })
 
   it('toma el candado del puesto (aparta la tabla) antes de leer la marca y la fila', async () => {
-    await restablecer(StaffRole.WAITER, 'fabrica')
+    await restablecer(StaffRole.WAITER, versionDeFabrica(StaffRole.WAITER))
     const sql = prismaMock.$executeRaw.mock.calls.map((c: any[]) => c[0].join('?'))
     expect(sql[0]).toContain('LOCK TABLE "VenueRolePermission" IN ROW EXCLUSIVE MODE')
     const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]

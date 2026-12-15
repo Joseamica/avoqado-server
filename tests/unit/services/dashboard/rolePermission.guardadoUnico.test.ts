@@ -13,7 +13,12 @@ jest.mock('@/services/access/access.service', () => ({
 import { StaffRole } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { deleteRolePermissions, getAllRolePermissions, guardarCambiosDelPuesto } from '@/services/dashboard/rolePermission.service'
+import {
+  deleteRolePermissions,
+  getAllRolePermissions,
+  guardarCambiosDelPuesto,
+  versionDeFabrica,
+} from '@/services/dashboard/rolePermission.service'
 import { getEffectiveRolePermissions } from '@/lib/permissions'
 import type { FilaDeRol } from '@/lib/permisosDelRol'
 
@@ -51,7 +56,7 @@ const config = (role: StaffRole, datos: Partial<Config> = {}): Config => ({
   updatedAt: new Date(reloj),
   ...datos,
 })
-const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? 'fabrica'
+const version = (role: StaffRole) => filas[role]?.updatedAt.toISOString() ?? versionDeFabrica(role)
 const versionApariencia = (role: StaffRole) => configs[role]?.updatedAt.toISOString() ?? 'fabrica'
 
 type Apariencia = { displayName?: string; description?: string; color?: string | null; showAsSeller?: boolean }
@@ -144,7 +149,7 @@ describe('guardarCambiosDelPuesto con Apariencia (rumbo C)', () => {
   it('🔴 otra persona guardó las casillas: 409 y la Apariencia no se escribe', async () => {
     filas.WAITER = exacta(['orders:read'])
     await expect(
-      guardar(StaffRole.WAITER, { marcar: [], desmarcar: [] }, { displayName: 'Mesera' }, { version: 'fabrica' }),
+      guardar(StaffRole.WAITER, { marcar: [], desmarcar: [] }, { displayName: 'Mesera' }, { version: versionDeFabrica(StaffRole.WAITER) }),
     ).rejects.toMatchObject({ statusCode: 409, code: 'EDITOR_DESACTUALIZADO' })
     expect(escritosDeApariencia()).toBe(0)
   })
