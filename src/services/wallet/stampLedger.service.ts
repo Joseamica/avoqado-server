@@ -360,8 +360,8 @@ export async function partesDeLaConfigEnTx(
 }
 
 /**
- * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre, y de sus
- * renglones sólo se mira si alguno es de paquete (una venta sólo de paquetes no sella, hz:433063d4:D18). Con lista, si AL MENOS un
+ * Tarjeta de sellos, fase 1 (spec 2026-12-02 §5.1): ¿esta venta da sello? Sin lista de «qué da sello», sí, como siempre; si trae un
+ * paquete, sólo si se pagó algo fuera de él (hz:433063d4:D18). Con lista, si AL MENOS un
  * renglón coincide —producto en la lista, categoría de hoy en la lista o producto en la foto; sin comparar nombres de categoría— con la
  * misma comparación de las promos (`lineaCoincide`). Cuenta la regla vigente al procesar la venta. Una configuración sin estos campos
  * (una lectura parcial o anterior a la fase 1) es «sin lista».
@@ -380,18 +380,16 @@ export async function ventaCalificaParaSello(
     categoryProductIds: config.stampEarnCategoryProductIds ?? [],
     categoryNames: [],
   }
-  // hz:433063d4:D18: una venta sólo de paquetes no da sello (las clases se premian al llegar). En las métricas del cliente sí cuenta como
-  // visita y como gasto (`updateCustomerMetrics`): el folio se paga en la caja. Sin renglón de paquete, lo de siempre.
-  if (renglonesDePaquete !== 0 && (await soloDePaquetes(db, orderId))) return false
-  if (listas.productIds.length === 0 && listas.categoryIds.length === 0) return true
-  return (await lineasDeLaVenta(db, venueId, orderId)).some(l => lineaCoincide(listas, l))
-}
-
-/** ¿Todos los renglones de la venta son de paquete (y trae al menos uno)? */
-async function soloDePaquetes(db: Prisma.TransactionClient, orderId: string): Promise<boolean> {
-  const paquete = await db.orderItem.findFirst({ where: { orderId, creditPackId: { not: null } }, select: { creditPackId: true } })
-  if (!paquete?.creditPackId) return false
-  return !(await db.orderItem.findFirst({ where: { orderId, creditPackId: null }, select: { id: true } }))
+  const conLista = listas.productIds.length > 0 || listas.categoryIds.length > 0
+  if (!conLista) {
+    const traePaquete =
+      renglonesDePaquete ?? (await db.orderItem.findFirst({ where: { orderId, creditPackId: { not: null } }, select: { id: true } }))
+    if (!traePaquete) return true
+  }
+  // hz:433063d4:D18: lo que se pagó por el paquete no da sello (las clases se premian al llegar) y estas líneas no lo traen: un shake que un
+  // premio, los puntos o un cupón dejaron en $0 tampoco lo da, como una venta en $0. En las métricas del cliente sí cuenta como visita y
+  // como gasto (`updateCustomerMetrics`): el folio se paga en la caja.
+  return (await lineasDeLaVenta(db, venueId, orderId)).some(l => (conLista ? lineaCoincide(listas, l) : l.neto.gt(0)))
 }
 
 /**

@@ -24,7 +24,7 @@ export function articulosDeLaDevolucion(processorData: Prisma.JsonValue): Array<
   return Array.isArray(items) ? items.filter((i): i is { orderItemId: string } => typeof i?.orderItemId === 'string') : null
 }
 
-/** Muy por encima de lo que cabe en una cuenta: la tienda ofrece a lo más 100 paquetes y cada uno va una vez por folio. */
+/** Muy por encima de lo que cabe en una cuenta: un pedido de la tienda lleva a lo más 50 renglones (`MAX_CART_LINES`). */
 const TOPE_DE_PAQUETES = 200
 
 /**

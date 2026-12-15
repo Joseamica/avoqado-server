@@ -9,11 +9,9 @@ import { buildCreditPackSnapshot, type CreditPackSnapshot } from '@/services/sha
 type DbDeLectura = Pick<Prisma.TransactionClient, 'creditPack' | 'venue'>
 
 /**
- * ponytail: lo que la carta enseña y lo que lee para encontrarlo (sin `ids`): la factura uniforme se revisa ya leídos, así que el corte va
- * DESPUÉS de ese filtro. Un negocio tiene unos pocos; si alguno se recorta queda un aviso en el log y toca paginar la carta. Con `ids` (la
- * cotización) el tope es el número de ids.
+ * ponytail: cuántos paquetes lee la carta (sin `ids`); enseña todos los vendibles que haya entre ellos. Un negocio tiene unos pocos; si alguno
+ * pasa de aquí queda un aviso en el log y toca paginar la carta. Con `ids` (la cotización) el tope es el número de ids.
  */
-const MAX_PAQUETES_EN_TIENDA = 100
 const MAX_CANDIDATOS = 500
 
 /**
@@ -94,7 +92,6 @@ export async function paquetesVendiblesEnTienda(
     take: ids ? ids.length : MAX_CANDIDATOS + 1,
   })
   const packs = leidos.slice(0, MAX_CANDIDATOS)
-  let recortada = leidos.length > packs.length
   for (const pack of packs) {
     if (!facturaUniforme(pack.items)) continue
     let snapshotBase: CreditPackSnapshot
@@ -117,13 +114,9 @@ export async function paquetesVendiblesEnTienda(
     } catch {
       continue
     }
-    if (out.size === MAX_PAQUETES_EN_TIENDA) {
-      recortada = true
-      break
-    }
     out.set(pack.id, { pack, snapshotBase })
   }
-  if (recortada) {
+  if (leidos.length > packs.length) {
     logger.warn('⚠️ [OnlineOrdering] la carta no enseña todos los paquetes del negocio: se llegó al tope', {
       leidos: packs.length,
       enseñados: out.size,

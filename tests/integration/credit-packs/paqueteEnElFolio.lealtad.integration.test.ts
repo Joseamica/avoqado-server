@@ -96,11 +96,11 @@ afterAll(async () => {
   await prisma.$disconnect()
 })
 
-/** Una cuenta pagada de Ana: `shakes` de $100 y, salvo `paquete: false`, un paquete de $1,000 ya entregado. */
-async function cuenta(o: { shakes?: number; paquete?: boolean } = {}) {
+/** Una cuenta pagada de Ana: `shakes` de $100 (o gratis) y, salvo `paquete: false`, un paquete de $1,000 ya entregado. */
+async function cuenta(o: { shakes?: number; paquete?: boolean; shakeGratis?: boolean } = {}) {
   const conPaquete = o.paquete !== false
   const shakes = o.shakes ?? 1
-  const total = shakes * 100 + (conPaquete ? 1000 : 0)
+  const total = (o.shakeGratis ? 0 : shakes * 100) + (conPaquete ? 1000 : 0)
   const ana = await prisma.customer.create({ data: { venueId, firstName: 'Ana', lastName: 'Prueba' } })
   const orden = await prisma.order.create({
     data: {
@@ -128,7 +128,18 @@ async function cuenta(o: { shakes?: number; paquete?: boolean } = {}) {
     })
   const deShake: string[] = []
   for (let i = 0; i < shakes; i++)
-    deShake.push((await renglon({ productId: shakeId, productName: 'Shake', unitPrice: D(100), total: D(100), sequence: i })).id)
+    deShake.push(
+      (
+        await renglon({
+          productId: shakeId,
+          productName: 'Shake',
+          unitPrice: D(100),
+          total: D(100),
+          discountAmount: D(o.shakeGratis ? 100 : 0),
+          sequence: i,
+        })
+      ).id,
+    )
   let paquete = ''
   if (conPaquete) {
     paquete = (await renglon({ productName: '10 clases', unitPrice: D(1000), total: D(1000), sequence: shakes, creditPackId: packId })).id
@@ -342,6 +353,18 @@ describe('hz:433063d4:D18 · la lealtad que llega después de la devolución · 
     await terminaLaReversa(refundId)
     expect(await otorgarLealtadRespetandoReembolsos(c.lealtad)).toMatchObject({ complete: true, reembolsada: false })
     expect(await premios(c)).toEqual({ puntos: 100, sellos: 1 })
+  })
+
+  it('shake gratis y paquete pagado → no gana nada, tampoco tarde; «Devolver paquete» no tiene qué quitar', async () => {
+    const c = await cuenta({ shakeGratis: true })
+    expect((await awardLoyaltyForPaidOrder(c.lealtad)).complete).toBe(true)
+    expect(await premios(c)).toEqual({ puntos: 0, sellos: 0 })
+    await terminaLaReversa((await puerta(c, 100000)).refundId)
+    expect(await premios(c)).toEqual({ puntos: 0, sellos: 0 })
+
+    const tarde = await cuenta({ shakeGratis: true })
+    expect(await otorgarLealtadRespetandoReembolsos(tarde.lealtad)).toMatchObject({ complete: true, reembolsada: false })
+    expect(await premios(tarde)).toEqual({ puntos: 0, sellos: 0 })
   })
 
   it('cuenta con paquete y el shake devuelto por su renglón → no gana nada, como hoy', async () => {

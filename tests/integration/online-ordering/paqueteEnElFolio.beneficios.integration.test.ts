@@ -16,6 +16,7 @@ import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.ro
 import { SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { awardLoyaltyForPaidOrder } from '@/services/shared/loyaltyOnPaidOrder'
+import { ventaCalificaParaSello } from '@/services/wallet/stampLedger.service'
 import { leerReparto } from '@/services/shared/repartoDescuento'
 
 // Aquí se piden más de 5 folios por minuto desde la misma IP: el tope de la ruta no es lo que se prueba.
@@ -468,6 +469,52 @@ describe('Paquete en el folio: los beneficios y la lealtad no tocan el paquete (
     expect(await prisma.loyaltyTransaction.count({ where: { orderId: p.body.data.orderId, type: 'EARN' } })).toBe(0)
     expect(await saldo(soloPaquete)).toBe(0)
     expect(await prisma.stampEvent.count({ where: { orderId: p.body.data.orderId } })).toBe(0)
+  })
+
+  describe('el shake queda gratis: sólo se pagó el paquete', () => {
+    const SIN_REGLA = { stampEarnProductIds: [], stampEarnCategoryIds: [], stampEarnCategoryProductIds: [] }
+    /** Pide el carrito, lo premia como al quedar pagado y cuenta lo que ganó. */
+    const pagado = async (c: Clienta, items: Array<Record<string, unknown>>, total: string, beneficios: Record<string, unknown>) => {
+      const r = await pedir(c, items, total, beneficios)
+      expect([r.status, r.body.data?.total]).toEqual([201, total])
+      const orderId = r.body.data.orderId as string
+      const hecho = await awardLoyaltyForPaidOrder({
+        venueId: venueId!,
+        orderId,
+        orderTotal: Number(total),
+        legacyCustomer: { id: c.id, firstName: 'Ana', lastName: null },
+      })
+      expect(hecho.complete).toBe(true)
+      return {
+        sellos: await prisma.stampEvent.count({ where: { orderId, type: 'EARN' } }),
+        puntos: await prisma.loyaltyTransaction.count({ where: { orderId, type: 'EARN' } }),
+        // El mismo lector, sin que nadie le diga cuántos paquetes trae (la venta con cliente tardío y su vista previa).
+        califica: await ventaCalificaParaSello(prisma, venueId!, orderId, SIN_REGLA),
+        conRegla: await ventaCalificaParaSello(prisma, venueId!, orderId, { ...SIN_REGLA, stampEarnProductIds: [shakeId] }),
+      }
+    }
+    const NADA = { sellos: 0, puntos: 0, califica: false, conRegla: false }
+
+    it('por un premio «Producto gratis» → no da sello', async () => {
+      const c = await clienta({ premio: { tipo: 'FREE_PRODUCT' } })
+      expect(await pagado(c, [shake, paquete], '1000.00', { premioId: c.premioId })).toEqual(NADA)
+    })
+
+    it('por puntos → no da sello', async () => {
+      expect(await pagado(await clienta({ puntos: 100 }), [shake, paquete], '1000.00', { puntos: 100 })).toEqual(NADA)
+    })
+
+    it('por un cupón → no da sello; si queda aunque sea un centavo por pagar, sí', async () => {
+      const gratis = await cupon('FIXED_AMOUNT', 100)
+      expect(await pagado(await clienta(), [shake, paquete], '1000.00', { cupon: gratis })).toEqual(NADA)
+      const casi = await cupon('FIXED_AMOUNT', 99.99)
+      expect(await pagado(await clienta(), [shake, paquete], '1000.01', { cupon: casi })).toEqual({
+        sellos: 1,
+        puntos: 0,
+        califica: true,
+        conRegla: true,
+      })
+    })
   })
 
   it('una cuenta sin paquete: mismos beneficios y puntos que hoy', async () => {

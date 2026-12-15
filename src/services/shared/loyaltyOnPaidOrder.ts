@@ -152,7 +152,7 @@ async function premioDeLaVenta(venueId: string, orderId: string, orderTotal: num
 
 /**
  * hz:433063d4:D18: lo que la venta cobró por renglones de paquete (su total; un paquete no lleva descuento). No da puntos: las clases
- * se premian al usarse. Sin renglón de paquete, 0. (Que una venta sólo de paquetes no dé sello lo decide `ventaCalificaParaSello`.)
+ * se premian al usarse. Sin renglón de paquete, 0. (Que tampoco den sello lo decide `ventaCalificaParaSello`.)
  */
 async function valorDeLosPaquetes(orderId: string): Promise<Prisma.Decimal> {
   const suma = await prisma.orderItem.aggregate({

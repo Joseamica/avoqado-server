@@ -440,7 +440,7 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       }
     })
 
-    it('más de 100 vendibles: salen los primeros 100 por su orden y queda un aviso en el log, sin datos del negocio', async () => {
+    it('más de 100 vendibles: salen todos, por su orden, y no se avisa', async () => {
       await ajustes(false)
       const { productId } = await prisma.creditPackItem.findFirstOrThrow({
         where: { creditPackId: vendibleId },
@@ -463,10 +463,7 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       })
       await prisma.creditPackItem.createMany({ data: extras.map(e => ({ creditPackId: e.id, productId, quantity: 5 })) })
       try {
-        expect(await cartaYRecortes()).toEqual({
-          ids: [vendibleId, ...extras.slice(0, 99).map(e => e.id)],
-          recortes: [[expect.any(String), { leidos: 102, enseñados: 100 }]],
-        })
+        expect(await cartaYRecortes()).toEqual({ ids: [vendibleId, ...extras.map(e => e.id)], recortes: [] })
       } finally {
         await prisma.creditPackItem.deleteMany({ where: { creditPackId: { in: extras.map(e => e.id) } } })
         await prisma.creditPack.deleteMany({ where: { id: { in: extras.map(e => e.id) } } })
