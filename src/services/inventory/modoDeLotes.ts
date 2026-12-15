@@ -2,7 +2,7 @@
  * El modo de «lotes con importe» para UNA transacción (hz:77bc0e80:D41, F1b): lo dice la BASE, no la memoria del proceso.
  *
  * Todo el que mueve lotes, los retiene o le pone costo a una salida lo llama en su transacción ANTES de calcular. La fila queda tomada
- * `FOR SHARE` hasta que confirme, y la carga del encendido no puede entrar mientras alguien la tenga (se rinde y lo intenta después).
+ * `FOR SHARE` hasta que confirme, y la carga del encendido no puede entrar mientras alguien la tenga (se quita y lo intenta después).
  * Quien llega mientras carga la espera un instante y lee el modo nuevo. Nadie calcula con una cuenta y escribe con la otra, y un
  * reintento vuelve a leer. Entre operaciones no se estorban.
  *
@@ -31,6 +31,16 @@ export async function modoDeLotesEnTx(
   const modo = interruptorDeLotes()
   if (alRevisar !== undefined && alRevisar !== modo.prendido) throw new CambioElModo('Lotes con importe: el modo cambió a media operación')
   return modo
+}
+
+/**
+ * Lo PRIMERO de una transacción SERIALIZABLE que mueve lotes y NO se repite sola: el cierre del cobro de un vale, con el dinero ya
+ * registrado. Toma la tabla del interruptor antes de su primera consulta, o sea antes de su foto: si la carga va a medias la espera un
+ * instante y su foto ya es de después; si llegó primero, la carga no entra hasta que confirme. Sin esto, una foto de antes de la carga
+ * salía con 40001 y el vale se quedaba por conciliar, cobrado y sin poder entregarse (Codex r4 #4).
+ */
+export async function antesDeLaFoto(tx: Pick<Prisma.TransactionClient, '$executeRaw'>): Promise<void> {
+  if (!interruptorDeLotes().prendido) await tx.$executeRaw`LOCK TABLE "ValuationSwitch" IN ROW SHARE MODE`
 }
 
 /** Para quien revisa lo capturado fuera de su transacción. Se repite a lo más UNA vez: el modo sólo cambia una vez en la vida de la base. */

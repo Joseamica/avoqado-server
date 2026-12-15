@@ -75,7 +75,7 @@ import { anotarRegresoEnTx } from '@/services/inventory/reponerLoQueFalta'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { logWaste } from '@/services/shared/inventoryWaste.service'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
-import { alguienEspera, compuerta, filaDeLotes, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import { baseQueCuenta, compuerta, detenerSinTope, filaDeLotes, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.setTimeout(120_000)
@@ -453,8 +453,9 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     let carga: Promise<boolean> = Promise.resolve(true)
     try {
       await aTiempo(quitado.promesa, 20_000, 'no se quitó el boleto')
-      carga = cargarSiYaEsHora(prisma, { interruptores })
-      expect(await hasta(alguienEspera)).toBe(true)
+      const cuenta = baseQueCuenta()
+      carga = cargarSiYaEsHora(cuenta.base, { interruptores })
+      await cuenta.veces(2)
     } finally {
       soltar.abrir()
     }
@@ -484,9 +485,10 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     const enElGancho = compuerta()
     const soltar = compuerta()
     const { cargar, interruptores } = conEspia()
-    const carga = cargarSiYaEsHora(prisma, {
+    const carga = cargarSiYaEsHora(baseQueCuenta({ conTope: false }).base, {
       interruptores,
-      antesDeConfirmar: async () => {
+      antesDeConfirmar: async tx => {
+        await detenerSinTope(tx)
         enElGancho.abrir()
         await soltar.promesa
       },
@@ -494,8 +496,9 @@ describe('lotes con importe · la promesa de punta a punta (T12a)', () => {
     let otra: Promise<boolean> = Promise.resolve(false)
     try {
       await aTiempo(enElGancho.promesa, 20_000, 'la carga no llegó a confirmar')
-      otra = cargarSiYaEsHora(prisma, { interruptores })
-      expect(await hasta(alguienEspera)).toBe(true)
+      const cuenta = baseQueCuenta()
+      otra = cargarSiYaEsHora(cuenta.base, { interruptores })
+      await cuenta.veces(2)
     } finally {
       soltar.abrir()
     }

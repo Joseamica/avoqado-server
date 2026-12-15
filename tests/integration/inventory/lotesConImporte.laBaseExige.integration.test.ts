@@ -10,10 +10,18 @@ import { BatchStatus, Prisma, Unit } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { cargarSiYaEsHora } from '@/services/inventory/cargaDelEncendido'
-import { fijarInterruptorDeLotes, interruptorDeLotes } from '@/services/inventory/importeDelLote'
+import { interruptorDeLotes } from '@/services/inventory/importeDelLote'
 import { isSerializationFailure } from '@/utils/serializableRetry'
 import { aTiempo } from '@tests/__helpers__/candadosDePostgres'
-import { alguienEspera, compuerta, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import {
+  alguienEspera,
+  baseQueCuenta,
+  compuerta,
+  detenerSinTope,
+  hasta,
+  ponerBoletoDeLotes,
+  ponerModoDeLotes,
+} from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(120_000)
 
@@ -198,8 +206,9 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
       let carga: Promise<boolean> = Promise.resolve(false)
       try {
         await aTiempo(escribio.promesa, 20_000, 'la venta no escribió')
-        carga = cargarSiYaEsHora(prisma)
-        expect(await hasta(alguienEspera)).toBe(true)
+        const cuenta = baseQueCuenta()
+        carga = cargarSiYaEsHora(cuenta.base)
+        await cuenta.veces(2)
         expect(interruptorDeLotes().prendido).toBe(false)
       } finally {
         soltar.abrir()
@@ -232,8 +241,9 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
         (e: unknown) => e,
       )
       await aTiempo(empezo.promesa, 20_000, 'la venta no empezó')
-      const carga = cargarSiYaEsHora(prisma, {
-        antesDeConfirmar: async () => {
+      const carga = cargarSiYaEsHora(baseQueCuenta({ conTope: false }).base, {
+        antesDeConfirmar: async tx => {
+          await detenerSinTope(tx)
           cargando.abrir()
           await soltarCarga.promesa
         },
@@ -252,7 +262,7 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
     },
   )
 
-  it('🔴 quien ya tiene el lote tomado lo mueve mientras la carga lo espera: la carga se rinde, él entra y la carga lo suma después', async () => {
+  it('🔴 quien ya tiene el lote tomado lo mueve mientras la carga lo intenta: la carga se quita, él entra y la carga lo suma después', async () => {
     const id = await lote(10, 2)
     await ponerBoleto()
     const tomado = compuerta()
@@ -267,8 +277,9 @@ describe('lotes con importe · la base exige el importe (F1b, E1)', () => {
       { timeout: 60_000 },
     )
     await aTiempo(tomado.promesa, 20_000, 'la venta no tomó el lote')
-    const carga = cargarSiYaEsHora(prisma)
-    expect(await hasta(alguienEspera)).toBe(true)
+    const cuenta = baseQueCuenta()
+    const carga = cargarSiYaEsHora(cuenta.base)
+    await cuenta.veces(2)
     mover.abrir()
     await venta
     expect(await carga).toBe(true)

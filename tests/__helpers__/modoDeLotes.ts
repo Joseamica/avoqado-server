@@ -4,7 +4,7 @@
  * prendidos exige dos cosas más: que el escritor lea el modo en su propia transacción (`modoDeLotesEnTx`) y que nombre el importe (los
  * disparadores rechazan si no). Es una fila global: quien prende, apaga al terminar (`afterEach(() => ponerModoDeLotes(null))`).
  */
-import type { Prisma } from '@prisma/client'
+import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/utils/prismaClient'
 import { fijarInterruptorDeLotes } from '@/services/inventory/importeDelLote'
@@ -63,6 +63,34 @@ export async function alguienEspera(): Promise<boolean> {
     SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
   return n > 0
 }
+
+/**
+ * La base con la que corre una carga de prueba: cuenta las veces que se quitó porque alguien iba a medias. `veces(n)` espera a la n-ésima y
+ * comprueba que mientras tanto nadie espera un candado: la carga se quita, no se forma. `conTope: false` es para cuando la prueba la
+ * detiene a propósito ya cargada (le quita sus topes de tiempo a la CARGA, nunca a la operación que se cruza con ella).
+ */
+export function baseQueCuenta({ conTope = true }: { conTope?: boolean } = {}) {
+  let quitadas = 0
+  const base = {
+    $queryRaw: prisma.$queryRaw.bind(prisma),
+    $transaction: (cuerpo: (tx: Prisma.TransactionClient) => Promise<unknown>, opciones: object) =>
+      prisma.$transaction(cuerpo, conTope ? opciones : { ...opciones, timeout: 60_000 }).catch((error: unknown) => {
+        quitadas++
+        throw error
+      }),
+  } as unknown as Pick<PrismaClient, '$transaction' | '$queryRaw'>
+  return {
+    base,
+    veces: async (n: number) => {
+      expect(await hasta(async () => quitadas >= n, 10_000)).toBe(true)
+      expect(await alguienEspera()).toBe(false)
+    },
+  }
+}
+
+/** Dentro de `antesDeConfirmar`: que Postgres no corte por inactiva a una carga que la prueba detiene a propósito. */
+export const detenerSinTope = (tx: Pick<Prisma.TransactionClient, '$executeRaw'>) =>
+  tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = 0`
 
 /** Cierra las dos tablas como la carga. */
 export const cerrarComoLaCarga = (tx: Prisma.TransactionClient) =>

@@ -4,8 +4,8 @@
  *
  *  - Quien toca lotes lee el modo en su transacción antes de calcular (`modoDeLotesEnTx`), con la fila tomada `FOR SHARE`. La carga cierra
  *    las dos tablas un instante: quien llega entonces la espera y calcula ya con la cuenta nueva.
- *  - 🔴 La carga nunca le estorba a nadie: si alguien va a medias con un lote o con el modo, se rinde a los 300 ms, no cambia nada y lo
- *    intenta un segundo después.
+ *  - 🔴 La carga nunca espera a nadie: si alguien va a medias con un lote o con el modo, se quita al instante, sin cambiar nada, y lo
+ *    intenta un cuarto de segundo después. Como no espera con una tabla tomada, no puede ser parte de un bloqueo mutuo.
  *  - Al arrancar, el servidor sólo LEE (`fijarModoAlArrancar`): para `/health`, y para no arrancar si la base trae cargado algo que
  *    esta versión no conoce.
  *  - La carga corre con el servidor vivo, sin reiniciar: la tarea de cada minuto (`src/jobs/encendido-de-lotes.job.ts`) llama a
@@ -19,7 +19,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 
 import logger from '@/config/logger'
-import { isDeadlockError, isRetryableDbError } from '@/utils/serializableRetry'
+import { isRetryableDbError } from '@/utils/serializableRetry'
 import { fijarInterruptorDeLotes } from './importeDelLote'
 
 type Tx = Prisma.TransactionClient
@@ -112,16 +112,19 @@ export async function fijarModoAlArrancar(prisma: Base, interruptores = INTERRUP
   }
 }
 
-/** READ COMMITTED explícito: cada sentencia ve lo que confirmó quien iba a medias mientras se esperaba. */
+/**
+ * READ COMMITTED explícito. El tope es por quien llega mientras carga y la espera: un reembolso que repone tiene 5 s para TODA su
+ * transacción. Entre este tope y el de cada sentencia (1 s), la carga suelta las tablas antes de 3 s pase lo que pase; tarda ~50 ms.
+ */
 const TRANSACCION_DE_LA_CARGA = {
-  timeout: 10_000,
+  timeout: 2_000,
   maxWait: 10_000,
   isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
 } as const
 
-/** Intentos por minuto de la tarea cuando alguien va a medias, y la pausa entre uno y otro. */
-const INTENTOS = 20
-const PAUSA_MS = 1_000
+/** Intentos de la tarea en su minuto cuando alguien va a medias, y la pausa entre uno y otro: ~50 s, sin encimarse con el siguiente. */
+const INTENTOS = 200
+const PAUSA_MS = 250
 
 /** La fila de un interruptor y si ya es hora, con el reloj de la BASE: los 10 minutos antes de que venza su boleto (`<id>:hora`). */
 async function leerFila(db: Pick<Tx, '$queryRaw'>, id: string) {
@@ -136,12 +139,13 @@ async function leerFila(db: Pick<Tx, '$queryRaw'>, id: string) {
 /** Carga UN interruptor, todo o nada. Devuelve su `loadedAt` (el de otra instancia si ganó) o `null` si ya no era hora. */
 async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (tx: Tx) => Promise<void>): Promise<Date | null> {
   return prisma.$transaction(async tx => {
-    // 🔴 Dos esperas de a lo más 300 ms, todas aquí, y ya no espera a nadie. Son menos que el segundo con que Postgres busca bloqueos
-    // mutuos (`deadlock_timeout`): en un cruce la que se rinde es siempre la carga, nunca una venta. EXCLUSIVE deja leer, y frena a quien
-    // lee el modo o toma un lote lo que dura la carga (56 ms con 1,000 lotes).
-    await tx.$executeRaw`SET LOCAL lock_timeout = '300ms'`
-    await tx.$executeRaw`SET LOCAL statement_timeout = '3s'`
-    await tx.$executeRaw`LOCK TABLE "ValuationSwitch", "StockBatch" IN EXCLUSIVE MODE`
+    await tx.$executeRaw`SET LOCAL statement_timeout = '1s'`
+    // Si este proceso desaparece con las tablas tomadas, las suelta Postgres y no el aviso de red, que puede tardar horas.
+    await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '2s'`
+    // 🔴 NOWAIT: las dos tablas o ninguna, sin esperar. Una carga que esperaba la segunda con la primera tomada cerraba un círculo y
+    // Postgres podía matar a la caja (Codex r4 #1). Ya con las dos, no hay a quién esperar: EXCLUSIVE deja leer, y frena a quien lee el
+    // modo o toma un lote lo que dura la carga.
+    await tx.$executeRaw`LOCK TABLE "ValuationSwitch", "StockBatch" IN EXCLUSIVE MODE NOWAIT`
     const fila = await leerFila(tx, i.id)
     if (fila?.loadedAt) return fila.loadedAt
     if (!fila?.esHora) return null
@@ -157,13 +161,13 @@ async function cargar(prisma: Base, i: InterruptorConocido, antesDeConfirmar?: (
   }, TRANSACCION_DE_LA_CARGA)
 }
 
-/** La carga, sin estorbar: si alguien va a medias se rinde, no cambió nada, y lo intenta un segundo después. */
+/** La carga, sin estorbar: si alguien va a medias se quita, no cambió nada, y lo intenta otra vez enseguida. */
 async function cargarSinEstorbar(...a: Parameters<typeof cargar>): Promise<Date | null> {
   for (let intento = 1; ; intento++) {
     try {
       return await cargar(...a)
     } catch (error) {
-      if (intento >= INTENTOS || !(isRetryableDbError(error) || isDeadlockError(error))) throw error
+      if (intento >= INTENTOS || !isRetryableDbError(error)) throw error
       await new Promise(listo => setTimeout(listo, PAUSA_MS))
     }
   }

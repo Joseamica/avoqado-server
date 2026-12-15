@@ -23,7 +23,15 @@ import {
 import { fijarInterruptorDeLotes, importeInicial, interruptorDeLotes, tomarDelLote } from '@/services/inventory/importeDelLote'
 import { modoDeLotesEnTx } from '@/services/inventory/modoDeLotes'
 import { aTiempo, enEspera } from '@tests/__helpers__/candadosDePostgres'
-import { alguienEspera, compuerta, filaDeLotes, hasta, ponerBoletoDeLotes, ponerModoDeLotes } from '@tests/__helpers__/modoDeLotes'
+import {
+  baseQueCuenta,
+  compuerta,
+  detenerSinTope,
+  filaDeLotes,
+  hasta,
+  ponerBoletoDeLotes,
+  ponerModoDeLotes,
+} from '@tests/__helpers__/modoDeLotes'
 
 jest.setTimeout(120_000)
 
@@ -289,7 +297,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
 
   it('un boleto que vence a media carga no confirma y se deshace', async () => {
     const id = await lote({ rq: '2', cpu: '3' })
-    await boletoEn('3 seconds')
+    await boletoEn('1 second')
     const { cargar, interruptores } = conEspia()
 
     await expect(
@@ -313,7 +321,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(interruptorDeLotes()).toEqual({ prendido: false, loadedAt: null })
   })
 
-  it('🔴 con alguien a medias la carga se rinde sin cambiar nada, lo vuelve a intentar sola, y si mientras vence su hora ya no carga', async () => {
+  it('🔴 con alguien a medias la carga se quita sin cambiar nada, lo vuelve a intentar sola, y si mientras vence su hora ya no carga', async () => {
     const id = await lote({ rq: '2', cpu: '3' })
     await boletoEn('3 seconds')
     // Alguien va a medias: ya leyó el modo en su transacción y no ha confirmado.
@@ -331,12 +339,9 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     let carga: Promise<boolean> = Promise.resolve(true)
     try {
       await aTiempo(tomado.promesa, 20_000, 'nadie leyó el modo')
-      carga = enEspera(cargarSiYaEsHora(prisma, { interruptores }))
-      // Espera, se rinde, y otra vez: al menos dos intentos antes de que venza la hora.
-      for (let vez = 0; vez < 2; vez++) {
-        expect(await hasta(alguienEspera, 5_000)).toBe(true)
-        expect(await hasta(async () => !(await alguienEspera()), 1_000)).toBe(true)
-      }
+      const cuenta = baseQueCuenta()
+      carga = enEspera(cargarSiYaEsHora(cuenta.base, { interruptores }))
+      await cuenta.veces(2) // al menos dos intentos antes de que venza la hora
       const vencio = async () =>
         (
           await prisma.$queryRaw<Array<{ vencio: boolean }>>`
@@ -353,7 +358,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(await importe(id)).toBeNull()
   })
 
-  it('🔴 un lote tomado por alguien que no ha leído el modo tampoco se traba: la carga se rinde y la otra sigue sin error', async () => {
+  it('🔴 un lote tomado por alguien que no ha leído el modo tampoco se traba: la carga se quita y la otra sigue sin error', async () => {
     const id = await lote({ rq: '2', cpu: '3' })
     await ponerBoleto()
     const tomado = compuerta()
@@ -369,11 +374,37 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
       { timeout: 30_000 },
     )
     await aTiempo(tomado.promesa, 20_000, 'nadie tomó el lote')
-    const carga = enEspera(cargarSiYaEsHora(prisma))
-    expect(await hasta(alguienEspera, 5_000)).toBe(true) // la carga, por la tabla de lotes, con la del interruptor ya cerrada
+    const cuenta = baseQueCuenta()
+    const carga = enEspera(cargarSiYaEsHora(cuenta.base))
+    await cuenta.veces(2)
     seguir.abrir()
     expect(await otro).toBe(false)
     expect(await carga).toBe(true)
+    expect(await importe(id)).toBe('6.00')
+  })
+
+  it('🔴 si la carga se queda parada con las tablas tomadas, las suelta sola antes de 3 s: quien la esperaba entra, apagado como hoy', async () => {
+    const id = await lote({ rq: '2', cpu: '3' })
+    await ponerBoleto()
+    const parada = compuerta()
+    const carga = enEspera(
+      cargarSiYaEsHora(prisma, {
+        antesDeConfirmar: async () => {
+          parada.abrir()
+          await new Promise(r => setTimeout(r, 4_000))
+        },
+      }),
+    )
+    await aTiempo(parada.promesa, 20_000, 'la carga no llegó a confirmar')
+    const inicio = Date.now()
+    // La transacción de un reembolso que repone dura a lo más 5 s: le tiene que sobrar.
+    const modo = await prisma.$transaction(tx => modoDeLotesEnTx(tx), { timeout: 5_000 })
+    expect(Date.now() - inicio).toBeLessThan(3_000)
+    expect(modo.prendido).toBe(false)
+    await expect(carga).rejects.toThrow()
+    expect((await filaLotes()).loadedAt).toBeNull()
+    expect(await importe(id)).toBeNull()
+    expect(await cargarSiYaEsHora(prisma)).toBe(true) // el minuto siguiente
     expect(await importe(id)).toBe('6.00')
   })
 
@@ -507,9 +538,10 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     const { cargar, interruptores } = conEspia()
     const enElGancho = compuerta()
     const soltar = compuerta()
-    const a = cargarSiYaEsHora(prisma, {
+    const a = cargarSiYaEsHora(baseQueCuenta({ conTope: false }).base, {
       interruptores,
-      antesDeConfirmar: async () => {
+      antesDeConfirmar: async tx => {
+        await detenerSinTope(tx)
         enElGancho.abrir()
         await soltar.promesa
       },
@@ -517,8 +549,9 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     let b: Promise<boolean> = Promise.resolve(false)
     try {
       await aTiempo(enElGancho.promesa, 20_000, 'la instancia A no llegó a confirmar')
-      b = cargarSiYaEsHora(prisma, { interruptores })
-      expect(await hasta(alguienEspera)).toBe(true)
+      const cuenta = baseQueCuenta()
+      b = cargarSiYaEsHora(cuenta.base, { interruptores })
+      await cuenta.veces(2)
     } finally {
       soltar.abrir()
     }
@@ -548,7 +581,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
     expect(await importe(id)).toBe('0.00')
   })
 
-  it('con 1,000 lotes y 25,000 movimientos (el doble de producción), la carga tarda menos de 10 s', async () => {
+  it('con 1,000 lotes y 25,000 movimientos (el doble de producción), la carga cabe holgada en sus topes (1 s por sentencia)', async () => {
     const lotes = await prisma.stockBatch.createManyAndReturn({
       data: Array.from({ length: 1000 }, (_, i) => ({
         rawMaterialId: rmId,
@@ -593,7 +626,7 @@ describe('lotes con importe · la carga del encendido (T11)', () => {
       process.stdout.write(`\n⏱  carga de 1,000 lotes y 25,000 movimientos: ${ms} ms\n`)
 
       expect(cargo).toBe(true)
-      expect(ms).toBeLessThan(10_000)
+      expect(ms).toBeLessThan(1_000)
       const sinImporte = await prisma.$queryRaw<Array<{ n: number }>>`
         SELECT count(*)::int AS n FROM "StockBatch" WHERE "venueId" = ${venueId} AND "remainingValue" IS NULL`
       expect(sinImporte[0].n).toBe(0)

@@ -887,6 +887,31 @@ describe('lotes con importe · regresos de un reembolso (T8b, t7)', () => {
       expect(await creditosNuevos(otro)).toEqual(['100.00'])
     })
 
+    it.each([
+      ['entero', [1], ['3.33']],
+      ['en dos mitades', [0.5, 0.5], ['1.67', '1.67']],
+    ] as const)(
+      '🔴 partida por la carga (un platillo antes, otro después): devolver el segundo %s cuesta $0.00, igual que si toda fuera de antes',
+      async (_como, partes, importes) => {
+        const devolver = async (cuandoElSegundo?: Date) => {
+          const [uno, dos] = [await insumo(), await insumo()]
+          const { orderId } = await venta({
+            A: [{ rm: uno, kg: 1, costo: '3.3333', cuando: ANTES }],
+            B: [{ rm: dos, kg: 1, costo: '3.33', cuando: cuandoElSegundo }],
+          })
+          for (const kg of partes) await conRenglon(orderId, await reembolso(orderId), 'B', dos, kg)
+          const filas = await regresosDeAntes(dos)
+          // Lo que regresó es lo que salió de ese renglón; cada lote, en centavos (a lo más medio centavo por regreso, como hoy).
+          expect(txt(filas.reduce((s, f) => s.add(f.costImpact), N(0)))).toBe('3.33')
+          return filas.map(f => N(f.remainingValue!).toFixed(2))
+        }
+        const partida = await devolver(new Date())
+        expect(partida).toEqual(importes)
+        expect(await costo()).toBe(0)
+        expect(await devolver(ANTES)).toEqual(partida)
+      },
+    )
+
     it('🔴 una venta con un regreso de antes de la carga es de antes aunque descuente después', async () => {
       const rm = await insumo()
       const { orderId, lineas } = await venta({ A: [{ rm, kg: 1, costo: '100' }], B: [] })
