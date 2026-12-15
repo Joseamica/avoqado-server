@@ -11,8 +11,8 @@ gateKind: FEATURE
 money: true
 versionMin: 2.13.2
 sourceRepo: avoqado-tpv
-sourceRef: 744f19298bfe21ef345db77a6e1aa4a40ba0558e
-deviceTested: 2026-11-18
+sourceRef: f36401460e21b5c726fb49d39d0ddedce934a13f
+deviceTested: 2026-12-15
 keywords:
   - cobrar mesa
   - pagar la cuenta
@@ -33,6 +33,14 @@ keywords:
   - efectivo por confirmar
   - el detalle de esta cuenta no está disponible
   - monto a cobrar en rojo
+  - me pide tarjeta dos veces
+  - tengo que elegir tarjeta otra vez
+  - tarda en pedir la tarjeta
+  - sincronizando cuenta
+  - se borró la propina
+  - la cuenta cambió
+  - no se pudo confirmar la cuenta
+  - ya se cobró en otro aparato
 ---
 
 ## Antes de empezar
@@ -46,8 +54,8 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 1. En la cuenta de la mesa, toca *Pagar*.
 2. En *Cómo dividir el cobro*, deja *Cuenta completa* o elige *Monto personalizado*, *Partes iguales* o *Por artículo*.
 3. Monto personalizado: escribe el *Monto a cobrar*. Partes iguales: ajusta *Dividir entre* y *Cobrando*. Por artículo: marca los productos.
-4. Si pagan en efectivo y dejan propina, escríbela en pesos en *Propina (opcional)*.
-5. Toca *Efectivo* o *Tarjeta*. Con efectivo sale *Cobro registrado*: toca *Cerrar*. Con tarjeta, cobra como siempre. Si la cuenta quedó en $0.00, toca *Cerrar cuenta ($0.00)*.
+4. Si dejan propina, escríbela en pesos en *Propina (opcional)*. Con tarjeta también puedes dejarla vacía: la elige el cliente en la terminal, si la pantalla de propina está encendida.
+5. Toca *Efectivo* o *Tarjeta*. Con efectivo sale *Cobro registrado*: toca *Cerrar*. Con tarjeta, el cliente pasa por la calificación y la propina, si están encendidas, y la terminal pide la tarjeta: no hay que elegir *Tarjeta* otra vez. La pantalla *Forma de pago* sólo sale si hay algo que elegir, como dos cuentas de cobro o meses sin intereses. En versiones anteriores sale siempre: toca *Tarjeta* otra vez. Si la cuenta quedó en $0.00, toca *Cerrar cuenta ($0.00)*.
 6. Si queda algo por cobrar: después del efectivo se ve en *Restante*; después de la tarjeta, toca *Continuar pagando* y luego *Pagar* otra vez.
 
 ## Problemas frecuentes
@@ -55,6 +63,12 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Si toda la cuenta quedó regalada (por ejemplo, con *Cortesía* de toda la cuenta), *Pagar* dice *Pagar · $0.00*: tócalo, revisa los productos y toca *Cerrar cuenta ($0.00)*. Sale *Cuenta cerrada* y la mesa queda libre.
 - En versiones anteriores a la 2.21, con *Tarjeta* no se cobra lo escrito en *Propina (opcional)*: esa casilla es para el efectivo.
 - En versiones anteriores a la 2.21, al cobrar la cuenta en partes, lo escrito en *Propina (opcional)* se queda después de un cobro en efectivo y el siguiente cobro en efectivo lo vuelve a sumar: antes de cobrar la siguiente parte, revisa que la propina esté como debe.
+- Al cobrar con tarjeta regresa a *Cobrar* con «La cuenta cambió: ahora falta $…. Revisa antes de cobrar.»: otra caja cobró o cambió la cuenta mientras el cliente calificaba o elegía la propina. La tarjeta no se cobró. Toca *Entendido*, revisa *Restante* y cobra otra vez.
+- Sale «Esta cuenta ya se cobró en otro aparato: no se cobró otra vez.»: la cuenta ya está pagada. Toca *Entendido*; no hay nada más que cobrar.
+- Sale «No se pudo confirmar la cuenta con el servidor: no se cobró con tarjeta. Revisa la conexión e intenta de nuevo»: la terminal no alcanzó a revisar la cuenta y no pidió la tarjeta. Toca *Tarjeta* otra vez o cobra en *Efectivo*.
+- Si te regresas sin cobrar, lo escrito en *Propina (opcional)* sigue ahí. Si ya se intentó cobrar la tarjeta, escríbelo otra vez. En versiones anteriores se borra al regresar.
+- En la PAX con versiones anteriores, antes de pedir la tarjeta sale «Sincronizando cuenta…» unos 14 segundos: es normal, espera y no vuelvas a tocar.
+- Si ya pagaron una parte *Por artículo*, cobra lo que falta *Por artículo* o con *Cuenta completa*; si empezaron con *Partes iguales*, sigue con *Partes iguales* o *Cuenta completa*. No cambies a otra división: la tarjeta se puede aprobar sin que el cobro quede registrado en la cuenta. Si ya pasó y la cuenta sigue debiendo lo mismo, no vuelvas a cobrar la tarjeta y avisa a soporte.
 - *Por artículo* sólo se cobra con tarjeta: el botón de efectivo dice *Efectivo no disponible*.
 - Si la mesa la atiende otro mesero y el negocio sólo deja cambiar su cuenta a quien la atiende, *Pagar* sólo sale a quien tiene permiso para cobrar cualquier mesa.
 - En la Nexgo, si la división no es *Cuenta completa*, sale «División no disponible en este equipo — cobra el total o usa efectivo».
