@@ -10,7 +10,6 @@ import { ROLE_HIERARCHY } from '../lib/permissions'
 import { createStaffOrganizationMembership, getPrimaryOrganizationId, getOrganizationIdFromVenue } from './staffOrganization.service'
 import { logAction } from './dashboard/activity-log.service'
 import { assertCanAddSeatsBulk, lockSeatCap } from './access/seatCap.service'
-import { contratosNuevosQueMandan } from './planesLibres/planQueManda'
 import { motivoContrasenaInvalida } from '../utils/contrasenaNueva'
 import { esCorreoDemo } from './demo/candadoDemo'
 import { esCuentaProvisional } from './cuentaProvisional'
@@ -476,11 +475,14 @@ export async function acceptInvitation(
           if (new Date() >= invitation.expiresAt) {
             throw new AppError('La invitación ha expirado', 410)
           }
-          // Planes libres (B4, r5 #2): en la sucursal de la invitación, volver activa una asignación inactiva también ocupa un lugar
-          // donde el tope sale de un contrato nuevo; en lo clásico no se cuenta (la invitación ya apartó su lugar), como develop. Se
-          // lee ya con el candado del tope tomado.
-          const inactivas = venueIds.filter(id => existingByVenue.get(id)?.active === false && !newVenueIds.includes(id))
-          const reactivaciones = inactivas.length > 0 ? [...(await contratosNuevosQueMandan(inactivas, new Date(), tx)).keys()] : []
+          // Planes libres (B4, r5 #2): en la sucursal de la invitación (las demás ya van arriba), volver activa una asignación inactiva
+          // también ocupa un lugar donde el tope sale de un contrato nuevo; en lo clásico no se cuenta (la invitación ya apartó su
+          // lugar), como develop. Sólo si el negocio tiene contratos nuevos (la marca viene con la invitación): sin ellos, ni una
+          // lectura más antes de contar (Codex b1b r29 #1). `assertCanAddSeatsBulk` decide si ahí manda uno.
+          const reactivaciones =
+            invitation.venue?.conContratosNuevos === true && existingByVenue.get(invitation.venueId)?.active === false
+              ? [invitation.venueId]
+              : []
           if (newVenueIds.length > 0 || reactivaciones.length > 0) {
             await assertCanAddSeatsBulk(
               newVenueIds,

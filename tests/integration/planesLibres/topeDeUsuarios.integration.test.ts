@@ -195,10 +195,11 @@ describe('invitación a todas las sucursales que REACTIVA una asignación inacti
     expect(sv.active).toBe(false)
   })
 
-  it('igual que antes: sucursal clásica (Gratis) llena, la reactivación no se cuenta y la invitación entra', async () => {
+  // hz:6aeee04e:D1 (develop): en OTRA sucursal, la ficha que vuelve ocupa un lugar también en lo clásico (Codex b1b r29).
+  it('como develop: sucursal clásica (Gratis) llena, la reactivación en otra sucursal se cuenta y la invitación no entra', async () => {
     const { llena, regresa, aceptar } = await escenario(false)
-    await expect(aceptar()).resolves.toBeDefined()
-    expect((await prisma.staffVenue.findFirstOrThrow({ where: { staffId: regresa.id, venueId: llena } })).active).toBe(true)
+    await expect(aceptar()).rejects.toMatchObject({ code: SEAT_CAP_REACHED_CODE })
+    expect((await prisma.staffVenue.findFirstOrThrow({ where: { staffId: regresa.id, venueId: llena } })).active).toBe(false)
   })
 })
 
