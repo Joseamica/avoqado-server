@@ -6,6 +6,8 @@
  */
 import cuid from 'cuid'
 jest.mock('@/services/access/basePlan.service', () => ({ PAID_PLAN_TIER_CODES: [] }))
+const mockTope = jest.fn()
+jest.mock('@/services/access/seatCap.service', () => ({ canAddSeat: (...a: unknown[]) => mockTope(...a) }))
 jest.mock('@/services/access/concederPlan', () => ({ exigirQueSePuedaConceder: jest.fn() }))
 jest.mock('@/services/access/concederPlanDecision', () => ({ planesPedidos: jest.fn() }))
 jest.mock('@/services/superadmin/settlementConfiguration.service', () => ({ bulkCreateSettlementConfigurations: jest.fn() }))
@@ -34,6 +36,7 @@ let res: any
 let tx: any
 beforeEach(() => {
   jest.clearAllMocks()
+  mockTope.mockResolvedValue({ cap: 2, current: 0 }) // Gratis, sucursal recién creada
   tx = {
     $executeRaw: jest.fn(),
     organization: { create: jest.fn().mockResolvedValue({ id: organizationId }) },
@@ -148,4 +151,42 @@ it('🔴 busca SÓLO el correo exacto en minúsculas: un parecido no se lleva la
   expect(p.invitation.create).not.toHaveBeenCalledWith(
     expect.objectContaining({ data: expect.objectContaining({ email: 'juan.perez@negocio.mx' }) }),
   )
+})
+
+// hz:fcd47470:D4: las invitaciones pendientes ya ocupan lugar; con una de más no se podía aceptar NINGUNA, ni la de la dueña.
+describe('el tope de usuarios del plan', () => {
+  const conTres = () => {
+    const body: any = payload('duena@negocio.mx')
+    body.team.additionalStaff.push({ email: 'beto@negocio.mx', firstName: 'Beto', lastName: 'Paz', role: 'CASHIER' })
+    return body
+  }
+  const paso = () => res.json.mock.calls.at(-1)?.[0].steps.find((s: any) => s.step === 'invitations')
+  const invitados = () => p.invitation.create.mock.calls.map(([a]: any[]) => a.data.email)
+
+  it('🔴 Gratis con 3 personas: invita a las que caben, la dueña primero, y dice a quién no', async () => {
+    await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+    expect(invitados()).toEqual(['duena@negocio.mx', 'ana@negocio.mx'])
+    expect(p.staff.create).toHaveBeenCalledTimes(2) // a quien no se invitó tampoco se le crea cuenta
+    expect(paso()).toMatchObject({ status: 'error', data: { count: 2, notInvited: ['beto@negocio.mx'] } })
+    expect(paso().message).toMatch(/^Sin invitar: beto@negocio\.mx\. El plan sólo permite 2 usuarios/)
+  })
+
+  it('sin tope (plan de pago o exenta): invita a todas', async () => {
+    mockTope.mockResolvedValue({ cap: null, current: 0 })
+    await createVenueWizard({ body: conTres(), authContext: { userId: cuid() } } as any, res, jest.fn())
+
+    expect(invitados()).toHaveLength(3)
+    expect(paso()).toEqual({ step: 'invitations', status: 'success', data: { count: 3 } })
+  })
+
+  it('🔴 el plan del alta se guarda ANTES de contar cuántas caben', async () => {
+    p.feature.findMany.mockResolvedValue([{ id: 'f-pro', code: 'PLAN_PRO', monthlyPrice: 999 }])
+    const { planesPedidos } = require('@/services/access/concederPlanDecision')
+    planesPedidos.mockReturnValue([])
+    p.venueFeature.create.mockResolvedValue({})
+    await createVenueWizard({ body: { ...conTres(), features: ['PLAN_PRO'] }, authContext: { userId: cuid() } } as any, res, jest.fn())
+
+    expect(p.venueFeature.create.mock.invocationCallOrder[0]).toBeLessThan(mockTope.mock.invocationCallOrder[0])
+  })
 })
