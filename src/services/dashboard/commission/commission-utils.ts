@@ -24,6 +24,7 @@ import {
   baseSinIvaPorTasa,
   commissionableAmount,
   descuentoDeOrdenDeLaVenta,
+  partesDeOrdenDelReparto,
   precioTraeIva,
   resolveCommissionBase,
   selectCommissionableLines,
@@ -934,7 +935,12 @@ const TOPE_DE_FILAS = 500
 async function loadOrderCommissionLines(
   orderId: string,
   db: Prisma.TransactionClient = prisma,
-): Promise<{ lines: OrderLineForCommission[]; orderLevelDiscount: number; ivaIncluidoEnPrecio: boolean }> {
+): Promise<{
+  lines: OrderLineForCommission[]
+  orderLevelDiscount: number
+  partesDeOrden: number[] | null
+  ivaIncluidoEnPrecio: boolean
+}> {
   const [filas, orderItems, order] = await Promise.all([
     // Encargo 04edc5: las filas de descuento de UNA orden (unas cuantas). Una de más que el tope para saber si se cortó.
     // Va PRIMERO: el `take` de esta consulta no debe caer en la ventana del guardia de `orderItem.findMany` (que no lo lleva).
@@ -949,6 +955,8 @@ async function loadOrderCommissionLines(
       // A1e: en orden de `id`, para que el residuo de centavos de `baseSinIvaPorTasa` no dependa del orden de la consulta.
       orderBy: { id: 'asc' },
       select: {
+        // D1: el reparto guardado nombra cada renglón por su id.
+        id: true,
         quantity: true,
         unitPrice: true,
         weightQuantity: true,
@@ -984,17 +992,26 @@ async function loadOrderCommissionLines(
     }
   })
 
+  // Codex r5: las filas reparten sobre los `total` guardados y esta base parte del precio × cantidad. Si algún renglón no cuadra
+  // (p. ej. precio cambiado a media cuenta: `total` nuevo, `unitPrice` viejo), la regla de siempre.
+  const filasLegibles = filas.length <= TOPE_DE_FILAS && orderItems.every(renglonCuadraConSuTotal) ? filas : null
+  const cabecera = decimalToNumber(order?.discountAmount)
+
   return {
     lines,
     // Encargo 04edc5: con filas que explican la cabecera, las que no son espejo; si no (o cortadas), la regla de siempre.
     orderLevelDiscount: descuentoDeOrdenDeLaVenta(
-      decimalToNumber(order?.discountAmount),
+      cabecera,
       // La regla de siempre resta de la cabecera los descuentos GUARDADOS (los que ella suma), no lo regalado según la comisión.
       orderItems.map(item => decimalToNumber(item.discountAmount)),
-      // Codex r5: las filas reparten sobre los `total` guardados y esta base parte del precio × cantidad. Si algún renglón no cuadra
-      // (p. ej. precio cambiado a media cuenta: `total` nuevo, `unitPrice` viejo), la regla de siempre.
-      filas.length <= TOPE_DE_FILAS && orderItems.every(renglonCuadraConSuTotal) ? filas : null,
+      filasLegibles,
     ),
+    // 🔴 hz:ab1ad31d:D1: con esas mismas filas, cada renglón toma su parte de donde la guardó la venta; null = la regla de siempre.
+    partesDeOrden: partesDeOrdenDelReparto({
+      lines: orderItems.map((item, i) => ({ id: item.id, gross: lines[i].gross, lineDiscount: lines[i].lineDiscount })),
+      filas: filasLegibles,
+      orderDiscountTotal: cabecera,
+    }),
     // A1e: IVA_INCLUIDO, o DESCONOCIDO sin IVA registrado ⇒ los renglones traen el IVA y «sin IVA» lo separa por tasa; aparte
     // (o DESCONOCIDO con IVA registrado, la regla P12) los renglones ya vienen sin IVA.
     ivaIncluidoEnPrecio: precioTraeIva(order ?? {}),
@@ -1020,11 +1037,12 @@ export async function calculateCategoryFilteredAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  const { lines, orderLevelDiscount, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
+  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
 
   const selected = selectCommissionableLines({
     orderLines: lines,
     orderLevelDiscount,
+    partesDeOrden,
     include: line => line.categoryId !== null && categoryIds.includes(line.categoryId),
   })
 
@@ -1048,11 +1066,12 @@ export async function calculateLeftoverAmount(
   config: { includeTax: boolean; includeDiscount: boolean },
   db: Prisma.TransactionClient = prisma,
 ): Promise<number> {
-  const { lines, orderLevelDiscount, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
+  const { lines, orderLevelDiscount, partesDeOrden, ivaIncluidoEnPrecio } = await loadOrderCommissionLines(orderId, db)
 
   const selected = selectCommissionableLines({
     orderLines: lines,
     orderLevelDiscount,
+    partesDeOrden,
     include: line => line.categoryId === null || !claimedCategoryIds.includes(line.categoryId),
   })
 

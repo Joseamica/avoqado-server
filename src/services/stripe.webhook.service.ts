@@ -764,6 +764,9 @@ async function sendPaymentFailedNotifications(
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -980,6 +983,9 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     const staffMembers = await prisma.staffVenue.findMany({
       where: {
         venueId,
+        // Sólo quien sigue activo en la sucursal y con la cuenta activa: a quien se dio de baja no se le avisa (hz:e67a0fbc:D1).
+        active: true,
+        staff: { active: true },
         role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
       },
       include: {
@@ -995,7 +1001,20 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     })
 
     if (staffMembers.length === 0) {
+      // Sin OWNER/ADMIN activos no hay campana que avisar, pero el negocio sí recibe su correo (Codex r3 #1): antes le llegaba
+      // por la ficha de quien se dio de baja.
       logger.warn('⚠️ No OWNER/ADMIN staff found for venue', { venueId })
+      const soloNegocio = await resolvePlanNotificationTarget(venueId)
+      if (soloNegocio.email) {
+        const venueSinEquipo = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } })
+        await emailService.sendTrialEndingEmail(soloNegocio.email, {
+          venueName,
+          featureName,
+          trialEndDate,
+          billingPortalUrl: billingPageUrl(venueSinEquipo?.slug),
+          locale: soloNegocio.locale,
+        })
+      }
       return
     }
 
@@ -1015,6 +1034,10 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
     // In-app notifications still go to each OWNER/ADMIN; the email itself prefers the
     // resolved recipient (venue.email → owner → org), falling back to the staff email.
     const target = await resolvePlanNotificationTarget(venueId)
+
+    // Buzones que ya recibieron el correo: antes el del negocio lo recibía una vez por cada OWNER/ADMIN (hz:e67a0fbc:D1). Sólo se
+    // anota tras un envío bueno, así que si uno falla la siguiente persona lo reintenta, como antes.
+    const buzonesConCorreo = new Set<string>()
 
     // 4. Send notifications to each staff member
     for (const staffVenue of staffMembers) {
@@ -1044,6 +1067,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         // 4b. Send email notification with Stripe billing portal URL.
         // Prefer the resolved recipient; fall back to this staff member's email.
         const recipient = target.email ?? staff.email
+        if (buzonesConCorreo.has(recipient.toLowerCase())) continue
         const emailSent = await emailService.sendTrialEndingEmail(recipient, {
           venueName,
           featureName,
@@ -1053,6 +1077,7 @@ async function sendTrialEndingNotifications(venueId: string, venueName: string, 
         })
 
         if (emailSent) {
+          buzonesConCorreo.add(recipient.toLowerCase())
           logger.info('✅ Email sent successfully', { email: staff.email, venueId })
         } else {
           logger.warn('⚠️ Email failed to send', { email: staff.email, venueId })

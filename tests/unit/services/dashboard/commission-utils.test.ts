@@ -318,6 +318,8 @@ describe('calculateCategoryFilteredAmount', () => {
       where: { orderId: 'order-1' },
       orderBy: { id: 'asc' },
       select: {
+        // D1 (hz:ab1ad31d): el reparto guardado nombra cada renglón por su id.
+        id: true,
         quantity: true,
         unitPrice: true,
         weightQuantity: true,
